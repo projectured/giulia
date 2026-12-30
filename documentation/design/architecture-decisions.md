@@ -6521,6 +6521,8 @@ end
 - **A value of a `$` is a name with a number in the tree,** such as `$11`, and its code stands behind the code of the `quote`. So a `$` can stand in a type or in the head of a function, and no other kind of node changes.
 - **`parse_code` is the parser of the compiler, on a branch that a store makes when a merge asks for it**
   ([the parser as a function for a program](../package/parser/parser.md#why-it-works-in-this-way)). **Rejected: a second parser in the library.**
+- **Code as a value has the rules of the language.** `parse_code` gives the tree that the compiler has, so the code of `x -> x` is a function with `return x`. **The owner** decided this on 2026-12-30: "Giulia is one language with one set of rules". Only
+  `parse_written_code` and `convert_julia_code` know the form of Julia, each in a file of its own.
 - **A text with more than one statement has the head `:toplevel`,** as in Julia, and a text with one statement has the code of this statement. In Julia, `a; b` in one line is a `:toplevel` inside of the outer one. `parse_code` gives one list,
   because both texts have one meaning. **Rejected: a list `Vector{Any}`,** because the result of `parse_code` is then no code for some texts.
 - **`parse_written_code` gives the text as it was written,** for an editor: the tree of `Meta.parseall` without the numbers of the lines. **The owner** approved it on 2026-12-29 with

@@ -502,9 +502,17 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     it looks for a variable, so the text of the request has another name for such a value, and a message of the compiler gets the first name back.
   - [x] *The short forms* of the parser: `list[f(x)] += 1`, `a < f(x) < b` and a `break` out of `for i in a, j in b`. [CodeWriter.gl](../../parser/CodeWriter.gl) writes them as short forms again, because only a short form gives a tree with a
     value that runs one time.
-  - [ ] *The trees of the parser of Julia:* a formula of the editor is such a tree, so `run_code` takes both the tree of `parse_code` and that of `Meta.parse`. In the second one, `a + b + c` is one call, a chain has the head `:comparison`, and
-    `x -> x^2` has no list of arguments. The writer makes the text of such a tree, and `parse_code` of this text gives the tree of the language, so all other functions of `run_code` read one form. A check in stock Julia:
-    for 163 texts of the tests and 794 random ones, each tree that the writer takes gives the tree of `parse_code`. `parse_written_code` gives the same form in a program, and its comments are no code. The random texts of the probe run in both
+  - [ ] *One set of rules.* The owner said on 2026-12-30: "Giulia is one language with one set of rules, there should be no magic return here and there, the compiler compiles programs with the rules. It's only the Julia back and forth conversion that has return
+    insertion/removal rules". And: "The rules of return in Giulia is simple, ignore Julia for the implementation of the parser and the macro and the compiler. Make it simple and straightforward. The conversion to and from Julia is a different problem and it needs the rules for
+    return handling."
+    - `parse_code` gives the tree of the compiler, so `x -> x` has the block of `function (x) return x end`. The writer of the text and `run_code` know no other form. New code with `x -> (y = 2x; y + 1)` then has its value, as finished code has it.
+    - The rules for the form of Julia stand in [WrittenCode.gl](../../parser/WrittenCode.gl), to it, and in [JuliaCode.gl](../../parser/JuliaCode.gl), from it. No other file has a rule for it.
+    - `run_code` can not find the form of a tree by itself: `(x, y) -> f(x)` of Julia and `(x, y) -> begin f(x) end` of the language have one tree. So the program that has a tree of Julia says it: `run_code(convert_julia_code(tree), names)`. The names and the two files are
+      choices of the assistant.
+    - Tested in stock Julia on 2026-12-30. Of 12,406 texts, each one in the language gave its tree again through the text of the writer. Of 8,406 texts, `convert_julia_code` of the tree of `Meta.parseall` gave the tree of `parse_code` except for the `return` before
+      a last value, and it refused two that are in the language: the name `÷` in `function Base.:(÷)(a, b) end`, and a long `function` in the `begin` block of a local `f(x) = begin … end`, which the parser refuses itself.
+  - [ ] *The trees of the parser of Julia:* a formula of the editor is such a tree, and `convert_julia_code` gives its code. In a tree of Julia, `a + b + c` is one call, a chain has the head `:comparison`, `x -> x^2` has no list of arguments, and a function gives the
+    value of its last statement. `parse_written_code` gives the same form in a program, and its comments are no code. Before the conversion had a function of its own, the random texts of the probe ran in both
     forms: on 2026-12-29, 1,000 texts with the seed 5 gave the same in new code, in new code from `parse_written_code` and in finished code. 7 of them differ from stock Julia, each one with an empty list from a rule (decision 288).
   - [x] *The default value of a closure* (fault 325) did not see a given value: with `count = 3`, `((x; size = count) -> x + size)(1)` took the function `count` of the program. It is a fault of each request, so a request in an instance has it too.
     `mark_used_variables!` in [Request.gl](../../compiler/Request.gl) reads the tree directly from the parser, where an argument with a default value does not have its final form yet. So it did not see the default value of a keyword, and none of an argument either:
@@ -515,9 +523,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - The owner said "Yes, land together" on 2026-12-29 to the question "May the repair of fault 325 also cover the default value of an argument, and land on `main` of Giulia with a push, together with steps 1 to 3 of `new-code-in-a-program`, when all tests
       pass?"
   - [ ] *The forms of `language-joined`,* written on 2026-12-30 at the merge of `main` and not tested in a program yet: `a ? b : c`, `(a; b)`, `let`, `local`, an assignment as a value, and a list from a rule without brackets. `CodeWriter.gl` writes them, and `run_code` gives the value of a
-    `let` and of a `local`. A local function with one expression gets the short form `f(x) = x + 1`, because the long one needs `return` for its value.
-  - **What it can not do:** the last value in a closure with more than one statement needs `return`. Finished code with `x -> (y = 2x; y + 1)` has a value since `language-joined`, and new code has none, because the tree of this text is that of a block of lines. This is open: a way for the
-    owner to decide.
+    `let` and of a `local`.
   - **What Giulia itself does not have.** Finished code has the same limits, and other plans close them:
 
     | Example | What is missing |

@@ -20,7 +20,8 @@ This document says what `run_code` does, how a program gets it, and how it works
 | `run_code(code, [:principal, :rate], Any[1000.0, 0.06])` | only the run knows the names |
 | `run_code(code)` | the code needs no value |
 
-- **The value is that of the code in Julia.** A block and a `let` have the value of their last statement, an `if` that of its branch, an assignment that of its right side, and a loop has `nothing`. A call that gives no value, such as `println(1)`, has the value `nothing` too.
+- **The code means what it means in the program itself.**
+- **The value of the code:** a block and a `let` have the value of their last statement, an `if` that of its branch, an assignment that of its right side, and a loop has `nothing`. A call that gives no value, such as `println(1)`, has the value `nothing` too.
 - **A given value wins over a name of the program and of the language.** With `pi = 3`, the code `pi * 2` gives 6. This is a rule of `run_code` only: in the text
   of a program, `println` always means the function of the language. A program can use it to catch what new code prints:
 
@@ -30,7 +31,8 @@ This document says what `run_code` does, how a program gets it, and how it works
   ```
 
   Finished code that the new code calls still prints as before. Each other name means what it means in the program: its functions, its structs and its constants. A program can give more values than the code names.
-- **The code can come from `parse_code` or from `parse_written_code`,** or the program makes the `Code` itself. It can have the short forms of `Meta.parse` of Julia: a chain such as `1 < x < 3`, `x += 1`, `a + b + c` as one call, `elseif`, `do` and `0x1f`.
+- **The code is one of `parse_code`,** or the program makes a `Code` of the same form. For another form, such as a tree of `parse_written_code`, call
+  [`convert_julia_code`](parser.md#from-the-form-of-julia-to-the-code-of-the-language) first: `run_code(convert_julia_code(tree), names)`.
 - **The compiler checks all of the code before a part of it runs.** So an error in the last line leaves nothing half done.
 - **A variable of the code belongs to this one call.** The next `run_code` does not see it.
 - **A function is a value too.** The code can get a closure, call it, and give one back. The program and later code can call it at any time:
@@ -99,7 +101,7 @@ The language has no modules, so the names of the compiler are names of the progr
 | `function add_text!` | `compiler_add_text!` |
 | `const LIBC` | `COMPILER_LIBC` |
 
-Only the names that a program uses have none: `Code`, `CodeException`, `UndefVarError`, `parse_code`, `write_code_text`, `run_code`, `open_own_store` and `COMPILER_HASH`. The list is `NAMES_FOR_PROGRAMS` in [ParserBranch.gl](../../../server/ParserBranch.gl).
+Only the names that a program uses have none: `Code`, `CodeException`, `UndefVarError`, `parse_code`, `parse_written_code`, `convert_julia_code`, `write_code_text`, `run_code`, `open_own_store` and `COMPILER_HASH`. The list is `NAMES_FOR_PROGRAMS` in [ParserBranch.gl](../../../server/ParserBranch.gl).
 
 - The prefix goes to **each** name that the files define, because a program can define any name. A list of the names that meet today is not enough.
 - A field and a variable with the name of a definition get the prefix too. So the server needs no types to write the names, and each use still finds its own definition.
@@ -140,11 +142,9 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
 
 - `run_code` refuses a definition: a `function`, a `macro`, a `struct`, an `abstract type` and a `const`. A closure, such as `x -> x + 1`, is no definition.
 - A variable of the code can have no type, as in `x::Int = 3`.
-- `y = println(x)` is an error, because the call gives no value. In Julia, `y` is `nothing`.
-- When only the run finds the called function, as in `cell.compute(3)`, and it gives no value, the code throws a `MissingFormError`. In Julia, the value is `nothing`
+- `y = println(x)` is an error, because the call gives no value.
+- When only the run finds the called function, as in `cell.compute(3)`, and it gives no value, the code throws a `MissingFormError`
   ([decision 131](../../design/architecture-decisions.md#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)).
-- The last value in a closure with more than one statement needs `return`, also in `x -> (y = 2x; y + 1)`. A `Code` does not say whether the statements stood in parentheses or in lines, and a block of lines needs it in the program itself
-  ([decision 242](../../design/architecture-decisions.md#242-one-expression-gives-its-value-and-a-block-of-lines-gives-a-value-only-with-return)).
 - A keyword of a closure can not have the name of a given value that is also a name of the language, such as `length`: `run_code` throws a `CodeException`.
 - The code can call a function of [the library](../library/library.md) only when the store of the program has it.
 - Without a hook, only Ctrl-C stops new code that does not end.
