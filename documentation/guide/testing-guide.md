@@ -66,7 +66,7 @@ memory limit. The command finds these files by the names in `load_helpers`: each
 
 ### The prepared store
 
-`TestProgramTest`, `ReaderProgramTest` and the five files of `SERVER_TEST_PARTS`, such as `ServerProgramTest`, run programs that hold the compiler or the server. A new store checks and compiles all of it, which costs more than the tests of one file. So the command makes one
+`TestProgramTest`, `ReaderProgramTest` and the seven files of `SERVER_TEST_PARTS`, such as `ServerProgramTest`, run programs that hold the compiler or the server. A new store checks and compiles all of it, which costs more than the tests of one file. So the command makes one
 store before the files, in a process of its own ([prepare-store.jl](../../test/prepare-store.jl)), and each of these files starts with a copy ([PreparedStore.jl](../../test/PreparedStore.jl)):
 
 - The store has the branch `server` with all files of `server/groups`. It also has the helpers of `test/server-groups` and the first file with tests there, whose run makes the machine code of the server.
