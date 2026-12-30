@@ -701,6 +701,54 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "an error in an own comparison with a written result type blocks only the tests that can call it" begin
+        # No answer about the type of a call reads the body of such a method, so the check of a body names the methods that the run can call.
+        program = """
+            struct Label
+                text::String
+            end
+            function hide(value)::Any
+                return value
+            end
+            function call_two(f, a, b)
+                return f(a, b)
+            end
+            function test_open()
+                return isequal(hide(1), hide(1))
+            end
+            function test_elements()
+                return isequal(Any[1], Any[1])
+            end
+            function test_value()
+                return call_two(isequal, 1, 1)::Bool
+            end
+            function is_same(a::Union{Int,Label}, b::Union{Int,Label})
+                return isequal(a, b)
+            end
+            function test_union()
+                return is_same(1, 1)
+            end
+            function test_known()
+                return isequal(1, 1)
+            end
+            """
+        method(name, body) = "function Base.:($name)(a::Label, b::Label)::Bool\n    return $body\nend\n"
+        with_both_servers() do ask
+            list_blocked(answer) = Set(String(found[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"error_in\"", answer))
+            ask("set"; input = program)
+            for name in ("==", "isequal"), is_new in (true, false)
+                is_new || ask("set"; input = method(name, "a.text == b.text"))
+                answer = ask("set"; input = method(name, "a.word == b.text"))
+                @test list_blocked(answer) == Set(["open", "elements", "value", "union"]) && contains(answer, "\"error_in\": \"$name(Label, Label)\"")
+                answer = ask("test", "--all")
+                @test contains(answer, "\"passed\": 1, \"problems\": []") && !contains(answer, "a fault in the server")
+                ask("set"; input = method(name, "a.text == b.text"))
+                @test contains(ask("test", "--all"), "\"passed\": 5, \"problems\": [], \"blocked\": []")
+                ask("delete", "$name(Label, Label)")
+            end
+        end
+    end
+
     @testset "the result of a test depends on each selection without a winner whose exception it takes" begin
         # Two methods fit the open values, and none wins. A `catch` takes the exception, so the test passes, and it must run again when an edit gives the call another end.
         program = """

@@ -3084,6 +3084,9 @@ function find_function_value_type!(checker::FunctionChecker, node::Node)
     names = program.names
     # The call of the value can run each method. The search for the callers of a method finds this body as a reader of the list.
     ask(program, ASK_METHODS, get_list_name(names, node.name))
+    if node.name == NAME_ISEQUAL
+        ask(program, ASK_METHODS, get_list_name(names, NAME_EQUAL))
+    end
     if node.name == NAME_PUSH && !check_ambiguous_method!(checker, node, get_slot!(names, NAME_PUSH, [NAME_ANY, NAME_ANY]))
         return 0
     end
@@ -3617,6 +3620,10 @@ function find_open_method_type!(checker::FunctionChecker, node::Node, name::Int,
     if (is_in_place || name == NAME_BOOL || find_open_operation(name, length(types)) == OPERATION_OTHER_COUNT) &&
        length(find_possible_methods(program, slot)) == 0
         return NO_METHOD
+    end
+    if name == NAME_ISEQUAL
+        # The run can call a method of `==` too. The search for the callers of this method finds the body as a reader of the selection.
+        ask(program, ASK_SELECTION, make_selection_slot(names, SELECT_SLOT_START, get_slot!(names, NAME_EQUAL, types)))
     end
     if !check_ambiguous_method!(checker, node, slot)
         return 0
