@@ -8,6 +8,8 @@ const NOTE_DIGITS = 4                        # an integer that is not written in
 const NOTE_TEXT = 5                          # a text in `"""…"""`, or a text or a character with a letter by its number, such as `"\x41"`, with its
                                              # quotes (`get_written_text`)
 const NOTE_FORM = 6                          # the short form of a construct, by its sign: `=` for a method without `function` and `end`, and for an update such as `x += 1`;
+                                             # in code for a macro, `begin` for a function `name(x) = begin … end` or `x -> begin … end`, `function` or `do` for a function inside another
+                                             # one or without a name that starts with this word, `return` for `x -> return value`, and `->` for each other `x -> value`;
                                              # `<` for a chain of comparisons such as `low <= x < high`, at its `&&`; `≤`, `≥` or `≠`
                                              # for a comparison with this sign; a space for a product without a sign, such as `2x`; at a loop, `=` for `for i = 1:3`,
                                              # and a `,` before it when the head of the loop around it has this loop too, as in `for i in 1:3, j in 1:3`
@@ -27,6 +29,7 @@ mutable struct NoteReader
     comments::Vector{Token}
     next::Int                                # the first comment that has no node yet
     notes::Vector{Note}
+    is_in_macro_code::Bool                   # whether the walk is in the code of a `quote` or in a part of a macro call
 end
 
 # Read the notes of a definition, whose nodes have their numbers. `stop` is the place after its last comment.
@@ -201,15 +204,19 @@ function read_spellings!(reader::NoteReader, node::Node)
         return
     elseif kind == NODE_BREAK
         return                               # its count is not in the text
-    elseif kind == NODE_CALL || kind == NODE_ASSIGNMENT || kind == NODE_FOR || kind == NODE_FUNCTION
+    elseif kind == NODE_CALL || kind == NODE_ASSIGNMENT || kind == NODE_FOR || kind == NODE_FUNCTION || kind == NODE_CLOSURE
         form = get_form(reader, node)
         if form != ""
             push!(reader.notes, Note(node.number, NOTE_FORM, form))
         end
     end
-    for child in node.children
-        read_spellings!(reader, child)
+    is_in_macro_code = reader.is_in_macro_code
+    for index in 1:length(node.children)
+        # The first part of a `quote` is its code, and the other ones are the values of the function around it.
+        reader.is_in_macro_code = is_in_macro_code || kind == NODE_MACRO_CALL || kind == NODE_QUOTE && index == 1
+        read_spellings!(reader, node.children[index])
     end
+    reader.is_in_macro_code = is_in_macro_code
 end
 
 # Whether an integer has only digits and no zero before them, so that its text is the usual one.
@@ -228,12 +235,58 @@ end
 # The text of the note of a node with a short form, or "".
 function get_form(reader::NoteReader, node::Node)
     kind = node.kind
-    if kind == NODE_CALL && length(node.children) == 2
+    if reader.is_in_macro_code && (kind == NODE_FUNCTION && is_written_function(node) || kind == NODE_CLOSURE && !is_loop_closure(node))
+        return get_function_form(reader, node)
+    elseif kind == NODE_CALL && length(node.children) == 2
         return get_operation_form(reader, node)
     elseif kind == NODE_ASSIGNMENT && is_update(node) || kind == NODE_FUNCTION && is_written_function(node) && has_short_text(reader, node) && has_short_statement(node.children[3])
         return "="
     elseif kind == NODE_FOR
         return get_loop_form(reader, node)
+    end
+    return ""
+end
+
+# Whether the parser made a closure from the value of a loop such as `f(x) for x in items`. The value is then its whole text.
+function is_loop_closure(node::Node)
+    block = node.children[3]
+    return node.name == 0 && length(block.children) > 0 && block.first == node.first
+end
+
+# The form of a function in code for a macro. Julia gives a macro another tree for `name(x) = begin … end` than for `function name(x) … end`, and for each form of a function without a
+# name, so each one keeps its form.
+function get_function_form(reader::NoteReader, node::Node)
+    block = node.children[3]
+    if is_word_at(reader.text, node.first, "@async")
+        # The function of a task starts at the `@`, and its value can start with a word such as `function`.
+        if has_written_begin(reader, block)
+            return "begin"
+        end
+        return ""
+    end
+    start = find_code_start(reader, node)
+    if is_word_at(reader.text, start, "function")
+        if node.kind == NODE_CLOSURE
+            return "function"
+        end
+        return ""
+    elseif node.name == 0 && is_word_at(reader.text, start, "do")
+        return "do"
+    elseif has_written_begin(reader, block)
+        return "begin"
+    elseif node.name == 0 && length(block.children) == 1
+        statement = block.children[1]
+        if has_written_return(block)
+            return "return"
+        elseif statement.kind == NODE_FOR && peek_byte(reader.text, statement.first) == 64
+            # In parentheses, no `for` stands behind a mark such as `@inbounds`.
+            return "begin"
+        end
+        return "->"
+    elseif !has_short_statement(block) || has_written_return(block)
+        return "begin"
+    elseif node.kind == NODE_FUNCTION
+        return "="
     end
     return ""
 end
@@ -400,6 +453,20 @@ function has_short_statement(block::Node)
         statement = get_guarded_statement(statement)
     end
     return statement.kind == NODE_ASSIGNMENT || gives_no_value(statement)
+end
+
+# Whether the block of a closure or of a task is a `begin … end` of the text. A value such as the tuple of `begin … end, 1` can start with this word too, and it starts with its block.
+function has_written_begin(reader::NoteReader, block::Node)
+    return is_word_at(reader.text, block.first, "begin") && (length(block.children) == 0 || block.children[1].first != block.first)
+end
+
+# Whether a block has one statement and this is a `return` with its word. In `x -> value`, the word is not in the text.
+function has_written_return(block::Node)
+    if length(block.children) != 1 || block.children[1].kind != NODE_RETURN
+        return false
+    end
+    statement = block.children[1]
+    return length(statement.children) == 0 || statement.first != statement.children[1].first
 end
 
 # Whether a value would be a statement behind the `->` of a closure (`make_value_block`). In the tree of the printer, a `NODE_MARK` is around a value with a mark.

@@ -6312,6 +6312,8 @@ const NAMES::Vector{String} = String[]
 
 - **The tree is that of the long form.** A note beside it names the written form, as it does for `1_000` ([decision 39](#39-a-comment-stands-beside-the-tree)). The key of the code comes from the tree, so an edit of the form alone compiles nothing
   and runs no test. The checker, the facts and the machine code learn no new form but the next two.
+- **In code for a macro, a function with a name always keeps its form,** and one without a name does too ([decision 328](#328-a-function-in-code-for-a-macro-keeps-its-written-form)). There, a note also names `f(x) = begin … end`, and the word `function` of a function inside another one, because Julia gives a macro another tree for each form. In the code of a
+  function, both are the same local function, and one with many lines prints with the word `function`.
 - **A value that the long form names two times is a node of its own, `NODE_KEPT`.** `low <= read(file) < high` is `low <= (kept 1 read(file)) && (kept 1) < high`. The first use runs the value, and the second one reads the result. A name or a
   literal needs no such node, but the list of an index with an `end` always gets one: in `items[end] += change()`, Julia reads the variable `items` one time, also when `change` gives it another list. So the order of the steps is that of
   Julia, and the machine code needs no memory for the value.
@@ -7438,6 +7440,25 @@ proposal of the assistant.
 - **Rejected: the rule only for a variable with a `local`.** The same program with an assignment on one path before the `try` would stay an error, and the message could not say why.
 - **Rejected: the old error with a hint to `size = try … end`.** It gives one variable a value, and not two, and each text from a package of Julia needs a change by hand.
 - **Shown by:** "a variable that gets its value in each part of a `try` has it behind the `try`, as in stock Julia" in [BlockValueTest.jl](../../test/BlockValueTest.jl) and `test_reader_checks_the_paths_through_a_try` in [ReaderTest.gl](../../test/ReaderTest.gl).
+
+## 328. A function in code for a macro keeps its written form
+
+**Built** in [Note.gl](../../compiler/Note.gl) and [Printer.gl](../../compiler/Printer.gl). **The owner** decided on 2026-12-30 that code for a macro keeps the form that the person wrote: `->`, `function` or `do`. The rest is a proposal of the assistant.
+[The rules of the macros](../package/compiler/language.md#macros) say it for a user.
+
+- **The problem:** `show` and `save` write one closure in one form. They wrote `@m (function (x) … end) b` as `@m x -> … b`, and `map(x -> begin … end, a)` in a `quote` as `map(a) do x … end`. For Giulia, each of them is the same closure. But Julia gives a macro
+  another tree for each form, so a macro that looks at the form does something else after a `save`.
+- **The rule "one closure has one printed form" holds for all other code.** There, no macro sees the form.
+- **A note beside the tree names the form,** as it does for a function with a name ([decision 241](#241-a-short-form-has-the-tree-of-the-long-one-and-a-note-keeps-it)). It is `->`, `begin`, `return`, `function` or `do`. The tree is the same for all of them, so an edit of the form alone compiles
+  nothing. Code outside of a macro gets no such note, so its definitions need no more memory.
+- **`begin` and `return` are forms of their own.** `x -> begin … end` has a block with many lines. `x -> return value` has a `return` in the tree of Julia, and `x -> value` has none.
+- **`x -> return value` prints in parentheses,** because Julia reads `h(x -> return value, 1)` as a closure that returns a tuple.
+- **`x -> @inbounds for … end` prints as `x -> begin @inbounds for … end end`,** with the same tree in Julia, because the reader takes no `for` behind a mark in parentheses.
+- **A closure that the parser makes has no note:** the one of a rule such as `f(x) for x in items`, and the one of `@async value`. Their text is no function.
+- **Rejected: one form for each closure also there, and a rule that says so.** A macro of an existing package could then stop to work after a `save`, with no message.
+- **Rejected: the text of the call as the person wrote it.** A rename changes names in the call, and a merge joins two versions of it. Both work on the tree.
+- **Shown by:** "a macro gets the tree of Julia for each form of a function, also from the printed text" in [WrittenCodeTest.jl](../../test/WrittenCodeTest.jl), `test_function_without_a_name_in_code_for_a_macro_keeps_its_form` in [MacroTest.gl](../../test/MacroTest.gl),
+  `test_shown_forms_of_functions_change_nothing` in [MacroServerTest.gl](../../test/MacroServerTest.gl), and the comparison `printer`, which compares the form of each function in random texts with macros.
 
 ## 330. A call that never comes back can stand in the place of a value
 

@@ -283,10 +283,30 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     # The printer writes a `return` in a closure as `x -> value`, and the tree of Julia has no block for `x -> (value;)`.
     closures = ["f(a) = x -> begin\n return $value\nend" for value in ("(a = 2x;)", "(a = :(b);)", "(2x;)", "(a = 2x; a)")]
     @test all(text -> find_printer_fault(text) === nothing, closures)
+    # An operator takes a list when it is a function of the language, also in code for a macro.
+    call_with_list(sign) = ["function f(a)\n return $sign(a...)\nend", "f(a) = :($sign(a...))"]
+    @test compare_readers(mapreduce(call_with_list, vcat, ["+", "-", "!", "==", "<", "÷", "in", "=>"])) == (; accepted = 16, rejected = 0, stricter = 0, different = 0)
+    @test compare_readers(mapreduce(call_with_list, vcat, ["===", "!==", "isa", "<:", ">:", "::", "≤"])) == (; accepted = 0, rejected = 14, stricter = 0, different = 0)
+    # Julia gives a macro another tree for each form of a function, so the printed function has the form of the text.
+    long = "g(x) = begin\n y = x\n y\nend"
+    functions = ["@m $long b", "@m if a\n $long\nend", "@m (function g(x)\n return x\nend) b", "@m (function g(x)\n y = x\n y\nend) b", "f(a) = :($long)", "f(a) = quote\n for x in a\n $long\n end\nend", "f(a) = quote\n \$(g(x -> begin\n y = x\n return y\nend))\nend", "@m (function (x)\n y = x\n y\nend) b",
+                 "struct A\n x::Int\n \"a\"\n function A(x::Int)\n  return new(x)\n end\nend", "@noinline function f(x)\n return x\nend", "f(a) = g(@inline(begin\n h(x) = begin\n  y = x\n  return y\n end\n h(a)\nend))"]
+    @test all(text -> find_printer_fault(text) === nothing, functions)
+    @test map(list_function_forms, functions) == [["="], ["="], ["function"], ["function"], ["="], ["="], [], ["function"], [], [], []]
+    closures = ["@m (x -> begin\n y = x\n y\nend) b", "f(a) = :(map(x -> x, a))", "f(a) = quote\n map(a) do x\n  y = x\n  y\n end\nend", "@m @n(function (x)\n x\nend)", "f(a) = map(x -> begin\n y = x\n return y\nend, a)"]
+    @test all(text -> find_printer_fault(text) === nothing, closures)
+    @test map(list_function_forms, closures) == [["->"], ["->"], ["->", "do"], ["function"], []]
     write_text(value) = "function f(x)\n return \"a$value b\"\nend"
     @test compare_readers(map(write_text, ("\$in", "\$(+)", "\$(in)", "\$( (in))"))) == (; accepted = 1, rejected = 1, stricter = 0, different = 0)
     stricter = ["function f(x. ..)\n return x\nend", "function f(x)\n return g(x..  .)\nend", "@m struct A\n \"a\" \"b\"\n x::Int\nend", "@m struct A\n \"a\" x::Int\nend"]
     @test compare_readers(stricter) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)
+    # Julia ends a condition behind a quoted operator, and the call after it is the first statement of the block. The rule holds for no other place and hides no other error.
+    conditions = ["function f(a)\n $start a &&$operator$rest\n  g(a)\n end\nend" for (start, rest) in ("if" => "g(a)", "while" => "can_take(a.b, a)", "if a\n elseif" => "g!(a)") for operator in (":!", ":+")]
+    @test compare_readers(conditions) == (; accepted = 0, rejected = 0, stricter = 6, different = 0)
+    message = "`:!g(a)`: this is not in the language"
+    @test ends_with_quoted_operator(conditions[1], [message])
+    @test !ends_with_quoted_operator(conditions[1], [message, "a value is missing before `)`"]) && !ends_with_quoted_operator(conditions[1], ["`:+g(a)`: this is not in the language"])
+    @test !ends_with_quoted_operator("function f(a)\n if a\n  h(a, :!g(a))\n end\nend", [message])
     # The language has no definition in parentheses, and no message says it for these three.
     enclosed = ["(const A = Int, 1)", "(# c\n const A = 1)", "(mutable struct A\n x::Int\nend)", "(abstract type A end)"]
     @test compare_readers(enclosed) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)

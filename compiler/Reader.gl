@@ -235,7 +235,7 @@ end
 
 # Give the nodes their numbers, and each definition its notes.
 function read_notes!(reading::Reading, comments::Vector{Token})
-    reader = NoteReader(reading.text, comments, 1, Note[])
+    reader = NoteReader(reading.text, comments, 1, Note[], false)
     reading.comment = take_text_comment!(reader, reading.definitions[1].tree)
     for definition in reading.definitions
         number_nodes!(definition.tree, 1)
@@ -2839,7 +2839,7 @@ function check_list_call!(reader::PathReader, node::Node, assigned::Vector{Bool}
         check_condition_name!(reader.reading, node.name, node.line)
         if is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_address_type(names, node.name) || node.name == NAME_ENUMERATE || node.name == NAME_ZIP ||
            node.name == NAME_HASMETHOD || node.name == NAME_INVOKE
-            add_code_error!(reader.reading, node, combine_texts(["the call of `", get_text(names, node.name), "` with a list is not in the language yet; give it each value"]))
+            add_code_error!(reader.reading, node, describe_refused_list(names, node.name))
         elseif node.name == NAME_WITH
             add_code_error!(reader.reading, node, WITH_FORM)
         end

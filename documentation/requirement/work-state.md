@@ -118,13 +118,9 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 347, 348, 349, 350, 361, 375, 376, 378 | `choose-by-tuple-parts` | place 22 |
 | 57, 100, 345, 352, 353, 355, 362, 368, 369, 374, 377, 379, 381 | `ten-repairs` | place 24 |
 | 325 | `new-code-in-a-program` | place 29 |
-| 346 | `variables-of-blocks` | its land |
-| 252 | `calls-that-never-come-back` | its land |
 | 265, 358 | in work by "Giulia ranges and lists" | its land |
 | 266, 388 | `abstract-vector-value` | its land |
-| 271, 354 | `search-in-braces` | its land |
-| 327, 383, 389 | `macro-prints` | its land |
-| 384, 385, 386 | in work by "Giulia compatibility" | their lands |
+| 384 | in work by "Giulia compatibility" | its land |
 | 387 | `edit-own-program` | its land |
 | 323 | `compiler-says-what-it-needs` | its land |
 | 107 | no branch | no land brings it: the repair changes only the server in Julia, so the fault stays open until that server is gone |
@@ -157,7 +153,6 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 201 | the loop `1:fieldcount(typeof(value))` for a value without fields ends in the server | |
 | 295 | the server in Julia stops with `KeyError: key "Closure " not found` when a closure with an error goes to a method with a type parameter. The server in Giulia gives the correct answer. | `const TABLE::Int = call_it(() -> missing_size)`, where `call_it(compute::F)::Int where {F}` calls `compute()` |
 | 261 | a dictionary that gets a value of a wrong type can end the run, and no `catch` sees it. A `Vector{Int}` in a place of a `Vector{Function}` ends the run too, and Julia throws a `MethodError`. | `DictionaryValueWithOtherType.jl` |
-| 271 | `NamedTuple{(:a, :b)}((1, 2))` whose result nobody uses stops the compiler | |
 
 **A program that Julia takes, and Giulia refuses.**
 
@@ -171,7 +166,6 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 218 | an own method such as `Base.Float64(::S)` makes `isapprox` of the library report an error | |
 | 219 | Giulia and Julia do not agree about three unusual texts | the random comparison `reader` |
 | 236 | `giulia build` refuses a start function that ends with `return nothing` | |
-| 252 | the result of a call can not be used when each method that fits always throws | |
 | 263 | `Box{T}(value)` with a `T` that only the run knows, when a second method with one argument exists | |
 | 266 | an open value for a field `AbstractVector`, when the program has its own `convert` for such types | `ConvertOfTheEditor.jl` |
 | 273 | a constructor with a default value does not take the place of the shorter one | |
@@ -205,9 +199,8 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 253 | the reader takes `const (+) = 1` | |
 | 318 | `show` and the list of the callers name an exact code that nothing calls any more | a program from "Giulia type parameters" |
 | 322 | the text of an exception shows a function as its type: `width <: Int` gives `TypeError(:<:, "", Type, typeof(width))`, and Julia gives `TypeError(:<:, "", Type, width)` | a call from "Giulia text and number" |
-| 390 | code for a macro prints in another form with the same meaning, such as `f(x)` for `f(x::Any)`, so a macro of Julia gets another tree. No macro runs yet. | random texts of "Giulia macro" |
 | 323 | a default value with a list and a loop, such as `squares = [x * x for x in items]`, takes a hint out of a later error message of the method. The repair is on `compiler-says-what-it-needs`. | a program of 5 lines from "Giulia facts" |
-| 327 | in code for a macro, `g(x) = begin` with lines prints as `function g(x)`, which means something else there. A `let` and a block with a mark such as `@inbounds` do the same. No macro runs yet, so no program gets a wrong result. The repair belongs before step 3 of the macros. | one of 21,000 random texts of "Giulia compatibility" |
+| 390 | in code for a macro, some forms print in another form with the same meaning, for example `f(x::Any)` as `f(x)` and `f(a, k = 1)` as `f(a; k = 1)`. Julia gives a macro another tree for them. No macro runs in Giulia yet. [The rules of the macros](../package/compiler/language.md#macros) have the list. | 334 of 11,504 random texts with macros |
 | 329 | an own function with the name and the types of a function of the library replaces the one of the library, when the library was there first. So an own `isspace` changes the result of `strip`, without a message. In the other order, both stand beside each other, as [decision 56](../design/architecture-decisions.md#56-the-library-is-our-own-code-and-only-its-hard-parts-are-copies) says. The owner decided on 2026-12-29 that the library gets no special rule. Step 3 of [the names and versions](../../plan/pending/a-name-belongs-to-a-namespace.md) closes this fault. | `OwnNameOfLibrary.jl` |
 
 **A cost, a test or a tool.**
@@ -226,7 +219,7 @@ number of parameters), 169 (a method that calls itself with deeper and deeper ty
 
 ## The next free numbers
 
-A branch can hold a number that `main` does not have yet. So ask the coordinator for a number, and do not take one from `main`. The number 290 is used: it was an operator as the name of a field, and Giulia refuses that on purpose. The number 305 is kept for a red `NewServerTest` at GitHub, if its cause is not fault 300. The number 307 is used: it was a false alarm of the comparison `own-errors` with the seed 202612290529, and no fault of the compiler.
+A branch can hold a number that `main` does not have yet. So ask the coordinator for a number, and do not take one from `main`. The number 290 is used: it was an operator as the name of a field, and Giulia refuses that on purpose. The number 305 is kept for a red `NewServerTest` at GitHub, if its cause is not fault 300. The number 307 is used: it was a false alarm of the comparison `own-errors` with the seed 202612290529, and no fault of the compiler. The number 389 is used: Julia takes `if found &&:!g(found)`, because it ends the condition behind the quoted operator, and Giulia refuses this text. The owner decided on 2026-12-30 that the parser stays as it is, and the comparison `reader` knows the difference.
 
 | Kind | Next free |
 | --- | --- |
