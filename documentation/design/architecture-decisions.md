@@ -7059,3 +7059,21 @@ as `TMPDIR` ([how it works](../guide/testing-guide.md#how-the-test-command-works
 - **Rejected: a store that takes the changed files as an edit.** An edit costs less than a new store. But the outcome of a test could then depend on the history of the store.
 - **Shown by:** "the parts of the files have each file one time" and "a file has a limit, and the sum of all files has none" in [WorkersTest.jl](../../test/WorkersTest.jl), and "each thing that makes the prepared store changes its key" in
   [ServerProgramTest.jl](../../test/ServerProgramTest.jl).
+
+## 322. A name belongs to a namespace, and each definition has versions
+
+**Planned** in [the plan](../../plan/pending/a-name-belongs-to-a-namespace.md), and not built. **The owner** made the model on 2026-12-29 and 2026-12-30, one point at a time. [Names, groups and versions](names-and-versions.md) describes it. The way to build it is a
+proposal of the assistant, and the owner approved it with the plan on 2026-12-30.
+
+- **What it says:** a function has no name of its own. A namespace gives it a word, and in one namespace a word means one thing. A group is only an ordered view. A definition can stand in many of both, and has a default one of each. A version of a function covers the exact versions of its
+  methods, and it never changes. A method and a call refer to a function without a version.
+- **Why:** today a new function of an agent can take the place of a function of the library that has the same name, with no message. And the small number in `isspace₄₂` says neither what the function is nor whether two of them are related.
+- **The library has no special rule.** The owner: "I think the library shouldn't be handled specially".
+- **It takes the place of the small number of [decision 44](#44-a-name-has-its-number-only-where-the-name-is-not-enough),** when it is built. Until then, decision 44 holds.
+- **`using`, `import` and `export` are operations on the store,** and no words of the language. A text of a program has none of them, and also no `module`.
+- **Rejected: a new text always makes a new function when only the library has the name.** It is a special rule for the library.
+- **Rejected: a link that sees each new word at once,** as `using` in Julia. A word could then change its meaning without an edit. The owner: a link "can point to a version so we spare the copy".
+- **An edit moves a link itself** when it uses a new word of the other namespace and each used word still means the same thing. The move makes a new version of the own namespace. Without this rule, 18.5 % of the last 712 commits of ProjecturEd
+  with code would need a command.
+- **Rejected: a call that names a version of the function.** Each change of a function would then change each caller up to the start of the program.
+- **Shown by:** nothing yet. Step 1 of the plan is a probe with the modules of ProjecturEd.

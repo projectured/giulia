@@ -1,4 +1,4 @@
-# The variables of the environment of the process with the functions of Julia for `ENV`, the home folder, the name of the user, and the number of the process.
+# The variables of the environment of the process with the functions of Julia for `ENV`, the home folder, the name of the user, the number of the process, and the count of the processors.
 # Each one calls the C library. A test that uses one of them needs `declares(outside_effect)`, because all of them are the outside.
 
 struct EnvDict₈₃₇₄
@@ -167,6 +167,18 @@ end
 
 function getpid₈₃₈₄()::Int32
     return ccall((:getpid, LIBC), Int32, ())
+end
+
+# The number of the question of C how many processors work.
+const PROCESSOR_QUESTION₉₆₀₃ = 84
+
+# How many processors the system has, also when this process can use only some of them. Julia has it as `Sys.CPU_THREADS`.
+function count_processors₉₆₀₄()::Int
+    count = ccall((:sysconf, LIBC), Int, (Int32,), Int32(PROCESSOR_QUESTION))
+    if count < 1
+        return 1
+    end
+    return count
 end
 
 # How many bytes the texts of a user of the system get at first, and the numbers of two errors: C has no memory, and the texts need more bytes.

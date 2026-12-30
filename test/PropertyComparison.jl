@@ -1,8 +1,8 @@
 # Random programs with own methods of `getproperty`, `setproperty!`, `hasproperty` and `propertynames`, compared with stock Julia, and random edits of these methods, compared with a new program.
 #
 # A program has 3 to 6 structs below one abstract type. Each field holds a value, a cell or another struct, and only structs before it, so each run ends. The own methods have the forms of the editor: the value in a cell,
-# an exception for one name, a name that goes on to the value inside, a new value from the name, and an error for a name. The program reads and writes each name on a known struct, on a value of an open type, and with a
-# name that is a value.
+# an exception for one name, another name in the place of a name, a name that goes on to the value inside, a new value from the name, and an error for a name. An own `setproperty!` can take only values of one type, also beside one for all values. The program
+# reads and writes each name on a known struct, on a value of an open type, and with a name that is a value, and it writes values whose type is known and values whose type only the run knows.
 
 load_helpers("LanguageRun", "LanguageText")
 
@@ -95,6 +95,9 @@ list_cells(type) = [name for (name, field_type) in type.fields if field_type == 
 
 make_test(names) = join(("name === :$name" for name in names), " || ")
 
+"Whether a use can write a text to a name of a struct. The field of the name can have the type `Int`, which takes no text."
+takes_text(type, name) = !any(==(name => "Int"), type.fields)
+
 function make_property_struct(random, index)
     fields = [name => rand(random, ("Int", "String", "Any", "Cell", "Cell")) for name in shuffle(random, PROPERTY_NAMES)[1:rand(random, 1:3)]]
     index == 1 && return PropertyStruct("S1", rand(random, Bool), fields, nothing, 0)
@@ -112,7 +115,7 @@ function make_property_methods(random, type::PropertyStruct, known::Dict{String,
     texts = String[]
     names = [first.(type.fields); type.inner === nothing ? String[] : ["inner"]]
     reads, cells = copy(names), rand(random, Bool) ? list_cells(type) : String[]
-    form = rand(random, ("plain", "cells", "cells", "exception", "error", "made", "property", "function", type.inner === nothing ? "cells" : "handed", type.inner === nothing ? "exception" : "handed"))
+    form = rand(random, ("plain", "cells", "cells", "exception", "error", "renamed", "made", "property", "function", type.inner === nothing ? "cells" : "handed", type.inner === nothing ? "exception" : "handed"))
     special = rand(random, PROPERTY_NAMES)
     field = rand(random, first.(type.fields))
     head = "function Base.getproperty(x::$(type.name), name::Symbol)::Any\n"
@@ -124,6 +127,9 @@ function make_property_methods(random, type::PropertyStruct, known::Dict{String,
     elseif form == "error"
         push!(texts, "$head    if name === :$special\n        error(string(\"no \", name))\n    end\n$(write_read(cells))    return getfield(x, name)\nend\n")
         setdiff!(reads, [special])
+    elseif form == "renamed"
+        push!(texts, "$head    if name === :$special\n        name = :$field\n    end\n$(write_read(cells))    return getfield(x, name)\nend\n")
+        union!(reads, [special])
     elseif form == "made"
         push!(texts, "$head    return string(name, tell(getfield(x, :$field)))\nend\n")
         reads = copy(PROPERTY_NAMES)
@@ -142,14 +148,17 @@ function make_property_methods(random, type::PropertyStruct, known::Dict{String,
         union!(reads, known["S$(type.holder)"].reads)
     end
     writes = type.is_mutable ? [name for (name, field_type) in type.fields if field_type in ("Int", "Any")] : String[]
-    kind = rand(random, ("plain", "cells", "count", "special"))
+    kind = rand(random, ("plain", "cells", "typed", "typed", "special"))
     cells, head = list_cells(type), "function Base.setproperty!(x::$(type.name), name::Symbol, value)\n"
     if kind == "cells" && !isempty(cells)
         rest = type.is_mutable ? "setfield!(x, name, value)\n    return value" : "error(string(\"no change of \", name))"
         push!(texts, "$head    if $(make_test(cells))\n        getfield(x, name)[] = value\n        return value\n    end\n    $rest\nend\n")
         union!(writes, cells)
-    elseif kind == "count" && type.is_mutable
-        push!(texts, "$(replace(head, "value)" => "value::Int)"))    setfield!(x, name, value + 1)\n    return value\nend\n")
+    elseif kind == "typed" && type.is_mutable
+        # Another method, or the language, writes a value that this method does not take.
+        value_type, stored = rand(random, ("Int" => "value + 1", "String" => "string(value, \"!\")"))
+        push!(texts, "$(replace(head, "value)" => "value::$value_type)"))    setfield!(x, name, $stored)\n    return value\nend\n")
+        rand(random, Bool) && push!(texts, "$head    setfield!(x, name, value)\n    return value\nend\n")
     elseif kind == "special" && !isempty(cells)
         push!(texts, "$head    getfield(x, :$(first(cells)))[] = string(name)\n    return nothing\nend\n")
         writes = copy(PROPERTY_NAMES)
@@ -180,10 +189,14 @@ end
 function write_property_uses(type::PropertyStruct, methods::PropertyMethods)
     reads = ["shown = string(shown, \" $name \", tell(x.$name), tell(getproperty(x, :$name)))" for name in methods.reads]
     writes = ["x.$name = 40\n    setproperty!(x, :$name, 41)" for name in methods.writes]
+    text_writes = [name for name in methods.writes if takes_text(type, name)]
+    write_all(value) = join(("x.$name = $value\n    " for name in text_writes))
     questions = ["shown = string(shown, hasproperty(x, :$name))" for name in [PROPERTY_NAMES; "extra"; "inner"]]
     lists = "shown = string(shown, list_names(propertynames(x)), list_names(propertynames(x, true)))"
     return ["function read_$(type.name)(x::$(type.name))::String\n    shown = \"$(type.name)\"\n    $(join([reads; questions; lists], "\n    "))\n    return shown\nend\n",
-            "function write_$(type.name)(x::$(type.name))::String\n    $(join([writes; "return read_$(type.name)(x)"], "\n    "))\nend\n"]
+            "function write_$(type.name)(x::$(type.name))::String\n    $(join([writes; "return read_$(type.name)(x)"], "\n    "))\nend\n",
+            "function write_text_$(type.name)(x::$(type.name))::String\n    $(write_all("\"text\""))return read_$(type.name)(x)\nend\n",
+            "function write_value_$(type.name)(x::$(type.name), value)::String\n    $(write_all("value"))return read_$(type.name)(x)\nend\n"]
 end
 
 "The functions of a program that use a value of an open type, and those that a test calls."
@@ -194,9 +207,11 @@ function write_open_uses(types, methods)
         push!(texts, "function open_$name(value)::String\n    try\n        return tell(value.$name)\n    catch exception\n        return describe(exception)\n    end\nend\n",
               "function item_$name(item::Item)::String\n    try\n        return tell(getproperty(item, :$name))\n    catch exception\n        return describe(exception)\n    end\nend\n")
         # The edit refuses a write that no struct can take.
-        any(method -> name in method.writes, methods) && push!(texts, "function change_$name(value)::String\n    value.$name = 60\n    return open_$name(value)\nend\n")
+        any(method -> name in method.writes, methods) && push!(texts, "function change_$name(value)::String\n    value.$name = 60\n    return open_$name(value)\nend\n",
+                                                               "function put_$name(value, new_value)::String\n    value.$name = new_value\n    return open_$name(value)\nend\n")
     end
-    known = join("    shown = string(shown, read_$(type.name)(make_$(type.name)()), write_$(type.name)(make_$(type.name)()))\n" for type in types)
+    known = join("    shown = string(shown, read_$(type.name)(make_$(type.name)()), write_$(type.name)(make_$(type.name)()), write_text_$(type.name)(make_$(type.name)()))\n" *
+                 "    shown = string(shown, write_value_$(type.name)(make_$(type.name)(), 42), write_value_$(type.name)(make_$(type.name)(), \"new\"))\n" for type in types)
     push!(texts, "function run_known(text::String)\n    shown = text\n$known    return shown\nend\n")
     names = join((":$name" for name in PROPERTY_NAMES), ", ")
     opens = join("        shown = string(shown, \" $name \", open_$name(value), item_$name(value::Item), hasproperty(value, :$name))\n" for name in PROPERTY_NAMES)
@@ -213,7 +228,8 @@ function write_open_uses(types, methods)
             return shown
         end
         """)
-    writes = join("    shown = string(shown, change_$name(make_item($index)), write_named(make_item($index), :$name, 70))\n" for (index, method) in enumerate(methods) for name in method.writes)
+    writes = join("    shown = string(shown, change_$name(make_item($index)), write_named(make_item($index), :$name, 70), put_$name(make_item($index), 80)$(takes_text(types[index], name) ? ", put_$name(make_item($index), \"new\")" : ""))\n"
+                  for (index, method) in enumerate(methods) for name in method.writes)
     push!(texts, "function run_writes(text::String)\n    shown = text\n$writes    return shown\nend\n")
     return texts
 end
@@ -389,11 +405,4 @@ function compare_open_property_edits(random, count, edit_count)
         end
         return compare_edited_answers(random, "", write_program(), edit!, edit_count; types = ASKED_TYPES)
     end; init = Any[])
-end
-
-"Compare random programs with own properties with stock Julia, and random edits of their methods with new programs."
-function compare_properties(random, program_count, edited_count, edit_count)
-    found = [compare_property_programs(random, program_count); compare_property_edits(random, edited_count, edit_count); compare_open_property_edits(random, edited_count, edit_count)]
-    foreach(((text, differences),) -> println("These differ: ", join(differences, '\n'), "\nin the program:\n$text\n"), found)
-    return (; programs = program_count, edits = 2 * edited_count * edit_count, different = length(found))
 end
