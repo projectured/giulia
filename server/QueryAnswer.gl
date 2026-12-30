@@ -306,10 +306,16 @@ function answer_compare(store::Store, holder::Holder, old_branch::String, query:
 end
 
 # A change between two programs, with the name that the answer gives to its thing.
-struct ComparedChange
+mutable struct ComparedChange
     kind::ThingChange
     slot::String
+    shown::String                            # the change as the answer says it, or "" when nobody asked for it yet: see `find_shown_change!`
 end
+
+# The fewest characters of a change in an answer with lines without those of its name, and the fewest more when the text of the thing changed: `{"slot": "", "change": "bound"}`, and
+# `, "lines": [{"line": 2, "old": [], "new": [""]}]`. An entry of an answer counts two characters more.
+const SMALLEST_CHANGE = 33
+const SMALLEST_LINES = 48
 
 # How each thing of the compared parts differs in the two programs, in the order of the names.
 function list_compared_changes(bound::BoundProgram, changed::ChangedThings, parts::ComparedParts)
@@ -323,7 +329,7 @@ function list_compared_changes(bound::BoundProgram, changed::ChangedThings, part
             if kind.change == "removed"
                 slot = show_names(changed.old_bound, kind.slot)
             end
-            push!(changes, ComparedChange(kind, slot))
+            push!(changes, ComparedChange(kind, slot, ""))
             # Two things can have the same slot, such as a method that went away and a new one.
             push!(keys, combine_texts([slot, "\n", get_text(bound.program.names, load_thing!(bound, index).number)]))
         end
@@ -335,17 +341,59 @@ function list_compared_changes(bound::BoundProgram, changed::ChangedThings, part
     return sorted
 end
 
-# Write each change with its lines. The lines of a definition are those that an agent sees in the two programs.
+# Write each change with its lines. The lines of a definition are those that an agent sees in the two programs. The search for the lines needs both texts, so it ends as soon as the
+# rest can not fit: the answer has the lines of all changes, or of none.
 function write_compared_things!(writer::JsonWriter, entries::AnswerEntries, bound::BoundProgram, changed::ChangedThings, changes::Vector{ComparedChange})
-    open_list!(writer)
+    sizes = Int[]                            # the fewest characters of each entry
+    rest = 0                                 # those of the entries that are not written yet, together
+    text_count = 0                           # how many of these can have lines
     for change in changes
-        if is_open(entries)
-            add_entry!(writer, entries, describe_compared_thing(bound, changed, change.kind, change.slot))
-        else
+        push!(sizes, count_letters(change.slot) + SMALLEST_CHANGE)
+        rest = rest + sizes[length(sizes)]
+        if can_have_lines(change.kind)
+            text_count = text_count + 1
+        end
+    end
+    has_line_sizes = false
+    open_list!(writer)
+    place = 1
+    while place <= length(changes) && is_open(entries)
+        if !has_line_sizes && entries.size + rest + SMALLEST_LINES * text_count > entries.limit
+            has_line_sizes = true
+            for later in place:length(changes)
+                if has_surely_lines!(bound, changed, changes[later])
+                    sizes[later] = sizes[later] + SMALLEST_LINES
+                    rest = rest + SMALLEST_LINES
+                end
+            end
+        end
+        if entries.size + rest > entries.limit
             leave_out!(entries)
+        else
+            rest = rest - sizes[place]
+            if can_have_lines(changes[place].kind)
+                text_count = text_count - 1
+            end
+            add_entry!(writer, entries, describe_compared_thing(bound, changed, changes[place]))
+            place = place + 1
         end
     end
     close_list!(writer)
+end
+
+# Whether the entry of a change has the lines that differ, when the texts of the thing do.
+function can_have_lines(kind::ThingChange)
+    return kind.change == "changed" || kind.change == "bound"
+end
+
+# Whether the entry of a change has lines, as far as the contents say it without the texts.
+function has_surely_lines!(bound::BoundProgram, changed::ChangedThings, change::ComparedChange)
+    kind = change.kind
+    if !can_have_lines(kind) || !has_other_words(changed.old_bound, changed.old_indices[kind.place], bound, changed.indices[kind.place])
+        return false
+    end
+    change.shown = kind.change
+    return true
 end
 
 # ---------------------------------------------------------------------------------------------------------- the short forms of a comparison
@@ -389,7 +437,7 @@ function group_compared_changes(bound::BoundProgram, changed::ChangedThings, cha
             place = length(groups)
             set_value!(places, group, place)
         end
-        push!(groups[place].slots[find_change_number(find_shown_change(bound, changed, kind))], change.slot)
+        push!(groups[place].slots[find_change_number(find_shown_change!(bound, changed, change))], change.slot)
     end
     sorted = ChangedGroup[]
     for index in compute_text_order(keys)
@@ -399,17 +447,15 @@ function group_compared_changes(bound::BoundProgram, changed::ChangedThings, cha
 end
 
 # The change of a thing as the answer with the lines says it: a definition with another content and the same text has a name that means another thing.
-function find_shown_change(bound::BoundProgram, changed::ChangedThings, kind::ThingChange)
-    index = changed.indices[kind.place]
-    old_index = changed.old_indices[kind.place]
-    if kind.change != "changed" && kind.change != "bound"
-        return kind.change
-    elseif has_other_words(changed.old_bound, old_index, bound, index)
-        return kind.change
-    elseif show_compared_text(changed.old_bound, old_index) == show_compared_text(bound, index)
-        return "bound"
+function find_shown_change!(bound::BoundProgram, changed::ChangedThings, change::ComparedChange)
+    if change.shown == "" && !has_surely_lines!(bound, changed, change)
+        place = change.kind.place
+        change.shown = change.kind.change
+        if can_have_lines(change.kind) && show_compared_text(changed.old_bound, changed.old_indices[place]) == show_compared_text(bound, changed.indices[place])
+            change.shown = "bound"
+        end
     end
-    return kind.change
+    return change.shown
 end
 
 # Whether the texts of two definitions surely differ, although nobody printed them. The contents are the texts with numbers in place of the names of things, so the texts are
@@ -533,7 +579,8 @@ end
 
 # -------------------------------------------------------------------------------------------------------------- the lines of a comparison
 
-function describe_compared_thing(bound::BoundProgram, changed::ChangedThings, kind::ThingChange, slot::String)
+function describe_compared_thing(bound::BoundProgram, changed::ChangedThings, compared::ComparedChange)
+    kind = compared.kind
     old_bound = changed.old_bound
     index = changed.indices[kind.place]
     old_index = changed.old_indices[kind.place]
@@ -543,7 +590,7 @@ function describe_compared_thing(bound::BoundProgram, changed::ChangedThings, ki
     old = load_thing!(old_bound, old_index)
     entry = make_json_writer()
     open_object!(entry)
-    write_text_field!(entry, "slot", slot)
+    write_text_field!(entry, "slot", compared.slot)
     if change == "renamed"
         write_text_field!(entry, "change", change)
         write_text_field!(entry, "old_name", get_text(old_bound.program.names, old.name))
@@ -565,11 +612,11 @@ function describe_compared_thing(bound::BoundProgram, changed::ChangedThings, ki
         end
     else
         lines = compare_texts(show_compared_text(old_bound, old_index), show_compared_text(bound, index))
+        compared.shown = change
         if length(lines) == 0
-            write_text_field!(entry, "change", "bound")
-        else
-            write_text_field!(entry, "change", change)
+            compared.shown = "bound"
         end
+        write_text_field!(entry, "change", compared.shown)
         if thing.kind != KIND_GROUP && before.group != thing.group
             write_text_field!(entry, "group", show_changed_names(bound, changed, get_text(bound.program.names, load_thing!(bound, thing.group).number)))
         end

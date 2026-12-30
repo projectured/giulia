@@ -145,6 +145,29 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
         end
     end
 
+    # The search for the lines ends when the rest can not fit, and it must not end when the rest just fits. A text in one of the definitions, the first, a middle or the last one of the
+    # answer, gives the entries together exactly as many characters as the answer can have, and then one more.
+    @testset "the answer has the lines of all changes when they just fit" begin
+        make_works(numbers, sign) = join("function work_$number(x::Int)\n    return x $sign $number\nend\n" for number in numbers)
+        with_program("# group main.gl\n\n" * make_works(100:149, "+") * "function call_work(x::Int)\n    return later_work(x)\nend\n") do ask
+            for (index, name) in enumerate(("a_first", "work_120_more", "z_last"))
+                branch = "agent-$index"
+                fill(count) = ask("set", branch; input = "function $name()\n    return \"$('x'^count)\"\nend\n")
+                ask("branch", branch, "main"), ask("set", branch; input = make_works(100:139, "-")), ask("delete", branch, "work_148")
+                ask("rename", branch, "work_149", "last_work"), ask("set", branch; input = "function later_work(x::Int)\n    return x\nend\n"), fill(1)
+                compare(words...) = ask("compare", "main", branch, words...)
+                measure() = length(match(r"\"changes\": (\[.*\])\}$", compare("--all"))[1])
+                @test Set(change["change"] for change in read_json(compare("--all"))["changes"]) == Set(["added", "removed", "changed", "bound", "renamed"])
+                size = measure()
+                for (count, key) in (ANSWER_LIMIT => "changes", ANSWER_LIMIT + 1 => "groups")
+                    fill(1 + count - size)
+                    @test measure() == count && haskey(read_json(compare()), key)
+                end
+                @test list_names(read_json(compare())) == list_names(read_json(compare("--names", "--all"))) == sort(list_names(read_json(compare("--all"))))
+            end
+        end
+    end
+
     @testset "list and uses take what a definition reaches" begin
         with_program(BILL) do ask
             slots(words...) = [found[1] for found in eachmatch(r"\"slot\": \"([^\"]*)\"", ask(words...))]

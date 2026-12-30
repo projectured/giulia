@@ -5415,7 +5415,8 @@ the assistant. [command-reference.md](../guide/command-reference.md#a-comparison
 
 - **The problem:** an answer has at most 10,000 characters of entries ([decision 133](#133-the-lists-of-an-answer-share-its-room)). The lines of a usual branch do not fit, so the answer had the first definitions and a number for the
   others. An agent did not learn which definitions changed.
-- **Without an option, the answer has the most exact form that fits completely:** the lines, then the names in each group, then the number of changes in each group. An agent that gets names knows that no name is missing.
+- **Without an option, the answer has the most exact form that fits completely:** the lines, then the names in each group, then the number of changes in each group. An agent that gets names knows that no name is missing. The server finds the lines of one change
+  after the other, and stops as soon as the changes that are left can not fit, also with their shortest entries.
 - **`--names` and `--counts` name a form, and this form stays.** An agent that reads the answer with a program gets the form that it knows, and `left_out` says what is missing.
 - **A part has one rule for each query:** `--in` and `--reached-by` select definitions of a program, and `uses`, `list` and `compare` take both. In a comparison, a change counts when one of the two programs has the thing in the part. So
   the answer has a definition that went away, and one that a function reaches only since the change.
