@@ -1,6 +1,6 @@
-# Eleven faults are repaired in one land
+# The faults of one night are repaired in one land
 
-> **Status (2026-12-30):** the repairs are built and have their tests. Ten are of the faults that the night of 2026-12-30 and the tests of the converted programs found, and one is of fault 100. The land waits for the branches before it. The user approved the repairs, the land and the push, with the conditions of section 1.
+> **Status (2026-12-30):** the repairs are built and have their tests. Ten are of the faults that the night of 2026-12-30 and the tests of the converted programs found. The repairs of the faults 100, 381 and 57 joined later. The land waits for the branches before it. The user approved the repairs, the land and the push, with the conditions of section 1.
 
 ## 1. The words of the user
 
@@ -19,6 +19,8 @@
   type it has) and way C (leave this repair out: `registry[Int]` stays wrong with no message).
 
 - **2026-12-30, 10:36, "Lands: yes":** the repair of fault 100 of the session "Giulia restrictions" joins this land, with the same conditions and one push.
+- **2026-12-30, 10:46, "Land all and push":** the repair of fault 381 joins this land when its tests pass.
+- **2026-12-30, 12:49, "Lands: yes":** the repair of fault 57 of the session "Giulia restrictions" joins this land.
 
 ## 2. The faults
 
@@ -26,6 +28,7 @@ Each repair is one commit with a test that fails without it.
 
 | Fault | What went wrong | The repair |
 |---|---|---|
+| 57 | the answer about a blocked test named a definition without an error, or none | `error_in` names the first definition with an error that the test can reach |
 | 100 | a test behind `chosen = () -> open_it(Taker(2))` ended with "a fault in the server", because the edit counted no blocked function | the search for the functions that reach an error goes on through the code of a closure |
 | 345 | `one, other = pair` with `pair::Pair{<:Integer,Int}` gave `one` the type `<:Integer`, and the server ended with "the index 1 is outside" | `is_pair_type`: a pair with a limit in its braces gives its parts as a pair without all its types |
 | 352 | a test that ended because two methods fit and none wins did not run again when the function got a method that wins | `select_row` in `runtime/Machine.c` writes the selection into the record before it looks for the winner |
@@ -47,8 +50,10 @@ Each repair is one commit with a test that fails without it.
 - [x] The rule of 362 against `Base.morespecific` of stock Julia: 1,164 pairs of a union and a type, all equal.
 - [x] The near files of the eleven repairs together: 21 files with the first ten, 5,419 checks, and the 10 files that the repair of fault 100 reaches, 4,268 checks. The comparisons `obstacles` with seeds 1 to 3 and
   `histories` with seeds 1 and 2 have no difference.
-- [ ] The later commits of two other sessions are merged: a correction of fault 374 (77e73f9ff: a call with a default value has a certain end only when each method that it can select has it), and the repair of fault
-  381 (2bd535854), which the user approved on 2026-12-30, 10:46, "Land all and push". The near files of both passed on their branches. `ListCallServerTest` and `CompareTest` run again after the merge of `main`.
+- [x] `main` 6c3318cea with the repair of fault 382 is merged, and the repairs of 374 (77e73f9ff), 381 (2bd535854) and 57 (7d0ce6b70).
+- [ ] The last correction of fault 374 (2bd4bb3d6) is merged, after the random programs on it.
+- [ ] No correct program is refused that `main` takes. In 6,000 random programs with calls of lists, 34 are right on `main` and refused with the repair of 374. 32 of them have the message "gives no value".
+- [ ] The near files after these merges.
 - [ ] A new seed. The repair of fault 100 adds a function to the server, so `CloneTest` uses 110 % of its limit with the old seed, and 94 % before the repair.
 - [ ] One seed on `main` with the branches before this land, all tests, and the exact measures against the record of `main`.
 - [ ] The number of the calls in the converted ProjecturEd and IDE that the repairs of 362 and 377 stop. A search in the text found none for 377.
