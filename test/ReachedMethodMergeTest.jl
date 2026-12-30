@@ -79,3 +79,26 @@ end
         end
     end
 end
+
+@testset "a decision with another text needs only what this text uses" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            ask(arguments...; input = "") = first(read_json_value(last(send(arguments...; input))))
+            find_missing(answer) = [entry["definition"] => entry["used_by"] for entry in answer["missing"]]
+            ask("set", "main"; input = OWN * "function order(a, b)\n    return isless(a, b)\nend\n\n" * make_test("order(1, 2)"))
+            foreach(branch -> ask("branch", branch, "main"), ("source", "target", "direct"))
+            ask("set", "source"; input = make_order("Own") * make_test("order(Own(3), Own(1))"))
+            ask("set", "direct"; input = make_order("Own") * make_test("isless(Own(3), Own(1))")), ask("set", "target"; input = make_test("order(1, 3)"))
+            for (source, user) in (("source", "order(Any, Any)"), ("direct", "test_a()"))
+                foreach(branch -> ask("branch", "$branch-$source", "target"), ("taken", "other", "removed"))
+                merge(branch, words...; input = "") = ask("merge", source, "$branch-$source", words..., "--only", "test_a", "--all", "-"; input)
+                @test haskey(ask("merge", source, "taken-$source", "--only", "test_a"), "conflicts")
+                # The text of the source needs the own method, and the answer names it. A text without the call needs nothing.
+                text = source == "source" ? "order(Own(3), Own(1))" : "isless(Own(3), Own(1))"
+                @test (answer = merge("taken"; input = make_test(text)); find_missing(answer) == ["isless(Own, Own)" => [user]] && answer["with_used"] == 1)
+                @test (answer = merge("other"; input = make_test("true")); isempty(find_missing(answer)) && answer["with_used"] == 0)
+                @test (answer = merge("removed", "test_a"); isempty(find_missing(answer)) && answer["with_used"] == 0)
+            end
+        end
+    end
+end

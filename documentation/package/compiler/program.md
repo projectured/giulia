@@ -278,6 +278,8 @@ No text and no call of the test names `isless(Own, Own)`. The test reaches it on
   `isless(Other, Other)` stays away. One type of a union is enough, a type parameter counts with its limit, and a type of the language is always there.
 - **A definition that a text of the target names** and that only the source has comes too, when the search reaches it.
 - **It can bring a method that the test never calls:** the search reaches a type and a call with open values, and the run never brings the two together. The answer lists each such method under `changes`.
+- **For the text of a decision, the answer names only what the text of the source reaches too** (fault 419). An agent decides a conflict with `weigh(Own(1))`. The target has `weigh(Any)`, and only the source has `weigh(Own)`. The program then calls `weigh(Any)`, and `missing` does not
+  name `weigh(Own)`. When no method fits in the target, an error of the definition or of a test shows it.
 - **The search runs only when the source has a definition that can come in this way.** It then needs 3 to 370 ms in a program of 10,000 functions, by the number of the functions that the test reaches.
 
 [MergeAnswer.gl](../../../server/MergeAnswer.gl) finds the things of a small merge, [Merge.gl](../../../compiler/Merge.gl) merges them, and
