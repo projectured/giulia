@@ -425,7 +425,7 @@ function write_shape_test!(writer::LlvmWriter, given::String)
     number = make_label_number!(writer)
     add_line!(writer, ["br i1 ", is_matrix, ", label %matrix", number, ", label %list", number])
     add_label!(writer, "matrix", number)
-    write_limit_stop!(writer, MATRIX_RULE_FORM)
+    write_limit_stop!(writer, MATRIX_LIST_FORM)
     add_label!(writer, "list", number)
 end
 

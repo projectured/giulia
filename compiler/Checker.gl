@@ -3468,7 +3468,7 @@ end
 # The type of the statement that adds an element, while no pass came to it.
 const UNSEEN_ELEMENT = -1
 
-const MATRIX_RULE_FORM = "a list from a rule with the elements of a matrix is a matrix in Julia, and this is not in the language yet; write a loop that fills a `Matrix{T}(undef, size(matrix))`"
+const MATRIX_LIST_FORM = "a list from a rule with the elements of a matrix is a matrix in Julia, and this is not in the language yet; write a loop that fills a `Matrix{T}(undef, size(matrix))`"
 
 # In Julia, `[f(x) for x in matrix]` has the rows and the columns of the matrix, and an `if` or a second `for` makes a list. The run tests a value whose type it alone knows.
 function check_rule_shape!(checker::FunctionChecker, node::Node)
@@ -3481,7 +3481,7 @@ function check_rule_shape!(checker::FunctionChecker, node::Node)
     if type == 0 || type == NEVER || is_unknown_type(checker.program.names, type)
         return
     elseif is_subtype(checker.program, type, NAME_ABSTRACT_MATRIX)
-        add_check_error!(checker, node, MATRIX_RULE_FORM)
+        add_check_error!(checker, node, MATRIX_LIST_FORM)
     elseif is_open_type(checker.program, type) && can_meet(checker.program, type, NAME_ABSTRACT_MATRIX)
         loop.type = NAME_ABSTRACT_MATRIX
     end
