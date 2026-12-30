@@ -7,6 +7,7 @@ digraph plan_map_language {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  A2N [label="A2 · tuples of each length", group=A];
   P4 [label="Port 4 · the JSON editor\n(in a real window)", group=P];
   A3 [label="A3 · arguments\nparts 1 to 6 are done", group=A];
   C4D [label="C4 · dictionaries", group=C];
@@ -64,7 +65,6 @@ digraph plan_map_language {
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   H3 [label="Struct as a function 3 ·\nshort forms, such as ==(x)\n(half is done)"];
-  A2N [label="A2 · tuples of each length\n(first half done)", group=A];
 
   // a step -> a step that needs it
   B1 -> B2 -> B3 -> B4;

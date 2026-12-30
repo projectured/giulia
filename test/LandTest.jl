@@ -1,6 +1,7 @@
 # The command that lands a branch, `.github/land.sh`, the jobs of an entry in the workflow, the start of the night run, `.github/start-night.sh`, the known causes of its differences, and the check of each day, `check-test-files.sh`. A repository in a folder stands for GitHub, and a
 # program `gh` gives the results. An entry has no result while the file `held` names a file of its branch. An entry with a file `red` did not pass, and each
-# other one is green. The command of a branch in the file `cut-off` gets no answer. For the check, a program `julia` gives the text of the file `answer`.
+# other one is green. The number of a run is its commit. The file `faulty` names the files of the branches whose runs have a red job before their end, and
+# `stopped` the runs that a command stopped, which GitHub refuses when there is a file `refused`. The command of a branch in the file `cut-off` gets no answer. For the check, a program `julia` gives the text of the file `answer`.
 
 load_helpers("KnownDifferences")
 
@@ -9,16 +10,21 @@ const SHARE_COMMAND = joinpath(dirname(@__DIR__), ".github", "share-work.jl")
 const NIGHT_COMMAND = joinpath(dirname(@__DIR__), ".github", "start-night.sh")
 const PROGRAM_OF_RESULTS = raw"""
     #!/bin/bash
-    # Without a list, the command asks for the page or the log of a run.
-    [ "$1 $2" = "run list" ] && [[ "$*" != *databaseId* ]] || { echo "the page of the run"; exit 0; }
     cd "$TRIED_FOLDER"
+    # Without a list of commits, the command asks for the page or the log of a run.
+    case "$*" in
+      "run list "*headSha*) ;;
+      "run cancel "*) echo "$3" >> stopped; [ ! -e refused ]; exit ;;
+      "api "*/runs/*/jobs*) commit=${2#*/runs/}; git -C github ls-tree --name-only "${commit%%/*}^2" | grep -qxFf faulty && echo true; exit 0 ;;
+      *) echo "the page of the run"; exit 0 ;;
+    esac
     tr '\0' '\n' < /proc/$PPID/cmdline | grep -qxFf cut-off && exit 1
     echo look >> looks
     git -C github for-each-ref --format='%(objectname)' refs/heads/queue >> seen
     sort -u seen | while read -r commit; do
-      if git -C github ls-tree --name-only $commit^2 | grep -qxFf held; then echo "$commit waiting"
-      elif git -C github ls-tree --name-only $commit | grep -qx red; then echo "$commit red"
-      else echo "$commit green"; fi
+      if git -C github ls-tree --name-only $commit^2 | grep -qxFf held; then echo "$commit waiting $commit"
+      elif git -C github ls-tree --name-only $commit | grep -qx red; then echo "$commit red $commit"
+      else echo "$commit green $commit"; fi
     done
     """
 
@@ -31,7 +37,8 @@ const PROGRAM_OF_COUNTS = raw"""
 
 """
 Call a function with a folder that has the repository `github` and a clone `work` with some branches, and with functions for the clone. A branch adds a file
-with its name. `hold` names the files of the branches whose entries have no result, and `cut_off` the branches whose commands get no answer of GitHub.
+with its name. `hold` names the files of the branches whose entries have no result, `add_red_job` those of the branches whose runs have a red job, and `cut_off` the branches whose commands get no
+answer of GitHub.
 """
 with_queue(action, branches...) = mktempdir() do folder
     settings = ["PATH" => "$folder:$(ENV["PATH"])", "TRIED_FOLDER" => folder, "GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_CONFIG_SYSTEM" => "/dev/null",
@@ -48,14 +55,16 @@ with_queue(action, branches...) = mktempdir() do folder
     run_git("push", "-q", "origin", "main")
     foreach(branch -> add_branch(branch, branch), branches)
     hold(files...) = write(joinpath(folder, "held"), join(files .* "\n"))
+    add_red_job(files...) = write(joinpath(folder, "faulty"), join(files .* "\n"))
     cut_off(branches...) = write(joinpath(folder, "cut-off"), join(branches .* "\n"))
     hold()
+    add_red_job()
     cut_off()
     start_command(command) = open(pipeline(ignorestatus(addenv(Cmd(command; dir = work), settings...)); stderr = joinpath(folder, "errors")))
     start(arguments...) = start_command(`$LAND_COMMAND --pause 0.05 $(collect(arguments))`)
     check_files(arguments...) = finish(start_command(`$CHECK_COMMAND $(collect(arguments))`))
     land(arguments...) = (result = finish(start(arguments...)); (; result.code, text = result.text * read(joinpath(folder, "errors"), String)))
-    action((; folder, run_git, add_branch, hold, cut_off, start, land, check_files))
+    action((; folder, run_git, add_branch, hold, add_red_job, cut_off, start, land, check_files))
 end
 
 "Wait for the end of a command. Return its exit code, and what it printed after the lines that the test read."
@@ -100,6 +109,24 @@ read_state(run_git) = (; files = split(run_git("ls-tree", "--name-only", "origin
             @test [code for (; code) in results] == [0, 1, 0]
             @test contains(results[2].text, "did not pass\nthe page of the run\n") && contains(results[3].text, "so tasks enters again")
             @test read_state(run_git) == (; files = ["facts", "start", "tasks"], entries = [])
+        end
+    end
+
+    @testset "a red job ends the command and the run of its entry before the end of the run" begin
+        with_queue("facts", "faulty", "tasks") do (; folder, run_git, hold, add_red_job, start)
+            hold("facts", "faulty", "tasks")
+            facts, faulty, tasks = map(branch -> (process = start(branch); readline(process); process), ["facts", "faulty", "tasks"])
+            runs = map(branch -> first(split(run_git("ls-remote", "origin", "refs/heads/queue/*-$branch"))), ["faulty", "tasks"])
+            add_red_job("faulty")
+            touch(joinpath(folder, "refused"))
+            # The entry before it has no result, so its fault can be there.
+            (; code, text) = finish(faulty)
+            @test code == 1 && startswith(text, "the tests of queue/5-faulty did not pass\nqueue/3-facts before it has no result yet. ") &&
+                  endswith(text, "the page of the run\nGitHub did not stop the run $(first(runs)), so its jobs that work now go on to their end\n")
+            @test contains(readline(tasks), "GitHub did not stop the run $(last(runs))") && contains(readline(tasks), "so tasks enters again") && contains(readline(tasks), "is entry 2 of the queue")
+            @test readlines(joinpath(folder, "stopped")) == runs && read_state(run_git).files == ["start"]
+            hold()
+            @test finish(facts).code == finish(tasks).code == 0 && read_state(run_git) == (; files = ["facts", "start", "tasks"], entries = [])
         end
     end
 
@@ -224,10 +251,11 @@ read_state(run_git) = (; files = split(run_git("ls-tree", "--name-only", "origin
     end
 end
 
-"The jobs of some works at GitHub, each one with its works. `runs` has the lines of the last runs with the seconds of their works, the oldest run first."
+"The groups of jobs of some works at GitHub, each job with its works. `runs` has the lines of the last runs with the seconds of their works, the oldest run first."
 share_work(works, runs = String[]; messages = devnull) = mktempdir() do folder
     foreach((number, lines) -> write(joinpath(folder, "$(number + 8).tsv"), lines), eachindex(runs), runs)
-    return split.(readlines(pipeline(`$(Base.julia_cmd()) --startup-file=no $SHARE_COMMAND $folder $works`; stderr = messages)))
+    lines = readlines(pipeline(`$(Base.julia_cmd()) --startup-file=no $SHARE_COMMAND $folder $works`; stderr = messages))
+    return NamedTuple(Symbol(first(split(line, '='))) => [split(found[1]) for found in eachmatch(r"\"([^\"]*)\"", line)] for line in lines)
 end
 
 @testset "the jobs of an entry make each round of its comparisons one time" begin
@@ -240,37 +268,42 @@ end
     @test contains(read(joinpath(folder, ".github", "workflows", "tests.yml"), String), " comparison/compare.jl \"\$kind\" --land ")
 
     works = ["test-files"; random_kinds; command_kinds]
-    seconds = Dict(work => 60 + 37 * place % 300 for (place, work) in enumerate(works))
+    seconds = Dict(work => 40 + 37 * place % 300 for (place, work) in enumerate(works))
     seconds["test-files"], seconds[first(command_kinds)] = 3000, 900
     times = join("$work\t$count\n" for (work, count) in seconds)
-    jobs = share_work(works, [times])
+    groups = share_work(works, [times])
+    jobs = reduce(vcat, groups)
     # A kind of the commands has no parts. The parts of each other work are all there, one time.
+    get_work(part) = first(split(part, ':'))
     parts = sort!(reduce(vcat, jobs))
     for work in works
-        found = [part for part in parts if first(split(part, ':')) == work]
+        found = [part for part in parts if get_work(part) == work]
         @test found == [work] || !(work in command_kinds) && sort(found) == sort(["$work:$part/$(length(found))" for part in eachindex(found)])
     end
     count_seconds(part) = (words = split(part, ('/', ':')); seconds[words[1]] / (length(words) == 1 ? 1 : parse(Int, words[3])))
-    lengths = [sum(count_seconds, job) for job in jobs]
-    @test first(jobs) == [first(command_kinds)] && all(<=(520), lengths[2:end]) && issorted(round.(Int, lengths ./ 10); rev = true)
+    @test all(job -> job == [first(command_kinds)] || sum(count_seconds, job) <= 520, jobs)
+    # The comparisons by commands do not wait for the build, and the random comparisons wait for the test files.
+    @test keys(groups) == (:early, :first, :second) && issubset(get_work.(reduce(vcat, groups.early)), command_kinds)
+    @test count(job -> any(==("test-files") ∘ get_work, job), groups.first) == length(groups.first) == count(startswith("test-files"), parts) == 10
     # GitHub runs 20 jobs at the same time, so the jobs fill two rounds.
-    @test 20 * 520 < sum(values(seconds)) <= 2 * 20 * 520 && length(jobs) == 40
+    @test 20 * 520 < sum(values(seconds)) <= 2 * 20 * 520 && length(groups.early) + length(groups.first) == length(groups.second) == 20
 
     # Two rounds are the most, also when their jobs become too long. A warning comes when the tests need more than 90 % of the time of these jobs.
     for (seconds_of_all, has_warning) in ((0.88 * 40 * 520, false), (0.92 * 40 * 520, true), (2 * 40 * 520, true))
         messages, factor = IOBuffer(), seconds_of_all / sum(values(seconds))
-        @test length(share_work(works, [join("$work\t$(round(Int, factor * count))\n" for (work, count) in seconds)]; messages)) == 40
+        @test sum(length, share_work(works, [join("$work\t$(round(Int, factor * count))\n" for (work, count) in seconds)]; messages)) == 40
         @test startswith(String(take!(messages)), "::warning::the tests need ") == has_warning
     end
 
-    # A new work counts 100 s. A short entry has jobs of 300 s, and never more than its works.
-    @test share_work(["new", "newer"]) == [["new", "newer"]] && share_work(String[]) == []
-    @test sort(only.(share_work(["new"], ["new\t2400\n"]))) == sort(["new:$part/8" for part in 1:8])
-    @test length(share_work(["new", "proof"], ["proof\t301\n"])) == 2
+    # A short entry has all jobs at the same time. A new work counts 100 s, a job has 300 s, and there are never more jobs than works.
+    @test share_work(["new", "newer"]) == (; early = [], first = [["new", "newer"]], second = []) && share_work(String[]) == (; early = [], first = [], second = [])
+    @test share_work(["proof", "test-files", "language"], ["proof\t100\ntest-files\t200\nlanguage\t9000\n"]) == (; early = [["language"]], first = [["test-files", "proof"]], second = [])
+    @test sort(only.(share_work(["new"], ["new\t2400\n"]).first)) == sort(["new:$part/8" for part in 1:8])
+    @test length(share_work(["new", "proof"], ["proof\t301\n"]).first) == 2
     # When GitHub gives no times of the last runs, the file in the repository still has a time of each long work, so no job is longer than 10 minutes.
-    @test length(share_work(works)) == 40 && share_work(works, ["proof\t301\n"]) != share_work(works) && length(share_work(["test-files"])) >= 8
+    @test sum(length, share_work(works)) == 40 && share_work(works, ["proof\t301\n"]) != share_work(works) && length(share_work(["test-files"]).first) >= 8
     # The middle one of the last five times counts, so the two slow machines and the old time change nothing.
-    @test share_work(["proof"], ["proof\t$count\n" for count in (9000, 9000, 290, 280, 9000, 270, 9000)]) == [["proof"]]
+    @test share_work(["proof"], ["proof\t$count\n" for count in (9000, 9000, 290, 280, 9000, 270, 9000)]).first == [["proof"]]
     # Together the parts have the seeds of the whole comparison.
     @test all(sort!(reduce(vcat, [select_part(1000:999+count, "$part/$parts") for part in 1:parts])) == 1000:999+count for parts in 1:4, count in (4, 8, 24, 200))
 end
