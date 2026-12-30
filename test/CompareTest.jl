@@ -133,6 +133,14 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
             for words in (("Line",), ("Line.count",), ("Line.amount",), ("--reached-by", "compute_line"), ("--reached-by", "Line"))
                 @test list_names(read_json(ask("compare", "main", "agent-b", words...))) == ["Line.amount"]
             end
+            # `compute_line` still uses the deleted constant, and its number means it in this branch. In the other branch, it is back with another name.
+            ask("branch", "agent-c", "main"), ask("delete", "agent-c", "PRICE"), ask("branch", "agent-d", "agent-c")
+            deleted = match(r"PRICE[₀-₉]+", ask("show", "agent-c", "compute_line")).match
+            ask("set", "agent-d", "bill.gl"; input = "const $deleted = 250"), ask("rename", "agent-d", "PRICE", "COST")
+            for words in ((deleted,), ("COST",), ("--reached-by", deleted), ("--reached-by", "compute_line")), (branches, change) in (("agent-c", "agent-d") => "added", ("agent-d", "agent-c") => "removed")
+                @test [(change["slot"], change["change"]) for change in read_json(ask("compare", branches..., words...))["changes"]] == [("COST", change)]
+            end
+            @test list_names(read_json(ask("compare", "agent-c", "agent-d", deleted, "--in", "bill.gl"))) == []
             for (words, message) in (("nothing",) => "the two programs have no nothing", ("--in", "nothing.gl") => "the two programs have no group nothing.gl",
                                      ("--reached-by", "nothing") => "the two programs have no nothing", ("bill.gl",) => "bill.gl is a group, and --in takes the groups",
                                      ("--reached-by", "bill.gl") => "bill.gl is a group, and --in takes the groups")

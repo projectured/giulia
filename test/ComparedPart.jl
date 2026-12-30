@@ -45,10 +45,12 @@ function list_model_definitions(checked::CheckedProgram, name)
     return add_function_lines!(found, program)
 end
 
-"Whether a program has a thing in the part of an answer. An empty list and `nothing` take no thing away."
+"""
+Whether a program has a thing in the part of an answer. An empty list and `nothing` take no thing away. A thing that the program deleted is in no group, and a name with its number, such
+as `limit₅`, means it while a definition uses it.
+"""
 function is_in_model_part(checked::CheckedProgram, thing, names, groups, reached)
     group = find_model_group(checked, thing)
-    group === nothing && return false
     isempty(groups) || any(name -> group in find_things(checked, name), groups) || return false
     thing = find_model_definition(checked.program, thing)
     isempty(names) || any(name -> thing in list_model_definitions(checked, name), names) || return false
@@ -87,7 +89,10 @@ function compare_random_part(random, server, folder, old_branch, branch, choose_
         isempty(known) && return Set{String}()
         is_good, answer = ask("list", name, "--reached-by", known..., "--all")
         is_good || error("the server does not list what $known reach in $name: $answer")
-        return add_function_lines!(Set(thing for definition in answer["definitions"] for thing in find_things(checked, definition["slot"])), checked.program)
+        found = Set(thing for definition in answer["definitions"] for thing in find_things(checked, definition["slot"]))
+        # The list has no deleted thing, and the name of one means it.
+        union!(found, (thing for start in known for thing in find_things(checked, start) if find_model_group(checked, thing) === nothing))
+        return add_function_lines!(found, checked.program)
     end
     has_unknown = any(name -> all(checked -> isempty(find_things(checked, name)), (before, after)), [names; groups; starts])
     changes = filter(read_compared_changes(before, after, whole["changes"])) do (; thing)
