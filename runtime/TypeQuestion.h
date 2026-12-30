@@ -113,7 +113,7 @@ static const char *read_type_name(char **table, int64_t type) {
     return name_type(table, type);
 }
 
-// `nameof(f)` for the type of a function: the name in `typeof(f)`. And `nameof(typeof(f))`, which has a `#` before this name, as in Julia. The type of a closure has a made name with numbers in Julia,
+// `nameof(f)` for the type of a function: the name in `typeof(f)`. And `nameof(typeof(f))`, which has a `#` before this name, as in Julia. Both are `:Colon` for the function `:`. The type of a closure has a made name with numbers in Julia,
 // which can change with each session. Here it is `#closure 2 of make_page` for `closure 2 of make_page(Int)`, and `#closure 1 of (::Label)` for a closure of the method of a value.
 static RARE int64_t find_function_name(char **table, int64_t type, bool is_type) {
     static const char START[] = "typeof(", METHOD_START[] = " of ";
@@ -122,6 +122,8 @@ static RARE int64_t find_function_name(char **table, int64_t type, bool is_type)
     if (strncmp(name, START, sizeof START - 1) == 0) {
         name += sizeof START - 1;
         size = strlen(name) - 1;
+    } else if (strcmp(name, "Colon") == 0) {
+        return find_name_symbol(table, name, (int64_t)strlen(name));
     } else {
         if (!is_type) stop_field(table, "`nameof` has no name for a closure; it takes a type or a function with a definition");
         // The first byte of the method can be the parenthesis of `(::Label)(Int)`.

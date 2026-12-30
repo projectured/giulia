@@ -2644,7 +2644,11 @@ function parse_sign_value!(parser::Parser)::Node
         return parse_macro_call!(parser)
     elseif start.name == NAME_COLON
         take_token!(parser)
-        if is_adjacent(parser) && is_sign(get_token(parser), NAME_LEFT_PARENTHESIS) && !has_only_sign(parser, get_token(parser))
+        next = get_token(parser)
+        if is_sign(next, NAME_COMMA) || is_sign(next, NAME_RIGHT_PARENTHESIS) || is_sign(next, NAME_RIGHT_BRACKET) || is_sign(next, NAME_SEMICOLON)
+            # `:` alone is the function, as in `matrix[:, 1]` and `(:)`.
+            return finish_node(parser, start, NODE_NAME, NAME_COLON, Node[])
+        elseif is_adjacent(parser) && is_sign(next, NAME_LEFT_PARENTHESIS) && !has_only_sign(parser, get_token(parser))
             return parse_quoted_value!(parser, start)
         elseif is_adjacent(parser)
             node = parse_symbol!(parser, start)

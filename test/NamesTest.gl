@@ -134,6 +134,7 @@ function test_names_have_their_texts()
         NamedText(NAME_ABSTRACT_ARRAY, "AbstractArray"),
         NamedText(NAME_ABSTRACT_VECTOR, "AbstractVector"),
         NamedText(NAME_ABSTRACT_MATRIX, "AbstractMatrix"),
+        NamedText(NAME_COLON_TYPE, "Colon"),
         NamedText(NAME_ARRAY, "Array"),
         NamedText(NAME_MATRIX, "Matrix"),
         NamedText(NAME_NOTHING, "nothing"),
