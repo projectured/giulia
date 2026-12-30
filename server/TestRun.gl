@@ -329,14 +329,18 @@ function add_reached_slots!(program::Program, kind::Int, slots::Vector{Int}, rea
     names = program.names
     type_call = get_number!(names, TYPE_CALL_SLOT)
     each_type = get_number!(names, EACH_TYPE_SLOT)
+    in_braces = get_number!(names, BRACES_CALL_SLOT)
     index = length(list) + 1
     waiting = Int[]
     described = Int[]
+    forms = Int[]
     add_new_slots!(slots, reached, list)
     while index <= length(list)
         direct = Int[]
         for named in read_code_slots(program, find_question_text!(program, get_slot_kind(program, kind, list[index]), list[index]))
-            if !is_type_call_block(names, named)
+            if has_slot_start(names, named, FORMS_SLOT_START) && is_type_call_block(names, list[index])
+                push!(forms, named)
+            elseif !is_type_call_block(names, named)
                 push!(direct, named)
             elseif is_type_slot(names, list[index])
                 push!(described, named)
@@ -350,6 +354,9 @@ function add_reached_slots!(program::Program, kind::Int, slots::Vector{Int}, rea
             add_new_slots!(waiting, reached, list)
             if find_value(reached, each_type) != 0
                 add_new_slots!(described, reached, list)
+            end
+            if find_value(reached, in_braces) != 0
+                add_new_slots!(forms, reached, list)
             end
         end
     end

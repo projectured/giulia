@@ -414,7 +414,7 @@ function names_run_type(names::TextTable, parent::Node, node::Node)
         return parent.name == NAME_ISA || parent.name == NAME_IDENTICAL || parent.name == NAME_NOT_IDENTICAL || parent.name == NAME_SUBTYPE || asks_type(parent.name) || parent.name == NAME_SUBTYPES ||
                asks_type_fields(parent.name) && !holds_field_of(names, parent, node) || parent.name == NAME_CONVERT || parent.name > LAST_FUNCTION && !has_braces(names, parent.name)
     elseif node.kind == NODE_NAME
-        return parent.kind == NODE_RETURN || parent.kind == NODE_VALUE_CALL
+        return parent.kind == NODE_RETURN || parent.kind == NODE_VALUE_CALL || parent.kind == NODE_SPLAT_TUPLE && parent.children[1] === node
     end
     return node.kind == NODE_CALL && (is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_struct_name(names, node.name) || is_val_in_braces(names, node.name))
 end

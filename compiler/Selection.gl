@@ -325,7 +325,7 @@ end
 
 # Whether a node is a call such as `new{typeof(a), T}(a, b)`.
 function calls_computed_new(node::Node)
-    return node.kind == NODE_VALUE_CALL && node.children[1].kind == NODE_PARAMETERS
+    return node.kind == NODE_VALUE_CALL && node.children[1].kind == NODE_PARAMETERS && node.children[1].name != 0
 end
 
 # The least number of values that a call of `new` in a tree gives, or `count` when none gives fewer.

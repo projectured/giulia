@@ -3541,6 +3541,30 @@ Not in this step: `convert(type, value)` with a type that only the run knows, an
 
 Is [the size of an executable](#the-size-of-an-executable) good enough, so that the build can start? A program with 10 types that can come grows by 3.7 to 9.5 %, and one with 50 types by 11 to 39 %. The land needs a word of its own.
 
+#### What the build found
+
+The build is on the branch `type-as-a-function`, since 2026-12-30. The points are choices of the assistant.
+
+- **The number of the slot `calls Label` stands in the first word of the description of `Label`,** in a half that was always 0. So no description is longer, and the run process finds the constructors of a type with one read.
+- **A type in braces that only the run makes** has the block `calls Box{#T {Any}}`, which the block `forms Box` names. Its entries give the type to the selection, as a call `Box{T}(value)` in a general code does.
+- **A list, `type(values...)` or `action(values...)`,** has a branch for each count up to 12. A longer list ends the run with a clear text.
+- **`kind{V}` is a value.** The check makes the call `%braces(kind, Any[V])` of it, and the run process answers it as each other question about a type. So `value isa kind{V}` works too, and each part in the braces can be an expression, as in `kind{typeof(value)}(value)`.
+  The block `calls Box` ends with the slot of the block `forms Box`, which comes into a file only with such a type.
+
+**The calls that Giulia still refuses,** with the text that the user sees. A *gap* is a form that a later step closes, and a *rule* is a decision of Giulia.
+
+| The call | The text | Why |
+|---|---|---|
+| `make(Bool, 2)` | "Giulia has no call of this type that only the run knows yet, and Julia has one" | rule: `Bool(x)` of a number is not in the language by its name either, which says "write `x != 0`" |
+| `make(String, :a)` | "Giulia has no `String` of `Symbol` yet, and Julia has one" | gap: the call by the name has the same one |
+| `make(Symbol, 1)` | "Giulia has no `Symbol` of `Int64` yet, and Julia has one" | gap: the call by the name has the same one |
+| `Any[T, Box{T}, Two{T,Int}]` in a code for all types, four calls of the test | "the type T in a call that selects its method in the run is not in the language yet: a later part of step 4 of the plan `a call selects its method when the program runs`" | gap: a type parameter as an element of an array. `list = Any[]` and `push!(list, T)` have it too |
+| `make(Vector{Int})`, `make(Vector{Int}, undef, 2)` | "Giulia has no call of this type that only the run knows yet, and Julia has one" | gap: an array type as a function |
+| `make(Union{Nothing,Int}, 1)`, `make(Tuple{Int,Int}, (1, 2))` | the same | gap: the call by the name is not in the language either |
+| `kind{V}` with `Tuple`, `Union`, `NamedTuple`, `Type`, `Val` or `Ref` in `kind` | "types in the braces of Tuple, when only the run knows this name, are not in the language yet" | gap |
+| `kind{V}` with fewer types than `kind` takes, such as `Two{Int}` | "Two with fewer types in its braces than it takes, when only the run knows them, is not in the language yet" | gap: `Two{Int}` by its name is no value either |
+| `result = action(values...)` with a function that gives no value | "the called function gives no value, and the place of its call needs one" | rule: [decision 131](../../documentation/design/architecture-decisions.md#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none) |
+
 ### Two designs for the test sets of ProjecturEd
 
 The owner approved on 2026-12-28 that both are built on a branch, in this order, without a land. The counts come from the fifth run of the platform tests of ProjecturEd and from the kernel tests. Stock Julia gives the results

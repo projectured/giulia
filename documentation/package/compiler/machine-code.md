@@ -129,6 +129,14 @@ machine. So a block has the same bytes in each process, and its key can be the h
   or a closure with keywords has one entry for all calls with keywords, `called f(Vararg{Any}; ...::NamedTuple)`. It also gets the tuple with the names and the values of the keywords
   ([decision 287](../../design/architecture-decisions.md#287-the-call-of-a-value-with-keywords-gives-them-as-one-tuple-with-names)). A new
   closure adds a description, and no list of all closures changes. A struct with a method of its call has such a list too, and its entry is `called ::(AtLeast, Any)` ([decision 142](../../design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)).
+- **A type as a function.** The constructors of the type `Label` stand in a block of their own, `calls Label`, with the form of the list of the calls in a description. Its entry `called Label(Any)` calls the made method `language Label(Any)`, whose text is
+  `return Label(value)`, so the choice of the constructor and each exception are those of the call by the name. The first word of the description of `Label` has the number of this block. The code of `type(value)` looks only at the list in the description of the
+  called value, which a type does not have. The run process then finds the block, and the program goes on with its entry.
+  A type in braces such as `Box{Int}` has a block of its own. The types with the name `Box` that only the run makes share the block `calls Box{#T {Any}}`, which `forms Box` names. Its entries give the type to the selection.
+  The description alone brings no block into a program. A code with `Label` as a value names the block, and the block comes in when a code of the program calls a value that can be a type: this code names the slot `calls of types`. A code that takes the type of a
+  value which only the run knows, such as `typeof(value)`, names the slot `calls of each type`, and then each type with a description has its block.
+- **A type whose parts only the run knows.** The check makes the call `%braces(kind, Any[V])` of `kind{V}`. The run process finds the type `Box{Int}` for the type `Box` and the values, or it makes the type with the block `forms Box`. The last word of the block
+  `calls Box` is the number of the slot `forms Box`, which comes into a program only when a code names the slot `calls of types in braces`.
 - **A struct that is a function.** `function (limit::AtLeast)(value::Int)` is a method of the function `::` of the language, in the slot `::(AtLeast, Int)`, and the struct is its first argument. An answer shows the slot
   as `(::AtLeast)(Int)`. The call `limit(5)` calls this slot, or holds a copy of its code, and the call of a `shape::Shape` calls `select ::(Shape, Int)`
   ([decision 168](../../design/architecture-decisions.md#168-the-call-of-a-struct-is-a-call-of-a-function-of-the-language-with-the-struct-as-its-first-value)).
@@ -234,7 +242,7 @@ step whose method only the run finds, such as `length(values) > 0` with `values:
 `maintains(Box, …)` has a general code of its own, `maintains(Box) where {*}`. A general code calls it for each value that it makes or changes, and for `Pile{T}(items)` it asks the type of the
 new value when the program has a `maintains(Pile{Int}, …)`.
 
-A general code stops where it needs what it does not have yet: at each other place that names a type parameter, such as `T(value)`, at a closure that names one in its arguments or in its result, at
+A general code stops where it needs what it does not have yet: at each other place that names a type parameter, such as `string(T)`, at a closure that names one in its arguments or in its result, at
 `invoke`, at a `new` that leaves a field of a struct that can not change without a value, and at a form that needs a value of an exact type. The run ends there with "not in the language yet" ([Stop.gl](../../../compiler/Stop.gl)). A program can hold such a code without an error, and a run that does not come to the place gives its
 result.
 
@@ -1049,6 +1057,7 @@ A test that needs the exact calls of a program sets the limit to 0. [testing-gui
 | [CMemory.gl](../../../compiler/CMemory.gl) | the check and the code of `unsafe_load`, `unsafe_store!` and `unsafe_string`, and their slots |
 | [Description.gl](../../../compiler/Description.gl) | the description of a type as a constant for LLVM |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types, and the block of their methods |
+| [TypeCall.gl](../../../compiler/TypeCall.gl) | the call of a type that only the run knows: the block `calls Label`, its entries, and the type `kind{V}` |
 | [MadeType.gl](../../../compiler/MadeType.gl) | the types that a general code asks the run process for: the block `forms Box`, the form of a type, and the code that makes and tests a value of such a type |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function with its copies, and the text of each slot without a definition |
 | [Runtime.h](../../../runtime/Runtime.h), [Machine.c](../../../runtime/Machine.c), [OpenOperation.h](../../../runtime/OpenOperation.h) | the same layout of a value and the same machine, as the run process sees them |

@@ -9,15 +9,18 @@
 # The description of `Label` has the number of the slot `calls Label` in its first word, and the run process finds the block with it. The number alone does not bring the block into a
 # program. A code that has `Label` as a value names the slot too, and the block comes in when the program also has a call of a value that can be a type, whose code names the slot
 # `calls of types`. A code that takes the type of an open value, such as `typeof(value)`, names the slot `calls of each type`: then each type with a description has its block.
+# A type before braces that only the run knows, as in `kind{V}(value)`, needs the block `forms Box` too. The block `calls Box` has its number, and the block comes in when the code of such a
+# type names the slot `calls of types in braces`.
 const CALLS_SLOT_START = "calls "
 
-# The entries of these two slots hold nothing, because only the walk over the slots of a program reads their names.
+# The entries of these three slots hold nothing, because only the walk over the slots of a program reads their names.
 const TYPE_CALL_SLOT = "calls of types"
 const EACH_TYPE_SLOT = "calls of each type"
+const BRACES_CALL_SLOT = "calls of types in braces"
 
 function is_type_call_mark(names::TextTable, slot::Int)
     text = get_text(names, slot)
-    return text == TYPE_CALL_SLOT || text == EACH_TYPE_SLOT
+    return text == TYPE_CALL_SLOT || text == EACH_TYPE_SLOT || text == BRACES_CALL_SLOT
 end
 
 # Whether a slot is the block of the calls of a type, such as `calls Label`.
@@ -129,6 +132,13 @@ function compute_type_call_block(program::Program, slot::Int)
         add_counted_calls!(program, calls, type)
     end
     add_calls!(names, calls, slots, words)
+    # The block of a type that takes types in braces ends with the slot of the block for such a type, and each other one with a 0.
+    if type > LAST_SIGN && !has_braces(names, type) && takes_type_parts(program, type)
+        push!(slots, make_selection_slot(names, FORMS_SLOT_START, type))
+        push!(words, combine_texts(["\$", make_number_text(length(slots) - 1)]))
+    else
+        push!(words, "0")
+    end
     if program.worker.needed != 0
         return ""
     end
@@ -206,4 +216,91 @@ end
 
 function note_each_type!(checker::FunctionChecker)
     add_slot!(checker, get_number!(checker.program.names, EACH_TYPE_SLOT))
+end
+
+# ---------------------------------------------------------------------------------------------------------------------- a type whose braces only the run fills
+
+const LIMIT_IN_RUN_PARTS = "a limit such as `<:Item` in the braces of a type that only the run knows is not in the language yet"
+
+# The word in the `TypeError` of Julia for a value before braces that takes no types.
+const BRACES_WORD = "Type{...} expression"
+
+# Whether a node is a type in braces with a part that only the run knows: a variable or a type parameter before the braces, or a variable, a call or another expression in them, as in
+# `kind{typeof(value)}`. The name of `new` and each type of the language but `Vector` take only types there.
+function has_run_parts(reader::PathReader, node::Node)::Bool
+    if node.kind != NODE_PARAMETERS
+        return false
+    elseif node.name == 0 || find_variable(reader, node.name) != 0 || has_number(reader.reading.type_parameters, node.name)
+        return true
+    elseif is_name_of_new(reader.reading.names, node.name) || node.name <= LAST_SIGN && node.name != NAME_VECTOR
+        return false
+    end
+    for part in node.children
+        if stands_for_run_part(reader, part)
+            return true
+        end
+    end
+    return false
+end
+
+function stands_for_run_part(reader::PathReader, part::Node)
+    if part.kind == NODE_NAME
+        return find_variable(reader, part.name) != 0
+    elseif part.kind == NODE_CALL
+        return !is_limit_node(part) && !is_function_type_node(reader, part)
+    end
+    return part.kind == NODE_VALUE_CALL || part.kind == NODE_FIELD || part.kind == NODE_INDEX || has_paths(part) || has_run_parts(reader, part)
+end
+
+# Check such a type. The type before the braces becomes the first child, and the node has no name.
+function check_run_parts!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    if node.name != 0
+        last = node.first + ncodeunits(get_text(reader.reading.names, node.name)) - 1
+        node.children = join_nodes([Node(NODE_NAME, node.name, Node[], node.first, last, node.line, 0, 0, 0)], node.children)
+        node.name = 0
+    end
+    for child in node.children
+        if is_limit_node(child)
+            add_code_error!(reader.reading, child, LIMIT_IN_RUN_PARTS)
+        else
+            check_expression!(reader, child, assigned)
+        end
+    end
+end
+
+# Make the call `%braces(kind, Any[V])` of the type `kind{V}`.
+function make_braces_call!(node::Node)
+    parts = make_node(NODE_TYPED_ARRAY, NAME_ANY, copy_nodes(node.children, 2, length(node.children)))
+    parts.line = node.line
+    parts.number = node.number
+    node.kind = NODE_CALL
+    node.name = NAME_BRACES
+    node.children = [node.children[1], parts]
+end
+
+function find_braces_call_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
+    if types[1] == 0 || types[2] == 0
+        return 0
+    elseif !can_be_type(checker.program, types[1])
+        add_sure_error!(checker, node, combine_texts(["the braces need a type before them, ", describe_value(checker, node.children[1]), " gives ", get_text(checker.program.names, types[1])]))
+        return 0
+    end
+    return NAME_TYPE_TYPE
+end
+
+# The type `kind{V}`. The code tests that the value before the braces is a type, and the run process tests that it takes types in braces. The answer can be a type whose constructors no other
+# code names, so each type with a description has its block.
+function write_braces_call!(writer::LlvmWriter, node::Node)
+    family = node.children[1]
+    value = write_side_value!(writer, family)
+    parts = write_value!(writer, node.children[2])
+    note_node!(writer, node)
+    if needs_type_test(writer.checker.program, family)
+        write_shown_type_error_test!(writer, BRACES_WORD, value, family.type, NAME_TYPE_TYPE, NAME_UNION_ALL)
+    end
+    for mark in [TYPE_CALL_SLOT, EACH_TYPE_SLOT, BRACES_CALL_SLOT]
+        add_slot!(writer.checker, get_number!(writer.checker.program.names, mark))
+    end
+    found = write_type_answer!(writer, node, TYPE_QUESTION_BRACES, write_side_address!(writer, family, value), parts)
+    return write_open_type_value!(writer, node, add_value!(writer, ["inttoptr i64 ", found, " to ptr"]))
 end

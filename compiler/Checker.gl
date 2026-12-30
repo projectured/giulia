@@ -3071,6 +3071,9 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         type = find_constant_type!(checker, node)
     elseif node.kind == NODE_FIELD
         type = find_field_type!(checker, node)
+    elseif node.kind == NODE_PARAMETERS
+        make_braces_call!(node)
+        type = find_call_type!(checker, node)
     elseif node.kind == NODE_INDEX
         type = find_index_type!(checker, node)
     elseif node.kind == NODE_TYPED_ARRAY
@@ -5015,7 +5018,7 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return NAME_NOTHING
     elseif node.name == NAME_REPR
         return find_repr_type!(checker, node)
-    elseif node.name >= NAME_SHOWN && node.name <= NAME_NEEDED_TYPE
+    elseif node.name >= NAME_SHOWN && node.name <= NAME_BRACES
         return find_shown_type!(checker, node, find_argument_types!(checker, node))
     elseif node.name == NAME_APPEND_TEXT
         check_type_of!(checker, node.children[1], get_vector_type(checker.program.names, NAME_UINT8), user)
@@ -5337,6 +5340,8 @@ function find_shown_type!(checker::FunctionChecker, node::Node, types::Vector{In
         return NAME_ANY
     elseif node.name == NAME_NEEDED_TYPE
         return NAME_TYPE_TYPE
+    elseif node.name == NAME_BRACES
+        return find_braces_call_type!(checker, node, types)
     elseif node.name == NAME_PART_TYPE
         return NAME_DATA_TYPE
     end

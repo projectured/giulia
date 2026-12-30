@@ -639,7 +639,9 @@ static bool is_called_type(char **table, const char *called) { return find_julia
 static const int64_t *find_call_list(char **table, const char *called) {
     const TypeDescription *description = (const TypeDescription *)table[get_type(called)];
     if (is_called_type(table, called)) {
-        int64_t slot = (*(const TypeDescription *const *)called)->constructors;
+        const TypeDescription *type = *(const TypeDescription *const *)called;
+        int64_t slot = type->constructors;
+        mark_type(table, find_julia_part(type)->type);
         if (!slot || !table[slot]) return NULL;
         ((char *)table)[-slot] = 1;
         return (const int64_t *)table[slot];

@@ -98,6 +98,7 @@ mutable struct ExecutableLists
     waiting_ends::Vector{Int}                # the slots `ended T` whose function for the text is not in `kept` yet
     waiting_entries::Vector{Int}             # the entries for calls with keywords, while the program has no such call
     waiting_blocks::Vector{Int}              # the blocks of the calls of the types that the program has as values, such as `calls Label`, while no call can reach a type
+    waiting_forms::Vector{Int}               # the blocks such as `forms Box` that only a `calls Box` names, while no code has a type before braces that only the run knows
     ended::Vector{Int}
     seen::Vector{Int}                        # the slots that a code in the file names
     seen_places::NumberMap
@@ -305,6 +306,12 @@ function add_type_blocks!(program::Program, lists::ExecutableLists)
         add_kept!(lists, block)
     end
     lists.waiting_blocks = Int[]
+    if find_value(lists.kept_reasons, get_number!(names, BRACES_CALL_SLOT)) != 0
+        for block in lists.waiting_forms
+            add_kept!(lists, block)
+        end
+        lists.waiting_forms = Int[]
+    end
     if find_value(lists.kept_reasons, get_number!(names, EACH_TYPE_SLOT)) != 0
         for named in lists.named
             if is_type_slot(names, named)
@@ -841,6 +848,8 @@ function read_kept_slot!(program::Program, lists::ExecutableLists, slot::Int)
     for kept in needs.kept
         if is_type_call_block(program.names, kept)
             push!(lists.waiting_blocks, kept)
+        elseif is_type_call_block(program.names, slot) && has_slot_start(program.names, kept, FORMS_SLOT_START)
+            push!(lists.waiting_forms, kept)
         elseif is_type_call_block(program.names, slot) && has_keyword_part(program.names, get_inner_slot(program.names, kept))
             push!(lists.waiting_entries, kept)
         else
@@ -924,7 +933,7 @@ end
 function find_executable_slots(program::Program, starts::Vector{Int})
     names = program.names
     lists = ExecutableLists(Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), REASON_OTHER, WaitingMethod[], PlaceSearch[],
-                            make_number_map(), make_number_map(), MadeTypes(Vector{Int}[], make_number_map(), 0), Int[], Int[], Int[], Int[], Int[], make_number_map(),
+                            make_number_map(), make_number_map(), MadeTypes(Vector{Int}[], make_number_map(), 0), Int[], Int[], Int[], Int[], Int[], Int[], make_number_map(),
                             Vector{Int}[], make_number_map(), make_number_map(), true)
     for slot in starts
         if is_type_slot(names, slot)

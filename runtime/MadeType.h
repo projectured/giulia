@@ -100,8 +100,8 @@ static int64_t get_program_type(int64_t type) { return is_made_type(type) ? get_
 // Whether a slot is that of a type. The server gives each type a name. A block of methods can have names too, with a line end between two, and the slot of a field has no description.
 static bool is_type_number(char **table, Text *const *names, int64_t slot) {
     const Text *name = names[slot];
-    const int64_t *words = (const int64_t *)table[slot];
-    return name && words && words[0] >= DESCRIPTION_STRUCT && words[0] <= DESCRIPTION_REPEATED && !memchr(name->bytes, '\n', name->count);
+    const TypeDescription *description = (const TypeDescription *)table[slot];
+    return name && description && description->kind >= DESCRIPTION_STRUCT && description->kind <= DESCRIPTION_REPEATED && !memchr(name->bytes, '\n', name->count);
 }
 
 // The words of a union do not depend on the order of its members.
