@@ -230,7 +230,7 @@ static bool is_form_value(int64_t key, const int64_t *form) {
 
 // Reads the types of the parts of a tuple type. Returns whether it has the names of the form.
 static bool find_tuple_types(TypeMatch *match, int64_t type, const int64_t *form, TupleTypes *found) {
-    const TypeDescription *description = read_type(match->table, type, match->reads);
+    const TypeDescription *description = read_member(match, type);
     if (*form == TYPE_FORM_TUPLE) return read_tuple_types(description, found);
     const JuliaPart *part = find_julia_part(description);
     if (part->kind != VALUE_NAMED_TUPLE || !has_equal_names(part, find_julia_part(read_type(match->table, form[1], match->reads)))) return false;
