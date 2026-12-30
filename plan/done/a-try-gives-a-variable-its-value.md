@@ -79,5 +79,13 @@ measure(b)              # Julia: the exception. The compiler: the address of the
 - **The cause:** after a loop and after each part of a `try`, the check gives each variable its type from before, and then its whole type to each variable that the block gives a value (`forget_assigned_types!`). This walk
   looked only at assignments, and not at the name of a `catch`. The same gap was in `assigns_variable` and `return_assigned_types!`, which the check of `b isa Int && (try … catch b … end)` uses.
 - **The repair:** `gives_variable` and `list_given_names` in `compiler/Node.gl` say which variables a node gives a value: an assignment, a `try` with a name, and a local function. The three walks use them.
+- **One form stays wrong:** a `try … catch i` in the element of a list from a rule without a written type, when `i` has the exact type `Int` before and the element reads `i` before the `try`. The second element is then the address of the exception as a number, and Julia gives the
+  exception. `main` has this fault too, and more forms of it: also with `Any[…]`, and with a read behind the `catch`. The repair comes on the branch `first-value-from-a-closure` of "Giulia text and number".
+
+  ```julia
+  i = 7
+  list = [(k = i; try; error("three"); catch i; end; k) for j in 1:2]      # Julia: 7 and the exception
+  ```
+
 - **The word of the owner:** two times "Yes" on 2026-12-30: at 18:33 UTC to the repair of fault 405 with its land behind `language-repairs`, and at 22:03 UTC to a repair inside `language-repairs` that lands with that branch.
 - **The tests:** `BlockValueTest` runs 27 forms and 144 small functions beside stock Julia, and `CheckerTest` looks at the type behind each kind of block.

@@ -141,6 +141,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | Fault | What goes wrong | What shows it |
 | --- | --- | --- |
 | 342 | with `Round <: Shape`, `pick(::Union{Type{<:Shape},Type{Round}})` wins against `pick(::Type{<:Union{Round,String}})` for `pick(Circle)`, and Julia takes the other one. The cause: Julia leaves out a member of a union that is below another member. The owner chose the rule of Julia on 2026-12-30, and the repair is in work on `short-unions`. | a program from "Giulia server faults" |
+| 405 | `[(k = i; try; error("three"); catch i; end; k) for j in 1:2]`, where `i` has the type `Int` before: the second element is an address of the memory as a number. The other forms of a `catch` with the name of a variable that the tests have are right. The repair comes on `first-value-from-a-closure`. | programs from "Giulia text and number" |
 | 407 | a test whose process a function of C ends has a wrong outcome: `ccall(:exit, …)` with the number 0 counts as passed | a program from "Giulia server faults" |
 | 401 | `Some([1]) == Some([1])` is `false`, and Julia gives `true`: the library has no `==`, `isequal` and `hash` for `Some` | a call of one line from "Giulia compatibility" |
 | 380 | `Vector{<:Any} === Vector` is true, and Julia gives false. `==` is right. | a program from "Giulia memory profiler" |
