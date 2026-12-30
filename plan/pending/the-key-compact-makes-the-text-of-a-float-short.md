@@ -33,7 +33,8 @@ These things also depend on `:compact` in Julia, and the decision is not about t
 
 - [x] **Step 1:** the digits in the runtime. A comparison of 3,000,000 random floats of each type with `Base.Ryu.writeshortest` of stock Julia has no difference, with the key and without it.
 - [x] **Step 2:** the checker, the print of the language and the code.
-- [ ] **Step 3:** the tests beside stock Julia ([CompactPrintTest.jl](../../test/CompactPrintTest.jl)), and the key in the random comparison `prints`.
-- [ ] **Step 4:** the documents.
+- [x] **Step 3:** the tests beside stock Julia ([CompactPrintTest.jl](../../test/CompactPrintTest.jl)), and the key in the random comparison `prints`. 58 values, 12,000 lines with random floats and 4,800 random values have no difference.
+  The test found a fault of this work: the machine takes each kind of a part from `PART_SHOWN_VALUE` on as a value of an open type, so the short forms stand before it.
+- [x] **Step 4:** the documents.
 - [ ] **Step 5:** the measures: the print of 1,000,000 floats with the key and without it, the size of a small executable that prints one float, and the exact rows. The output without the key must not get slower, and a row that is more than 2 % worse goes to the session "Giulia coordinator".
 - [ ] **Before the land:** a word of the user, the merge with `main`, the seed and the exact run.
