@@ -5,10 +5,11 @@ foreach(load_test_definitions, ("RandomMacro", "RandomOperation", "RandomProgram
 load_test_definitions("Example", "EXAMPLE")
 load_test_definitions("RandomEdit", "EXTRA_TOKENS", "split_tokens", "mutate")
 load_test_definitions("LanguageText", "split_definitions", "CLOSURE_PROGRAM", "TYPE_PARAMETER_PROGRAM", "MAINTAINED_PROGRAM", "MACRO_PROGRAM", "JOINED_TEXT_PROGRAM", "TUPLE_PROGRAM", "TASK_PROGRAM", "NAMED_TUPLE_PROGRAM", "LIST_CALL_PROGRAM", "COMMAND_PROGRAM", "PIECES", "PLACES")
-load_test_definitions("JuliaReader", "JuliaReader", "describe_definitions", "describe_trees", "describe_node", "describe_listed_type", "describe_closure_block", "describe_last_statement", "describe_choice", "find_only_block", "describe_path", "describe_float")
-load_test_definitions("LanguageComparison", "LANGUAGE_RULES", "FORM_RULES", "STRICTER_TEXTS", "CONDITION_IN_VALUE", "CONDITION_WITHOUT_LEVEL", "TEXT_BEFORE_FIELD", "NAME_BEHIND_QUOTED_OPERATOR", "VALUE_ENDS_BEFORE_NAME", "HIDDEN_QUESTION", "OPERATOR_IN_TEXT", "CALLED_SYMBOL", "ENCLOSED_DEFINITION",
+load_test_definitions("RuleTexts")
+load_test_definitions("JuliaReader", "JuliaReader", "describe_definitions", "has_value_mark", "describe_trees", "describe_node", "describe_listed_type", "describe_closure_block", "describe_last_statement", "describe_choice", "find_only_block", "describe_path", "describe_float")
+load_test_definitions("LanguageComparison", "LANGUAGE_RULES", "FORM_RULES", "STRICTER_TEXTS", "CONDITION_IN_VALUE", "CONDITION_WITHOUT_LEVEL", "TEXT_BEFORE_FIELD", "NAME_BEHIND_QUOTED_OPERATOR", "VALUE_ENDS_BEFORE_NAME", "HIDDEN_QUESTION", "OPERATOR_IN_TEXT", "OPERATOR_BEHIND_END", "EMPTY_BLOCK", "CALLED_SYMBOL", "ENCLOSED_DEFINITION",
                        "split_kinds", "has_misread_method", "find_messages", "is_stricter", "JULIA_TOKENS", "compare_random_texts", "describe_reading", "read_text", "BREAK_TOKENS",
-                      "find_wrong_lines", "find_comment_words", "find_printer_fault")
+                      "find_wrong_lines", "find_comment_words", "has_same_description", "find_printer_fault")
 
 "The files of the compiler, in the order of its groups."
 list_compiler_files() = filter(startswith("compiler/"), readlines(joinpath(ROOT_FOLDER, "test", "groups")))

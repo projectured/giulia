@@ -11,7 +11,7 @@ load_compiler_definitions(file, names...) =
 
 load_definitions(joinpath(ROOT_FOLDER, "compiler", "Text.gl"); into = @__MODULE__, change = Giulia.add_condition_checks)
 load_compiler_definitions("Token", "is_digit", "find_open_quote")
-load_definitions(joinpath(ROOT_FOLDER, "compiler", "FixedNames.gl"), ["FIRST_TYPE", "LAST_FUNCTION"]; into = @__MODULE__)
+load_definitions(joinpath(ROOT_FOLDER, "compiler", "FixedNames.gl"), ["FIRST_TYPE", "LAST_FUNCTION", "NAME_ASSIGN", "NAME_QUESTION", "NAME_AND", "NAME_OR"]; into = @__MODULE__)
 load_compiler_definitions("Node", "TextReader", "read_integer")
 load_compiler_definitions("Field", "append_field!", "append_number_field!", "skip_field!", "read_field!", "read_number_field!")
 load_compiler_definitions("Printer")
@@ -32,7 +32,10 @@ struct Node
     kind::Int
     name::Int
     children::Vector{Node}
+    first::Int                               # the place of its first byte in the text, or 0
 end
+
+Node(kind, name, children) = Node(kind, name, children, 0)
 
 const (JULIA_NAMES, JULIA_MACROS, NAMES) = let
     names, macros, lines... = ask_compiler("names")
@@ -48,12 +51,10 @@ find_number(table, text) = get(table.numbers, text, 0)
 get_rank(number) = get(NAMES.ranks, number, 0)   # `read_node` adds the names of a text behind the fixed ones, and only a fixed one has a rank
 get_method_name(names, number) = names.texts[number]
 has_noinline(node) = node.kind == NODE_FUNCTION && last(node.children).kind == NODE_NOINLINE
-is_guard(node) = node.kind == NODE_IF && node.name != 0
-get_guarded_statement(node) = first(node.children[NAMES.texts[node.name] == "&&" ? 2 : 3].children)
 
 # The reader puts the values of a call with a list into one tuple, and its keywords into another one. These functions of the compiler give each value and each keyword of the text.
 const NAME_DOTS = NAMES.numbers["..."]
-for (file, names...) in (("ClosureCheck", "join_nodes"), ("Stop", "copy_nodes"), ("Printer", "open_keywords"), ("Reader", "is_list_of_names", "has_list", "list_given_values"))
+for (file, names...) in (("Node", "is_guard", "is_conditional", "is_enclosed_assignment", "takes_value", "get_guarded_statement"), ("ClosureCheck", "join_nodes"), ("Stop", "copy_nodes"), ("Printer", "open_keywords"), ("Reader", "is_list_of_names", "has_list", "list_given_values"))
     load_definitions(joinpath(ROOT_FOLDER, "compiler", "$file.gl"), collect(String, names); into = @__MODULE__, change = Giulia.add_condition_checks)
 end
 
@@ -83,7 +84,8 @@ function read_node(input)
         name = String(read(input, number))
         number = get_name_number(name)
     end
-    return Node(kind, number, [read_node(input) for _ in 1:parse(Int, readuntil(input, ' '))])
+    first = parse(Int, readuntil(input, ' '))
+    return Node(kind, number, [read_node(input) for _ in 1:parse(Int, readuntil(input, ' '))], first)
 end
 
 # The words of a command, as the checker of the compiler reads them from the text of the literal.
