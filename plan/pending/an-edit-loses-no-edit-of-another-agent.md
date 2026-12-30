@@ -1,0 +1,166 @@
+# An edit loses no edit of another agent
+
+> **Status (2026-12-30):** proposed. The owner asked for this plan on 2026-12-30 ("Yes, write the plan"). The design is a proposal of the assistant. Nobody approved the implementation, and nothing is built.
+> The loss that it repairs is the fault 387.
+
+## 1. The goal
+
+**The rule:** when an agent sends a text, and another agent changed the same definition after the first one read it, the edit is a conflict. No edit goes away without a word.
+
+[Decision 45](../../documentation/design/architecture-decisions.md#45-each-edit-names-the-program-that-it-was-made-from) gives this rule already, when `--from` has the number of the program in which the agent read the text. But the
+number that the agent gets from its own edit, and that the guide tells it to use, is the number of another program.
+
+### 1.1 The loss
+
+Alice and Bob work in the branch `main`. Both read the program 5:
+
+```julia
+function wrap(position::Int)
+    return position % 100
+end
+
+function advance(position::Int)
+    return wrap(position + 1)
+end
+```
+
+| | Command | Today |
+|---|---|---|
+| 1 | Bob changes `wrap` to `% 50`, with `--from 5` | the branch has the program 6 |
+| 2 | Alice changes `advance`, with `--from 5` | The server merges both edits, and the branch has the program 7. The answer says `"program": 7` and names only the change of `advance`. |
+| 3 | Alice changes her text of `wrap`, which has `% 100`, with `--from 7` | **The edit is stored, and the `% 50` of Bob is gone.** With `--from 5`, the answer is a conflict with both texts. |
+
+The numbers in this table are simple ones. A real store counts all programs of all branches together, so they skip.
+
+The guide for an agent says: "The numbers of a branch can skip, so take the number from the last answer instead of counting." Alice did this.
+
+### 1.2 The proof
+
+On 2026-12-30, a script ran these cases with the commands of a store, on `main` 9468ad347. It printed the text of the branch after the steps. In each case, Bob makes his edit after Alice read her text, and Alice sends this text with one change.
+
+| | Alice takes the number from | What she sends | The program of her text | The number that she took |
+|---|---|---|---|---|
+| 1 | the answer of her own edit of `advance` | `wrap`, which Bob changed | a conflict, exit code 1 | **stored, exit code 0: the text of Bob is gone** |
+| 2 | the answer of her own edit of another group | the group with `--whole`, to which Bob added `turn` | not run | **stored, exit code 0: `turn` is deleted.** The answer names it as removed. |
+| 3 | the answer of `uses` | `wrap`, which Bob changed | not run | **stored, exit code 0: the text of Bob is gone** |
+| 4 | the answer of `giulia merge`, which brought the change of Bob from the common branch into her own one | `wrap` | a conflict, exit code 1 | **stored, exit code 0: the text of Bob is gone** |
+
+In the cases 1, 3 and 4, the answer of the edit is the same as when nobody else works in the branch:
+
+```
+{"program": 6, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Int"}}], "errors": [], …}
+```
+
+### 1.3 Why no test found it
+
+- **[MergeTest.jl](../../test/MergeTest.jl)** has many edits of older programs. Each one names the program in which the test read its text.
+- **The random comparison `merges`** does the same. So it checks the merge, and not the number that an agent takes.
+
+## 2. Why the server can not see it alone
+
+**A request says what `--from` says, and nothing else.** Each command is a process of its own, without a name of its agent. Many agents can use one branch, and one agent can use many. So the server does not know:
+
+- who sent the edit, and if this agent saw the change of Bob,
+- which text the agent had in mind. An agent can read the new `wrap` and still send its old text.
+
+An edit that takes back the change of Bob on purpose looks the same as step 3. So the right number must come from the agent, and Giulia must make sure that the agent has it.
+
+## 3. What this plan proposes
+
+All of these are proposals of the assistant.
+
+| | Proposal | Rejected |
+|---|---|---|
+| P1 | **The answer of an edit gives the number of the program with the text of this agent.** When the server merged the edit, this is the program of `--from` with the edit, and without the edits of the others ([section 4.1](#41-the-program-of-the-agent)). | the ways B, C and D of [section 3.1](#31-the-ways) |
+| P2 | **The answer also names the merged program,** in a field that is there only when the server merged the edit. | No word about it. The agent then does not know that somebody else works in the branch. |
+| P3 | **The guide has one rule for `--from`:** the number of the answer that gave you the text. This is an answer of `show`, a conflict, or your own last edit. An answer of `list`, `uses`, `test` or `merge` is not enough. | The sentence of today, "the number from the last answer". |
+| P4 | **`show`, `list`, `uses` and `compare` take the number of a program in place of a branch** ([section 4.3](#43-a-number-in-place-of-a-branch)). This is a comfort, and not a part of the repair. | A command of its own for the edits of others. |
+
+### 3.1 The ways
+
+| | Way | What Alice must do | What it does not find | Price |
+|---|---|---|---|---|
+| A | **The answer gives the program of the agent.** (P1) | nothing: the number of her last edit is right for each text that she read before it | a number from `list`, `uses`, `test` or `merge`. The guide says this. | a merged edit writes two programs in place of one |
+| B | The answer gives the merged program, and names the program that it was merged with. | read again each definition that she wants to change, before each next edit | the same, and each time when she does not do it | one field |
+| C | The server refuses the edit until the agent reads the change. | give her name in each command, and read each change of the others | A `show` whose text she does not use counts as read. | a name of the agent in each command, and a table of what each agent read. An edit is refused also when nothing goes wrong. |
+| D | `set` takes the number from the first line of the text, `# program 5`, which `show` writes and `set` skips today. | keep this line, and write its new number after each own edit | a text without this line, such as one definition | An agent that changes one file two times gets a conflict with its own first edit. |
+
+**The recommendation of the assistant is A.** It is the only way in which the agent has to do nothing. In B, the loss of today stays when an agent does not read the field, and a field is easy to miss in a long answer.
+C needs a new thing, the name of an agent, and it still can not know what the agent had in mind.
+
+**A trial of A with the server of today,** in the same script. The edit of `advance` went into a branch of its own, and a merge brought it into the common branch. So the number of the answer was that of a program with the text of Alice only.
+With this number, her old `wrap` gave the conflict. Her old group with `--whole` changed only her own function, and the new `wrap` and the new `turn` of Bob stayed.
+
+**P1 repairs the cases 1 and 2, and P3 the cases 3 and 4.** In case 4, the answer of the merge names the change of `wrap`, so Alice can know that her text is old.
+
+## 4. The design
+
+### 4.1 The program of the agent
+
+The merge of an edit has three programs today: that of `--from`, the same one with the edit, which is only in the memory, and the merged one. The store now gets the second one too:
+
+```
+program 5 ── the edit of Alice ──> program 7, the program of Alice
+    │                                  │
+    └── the edit of Bob ──> program 6 ─┴── merge ──> program 8, which the branch has
+```
+
+- **The merged program was made from both,** 6 and 7. So 7 is in the history of the branch, and `--from 7` is valid.
+- **Her next edit starts from 7.** The text of `wrap` there is the one that she read. So the merge sees that both changed `wrap`, and the answer is the conflict of today, with both texts.
+- **With `--whole`, nothing of Bob goes away.** A function that Bob added is not in 7, so the text of Alice does not delete it.
+- **When she reads again with `show`,** she gets the program 8 and its number, and the next edit is no merge.
+- **When nobody else changed the branch,** nothing changes: one program, and one number.
+- **`collect` can delete the program 7,** because no branch has it. An edit with `--from 7` is then refused with "read the program again", as for each program that is gone.
+
+### 4.2 The answer
+
+```
+giulia set main --from 5 < advance
+{"program": 7, "merged": {"program": 8, "with": 6}, "changes": [{"slot": "advance(Int)", "change": "changed", …}], "errors": [], …}
+```
+
+- **`program`** is the number for the next `--from`.
+- **`merged`** is there only when the server merged the edit. `program` in it is the program of the branch, and `with` is the one that the branch had before.
+- **The errors and the results of the tests** are those of the program of the branch, as today.
+- **A conflict** gives the number of the branch, as today, because its answer has both texts.
+
+### 4.3 A number in place of a branch
+
+`compare 7 8` then shows exactly what the others did, without the own edit. The four commands that change nothing take a number: `show`, `list`, `uses` and `compare`.
+
+- **Other answers have such numbers already.** `explain` gives the last program in which a test passed, as `passed_in`. `compare <passed_in> main --reached-by <test>` then shows the changes that can be the reason.
+- **A branch whose name has only digits** wins over the number, so no command of today changes its meaning. `giulia branch` refuses such a name for a new branch.
+- **A program that is gone** gives an error that says this.
+- **The number belongs to one store,** as today. A command to another store still names a branch.
+
+### 4.4 What this does not change
+
+- **`giulia merge`** has no `--from`. Its answer names each changed definition, so an agent sees what came. The rule P3 says that its number does not fit to an older text.
+- **The versions of the definitions** ([a name belongs to a namespace](a-name-belongs-to-a-namespace.md)) say which text a definition had. They do not say which one the agent read.
+
+## 5. The steps
+
+The number of the steps is fixed. Steps 1 to 3 are the repair and one land. Step 4 is a land of its own, and it can wait. Each land needs a word of the owner.
+
+- [ ] **Step 1: the test of the loss.** The cases 1 and 2 of section 1.2 become a test file, which fails on `main`. The random comparison `merges` gets agents that take the number of their last answer, and a second description of the rule: each edit
+  of another agent stays, or a conflict names it. *Done when* both find the loss on `main`.
+- [ ] **Step 2: the program of the agent.** Sections 4.1 and 4.2, also for an edit by the code of an instance. *Done when* step 1 finds no loss, and these questions have an answer:
+  - What does the second program cost? The row "from an edit of an older program to its results" of the measures says it. When it gets more than 2 % worse, the plan stops, and the owner decides.
+  - Does a branch with the setting `git` still make one commit for each move? The program of the agent is no move, so it must not come into git.
+  - Does a merge of two branches still find the same start, also after a `collect`?
+- [ ] **Step 3: the documents.** The rule P3 in [the guide for an agent](../../documentation/guide/agent-guide.md), in [the command reference](../../documentation/guide/command-reference.md) and in the help of each command with `--from`.
+  Decision 45 gets the new part. *Done when* no document says "the last answer" any more.
+- [ ] **Step 4: a number in place of a branch.** Section 4.3. *Done when* the comparison `queries` gives the same for a number as for a branch with this program.
+
+**The server in Julia** serves only the tests. The comparisons of the two servers compare the numbers of the programs. So step 2 either brings the program of the agent into it, or the comparisons leave the numbers out. Step 2 decides this by what is smaller.
+
+## 6. Not in this plan
+
+- **A name for each agent.** The plan of [the common program of a team](a-team-has-a-common-program.md) has the member as the author of a commit, and this is enough there.
+- **A number for each branch that only its own edits move.** One program can be in two branches, because `giulia branch` gives the new branch the program of the old one. It would then have two numbers.
+- **A search for an edit that looks like a loss.** The server would have to guess what the agent wanted.
+
+## 7. Risks
+
+- **An agent can still send a wrong number,** for example that of `uses` or of `merge`. P3 is a rule in a text. No part of Giulia checks it.
+- **Two numbers in one answer** can confuse an agent. The first one, `program`, is the right one for each next edit, so an agent that ignores the other one makes no fault.
