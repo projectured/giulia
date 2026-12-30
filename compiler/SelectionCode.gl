@@ -309,7 +309,7 @@ function binds_by_values(program::Program, call::Int)
         return false
     end
     for place in list_written_places(program.names, call)
-        if is_open_type(program, types[place])
+        if !is_exact_type(program, types[place])
             return has_parameter_method(program, find_possible_methods(program, call))
         end
     end
@@ -334,16 +334,19 @@ end
 function write_selection_keys!(writer::LlvmWriter, call::Int, keys::String)
     checker = writer.checker
     names = checker.program.names
-    key_types = copy(list_key_types(checker.program, call))
+    key_types = list_key_types(checker.program, call)
     count = length(get_selecting_types(names, call))
     written = list_written_places(names, call)
+    # The type of each value of an `invoke`, as in a value of the type `Any`.
+    value_types = copy(key_types)
+    for index in written
+        if !is_exact_type(checker.program, key_types[index])
+            value_types[index] = NAME_ANY
+        end
+    end
     if find_known_method(checker.program, call) != 0
         written = Int[]
-        for index in 1:count
-            if !is_exact_type(checker.program, key_types[index])
-                key_types[index] = NAME_ANY
-            end
-        end
+        key_types = value_types
     end
     takes_types = selects_by_types(checker.program, find_possible_methods(checker.program, call))
     for index in 1:length(key_types)
@@ -366,7 +369,7 @@ function write_selection_keys!(writer::LlvmWriter, call::Int, keys::String)
     if has_values
         for index in 1:count
             key = add_value!(writer, ["getelementptr i64, ptr ", keys, ", i64 ", make_number_text(count + index - 1)])
-            write_value_key!(writer, key_types[index], combine_texts(["%a", make_number_text(index)]), key, takes_types)
+            write_value_key!(writer, value_types[index], combine_texts(["%a", make_number_text(index)]), key, takes_types)
         end
     end
     if selects_by_parts(checker.program, call, find_possible_methods(checker.program, call))

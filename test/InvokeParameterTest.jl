@@ -116,6 +116,18 @@ const INVOKED_METHODS = """
     function use_empty(value)
         return invoke(make_empty, Tuple{Any}, value)
     end
+    function use_union(first, second)
+        return invoke(name_two, Tuple{Union{Int,String},Real}, first, second)
+    end
+    function name_beside(first::T, pair::S) where {T, S}
+        return string(name_type(T), " beside ", name_type(S))
+    end
+    function name_beside(first::Int, pair::Tuple{T,S}) where {T, S}
+        return string("a number beside ", name_type(T), " ", name_type(S))
+    end
+    function use_beside(first, value)
+        return invoke(name_beside, Tuple{typeof(first),Tuple{Any,Any}}, first, (value, 2))
+    end
     """
 const INVOKES = ["invoke_run(1, 2)", "invoke_run(1, 2.5)", "invoke_run(open_value(\"a\"), open_value(2))", "invoke_known(1, 2)", "invoke_known(open_value(\"a\"), 2)", "use(1)",
                  "use(open_value(1))", "use_open(1)", "use_open(open_value((1, 2)))", "use_box(Box(1))", "use_box(Box(\"a\"))", "use_box(1)", "use_keyword(1)",
@@ -124,7 +136,8 @@ const INVOKES = ["invoke_run(1, 2)", "invoke_run(1, 2.5)", "invoke_run(open_valu
                  "use_all(Any[1, \"a\", 2.5, 1, :a, nothing, (1, 2), (1, \"b\"), Box(1), Box(\"a\"), Int, (a = 1,), (a = \"a\",), Real[1], open_value])", "use_text(\"a\")",
                  "use_text(1)", "use_made(1)", "use_made((1, \"a\"))", "use_made(open_value(Box(2)))", "use_named((a = 1, b = \"a\"))", "use_named((1, 2))",
                  "count_down(open_value(1), 3)", "count_down((1, open_value(\"a\")), 2)", "use_empty(1)", "use_empty((1, \"a\"))",
-                 "string(use_open(1), use_open(\"a\"), use_open(1), use_open(\"b\"))"]
+                 "string(use_open(1), use_open(\"a\"), use_open(1), use_open(\"b\"))",
+                 "use_union(1, 2)", "use_union(open_value(\"a\"), 2.5)", "use_union(1.5, 2)", "use_beside(1, \"a\")", "use_beside(open_value(\"a\"), open_value(2.5))"]
 
 @testset "the values of an `invoke` give the type parameters of its method" begin
     with_library_case("InvokedParameters") do send, _

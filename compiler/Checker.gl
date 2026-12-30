@@ -5855,7 +5855,9 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
         return keep_call_type!(call, find_called_type!(checker, call, slot))
     elseif leaves_parameter_open(program, invoked, value_types)
         # The written types select the method, and only the run knows which types the values give to its type parameters.
-        if !check_no_written_union!(checker, node, "an invoke", "write one member of ") || !check_invoked_values!(checker, node, written_types)
+        if find_known_method(program, run_slot) == 0 && !check_no_written_union!(checker, node, "an invoke", "write one member of ")
+            return 0
+        elseif !check_invoked_values!(checker, node, written_types)
             return 0
         end
         return find_invoked_run_type!(checker, node, run_slot)

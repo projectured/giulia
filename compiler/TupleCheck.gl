@@ -660,7 +660,8 @@ end
 
 # Refuse the slot of a call that has a tuple with a part of an open type as a value of a known type, when only the run knows the types that select the method or that give it its type
 # parameters. The run looks at the types in a value of an open type (`selects_by_parts`), so such a value is no error, and `open_tuple_types` makes one of each such tuple. So this error says
-# that a call does not do this. A written type of an `invoke` selects itself. When the compiler knows the method of the `invoke`, the run looks at the types in each tuple.
+# that a call does not do this. A written type of an `invoke` selects itself. When the types of its values give the type parameters (`binds_by_values`), or when the compiler knows its method,
+# the run looks at the types in each such value.
 # Return whether the check found no error.
 function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
     program = checker.program
@@ -670,8 +671,11 @@ function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
     if find_known_method(program, call) != 0
         return true
     end
+    has_values = binds_by_values(program, call)
     for place in 1:length(types)
-        if types[place] != 0 && is_run_tuple(program, types[place]) && !is_open_type(program, types[place])
+        if has_values && has_number(written, place)
+            continue
+        elseif types[place] != 0 && is_run_tuple(program, types[place]) && !is_open_type(program, types[place])
             for possible in find_possible_methods(program, call)
                 method = get_positional_slot(names, possible)
                 method_type = get_method_types(program, method)[place]
@@ -752,11 +756,11 @@ function selects_by_parts(program::Program, call::Int, methods::Vector{Int})
         return false
     end
     written = list_written_places(program.names, call)
-    is_known = find_known_method(program, call) != 0
+    has_values = find_known_method(program, call) != 0 || binds_by_values(program, call)
     for method in methods
         positional = get_positional_slot(program.names, method)
         for place in 1:length(types)
-            if !is_open_type(program, types[place]) && !is_known
+            if !is_open_type(program, types[place]) && !has_values
                 continue
             elseif has_number(written, place) && can_hold_tuple(program.names, types[place]) && gives_part_types(program, positional, place)
                 return true
