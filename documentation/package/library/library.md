@@ -730,7 +730,8 @@ end
   ([language.md](../compiler/language.md#a-key-isequal-and-hash)).
 - **In an `IdSet`, an object that can change is a key of its own,** also when another object has equal fields. Two numbers, texts or structs that can not change are one key when they have the same type and contents: `1` and `1.0` are two keys, a `NaN` is one,
   and `0.0` and `-0.0` are two. An `IdSet` never calls an own method.
-- **A key of another type:** a `Set{Float64}` changes a number into its type, as an array does, and throws an `ArgumentError` when the new key is not `isequal` to the old one. An `IdSet` throws a `TypeError`. Both stay as they were.
+- **A key of another type:** a `Set{Float64}` changes a number into its type, as an array does, and throws a `TypeError` when the new key is not `isequal` to the old one. An `IdSet` throws it for each key of another type. Both stay as they were, and so do
+  a `Dict` and an `IdDict`. The field `func` of this exception is `Symbol("dict key")`, as in Julia.
 - **Two sets are equal** when they have the same keys, in any order. The types of their keys can differ. `hash` gives two equal sets one number.
 - **A key can be a struct with a field of an open type,** such as `struct Opt a::Union{Nothing,Int} end`. The search compares it with `===`, and the run process compares these fields
   ([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)).

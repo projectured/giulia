@@ -248,7 +248,7 @@ function make_key₇₁₀₆(keys::Vector{K}, key::S)::K where {K, S}
     made = make_item(keys, key)
     if !isequal(made, key)
         type = K
-        throw(ArgumentError(string("the key is not a valid key for type ", type)))
+        throw(TypeError(Symbol("dict key"), "", type, key))
     end
     return made
 end
@@ -367,6 +367,10 @@ end
 
 # A key of another type than `T` is a `TypeError`, as in Julia, and the set stays as it was.
 function Base.push!(set::IdSet{T}, key::S)::IdSet{T} where {S, T}
+    if !(key isa T)
+        type = T
+        throw(TypeError(Symbol("dict key"), "", type, key))
+    end
     new_key = key::T
     if find_same_key(set.keys, set.index, key) == 0
         add_key!(set, new_key, make_object_hash(objectid(key)))

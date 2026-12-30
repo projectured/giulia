@@ -1,7 +1,7 @@
 # The functions of the library for sets: `IdSet{T}` with `push!`, `in`, `length`, `isempty` and `==`. Random series of these calls give what the `IdSet` of
 # stock Julia gives, with keys of an exact type and with keys whose type only the run knows.
 
-load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
+load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "LibraryCalls")
 
 const SET_LIBRARY = read_library_group("set.gl")
 
@@ -579,4 +579,25 @@ end
         @test !isempty(changed) && all(slot -> startswith(slot, "methods ") || startswith(slot, "select "), changed)
         @test all(slot -> contains(slot, "Any"), changed)
     end
+end
+
+"Calls with a key that the collection `items` can not take. The number of the key changes with the type, or an `IdSet` and an `IdDict` get a key of another type."
+const WRONG_KEY_CALLS = [("Dict{Float32,Int}(0.5f0 => 1)", "items[0.1] = 2"), ("Dict{Float32,Int}()", "get!(items, 0.1, 2)"), ("Dict{Float32,Int}()", "get!(() -> 2, items, 0.1)"), ("Set{Float32}([0.5])", "push!(items, 0.1)"),
+                         ("Set{Float32}()", "union!(items, [0.5, 0.1])"), ("Set{Int}()", "push!(items, 2.5)"), ("Set{UInt8}()", "push!(items, 300)"), ("IdSet{Float64}()", "push!(items, 1)"), ("IdDict{Float64,Int}()", "items[1] = 2"),
+                         ("IdDict{String,Int}()", "get!(items, Any[2][1], 2)"), ("Dict{Float32,Int}()", "items[Any[0.1][1]] = 2")]
+const WRONG_KEY_BODIES = ["""
+    items = $items
+    try
+        $call
+    catch exception
+        if exception isa TypeError
+            return string(exception.func, "|", exception.context, "|", length(items))
+        end
+        return string(typeof(exception), length(items))
+    end
+    return "no exception"
+    """ for (items, call) in WRONG_KEY_CALLS]
+
+@testset "a key that a collection can not take throws the exception of stock Julia" begin
+    @test compare_bodies(CALL_LIBRARY, "", WRONG_KEY_BODIES; julia_head = "using Base: IdSet\n") == []
 end
