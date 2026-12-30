@@ -131,6 +131,23 @@ function test_messages_of_missing_list_function()
         WrongListCall("no_such(1; options...)", message), WrongListCall("no_such(; (width = 1,)...)", message), WrongListCall("no_such(items...; options...)", message)]) == ""
 end
 
+# A method that never comes back adds nothing to the value of a call with a list. When each method that can fit is such a one, the call never comes back.
+function test_list_beside_a_method_that_throws()
+    declares(outside_effect)
+    by_item = combine_texts(["struct ByItem <: Function\n    work::Function\nend\n\nfunction (by::ByItem)(::@NamedTuple{})\n    throw(ArgumentError(\"no columns\"))\nend\n\n",
+                             "function pass(make::Function, value, options::NamedTuple)\n    made = make(value; options...)\n    return made\nend\n\n",
+                             "function find_message(work::Function)\n    try\n        work()\n    catch exception\n        return string(exception)\n    end\n    return \"none\"\nend\n\n"])
+    pick = "function pick(x::Int, rest...)\n    error(\"no\")\nend\n\n"
+    call = "function call(items::Vector{Any})\n    count = pick(items...)\n    return count\nend\n\n"
+    catch_text = "    try\n        call(Any[3, 4])\n    catch exception\n        return exception == ErrorException(\"no\")\n    end\n    return false\nend\n"
+    return find_wrong_list_program([
+        combine_texts([by_item, "function test_call()\n    return pass(draw, \"a\", (size = 2,)) == \"a2\" && pass(draw, \"a\", (;)) == \"a12\" &&\n",
+                       "           find_message(() -> pass(ByItem(draw), (;), (;))) == \"ArgumentError(\\\"no columns\\\")\"\nend\n"]),
+        combine_texts([pick, "function pick(x::String, rest...)\n    return length(rest)\nend\n\n", call, "function test_call()\n    call(Any[\"a\", 1, 2]) == 2 || return false\n", catch_text]),
+        combine_texts([pick, "function pick(x::String)\n    return 5\nend\n\n", call, "function test_call()\n    call(Any[\"a\"]) == 5 || return false\n", catch_text]),
+        combine_texts([pick, "function call(items::Vector{Any})\n    pick(items...)\n    return 1\nend\n\nfunction test_call()\n", catch_text])]) == ""
+end
+
 # A function that calls itself with a list of keywords needs a written result type.
 function test_message_of_recursion_with_list()
     declares(outside_effect)

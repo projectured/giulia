@@ -170,9 +170,13 @@ function make_spread_tree(program::Program, slot::Int)
     arguments = make_spread_arguments(names, call, tuple_type)
     called = get_named_call(program, call)
     if takes_open_names(names, call) && can_select_plain_method(program, called)
-        gives_value = have_results(program, list_selected_methods(program, get_positional_slot(names, called))) && have_results(program, list_selected_methods(program, called))
-        test = make_empty_names_test(names, make_last_block(make_part_call(program, get_positional_slot(names, call), count), gives_value))
-        return make_function_tree(get_number!(names, SPREAD_NAME), arguments, join_nodes([test], make_last_block(make_part_call(program, call, count), gives_value).children))
+        plain = get_positional_slot(names, called)
+        plain_methods = list_selected_methods(program, plain)
+        methods = list_selected_methods(program, called)
+        gives_value = give_values(program, plain_methods) && give_values(program, methods)
+        block = make_last_block(names, make_part_call(program, get_positional_slot(names, call), count), gives_value, is_call_without_end(program, plain, plain_methods))
+        last = make_last_block(names, make_part_call(program, call, count), gives_value, is_call_without_end(program, called, methods))
+        return make_function_tree(get_number!(names, SPREAD_NAME), arguments, join_nodes([make_empty_names_test(names, block)], last.children))
     end
     # The name `nothing` of the `return` says that the call can give no value.
     return make_function_tree(get_number!(names, SPREAD_NAME), arguments, [make_node(NODE_RETURN, NAME_NOTHING, [make_part_call(program, call, count)])])
@@ -230,14 +234,33 @@ function can_select_plain_method(program::Program, call::Int)
     return length(methods) == 0
 end
 
-# Whether the text of each method has a result.
-function have_results(program::Program, methods::Vector{Int})
+# Whether no call of the methods comes back without a value.
+function give_values(program::Program, methods::Vector{Int})
     for method in methods
-        if !has_method_result(program, method)
+        if !gives_method_value(program, method)
             return false
         end
     end
     return true
+end
+
+# Whether no method of a list has a result in its text, and none comes back.
+function are_without_end(program::Program, methods::Vector{Int})
+    for method in methods
+        if has_method_result(program, method) || !never_comes_back(program, method)
+            return false
+        end
+    end
+    return length(methods) > 0
+end
+
+# Whether a call that can select some methods never comes back. A function of the language has more than the methods, and so has a value of an open type, which can be a closure.
+function is_call_without_end(program::Program, call::Int, methods::Vector{Int})
+    name = find_function_name(program, call)
+    if name == NAME_DECLARE && is_open_type(program, get_selecting_types(program.names, call)[1]) || name != NAME_DECLARE && is_language_name(name)
+        return false
+    end
+    return are_without_end(program, methods)
 end
 
 # The test in a made tree whether the list of the keywords is empty, with the block for an empty one.
@@ -312,8 +335,9 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
     counted = Node[]                         # the calls for the counts
     counts = Int[]
     throwing = Bool[]                        # for each count, and then for each method with a part that repeats, whether the call throws for the keywords
+    endless = Bool[]                         # and whether it never comes back
     can_be_plain = takes_open_names(names, call) && has_plain_method(program, name, parts.types)
-    gives_value = !can_be_plain || have_results(program, list_named_methods(program, name))
+    gives_value = !can_be_plain || give_values(program, list_named_methods(program, name))
     types = copy(parts.types)
     limit = find_count_limit(program, name)
     for count in length(parts.types):limit
@@ -332,20 +356,22 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
         if length(selected) > 1
             push!(counts, count)
             push!(throwing, false)
+            push!(endless, false)
             push!(counted, make_winner_stop(program, combine_texts(["the call ", get_text(names, get_positional_slot(names, slot))]), selected))
         elseif can_have_method || find_language_method(names, name, types) != LANGUAGE_NONE
             fitting = find_possible_methods(program, slot)
             push!(counts, count)
             push!(throwing, throw_for_keywords(program, fitting))
+            push!(endless, is_call_without_end(program, slot, fitting))
             push!(counted, make_part_call(program, call, count))
             for method in fitting
-                gives_value = gives_value && has_method_result(program, method)
+                gives_value = gives_value && gives_method_value(program, method)
             end
         end
     end
     methods = list_repeated_methods(program, opened, parts)
     for method in methods
-        gives_value = gives_value && has_method_result(program, method)
+        gives_value = gives_value && gives_method_value(program, method)
         if has_type_parameters(ask_tree(program, method)) || takes_named_type(names, get_method_types(program, method))
             return make_node(NODE_OTHER, get_number!(names, combine_texts(["the call of ", get_text(names, method),
                 " with a list whose count only the run knows is not in the language yet: the method has a type parameter or an argument for one type"])), Node[])
@@ -354,6 +380,7 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
     methods = sort_methods(program, methods)
     for method in methods
         push!(throwing, throw_for_keywords(program, [make_opened_method(program, opened, method)]))
+        push!(endless, are_without_end(program, [method]))
     end
     can_fit = has_false(throwing)            # when each list throws, the call has the error
     if length(methods) == 0 && length(counted) > 0 && are_stops(counted)
@@ -364,17 +391,18 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
     end
     statements = Node[]
     if can_be_plain
-        push!(statements, make_empty_names_test(names, make_last_block(make_plain_list_call(names, name), gives_value)))
+        is_endless_call = find_default_constructor(program, name) == 0 && is_call_without_end(program, opened, list_named_methods(program, name))
+        push!(statements, make_empty_names_test(names, make_last_block(names, make_plain_list_call(names, name), gives_value, is_endless_call)))
     end
     for index in 1:length(counts)
         if can_fit && throwing[index]
             counted[index] = make_named_call(name, join_nodes(make_part_values(names, counts[index]), [make_given_list(names, call)]))
         end
         test = make_node(NODE_CALL, NAME_EQUAL, [make_node(NODE_CALL, NAME_LENGTH, [make_tuple_name(names)]), make_node(NODE_INTEGER, counts[index], Node[])])
-        push!(statements, make_node(NODE_IF, 0, [test, make_last_block(counted[index], gives_value), make_node(NODE_BLOCK, 0, Node[])]))
+        push!(statements, make_node(NODE_IF, 0, [test, make_last_block(names, counted[index], gives_value, endless[index]), make_node(NODE_BLOCK, 0, Node[])]))
     end
     for index in 1:length(methods)
-        body = make_last_block(make_body_call(program, call, opened, methods[index], can_fit && throwing[length(counts) + index]), gives_value)
+        body = make_last_block(names, make_body_call(program, call, opened, methods[index], can_fit && throwing[length(counts) + index]), gives_value, endless[length(counts) + index])
         stops = Node[]
         for other in find_rivals(program, methods, index)
             stop = make_winner_stop(program, "a list", [methods[index], other])
@@ -437,10 +465,12 @@ function make_winner_stop(program::Program, start::String, methods::Vector{Int})
     return stop
 end
 
-# The end of a made tree with a call: `return f(t[1])`, or the call and a `return` without a value. A stop stands alone.
-function make_last_block(call::Node, gives_value::Bool)
+# The end of a made tree with a call: `return f(t[1])`, or the call and a `return` without a value. A stop stands alone, and it stands behind a call that never comes back.
+function make_last_block(names::TextTable, call::Node, gives_value::Bool, is_endless_call::Bool)
     if call.kind == NODE_STOP
         return make_node(NODE_BLOCK, 0, [call])
+    elseif is_endless_call
+        return make_node(NODE_BLOCK, 0, [call, make_node(NODE_STOP, get_number!(names, "a method came back, and its text has no way to its end"), Node[])])
     elseif gives_value
         return make_node(NODE_BLOCK, 0, [make_node(NODE_RETURN, 0, [call])])
     end
@@ -462,6 +492,11 @@ function find_count_limit(program::Program, name::Int)
         limit = get_larger(limit, length(get_slot_types(names, constructor)))
     end
     return limit
+end
+
+# Whether no call of the method in a slot comes back without a value: the text of the method has a result, or the method never comes back.
+function gives_method_value(program::Program, slot::Int)
+    return has_method_result(program, slot) || never_comes_back(program, slot)
 end
 
 # Whether the text of the method in a slot has a result. The default constructor of a struct has one.

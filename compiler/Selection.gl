@@ -154,21 +154,35 @@ function has_only_rest_methods(names::TextTable, methods::Vector{Int})
     return true
 end
 
-# The first method that does not fit a call because the checker refuses one of its types, or 0 when a method that fits has exactly the types of the call.
+# The first method that does not fit a call because the checker refuses one of its types, or 0. A method that fits and has exactly the types of the call wins against each refused one, with
+# one exception: a method with a `Type{Int}` wins against one with `DataType` for the value `Int`. So for a type as a value and for a `Val`, a refused method that can take the values counts too.
 function find_refused_method(program::Program, call::Int, fitting::Vector{Int})
     names = program.names
     types = get_slot_types(names, call)
+    has_exact_method = false
     for method in fitting
-        if has_same_numbers(types, get_method_types(program, method))
-            return 0
-        end
+        has_exact_method = has_exact_method || has_same_numbers(types, get_method_types(program, method))
+    end
+    if has_exact_method && !has_selecting_value(types)
+        return 0
     end
     for method in list_reachable_methods(program, find_function_name(program, call), types)
-        if has_unchecked_type(program, method) && !has_number(fitting, method)
+        if has_unchecked_type(program, method) && !has_number(fitting, method) && (!has_exact_method || can_take_values(program, method, types))
             return method
         end
     end
     return 0
+end
+
+# Whether each argument of a method can take a value of the type of a call at its place.
+function can_take_values(program::Program, method::Int, types::Vector{Int})
+    method_types = find_widest_types(program, method)
+    for index in 1:length(types)
+        if index > length(method_types) || !can_meet(program, types[index], method_types[index])
+            return false
+        end
+    end
+    return true
 end
 
 # Whether the checker refuses a type in the slot of a method. The types of a default constructor are those of the fields.

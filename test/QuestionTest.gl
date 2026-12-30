@@ -2364,6 +2364,7 @@ function make_exact_method_texts()::Vector{String}
                        " return total\nend"]),
         "function read_pair(value::Any)\n if value isa Tuple{Int,Int}\n  return value[1] + value[2]\n end\n return 0\nend",
         "function pass_part(value::Any, pair::Tuple{Int,Any})\n if value isa Tuple{Int,Any}\n  return nothing\n end\n return pair[2]\nend",
+        "function test_optional_part(pair::Tuple{Union{Int,Nothing},Int})\n return pair isa Tuple{Int,Int} || pair isa Tuple{Nothing,Int}\nend",
         "function compare_exact_pair(value::Any, pair::Tuple{Int,String})\n return value === pair || pair === (1, \"a\")\nend",
         "function compare_boxes(box::Box, other::Box, holder::Holder)\n return box === other || box === holder\nend",
         combine_texts(["function read_names(value::Any, names::@NamedTuple{a::Int, b::Int})\n if value isa @NamedTuple{a::Int, b::Int}\n",
