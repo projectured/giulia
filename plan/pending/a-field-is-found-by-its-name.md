@@ -1372,6 +1372,32 @@ In a program with an own `getproperty`, the edit says nothing about such a name 
 - **A program without an own `getproperty`** pays for A. Not measured yet. The measures, after the land of step 4: how many uses of the compiler, of the server, of the library and of the test programs get another type, the exact instructions of the
   compiler before and after, and the time of `item.size + 1` in a loop with `item::Any`.
 
+### The programs that way A refuses
+
+**The rule.** `item.size` has the type `Any` when the type of `item` is not known. A place where the compiler must know a type refuses such a value. The rule explains each row below. All facts here are from the assistant, 2026-12-30.
+
+`main` takes these programs only as long as two things are true: no struct of the program or of the library has a field `size` of another type, and no struct that can be the value has an own `getproperty`. When a second struct gets the field
+`size::String`, `main` refuses the same functions with the same messages. For a struct, `main` gives the result of stock Julia. For a tuple with names, its run stops with a `MissingFormError`, where stock Julia gives the result.
+
+| Group | A program that only the branch refuses | The shortest way out |
+|---|---|---|
+| 1. The place takes only a type that the compiler knows | `Vector{Int}(undef, item.size)`, `parse(Int, item.name)` and `tryparse`, `for (a, b) in zip(item.items, items)`, `eachindex(item.items, items)`, `reinterpret(UInt64, item.rate)`, `unsafe_load(item.address)`, `unsafe_store!`, `unsafe_string`, `Ptr{T}(item.address)`, `getproperty(item, item.word)` and `setproperty!`, `rand(item.items)`, `rand(1:item.size)`, `fetch(item.task)`, `wait`, `schedule`, `errormonitor`, `notify(item.condition)`, `sleep(item.rate)`, the keywords in `string(x; base = item.size)`, `pad`, `round(x; digits = item.size)` and `notify(condition; all = item.flag)`, `IOContext(io, item.word => 1)`, a call of C with `item.name` for a `Ptr{UInt8}`; without the library also `for i in 1:item.size` and `[i for i in 1:item.size]` | `item.size::Int` |
+| 2. A default value with a written type | `f(item, count::Int = item.size)`, `f(item; count::Int = item.size)` | `item.size::Int` |
+| 3. A function whose result has a fixed type | the start function of an executable, `make_state()` and `advance(state)` of `giulia run`, and a test that gives the field itself (`return item.flag`; `return item.size == 3` is good) | `function give_code()::Int`, `function test_flag()::Bool` |
+| 4. A method that can now call itself | `Base.length(a::Own)` with `return length(a.part.items)` and `part::Any`, because the run can select this method for the open value; also `==`, `isless`, `+`, `getindex`, `push!`, `copy`, `in` and own functions | `function Base.length(a::Own)::Int`, or `::Any` |
+| 5. A declared fact | `requires(item.size > 0)`, `provides(…)` and `keeps(…)` with a calculation (the owner accepted these), `declares(makes_nothing)` and `keeps(makes_nothing)` with a read (the owner accepted the first), `keeps(keeps_nothing)` with a read, `declares(ends, measure = item.size)`, `declares(makes, bytes = item.size)` | `item.size::Int`; for `makes_nothing` only `item::Item` or `item isa Item &&` |
+
+- **Each way out ran.** 24 programs of the groups 1 and 2 with `item::Item`, with `item.size::Int` and with a variable `size::Int = item.size`, 7 methods of the group 4 with the written type and with `::Any`, and the programs of the group 3. On the branch, each result
+  is the one of stock Julia, for a struct and for a tuple with names. `main` takes the ways out too. `item::Item` is a way out in each group.
+- **How many programs.** The converted editor (42,367 definitions with its library) has 0 errors on the branch, as on `main`. The compiler, the server and the library have none. Of the 6,811 texts of programs in the tests and in the documents, the branch refuses none that `main` takes, and `main` refuses 20 that the branch takes. One test needs a written type: the start function of
+  `test_build_beside_collect` in [CollectBesideRunTest.gl](../../test/CollectBesideRunTest.gl).
+- **The 13 files of `test/adversarial` show no other refused program,** on a trial merge with `main` 76b1b8bf3. One check of `FactsAfterEdits.jl` must change at the merge: its error `take_one(1).no_such_field` is only a warning now
+  ([decision 340](../../documentation/design/architecture-decisions.md#340-a-field-that-no-struct-has-gets-a-warning-when-a-tuple-can-have-it)). With `"a".no_such_field`, which is an error, the file passes.
+- **What only `main` refuses.** `f(item)::Int` with `return item.name`, where no field `name` is an `Int`. The branch takes it, and the run stops when the value does not fit, as in Julia.
+- **Another way for the groups 1 to 3, not built:** the compiler writes the test itself. Where a place takes one type, such as `Int` for the count of an array, an open value gets the test of `item.size::Int`, and the run stops with an error when the value has another type.
+  This is no guess, and a right program gives its result. It does not work where the place takes more than one type: `zip`, `eachindex` with two lists, `rand` of a list, `reinterpret`, `unsafe_load` and a call of C. It holds for each open value, not only for a field. So the
+  edit no longer finds a wrong `parse(Int, x)` with an open `x`, and about 17 tests that expect the error change. The group 4 needs another rule: a method that only an open value can lead back to itself has the result `Any`.
+
 ### The parts
 
 **Only part 1 belongs to the way to the JSON editor.** It depends on neither question. On 2026-12-25, the owner asked to work only on this way, so the other parts and the two questions waited until the JSON editor ran.
