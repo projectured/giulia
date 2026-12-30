@@ -211,8 +211,16 @@ Each step lands after its own word of the owner, and step 1 does not land. **Ste
     The build of 12.4 s was the first search after the start of the server, so it read its data from the disk. Its processor time was 8.3 s.
   - **The first build of a store needs the same time as on `main`:** 245 and 240 s on `main`, 234 and 242 s on the branch, with 505, 485, 482 and 504 s of the processors. Both servers started with empty tables of answers. An earlier measure gave 249 and 254 s against 270 and 276 s. There, the server of the branch had
     dropped the old answers because the form of the store is new, and that of `main` had kept them, so it wrote fewer texts. So the first build after the land needs up to 27 s more, one time for each store.
-  - **20 random edits of the whole editor,** each with a complete build beside it: all files have the same bytes. The kinds are another value, a call less, a call more, another call, a new function, a new name and a new struct. The list stayed in 11 of the 20, and the median of these builds is 2.0 s. It did not stay
-    for the 3 new names, the 2 new structs, the 3 edits that put another call in the place of one, and 1 of the 3 edits with a call more. Two builds at the same time on two branches, three times, gave the same bytes too.
+  - **20 random edits of the whole editor,** each with a complete build beside it, with the last form of the table (c2cb0951f, load about 15): all files have the same bytes. Three pairs of builds at the same time on two branches gave the same bytes too.
+
+    | The edits | Builds | The time |
+    | --- | --- | --- |
+    | the list stays: 3 with another value, 3 with a new function, 2 with a call less, 2 with a call more | 10 | 1.97 s in the median, from 1.75 to 2.17 s |
+    | a new search: 3 with another call in the place of one, 1 with a call less, 1 with a call more | 5 | 5.2 to 5.8 s |
+    | a new search and all texts again: 3 new names, 2 new structs | 5 | 8.1 to 8.5 s |
+    | a complete build beside each one | 20 | 8.4 to 9.6 s |
+
+    The two edits with a new struct came directly after an edit that took a new name away, so their builds had to make all texts again. A run of 20 other edits before the change of the table gave the same bytes and the same count. The first script counted 11 there, because it read an old file when its second build failed.
   - **Stopped builds of the whole editor:** signal 9 stopped 10 builds, from 0.10 to 1.58 s after their start. The agent got "the process of the request ended with the signal 9". Each next build needed 1.6 to 2.0 s and gave the bytes of a complete build. The first form of this proof stopped no build, because it
     looked for a process with the name `request`, and a build has the name `giulia`.
   - **Two faults that these edits showed.** The code did not have the rule of [section 3.2](#32-when-the-list-of-the-functions-stays) for the result type of a function. And the type of the result of a method had this method as its reason, so each later edit of the method led to a new search. Both are
