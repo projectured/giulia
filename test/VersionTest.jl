@@ -105,6 +105,20 @@ show_old(ask, branch, thing, version) = read_json_value(ask("show", branch, thin
         end
     end
 
+    @testset "the program of an agent and the merged program give one number to one edit" begin
+        with_versions() do ask, refuse, edit
+            ask("set", "main", "--whole"; input = VERSIONED_PROGRAM)
+            @test edit("set", "main", "--from", "2"; input = make_wrap("Bool", "1")) == ["wrap(Bool) added 1 function 1-2"]
+            # The edit of another agent, who did not read the method for `Bool`. The program 4 has only this edit, and the program 5 has both methods.
+            answer = ask("set", "main", "--from", "2"; input = make_wrap("Int", "x + 2") * "const LIMIT = 8")
+            @test startswith(answer, "{\"program\": 4, \"merged\": {\"program\": 5, \"with\": 3}")
+            @test find_versions(answer) == ["LIMIT changed 1-2", "wrap(Int) changed 1-2 function 2-4"]
+            @test list_versions(ask("versions", "main", "LIMIT")) == [2 => [1], 1 => []]
+            @test list_versions(ask("versions", "main", "wrap(Int)")) == [2 => [1], 1 => []]
+            @test list_versions(ask("versions", "main", "wrap")) == [4 => [2, 3], 3 => [1], 2 => [1], 1 => []]
+        end
+    end
+
     @testset "what a call of a macro defines has the versions of the call" begin
         with_versions() do ask, refuse, edit
             ask("set", "main"; input = "macro define(target)\n    return target\nend\n")
