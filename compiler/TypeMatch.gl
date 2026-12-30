@@ -1570,7 +1570,7 @@ end
 # A part that repeats has the type of a value at each place. Two methods with such a part can have different types there: `f(::Int, ::String...)` wins against
 # `f(::Any, ::Int...)`, because the place before decides. So the last place decides only in the first case, and for a union only when Julia can prefer the type of the other method to it
 # (`is_never_preferred`) or when no place before can decide.
-function loses_surely(program::Program, signature::MethodSignature, other::MethodSignature)
+function loses_surely(program::Program, signature::MethodSignature, other::MethodSignature)::Bool
     names = program.names
     if is_order_of_type_and_value(names, signature, other)
         return takes_each_second_value(program, signature)
@@ -1593,7 +1593,7 @@ function loses_surely(program::Program, signature::MethodSignature, other::Metho
             repeated = 0
         end
     end
-    is_same = true                           # whether the types at all places before are the same
+    is_same = true                           # whether the types at all places before are the same, and name no type parameter, because `T<:Real` and `T` can have one name
     for index in 1:length(signature.types)
         type = signature.types[index]
         other_type = other.types[index]
@@ -1608,10 +1608,38 @@ function loses_surely(program::Program, signature::MethodSignature, other::Metho
             if index != repeated || is_same || !is_union_type(names, type) || !is_never_preferred(program, other_type, type)
                 return true
             end
+        elseif index != repeated && loses_in_tuple(program, signature, other, index)
+            return true
         end
-        is_same = is_same && type == other_type
+        is_same = is_same && is_closed && type == other_type
     end
     return false
+end
+
+# Whether the types of two methods at one place are tuples, and the one of the method with a signature surely loses there. Julia compares the parts of two tuples as it compares the
+# types of two methods. Two tuples whose counts of parts are never the same have no common value.
+function loses_in_tuple(program::Program, signature::MethodSignature, other::MethodSignature, place::Int)::Bool
+    names = program.names
+    for type in [signature.types[place], other.types[place]]
+        if !holds_tuples(names, type) || is_named_tuple_type(names, type)
+            return false
+        end
+    end
+    parts = list_compared_parts(names, signature.types[place])
+    other_parts = list_compared_parts(names, other.types[place])
+    if !shares_count(names, parts, other_parts) || !shares_count(names, other_parts, parts)
+        return true
+    end
+    return loses_surely(program, MethodSignature(parts, signature.parameters), MethodSignature(other_parts, other.parameters))
+end
+
+# Whether tuples with some parts can have as many parts as the ones with other parts need.
+function shares_count(names::TextTable, parts::Vector{Int}, other_parts::Vector{Int})
+    needed = length(other_parts)
+    if find_repeated_place(names, other_parts) != 0
+        needed = needed - 1
+    end
+    return find_repeated_place(names, parts) != 0 || length(parts) >= needed
 end
 
 # The number of the types that stand behind those of the values in two signatures, of which one has a part that repeats: 1 for two methods of a type in braces, and else 0.

@@ -323,7 +323,7 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
         slot = copy_keywords(names, opened, get_slot!(names, name, types))
         can_have_method = has_possible_method(program, slot)
         selected = Int[]
-        if !has_open_type(program, types)
+        if !has_open_type(program, types) && !opens_run_tuple(program, slot)
             selected = read_lines(program, ask(program, ASK_SELECTION, slot))
             # A method with a type parameter can be possible for the types of a call, and not fit them. A list with this count then throws, as a list with each other count without a method.
             can_have_method = can_have_method && (length(selected) > 0 || name == NAME_DECLARE)
