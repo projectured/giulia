@@ -238,3 +238,15 @@ A test calls `use(Own(1), Own(2))`, and an edit changes the own `==` of `Own`. `
   With the search before the repair, 8 rounds have 9 results without the edit in the part. With the repair, they have none.
 - **The checks:** 12 test files, 18 rounds of `reached-edits`, 11 of `small-merges`, 4 each of `reached` and `servers`, and 2 of `queries`. [TypeParameterReachTest.jl](../../test/TypeParameterReachTest.jl) and
   [CallableStructMergeTest.jl](../../test/CallableStructMergeTest.jl) have 23 programs of "Giulia adversarial".
+- **A gap that stays (fault 340):** a merge with `--with-used` does not look into a function that the target already has. When `order(a, b)` calls `isless(a, b)` in both branches and only the source has the own
+  `isless(Own, Own)`, a merge of the test leaves this method behind, and the test fails. `sort` of the library is such a function. `main` had this gap before this branch too, so its repair is not a part of it.
+
+### 6.9 The search for the lines ends early
+
+The search of 6.8 made the row `compare main other` 4.4 % more expensive than on `main`. A profile showed a larger cost that `main` has too: when the lines of 100 changes do not fit, the server printed 60 to 90 definitions with their lines,
+threw them away, and wrote the names.
+
+- **The repair:** the server knows the fewest characters that the entry of each change needs. It stops as soon as the entries that are written and the smallest rest are together more than the answer can have. The form of the answer
+  stays the same.
+- **The numbers on 2026-12-30:** 16.54 million instructions, and 21.01 million on `main` 5e06518f8.
+- **The checks:** [CompareTest.jl](../../test/CompareTest.jl) makes answers that have exactly 10,000 characters, and one more, with a change of each kind. Then 5 rounds of `queries` and 4 of `servers` ran without a difference.
