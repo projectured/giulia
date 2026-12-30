@@ -241,6 +241,18 @@ function sum₈₂₆₅(rule::R; init = use_first_item)::Any where {R<:Computed
     return add_results(identity, rule, init)
 end
 
+# `(x for x in range)` gives the items of the range themselves, so its sum is that of the range, as in Julia.
+function sum₈₂₆₅(rule::Generator{I,typeof(identity)};
+                 init = use_first_item)::Any where {T<:Union{Int,Int32,UInt8},
+        I<:AbstractUnitRange{T}}
+    if isempty(rule.iter)
+        return add_results(identity, rule, init)
+    elseif init === use_first_item
+        return sum(rule.iter)
+    end
+    return init + sum(rule.iter)
+end
+
 function sum₈₂₆₅(change::F, rule::R; init = use_first_item)::Any where {F, R<:ComputedItems}
     return add_results(change, rule, init)
 end

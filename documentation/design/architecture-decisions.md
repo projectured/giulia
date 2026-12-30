@@ -7236,6 +7236,30 @@ The type of a closure names the machine code that makes it, so the two calls giv
 - **Rejected for now: way A,** a type of a closure that names what Julia names. The general code must then make the type of each closure in the run, and all names of these types in the store change. It is a later step, for a program that compares the types of closures.
 - **Shown by:** [ClosurePlaceTest.jl](../../test/ClosurePlaceTest.jl), which compares each pair with stock Julia, and the random comparison `closures`.
 
+## 315. A build keeps the list, the names and the texts of its functions for the next build
+
+**Built** ([KeptBuild.gl](../../server/KeptBuild.gl), [KeptSlots.gl](../../server/KeptSlots.gl), the table `kept_builds`). **The owner** decided on 2026-12-29 that a build takes what it can use again from the store, and never from the file of an earlier build. The points below are proposals of the
+assistant. A build of the whole editor searched 130,000 functions, and made the name of each type and the reason of each condition, also when one body changed. Now the store keeps these parts, and a build makes only those of the functions that changed.
+
+- **The file has the same bytes as without a kept build.** So a kept build only saves work, and the store can drop it at each time.
+- **Why not the file of the last build:** a person can move it, strip it or delete it, and a build would have to check each byte that it takes. The rows of the store change only together with the store.
+- **Two programs are compared, and not their numbers.** So the kept build can come from another branch or from a program that is no parent.
+- **The list keeps one reason for each function and each type.** When a code does not name any more what it brought, the build searches again, also when another code needs the same function. In 100 edits of the whole editor, a second reason would save one search of 25.
+- **Another type of a result needs a new search.** An open call counts the type of the result of each method as made. These types have no reason of their own, because they stay as long as the code of the open call and the result types of its methods stay.
+- **The code of an open call can change without a new search,** because the compiler copies small methods into it: without this rule, each edit of a small method behind an open call would need a search. It needs one when the code names other slots that the file does not hold, because the table of the file
+  has a place for each of them.
+- **A new method of an old function needs a new search,** although most of them change no open call of the file. The rule needs no knowledge of the selection.
+- **A change that can reach the text of another function makes all texts again:** a new name, another content of a struct or a constant, another signature, and a name that two definitions have. These edits are rare beside those of a body, and a rule for each of them would be a second place that knows how the server
+  writes a text.
+- **A row belongs to the program of the server, and not only to its compiler.** The rules for the list and the texts are code of the server, and a row of another server can have other parts.
+- **An edit has no work with it.** Only a build writes and reads a row.
+- **The row has six columns,** with all numbers in one value and all texts in another one. Each process that opens the store reads the text of all its tables. With a column for each part, 16 columns, each request needed 42,000 instructions more, 2.3 % of `show` of one function.
+- **Cost:** a row for each start function, branch and safety level, and at most 8 rows.
+- **Rejected: a record for the texts of each function,** as for the answers of a question. The records of 130,000 functions need more time to read than the parts of the file.
+- **Rejected: to continue the search after a new type or a new open call.** The store must then keep each method that waits for a type.
+- **Shown by:** the random comparisons `build-texts` and `builds` ([ExecutableComparison.jl](../../test/ExecutableComparison.jl)), and "a build takes the names and the texts of the last build" and "a build keeps the list of the functions when an edit changes only bodies or adds functions" in
+  [KeptBuildTest.jl](../../test/KeptBuildTest.jl).
+
 ## 316. A question about a type takes a value of an open type, and the run tests it
 
 **Built** on 2026-12-29, as a part of step 1 of [the plan of the matrices](../../plan/pending/a-matrix-is-a-type-of-the-library.md#the-design-of-step-1) ([TypeQuestion.gl](../../compiler/TypeQuestion.gl), [LanguageText.gl](../../compiler/LanguageText.gl)). **The owner** approved it on

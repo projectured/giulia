@@ -1883,6 +1883,8 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         # With this seed, one of the four edits breaks the start function.
         builds = compare_kept_builds(MersenneTwister(58), 4)
         @test builds.different == 0 && builds.built + builds.refused == 4 && builds.built >= 2
+        texts = compare_build_texts(MersenneTwister(58), 6)
+        @test texts.different == 0 && texts.built + texts.refused == 6 && texts.built >= 2
     end
 
     @testset "the comparison of a file takes two other methods only when three fit and none wins" begin

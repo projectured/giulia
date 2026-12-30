@@ -87,6 +87,7 @@ end
 struct CodeImage
     code::Vector{UInt8}
     slot_numbers::Vector{Int}                # the number in the program table of each slot that the image was made for, in their order
+    keys::Vector{Int}                        # the number in the store of the answer with the code of each of these slots
     numbers::Vector{Int}                     # the numbers again, in the order of the blocks
     offsets::Vector{Int}                     # the place of the block of each function in `code`
     callers::Vector{Int}                     # the place of the code for each signature
@@ -103,7 +104,7 @@ function make_code_image(program::Program, reached::Vector{Int}, signatures::Vec
     store = program.store.store
     use = use_code_for!(program, ASK_DIRECT_CODE, reached, signatures, target)
     if use.fault != ""
-        return CodeImage(UInt8[], Int[], Int[], Int[], Int[], Int[], 0, 0, Int[], use.fault)
+        return CodeImage(UInt8[], Int[], Int[], Int[], Int[], Int[], Int[], 0, 0, Int[], use.fault)
     end
     file = find_code_file(store, use.file)
     largest = 0
@@ -131,7 +132,7 @@ function make_code_image(program::Program, reached::Vector{Int}, signatures::Vec
         push!(callers, add_block!(store, code, file, use.callers[index], has_tables))
         push!(stored_places, use.callers[index])
     end
-    return CodeImage(code, use.numbers, numbers, offsets, callers, stored_places, use.file, largest, use.compiled, "")
+    return CodeImage(code, use.numbers, use.keys, numbers, offsets, callers, stored_places, use.file, largest, use.compiled, "")
 end
 
 # The file of a code file that this process holds the lock of.
