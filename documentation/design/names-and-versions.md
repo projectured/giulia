@@ -94,7 +94,9 @@ or `export`.
 | `using` | a link to a **version** of another namespace. Each word that this version exports has a meaning here. |
 | `export` | a mark at a word: a link brings it. It hides no other word. |
 
-- **A link copies nothing,** and its words change only when somebody moves the link to a newer version. So no word changes its meaning without an edit.
+- **A link copies nothing,** and its words change only when the link moves to a newer version. So no word changes its meaning without an edit.
+- **An edit moves a link itself** when its text uses a word that is new in the other namespace, and each used word still means the same thing. The links are a part of the namespace, so the move makes a new version of it,
+  and the old version keeps its links. The answer names each link that moved. When a used word would mean another thing, the edit is refused. The command `using` also moves a link.
 - **A link fixes the words, and not the code.** Which version of a function runs, the program version says.
 - **Two namespaces can link to each other,** because a link can stay at an older version.
 - **An own word wins** over a word of a link. An imported word is an own word.

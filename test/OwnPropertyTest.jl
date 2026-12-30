@@ -1,7 +1,7 @@
 # The own methods of `getproperty` and `setproperty!`, for a struct that the compiler knows and for one that only the run knows. Each run is compared with stock Julia. The programs have the four forms
 # of the editor: a cell for each field, the same with an exception for one name, a struct that hands on each name that it does not have, and a view that makes a value.
 
-load_helpers("LanguageRun", "LanguageText", "OpenStep", "PropertyComparison")
+load_helpers("LanguageRun", "LanguageText", "OpenStep", "PropertyComparison", "DocumentComparison")
 
 using Random: Xoshiro, shuffle
 
@@ -1070,6 +1070,36 @@ calls_through_table(text) = any(part -> contains(part, r"^[^\n]* @f\$\d+\(") && 
     @test !calls_through_table(depth_code) && !contains(depth_code, "br i1") == !contains(text, "br i1")
 end
 
+# A struct with type parameters has no code for a name, because its values have other types. A code for a struct that no value can be is of no use, and no result shows it.
+@testset "an open use has a code for each struct that its value can be, and for no other struct" begin
+    program = ask_about("""
+        abstract type Shape end
+        struct Disk <: Shape
+            size::Int
+        end
+        struct Ring{T} <: Shape
+            size::T
+        end
+        struct Label
+            size::Int
+        end
+        $(join("function Base.getproperty(value::$type, name::Symbol)\n    return getfield(value, name)\nend\n" for type in ("Disk", "Ring", "Label")))
+        function read_shape(value::Shape)
+            return value.size
+        end
+        function read_any(value::Any)
+            return value.size
+        end
+        """)
+    @test isempty(find_errors(program))
+    get_number(text) = Compiler.get_number!(program.names, text)
+    for (type, expected) in ["Shape" => ["Disk"], "Any" => ["Disk", "Label"]]
+        call = Compiler.make_property_slot(program.names, get_number("getproperty"), [get_number(type), get_number("Symbol")], get_number("size"))
+        structs = [program.names.texts[Compiler.get_slot_struct(program.names, code)] for code in Compiler.list_property_codes(program, call)]
+        @test (type, sort(structs)) == (type, expected)
+    end
+end
+
 # Functions with the same body as the own methods have for one name.
 const NAMED_READERS = """
     function get_entries(object::JsonObject)
@@ -1383,6 +1413,11 @@ end
     @test compare_property_programs(Xoshiro(5), 12) == []
     @test compare_property_edits(Xoshiro(6), 3, 12) == []
     @test compare_open_property_edits(Xoshiro(7), 4, 10) == []
+end
+
+@testset "random programs with the property methods of an editor give the results of stock Julia, and random edits give the answers of a new program" begin
+    @test compare_document_programs(Xoshiro(8), 3) == []
+    @test compare_document_edits(Xoshiro(9), 2, 6) == []
 end
 
 # The answer for one name reads the answer for all names, which waits for the calls that the lines `precompile` name.
