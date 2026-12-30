@@ -1,0 +1,46 @@
+# Ten faults of the night of 2026-12-30 are repaired in one land
+
+> **Status (2026-12-30):** the ten repairs are built and have their tests. The land waits for the branches before it. The user approved the repairs, the land and the push, with the conditions of section 1.
+
+## 1. The words of the user
+
+- **2026-12-30, 09:14, "Yes to both":** the faults can be repaired, and all ten repairs land and are pushed together, when all tests pass, no measure is more than 2 % worse, and Giulia refuses no correct program that it
+  takes today.
+- **2026-12-30, 10:22, "Way A":** one exception to the last condition. The repair of fault 377 lands as it is, although it blocks a call that has the right result today:
+
+  ```julia
+  Base.getindex(registry::Registry, type::DataType) = 1
+  Base.getindex(registry::Registry, type::Type{Int}) = 2     # Giulia refuses this method today, with an error of its own
+  registry[Int]       # Julia: 2. Before the repair: 1, a wrong result. After it: blocked by the refused method.
+  registry[String]    # Julia: 1. Before the repair: 1. After it: blocked too.
+  ```
+
+  It holds only for the functions of the language, with a type or a `Val` as an argument, and only while the program has the error. The user rejected way B (block only the calls that can be `Int`: the call does not say which
+  type it has) and way C (leave this repair out: `registry[Int]` stays wrong with no message).
+
+## 2. The faults
+
+Each repair is one commit with a test that fails without it.
+
+| Fault | What went wrong | The repair |
+|---|---|---|
+| 345 | `one, other = pair` with `pair::Pair{<:Integer,Int}` gave `one` the type `<:Integer`, and the server ended with "the index 1 is outside" | `is_pair_type`: a pair with a limit in its braces gives its parts as a pair without all its types |
+| 352 | a test that ended because two methods fit and none wins did not run again when the function got a method that wins | `select_row` in `runtime/Machine.c` writes the selection into the record before it looks for the winner |
+| 353 | after a start of the server, a field that a struct got did not reach the open uses of its name: a correct program had an error | `update_field_structs!` asks for the uses in the store too |
+| 355 | an edit stopped with "the index 0 is outside" when a function took the long number of a struct, and its method that of a field | `remove_links!` compares only slots that are there |
+| 362 | `Union{Nothing,Box{<:Item}}` won against `Box{<:Union{Item,String}}`, where Julia has no winner | `is_preferred_union` looks into the braces of each type, and not only into those of `Type{…}` |
+| 368 | `show` named a caller that lost its last call | `find_method_callers!` leaves out a made code that no definition needs now |
+| 369 | `C{Vector{Int}}` was a function value when `C` has no type parameters and a constructor `C{P}(x)`. A test then ended with "a fault in the server". | the value has an error that names the reason |
+| 374 | a call with a list had no value when a method of another callable struct only throws | the made tree counts a method that never comes back as one with a value |
+| 377 | a refused method for `Type{Int}` did not block the call `registry[Int]`, which then ran another method | a refused method that can take the values blocks the call |
+| 379 | `pair isa Tuple{Int,Int}` with a part `Union{Int,Nothing}` stopped the server with "the index 0 is outside" | an open part has only the test for an open type |
+
+## 3. The checks
+
+- [x] Each test fails without its repair (345, 352, 353, 355, 362, 368, 369).
+- [x] The 20 rounds of the random comparisons that found the faults in the night: 19 have no difference. `forms` 202612300008 has 2, and the base has the same two: `compare --names` calls a definition changed that
+  the full answer calls bound. It is not one of the ten faults.
+- [x] The rule of 362 against `Base.morespecific` of stock Julia: 1,164 pairs of a union and a type, all equal.
+- [ ] The near files of the ten repairs together.
+- [ ] One seed on `main` with the branches before this land, all tests, and the exact measures against the record of `main`.
+- [ ] The number of the calls in the converted ProjecturEd and IDE that the repairs of 362 and 377 stop. A search in the text found none for 377.
