@@ -115,7 +115,7 @@ show_old(ask, branch, thing, version) = read_json_value(ask("show", branch, thin
             @test find_versions(answer) == ["LIMIT changed 1-2", "wrap(Int) changed 1-2 function 2-4"]
             @test list_versions(ask("versions", "main", "LIMIT")) == [2 => [1], 1 => []]
             @test list_versions(ask("versions", "main", "wrap(Int)")) == [2 => [1], 1 => []]
-            @test list_versions(ask("versions", "main", "wrap")) == [4 => [2, 3], 3 => [1], 2 => [1], 1 => []]
+            @test list_versions(ask("versions", "main", "wrap")) == [4 => [3, 2], 3 => [1], 2 => [1], 1 => []]
         end
     end
 
