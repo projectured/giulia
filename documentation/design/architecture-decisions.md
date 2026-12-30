@@ -7414,9 +7414,13 @@ A tuple in the place of an open type has the type number of `Tuple` or of `Named
 The name of `Two{T,T}` is two times as long as that of `T`. A test that puts such a value into itself 19 times makes names of 12 MB. The server keeps the types that a test made in the record of the test, and it describes each of them again at each request that asks whether
 the result still holds. For this test, the first edit needed 52 s, and each later `test` 43 to 60 s, also after an edit that has nothing to do with the test.
 
-- **The run process gives no record** when the names of the made types have more than 262,144 bytes together (`KEPT_NAME_LIMIT`). A result without a record holds for one run, as for a run whose record can not name a selection. So neither server needs a rule of its own, and the seed is the same.
+- **The run process gives no record** when the names of the made types have more than 262,144 bytes together (`KEPT_NAME_LIMIT`). A result without a record holds for one run, as for a run whose record can not name a selection.
+- **The answer names each test that runs again although the program ended it**, in the field `runs_again`, with a reason: `{"test": "test_long()", "reason": "its types have names of more than 256 KB"}`. The two other reasons are a full stack, and a type that the record can
+  not name. The answers of `test` and of an edit have the field only when there is such a test. A test that ended at a limit or in a crash is not there, because `problems` says how it ended. **The owner** said on 2026-12-30 "I agree, way 1", to the question whether the answer names
+  these tests with the reason. The question named the long names and the full stack; the third reason is an addition of the assistant, so that no such test is without a reason.
 - **What it gives:** the first edit of the test above needs 0.13 s, and each later `test` 0.06 s (2026-12-30).
-- **What it costs:** such a test runs at each request, and the answer names it in `ran`. The result of a test just under the limit stays, and its types still need about 0.8 s at each request.
+- **What it costs:** such a test runs at each request. The result of a test just under the limit stays, and its types still need about 0.8 s at each request.
 - **Rejected: the store keeps each description.** The first edit then still needs 52 s, and the store grows by some hundred MB.
 - **Rejected: a lower limit for the names of one run.** Giulia then stops programs that run today, and some seconds for each request stay.
+- **Rejected: only the guide names the reasons.** An agent then sees a test in `ran` at each request, and nothing in the answer says why.
 - **Shown by:** "a result stays when its run makes types whose names have 256 KB, and with longer names the test runs again" in [GeneralAnswerServerTest.jl](../../test/GeneralAnswerServerTest.jl), in both servers, with names of 261,969 and 278,338 bytes.

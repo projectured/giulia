@@ -122,14 +122,16 @@ const FULL_STACK_PROGRAM = """
     end
     """
 
-# A test whose stack was full runs each time, also when it caught the exception. When the stack is full in a function of C, no exception comes.
+# A test whose stack was full runs each time, also when it caught the exception, and `runs_again` says why. When the stack is full in a function of C, no exception comes.
 function test_full_stack_keeps_no_result()
     declares(outside_effect)
     server = make_test_server()
-    check_parts(start_kept(server, FULL_STACK_PROGRAM), ["\"passed\": 1, ", "\"ran_count\": 2}"])
+    again = "\"blocked\": [], \"runs_again\": [{\"test\": \"test_caught()\", \"reason\": \"its calls filled the whole stack\"}], "
+    check_parts(start_kept(server, FULL_STACK_PROGRAM), ["\"passed\": 1, ", again, "\"ran_count\": 2}"])
     for round in 1:2
         answer = ask_server(server, ["test", "main"])
-        check_parts(answer, ["{\"passed\": 1, \"problems\": [{\"test\": \"test_parser()\", \"outcome\": \"stack_full\", \"signal\": 0, ", "\"compiled\": [], \"ran\": [\"test_caught()\", \"test_parser()\"]}\n"])
+        check_parts(answer, ["{\"passed\": 1, \"problems\": [{\"test\": \"test_parser()\", \"outcome\": \"stack_full\", \"signal\": 0, ",
+                             combine_texts([again, "\"compiled\": [], \"ran\": [\"test_caught()\", \"test_parser()\"]}\n"])])
     end
     end_test_server(server)
     return true
@@ -391,9 +393,12 @@ function test_other_ends_do_not_stay()
             return length(Vector{Int}(undef, 1000000000000)) == 1
         end
         """)
-    check_parts(first, ["\"passed\": 0, ", "\"ran_count\": 8}"])
+    # The field names the tests that the program ended. For each other one, the problem says why it runs again.
+    reason = "\", \"reason\": \"its run used a type that a kept result can not name\"}"
+    again = combine_texts(["\"runs_again\": [{\"test\": \"test_open_field()", reason, ", {\"test\": \"test_symbol()", reason, "], "])
+    check_parts(first, ["\"passed\": 0, ", again, "\"ran_count\": 8}"])
     answer = ask_server(server, ["test", "main"])
-    check_parts(answer, ["{\"passed\": 0, \"problems\"", "\"ran\": [\"test_crash()\", \"test_end()\", \"test_memory()\", \"test_missing()\", \"test_open_field()\", \"test_symbol()\", \"test_time_over()\"]}\n"])
+    check_parts(answer, ["{\"passed\": 0, \"problems\"", again, "\"ran\": [\"test_crash()\", \"test_end()\", \"test_memory()\", \"test_missing()\", \"test_open_field()\", \"test_symbol()\", \"test_time_over()\"]}\n"])
     check_text(read_problems(answer), read_problems(first))
     end_test_server(server)
     return true

@@ -1,11 +1,12 @@
 # A test with long type names runs again
 
-> **Status (2026-12-30):** the rule is built and tested, and the owner approved it and its land. One step is open: whether the report names the reason is a question to the owner.
+> **Status (2026-12-30):** the rule is built and tested, and the owner approved it and its land. The field `runs_again`, which names the reason, is built on the branch `tests-that-run-again`. Its land needs a word of the owner.
 
 ## 1. The words of the owner
 
 - **2026-12-30, 17:15, "I agree with way A":** the server does not keep the result of a test when its run made type names of more than 256 KB in total. The price is that such a test runs at each test command. This is
   [decision 344](../../documentation/design/architecture-decisions.md#344-a-test-that-makes-types-with-very-long-names-runs-again).
+- **2026-12-30, 18:08, "I agree, way 1":** the answer names a test that runs again, and the reason, in a new field `runs_again`. All other answers stay the same.
 - **2026-12-30, 17:57, "Yes to all 4":** the land with push. The question named the example (0.13 s, not 52 s) and the cost: a test just under the limit of 256 KB can still need up to 1 s at each request.
 
 ## 2. The fault (396)
@@ -19,9 +20,28 @@ A test that puts a `Two{T,T}` into itself 19 times makes type names of 12 MB. Th
 - [x] The guides and decision 344.
 - [x] The near test files: 7 files with 2,748 checks pass. `GeneralAnswerServerTest` uses 23 % of its limit, and 13 % without the new test, because each request describes the types of the kept result.
 - [x] The complete exact run: no row is worse than its record by more than its step, and no record changes. Against the run of `ten-repairs`, the rows with instructions differ by at most 1.8 %, and four of 66 by more than 0.5 %.
-- [ ] The report says why a result is not kept, also for a full stack: the field `runs_again`. It waits for the answer of the owner. Until then, only the guides say it.
+- [ ] The answers of `test` and of an edit name these tests in the field `runs_again` ([section 5](#5-the-field-runs_again)).
 - [x] The branch is merged with `main` 41a3651f1 for its land.
 
 ## 4. What stays
 
 A kept result just under the limit still needs about 0.8 s at each request for the description of its types. The time grows with the bytes of the names: 0.17 s for 45 KB, 0.36 s for 90 KB. A lower limit makes this smaller, and more tests run again. The owner decided 256 KB.
+
+## 5. The field `runs_again`
+
+```
+{"passed": 31, "problems": [], "blocked": [], "runs_again": [{"test": "test_long()", "reason": "its types have names of more than 256 KB"}], "compiled": [], "ran": ["test_long()"]}
+```
+
+- [x] The run process gives the reason in the place of "only for this run": a full stack, long names, or something that the record can not name.
+- [x] Both servers write the field after `blocked`, only when it has a test. It shares the 10,000 characters of an answer with the other lists, and `left_out` counts the rest.
+- [x] The guides and decision 344.
+- [ ] The near test files, the seed and the exact run.
+
+Decisions of the assistant:
+
+- **A third reason, "its run used a type that a kept result can not name".** The question to the owner named two reasons. Without the third one, a passed test could run at each request and the answer gives no reason.
+- **A test that ended at a limit or in a crash is not in the field,** because `problems` says how it ended. A test that failed or stopped by an error of the program is in both when its record has a cause of its own.
+- **The full stack goes first** when a run has two causes, then the long names.
+
+**A hole that stays: fault 407.** A test whose process a C function ends with `exit(0)` counts as passed, and it has no reason. The repair waits for a word of the owner.

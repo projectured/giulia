@@ -1007,6 +1007,7 @@ void refuse_made_types(const char *reason);
 void forget_known_types(void);
 void record_made_types(void);
 bool has_unnamed_need(void);
+bool has_long_names(void);
 void take_interrupts(void);
 void take_end_signal(void);
 void finish_end_signal(void);

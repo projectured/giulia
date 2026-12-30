@@ -12,7 +12,10 @@ const OUTCOME_CRASHED = 5
 const OUTCOME_UNMADE = 6                     # the test called a function whose machine code the server could not make
 const RESULT_STAYS = 0                       # how long an outcome holds, as in `runtime/TestRun.c`: until a name of the record of the test changes
 const RESULT_CAN_BE_OLD = 1                  # the same, but the run used something outside of the program, or a search for free memory made a `WeakRef` empty
-const RESULT_FOR_ONE_RUN = 2                 # only for the run, because the stack was full, or because the record can not name each selection
+const RESULT_FOR_ONE_RUN = 2                 # only for the run, which did not come to the end of its work. The next ones hold only for the run too:
+const RESULT_OF_FULL_STACK = 3               # the stack was full
+const RESULT_OF_LONG_NAMES = 4               # the names of the types that the run made have more than 256 KB together, which is `KEPT_NAME_LIMIT` in `runtime/Runtime.h`
+const RESULT_OF_UNNAMED_TYPE = 5             # the record can not name each type that the run used
 
 function get_outcome_name(outcome::Int)
     names = ["passed", "failed", "stack_full", "time_over", "stopped", "crashed"]
@@ -747,9 +750,12 @@ end
 # A test can also use what the store does not see: the clocks, the random numbers, the files and the other programs of the system, or the moment at which a search for free
 # memory made a `WeakRef` empty. Its result stays too, and an answer has the count of such results, because each one can be old.
 function is_kept(result::TestResult)
-    if result.validity == RESULT_FOR_ONE_RUN
-        return false
-    elseif result.outcome == OUTCOME_STOPPED
+    return has_own_end(result) && (result.validity == RESULT_STAYS || result.validity == RESULT_CAN_BE_OLD)
+end
+
+# Whether the program ended the test, and not a limit or a fault of the machine.
+function has_own_end(result::TestResult)
+    if result.outcome == OUTCOME_STOPPED
         return result.fault.kind != FAULT_MEMORY && result.fault.kind != FAULT_C_FUNCTION
     end
     return result.outcome == OUTCOME_PASSED || result.outcome == OUTCOME_FAILED
@@ -1349,8 +1355,8 @@ function list_old_tests(report::TestReport)
 end
 
 function write_test_report!(writer::JsonWriter, bound::BoundProgram, request::TestRequest, report::TestReport)
-    problems = list_problems(bound, report, AnswerRoom(request.limit, 3))
-    shown = share_room([list_test_changes(bound, report.changes), problems, list_blocked_tests(bound, report)], request.limit)
+    problems = list_problems(bound, report, AnswerRoom(request.limit, 4))
+    shown = share_room([list_test_changes(bound, report.changes), problems, list_blocked_tests(bound, report), list_unkept_tests(bound, report)], request.limit)
     open_object!(writer)
     if length(report.faults) > 0
         write_text_field!(writer, "error", describe_fault(show_names(bound, report.faults[1])))
@@ -1365,8 +1371,9 @@ function write_test_report!(writer::JsonWriter, bound::BoundProgram, request::Te
     end
     write_shown_list!(writer, shown[2])
     write_shown_list!(writer, shown[3])
+    write_shown_list_if_any!(writer, shown[4])
     if request.has_lists
-        room = request.limit - shown[1].size - shown[2].size - shown[3].size
+        room = request.limit - shown[1].size - shown[2].size - shown[3].size - shown[4].size
         room = write_names_or_count!(writer, "compiled", show_sorted_names(bound, report.compiled), room)
         write_names_or_count!(writer, "ran", show_sorted_names(bound, report.ran), room)
     else
@@ -1375,6 +1382,41 @@ function write_test_report!(writer::JsonWriter, bound::BoundProgram, request::Te
     end
     write_left_out_counts!(writer, shown)
     close_object!(writer)
+end
+
+# The tests that run again at each request although the program ended them, with the reason. For each other test that runs again, `problems` says why.
+function list_unkept_tests(bound::BoundProgram, report::TestReport)
+    names = String[]
+    reasons = String[]
+    for result in report.results
+        reason = get_unkept_reason(result.validity)
+        if reason != "" && has_own_end(result)
+            push!(names, show_name(bound, result.test))
+            push!(reasons, reason)
+        end
+    end
+    list = make_answer_list("runs_again", length(names))
+    for index in compute_text_order(names)
+        entry = make_json_writer()
+        open_object!(entry)
+        write_text_field!(entry, "test", names[index])
+        write_text_field!(entry, "reason", reasons[index])
+        close_object!(entry)
+        add_long_entry!(list, entry)
+    end
+    return list
+end
+
+# Why the store does not keep a result with this validity, or an empty text.
+function get_unkept_reason(validity::Int)
+    if validity == RESULT_OF_FULL_STACK
+        return "its calls filled the whole stack"
+    elseif validity == RESULT_OF_LONG_NAMES
+        return "its types have names of more than 256 KB"
+    elseif validity == RESULT_OF_UNNAMED_TYPE
+        return "its run used a type that a kept result can not name"
+    end
+    return ""
 end
 
 # Write a list of names when it fits into a room, and otherwise only their number. Return the rest of the room.

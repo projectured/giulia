@@ -50,9 +50,10 @@ typedef struct {
     struct { bool has_record; int64_t unmade_slot, validity, kind, first, second, size; WaitingCalls calls; WaitingTasks tasks; char bytes[FAULT_TEXT_LIMIT]; } *fault;
 } TestCopy;
 
-// How long the outcome of a test holds: until a name of its record changes, the same for a run that used something outside of the program or whose search for free
-// memory made a `WeakRef` empty, or only for this run.
-enum { RESULT_STAYS, RESULT_CAN_BE_OLD, RESULT_FOR_ONE_RUN };
+// How long the outcome of a test holds: until a name of its record changes, or the same for a run that used something outside of the program or whose search for free
+// memory made a `WeakRef` empty. Each other number is an outcome that holds only for this run, with the reason: the copy did not come to the end of its work, its stack was
+// full, the names of its made types are very long, or its record can not name something.
+enum { RESULT_STAYS, RESULT_CAN_BE_OLD, RESULT_FOR_ONE_RUN, RESULT_OF_FULL_STACK, RESULT_OF_LONG_NAMES, RESULT_OF_UNNAMED_TYPE };
 
 static RequestHeader header;
 // A test of the request. One that declares an effect outside of the program has the clocks of the system.
@@ -124,9 +125,9 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
     // They are a part of the test, but only its function says whether it passed.
     call_end_functions(true);
     record_made_types();
-    if (was_stack_full()) copy->fault->validity = RESULT_FOR_ONE_RUN;
-    else copy->fault->validity = was_reference_emptied() || was_outside_used() ? RESULT_CAN_BE_OLD : RESULT_STAYS;
-    copy->fault->has_record = !has_unnamed_need();
+    copy->fault->validity = was_stack_full() ? RESULT_OF_FULL_STACK : has_long_names() ? RESULT_OF_LONG_NAMES : has_unnamed_need() ? RESULT_OF_UNNAMED_TYPE :
+                            was_reference_emptied() || was_outside_used() ? RESULT_CAN_BE_OLD : RESULT_STAYS;
+    copy->fault->has_record = !has_long_names() && !has_unnamed_need();
     _exit(outcome == COMPLETE && !result ? FAILED : outcome);
 }
 
@@ -142,6 +143,7 @@ static void start_test(TestCopy *copy, const RequestedTest *test) {
     if (slot < 1 || slot > program.slot_count || !program.table[slot]) fail("a test has no code");
     memset(copy->marks, 0, program.marks_size);
     memset(copy->fault, 0, sizeof *copy->fault);
+    copy->fault->validity = RESULT_FOR_ONE_RUN;
     copy->selections[0] = copy->inputs[0] = 0;
     copy->slot = slot;
     copy->process = make_copy();
@@ -155,7 +157,7 @@ static void write_answer(const TestCopy *copy, int status, int64_t *answer) {
     answer[0] = copy->slot;
     answer[1] = signal ? CRASHED : WEXITSTATUS(status);
     answer[2] = signal;
-    answer[3] = copy->fault->has_record ? copy->fault->validity : RESULT_FOR_ONE_RUN;
+    answer[3] = copy->fault->validity;
     answer[4] = copy->fault->kind;
     answer[5] = copy->fault->first;
     answer[6] = copy->fault->second;
