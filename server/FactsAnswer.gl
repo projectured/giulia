@@ -61,9 +61,10 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
     return make_shown_answer(show_names(bound, make_text(writer.bytes)))
 end
 
-# The slots whose facts are those of a method: its own slot, or each exact code of a method with type parameters that a call reaches now.
+# The slots whose facts are those of a method: its own slot, or each code of a method with type parameters that a run can come to now. This can be an exact code that a call reaches, or the
+# general code when a call selects the method in the run.
 function list_fact_slots(bound::BoundProgram, slot::Int)
-    slots = list_reached_codes(bound, slot, false)
+    slots = list_reached_codes(bound, slot, true)
     if length(slots) == 0
         return [slot]
     end
@@ -197,10 +198,16 @@ end
 # The steps of a method and of its closures that can break the condition of a struct, with the answer to each question that they need.
 function find_break_parts!(program::Program, slot::Int)
     parts = CausePart[]
-    body = get_body_slot(program.names, slot, list_keywords(ask_tree(program, slot)))
+    # The slot of an exact code that a call reaches has its keywords already.
+    body = get_body_slot(program.names, get_positional_slot(program.names, slot), list_keywords(ask_tree(program, slot)))
     find_answer!(program, get_question!(program, ASK_FUNCTION, body))
+    answer = ask(program, ASK_FUNCTION, body)
+    if answer == ""
+        # No call gives types to the type parameters of a method with keywords, so there is no code of its body.
+        return parts
+    end
     slots = [body]
-    for text in read_function_answer(program, ask(program, ASK_FUNCTION, body)).closures
+    for text in read_function_answer(program, answer).closures
         if text != ""
             push!(slots, read_name_field!(TextReader(text, 1), program))
         end

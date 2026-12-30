@@ -161,6 +161,16 @@ function flush₇₀₃₂(stream::IOStream)
     return nothing
 end
 
+# An output that holds nothing back, such as a buffer or a type of the program without a method of its own.
+function flush₇₀₃₂(stream::T)::Nothing where {T<:IO}
+    return nothing
+end
+
+# Only the language knows the output inside. Without this method, a text for `stdout` stays in its buffer after the call.
+function flush₇₀₃₂(stream::IOContext)::Nothing
+    error("`flush` can not reach the output inside an `IOContext`; call it with this output")
+end
+
 # ---------------------------------------------------------------------------------------------------------------------------------- the position
 #
 # Forget the bytes that a read took from the file and that nobody used. The next read starts at `place`.
@@ -506,6 +516,13 @@ end
 # Then `tail` is the array `data`. Else it is an array without room, so a write of a byte sees that the buffer stands at another place. A read of a buffer never waits.
 function has_byte!₇₀₄₆(stream::IOBuffer)::Bool
     return stream.place != 0 && stream.place <= length(stream.data)
+end
+
+function bytesavailable₈₄₃₀(stream::IOBuffer)::Int
+    if !has_byte!(stream)
+        return 0
+    end
+    return length(stream.data) - stream.place + 1
 end
 
 function peek₇₀₄₈(stream::IOBuffer)::UInt8

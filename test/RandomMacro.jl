@@ -48,10 +48,11 @@ function make_macro_value(place, depth)
         return choose(place, (VARIABLES..., "1", "2.5", "true", "\"text\"", "\"a \$b c\"", "`log 'a \$1' \$c`", ":name", "'x'", "nothing", "0x1f", "0x0102", "2a", "2.5b"))
     end
     make(rest = depth - 1) = make_macro_value(place, rest)
+    is_chosen(place, 0.15) && return make_block_value(place, depth - 1)
     choice = choose(place, 1:(place.is_in_code ? 20 : 18))
     choice == 16 && return make_chain(place, depth)
     choice == 17 && return string(choose(place, VARIABLES), choose(place, (" ≤ ", " ≥ ", " ≠ ")), make(0))
-    choice == 18 && return string(choose(place, ("@inline", "@inbounds")), "(", choose(place, ("f1(a)", "a[1]", "a + b", "f2(a)[b]")), ")")
+    choice == 18 && return string(choose(place, ("@inline", "@inbounds")), "(", is_chosen(place, 0.4) ? make_block_value(place, depth - 1) : choose(place, ("f1(a)", "a[1]", "a + b", "f2(a)[b]")), ")")
     choice == 3 && is_chosen(place, 0.2) && return string("f(x)(", make_values(place, depth, choose(place, 0:2)), "; size = ", make(0), choose(place, ("", ", options...")), ")")
     choice <= 3 && return string("f", choose(place, 1:3), "(", make_values(place, depth, choose(place, 0:3)), ")")
     choice == 4 && is_chosen(place, 0.2) && return string("(", choose(place, ("+", "-", "*", "==", "<=", "!")), ")(", choose(place, VARIABLES), "..., ", make_values(place, depth, 1), ")")
@@ -63,12 +64,53 @@ function make_macro_value(place, depth)
     choice == 8 && is_chosen(place, 0.3) && return make_list_rule(place, depth)
     choice == 8 && return string("[", make_values(place, depth, choose(place, 1:3)), "]")
     choice == 9 && return string("(", make_values(place, depth, choose(place, 2:3)), ")")
-    choice == 10 && return string("(", choose(place, ("x", "(x, y)", "(x::Int)", "()", "(x; size)", "(x; size::Int = 2)", "(x, y; size = 2, options...)", "(; size = 2)")), " -> ", make(), ")")
+    choice == 10 && return string("(", choose(place, ("x", "(x, y)", "(x::Int)", "_", "(_, x, _::Int)", "()", "(x; size)", "(x; size::Int = 2)", "(x, y; size = 2, options...)", "(; size = 2)")), " -> ", make(), ")")
     choice == 11 && return string("f(", choose(place, VARIABLES), ") do x\n", make_macro_block(place, depth - 1), "\nend")
     choice in (12, 13) && return make_enclosed_call(place, depth - 1)
     choice in (14, 15) && return place.is_in_quote ? make_dollar(place, depth) : make_quote(place, depth - 1)
     choice == 19 && return string("(", choose(place, VARIABLES), "::", make_macro_type(place), ")")
     return string("f(begin\n", make_code_block(place, depth - 1), "\nend, 1)")
+end
+
+"A new variable of a `let`, which can hide another one."
+function make_new_variable(place, depth)
+    name() = make_name(place, ("a", "b", "x", "size"))
+    type() = is_chosen(place, 0.2) ? "::$(make_macro_type(place))" : ""
+    return choose(place, (() -> string(name(), type()), () -> string(name(), type(), " = ", make_macro_value(place, depth)), () -> string(name(), " = ", make_macro_value(place, 0)),
+                          () -> string("(first, ", choose(place, ("other", "_")), ") = ", make_macro_value(place, depth)), () -> string("g", choose(place, 1:99), "(x) = ", make_macro_value(place, depth))))()
+end
+
+"The head of a `let` up to its block."
+make_let_head(place, depth) = strip(string("let ", join([make_new_variable(place, depth) for _ in 1:choose(place, 0:3)], choose(place, (", ", ",", ",\n  ")))))
+
+"A `local`, whose new variables have names that no other variable has."
+function make_local(place, depth)
+    name() = string("n", choose(place, 1:9999))
+    return string("local ", choose(place, (() -> name(), () -> string(name(), " = ", make_macro_value(place, depth)), () -> string(name(), ", ", name()), () -> string(name(), "::", make_macro_type(place), choose(place, ("", " = 1"))),
+                                           () -> string(name(), ", ", name(), " = ", make_macro_value(place, depth)), () -> string("g", choose(place, 100:9999), "(x) = ", make_macro_value(place, depth))))())
+end
+
+"A `?`, a block, an `if`, a `try`, a `let` or an assignment that gives a value."
+function make_block_value(place, depth)
+    value() = make_macro_value(place, depth)
+    variable() = choose(place, VARIABLES)
+    statement() = choose(place, (() -> string(variable(), " = ", value()), () -> string(variable(), " += ", value()), () -> string("f1(", value(), ")"), () -> string(variable(), " && f2(", variable(), ")"), () -> string("g", choose(place, 1:99), "(x) = ", value()), () -> make_local(place, depth)))()
+    list(separator) = join([[statement() for _ in 1:choose(place, 0:2)]; value()], separator)
+    choice = choose(place, 1:13)
+    # Directly behind the `->`, the block is the one of the closure, also with a mark. It gives a value only with `return`, and the reader refuses most blocks without one.
+    if choice == 13
+        lines = [[statement() for _ in 1:choose(place, 0:2)]; (is_chosen(place, 0.9) ? "return " : "") * value()]
+        return string("(x -> ", choose(place, ("", "@inline ", "@inbounds ")), choose(place, ("begin", make_let_head(place, depth))), "\n", join(lines, "\n"), "\nend)")
+    end
+    choice >= 11 && return string("(", make_let_head(place, depth), "\n", list("\n"), "\nend)")
+    choice <= 3 && return string("(", value(), " ? ", value(), choose(place, (" : ", " :\n  ")), value(), ")")
+    choice == 4 && return string("(", variable(), " ? ", choose(place, (string(variable(), " = ", value()), string("(", variable(), " = ", value(), ")"), string("(", list("; "), ")"))), " : ", value(), ")")
+    choice == 5 && return string("(", statement(), "; ", list("; "), ")")
+    choice == 6 && return string("(", statement(), ";)")
+    choice == 7 && return string("(begin\n", list("\n"), "\nend)")
+    choice == 8 && return string("(if ", value(), "\n", list("\n"), "\n", choose(place, ("", string("elseif ", value(), "\n", list("\n"), "\n"))), "else\n", list("\n"), "\nend)")
+    choice == 9 && return string("(try\n", list("\n"), "\ncatch\n", list("\n"), "\nend)")
+    return string(variable(), " == (", variable(), " = ", value(), ")")
 end
 
 "Three or four values with a comparison between each two of them."
@@ -95,10 +137,12 @@ function make_short_loop(place, depth)
     return string(head, "\n", block, "\nend")
 end
 
-"A list from a rule with one loop or two, each with or without an `if`."
+"A list from a rule with one loop or two, each with or without an `if`. It has brackets, or it is an argument of a call, or a value in parentheses."
 function make_list_rule(place, depth)
-    make_loop() = string(" for ", choose(place, ("x", "(x, y)", make_name(place))), choose(place, (" in ", " = ")), make_macro_value(place, depth - 1), choose(place, ("", string(" if ", make_macro_value(place, depth - 1)))))
-    return string(is_chosen(place, 0.3) ? make_macro_type(place) : "", "[", make_macro_value(place, depth - 1), join([make_loop() for _ in 1:choose(place, 1:2)]), "]")
+    make_loop() = string(" for ", choose(place, ("x", "(x, y)", "_", make_name(place))), choose(place, (" in ", " = ")), make_macro_value(place, depth - 1), choose(place, ("", string(" if ", make_macro_value(place, depth - 1)))))
+    rule = string(make_macro_value(place, depth - 1), join([make_loop() for _ in 1:choose(place, 1:2)]))
+    is_chosen(place, 0.4) && return string(choose(place, ("(", "f1(", "f2(1, ")), rule, ")")
+    return string(is_chosen(place, 0.3) ? make_macro_type(place) : "", "[", rule, "]")
 end
 
 "Code in a `quote`. It has no text above a statement, which Julia reads as a call of a macro of its own."
@@ -124,10 +168,13 @@ end
 
 function make_macro_statement(place, depth)
     value() = make_macro_value(place, depth)
-    choice = choose(place, 1:(place.is_in_code ? 15 : 12))
+    choice = choose(place, 1:(place.is_in_code ? 17 : 14))
+    choice == 17 && return string(make_let_head(place, depth), "\n", make_macro_statement(place, depth - 1), "\nend")
+    choice == 16 && return make_local(place, depth)
     choice == 10 && return make_update(place, depth)
     choice == 11 && return make_short_loop(place, depth)
-    choice == 12 && return string(choose(place, ("@inline ", "@inbounds ")), choose(place, ("a = f1(b)", "f1(a, b)", "a[1] = b", "a.name += 1")))
+    choice == 12 && return string(choose(place, ("@inline ", "@inbounds ")), choose(place, ("a = f1(b)", "f1(a, b)", "a[1] = b", "a.name += 1", "begin\n f1(a)\n a[1] = b\nend", "if a\n f1(b)\nend",
+                                                                                                "a = $(make_block_value(place, depth - 1))")))
     choice <= 2 && return string(place.is_in_quote && is_chosen(place, 0.3) ? make_dollar(place, 0) : choose(place, VARIABLES),
                                  place.is_in_code && is_chosen(place, 0.2) ? "::$(make_macro_type(place)) = " : " = ", value())
     choice <= 5 && return make_line_call(place, depth)
@@ -135,7 +182,8 @@ function make_macro_statement(place, depth)
     choice == 7 && return string("for x in ", choose(place, VARIABLES), "\n", make_line_call(place, depth - 1), "\nend")
     choice == 8 && return string("f(", make_values(place, depth, 2), ")")
     choice == 9 && return string(choose(place, VARIABLES), choose(place, (" && ", " || ")), choose(place, (make_line_call(place, 0), "f(1)", "(a = 1)", "(a += 1)")))
-    choice == 13 && return string("(a, b) = ", value())
+    place.is_in_code || choice <= 12 || return choice == 13 ? string(make_let_head(place, depth), "\n", make_line_call(place, depth - 1), "\nend") : make_local(place, depth)
+    choice == 13 && return string(choose(place, ("(a, b)", "(a, _)", "_")), " = ", value())
     choice == 14 && return string("return ", value())
     return value()
 end

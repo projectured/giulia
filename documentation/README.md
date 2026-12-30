@@ -56,6 +56,7 @@ The structure is that of the documentation of
 | [communication-anatomy.md](design/communication-anatomy.md) | design | Which processes are there, how do they talk, and which files do they share? |
 | [architecture-decisions.md](design/architecture-decisions.md) | decision | Why is it built this way, which other way was rejected, and what shows that? |
 | [agent-tools.md](design/agent-tools.md) | design | How does an agent read, change and try a program, and why do the tools have their form? |
+| [names-and-versions.md](design/names-and-versions.md) | design | How does a name lead to a function, what are a namespace and a group, and what does a version of a function cover? Not built. |
 | [memory-without-a-search.md](design/memory-without-a-search.md) | design | How could a program get memory back before a search, and how could a part of it run without one? Not built. |
 | [memory-with-threads.md](design/memory-with-threads.md) | design | Which memory do the tasks of a program share, which one belongs to one task, and how does a value go from one to the other? Nothing of it is built. |
 

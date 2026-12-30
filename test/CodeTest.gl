@@ -1,0 +1,138 @@
+# The machine code of a function: the block that the store keeps, what a block can not have, and the code that two programs share.
+
+# Two programs with the same functions use the same blocks. Only the code of the changed function and of the functions with a copy of it is new.
+function test_two_programs_share_code()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, make_example_text())
+    count = count_in_store(server, "SELECT COUNT(*) FROM code")
+    ask_good(server, ["branch", "agent", "main"], "")
+    answer = change_branch(server, "agent", "set", String[], replace_text(make_example_text(), "< 100", "< 50")).text
+    check_parts(answer, ["\"compiled_count\": 3"])
+    check_text(make_number_text(count_in_store(server, "SELECT COUNT(*) FROM code") - count), "3")
+    # The code of each program does what its own text says.
+    set_main(server, "function test_of_main()\n    return wrap(60) == 60\nend")
+    change_branch(server, "agent", "set", String[], "function test_of_agent()\n    return wrap(60) == 0\nend")
+    check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": 5,"])
+    check_parts(ask_server(server, ["test", "agent"]), ["{\"passed\": 5,"])
+    check_blocks(server)
+    end_test_server(server)
+    return true
+end
+
+const FUNCTION_HEAD = "define i64 @function(ptr %table, i64 %x) nounwind {\n"
+const TABLE_OF_ADDRESSES = "@value = external global i64\n@table = internal constant [2 x ptr] [ptr @value, ptr null]\n"
+const READ_OF_TABLE = " %e = getelementptr ptr, ptr @table, i64 %x\n %a = load ptr, ptr %e\n %y = ptrtoint ptr %a to i64\n ret i64 %y\n}"
+
+function make_test_machine()::CodeMachine
+    open_llvm()
+    return make_code_machine(find_processor())
+end
+
+# The message with which the compile of a text for LLVM stops, or "".
+function find_compile_fault(text::String, machine::CodeMachine)::String
+    try
+        compile_block(text, machine)
+    catch exception
+        if exception isa ErrorException
+            return exception.msg
+        end
+        rethrow()
+    end
+    return ""
+end
+
+# A block runs at each address, so it holds no address and needs nothing outside of it.
+function test_block_without_address()
+    declares(outside_effect)
+    machine = make_test_machine()
+    check_text(find_compile_fault(combine_texts([FUNCTION_HEAD, " %y = add i64 %x, 1\n ret i64 %y\n}"]), machine), "")
+    outside = "the machine code holds an address or needs something outside it"
+    check_text(find_compile_fault(combine_texts(["@value = external global i64\n", FUNCTION_HEAD, " %y = load i64, ptr @value\n ret i64 %y\n}"]), machine), outside)
+    check_text(find_compile_fault(combine_texts(["declare i64 @other(i64)\n", FUNCTION_HEAD, " %y = call i64 @other(i64 %x)\n %z = add i64 %y, 1\n ret i64 %z\n}"]), machine), outside)
+    check_text(find_compile_fault(combine_texts(["@value = internal global i64 1\n", FUNCTION_HEAD, " %y = atomicrmw add ptr @value, i64 %x monotonic\n ret i64 %y\n}"]), machine),
+               "LLVM needs the section .data for it, which Giulia does not take")
+    # The second compile, without tables, can not help here, because no text of the function itself needs the section.
+    return check_text(find_compile_fault(combine_texts([TABLE_OF_ADDRESSES, FUNCTION_HEAD, READ_OF_TABLE]), machine),
+                      "LLVM needs the section .data.rel.ro for it, which Giulia does not take")
+end
+
+function test_wrong_text_for_llvm()
+    declares(outside_effect)
+    machine = make_test_machine()
+    check_parts(find_compile_fault("no LLVM text", machine), ["LLVM: "])
+    return check_parts(find_compile_fault(combine_texts([FUNCTION_HEAD, " ret i64 %y\n}"]), machine), ["LLVM: "])
+end
+
+# A function with a switch, from which LLVM makes a table. The branch of a number gives its text, or a number when `type` is `i64`. For each other number, the lines `work` run and `other` is the
+# result, or none is possible when `other` is "".
+function make_switch(numbers::Vector{Int}, type::String, work::String, other::String)::String
+    parts = String[]
+    for number in 1:8
+        name = make_number_text(number)
+        push!(parts, combine_texts(["@t", name, " = private unnamed_addr constant { i64, i64, [2 x i8] } { i64 5, i64 1, [2 x i8] c\"", name, "\\00\" }, align 8\n"]))
+    end
+    push!(parts, combine_texts(["define ", type, " @function(ptr %table, i64 %x) #0 {\nstart:\n switch i64 %x, label %last [ "]))
+    for number in numbers
+        push!(parts, combine_texts(["i64 ", make_number_text(number), ", label %b", make_number_text(number), " "]))
+    end
+    push!(parts, "]\n")
+    results = String[]
+    for number in numbers
+        name = make_number_text(number)
+        push!(parts, combine_texts(["b", name, ":\n br label %end\n"]))
+        value = combine_texts(["getelementptr (i8, ptr @t", name, ", i64 8)"])
+        if type == "i64"
+            value = make_number_text(100 - number * number)
+        end
+        push!(results, combine_texts(["[ ", value, ", %b", name, " ]"]))
+    end
+    if other == ""
+        push!(parts, "last:\n unreachable\n")
+    else
+        push!(parts, combine_texts(["last:\n ", work, "\n br label %end\n"]))
+        push!(results, combine_texts(["[ ", other, ", %last ]"]))
+    end
+    push!(parts, combine_texts(["end:\n %y = phi ", type, " ", join_texts(results, ", "), "\n ret ", type, " %y\n}\n"]))
+    return combine_texts(parts)
+end
+
+const CALL_IN_SWITCH = "%call = load ptr, ptr %table\n %other = call ptr %call(ptr %table, i64 %x)"
+
+# A function whose table would hold addresses is compiled a second time, without tables. The same text always gives the same block.
+function test_second_compile_without_tables()
+    declares(outside_effect)
+    machine = make_test_machine()
+    without_five = [1, 2, 3, 4, 6, 7, 8]
+    # One number has no text, or the last branch and the table share one read.
+    read = "%other = load ptr, ptr %table"
+    texts = [make_switch(without_five, "ptr", CALL_IN_SWITCH, "%other"), make_switch(without_five, "ptr", "", ""), make_switch([1, 2, 3, 4, 5, 6, 7, 8], "ptr", read, "%other"),
+             make_switch(without_five, "ptr", read, "%other")]
+    for text in texts
+        if !has_changed_section(compile_object!(Int[], text, machine, true))
+            error(combine_texts(["the table has no addresses: ", text]))
+        end
+        block = make_text(compile_block(text, machine))
+        if block == "" || make_text(compile_block(text, machine)) != block
+            error(combine_texts(["the text has no block, or two: ", text]))
+        end
+    end
+    return true
+end
+
+# A table of distances and a table of numbers have no addresses, so they stay.
+function test_tables_that_stay()
+    declares(outside_effect)
+    machine = make_test_machine()
+    numbers = [1, 2, 3, 4, 5, 6, 7, 8]
+    for text in [make_switch(numbers, "ptr", CALL_IN_SWITCH, "%other"), make_switch(numbers, "i64", "", "0")]
+        with_tables = compile_object!(Int[], text, machine, true)
+        if has_changed_section(with_tables)
+            error(combine_texts(["the table has addresses: ", text]))
+        end
+        if make_text(make_code_block(with_tables)) == make_text(make_code_block(compile_object!(Int[], text, machine, false)))
+            error(combine_texts(["the block has no table: ", text]))
+        end
+    end
+    return true
+end

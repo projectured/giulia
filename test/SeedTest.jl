@@ -1,4 +1,4 @@
-# The seed: only the program of a server gives a seed, and a build keeps each file of it whose bytes stay the same. A server from a seed with the tables of its calls takes samples of its processes.
+# The seed: only the program of a server gives a seed, a build keeps each file of it whose bytes stay the same, and its numbers have no gap. A server from a seed with the tables of its calls takes samples of its processes.
 # `CloneTest` starts a clone from the seed in git.
 
 load_helpers("CloneUse")
@@ -142,6 +142,15 @@ end
         end
     end
 
+    @testset "a build in an old folder gives the functions of the compiler numbers without a gap, and the other ones keep theirs" begin
+        mktempdir() do folder
+            path, first_server = joinpath(folder, "slots"), Giulia.FIRST_SERVER_SLOT
+            write(path, "1 a()\n3 b()\n9 c()\n$first_server d()\n$(first_server + 1) e()\n$(first_server + 7) f()\n")
+            numbers = Giulia.number_slots!(path, ["a()", "b()", "c()", "e()", "f()"], Set(["a()", "b()", "c()", "e()"]))
+            @test (numbers["a()"], numbers["b()"], sort([numbers["c()"], numbers["e()"]]), numbers["f()"]) == (1, 3, [2, 4], first_server)
+            @test Giulia.number_slots!(path, ["f()", "e()", "c()", "b()", "a()"], Set(["a()", "b()", "c()", "e()"])) == numbers
+        end
+    end
     @testset "a build keeps a file with the same bytes, and a process that has another one open keeps the old bytes" begin
         mktempdir() do folder
             path = joinpath(realpath(folder), "code")

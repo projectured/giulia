@@ -112,6 +112,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [Arena.gl](../../../compiler/Arena.gl) | the open arenas: the forms of `run_in_arena`, `make_beside`, `place_beside`, `search_arena` and `set_search_limit!`, the check, the facts and the code of each one, and the check of a write of a reference |
 | [PlacedValue.gl](../../../compiler/PlacedValue.gl) | the value of a place that a method of `convert` changes: the call that the check puts around the value, and the code of this call at the place |
 | [ComputedConstant.gl](../../../compiler/ComputedConstant.gl) | the computed constants: the method that gives the value, the errors of a definition and of a write, and the facts and the code of a read |
+| [BlockValue.gl](../../../compiler/BlockValue.gl) | the value of a block, of an `if`, of a `?`, of a `try` and of an assignment: the steps that the check puts in its place; the blocks for a `let` and a `local` |
 | [Command.gl](../../../compiler/Command.gl) | the literal of a command: its words, the call of `cmd_gen` that the checker puts in its place, and its print |
 | [Task.gl](../../../compiler/Task.gl) | the tasks: the forms of `Task`, `schedule`, `wait`, `fetch` and `notify`, and the check, the facts and the code of each one |
 | [Random.gl](../../../compiler/Random.gl) | the random numbers: the forms of `rand` and `Random.seed!`, and the check, the facts and the code of each one |

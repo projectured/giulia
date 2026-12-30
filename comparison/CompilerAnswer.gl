@@ -89,7 +89,7 @@ function describe_comparison_name(names::TextTable, node::Node)
     return text
 end
 
-# A node: its kind, its name, the count of its children and the children. A name that is a number stands behind `=`, and each other name behind its size.
+# A node: its kind, its name, its place in the text, the count of its children and the children. A name that is a number stands behind `=`, and each other name behind its size.
 function append_comparison_node!(bytes::Vector{UInt8}, names::TextTable, node::Node)::Nothing
     append_text!(bytes, make_number_text(node.kind))
     if node.kind == NODE_INTEGER || node.kind == NODE_BOOL || node.kind == NODE_CHARACTER || node.kind == NODE_OTHER
@@ -103,6 +103,8 @@ function append_comparison_node!(bytes::Vector{UInt8}, names::TextTable, node::N
         append_text!(bytes, " ")
         append_text!(bytes, name)
     end
+    append_text!(bytes, make_number_text(node.first))
+    append_text!(bytes, " ")
     append_text!(bytes, make_number_text(length(node.children)))
     append_text!(bytes, " ")
     for child in node.children

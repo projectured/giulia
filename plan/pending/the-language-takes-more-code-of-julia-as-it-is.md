@@ -120,7 +120,7 @@ This plan does not plan these again. It names them, because the converter needs 
 | a list or a set from a rule, `zip`, `pairs`, `@view`, `strip`, `replace`, `unique!` and the other functions of its table (42 definitions) | [plan A](the-language-gets-the-values-of-julia.md), parts 4.2, 4.3, 5.2 and 5.3 |
 | matrices: `Array` and `undef` in the refused list are one struct with a matrix (15 definitions) | plan A, part 4.5 |
 | **regular expressions** (14 definitions). They are no simple form: they need an engine in the library, a value for a pattern, one for a match, and the literal `r"…"` | plan A, part 4.5 |
-| `a ? b : c`, a block as a value, a function without `return` | [the simple forms](a-program-keeps-the-simple-forms-of-julia.md), 4 steps |
+| `a ? b : c`, a block as a value | [the simple forms](a-program-keeps-the-simple-forms-of-julia.md), 3 steps. A function without `return` gives no value ([decision 242](../../documentation/design/architecture-decisions.md#242-one-expression-gives-its-value-and-a-block-of-lines-gives-a-value-only-with-return)). |
 | the same answer for each order of the methods | [the compiler names all](the-compiler-names-all-and-never-picks-one.md) |
 | `stdout` | [the tasks, files and processes](a-program-has-tasks-files-and-processes.md) |
 | the time and the memory of the editor in Giulia and in Julia | the plan "the same JSON editor is measured in Giulia and in Julia" of the editor |
@@ -939,6 +939,101 @@ fields in it.
 
 `ConstructorConvertTest` compares 25 structs with stock Julia, with seven values at each field, for known and for open types.
 
+### The uses of a method left out a call behind an error
+
+**`uses wrap(Int)` did not name `count_first`** (fault 301), although the guide says that a call with an error counts for each method:
+
+```julia
+function count_first(count::P) where {P}
+    first = find_nothing()          # no function has this name
+    return wrap(first)
+end
+function count_two()
+    return count_first(1)
+end
+```
+
+Without `count_two`, the answer had the call. `count_two` gives `count_first` an exact code for `Int`. This code stops at the error of the method and has no error of its own, and `find_definition_calls` in [Query.gl](../../compiler/Query.gl) took it as the whole truth. Now the error of the method itself counts too. A call whose
+method one of the codes knows is still a use of this method only.
+
+`compare_error_uses` in [QueryComparison.jl](../../test/QueryComparison.jl) writes a random method with an error between its calls, once with a type and twice with a type parameter. Before the repair, 106 of 240 programs had a difference, and none has one now. `GeneralAnswerServerTest` has four forms, in both servers.
+
+### The facts of a method left out its general code
+
+**`explain pass --facts` said that no exception leaves `pass`, and a run got a `MethodError` out of it** (fault 302):
+
+```julia
+function pass(value::P) where {P}
+    return wrap(value)              # `wrap` has a method for `Int` and one for `String`
+end
+```
+
+The call `pass("a")` gives `pass` an exact code for `String`, and `pass(value)` with an open value selects it in the run, which then runs its general code. The answer had only `pass(Any) where {String}`, with a yes for each fact. When only the run selected the method, each fact was "unknown", because "no call gives them types".
+
+`list_fact_slots` in [FactsAnswer.gl](../../server/FactsAnswer.gl) now takes the general code too when a run can come to it, as the search for the open uses of a field does. Its entry is `pass(Any) where {*}`. The steps that can break the condition of a struct come from the same list, so they name the general code too. The
+server in Julia has no `--facts`. `GeneralAnswerServerTest` checks the answer with both codes, with each one alone and with none.
+
+### A closure in a pair had no place in an array of pairs
+
+**`Pair{String,Function}["a" => (() -> 1)]` was an error** (fault 299): "use() gives a closure of its own to convert(Type{Pair{String,Function}}, Pair{String,Closure {1, use()}}), which needs a written result type". The `convert` of the library has one.
+
+The pair has the type `Pair{String,Closure {1, use()}}`, and its place needs another type, so the check puts the call `%placed` around the value ([PlacedValue.gl](../../compiler/PlacedValue.gl)). This made method had no written result type. Its result came from the check of its body, which needs the variables of the closure, and
+these come from the check of `use()`, which waited for the result. So the circle came from code that the compiler made, and no change of the program could end it.
+
+`make_language_result` in [LanguageMethod.gl](../../compiler/LanguageMethod.gl) gives a method of the language its written result type, as `map` over the parts of a tuple has one for the same reason. It now gives `%placed`, `%converted` and `convert` the type of the place when the type of the value names a closure. Each other call keeps
+the type from its body, which can have fewer values than the place.
+
+The rule of the language stays: an own method that takes a closure of its caller needs a written result type. `Dict{String,Function}("a" => (() -> 1))` is still an error for this reason, because this method of the library has none. `ConvertPlaceTest` compares 13 calls with stock Julia: arrays, `push!`, fields, unions, local functions, and an
+own `convert` that takes a function.
+
+### The run took a method for a tuple with names whose parts have other types
+
+**A call that selects its method in the run took a wrong method, without a message** (fault 316):
+
+```julia
+function find_kind(y::Int, x::@NamedTuple{a::Any, b::T}) where {T}
+    return "own method"
+end
+function find_kind(y, x)
+    return "other method"
+end
+find_kind(hide(1), (a = 1, b = 2))      # `hide(value)::Any` gives a value of an open type
+```
+
+Stock Julia gives "other method", because `(a = 1, b = 2)` is no `@NamedTuple{a::Any, b::Int}`. Giulia gave "own method". Without the second method, stock Julia throws a `MethodError`, and Giulia ran the method.
+
+`@NamedTuple{a::Int}` is `NamedTuple{(:a,),Tuple{Int}}`, so its parts stand in braces and are equal types. The parts of a plain tuple are only below the written types. The compiler has both rules. `fit_type` in [TypeMatch.h](../../runtime/TypeMatch.h) used the second rule for a tuple with names too, and it uses the first one now. The
+fault needed a type parameter in the type of the tuple, and another argument of an open type. The tuple could stand alone, in a plain tuple, in a union, in `x::T...`, or behind a `<:`, as in `Vector{<:@NamedTuple{a::Holder{T}}}`.
+
+`NamedTupleSelectionTest` compares 26 types of an argument with stock Julia, with a known and with an open type of the other argument. `compare_tuple_selections` in [TypeParameterComparison.jl](../../test/TypeParameterComparison.jl) writes random methods with such types, and the comparison `type-parameters` uses it: 212 of 1,010
+calls of the seeds 1 to 3 had a difference before the repair, and none of 4,085 calls of the seeds 1 to 12 has one now. The match runs only when a call meets new types, because the run keeps the answer of a selection.
+
+**Fault 320 of the same calls is open.** For a value whose type has an open part, as the result of a function with the type `@NamedTuple{a::Any, b::Int}`, the call above takes "other method", and stock Julia takes "own method". `can_named_tuples_meet` in [NamedTuple.gl](../../compiler/NamedTuple.gl) says that such a value fits no
+method with a type parameter in the tuple, so the method is not in the list of the run.
+
+### An edit with a list for the constructor of a type parameter stopped the server
+
+**An edit stopped with "a fault in the server: the index 1 is outside, the number of elements is 0"** (fault 328):
+
+```julia
+struct Crate{T}
+    size::T
+end
+function make_it(::Type{T}, items...) where {T}
+    return Crate{T}(items...)
+end
+```
+
+Stock Julia takes the program, and so does the server that runs in Julia. The own server prepares the code that an answer names. The check of `make_it` alone does not know `T`, so its answer names the type `Crate{T}` with an open place for `T`. The server asked for the description of this type, then for the description of `T`, and
+the layout of `T` does not exist.
+
+No value has such a type, so `compute_description` in [Description.gl](../../compiler/Description.gl) gives an empty code for it now. The code for the exact types of a call names `Crate{Int}`, and that type has its description as before.
+
+`GeneralAnswerServerTest` makes the edit with 7 types of the field and 8 forms of the call in both servers, and it compares the results with stock Julia. Two of the 56 pairs are not in the comparison: `Given{T}(items...)` for a function that takes the type, with a field `Tuple{T,Int}` or `@NamedTuple{size::T}`. They stop with a clear
+text, "the selection of … for a value of the type Any is not in the language yet".
+
+The package JSON has this form in `Object(pairs::Pair{K,V}...) where {K,V}`. Its error stays, because a call without arguments gives no types: "a call can leave K without a type, and this place uses it". [language.md](../../documentation/package/compiler/language.md) names the way out.
+
 ## 8. What the converter no longer needs
 
 Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.
@@ -1065,7 +1160,17 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - *The time of the functions that got more methods is the same:* `join` of four texts 195 ns, `split` at a character 195 ns, `lpad` of a text 528 ns, `issubset` of two sets 21 ns, `Dict` with one pair 489 ns.
   - *What the library can not have without a change of the compiler:* `parse` with a base, because `parse` takes no keyword; `items[places]` with a list of places and `eachindex` of a tuple, because the compiler asks for no method there; and the signs `≈` and `⊆`, for which the converter writes the names.
   - [ ] *The next functions,* which free no test and few methods: `sizeof` (6 methods, 2 of them only because of it), `eachsplit` (4, 3), `foreach` of a tuple, a set or a dictionary, `pairs` of a text, `hypot`, `contains`, `reverse` and
-    `titlecase` of a text, `isvalid`, `findprev`, `argmax(list)`, `isnothing`, `split` with a list of characters, and `sin`.
+    `titlecase` of a text, `isvalid`, `argmax(list)`, `isnothing`, `split` with a list of characters, and `sin`.
+  - [x] *Four functions for programs that start other programs* (2026-12-30, branch `functions-for-runs`): `findprev`, `shell_escape`, `asyncmap(f, items; ntasks)` and `count_processors()`.
+    - `findprev` with a `Char` does not throw at a place inside of a character, and with a function it does. Stock Julia 1.14 does the same. `findlast` calls `findprev` now.
+    - `asyncmap` has the group `library/asyncmap.gl`. It starts its tasks, gives them the items and waits for them in the order of Julia, so the random comparison `tasks` can compare the order of all calls. It takes one list, as decision 56 says.
+    - A function that changes the length of the list gets an `ArgumentError` in the place of the `DimensionMismatch` of Julia, which the library does not have. The random test found this case.
+    - `count_processors()` is the `Sys.CPU_THREADS` of Julia, which the converter must write so. It is a function and no constant, because the number differs between two computers. It calls C, so a test needs `declares(outside_effect)` for it, and no kept result holds the number.
+    - The nearest type of the results comes from the run, as for a list from a rule. So the known limit of an instance holds here too: it makes no type that no text of the program names.
+  - [x] *Five functions for a server that answers through HTTP* (2026-12-30, branch `semaphore-and-flush`): `Semaphore`, `acquire`, `release`, `flush` for each `IO`, and `bytesavailable` of an `IOBuffer`. They are two of the 19 causes in the list of the HTTP package, which the owner approved as the limit of this work.
+    - `Semaphore` stands on `LockedCondition`, as in Julia on `Threads.Condition`, so a waiting task gets its permit in the order of Julia. The random comparison `tasks` has it as one more kind of statement.
+    - `flush` of an `IOContext` throws an exception. The library can not read the output inside, and a call that does nothing leaves a text for `stdout` in its buffer. A method in the compiler could reach it. That needs a new seed, and no program needs it yet.
+    - A range of two bytes, such as `UInt8('A'):UInt8('Z')`, is the third cause for the library. It gets a branch of its own, because another branch changes the same file.
   - *What the tests of the platform and the whole editor name as missing* (2026-12-27, two counts of the converter). The owner did not decide yet which of them the library gets:
 
     | Function | Tests of the platform that stop because of it, of 1,474 |

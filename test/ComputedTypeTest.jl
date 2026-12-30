@@ -241,6 +241,39 @@ const MANY_TYPES = """
     @test find_call_differences(MANY_TYPES, ["count_right_types($start)" for start in 1:3]) == []
 end
 
+# Each `Link{T}` needs the type `Link{Pack{T}}` for its field, so the work on it has no end in the run process. The stack of stock Julia gets full there too, and Julia then gives the length 0 with a
+# warning.
+const ENDLESS_TYPE = """
+    struct Pack{T}
+        value::T
+    end
+    struct Link{T}
+        value::T
+        next::Union{Nothing,Link{Pack{T}}}
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    function count_links(value::T)::Int where {T}
+        return length(Link{T}[])
+    end
+    make_sum(first::T) where {T} = second -> first + second
+    function describe(value::Any)::String
+        try
+            return string(count_links(value)::Int)
+        catch exception
+            return string(exception)
+        end
+    end
+    """
+
+@testset "a full stack in the work on a new type leaves no half made type for the next call" begin
+    # With a closure in its braces, the work on a new type also looks for this closure in each type below it.
+    values = ["hide('a')", "hide(make_sum(1))"]
+    text, runs = make_call_program(ENDLESS_TYPE, ["string(describe($value), \" \", describe($value))" for value in values])
+    @test [result.text for result in run_calls(compile_program(text), runs)] == ["StackOverflowError() StackOverflowError()" for _ in values]
+end
+
 @testset "a wrong type in the braces of `new` is an error" begin
     form = "write each type in the braces of `new` as a type or as `typeof` of a variable, as in `new{T, typeof(value)}(value)`"
     limited_box = "struct Box{T<:Item}\n value::T\n function Box(value)\n return new{typeof(value)}(value)\n end\nend"

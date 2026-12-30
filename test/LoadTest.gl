@@ -1,0 +1,1533 @@
+# The programs that `giulia load` reads from a git repository, and the merges of two stores through git.
+
+# Make the folder of a server the working folder, so that the next request reaches its store.
+function use_load_store(server::TestServer)
+    if ccall((:chdir, LIBC), Int32, (Ptr{UInt8},), server.folder) != Int32(0)
+        error("the test can not go into the folder of a store")
+    end
+    return true
+end
+
+# The answer of a command in one of the stores, which must be a good one. An edit is from the program that its branch has now.
+function ask_load(server::TestServer, words::Vector{String}, input::String)::String
+    use_load_store(server)
+    command = words[1]
+    if command != "set" && command != "delete" && command != "bind" && command != "rename" && command != "move"
+        return ask_good(server, words, input)
+    end
+    rest = String[]
+    for place in 3:length(words)
+        push!(rest, words[place])
+    end
+    answer = change_branch(server, words[2], command, rest, input)
+    if !answer.is_good
+        error(combine_texts([join_texts(words, " "), ": ", answer.text]))
+    end
+    return answer.text
+end
+
+# A store with the empty folder of a git repository `repo` in its folder, whose branch is `main`. The commits have one name and one time.
+function make_load_repository(server::TestServer)::String
+    for name in ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"]
+        set_environment(name, "agent")
+    end
+    for name in ["GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"]
+        set_environment(name, "2026-01-01T00:00:00Z")
+    end
+    set_environment("GIT_CONFIG_GLOBAL", "/dev/null")
+    set_environment("GIT_CONFIG_SYSTEM", "/dev/null")
+    folder = combine_texts([server.folder, "/repo"])
+    make_folder(folder)
+    run_git(folder, ["init", "-q", "-b", "main"])
+    return folder
+end
+
+# Commit all files of a folder, and return the number of the commit.
+function commit_load_folder(folder::String, message::String)::String
+    run_git(folder, ["add", "-A"])
+    run_git(folder, ["commit", "-q", "--allow-empty", "-m", message])
+    return run_git(folder, ["rev-parse", "HEAD"])
+end
+
+# Save the branch `main` of a store into the repository and commit it.
+function commit_load_program(server::TestServer, folder::String, message::String)::String
+    ask_load(server, ["save", "main", folder], "")
+    return commit_load_folder(folder, message)
+end
+
+# Git must refuse a command. Return what it says.
+function refuse_load_git(folder::String, words::Vector{String})::String
+    command = ["git", "-C", folder]
+    for word in words
+        push!(command, word)
+    end
+    ended = run_program(command, UInt8[])
+    if ended.code == 0
+        error(combine_texts(["git ", join_texts(words, " "), " did not refuse: ", ended.output]))
+    end
+    return combine_texts([ended.output, ended.message])
+end
+
+# The answer of a load that found no fault.
+function make_load_answer(program::Int, commits::Int, branch::String)::String
+    return combine_texts(["{\"branch\": \"", branch, "\", \"program\": ", make_number_text(program), ", \"commits\": ", make_number_text(commits), ", \"errors\": [], \"blocked_count\": 0}\n"])
+end
+
+# The files of the program of a branch as `save` would write them, without the file `origins` and without a write.
+function read_load_program(server::TestServer, branch::String)::Vector{OtherFile}
+    use_load_store(server)
+    store = open_test_store(server)
+    bound = open_program(store, find_branch(store, branch))
+    files = OtherFile[]
+    for file in print_files!(bound)
+        push!(files, OtherFile(file.name, file.saved.text))
+    end
+    disconnect_store!(store)
+    return files
+end
+
+# The files of a folder of a program without the file `hash`.
+function read_load_folder(folder::String)::Vector{OtherFile}
+    files = OtherFile[]
+    for file in list_files_below(folder, "")
+        if file.path != HASH_FILE && !starts_with(file.path, ".git/")
+            push!(files, file)
+        end
+    end
+    return files
+end
+
+# Stop with the file that is not the same in two lists of files.
+function check_load_files(found::Vector{OtherFile}, expected::Vector{OtherFile})::Bool
+    for file in expected
+        place = find_load_file(found, file.path)
+        if place == 0
+            error(combine_texts(["there is no file ", file.path]))
+        end
+        check_text(found[place].text, file.text)
+    end
+    check_text(make_number_text(length(found)), make_number_text(length(expected)))
+    return true
+end
+
+function find_load_file(files::Vector{OtherFile}, path::String)::Int
+    for place in 1:length(files)
+        if files[place].path == path
+            return place
+        end
+    end
+    return 0
+end
+
+# Whether the branches of two stores have the same program: the same files with the same things and numbers.
+function check_load_same(one::TestServer, other::TestServer, branch::String, other_branch::String)::Bool
+    return check_load_files(read_load_program(other, other_branch), read_load_program(one, branch))
+end
+
+# Save and commit in one store, load the commit in the other one, and check that both have the same program.
+function share_load(one::TestServer, other::TestServer, folder::String)::Bool
+    commit_load_program(one, folder, "edit")
+    ask_load(other, ["load", folder, "main"], "")
+    return check_load_same(one, other, "main", "main")
+end
+
+# The text of the answer of `show` for the branch `main` of a store, with a line end where the answer has `\n`.
+function show_load(server::TestServer, words::Vector{String})::String
+    all_words = ["show", "main"]
+    for word in words
+        push!(all_words, word)
+    end
+    return replace_text(ask_load(server, all_words, ""), "\\n", "\n")
+end
+
+# Write the file `hash` of a folder again, after a test changed a file in it.
+function write_load_hash(folder::String)
+    files = read_folder(folder, "", FolderFiles(String[], String[]))
+    others = FolderFiles(String[], String[])
+    for place in 1:length(files.names)
+        if files.names[place] != HASH_FILE
+            push!(others.names, files.names[place])
+            push!(others.texts, files.texts[place])
+        end
+    end
+    write_file(combine_texts([folder, "/", HASH_FILE]), combine_texts([compute_files_hash(others), "\n"]))
+end
+
+# Write another text into a file of the repository, with the right file `hash`, and commit it.
+function commit_load_change(folder::String, name::String, text::String, message::String)::String
+    write_file(combine_texts([folder, "/", name]), text)
+    write_load_hash(folder)
+    return commit_load_folder(folder, message)
+end
+
+function read_load_text(folder::String, name::String)::String
+    return read_file(combine_texts([folder, "/", name]))
+end
+
+# Two stores, one git repository, and the example program with a group `model/other.gl`, a function without a method, a group without a thing, a group with only
+# a comment, and a definition that was deleted.
+function set_load_example(one::TestServer)
+    ask_load(one, ["set", "main"], make_example_text())
+    ask_load(one, ["set", "main", "model/other.gl"], "# Others.\n\n# One.\nconst OTHER = 1")
+    ask_load(one, ["set", "main", "empty.gl"], "const A = 1")
+    ask_load(one, ["delete", "main", "A"], "")
+    ask_load(one, ["set", "main", "note.gl"], "# Only a comment.\n\n# To do.\nfunction later end\nconst B = 1")
+    ask_load(one, ["delete", "main", "B"], "")
+    ask_load(one, ["move", "main", "later", "main.gl"], "")
+    ask_load(one, ["set", "main"], "function gone()\n return 1\nend\nfunction use()\n return gone()\nend")
+    ask_load(one, ["delete", "main", "gone"], "")
+end
+
+# Another store gets the same program from a commit, and each later commit is one edit.
+function test_load_program_in_another_store()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    set_load_example(one)
+    commit_load_program(one, folder, "edit")
+    other = make_test_server()
+    loaded = ask_load(other, ["load", folder, "main"], "")
+    check_parts(loaded, ["{\"branch\": \"main\", \"program\": 2, \"commits\": 1, \"errors\": [{\"slot\": \"use()\"", "\"blocked_count\": 0}\n"])
+    check_text(show_errors(loaded), "use(): gone₁₉ was deleted")
+    check_load_same(one, other, "main", "main")
+    ask_load(one, ["set", "main"], "const OTHER = 2")
+    commit_load_program(one, folder, "edit")
+    ask_load(one, ["rename", "main", "State", "Body"], "")
+    commit_load_program(one, folder, "rename")
+    check_parts(ask_load(other, ["load", folder, "main"], ""), ["\"program\": 4, \"commits\": 2"])
+    check_load_same(one, other, "main", "main")
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# A load can name a commit and make a branch, a commit that the program has already changes nothing, and an edit that git takes back is a new program.
+function test_load_old_commits()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    ask_load(one, ["set", "main"], "struct State\n    position::Int\nend\nconst OTHER = 1")
+    first_commit = commit_load_program(one, folder, "edit")
+    other = make_test_server()
+    ask_load(other, ["load", folder, "main"], "")
+    ask_load(one, ["set", "main"], "const OTHER = 2")
+    commit_load_program(one, folder, "edit")
+    ask_load(one, ["rename", "main", "State", "Body"], "")
+    commit_load_program(one, folder, "rename")
+    ask_load(other, ["load", folder, "main"], "")
+    check_parts(ask_load(other, ["load", folder, "old", first_commit], ""), ["\"branch\": \"old\", \"program\": 2, \"commits\": 0"])
+    check_parts(ask_load(other, ["show", "old"], ""), ["State"])
+    check_parts(ask_load(other, ["load", folder, "old", "HEAD~1"], ""), ["\"program\": 3, \"commits\": 0"])
+    check_parts(ask_load(other, ["load", folder, "main", "HEAD~2"], ""), ["\"program\": 4, \"commits\": 0"])
+    run_git(folder, ["revert", "--no-edit", "HEAD"])
+    check_parts(ask_load(other, ["load", folder, "main"], ""), ["\"program\": 5, \"commits\": 1"])
+    check_parts(ask_load(other, ["show", "main"], ""), ["State"])
+    # `collect` keeps the programs that git has.
+    ask_load(other, ["collect"], "")
+    ask_load(one, ["load", folder, "main"], "")
+    ask_load(one, ["set", "main"], "const OTHER = 3")
+    commit_load_program(one, folder, "edit")
+    check_parts(ask_load(other, ["load", folder, "main"], ""), ["\"program\": 6, \"commits\": 1"])
+    check_load_same(one, other, "main", "main")
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# The load of one commit of `one` into `other`, which gives `commits` programs and the same program.
+function check_load_commits(one::TestServer, other::TestServer, folder::String, commits::Int)::Bool
+    check_parts(ask_load(other, ["load", folder, "main"], ""), [combine_texts(["\"commits\": ", make_number_text(commits), ","])])
+    return check_load_same(one, other, "main", "main")
+end
+
+# The methods of a struct, also one that stands before its struct, and `@noinline`, which is a part of the content of a method.
+function test_load_method_of_struct()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    ask_load(one, ["set", "main"], combine_texts([make_example_text(), "\nfunction State(position::Int)\n    return State(position, 0)\nend"]))
+    ask_load(one, ["set", "main", "model/ship.gl"], "function Ship(fast::Bool)\n    return Ship(1)\nend\n\nstruct Ship\n    speed::Int\nend")
+    commit_load_program(one, folder, "edit")
+    other = make_test_server()
+    check_load_commits(one, other, folder, 1)
+    ask_load(one, ["set", "main"], "function State(position::Int)\n    return State(position, 1)\nend")
+    commit_load_program(one, folder, "edit")
+    ask_load(one, ["rename", "main", "State", "Body"], "")
+    commit_load_program(one, folder, "rename")
+    ask_load(one, ["set", "main"], "@noinline function Body(position::Int)\n    return Body(position, 1)\nend")
+    commit_load_program(one, folder, "edit")
+    ask_load(one, ["set", "main"], "function Body(position::Bool)\n    return Body(1, 1)\nend")
+    commit_load_program(one, folder, "edit")
+    check_load_commits(one, other, folder, 4)
+    check_parts(show_load(other, String[]), ["function Body(position::Bool)", "@noinline function Body(position::Int)"])
+    ask_load(one, ["delete", "main", "Ship"], "")
+    commit_load_program(one, folder, "edit")
+    check_load_commits(one, other, folder, 1)
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# A method that makes the value with `new` stands inside its struct, and alone in another group.
+function test_load_method_with_new()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    ask_load(one, ["set", "main", "model/ship.gl"], "struct Ship\n    speed::Int\nend\n\nfunction Ship(fast::Bool)\n    return new(1)\nend")
+    commit_load_program(one, folder, "edit")
+    other = make_test_server()
+    check_parts(read_load_text(folder, "model/ship.gl"), ["::Int\n\n    function Ship"])
+    check_load_commits(one, other, folder, 1)
+    ask_load(one, ["move", "main", "Ship(Bool)", "model/fast.gl"], "")
+    commit_load_program(one, folder, "edit")
+    if !starts_with(read_load_text(folder, "model/fast.gl"), "function Ship")
+        error(read_load_text(folder, "model/fast.gl"))
+    end
+    check_load_commits(one, other, folder, 1)
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# A whole text leaves a struct out, and a method of it stays in another group.
+function test_load_method_without_its_struct()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    ask_load(one, ["set", "main", "model/row.gl"], "struct Row\n    a::Int\nend\n\nconst ROWS = 1")
+    ask_load(one, ["set", "main", "model/more.gl"], "function Row(a::Bool)\n    return 1\nend")
+    commit_load_program(one, folder, "edit")
+    ask_load(one, ["set", "main", "model/row.gl", "--whole"], "const ROWS = 1")
+    commit_load_program(one, folder, "edit")
+    other = make_test_server()
+    check_load_commits(one, other, folder, 2)
+    check_parts(show_load(other, String[]), ["function Row(a::Bool)"])
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# The files of a method `Probe(x::Int)` with a type of its name in front of it, and then without it, give the struct and the function again in the other store.
+function check_load_probe(one::TestServer, other::TestServer, folder::String, file::String, types::Vector{String})::Bool
+    text = read_load_text(folder, file)
+    name = find_numbered_name(text, "Probe")
+    for type_text in types
+        made = replace_text(type_text, "Probe", name)
+        commit_load_change(folder, file, combine_texts([made, "\n\n", text]), "type")
+        answer = ask_load(other, ["load", folder, "main"], "")
+        if has_text_part(answer, "\"error\"")
+            error(answer)
+        end
+        check_parts(show_load(other, String[]), [replace_text(type_text, "\nend", "")])
+    end
+    commit_load_change(folder, file, text, "function")
+    answer = ask_load(other, ["load", folder, "main"], "")
+    if has_text_part(answer, "\"error\"")
+        error(answer)
+    end
+    return check_load_same(one, other, "main", "main")
+end
+
+# Files can make a function the struct of its methods, and then a function again: the struct goes away, and its method stays.
+function test_load_function_that_files_make_a_struct()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    ask_load(one, ["set", "main", "model/probe.gl"], "function Probe(x::Int)\n    return x\nend")
+    commit_load_program(one, folder, "edit")
+    other = make_test_server()
+    ask_load(other, ["load", folder, "main"], "")
+    check_load_probe(one, other, folder, "model/probe.gl", ["struct Probe\nend"])
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# One method of an abstract type stands before the type, one stands in another file, and one is of a type in braces.
+function make_load_shapes(one::TestServer, folder::String)
+    ask_load(one, ["set", "main", "shape.gl"], "function Shape(size::Int)\n    return Round{Int}(size)\nend\n\nabstract type Shape{T} end\n\nstruct Round{T} <: Shape{T}\n    size::T\nend")
+    ask_load(one, ["set", "main", "more.gl"], "function Shape(good::Bool)\n    return Shape(1)\nend\n\nfunction Shape{T}(size::T, more::T) where {T}\n    return Round{T}(size + more)\nend")
+    commit_load_program(one, folder, "edit")
+end
+
+function test_load_method_of_abstract_type()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    make_load_shapes(one, folder)
+    other = make_test_server()
+    check_load_commits(one, other, folder, 1)
+    ask_load(one, ["set", "main"], "function Shape(size::Int)\n    return Round{Int}(size + 1)\nend")
+    commit_load_program(one, folder, "edit")
+    ask_load(one, ["rename", "main", "Shape", "Form"], "")
+    commit_load_program(one, folder, "rename")
+    ask_load(one, ["move", "main", "Form(Bool)", "shape.gl"], "")
+    commit_load_program(one, folder, "edit")
+    check_load_commits(one, other, folder, 3)
+    check_parts(show_load(other, String[]), ["function Form(good::Bool)"])
+    ask_load(one, ["delete", "main", "Form"], "")
+    commit_load_program(one, folder, "edit")
+    check_load_commits(one, other, folder, 1)
+    if has_text_part(show_load(other, String[]), "function Form")
+        error(show_load(other, String[]))
+    end
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# Files can make a function the type of its methods, and then a function again: the type goes away, and its method stays.
+function test_load_function_that_files_make_a_type()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    ask_load(one, ["set", "main", "probe.gl"], "function Probe(x::Int)\n    return x\nend")
+    commit_load_program(one, folder, "edit")
+    other = make_test_server()
+    ask_load(other, ["load", folder, "main"], "")
+    check_load_probe(one, other, folder, "probe.gl", ["abstract type Probe end", "struct Probe\nend"])
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+const LOAD_BOX_METHODS = [
+    "    # From one value.\n    function Box(value::T) where {T}\n        return new{T,Int}(value, 1)          # one part\n    end",
+    "    function Box{Int,Int}(value::Int, more::Int, size::Int)\n        return new{Int,Int}(value + more, size)\n    end",
+    "    # From each part.\n    function Box{T,S}(value, size) where {T, S<:Real}\n        return new{T,S}(value, size)         # two parts\n    end"]
+
+# The other store reads the files of a struct with type parameters and its methods inside, keeps the comments, and writes the same bytes.
+function check_load_box(one::TestServer, other::TestServer, folder::String, methods::Vector{String})::Bool
+    text = combine_texts(["struct Box{T, S<:Real}\n    value::T\n    size::S\n\n", join_texts(methods, "\n\n"), "\nend"])
+    ask_load(one, ["set", "main", "main.gl", "--whole"], text)
+    check_parts(show_load(one, ["Box"]), [combine_texts(["\"text\": \"", text, "\", \"errors\": []"])])
+    ask_load(one, ["save", "main", folder], "")
+    files = read_load_folder(folder)
+    check_text(replace_text(hide_numbers(read_load_text(folder, "main.gl")), "ₙ", ""), combine_texts([text, "\n"]))
+    commit_load_folder(folder, "edit")
+    check_parts(ask_load(other, ["load", folder, "main"], ""), ["\"commits\": 1, \"errors\": []"])
+    check_load_same(one, other, "main", "main")
+    check_parts(ask_load(other, ["save", "main", folder], ""), ["\"written\": []"])
+    return check_load_files(read_load_folder(folder), files)
+end
+
+function test_load_struct_with_one_method_inside()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    for method in LOAD_BOX_METHODS
+        check_load_box(one, other, folder, [method])
+    end
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+function test_load_struct_with_methods_inside()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    check_load_box(one, other, folder, LOAD_BOX_METHODS)
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+const LOAD_LONG_TEXT = """
+    struct Box
+        size::Int
+    end
+
+    function Box(size::Bool)
+        return Box(1)
+    end
+
+    const LIMIT = 3
+
+    struct Room
+        count::Int
+
+        function Room(count::Int)
+            return new(count)
+        end
+
+        function Room(is_open::Bool)
+            return new(1)
+        end
+    end
+
+    function f(x::Int)
+        return x + LIMIT
+    end
+
+    function f(x::Bool)
+        return Box(x).size
+    end
+
+    function g(x::Int)
+        return f(x)
+    end
+    """
+
+# The small number of the first definition with a name in a text, in the digits of the file `numbers`.
+function find_load_digits(text::String, name::String)::String
+    found = find_numbered_name(text, name)
+    place = ncodeunits(name) + 1
+    bytes = UInt8[]
+    while place + 2 <= ncodeunits(found)
+        append_byte!(bytes, get_byte(found, place + 2) - 128 + 48)
+        place = place + 3
+    end
+    return make_text(bytes)
+end
+
+# The line of a thing in the file `numbers` starts with its number, and with its types for a method, such as `7(Int)`. `main.gl` is the line of this file.
+function find_load_line_start(folder::String, name::String)::String
+    if name == "main.gl"
+        for line in split_lines(read_load_text(folder, "numbers"))
+            if ends_with(line, " main.gl")
+                return get_text_part(line, 1, find_text_place(line, " ", 1) - 1)
+            end
+        end
+    end
+    main = read_load_text(folder, "main.gl")
+    place = find_text_place(name, "(", 1)
+    if place == 0
+        return find_load_digits(main, name)
+    end
+    return combine_texts([find_load_digits(main, get_text_part(name, 1, place - 1)), get_text_part(name, place, ncodeunits(name))])
+end
+
+# The long number of a line of the file `numbers` that starts with some text, or "".
+function find_load_long_number(numbers::String, line_start::String)::String
+    start = combine_texts([line_start, " "])
+    for line in split_lines(numbers)
+        if starts_with(line, start)
+            first = ncodeunits(start) + 1
+            last = first
+            while last < ncodeunits(line) && get_byte(line, last + 1) != 32
+                last = last + 1
+            end
+            return get_text_part(line, first, last)
+        end
+    end
+    error(combine_texts(["the file `numbers` has no line ", line_start, ":\n", numbers]))
+end
+
+# Two stores can draw the same long number for different things, and a merge of git then gives a file `numbers` where a thing has the number of another one.
+# The long numbers of two things change their places, and the other store gets the files of the folder.
+function check_load_swaps(folder::String, other::TestServer, pairs::Vector{String})::Bool
+    place = 1
+    while place < length(pairs)
+        numbers = read_load_text(folder, "numbers")
+        first_number = find_load_long_number(numbers, find_load_line_start(folder, pairs[place]))
+        second_number = find_load_long_number(numbers, find_load_line_start(folder, pairs[place + 1]))
+        swapped = replace_text(replace_text(replace_text(numbers, first_number, "@first@"), second_number, first_number), "@first@", second_number)
+        commit_load_change(folder, "numbers", swapped, combine_texts([pairs[place], " and ", pairs[place + 1]]))
+        check_parts(ask_load(other, ["load", folder, "main"], ""), ["\"commits\": 1,"])
+        check_load_files(read_load_program(other, "main"), read_load_folder(folder))
+        place = place + 2
+    end
+    return true
+end
+
+# The two stores of the tests of the long numbers: `one` wrote the files, and `other` loaded them.
+function set_load_long_numbers(one::TestServer, other::TestServer, folder::String)
+    ask_load(one, ["set", "main", "main.gl", "--whole"], LOAD_LONG_TEXT)
+    ask_load(one, ["set", "main", "model/more.gl", "--whole"], "# More.\n\nconst MORE = LIMIT\n")
+    commit_load_program(one, folder, "edit")
+    ask_load(other, ["load", folder, "main"], "")
+end
+
+function test_load_long_numbers_of_methods()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    set_load_long_numbers(one, other, folder)
+    check_load_swaps(folder, other, ["f(Int)", "f(Bool)", "f(Int)", "g(Int)", "f(Int)", "size", "g", "size", "LIMIT", "size", "Box", "size"])
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+function test_load_long_numbers_of_struct_and_group()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    set_load_long_numbers(one, other, folder)
+    check_load_swaps(folder, other, ["Box", "g", "Box(Bool)", "size", "Box(Bool)", "f(Bool)", "Box", "Box(Bool)", "main.gl", "f(Int)", "main.gl", "Box"])
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# A method gets the long number of a method that went away. A new store reads the same history of the branch.
+function test_load_long_number_of_removed_method()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    set_load_long_numbers(one, other, folder)
+    check_load_swaps(folder, other, ["main.gl", "size", "LIMIT", "g", "Room(Int)", "Room(Bool)", "Room(Int)", "f(Int)", "Room(Bool)", "size"])
+    numbers = read_load_text(folder, "numbers")
+    removed = find_load_long_number(numbers, find_load_line_start(folder, "f(Bool)"))
+    method_number = find_load_long_number(numbers, find_load_line_start(folder, "g(Int)"))
+    removed_line = combine_texts([find_load_line_start(folder, "f(Bool)"), " ", removed, "\n"])
+    main = read_load_text(folder, "main.gl")
+    name = find_numbered_name(main, "f")
+    head = combine_texts(["function ", name, "(x::Bool)\n"])
+    first = find_text_place(main, head, 1)
+    last = find_text_place(main, "\nend\n\n", first) + 5
+    write_file(combine_texts([folder, "/main.gl"]), combine_texts([get_text_part(main, 1, first - 1), get_text_part(main, last + 1, ncodeunits(main))]))
+    commit_load_change(folder, "numbers", replace_text(replace_text(numbers, removed_line, ""), method_number, removed), "removed")
+    check_parts(ask_load(other, ["load", folder, "main"], ""), ["\"commits\": 1,"])
+    check_load_files(read_load_program(other, "main"), read_load_folder(folder))
+    new = make_test_server()
+    check_parts(ask_load(new, ["load", folder, "main"], ""), ["\"commits\": 7,"])
+    check_load_same(other, new, "main", "main")
+    end_test_server(new)
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# The file shows the method inside its struct, so nothing stands between the line of `f` and its method there.
+function test_load_method_of_struct_before_first_method()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    ask_load(one, ["set", "main"], "struct Box\n value::Int\nend\n\nfunction f end")
+    ask_load(one, ["set", "main"], "function Box(value::Int, more::Int)\n return new(value + more)\nend\n\nfunction f(x::Int)\n return x\nend")
+    ask_load(one, ["save", "main", folder], "")
+    files = read_load_folder(folder)
+    main = read_load_text(folder, "main.gl")
+    if has_text_part(main, combine_texts(["function ", find_numbered_name(main, "f"), " end"])) || has_text_part(main, "function f end")
+        error(main)
+    end
+    commit_load_folder(folder, "edit")
+    other = make_test_server()
+    check_parts(ask_load(other, ["load", folder, "main"], ""), ["\"commits\": 1, \"errors\": []"])
+    check_load_same(one, other, "main", "main")
+    check_parts(ask_load(other, ["save", "main", folder], ""), ["\"written\": []"])
+    check_load_files(read_load_folder(folder), files)
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# The store that saved a program knows it: a load gives this program, also behind a commit that changes no program file and after an edit that was taken back.
+function test_load_in_store_that_saved()
+    declares(outside_effect)
+    server = make_test_server()
+    folder = make_load_repository(server)
+    ask_load(server, ["set", "main"], "const A = 1")
+    commit_load_program(server, folder, "edit")
+    check_text(ask_load(server, ["load", folder, "main"], ""), make_load_answer(2, 1, "main"))
+    write_file(combine_texts([folder, "/README.md"]), "#")
+    commit_load_folder(folder, "edit")
+    check_text(ask_load(server, ["load", folder, "other"], ""), make_load_answer(2, 1, "other"))
+    ask_load(server, ["set", "main"], "const A = 2")
+    commit_load_program(server, folder, "edit")
+    ask_load(server, ["set", "other"], "const A = 5")
+    ask_load(server, ["set", "other"], "const A = 1")
+    check_text(ask_load(server, ["load", folder, "other"], ""), make_load_answer(3, 1, "other"))
+    end_test_server(server)
+    return true
+end
+
+# Edit in one store, save, commit and load in the other one, and give the count of the versions that the load made.
+function count_load_changes(one::TestServer, other::TestServer, folder::String, words::Vector{String}, input::String)::Int
+    ask_load(one, words, input)
+    share_load(one, other, folder)
+    use_load_store(other)
+    return count_in_store(other, "SELECT COUNT(*) FROM changes WHERE program = (SELECT MAX(number) FROM programs)")
+end
+
+function check_load_count(found::Int, expected::Int)::Bool
+    return check_text(make_number_text(found), make_number_text(expected))
+end
+
+# Only what changed gets another version. Each constant has a name, a place, a content and a number, and the group has no place.
+function test_load_versions_of_changes()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    lines = String[]
+    for number in 1:30
+        push!(lines, combine_texts(["const A", make_number_text(number), " = ", make_number_text(number)]))
+    end
+    check_load_count(count_load_changes(one, other, folder, ["set", "main"], join_texts(lines, "\n")), 30 * 4 + 3)
+    check_load_count(count_load_changes(one, other, folder, ["set", "main"], "const A7 = 0"), 1)
+    check_load_count(count_load_changes(one, other, folder, ["move", "main", "A1", "main.gl", "A20"], ""), 1)
+    check_load_count(count_load_changes(one, other, folder, ["move", "main", "A30", "main.gl", "A2"], ""), 1)
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# The same for definitions that are added, and for groups that get other names. Both files keep the name `first.gl`.
+function test_load_versions_of_groups()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    count_load_changes(one, other, folder, ["set", "main"], "const A9 = 9\nconst A10 = 10")
+    check_load_count(count_load_changes(one, other, folder, ["set", "main"], "const B1 = 1\nconst B2 = 1"), 8)
+    check_load_count(count_load_changes(one, other, folder, ["move", "main", "A9", "other.gl"], ""), 4)
+    check_load_count(count_load_changes(one, other, folder, ["rename", "main", "main.gl", "first.gl"], ""), 1)
+    check_load_count(count_load_changes(one, other, folder, ["rename", "main", "other.gl", "first.gl"], ""), 1)
+    count = 0
+    for entry in list_folder(folder)
+        if ends_with(entry.name, ".gl")
+            count = count + 1
+        end
+    end
+    check_load_count(count, 2)
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+const LOAD_PARTS_TEXT = "# The group.\n\nconst A = 1\nconst B = 2\n\n# With a comment.\nconst C = 3\nconst D = 4\n\nfunction f(x::Int)\n return 1\nend\n\nfunction f(x::Bool)\n return 2\nend\n\n# To do.\nfunction g end\n\nstruct P\n x::Int\nend\nfunction last(p::P)\n return f(p.x)\nend"
+
+# The count of the parts of the file `main.gl` that have another text than a thing of the program had, and of all parts.
+function count_load_parts(server::TestServer, old::String, new::String)::String
+    store = open_test_store(server)
+    bound = open_program(store, find_branch(store, "main"))
+    text = ""
+    for file in print_files!(bound)
+        if file.name == "main.gl"
+            text = file.saved.text
+        end
+    end
+    if old != ""
+        text = replace_text(text, old, new)
+    end
+    parts = split_file!(bound, "main.gl", text, false).parts
+    count = 0
+    for part in parts
+        if part.thing == 0
+            count = count + 1
+        end
+    end
+    disconnect_store!(store)
+    return combine_texts([make_number_text(count), " of ", make_number_text(length(parts))])
+end
+
+# The texts of the other definitions are only compared, so a load is fast in a large file.
+function test_load_reads_only_changed_parts()
+    declares(outside_effect)
+    server = make_test_server()
+    ask_load(server, ["set", "main", "main.gl"], LOAD_PARTS_TEXT)
+    check_text(count_load_parts(server, "", ""), "0 of 9")
+    check_text(count_load_parts(server, "= 2", "= 5"), "1 of 9")
+    check_text(count_load_parts(server, "return 2", "return 5"), "1 of 9")
+    check_text(count_load_parts(server, "= 4\n", "= 4\nconst E = 5\n"), "1 of 10")
+    check_text(count_load_parts(server, "# To do.", "# Done."), "1 of 9")
+    check_text(count_load_parts(server, "# The group.", "# A group."), "0 of 9")
+    end_test_server(server)
+    return true
+end
+
+const LOAD_AREA_METHOD = "function area(size::Int)\n    return size * size\nend"
+
+# The load reads the line `keeps` of a function: a set with another name, a comment above the line, and a file without the line.
+function test_load_set_of_function()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    ask_load(one, ["set", "main", "sets.gl"], "const Algorithm = restrictions(no_outside_effect)")
+    ask_load(one, ["set", "main", "a.gl"], combine_texts(["keeps(area, Algorithm)\n\n", LOAD_AREA_METHOD]))
+    share_load(one, other, folder)
+    check_parts(show_load(other, ["a.gl"]), [combine_texts(["keeps(area, Algorithm)\n\n", LOAD_AREA_METHOD])])
+    ask_load(one, ["rename", "main", "Algorithm", "Computation"], "")
+    share_load(one, other, folder)
+    check_parts(show_load(other, ["a.gl"]), ["keeps(area, Computation)"])
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+function test_load_other_lines_of_set()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    ask_load(one, ["set", "main", "sets.gl"], "const Computation = restrictions(no_outside_effect)")
+    ask_load(one, ["set", "main", "a.gl"], combine_texts(["keeps(area, Computation)\n\n", LOAD_AREA_METHOD]))
+    share_load(one, other, folder)
+    for line in ["keeps(area, ends)\n\n", "# The size.\nkeeps(area, Computation, ends)\n\n", "", "keeps(area, ends)\n\n"]
+        ask_load(one, ["set", "main", "a.gl", "--whole"], combine_texts([line, LOAD_AREA_METHOD]))
+        share_load(one, other, folder)
+        check_parts(show_load(other, ["a.gl"]), [combine_texts(["\n\n", line, LOAD_AREA_METHOD])])
+    end
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# A file keeps its text while the names in it mean other things, and the load gives these meanings.
+function test_load_name_in_unchanged_file()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    ask_load(one, ["set", "main", "a.gl"], "function use()\n return f()\nend")
+    ask_load(one, ["set", "main", "b.gl"], "function f()\n return 1\nend")
+    share_load(one, other, folder)
+    text = read_load_text(folder, "a.gl")
+    ask_load(one, ["rename", "main", "f", "g"], "")
+    ask_load(one, ["set", "main", "b.gl"], "function f()\n return 2\nend")
+    ask_load(one, ["bind", "main", "g", "f"], "")
+    share_load(one, other, folder)
+    check_text(read_load_text(folder, "a.gl"), text)
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# A method keeps its text but not its types, and a new method gets the old ones. At the end, a thing has the number of another one.
+function test_load_types_of_unchanged_method()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    ask_load(one, ["set", "main", "a.gl"], "struct B\n x::Int\nend\nstruct C\n x::Int\nend")
+    ask_load(one, ["set", "main", "b.gl"], "function h(b::B)\n return 1\nend")
+    share_load(one, other, folder)
+    text = read_load_text(folder, "b.gl")
+    ask_load(one, ["rename", "main", "B", "A"], "")
+    ask_load(one, ["rename", "main", "C", "B"], "")
+    ask_load(one, ["bind", "main", "A", "B"], "")
+    ask_load(one, ["set", "main", "c.gl"], "function h(a::A)\n return 2\nend")
+    share_load(one, other, folder)
+    check_text(read_load_text(folder, "b.gl"), text)
+    numbers = read_load_text(folder, "numbers")
+    old = find_load_long_number(numbers, "5")
+    commit_load_change(folder, "numbers", replace_text(numbers, combine_texts(["\n5 ", old]), "\n5 a000000000"), "number")
+    check_parts(ask_load(other, ["load", folder, "main"], ""), ["\"commits\": 1,"])
+    check_load_files(read_load_program(other, "main"), read_load_folder(folder))
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+function make_load_box_method(name::String, body::String)::String
+    return combine_texts(["function ", name, "\n return ", body, "\nend\n"])
+end
+
+# The lines of the file `numbers` of the methods of a type, without its number and without the long numbers.
+function list_load_heads(numbers::String, type_number::String)::Vector{String}
+    heads = String[]
+    for line in split_lines(numbers)
+        first = ncodeunits(type_number) + 1
+        if starts_with(line, type_number) && first <= ncodeunits(line) && (get_byte(line, first) == 40 || get_byte(line, first) == 123)
+            last = ncodeunits(line)
+            while get_byte(line, last) != 32
+                last = last - 1
+            end
+            push!(heads, get_text_part(line, first, last - 1))
+        end
+    end
+    return heads
+end
+
+# The small number of the struct with a name in a text of `main.gl`.
+function find_load_struct_number(text::String, name::String)::String
+    for line in split_lines(text)
+        if starts_with(line, combine_texts(["struct ", name]))
+            return find_load_digits(replace_text(line, "{T}", ""), combine_texts(["struct ", name]))
+        end
+    end
+    error(combine_texts(["there is no struct ", name, " in: ", text]))
+end
+
+# The line of each method of a type in braces has the types in the braces, so no two lines of the file are the same up to the long number.
+function test_load_methods_of_type_in_braces()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    ask_load(one, ["set", "main"], combine_texts(["struct Point\n x::Int\nend\nstruct Box{T}\n value::T\nend\n", make_load_box_method("Box(value::Int)", "1"),
+        make_load_box_method("Box{Int}(value::Int)", "2"), make_load_box_method("Box{Point}(value::Int)", "3"), make_load_box_method("Box{T}(value::Int) where {T}", "4")]))
+    share_load(one, other, folder)
+    main = read_load_text(folder, "main.gl")
+    point = find_load_struct_number(main, "Point")
+    heads = list_load_heads(read_load_text(folder, "numbers"), find_load_struct_number(main, "Box"))
+    check_text(make_number_text(length(heads)), "4")
+    for head in ["(Int)", "{#1}(Int)", combine_texts(["{", point, "}(Int)"]), "{Int}(Int)"]
+        count = 0
+        for found in heads
+            if found == head
+                count = count + 1
+            end
+        end
+        if count != 1
+            error(combine_texts(["there is not one line with ", head, ":\n", join_texts(heads, "\n")]))
+        end
+    end
+    ask_load(one, ["set", "main"], make_load_box_method("Box{Point}(value::Int)", "5"))
+    ask_load(one, ["rename", "main", "Point", "Place"], "")
+    share_load(one, other, folder)
+    check_parts(show_load(other, String[]), ["function Box{Place}(value::Int)\n    return 5\nend"])
+    ask_load(one, ["delete", "main", "Box{Int}(Int)"], "")
+    share_load(one, other, folder)
+    shown = show_load(other, String[])
+    if has_text_part(shown, "return 2")
+        error(shown)
+    end
+    check_parts(shown, ["return 1"])
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# The load finds the struct of a field in such a method by the type of its object.
+function test_load_field_in_method_of_type_in_braces()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    ask_load(one, ["set", "main"], "struct Place\n x::Int\nend\nstruct Box{T}\n value::T\nend\n")
+    share_load(one, other, folder)
+    ask_load(one, ["set", "main"], combine_texts(["struct Spot\n x::Int\nend\n", make_load_box_method("Box{Int}(place::Place)", "place.x"),
+        make_load_box_method("Box{T}(spot::Spot) where {T}", "spot.x")]))
+    share_load(one, other, folder)
+    ask_load(other, ["rename", "main", "Place.x", "column"], "")
+    check_parts(show_load(other, String[]), ["function Box{Int}(place::Place)\n    return place.column\nend"])
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+function make_load_equal(body::String)::String
+    return combine_texts(["# Two colors.\nfunction Base.:(==)(a::Color, b::Color)\n return ", body, "\nend\n"])
+end
+
+function set_load_own_methods(one::TestServer)
+    ask_load(one, ["set", "main"], combine_texts(["struct Color\n red::Int\nend\n", make_load_equal("a.red == b.red"),
+        "function Base.length(color::Color)\n return 1\nend\nfunction use(a::Color)\n return a == a\nend"]))
+end
+
+# Own methods of the functions of the language: they change, move and go away with their struct.
+function test_load_own_methods_of_language_functions()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    set_load_own_methods(one)
+    share_load(one, other, folder)
+    ask_load(one, ["set", "main"], combine_texts([make_load_equal("a === b"), "function Base.:-(a::Color)\n return a\nend"]))
+    ask_load(one, ["move", "main", "length(Color)", "other.gl"], "")
+    share_load(one, other, folder)
+    ask_load(one, ["rename", "main", "Color", "Paint"], "")
+    ask_load(one, ["delete", "main", "=="], "")
+    share_load(one, other, folder)
+    check_parts(show_load(other, String[]), ["function Base.length(color::Paint)"])
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# The last method of a function of the language goes away, and comes back.
+function test_load_last_method_of_language_function()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    ask_load(one, ["set", "main"], "struct Paint\n red::Int\nend\nfunction Base.length(color::Paint)\n return 1\nend\nfunction Base.:-(a::Paint)\n return a\nend")
+    share_load(one, other, folder)
+    ask_load(one, ["delete", "main", "length"], "")
+    ask_load(one, ["delete", "main", "-"], "")
+    share_load(one, other, folder)
+    shown = show_load(other, String[])
+    if has_text_part(shown, "Base.")
+        error(shown)
+    end
+    ask_load(one, ["set", "main"], "function Base.:<(a::Paint, b::Paint)\n return a.red < b.red\nend")
+    share_load(one, other, folder)
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# Whether a line of the file `numbers` is that of a method of the call of a struct with one argument `Int`, such as `::(3, Int) …`.
+function has_load_call_line(numbers::String)::Bool
+    for line in split_lines(numbers)
+        if starts_with(line, "::(")
+            place = 4
+            while place <= ncodeunits(line) && get_byte(line, place) >= 48 && get_byte(line, place) <= 57
+                place = place + 1
+            end
+            if place > 4 && has_text_at(line, place, ", Int) ")
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# A method of the call of a struct stands beside the struct, and its line in the file of the numbers has the number of the struct.
+function test_load_method_of_call_of_struct()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    ask_load(one, ["set", "main"], "struct Paint\n red::Int\nend\n")
+    share_load(one, other, folder)
+    ask_load(one, ["set", "main"], "function (paint::Paint)(factor::Int)\n return paint.red * factor\nend\nfunction (::Paint)()\n return 1\nend\nfunction call(paint::Paint)\n return paint(2)\nend")
+    share_load(one, other, folder)
+    check_parts(show_load(other, String[]), ["function (paint::Paint)(factor::Int)"])
+    if !has_load_call_line(read_load_text(folder, "numbers"))
+        error(read_load_text(folder, "numbers"))
+    end
+    ask_load(one, ["rename", "main", "Paint", "Color"], "")
+    ask_load(one, ["move", "main", "(::Color)(Int)", "other.gl"], "")
+    share_load(one, other, folder)
+    check_parts(show_load(other, String[]), ["function (paint::Color)(factor::Int)"])
+    ask_load(one, ["delete", "main", "(::Color)(Int)"], "")
+    share_load(one, other, folder)
+    shown = show_load(other, String[])
+    if has_text_part(shown, "factor")
+        error(shown)
+    end
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+const LOAD_SYMBOL_TEXTS = ["test-book", "git+file", "==", "a (b)", "a) b", "(", ") abcdefghij", ""]
+
+function make_load_symbol_method(text::String, value::Int)::String
+    return combine_texts(["function open_item(::Val{Symbol(\"", text, "\")}, place::Int)\n return ", make_number_text(value), "\nend\n"])
+end
+
+function set_load_symbol_methods(one::TestServer)
+    methods = String[]
+    for index in 1:length(LOAD_SYMBOL_TEXTS)
+        push!(methods, make_load_symbol_method(LOAD_SYMBOL_TEXTS[index], index))
+    end
+    ask_load(one, ["set", "main"], join_texts(methods, "\n"))
+end
+
+# Methods that take a symbol whose text is no name, also of a function of the language and of a type in braces.
+function test_load_methods_with_symbol_texts()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    set_load_symbol_methods(one)
+    share_load(one, other, folder)
+    ask_load(one, ["set", "main"], "struct Box{T}\n value::T\nend\nfunction Base.length(::Val{Symbol(\"a) b\")})\n return 1\nend\nfunction Box{Val{Symbol(\"a) b\")}}(value::Int)\n return value\nend")
+    share_load(one, other, folder)
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# An edit of each method with a symbol finds its line again.
+function test_load_edits_of_methods_with_symbol_texts()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    set_load_symbol_methods(one)
+    share_load(one, other, folder)
+    for index in 1:length(LOAD_SYMBOL_TEXTS)
+        ask_load(one, ["set", "main"], make_load_symbol_method(LOAD_SYMBOL_TEXTS[index], 10 * index))
+    end
+    share_load(one, other, folder)
+    check_parts(show_load(other, String[]), ["function open_item(::Val{Symbol(\") abcdefghij\")}, place::Int)\n    return 70\nend"])
+    ask_load(one, ["delete", "main", "open_item(Val{Symbol(\"a) b\")}, Int)"], "")
+    share_load(one, other, folder)
+    shown = show_load(other, String[])
+    if has_text_part(shown, "return 50")
+        error(shown)
+    end
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# The tests of a `do` block in a line of each length from one size to another one. The store prints a definition with its long names, so its lines and those of
+# the files get too long for texts of different sizes.
+function set_load_do_blocks(one::TestServer, first_size::Int, last_size::Int)
+    head = "function keep(callback::Function)\n return callback\nend\nfunction make(text::String, callback::Function)\n return callback\nend\nfunction note(value)\n return nothing\nend\n"
+    tests = String[]
+    text = ""
+    for size in 1:last_size
+        text = combine_texts([text, "t"])
+        if size >= first_size
+            number = make_number_text(size)
+            push!(tests, combine_texts(["function test_", number, "()\n callback = make(\"", text, "\", keep() do item\n note(item)\n return item\n end)\n return callback(7) == 7\nend\n"]))
+        end
+    end
+    return ask_load(one, ["set", "main"], combine_texts([head, join_texts(tests, "")]))
+end
+
+# Whether a line ends with `do`, also with spaces behind it.
+function has_load_line_ending_in_do(shown::String)::Bool
+    for line in split_lines(shown)
+        if ends_with(remove_spaces(line), " do")
+            return true
+        end
+    end
+    return false
+end
+
+# The other store gets the same program, and the text of a person can be the shown one.
+function check_load_do_blocks(first_size::Int, last_size::Int)::Bool
+    one = make_test_server()
+    folder = make_load_repository(one)
+    count = make_number_text(last_size - first_size + 1)
+    check_parts(set_load_do_blocks(one, first_size, last_size), [combine_texts(["\"passed\": ", count, ", \"problems\": []"])])
+    other = make_test_server()
+    commit_load_program(one, folder, "edit")
+    check_load_commits(one, other, folder, 1)
+    shown = ask_load(one, ["show", "main"], "")
+    if has_load_line_ending_in_do(replace_text(shown, "\\n", "\n"))
+        error(shown)
+    end
+    check_parts(ask_load(other, ["set", "main"], shown), ["\"changes\": []"])
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+function test_load_do_blocks_in_short_lines()
+    declares(outside_effect)
+    return check_load_do_blocks(1, 30)
+end
+
+function test_load_do_blocks_in_middle_lines()
+    declares(outside_effect)
+    return check_load_do_blocks(31, 60)
+end
+
+function test_load_do_blocks_in_long_lines()
+    declares(outside_effect)
+    return check_load_do_blocks(61, 90)
+end
+
+function make_load_condition(condition::String)::String
+    return combine_texts(["# The items in use.\nmaintains(List, list -> ", condition, ")\n"])
+end
+
+function set_load_list(one::TestServer)
+    ask_load(one, ["set", "main"], combine_texts(["mutable struct List\n items::Vector{Int}\n count::Int\nend\n", make_load_condition("list.count <= length(list.items)")]))
+end
+
+# The load reads the condition of a struct: its change, its move and new names.
+function test_load_condition_of_struct()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    set_load_list(one)
+    share_load(one, other, folder)
+    check_parts(read_load_text(folder, "main.gl"), [combine_texts(["\nend\n\n", make_load_condition("list.count <= length(list.items)")])])
+    ask_load(one, ["set", "main"], make_load_condition("0 <= list.count"))
+    ask_load(one, ["move", "main", "maintains(List)", "other.gl"], "")
+    share_load(one, other, folder)
+    ask_load(one, ["rename", "main", "List", "Stack"], "")
+    ask_load(one, ["rename", "main", "Stack.count", "size"], "")
+    share_load(one, other, folder)
+    check_parts(show_load(other, String[]), ["maintains(Stack, list -> 0 <= list.size)"])
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# A condition that goes away and comes back, and one that names no struct any more keeps the field that it reads, so the text has the number of the field.
+function test_load_condition_that_goes_and_comes()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    ask_load(one, ["set", "main"], "mutable struct Stack\n items::Vector{Int}\n size::Int\nend\nmaintains(Stack, list -> 0 <= list.size)\n")
+    share_load(one, other, folder)
+    ask_load(one, ["delete", "main", "maintains(Stack)"], "")
+    share_load(one, other, folder)
+    shown = show_load(other, String[])
+    if has_text_part(shown, "maintains")
+        error(shown)
+    end
+    ask_load(one, ["set", "main"], "maintains(Stack, stack -> stack.size > 0)")
+    share_load(one, other, folder)
+    ask_load(one, ["set", "main"], "abstract type Held end")
+    ask_load(one, ["bind", "main", "Stack", "Held"], "")
+    share_load(one, other, folder)
+    check_parts(hide_numbers(show_load(other, String[])), ["maintains(Held, stack -> stack.sizeₙ > 0)"])
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+const LOAD_CELL_LINES = "# The cells of the window.\nprecompile(peek, (Cell{Any},))\n\nprecompile(peek, (Cell{Int},))               # the counts\n"
+
+function set_load_cells(one::TestServer)
+    ask_load(one, ["set", "main"], combine_texts(["mutable struct Cell{T}\n value::T\nend\nfunction peek(cell::Cell{T}) where {T}\n return cell.value\nend\n", LOAD_CELL_LINES]))
+end
+
+# The load reads the lines `precompile`: their comments, their moves and new names.
+function test_load_types_with_code_of_their_own()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    set_load_cells(one)
+    share_load(one, other, folder)
+    main = read_load_text(folder, "main.gl")
+    if !ends_with(main, combine_texts(["\nend\n\n", LOAD_CELL_LINES]))
+        error(main)
+    end
+    ask_load(one, ["move", "main", "precompile(peek, Cell{Any})", "other.gl"], "")
+    ask_load(one, ["rename", "main", "peek", "read"], "")
+    ask_load(one, ["rename", "main", "Cell", "Box"], "")
+    share_load(one, other, folder)
+    check_parts(show_load(other, String[]), ["\nprecompile(read, (Box{Any},))\n", "\nprecompile(read, (Box{Int},))                # the counts\n"])
+    ask_load(one, ["delete", "main", "precompile(read, Box{Int})"], "")
+    share_load(one, other, folder)
+    shown = show_load(other, String[])
+    if has_text_part(shown, "Box{Int}")
+        error(shown)
+    end
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# A line can name a function of the language whose method is that of the program.
+function test_load_code_of_method_of_language_function()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    ask_load(one, ["set", "main"], "mutable struct Box{T}\n value::T\nend\n")
+    share_load(one, other, folder)
+    ask_load(one, ["set", "main"], "function Base.getindex(box::Box{T}) where {T}\n return box.value\nend\nprecompile(getindex, (Box{Any},))\nprecompile(Box{Any}, (Int,))")
+    share_load(one, other, folder)
+    check_parts(show_load(other, String[]), ["precompile(getindex, (Box{Any},))", "precompile(Box{Any}, (Int,))"])
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# Git stops at the file `hash` when both sides changed the program, also when their texts are in different files. A merge of the two programs gives each its part.
+function test_load_merge_of_both_sides()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    ask_load(one, ["set", "main", "a.gl"], "function wrap(x::Int)\n return rem(x, 100)\nend")
+    ask_load(one, ["set", "main", "b.gl"], "function use()\n return wrap(5)\nend")
+    commit_load_program(one, folder, "edit")
+    other = make_test_server()
+    ask_load(other, ["load", folder, "main"], "")
+    run_git(folder, ["checkout", "-q", "-b", "other"])
+    ask_load(one, ["rename", "main", "wrap", "turn"], "")
+    ask_load(other, ["set", "main", "c.gl"], "function use_again()\n return wrap(7)\nend")
+    commit_load_program(other, folder, "edit")
+    run_git(folder, ["checkout", "-q", "main"])
+    commit_load_program(one, folder, "edit")
+    message = refuse_load_git(folder, ["merge", "other"])
+    check_parts(message, [combine_texts(["conflict in ", HASH_FILE])])
+    if has_text_part(message, ".gl")
+        error(message)
+    end
+    check_text(ask_load(one, ["load", folder, "theirs", "MERGE_HEAD"], ""), make_load_answer(5, 2, "theirs"))
+    check_parts(ask_server(one, ["load", folder, "main", "MERGE_HEAD"]), ["the branch main has edits that the commit does not have; load the commit into another branch"])
+    ask_load(one, ["merge", "theirs", "main"], "")
+    check_parts(ask_load(one, ["show", "main", "use_again"], ""), ["turn(7)"])
+    commit_load_program(one, folder, "merge")
+    check_parts(ask_load(other, ["load", folder, "main"], ""), ["\"commits\": 3,"])
+    check_load_same(one, other, "main", "main")
+    use_load_store(one)
+    store = open_test_store(one)
+    number = find_branch(store, "main")
+    disconnect_store!(store)
+    check_text(ask_load(one, ["load", folder, "main"], ""), make_load_answer(number, 2, "main"))
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# Two stores give one number to two things. A load of the merged files names the things that have other numbers, and no others.
+function test_load_one_number_for_two_things()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    ask_load(one, ["set", "main"], "const A = 1\nconst E = 1")
+    commit_load_program(one, folder, "edit")
+    other = make_test_server()
+    ask_load(other, ["load", folder, "main"], "")
+    run_git(folder, ["checkout", "-q", "-b", "other"])
+    ask_load(other, ["set", "main", "other.gl"], "struct P\n x::Int\nend")
+    ask_load(other, ["move", "main", "A", "other.gl"], "")
+    commit_load_program(other, folder, "edit")
+    run_git(folder, ["checkout", "-q", "main"])
+    ask_load(one, ["set", "main"], "const B = 1\nconst C = 1\nconst D = 1")
+    commit_load_program(one, folder, "edit")
+    ask_load(one, ["load", folder, "theirs", "other"], "")
+    ask_load(one, ["merge", "theirs", "main"], "")
+    refuse_load_git(folder, ["merge", "other"])
+    commit_load_program(one, folder, "merge")
+    ask_load(other, ["load", folder, "merged"], "")
+    answer = ask_load(other, ["merge", "merged", "main"], "")
+    check_load_new_numbers(list_load_renumbered(answer), ["P 5 ", "P.x 6 "])
+    if has_text_part(answer, "other.gl") || has_text_part(answer, "moved")
+        error(answer)
+    end
+    check_load_same(one, other, "main", "main")
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# The things that an answer names as renumbered, with their old and their new number, one in a line.
+function list_load_renumbered(answer::String)::String
+    start = "{\"slot\": \""
+    found = String[]
+    place = find_text_place(answer, start, 1)
+    while place > 0
+        slot = read_value_text(answer, place + ncodeunits(start))
+        if has_text_at(answer, place + ncodeunits(start) + ncodeunits(slot), "\", \"change\": \"renumbered\", \"old_number\": ")
+            rest = get_text_part(answer, place, ncodeunits(answer))
+            push!(found, combine_texts([slot, " ", make_number_text(read_number_field(rest, "old_number")), " ", make_number_text(read_number_field(rest, "number"))]))
+        end
+        place = find_text_place(answer, start, place + 1)
+    end
+    return join_texts(found, "\n")
+end
+
+# Check that the lines name these things with these old numbers, in this order, and that each new number is 7, 8 or 9.
+function check_load_new_numbers(found::String, starts::Vector{String})::Bool
+    lines = split_lines(found)
+    check_text(make_number_text(length(lines)), make_number_text(length(starts)))
+    for place in 1:length(starts)
+        line = lines[place]
+        number = get_text_part(line, ncodeunits(line), ncodeunits(line))
+        if !starts_with(line, starts[place]) || ncodeunits(line) != ncodeunits(starts[place]) + 1 || (number != "7" && number != "8" && number != "9")
+            error(combine_texts(["another thing has another number:\n", found]))
+        end
+    end
+    return true
+end
+
+# A constant that one parent of a merge deleted has the place of the other parent, and not a newer one that the first parent gave it before. So nothing moved.
+function test_load_definition_deleted_in_one_parent()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    ask_load(one, ["set", "main"], "const A = 1\nconst B = 1\nconst C = 1")
+    commit_load_program(one, folder, "edit")
+    other = make_test_server()
+    ask_load(other, ["load", folder, "main"], "")
+    run_git(folder, ["checkout", "-q", "-b", "other"])
+    ask_load(other, ["set", "main"], "const B = 2")
+    commit_load_program(other, folder, "edit")
+    run_git(folder, ["checkout", "-q", "main"])
+    ask_load(one, ["move", "main", "B", "other.gl"], "")
+    commit_load_program(one, folder, "edit")
+    ask_load(one, ["delete", "main", "B"], "")
+    commit_load_program(one, folder, "edit")
+    ask_load(one, ["load", folder, "theirs", "other"], "")
+    ask_load(one, ["merge", "theirs", "main", "-"], "const B = 2")
+    refuse_load_git(folder, ["merge", "other"])
+    commit_load_program(one, folder, "merge")
+    ask_load(other, ["load", folder, "merged"], "")
+    check_load_same(one, other, "main", "merged")
+    answer = ask_load(other, ["merge", "merged", "main"], "")
+    if has_text_part(answer, "moved")
+        error(answer)
+    end
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# The answer of a load that the store refuses or that gives no good answer, with `<folder>` in the place of the folder.
+function refuse_load(server::TestServer, words::Vector{String}, folder::String)::String
+    use_load_store(server)
+    all_words = ["load"]
+    for word in words
+        push!(all_words, word)
+    end
+    answer = send_request(server, all_words, "")
+    text = replace_text(answer.text, folder, "<folder>")
+    if answer.is_good
+        return combine_texts(["good: ", text])
+    end
+    return text
+end
+
+function test_load_folder_without_program()
+    declares(outside_effect)
+    other = make_test_server()
+    folder = make_load_repository(other)
+    plain = combine_texts([other.folder, "/plain"])
+    make_folder(plain)
+    check_parts(refuse_load(other, [plain, "main"], folder), ["not a git repository"])
+    check_parts(refuse_load(other, [combine_texts([folder, "/none"]), "main"], folder), ["No such file or directory"])
+    check_parts(refuse_load(other, [folder, "main"], folder), ["git says about <folder>: "])
+    check_parts(refuse_load(other, [folder, "main", "-x"], folder), ["-x is no name of a commit"])
+    write_file(combine_texts([folder, "/README.md"]), "#")
+    commit_load_folder(folder, "edit")
+    check_text(refuse_load(other, [folder, "main"], folder), "{\"error\": \"the commit HEAD has no program in <folder>: the file `hash` is missing\"}\n")
+    end_test_server(other)
+    return true
+end
+
+# A commit with a file that a person changed has no program. The next save takes this back, so the commits behind it are good.
+function test_load_commit_with_changed_file()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    write_file(combine_texts([folder, "/README.md"]), "#")
+    commit_load_folder(folder, "edit")
+    ask_load(one, ["set", "main"], "const A = 1")
+    commit_load_program(one, folder, "edit")
+    path = combine_texts([folder, "/main.gl"])
+    text = read_file(path)
+    write_file(path, replace_text(text, "1\n", "2\n"))
+    bad = commit_load_folder(folder, "edit")
+    other = make_test_server()
+    refused = replace_text(refuse_load(other, [folder, "main"], folder), bad, "<commit>")
+    check_text(refused, "{\"error\": \"the files of the commit <commit> do not fit to its file `hash`; only `giulia save` writes files that a program can come from\"}\n")
+    write_file(path, text)
+    ask_load(one, ["set", "main"], "const B = 1")
+    commit_load_program(one, folder, "edit")
+    loaded = replace_text(ask_load(other, ["load", folder, "main"], ""), bad, "<commit>")
+    check_text(loaded, "{\"branch\": \"main\", \"program\": 3, \"commits\": 4, \"errors\": [], \"blocked_count\": 0, \"skipped\": [{\"commit\": \"<commit>\", \"error\": \"the files of the commit <commit> do not fit to its file `hash`; only `giulia save` writes files that a program can come from\"}]}\n")
+    check_load_same(one, other, "main", "main")
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# The files of a commit with the right file `hash` that fit to no program are refused with their fault, and the branch does not change.
+function check_load_wrong_file(other::TestServer, folder::String, name::String, new::String, fault::String)::Bool
+    commit_load_change(folder, name, new, "edit")
+    check_parts(refuse_load(other, [folder, "main"], folder), [fault])
+    run_git(folder, ["reset", "-q", "--hard", "HEAD~1"])
+    return true
+end
+
+# The text with `7` in the place of the digits at the start of each line.
+function replace_load_line_numbers(text::String)::String
+    lines = String[]
+    for line in split_lines(text)
+        place = 1
+        while place <= ncodeunits(line) && get_byte(line, place) >= 48 && get_byte(line, place) <= 57
+            place = place + 1
+        end
+        if place == 1
+            push!(lines, line)
+        else
+            push!(lines, combine_texts(["7", get_text_part(line, place, ncodeunits(line))]))
+        end
+    end
+    return join_texts(lines, "\n")
+end
+
+# A store that loaded a program with two constants, whose files the wrong files of a test change.
+function make_load_wrong_files(one::TestServer, other::TestServer, folder::String)
+    ask_load(one, ["set", "main"], "const A = 1")
+    ask_load(one, ["set", "main"], "const B = 1")
+    commit_load_program(one, folder, "edit")
+    ask_load(other, ["load", folder, "main"], "")
+end
+
+function test_load_wrong_program_files()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    make_load_wrong_files(one, other, folder)
+    main = read_load_text(folder, "main.gl")
+    check_load_wrong_file(other, folder, "main.gl", replace_text(main, "B", "B₁"), "main.gl has a definition of")
+    check_load_wrong_file(other, folder, "main.gl", replace_text(main, "const B", "const B + "), "main.gl, line 2: ")
+    check_load_wrong_file(other, folder, "main.gl", replace_text(main, " = 1", "  =  1"), "another program would come from main.gl")
+    check_parts(ask_load(other, ["load", folder, "main"], ""), ["\"program\": 2, \"commits\": 0"])
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+function test_load_wrong_file_of_numbers()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    make_load_wrong_files(one, other, folder)
+    numbers = read_load_text(folder, "numbers")
+    check_load_wrong_file(other, folder, "numbers", replace_text(numbers, "\n", "x\n"), "numbers has a wrong line: ")
+    check_load_wrong_file(other, folder, "numbers", replace_load_line_numbers(numbers), "numbers has a wrong line: ")
+    check_text(ask_load(other, ["load", folder, "main"], ""), make_load_answer(2, 0, "main"))
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# Two folders in one repository have two programs.
+function test_load_folder_in_repository()
+    declares(outside_effect)
+    server = make_test_server()
+    folder = make_load_repository(server)
+    ask_load(server, ["branch", "other", "main"], "")
+    ask_load(server, ["set", "main"], "const A = 1")
+    ask_load(server, ["set", "other"], "const B = 1")
+    ask_load(server, ["save", "main", combine_texts([folder, "/one"])], "")
+    ask_load(server, ["save", "other", combine_texts([folder, "/two words"])], "")
+    commit_load_folder(folder, "edit")
+    check_text(ask_load(server, ["load", combine_texts([folder, "/one"]), "one"], ""), make_load_answer(2, 1, "one"))
+    check_text(ask_load(server, ["load", combine_texts([folder, "/two words"]), "two"], ""), make_load_answer(3, 1, "two"))
+    end_test_server(server)
+    return true
+end
+
+# The two programs of two repositories were made from no common one, and a merge takes both.
+function test_load_programs_without_common_start()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    third = make_test_server()
+    ask_load(one, ["set", "main"], "const A = 1")
+    commit_load_program(one, folder, "edit")
+    ask_load(third, ["load", folder, "one"], "")
+    run_git(folder, ["checkout", "-q", "--orphan", "other"])
+    for name in ["main.gl", "numbers", HASH_FILE]
+        delete_file(combine_texts([folder, "/", name]))
+    end
+    ask_load(other, ["set", "main"], "const B = 1")
+    commit_load_program(other, folder, "edit")
+    ask_load(third, ["load", folder, "two"], "")
+    ask_load(third, ["merge", "one", "two"], "")
+    shown = replace_text(ask_load(third, ["show", "two"], ""), "\\n", "\n")
+    check_parts(shown, ["\nconst A = 1\n", "\nconst B = 1\n"])
+    end_test_server(third)
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# The command finds the folder of the agent: `.` is the working folder of the program `giulia`.
+function test_load_folder_of_agent()
+    declares(outside_effect)
+    server = start_test_server()
+    folder = make_load_repository(server)
+    set_main(server, make_example_text())
+    ask_server(server, ["save", "main", folder])
+    commit_load_folder(folder, "edit")
+    ccall((:chdir, LIBC), Int32, (Ptr{UInt8},), folder)
+    check_text(ask_server(server, ["load", ".", "other"]), make_load_answer(2, 1, "other"))
+    use_load_store(server)
+    end_test_server(server)
+    return true
+end

@@ -466,7 +466,9 @@ const HELPER_COLLECT_NAMES = 134             # a tuple with names from lists, su
 const HELPER_NAME_VALUES = 135               # a tuple with names that only the run knows, `NamedTuple{names}(values)`
 const HELPER_MAKE_COMPUTED_TYPE = 136        # the type of `new{typeof(a)}(a)`
 const HELPER_MAKE_VAL_KEY = 137              # the 8 bytes of `Val(x)` for a value of an open type
-const HELPER_ASK_TYPE = 140                  # the answer to a question about a type; the numbers 138 and 139 are empty
+const HELPER_IS_SAME_TYPE = 138              # `===` of two types that only the run knows, and `typeof(a) === typeof(b)`
+const HELPER_HAVE_SAME_TYPE = 139
+const HELPER_ASK_TYPE = 140                  # the answer to a question about a type
 const HELPER_LIST_TYPES = 141
 const HELPER_START_CONSTANT = 142
 const HELPER_KEEP_CONSTANT = 143
@@ -504,10 +506,16 @@ function get_helper_name(helper::Int)
              "@list_field_names", "@draw_number", "@fill_array", "@seed_numbers", "@call_system",
              "@append_text", "@read_part", "@describe_value", "@get_part_type", "@take_field_at", "@take_property", "", "", "", "", "", "", "", "", "", "@make_type", "@make_struct",
              "@make_run_array", "@collect_values", "@holds_value", "@iterate_value", "@is_subtype", "@count_characters", "", "@compute_open_hash", "", "", "", "", "", "@collect_tuple", "@refuse_call",
-             "@collect_list", "@collect_names", "@name_values", "@make_computed_type", "@make_val_key", "", "", "@ask_type", "@list_types",
+             "@collect_list", "@collect_names", "@name_values", "@make_computed_type", "@make_val_key", "@is_same_type", "@have_same_type", "@ask_type", "@list_types",
              "@start_constant", "@keep_constant",
              "@keep_reference", "@start_arena_block", "@start_beside_block", "@end_block", "@search_arena", "@set_search_limit"]
     return names[helper]
+end
+
+# The test whether two types can be one type in Julia at two addresses, from the address of the description of one of them.
+function write_mark_test(type::String)
+    return combine_texts(["  %mark_place = getelementptr i32, ptr ", type, ", i64 5\n  %places = load i32, ptr %mark_place, align 4\n  %mark = and i32 %places, ",
+        make_number_text(PLACED_CLOSURE_MARK), "\n  %is_marked = icmp ne i32 %mark, 0\n"])
 end
 
 # The helpers that a helper calls.
@@ -831,6 +839,15 @@ function write_helper(helper::Int)::String
             "  %type = call i64 %f(ptr %table, ptr %form, ptr %types, i64 %count)\n  ret i64 %type\n}\n"])
     elseif helper == HELPER_MAKE_VAL_KEY
         return write_val_helper()
+    elseif helper == HELPER_IS_SAME_TYPE
+        # Two addresses are two types, but for the types of closures (`PLACED_CLOSURE_MARK`).
+        return combine_texts(["define internal i1 @is_same_type(ptr %table, ptr %type, ptr %other) #0 {\n", write_mark_test("%type"),
+            "  br i1 %is_marked, label %ask, label %compare\ncompare:\n  %is_one = icmp eq ptr %type, %other\n  ret i1 %is_one\nask:\n", read_machine(TYPE_QUESTION_PLACE),
+            "  %answer = call i64 %f(ptr %table, i64 ", make_number_text(TYPE_QUESTION_SAME), ", ptr %type, ptr %other)\n  %is_same = icmp ne i64 %answer, 0\n  ret i1 %is_same\n}\n"])
+    elseif helper == HELPER_HAVE_SAME_TYPE
+        return combine_texts(["define internal i1 @have_same_type(ptr %table, ptr %value, ptr %other) cold noinline #0 {\n", read_machine(TYPE_QUESTION_PLACE),
+            "  %answer = call i64 %f(ptr %table, i64 ", make_number_text(TYPE_QUESTION_SAME_OF_VALUES), ", ptr %value, ptr %other)\n  %is_same = icmp ne i64 %answer, 0\n",
+            "  ret i1 %is_same\n}\n"])
     elseif helper == HELPER_ASK_TYPE
         return combine_texts(["define internal i64 @ask_type(ptr %table, i64 %question, ptr %asked, ptr %other) alwaysinline #0 {\n", read_machine(TYPE_QUESTION_PLACE),
             "  %answer = call i64 %f(ptr %table, i64 %question, ptr %asked, ptr %other)\n  ret i64 %answer\n}\n"])

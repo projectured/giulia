@@ -55,11 +55,13 @@ find_process_count(memory = MEMORY_OF_A_PROCESS) = clamp(Int(Sys.free_memory() Ã
 """
 Run jobs, and call `show_result` with the result of each one when it ends. Return the results in the order of the jobs. `memory_limit` is in
 bytes, and it counts the memory of the processes of a job without files. `instruction_limit` counts the instructions in user mode of the
-processes of a job, and a job over it did not pass.
+processes of a job, and a job over it did not pass. The first run of new code also pays for the work of Julia to compile it, so a job over this limit runs one more time, and this
+run counts.
 """
 run_jobs(show_result, jobs; process_count = find_process_count(), time_limit = 60, memory_limit = 3 * 2^30, instruction_limit = typemax(Int)) =
     asyncmap(jobs; ntasks = process_count) do job
         result = run_job(job; time_limit, memory_limit, instruction_limit)
+        endswith(result.fault, " G instructions") && (result = run_job(job; time_limit, memory_limit, instruction_limit))
         show_result(result)
         return result
     end

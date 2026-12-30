@@ -7,20 +7,22 @@ digraph plan_map {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  BC [label="A build copies what\ndid not change\n1 of 4 steps\n(step 2 is in work)"];
-  NC [label="New code in a program,\nas with eval\n0 of 6 steps\n(step 3 is in work)"];
-  TC [label="A test makes only\nthe code that it calls\n1 of 4 steps"];
-  MX [label="Matrices\n0 of 6 steps\n(step 1 is in work)"];
-  WT [label="The written text of code\n0 of 4 steps\n(step 4 is in work)"];
+  GA [label="The compiler makes\nless garbage\n1 of 3 steps\n(in work)"];
+  JT [label="The tests of Julia\nmeasure the language\n2 of 4 steps\n(step 3 is in work)"];
+  NV [label="Names, namespaces\nand versions\n0 of 8 steps\n(step 2 is in work)"];
+  BC [label="A build copies what\ndid not change\n1 of 4 steps\n(2 are done on a branch)"];
+  NC [label="New code in a program,\nas with eval\n0 of 6 steps\n(3 are done on a branch)"];
+  TC [label="A test makes only\nthe code that it calls\n2 of 4 steps"];
+  MX [label="Matrices\n1 of 6 steps\n(step 2 is in work)"];
+  WT [label="The written text of code\n3 of 4 steps\n(step 4 is in work)"];
   KA [label="The kept answers of\na test request\n0 of 3 steps\n(step 2 is done on a branch)"];
-  OP [label="Options for the machine code\n0 of 12 steps\n(step 4 is in work)"];
+  OP [label="Options for the machine code\n0 of 12 steps\n(step 4 is done on a branch)"];
   PF [label="Profile of a program\n3 of 6 steps\n(step 4 is in work)"];
   MO [label="A task has a memory\nof its own\n1 of 7 steps\n(step 2 is in work)"];
-  SF [label="The simple forms of Julia\n0 of 4 steps\n(step 3 is in work)"];
+  SF [label="The simple forms of Julia\n1 of 3 steps\n(step 3 is in work)"];
   M [label="Macros\n2 of 6 steps"];
   MJ [label="More code of Julia as it is\n3 of 9 steps\n(in work)"];
   N [label="Same answers in each store\n0 of 3 steps\n(in work)"];
-  S7 [label="Stage 7 · the copy between\ntwo stores\n1 of 6 steps\n(in work)"];
   TL [label="The limits of the tests\n1 of 5 steps\n(in work)"];
   R [label="Restrictions of a function\n3 of 4 steps"];
   D [label="D · fields by name\n5 of 7 steps\n(in work)"];
@@ -39,18 +41,16 @@ digraph plan_map {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  JT [label="The tests of Julia\nmeasure the language\n2 of 4 steps\n(step 3 can start now)"];
   SX [label="Smaller executables\n2 of 3 steps\n(step 3 can start now)"];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  S7 [label="Stage 7 · the copy between\ntwo stores\n1 of 6 steps"];
   CP [label="The check on all processors\n3 of 5 steps"];
   LO [label="A loop over an array\n1 of 4 steps"];
   SA [label="The processors share the\nanswers of a check\n3 of 5 steps"];
   I [label="New version of a store\n1 of 3 steps\n(step 2 comes later)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n5 of 6 steps"];
-  GA [label="The compiler makes\nless garbage\n1 of 3 steps"];
-  HO [label="A holder starts again\nfrom the store\n0 of 2 steps"];
   WH [label="Memory without a search\n1 of 6 steps"];
   CO [label="A collect changes no\nprogram that stays\n1 of 4 steps"];
   S8 [label="Stage 8 · the common\nprogram of a team\n3 of 6 steps"];
@@ -91,6 +91,7 @@ digraph plan_map {
   S5 -> S6;
   P -> S6;
   S1 -> S7 [style=dashed];
+  NV -> S7 [label="step 2", style=dashed];
   CO -> S7 [label="step 3", style=dashed];
   S7 -> S8 [label="steps 4, 5"];
   S7 -> S10 [label="steps 4, 5"];
@@ -104,7 +105,7 @@ digraph plan_map {
   G -> PF [style=invis];
   PF -> CP [style=invis];
   CP -> JT [style=invis];
-  HO -> SF [style=invis];
+  GA -> SF [style=invis];
   SF -> LO [style=invis];
   SX -> C [label="step 2"];
   Y -> TL [style=invis];
@@ -112,7 +113,6 @@ digraph plan_map {
   KA -> TC [style=invis];
   TC -> BC [style=invis];
   N -> GA [style=invis];
-  GA -> HO [style=invis];
   LO -> MJ [style=invis];
   SA -> MO [style=invis];
   MO -> MX [style=invis];

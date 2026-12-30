@@ -85,15 +85,24 @@ enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 // `Any` at its end, which is the type of each part.
 enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_TUPLE, DESCRIPTION_WEAK,
                        DESCRIPTION_UNION, DESCRIPTION_TASK, DESCRIPTION_REPEATED = 10 };
-enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
+// `IDENTITY_FIELDS` is that of a closure of a general code that uses a type parameter, and of a struct with such a closure in a field: the closure has the list of the types that a
+// selection found, and only the types that its text uses count. So `===` walks over the fields. The size of a part that is a type, the address of its description, is `TYPE_PART_SIZE`,
+// because two types at two addresses can be one type in Julia.
+enum { TYPE_PART_SIZE = -8 };
+enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS, IDENTITY_FIELDS };
 typedef struct {
     int64_t kind;
     int64_t size;                       // of a struct or a box, or of one element of an array
     int32_t calls_place;                // the place in bytes of the list of the calls of a value of the type, or 0 for a value that no call takes; only the code reads the list
-    int32_t braces_place;               // the place in bytes of a `BracesPart`, or 0
+    int32_t braces_place;               // the place in bytes of a `BracesPart`, or 0, and `PLACED_CLOSURE_MARK`
     int64_t place_count;
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
+
+// Added to `braces_place` for the type of a closure with a place in the text (`ClosurePlace`), and for a type with such a type in its braces or as its elements. Two such types can be one
+// type in Julia. For each other type, two descriptions at two addresses are two types.
+enum { PLACED_CLOSURE_MARK = 1 };
+static inline bool has_placed_closure(const TypeDescription *description) { return description->braces_place & PLACED_CLOSURE_MARK; }
 
 // The names of the language in the place of a type number before the types in braces. The number of a slot is 1 or more, and the slot with the number 1 can be a type too.
 // `TypeMatch.h` has -1 and -2.
@@ -118,7 +127,8 @@ typedef struct {
 static inline bool is_part_value(int64_t word) { return word >= PART_VALUE_SYMBOL_START; }
 
 static inline const BracesPart *find_braces_part(const TypeDescription *description) {
-    return description->braces_place ? (const BracesPart *)((const char *)description + description->braces_place) : NULL;
+    int32_t place = description->braces_place & ~PLACED_CLOSURE_MARK;
+    return place ? (const BracesPart *)((const char *)description + place) : NULL;
 }
 
 // The type number of the part at a place of a tuple, from 1 on, in a description of the kind `DESCRIPTION_REPEATED`.
@@ -171,8 +181,20 @@ typedef struct {
                                         // for a struct that leaves a type parameter open, an `OpenStruct`
     int64_t fields[];                   // for each field: its offset, and the type number of its type; for `WeakRef` also the type number of `Nothing`;
                                         // for a tuple with names also the type number of `Symbol`, whether only the run
-                                        // knows the type of a part, and a `Text` with the names
+                                        // knows the type of a part, and a `Text` with the names; for a closure with a place, a `ClosurePlace`
 } JuliaPart;
+
+// The place in the text of a closure whose method can have more than one code. Each code gives the closure a type of its own, and in Julia they are one type. The `seed` of such a type is
+// the hash of the text of the place, which is larger than each type number. The `seed` of a struct with such a type in its braces is the type number of the name before the braces.
+typedef struct {
+    int64_t used_count;                 // how many type parameters of the method the closure uses
+    int64_t types_place;                // for a general code, the place in the closure of the list of the types that the selection found, or else -1
+    int64_t used[];                     // for each one its type number or its value, or for a general code its place in the list; then a `Text` such as `Closure {1, f(Any)}`
+} ClosurePlace;
+
+static inline const ClosurePlace *find_closure_place(const JuliaPart *part) {
+    return part->kind == VALUE_FUNCTION && part->seed > INT32_MAX ? (const ClosurePlace *)&part->fields[2 * part->count] : NULL;
+}
 
 static inline const JuliaPart *find_julia_part(const TypeDescription *description) {
     const int64_t *word = description->places + description->place_count;
@@ -973,8 +995,8 @@ typedef struct {
 typedef void SignatureCode(char **table, const char *function, void *result, const void *arguments);
 
 // How a call ended. A test passes when its call is complete and gives `true`. `STOPPED` is a program that ended its run, such as
-// with `error` or with an index outside of an array.
-enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPPED, CRASHED };
+// with `error` or with an index outside of an array. `UNMADE` is a run that called a function whose machine code the server could not make (`LateCode.c`).
+enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPPED, CRASHED, UNMADE };
 
 // The memory that one run can use. It is the same on each machine, so that a run does not depend on the machine.
 #define MEMORY_LIMIT ((size_t)4 << 30)
@@ -995,6 +1017,20 @@ void read_names(Program *program, int file);
 bool is_program_code(const Program *program, const char *address);
 bool has_code(Program *program, int64_t offset);
 const char *get_code(Program *program, int64_t offset);
+char *make_room_for_late_code(Program *program, size_t size, int late_file);
+const char *get_late_code(const Program *program, int64_t place);
+
+// The memory that the processes of the tests share with the compile processes of the server, which make the code of a function at its first call (`LateCode.c`).
+typedef struct Exchange Exchange;
+Exchange *open_exchange(int file);
+int64_t count_late_functions(const Exchange *exchange);
+int64_t get_late_slot(const Exchange *exchange, int64_t index);
+int64_t wait_for_late_code(Exchange *exchange, int64_t index);
+int64_t get_ready_function(Exchange *exchange, int64_t number);
+int64_t get_late_place(const Exchange *exchange, int64_t index);
+size_t compute_late_entry_size(int64_t count);
+const char *get_late_entry(const char *entries, int64_t index);
+void make_late_entries(char *entries, int64_t count, const char *(*find)(int64_t index));
 
 void prepare_calls(size_t memory_size);
 // Lets each run of the process make types (`MadeType.h`), and says whether a run made one.
@@ -1034,9 +1070,14 @@ const char *find_broken_value(char **table, int64_t *fault);
 void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
 void set_search_threads(int64_t count);
+int64_t read_count(const char *text);
 void note_copy(void);
 int64_t get_search_threads(void);
 void set_value_print(PrintValue *print_value);
+// From now on, a missing form is a `MissingFormError`, which a `catch` takes. When a handler takes it, `note` gets its fault, whose list has all calls, and the address behind the
+// call that came to the form.
+typedef void NoteMissingForm(const Fault *fault, const char *place);
+void throw_missing_forms(NoteMissingForm *note);
 void set_output(TakeOutput *take_output, TakeOutput *take_error_output, void (*finish)(bool is_signal));
 void finish_output(bool is_signal);
 
@@ -1309,7 +1350,7 @@ void keep_output(KeptOutput *output, const char *bytes, int64_t size);
 // Copies the kept bytes after the start in their order, and gives their count.
 int64_t copy_output_end(const KeptOutput *output, char *bytes);
 
-void run_tests(const char *code_path, const char *agent_folder);
+void run_tests(const char *code_path, const char *agent_folder, int exchange_file, int late_file);
 void run_functions(const char *code_path);
 _Noreturn void run_instance(const char *code_path);
 // The next part of a walk over a tuple. Returns false after the last one.

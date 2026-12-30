@@ -44,6 +44,10 @@ A programming language, a compiler and an environment for programs that agents w
 `julia --project test/runtests.jl StoreTest BinderTest` runs two test files. Run the files that your change reaches, while you work and before a commit.
 Do not run all files on this machine before a land: GitHub does it. A path runs a file of your own with all helpers, for
 example `julia --project test/runtests.jl /tmp/try.jl`.
+**A new test is a test in Giulia**, in a file `test/<Name>Test.gl`: a test of the compiler goes into the program `tests`, a test of a command or of the server into
+`server-tests`, and a test of a program that runs into `program-tests` ([the tests in Giulia](documentation/guide/testing-guide.md#the-tests-in-giulia)). The test files in Julia go away.
+They get corrections, but no new test set, except for the start from a seed and the runtime in C. A check that asks stock Julia goes into `comparison/`.
+`test/give-tests.sh <store> server-tests` gives the changed files to a store and shows the tests that do not pass.
 Each test file has a limit of 429 G instructions, and its line shows its share of this limit. Make a new test cheap, or move its random rounds to the
 comparison of the part. All files together have no limit. A job of each day checks the limits on `main`, and the session whose land made a file too
 expensive makes room in a commit of its own ([the limit](documentation/guide/testing-guide.md#the-limit-of-a-test-file)). Only the owner changes a

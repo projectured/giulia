@@ -17,10 +17,15 @@
 #              with its types, and the methods that accept the same calls are those of stock Julia; and in 30 functions with random methods, the run
 #              process selects the method of stock Julia for values of the type `Any`; and a method that surely does not win against another one does not win in Julia
 #              and in 50 functions with random methods for `Val`, a call selects the method of stock Julia, and the method gets the same value
+#              and 10 structs with a number as a part of their type have the values, the prints and the methods of stock Julia
 #   keyword-lists 600 calls of 60 functions, also of functions and structs that are values, with random keywords and with `options...`, with keywords from lists whose names the compiler knows, also from `map`, and from lists whose names
 #              only the run knows, also from `NamedTuple{names}(values)`: each call has the result or the exception of stock Julia
+#   closures   900 comparisons of closures from 30 random methods with type parameters, alone and in structs and tuples: `===`, `isequal`, `hash`, `objectid`, the keys of a `Dict` and of a `Set`, and
+#              `===` of the two types are those of stock Julia, or the run says that only the values can tell the two types apart
 #   list-arguments 600 calls of 60 functions whose methods can take each number of values, with values, with lists whose count the compiler knows and with lists whose count only the
 #              run knows: each call selects the method of stock Julia, or the language says that it does not know the winner or that it does not have the call yet
+#   list-rules 50 lists from a rule, such as `[f(x) for x in items if test(x)]`, with a type before the bracket, without one, and without brackets as an argument of a function of the
+#              library, each one for 4 texts: the values, the type of the list and the exceptions are those of stock Julia
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
 #              the limits of each type among them
 #   prints     200 values of random types, some with own methods of `show` and `print`: `show`, `print`, `repr` and `string` give the texts of stock Julia, and
@@ -29,8 +34,8 @@
 #   patterns   3,000 random regular expressions with 8 texts each, some with bytes that belong to no character: the matches, their prints and the errors are those of stock Julia
 #   scopes     20 programs with scoped values, exceptions and closures give the results of stock Julia
 #   arenas     20 programs with open arenas, tasks and exceptions give the results of stock Julia
-#   properties 15 programs whose structs have own methods of `getproperty`, `setproperty!`, `hasproperty` and `propertynames` give the results of stock Julia; and
-#              after 20 random edits of such methods, and after 20 of own methods for abstract types and of the types above them, the compiler gives the answers of a new program
+#   properties 15 programs whose structs have own methods of `getproperty`, `setproperty!`, `hasproperty` and `propertynames`, and 4 programs with the documents, the maps
+#              and the references of an editor, give the results of stock Julia; and after 30 random edits of such methods, and after 20 of own methods for abstract types and of the types above them, the compiler gives the answers of a new program
 #   structs    40 programs that break the conditions of their structs and make them true again: the run names the value and the method that a model names
 #   tasks      10 programs with tasks, locks, conditions, channels and stops give the results and the order of stock Julia; and the report of a random edit of
 #              each of 3 other ones names the changed function
@@ -52,10 +57,14 @@
 #   queries    100 edits: `uses`, `list` and `compare` give what a plain walk over the texts gives,
 #              and the open uses of a field have a method with a type parameter that an open call and an exact call reach
 #   texts      60 edits: the whole text of a program changes nothing, and a changed text gives the program of this text
-#   servers    300 commands: the server in the language gives the answers of the server in Julia
+#   servers    300 commands: the server in the language gives the answers of the server in Julia, and each form of a random part of a `compare` that a plain model gives
+#   reached    4 programs as `language`: each function that a program runs gives the same result in a program that has only the definitions of `--reached-by`
+#   reached-edits  60 edits of a random program with tests: when a test gets another result, the part of `compare --reached-by` with this test has the edit
 #   store      300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one,
 #              also after small merges in the server in the language alone
 #   work-orders 30 commands, also builds of executables: a server that mixes the order in which it finds its answers has the same store and the same machine code as one that does not
+#   late-code  30 commands: a server that makes the machine code of a function only when a test calls it gives the answers and the store of one that makes all before the tests, also after signal 9
+#              and with a function that LLVM can not compile
 #   forms      300 commands as `store`, and the server starts often on computed tables of another version: it makes them again, equal to those before and to a
 #              slow reading of all programs
 #   field-renames a new name for each field of a program, by `rename` or by a new text of the struct, and the old name again after it, in both servers: each test that a new name
@@ -119,14 +128,16 @@ const COMPARISONS = Dict(
     "collect" => (; helper = "SystemComparison", short = 24, night = 900, compare = random -> compare_with_twin(random, 300)),
     "type-parameters" => (; helper = "TypeParameterComparison", short = 16, night = 600, compare = random -> compare_type_parameters(random, 150)),
     "keyword-lists" => (; helper = "KeywordListComparison", short = 16, night = 600, compare = random -> compare_keyword_lists(random, 60)),
+    "closures" => (; helper = "ClosurePlaceComparison", short = 16, night = 600, compare = random -> compare_closure_pairs(random, 30)),
     "list-arguments" => (; helper = "ListArgumentComparison", short = 16, night = 600, compare = random -> compare_list_calls(random, 60)),
+    "list-rules" => (; helper = "ListRuleComparison", short = 16, night = 600, compare = random -> compare_list_rules(random, 50)),
     "numbers" => (; helper = "NumberComparison", short = 24, night = 1000, compare = random -> compare_random_numbers(random, 60, 10_000)),
     "operations" => (; helper = "OperationComparison", short = 16, night = 1000, compare = random -> compare_operations(random, 4000)),
     "prints" => (; helper = "PrintComparison", short = 24, night = 900, compare = random -> compare_prints(random, 5, 40)),
     "patterns" => (; helper = "PatternComparison", short = 8, night = 900, compare = random -> compare_pattern_round(random, 3000, 1000)),
     "scopes" => (; helper = "ScopedComparison", short = 24, night = 900, compare = random -> compare_scoped_programs(random, 20)),
     "arenas" => (; helper = "ArenaComparison", short = 24, night = 900, compare = random -> compare_arena_programs(random, 20)),
-    "properties" => (; helper = "PropertyComparison", short = 16, night = 600, compare = random -> compare_properties(random, 15, 2, 10)),
+    "properties" => (; helper = "DocumentComparison", short = 16, night = 600, compare = random -> compare_properties(random, 15, 4, 2, 10)),
     "structs" => (; helper = "StructCheckComparison", short = 16, night = 900, compare = random -> compare_struct_programs(random, 40)),
     "tasks" => (; helper = "TaskComparison", short = 24, night = 600, compare = random -> compare_tasks(random, 10, 3)),
     "repeats" => (; helper = "RepeatComparison", short = 8, night = 300, compare = random -> compare_repeated_runs(random, 10)),
@@ -143,12 +154,15 @@ const COMPARISONS = Dict(
     "instances" => (; helper = "InstanceComparison", short = 8, night = 300, compare = random -> compare_instances(random, 15)),
     "store" => (; helper = "ServerComparison", short = 8, night = 300, night_jobs = 2, compare = random -> compare_servers(random, 300; check_store = true)),
     "work-orders" => (; helper = "WorkOrderComparison", short = 8, night = 300, least = "built" => 1, compare = random -> compare_work_orders(random, 30)),
+    "late-code" => (; helper = "LateCodeComparison", short = 8, night = 300, least = "uncalled" => 1, compare = random -> compare_late_code(random, 30)),
     "forms" => (; helper = "ServerComparison", short = 8, night = 300, night_jobs = 2, compare = random -> compare_servers(random, 300; check_store = true, spoils_tables = true)),
     "field-renames" => (; helper = "FieldRenameComparison", short = 24, night = 1200, least = "counted" => 8, compare = random -> compare_field_renames(random)),
     "histories" => (; helper = "HistoryComparison", short = 8, night = 600, least = "waiting" => 30, compare = random -> compare_histories(random, 100)),
     "orders" => (; helper = "OrderComparison", short = 8, night = 600, least = "ran" => 1, compare = random -> compare_orders(random, 4)),
     "obstacles" => (; helper = "ObstacleComparison", short = 8, night = 600, least = "moved" => 1, compare = random -> compare_obstacles(random, 40)),
     "own-errors" => (; helper = "ErrorComparison", short = 16, night = 1500, least = "blocked" => 50, compare = random -> compare_errors(random, 12, 40)),
+    "reached" => (; helper = "ReachComparison", short = 8, night = 300, compare = random -> compare_reached_parts(random, 4)),
+    "reached-edits" => (; helper = "ReachComparison", short = 8, night = 300, compare = random -> compare_reached_edits(random, 60)),
     "small-merges" => (; helper = "SmallMergeComparison", short = 40, night = 1100, compare = random -> compare_small_merges(random, 60)),
     "program-merges" => (; helper = "ProgramMergeComparison", short = 16, night = 800, compare = random -> compare_program_merges(random, 200)),
     "git-merges" => (; helper = "GitMergeComparison", short = 24, night = 330, compare = random -> compare_git_merges(random, 60)),

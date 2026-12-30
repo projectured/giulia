@@ -1545,7 +1545,21 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - A user that is not in the list of the system gives the `IOError` of Julia, `getpw: no such file or directory (ENOENT)`.
     - `test/LibraryOutsideTest.jl` compares this user, each user of `/etc/passwd` and a number without a user with stock Julia. There the memory starts with 1 byte. A test that fails shows no name of a user.
     - `homedir()` without `HOME` still throws. Julia reads the folder from the same list, so `find_user_name` is the place for it when a program needs this case.
-  - [ ] **The loop over `ENV`.** The type `Pair` is on `main` since the branch `dictionaries` landed, so nothing blocks it now. The whole editor does not use it.
+  - [x] **The loop over `ENV`** (branch `environment-loop`, 2026-12-30), with `length(ENV)` and `Dict{String,String}(ENV)`. A converted program needs it. The facts of the build:
+    - The state of the loop is the place in the list of C, as in Julia. A copy of the list at the start would hide the changes that the program makes in the loop.
+    - `keys(ENV)` and the variables of `addenv` and `setenv(command, ENV)` come from this loop. Before, `keys` split `=A=1` behind the second `=`, and `addenv` took the first value of a name that is there twice. Julia takes the first `=` and the last value.
+    - A command splits `=A=1` behind the second `=` in Julia too, so `find_name_end` stays for the texts of a command.
+    - Bytes that belong to no character need no rule: both languages keep them.
+    - Tests: `test/LibraryOutsideTest.jl` starts a program and stock Julia with the same 12 unusual texts, and with none. The comparison `commands` has a loop after random changes.
+    - The cost: the load of the library into a new store needs 15,112 million instructions, where `main` 5e06518f8 needs 15,050 million, so 0.4 % more. Each number is the median of 4 loads with 2 processors.
+  - [ ] **`ENV` as an `AbstractDict{String,String}`,** as in Julia, is the next small step. This is a proposal, and nobody built or tried it. It rests on the methods of `library/library/dictionary.gl` as they stand on 2026-12-30:
+    - **What comes with the supertype:** `Dict(ENV)` without types, `isempty`, `pairs`, `values`, `collect`, `filter`, `==`, `isequal`, `hash`, `eltype`, `in` with a pair, and `get!` with a type. They need only `iterate`, `length`, `get` and `setindex!`, which `ENV` has.
+      The own method of `keys` can go away. Then `keys(ENV)` is a `KeySet` as in Julia, and `keys(ENV)[1]` is an error as there.
+    - **What stays an error, and gives no wrong result:** `copy`, `empty!`, `merge`, `pop!`, `filter!`, and `get!` with a default. Their methods take only a `StoredDict`, `Dict` or `IdDict`. In Julia, `copy(ENV)` is a `Dict{String,String}`.
+    - **What needs a look:** the print. Julia writes a line `name=value` for each variable, so `show(ENV)` shows the secrets of the environment. The method of `show` in the library takes only a `StoredDict`, so `ENV` prints as a struct without fields until it has its own.
+      `summary(ENV)` gives the count of the entries.
+    - **A name that is there twice** makes `ENV == ENV` false, because `get` gives the first value and the loop both. The code of Julia for `==` works in the same way.
+    - **The cost to measure:** a call with an open dictionary then takes `ENV` too, so its code can come into a program that never reads the environment.
   - **What the whole editor uses,** counted on 2026-12-27 by the names in its source, and not compiled: this part has each form of `ENV`, `homedir` and `getpid` that it needs. It also writes into `ENV` at two places, before its window opens.
     Four small things lacked: `addenv` and `setenv` with pairs or a dictionary, `Base.Filesystem.path_separator`, `Sys.which` and `withenv`. The branch `environment-functions` has them.
 - [x] **Part 2: commands.** The literal, `Cmd`, `pipeline`, `Pipe`, `run`, `open`, `read`, and all functions of the table for a program that runs.
@@ -1671,14 +1685,34 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     | an executable that prints a text | 353 kB | 353 kB | |
     | an executable that reads a file | 453 kB | 458 kB | |
     | an executable that runs a program and reads its text | 557 kB | 566 kB | |
-- [ ] **Part 5: the proof.** A random comparison `programs` with stock Julia: commands with values in them, exit codes, signals, pipelines, streams that close early, and sockets between tasks. Then these measures:
+- [ ] **Part 5: the proof.** A random comparison with stock Julia: commands with values in them, exit codes, signals, pipelines, streams that close early, and connections between tasks.
+  - [x] **The comparison is the kind `commands`** ([CommandsComparison.jl](../../comparison/CommandsComparison.jl)), because a kind `programs` exists. A round makes 18 random functions and runs all of them in an executable or all in an instance. Each action gives one line with its result, its end or its exception.
+  - [x] **The faults, all repaired:** the comparison found 303, and the work on it found 304 and 309. After the repairs, 41 rounds with different seeds gave no difference. They have 738 random functions.
+  - [x] **Three differences stay, and a round leaves them out:** `pwd` without a folder, because an instance runs in the folder of its store; a signal to a chain whose last program can end by itself before; and in an instance, a task that did not end at the end of the function (step 6).
+  - [x] **A difference that no round compares:** when the write of an `IOBuffer` to a program fails, Julia also writes the warning `Process I/O error` to `stderr`. The exception is the same.
+  - [x] **A race in a test of part 2:** `true` can end before it gets a small text, and then the write fails in both systems. `ProcessTest` compared the lines of the calls of this exception. This was red one time at GitHub, on 2026-12-29. Now the test takes both ends of a small write.
+  - [x] **The measures** of [command-costs.gl](../../probe/command-costs.gl), on the computer of the owner on 2026-12-29. Other jobs used about half of its processors, so the times are rough. The table shows the range of four runs with two processors.
+    Each run has the median of five starts of each system, by turns. The last column divides the time of Giulia by that of Julia in the same run.
 
-| Measure | Limit | Julia |
-|---|---|---|
-| a program that does nothing | 0.19 ms | 0.17 to 0.19 ms |
-| run a program and read its text | 1.0 ms | 0.76 to 0.80 ms |
-| a value to another task through a pipe, and back | that of Julia, which part 5 measures first | |
-| the compile of the compiler by itself | 2 % slower | |
+    | Measure | Limit | Giulia | Julia | Giulia / Julia |
+    |---|---|---|---|---|
+    | a program that does nothing | 0.19 ms | 0.17 to 0.29 ms | 0.18 to 0.29 ms | 0.98 to 1.06 |
+    | run a program and read its text | 1.0 ms | 0.79 to 1.92 ms | 0.80 to 1.83 ms | 0.89 to 1.06 |
+    | a byte to another task through two pipes, and back | that of Julia | 2.1 to 3.5 µs | 2.4 to 4.0 µs | 0.85 to 0.88 |
+    | the same through a path | none | 2.7 to 4.3 µs | 3.6 to 5.9 µs | 0.73 to 0.75 |
+    | the same through a port | none | 4.7 to 7.5 µs | 5.9 to 9.3 µs | 0.78 to 0.81 |
+    | two tasks send each other 100 MB, through a port and then through a path | none | 342 to 432 ms | 294 to 300 ms | 1.16 to 1.44 |
+
+    The compile of the compiler by itself had the limit of 2 % more. `CompilerRounds` in `run-measures.jl exact` needs 18,101,538,370 instructions with parts 3 to 5, and its record has 18,175,335,127, so it is 0.4 % less.
+    Parts 1 and 2 needed 0.02 % more for the same source, and 4.3 % more for the longer source of the compiler.
+  - [x] **Large data between tasks is 1.16 to 1.44 times slower than in Julia.** For the 400 MB of the table, Giulia needs 379 ms of processor time and Julia 308 ms. About 265 ms of both are the loop that adds up the bytes.
+    Giulia needs 43 ms more in the system: a read takes at most 32,768 bytes (`STREAM_PART_SIZE`), so there are about 13,000 reads, and Julia has about 6,000 with up to 100,003 bytes. The other 28 ms are in the program, where `memset` fills each new array for a read with zeros.
+    So the likely cause is the size of a read. No larger size was tried.
+  - [x] **A write that comes too late is rare in both systems.** When `true` gets a small text, it ended before the write in 42 of 6,000 runs in Giulia and in 9 of 4,000 runs in Julia.
+  - [ ] **The two limits for programs,** 0.19 ms and 1.0 ms, need one run on a computer without other work. One of the four runs is inside both, with 0.17 and 0.79 ms. The other three are above both, and Julia is so too in the same runs.
+  - [ ] **An open point, a proposal of the assistant: a read of up to 65,536 bytes in place of 32,768.** It aims at the 43 ms that Giulia needs more in the system for 400 MB, and the measure above shows whether it helps.
+    Each stream keeps one array of this size from its first read until its end. So each pipe or connection that reads needs 32 kB more: 64 kB in place of 32 kB, and 3.2 MB more for 100 connections.
+    It does not change the 28 ms for the zeros, because each part still gets a new array. The owner did not approve this step yet.
 
 **What can go wrong:**
 

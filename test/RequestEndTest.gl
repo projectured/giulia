@@ -1,0 +1,255 @@
+# The end of a request. Each connection of an agent ends in a short time with an answer, also when the server can not do a step of its own work: its log takes no text, or the
+# system gives it no process or no file. After it, the server has the files from before, and no process that ended waits for it.
+
+const LIMIT_OF_PROCESSES = 6                 # `RLIMIT_NPROC`, the most processes of the user
+const LIMIT_OF_FILE_NUMBERS = 7              # `RLIMIT_NOFILE`, one more than the largest number of an open file
+
+# Change a limit of a process, and return the limit from before.
+function change_limit(process::Int, limit::Int, value::Int)::Int
+    limits = [0, 0]
+    old_limits = [0, 0]
+    ccall((:getrlimit, LIBC), Int32, (Int32, Ptr{UInt8}), Int32(limit), limits)
+    limits[1] = value
+    if ccall((:prlimit, LIBC), Int32, (Int32, Int32, Ptr{UInt8}, Ptr{UInt8}), Int32(process), Int32(limit), limits, old_limits) != Int32(0)
+        error("the limit of the process can not change")
+    end
+    return old_limits[1]
+end
+
+# The path of a file in the folder of a process in `/proc`.
+function make_process_path(process::Int, name::String)::String
+    return combine_texts(["/proc/", make_number_text(process), "/", name])
+end
+
+# The processes that a process started and that did not end, or that wait for it after their end.
+function list_children(process::Int)::Vector{Int}
+    children = Int[]
+    number = 0
+    text = read_file(make_process_path(process, combine_texts(["task/", make_number_text(process), "/children"])))
+    for place in 1:ncodeunits(text)
+        if get_byte(text, place) == 32
+            push!(children, number)
+            number = 0
+        else
+            number = 10 * number + get_byte(text, place) - 48
+        end
+    end
+    return children
+end
+
+function has_ended_child(process::Int)::Bool
+    for child in list_children(process)
+        if has_text_part(read_file(make_process_path(child, "stat")), ") Z ")
+            return true
+        end
+    end
+    return false
+end
+
+# The holders of a server.
+function list_holders(process::Int)::Vector{Int}
+    holders = Int[]
+    for child in list_children(process)
+        if read_file(make_process_path(child, "comm")) == "holder\n"
+            push!(holders, child)
+        end
+    end
+    return holders
+end
+
+function wait_shortly()
+    ccall((:poll, LIBC), Int32, (Ptr{UInt8}, UInt64, Int32), UInt8[], UInt64(0), Int32(5))
+end
+
+function count_files(process::Int)::Int
+    count = length(list_folder(make_process_path(process, "fd")))
+    if count == 0
+        error("the files of the server are not to be seen")
+    end
+    return count
+end
+
+# Wait until the server has a number of open files and no process that ended. The server closes the files of a request after the agent has the answer.
+function wait_for_files(server::TestServer, count::Int)::Bool
+    round = 0
+    while count_files(server.process) != count || has_ended_child(server.process)
+        if round == 1000
+            error(combine_texts(["the server has ", make_number_text(count_files(server.process)), " files and not ", make_number_text(count)]))
+        end
+        round = round + 1
+        wait_shortly()
+        ask_server(server, ["show", "main"])
+    end
+    return true
+end
+
+# Start a server with one holder, so that no holder of another branch counts, and with the example in the branch `main`.
+function start_server_with_one_holder(errors::Int)::TestServer
+    ccall((:setenv, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}, Int32), "GIULIA_HOLDERS", "1", Int32(1))
+    server = start_test_server_with_log(errors)
+    set_main(server, make_example_text())
+    return server
+end
+
+# The count of the open files of a server when it stays the same for a short time.
+function find_file_count(server::TestServer)::Int
+    count = -1
+    rounds = 0
+    while rounds < 20
+        ask_server(server, ["show", "main"])
+        wait_shortly()
+        next = count_files(server.process)
+        if next == count
+            rounds = rounds + 1
+        else
+            rounds = 0
+        end
+        count = next
+    end
+    return count
+end
+
+# A branch whose program is not there is a fault of the store, for its holder and then for the copy of the server that answers in its place. The agent gets this fault also when the
+# server can not write it into its log.
+function find_wrong_fault_answer(server::TestServer)::String
+    count = find_file_count(server)
+    ask_server(server, ["branch", "broken", "main"])
+    store = open_test_store(server)
+    start_writing!(store)
+    run_commands!(store.database, "UPDATE branches SET program = 1000 WHERE name = 'broken'")
+    end_writing!(store)
+    disconnect_store!(store)
+    for command in ["show", "test", "list"]
+        answer = send_request(server, [command, "broken"], "")
+        if answer.is_good || find_missing_part(answer.text, ["a fault in the server: ", "the store has no program or check 1000"]) != ""
+            return combine_texts([command, ": ", answer.text])
+        end
+        if !send_request(server, ["show", "main"], "").is_good
+            return combine_texts(["the server gives no answer after ", command])
+        end
+    end
+    wait_for_files(server, count)
+    return ""
+end
+
+function test_fault_with_closed_log()
+    declares(outside_effect)
+    log = make_pipe()
+    server = start_server_with_one_holder(log[2])
+    close_file(log[1])
+    wrong = find_wrong_fault_answer(server)
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+function test_fault_with_full_log()
+    declares(outside_effect)
+    log = make_pipe()
+    # `F_SETPIPE_SZ`: the pipe has room for one page.
+    ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int32), Int32(log[2]), Int32(1031), Int32(4096))
+    server = start_server_with_one_holder(log[2])
+    page = make_zeros(512)
+    if ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(log[2]), page, 4096) != 4096
+        error("the log is not full")
+    end
+    wrong = find_wrong_fault_answer(server)
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+const NO_PROCESS_ANSWER = "{\"error\": \"a fault in the server: can not make a process: Resource temporarily unavailable\"}\n"
+
+function test_request_without_process()
+    declares(outside_effect)
+    server = start_server_with_one_holder(make_memory_file())
+    count = find_file_count(server)
+    ask_server(server, ["branch", "agent-a", "main"])
+    ask_server(server, ["show", "main"])
+    before = change_limit(server.process, LIMIT_OF_PROCESSES, 1)
+    check_text(ask_server(server, ["branches"]), NO_PROCESS_ANSWER)
+    check_text(ask_server(server, ["delete-branch", "agent-a"]), NO_PROCESS_ANSWER)
+    # The holder that is there makes its copies itself. It ends for the holder of another branch, which can not start.
+    check_parts(ask_server(server, ["show", "main"]), ["function advance(state::State)"])
+    check_parts(set_main(server, "const A = 1"), ["\"errors\": []"])
+    check_text(ask_server(server, ["show", "agent-a"]), NO_PROCESS_ANSWER)
+    change_limit(server.process, LIMIT_OF_PROCESSES, before)
+    check_parts(ask_server(server, ["branches"]), ["\"branch\": \"agent-a\""])
+    check_parts(ask_server(server, ["show", "agent-a"]), ["function advance(state::State)"])
+    check_parts(ask_server(server, ["delete-branch", "agent-a"]), ["agent-a"])
+    # A holder that gets no process ends, and the next request gets a new holder.
+    ask_server(server, ["show", "main"])
+    round = 0
+    while length(list_holders(server.process)) != 1 && round < 1000
+        wait_shortly()
+        round = round + 1
+    end
+    change_limit(list_holders(server.process)[1], LIMIT_OF_PROCESSES, 1)
+    check_text(set_main(server, "const B = 1"), NO_PROCESS_ANSWER)
+    check_parts(set_main(server, "const C = 1"), ["\"errors\": []"])
+    wait_for_files(server, count)
+    end_test_server(server)
+    return true
+end
+
+# The number of the spare file of a server, which is the last one of the files that it keeps from its start to its end. It is a copy of the socket that takes the connections, so
+# the two have one socket.
+function find_spare_number(process::Int)::Int
+    sockets = String[]
+    for number in 0:100
+        link = read_link(make_process_path(process, combine_texts(["fd/", make_number_text(number)])))
+        if starts_with(link, "socket:")
+            for socket in sockets
+                if socket == link
+                    return number
+                end
+            end
+            push!(sockets, link)
+        end
+    end
+    error("the server has no spare file")
+end
+
+# The answer of one of the four commands that take different ways in the server.
+function send_command_of_kind(server::TestServer, kind::Int, branch::String)::Answer
+    if kind == 1
+        return send_request(server, ["branches"], "")
+    elseif kind == 2
+        return send_request(server, ["show", "main"], "")
+    elseif kind == 3
+        return send_request(server, ["branch", branch, "main"], "")
+    end
+    return change_branch(server, "main", "set", String[], "const B = 1")
+end
+
+# The limit of the system is one for the numbers, not for the count of the files: a new file gets the lowest free number, and that must be below the limit. So files with larger
+# numbers, such as those of a request that ends just now, change nothing in what the server can open.
+function test_request_without_free_file()
+    declares(outside_effect)
+    server = start_server_with_one_holder(make_memory_file())
+    count = find_file_count(server)
+    spare = find_spare_number(server.process)
+    before = change_limit(server.process, LIMIT_OF_FILE_NUMBERS, spare + 1)
+    for kind in 1:4
+        answer = send_command_of_kind(server, kind, "no-file")
+        check_text(answer.text, "{\"error\": \"a fault in the server: the server has too many open files\"}\n")
+    end
+    # With some free numbers, a request comes to a later step before it ends, or it gets its answer.
+    for free in 1:8
+        branch = combine_texts(["side-", make_number_text(free)])
+        change_limit(server.process, LIMIT_OF_FILE_NUMBERS, spare + 1 + free)
+        for kind in 1:4
+            answer = send_command_of_kind(server, kind, branch)
+            if !answer.is_good
+                check_parts(answer.text, ["\"a fault in the server: ", "oo many open files\""])
+            end
+        end
+    end
+    change_limit(server.process, LIMIT_OF_FILE_NUMBERS, before)
+    check_parts(ask_server(server, ["branches"]), ["\"branch\": \"main\""])
+    for free in 1:8
+        ask_server(server, ["delete-branch", combine_texts(["side-", make_number_text(free)])])
+    end
+    wait_for_files(server, count)
+    end_test_server(server)
+    return true
+end

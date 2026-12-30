@@ -693,9 +693,42 @@ const GOOD_BODIES = [
 const NEEDS_ABSTRACT_TYPE = "`subtypes` needs an abstract type of the program, and "
 const NEEDS_PLACE = "`list_argument_types` needs the place of an argument as a number in the text, from 1 on"
 
+# The questions about a value that can be a type and another thing. `kind` gives a value of the type `Any`, because the `K` of a `Tag{K}` can be a type and a number.
+const OPEN_QUESTIONS = ["nameof(VALUE)", "supertype(VALUE)", "get_type_without_braces(VALUE)", "isabstracttype(VALUE)", "isconcretetype(VALUE)", "isstructtype(VALUE)", "ismutabletype(VALUE)", "isbitstype(VALUE)",
+                        "fieldnames(VALUE)", "fieldcount(VALUE)", "hasfield(VALUE, :size)", "fieldtype(VALUE, :size)", "subtypes(VALUE)"]
+const OPEN_TYPES = ["Label", "Sheet", "Item", "Holder{Int}", "Box{Int}", "Box", "Tag{3}", "Tuple{Int,Item}", "Int", "String"]
+const OTHER_VALUES = ["3", "2.5", "true", "\"a\"", ":b", "nothing", "Label(1)", "width", "(1, 2)", "[1]"]
+const OPEN_QUESTION_PROGRAM = TYPE_QUESTION_PROGRAM * """
+    struct Tag{K}
+        value::Int
+    end
+    function kind(tag::Tag{K}) where {K}
+        return K
+    end
+    function pick(number::Int)::Union{Nothing,Function}
+        if number == 1
+            return width
+        elseif number == 2
+            return pick
+        end
+        return nothing
+    end
+    """ * join("function ask_$index(value)\n    return string($(replace(question, "VALUE" => "value")))\nend\n" for (index, question) in enumerate(OPEN_QUESTIONS))
+
+# `subtypes` takes only an abstract type of the program without braces. The text of a `TypeError` shows a function as its type, and the `FieldError` of Julia shows `Box{T}` for `Box`.
+has_other_text(question, value) = startswith(question, "subtypes") && value in OPEN_TYPES && value != "Item" || startswith(question, r"field(count|type)") && value == "width" || startswith(question, "fieldtype") && value == "Box"
+
+@testset "a question tests in the run whether its value is a type, as in stock Julia" begin
+    calls = ["ask_$index($value)" for (index, question) in enumerate(OPEN_QUESTIONS) for type in [OPEN_TYPES; OTHER_VALUES] if !has_other_text(question, type) for value in (type, "get_open($type)")]
+    append!(calls, ["ask_$index(kind(Tag{$value}(1)))" for index in eachindex(OPEN_QUESTIONS) for value in ("Item", "3", "true")])
+    append!(calls, ["string(nameof(pick($number)))" for number in 1:3])
+    text = OPEN_QUESTION_PROGRAM * join("function run_$index(text::String)\n    return $call\nend\n" for (index, call) in enumerate(calls))
+    differences = [calls[parse(Int, chopprefix(run, "run_"))] => result.text for ((run, _), _, result) in find_differences(text, ["run_$index" => "" for index in eachindex(calls)])]
+    @test differences == []
+end
+
 const WRONG_BODIES = [
     "return nameof(label)" => ["`nameof` needs a type, label gives Label"],
-    "return nameof(value)" => ["`nameof` needs a type, value gives Any; test it with `isa Type` first"],
     "return nameof(x -> x)" => ["`nameof` has no name for a closure; it takes a type or a function with a definition"],
     "return supertype(label)" => ["`supertype` needs a type, label gives Label"],
     "return nameof(supertype(label))" => ["`supertype` needs a type, label gives Label"],

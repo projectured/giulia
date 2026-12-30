@@ -1,0 +1,224 @@
+# Machine code that the server makes only when a test calls its function. A program can reach many more functions than its tests call, and LLVM needs most of the
+# time of a first run of the tests.
+#
+# Before the tests start, the request makes all data that the store does not have, such as the descriptions of the types, because a run reads data without a call.
+# Each other function without a block is a late one. The compile processes are copies of the request. A test that calls a late function waits until one of them made
+# its block. The blocks lie in a file in memory while the tests run. After the last test, the store gets those that a test called, in the order of the request. So
+# the store does not depend on the time that each process needed.
+#
+# The processes share the exchange, which `runtime/LateCode.c` describes. A late function has a number there: its place in `CodeUse.late`, counted from 0.
+
+const LATE_CODE = "GIULIA_LATE_CODE"         # the variable with the limit of `read_late_limit`
+const IDLE_END_LIMIT = 16                    # so many compile processes can end without a function before the request ends
+const LATE_MAKER_LIMIT = 1000                # the most compile processes; with those that ended, they are fewer than `MAKER_LIMIT` of `runtime/LateCode.c`
+
+# The largest number of missing functions that a request makes before the tests, or -1 when each request makes all code before them.
+function read_late_limit()
+    return read_setting(LATE_CODE, 0 - 1)
+end
+
+# A compile process of the late code. `file` stands for the process, and `fault` gets the text of a fault.
+struct LateMaker
+    process::Int
+    file::Int
+    fault::Int
+end
+
+# The late code of one run of tests. `exchange` is the address of the memory that the processes share, and `file` gets the blocks. `reasons` says for each late function
+# why nobody could make it, or "".
+mutable struct LateRun
+    works::Vector{CodeWork}
+    numbers::NumberMap
+    exchange::Int
+    file::Int
+    target::CodeTarget
+    makers::Vector{LateMaker}
+    reasons::Vector{String}
+    idle_end_count::Int
+end
+
+# What the late code of a run gave: the slots whose block the run made, those that a test called and that have no block, and why the first of them has none, or "".
+mutable struct LateEnd
+    compiled::Vector{Int}
+    failed::Vector{Int}
+    fault::String
+end
+
+function make_late_end()
+    return LateEnd(Int[], Int[], "")
+end
+
+# Read the slots that a code names, and tell whether it is a function. Each other code is data, whose text for LLVM defines no function.
+function read_function_slots!(slots::Vector{Int}, program::Program, text::String)
+    reader = TextReader(text, 1)
+    read_name_fields!(reader, program, slots)
+    first = skip_field!(reader)
+    while first <= ncodeunits(text)
+        if has_text_at(text, first, "define ")
+            return true
+        end
+        first = find_line_end(text, first) + 2
+    end
+    return false
+end
+
+# Run a program that calls late functions. It gets the numbers of the two files as its last arguments. When it ended, the store has each block that a test called, and
+# `late_end` says which ones the run made.
+function run_with_late_code!(program::Program, use::CodeUse, arguments::Vector{String}, input::Vector{UInt8}, late_end::LateEnd)
+    exchange_file = make_memory_file()
+    exchange = ccall((:make_exchange, RUNTIME), Int, (Int, Int), exchange_file, length(use.late))
+    late = LateRun(use.late, use.late_numbers, exchange, make_shared_file(), use.target, LateMaker[], String[], 0)
+    for index in 1:length(late.works)
+        ccall((:set_late_slot, RUNTIME), Cvoid, (Int, Int, Int), exchange, index - 1, find_value(late.numbers, late.works[index].slot))
+        push!(late.reasons, "")
+    end
+    count = count_processors()
+    if length(late.works) < count
+        count = length(late.works)
+    end
+    if LATE_MAKER_LIMIT < count
+        count = LATE_MAKER_LIMIT
+    end
+    for number in 1:count
+        push!(late.makers, start_late_maker(program, late, number))
+    end
+    give_file_to_programs(exchange_file)
+    give_file_to_programs(late.file)
+    words = copy(arguments)
+    push!(words, make_number_text(exchange_file))
+    push!(words, make_number_text(late.file))
+    output = make_memory_file()
+    started = start_program_into(words, output, false)
+    close_file(exchange_file)
+    try_to_write(started.input, get_address(input), length(input))
+    close_file(started.input)
+    wait_for_run!(program, late, started.process)
+    code = wait_for_process(started.process)
+    end_late_makers!(program, late)
+    keep_late_code!(program, late, late_end)
+    ccall((:free_exchange, RUNTIME), Cvoid, (Int,), exchange)
+    close_file(late.file)
+    message = read_memory_file(started.errors)
+    close_file(started.errors)
+    text = read_memory_file(output)
+    close_file(output)
+    return ProgramEnd(code, text, message)
+end
+
+# Wait until the program ends that calls the late functions. Another compile process takes the place of each one that ends meanwhile.
+function wait_for_run!(program::Program, late::LateRun, process::Int)
+    process_file = open_process_file(process)
+    ready = 0
+    while ready != 1
+        files = [process_file]
+        for maker in late.makers
+            push!(files, maker.file)
+        end
+        ready = wait_for_one_file(files)
+        if ready > 1
+            replace_late_maker!(program, late, ready - 1, wait_for_process(late.makers[ready - 1].process))
+        end
+    end
+    close_file(process_file)
+end
+
+function start_late_maker(program::Program, late::LateRun, number::Int)
+    fault = make_memory_file()
+    process = copy_process()
+    if process == 0
+        replace_file(2, fault)
+        make_late_blocks(program, late, number)
+        end_process(0)
+    end
+    return LateMaker(process, open_process_file(process), fault)
+end
+
+# Make each function that a test calls and that no other compile process makes, until no test runs any more.
+function make_late_blocks(program::Program, late::LateRun, number::Int)
+    machine = make_code_machine(late.target.processor)
+    index = take_late_wish(late, number)
+    while index != 0
+        block = compile_block(fill_code_text(program, late.works[index].text, late.numbers), machine)
+        # The place of a block is that of its code, and its start lies before it, as in the code file of the store.
+        room = BLOCK_ALIGNMENT * div(length(block) + BLOCK_ALIGNMENT - 1, BLOCK_ALIGNMENT)
+        place = take_file_place!(late.file, room) + BLOCK_ALIGNMENT
+        write_at(late.file, place - BLOCK_START_SIZE, block)
+        ccall((:finish_late_function, RUNTIME), Cvoid, (Int, Int, Int, Int), late.exchange, index - 1, place, length(block))
+        index = take_late_wish(late, number)
+    end
+end
+
+# The place in the works of the next function that a test called, or 0 when no test runs any more.
+function take_late_wish(late::LateRun, number::Int)
+    return ccall((:take_late_wish, RUNTIME), Int, (Int, Int), late.exchange, number - 1) + 1
+end
+
+# The text for LLVM of a code with the numbers of its slots, which the request found before.
+function fill_code_text(program::Program, text::String, numbers::NumberMap)
+    code = read_code(program, text)
+    slot_numbers = Int[]
+    for slot in code.slots
+        push!(slot_numbers, find_value(numbers, slot))
+    end
+    return fill_slot_numbers(code.text, slot_numbers)
+end
+
+# Start another compile process for one that ended with a fault. The function that it had in work can have no block, so each test that calls this function ends.
+function replace_late_maker!(program::Program, late::LateRun, number::Int, code::Int)
+    maker = late.makers[number]
+    reason = read_maker_fault(maker.fault, code)
+    close_file(maker.file)
+    close_file(maker.fault)
+    index = ccall((:find_late_work, RUNTIME), Int, (Int, Int), late.exchange, number - 1)
+    if index >= 0
+        late.reasons[index + 1] = reason
+        ccall((:refuse_late_function, RUNTIME), Cvoid, (Int, Int), late.exchange, index)
+    else
+        # Without a function, the fault is about none, and each new process can have it too.
+        late.idle_end_count = late.idle_end_count + 1
+        if late.idle_end_count > IDLE_END_LIMIT
+            error(combine_texts(["the machine code of the tests: ", reason]))
+        end
+    end
+    late.makers[number] = start_late_maker(program, late, number)
+end
+
+# No test runs any more. Wait until the compile processes made each function that a test called.
+function end_late_makers!(program::Program, late::LateRun)
+    ccall((:end_late_wishes, RUNTIME), Cvoid, (Int,), late.exchange)
+    for number in 1:length(late.makers)
+        code = wait_for_process(late.makers[number].process)
+        while code != 0
+            replace_late_maker!(program, late, number, code)
+            code = wait_for_process(late.makers[number].process)
+        end
+        close_file(late.makers[number].file)
+        close_file(late.makers[number].fault)
+    end
+end
+
+# Put the blocks of the functions that a test called into the store.
+function keep_late_code!(program::Program, late::LateRun, late_end::LateEnd)
+    works = CodeWork[]
+    blocks = Vector{UInt8}[]
+    first = 0
+    for index in 1:length(late.works)
+        size = ccall((:get_late_size, RUNTIME), Int, (Int, Int), late.exchange, index - 1)
+        if size > 0
+            push!(works, late.works[index])
+            push!(blocks, read_at(late.file, ccall((:get_late_place, RUNTIME), Int, (Int, Int), late.exchange, index - 1) - BLOCK_START_SIZE, size))
+            push!(late_end.compiled, late.works[index].slot)
+        elseif size < 0
+            push!(late_end.failed, late.works[index].slot)
+            if first == 0
+                first = index
+            end
+        end
+    end
+    if length(works) > 0
+        add_blocks!(program.store.store, works, blocks, late.target.machine)
+    end
+    if first != 0
+        late_end.fault = describe_unmade_code(program, late.works[first], late.reasons[first], length(late_end.failed) - 1)
+    end
+end

@@ -238,6 +238,54 @@ const ENVIRONMENT_TEXT = FAILURE_TEXT * """
         end
         return join(names, "\\n")
     end
+    # The variables of the process in the order of the loop, and what the other functions say about them. Stock Julia puts some variables of its own behind them.
+    function describe_variables()::String
+        parts = String[]
+        count = 0
+        last_values = Dict{String,String}()
+        for (name, value) in ENV
+            count = count + 1
+            last_values[name] = value
+            if !startswith(name, "OPENBLAS")
+                push!(parts, string(repr(name), " => ", repr(value)))
+            end
+        end
+        names = String[]
+        for name in keys(ENV)
+            if !startswith(name, "OPENBLAS")
+                push!(names, repr(name))
+            end
+        end
+        dictionary = Dict{String,String}(ENV)
+        for name in keys(last_values)
+            if dictionary[name] != last_values[name]
+                push!(parts, string("another value for ", repr(name)))
+            end
+        end
+        return string(join(parts, ", "), "; ", join(names, ", "), "; ", length(ENV) == count, " ", length(dictionary) == length(last_values))
+    end
+    # The program sets, changes and deletes variables, also in a loop over them.
+    function change_variables(text::String)::String
+        steps = [describe_variables()]
+        ENV["NEW"] = "x=y"
+        ENV["EMPTY"] = "changed"
+        delete!(ENV, "EQUAL")
+        push!(steps, describe_variables())
+        seen = String[]
+        for (name, value) in ENV
+            if !startswith(name, "OPENBLAS")
+                push!(seen, repr(name))
+            end
+            if name == "TWICE"
+                delete!(ENV, "TWICE")
+            elseif name == "NEW"
+                ENV["LATE"] = value
+            end
+        end
+        push!(steps, join(seen, ", "))
+        push!(steps, describe_variables())
+        return join(steps, "\\n")
+    end
     function find_home(text::String)::String
         return homedir()
     end
@@ -250,6 +298,9 @@ const ENVIRONMENT_TEXT = FAILURE_TEXT * """
 const USER_TEXT = """
     function find_user(text::String)::String
         return username()
+    end
+    function find_processor_count(text::String)::String
+        return string(count_processors())
     end
     function find_user_by_number(text::String)::String
         return string(find_user_text(UInt32(parse(Int, text)), USER_NAME, 1))
@@ -340,7 +391,19 @@ end
     withenv(() -> (@test only(run_calls(program, ["find_home" => ""])).text |> contains("homedir(): no such file or directory (ENOENT)")), "HOME" => nothing)
 end
 
-@testset "the name of a user is that of stock Julia" begin
+@testset "a loop over the environment gives the variables of stock Julia in their order" begin
+    program = compile_program(join((OUTSIDE_LIBRARY, ACTION_TEXT, ENVIRONMENT_TEXT), "\n"))
+    script = "const IOError = Base.IOError\n" * ACTION_TEXT * "\n" * ENVIRONMENT_TEXT * "\nprint(change_variables(\"\"))"
+    # An empty value, a `=` in a value, a text without a `=`, one that starts with it, a name that is there twice, and bytes that belong to no character.
+    texts = ["EMPTY=", "EQUAL=a=b", "PLAIN=é", "without", "TWICE=1", "=A=1", "BAD\xff=\xfe\xc3", "TWICE=2", "\xc3=1", "LINE=\n", "=", "LAST=1"]
+    for variables in (texts, String[], ["ONE=1"])
+        expected = read(pipeline(setenv(`$(Base.julia_cmd()) --startup-file=no -e $script`, variables); stderr = devnull), String)
+        given = only(run_calls(program, ["change_variables" => ""]; runtime_path = setenv(`$(get_runtime_path())`, variables))).text
+        @test split(given, '\n') == split(expected, '\n')
+    end
+end
+
+@testset "the name of a user and the count of the processors are those of stock Julia" begin
     program = compile_program(join((OUTSIDE_LIBRARY, USER_TEXT), "\n"))
     find_user_in_julia(number) = something(Libc.getpwuid(number, false), (; username = "-2")).username
     # The user 3999999999 does not exist.
@@ -352,4 +415,6 @@ end
     are_same_users = others == find_user_in_julia.(numbers)
     @test are_same_users
     @test length(numbers) > 1 && last(others) == "-2"
+    # Stock Julia takes the variable `JULIA_CPU_THREADS` before the count of the system.
+    @test only(run_calls(program, ["find_processor_count" => ""])).text == string(get(ENV, "JULIA_CPU_THREADS", "") == "" ? Sys.CPU_THREADS : ccall(:jl_cpu_threads, Int32, ()))
 end

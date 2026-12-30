@@ -156,8 +156,8 @@ end
 
 function list_variable_texts₈₃₆₄(env::EnvDict)::Vector{String}
     texts = String[]
-    for name in keys(env)
-        push!(texts, string(name, "=", env[name]))
+    for (name, value) in env
+        push!(texts, string(name, "=", value))
     end
     return texts
 end
@@ -230,9 +230,7 @@ function find_command_variables₈₉₀₁(command::Cmd, inherit::Bool)::Dict{S
             add_variable_text!(variables, text)
         end
     elseif inherit
-        for name in keys(ENV)
-            variables[name] = ENV[name]
-        end
+        merge!(variables, ENV)
     end
     return variables
 end
@@ -304,6 +302,28 @@ function escape_letters₈₃₇₀(text::String, signs::String)::String
         result = string(result, letter)
     end
     return result
+end
+
+# The words as the text of a command that `Cmd` and a shell read as the same words: `shell_escape("cat", "/a b")` is `cat '/a b'`. A word with a space or with one of
+# the signs `\`, `'`, `"` and `$` stands in quotes, and so does a word with a character of `special`.
+function shell_escape₉₆₀₅(words::Union{String,SubString{String}}...; special::String = "")::String
+    parts = String[]
+    for word in words
+        push!(parts, escape_word(String(word), string("\\'\"\$", special)))
+    end
+    return join(parts, " ")
+end
+
+# A word with quotes around it when it has a space or one of the signs.
+function escape_word₉₆₁₃(word::String, signs::String)::String
+    if word == ""
+        return "''"
+    elseif !any(letter -> isspace(letter) || occursin(letter, signs), word)
+        return word
+    elseif !occursin('\'', word)
+        return string("'", word, "'")
+    end
+    return string("\"", escape_letters(word, "\"\$\\"), "\"")
 end
 
 # The value of a variable whose name says that it is a secret does not stand in the print, as in Julia.

@@ -101,6 +101,16 @@ const COMMAND_CASES = DESCRIBE_TEXT * """
     end
     """
 
+# A text has a `\1` before each word, and a `\2` before the signs that need quotes too.
+const ESCAPE_TEXT = """
+    function escape_words(text::String)::String
+        first, special = split(text, '\\x02')
+        words = split(first, '\\x01')
+        popfirst!(words)
+        return string(shell_escape(words...; special = String(special)), "|", shell_escape(words...))
+    end
+    """
+
 const PROCESS_CASES = DESCRIBE_TEXT * """
     function read_programs(folder::String)::String
         return join([describe_result(() -> read(`echo hello world`, String)), describe_result(() -> read(`printf 'a\\nb'`)), describe_result(() -> readchomp(`echo hello`)),
@@ -498,6 +508,13 @@ list_case_names(text) = [found[1] for found in eachmatch(r"^function (\w+)\((?:t
     @test find_differences(program, COMMAND_CASES, [name => text for name in names for text in ("a", "x y", "/tmp")]; known = nothing) == []
 end
 
+@testset "the text of a command for a shell is that of stock Julia" begin
+    random = MersenneTwister(67)
+    draw_text(pieces, limit) = join(rand(random, pieces, rand(random, 0:limit)))
+    calls = [[draw_text(["a", "b", "/x", "é", "😀", " ", "\t", "\n", "\u2003", "'", "\"", "\\", "\$", "*", ";", "`", "|", "\xff"], 4) for _ in 1:rand(random, 0:4)] => draw_text(["*", ";", "'", "a", "é"], 2) for _ in 1:1000]
+    results = run_calls(compile_program(join((PROCESS_LIBRARY, ESCAPE_TEXT), "\n")), ["escape_words" => string(("\1" * word for word in words)..., "\2", special) for (words, special) in calls])
+    @test [(words, special, result) for ((words, special), result) in zip(calls, results) if result.text != string(Base.shell_escape(words...; special), "|", Base.shell_escape(words...))] == []
+end
 @testset "a program gives the output, the end and the exceptions that it gives in stock Julia" begin
     program = compile_program(join((PROCESS_LIBRARY, PROCESS_CASES), "\n"))
     julia_module = define_in_julia("const IOError = Base.IOError\nconst process_signaled = Base.process_signaled\nconst which = Sys.which\nconst path_separator = Base.Filesystem.path_separator\n" * PROCESS_CASES)

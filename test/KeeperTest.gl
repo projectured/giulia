@@ -1,0 +1,74 @@
+# The keeper, the process of the server that brings the log of SQLite into the database and keeps the log small. The stores of these tests are on a disk: in a folder in memory, the log
+# also gets small when the keeper has no limit, so the tests would miss this fault.
+
+const LARGE_LOG = 70000000                   # the bytes of a log that is larger than `LOG_LIMIT`
+
+function find_log_size()::Int
+    file = check_call(open_file(combine_texts([STORE_FILE, "-wal"]), OPEN_READ), "open the log of the store")
+    size = get_file_size(file)
+    close_file(file)
+    return size
+end
+
+# Make the log of the store large at once. Edits alone need long for it. Only the keeper brings the log into the database, so this connection must not do it.
+function fill_log()
+    database = open_database(STORE_FILE)
+    run_commands!(database, "PRAGMA busy_timeout = 20000; PRAGMA wal_autocheckpoint = 0; CREATE TABLE IF NOT EXISTS large_values(bytes BLOB)")
+    run_commands!(database, combine_texts(["INSERT INTO large_values VALUES (zeroblob(", make_number_text(LARGE_LOG), "))"]))
+    close_database(database)
+    if find_log_size() < LARGE_LOG
+        error("the log is not large")
+    end
+end
+
+function make_count_edit(server::TestServer, count::Int)
+    check_parts(set_main(server, combine_texts(["function get_count()::Int\n    return ", make_number_text(count), "\nend\n"])), ["\"errors\": []"])
+end
+
+# Send edits without a pause until the log is small. The limit of the test ends this when the log stays large.
+function edit_until_small_log(server::TestServer)
+    count = 0
+    while find_log_size() >= LARGE_LOG
+        count = count + 1
+        make_count_edit(server, count)
+    end
+end
+
+function test_small_log_while_edits_come()
+    declares(outside_effect)
+    server = start_server_process(make_test_server_in("/var/tmp"), make_memory_file())
+    fill_log()
+    edit_until_small_log(server)
+    end_test_server(server)
+    return true
+end
+
+# A request that reads an old state stops no edit, and the log gets small after its end.
+function test_old_reader_beside_edits()
+    declares(outside_effect)
+    server = start_server_process(make_test_server_in("/var/tmp"), make_memory_file())
+    make_count_edit(server, 0)
+    # This connection reads the same state until its end, as a request does while its tests run.
+    reader = open_database(STORE_FILE)
+    run_commands!(reader, "BEGIN")
+    old_count = read_first_number(reader, "SELECT COUNT(*) FROM changes")
+    fill_log()
+    # The keeper finds the large log in this time.
+    end_time = get_time() + 1500
+    count = 0
+    while get_time() < end_time
+        count = count + 1
+        make_count_edit(server, count)
+        wait_some_time(20)
+    end
+    check_text(make_number_text(read_first_number(reader, "SELECT COUNT(*) FROM changes")), make_number_text(old_count))
+    if find_log_size() < LARGE_LOG || count < 2
+        error(combine_texts(["the log has ", make_number_text(find_log_size()), " bytes after ", make_number_text(count), " edits"]))
+    end
+    run_commands!(reader, "COMMIT")
+    close_database(reader)
+    fill_log()
+    edit_until_small_log(server)
+    end_test_server(server)
+    return true
+end

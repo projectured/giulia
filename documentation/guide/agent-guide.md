@@ -27,10 +27,10 @@ Do not change the branches `server`, `tools` and `giulia-parser`. If a command s
 ```
 store/giulia branches
 store/giulia branch <new branch> <branch>
-store/giulia list <branch> [<text>] [--in <group>...] [--all]
+store/giulia list <branch> [<text>] [--in <group>...] [--reached-by <definition>...] [--all]
 store/giulia show <branch> [<thing>...]
-store/giulia uses <branch> <thing>... [--in <group>...] [--all]
-store/giulia compare <branch> <branch> [--all]
+store/giulia uses <branch> <thing>... [--in <group>...] [--reached-by <definition>...] [--all]
+store/giulia compare <branch> <branch> [<thing>...] [--in <group>...] [--reached-by <definition>...] [--names|--counts] [--all]
 store/giulia set <branch> --from <program> [<group>] [--whole] [--all]
 store/giulia rename <branch> --from <program> <thing> <name> [--all]
 store/giulia delete <branch> --from <program> <thing> [--all]
@@ -52,6 +52,7 @@ store/giulia help [<command>]
   answer instead of counting.
 - `set` reads the definitions from standard input. For `merge` and for the code of `evaluate`, `-` means that the text comes from standard input.
 - Answers are JSON. Long lists are cut off, and `left_out` says how many entries are missing. Use `--all` to get all of them.
+- `--reached-by` limits an answer to the definitions that a run of the named ones can need.
 
 ## Read
 
@@ -62,7 +63,9 @@ store/giulia help [<command>]
 | read definitions, or a group | `store/giulia show agent-a get_total Item`, `store/giulia show agent-a cart.gl` |
 | read a small program as a whole | `store/giulia show agent-a > all.txt`, and then read the file, because your shell may cut off long output |
 | find out who uses a function, a type or a field | `store/giulia uses agent-a get_total`, `store/giulia uses agent-a Item.price` |
-| see how two branches differ | `store/giulia compare main agent-a` |
+| see how two branches differ: the changed lines, or only the names or the counts when the lines do not fit | `store/giulia compare main agent-a` |
+| see the changed lines of some definitions, or of a group | `store/giulia compare main agent-a get_total Item`, `store/giulia compare main agent-a --in cart.gl` |
+| see which changes can affect the result of a function | `store/giulia compare main agent-a --reached-by get_total` |
 
 ## Change
 
@@ -96,6 +99,7 @@ END
   different than in the last program in which the test passed.
 - If an executable of `build` stops with an error, the last line on its standard error ends with numbers, such as `calls 512:1a 77:3f`. Save its standard error to a file, and
   `store/giulia explain-fault shop < error.txt` names the calls that were active.
+- A line such as `shop: a missing form: …` on standard error says that the program needed something that Julia has and Giulia does not have yet. The executable throws a `MissingFormError` there, which a `catch` takes. A test ends at the same place.
 - `store/giulia start agent-a work` starts an instance called `work`, which keeps variables like a REPL. `store/giulia evaluate work 'items = make_sample_cart()'` runs code in it and
   prints the value. For several lines of code, use `store/giulia evaluate work - <<'END'`. The code is stopped after 10 seconds, or after 60 seconds if you add `--time 60` at the end of
   the command. What the code prints is in the field `output`.
@@ -106,14 +110,15 @@ END
 
 The language is a subset of Julia, so some Julia code does not work. The error message tells you which form to use instead.
 
-- Write `area(box) = box.width * box.height`, or `function` … `end` with an explicit `return`: in the long form, the last value is not returned without it. `if` has no value, and there is no `a ? b : c`.
-- `x += 1`, `items[find(x)] += 1`, `low <= x < high`, `for i in 1:3, j in 1:2`, `2x` and `0x1f` work as in Julia. An assignment has no value, so there is no `a = b = 1`.
+- Write `area(box) = box.width * box.height`, or `function` … `end` with an explicit `return`. A block of lines gives a value only with `return`. This also holds for `do`, and for `begin`, `if`, `try` and `let` directly after the `=` of a function or after `->`. A block inside an expression keeps its last value: `x > 0 && (let y = 2x; y > 9 end)`, `x > 0 ? (let y = 2x; y end) : 0`, `return let y = 2x; y end`.
+- `x += 1`, `items[find(x)] += 1`, `low <= x < high`, `for i in 1:3, j in 1:2`, `2x` and `0x1f` work as in Julia.
+- `a ? b : c`, `size = if …`, `x = begin … end`, `count = try …`, `(a; b)`, `let`, `local` and `a = b = 1` give the values that they have in Julia. The paths must give one type: `test ? 1 : "a"` is an error. In a call, an assignment as a value needs a `;`, as in `f((a = 1;))`.
 - You can write a docstring above a function, a struct, a constant or a field, but it cannot contain `$name`. `@inline`, `@inbounds`, `@simd` and `@nospecialize` are allowed and have no effect: an index is always checked.
 - `x ÷ y` is `div(x, y)`, and `x % y` is `rem(x, y)`. The store shows the operator even if you wrote the name. Write `UInt8(x & 255)` instead of `x % UInt8`.
 - `!test`, `f ∘ g` and `x |> f` come from the library. Prefer `f(x)` to `x |> f` and `(f ∘ g)(x)`: it is faster, and the compiler knows its type.
 - `item in items`, `isempty`, `any`, `foreach`, `findfirst`, `filter!`, `argmax`, `first`, `last`, `append!`, `pushfirst!`, `reverse`, `resize!`, `empty!` and `sort!` for arrays come from the library, and so do `something` and `==(x)`. `for place in eachindex(items)` loops over the indices of an array.
 - These come from the library too: `sort`, `sortperm`, `filter`, `count`, `sum`, `maximum`, `minimum`, `foldl`, `foldr`, `reduce`, `unique`, `findall`, `findnext`, `findlast`, `insert!`, `deleteat!`, `vcat`, `fill`, `zeros`, `ones` and `ntuple`; for texts, `strip`, `chop`, `chopprefix`, `replace`, `findfirst` and `uppercasefirst`; for values of any type, `join`, `lpad`, `rpad` and `summary`. The compiler does not know the result type of `sum`, `foldl`, `foldr` and `reduce`, so write it: `sum(sizes)::Int`. You cannot pass a type as the function in such a call: write `foldr((step, rest) -> Path(step, rest), steps)`.
-- `Dict{K,V}()`, `Set{T}()`, `IdDict{K,V}()` and `IdSet{T}()` come from the library, with the functions that they have in Julia. They keep keys in the order in which they were added. A loop may delete keys, but after adding one, the next step of the loop throws an exception. All pairs in `Dict("a" => 1, "b" => 2)` must have the same type. If they do not, write the types, as in `Dict{String,Any}("a" => 1, "b" => :c)`. There is no `Dict(k => v for …)` yet, so fill the dictionary in a loop.
+- `Dict{K,V}()`, `Set{T}()`, `IdDict{K,V}()` and `IdSet{T}()` come from the library, with the functions that they have in Julia. They keep keys in the order in which they were added. A loop may delete keys, but after adding one, the next step of the loop throws an exception. All pairs in `Dict("a" => 1, "b" => 2)` must have the same type. If they do not, write the types, as in `Dict{String,Any}("a" => 1, "b" => :c)`.
 - `get(tiles, key, nothing)` returns a `Tile` or `nothing`. If the variable should also take values of other types, write the default as a function: `tile = get(() -> nothing, tiles, key)` has the type `Any`.
 - Give every argument a type, even in closures: `(x::Int) -> x + 1`. An argument without a type has the type `Any`. `x + 1` then still works as in
   Julia, but the compiler cannot check it, so a wrong type is only found when a test runs.
@@ -126,22 +131,24 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - The function `double` as a value selects a method with the argument `::typeof(double)`. A command names this method as `change(typeof(double), Int)`.
 - Types are values, including `Box` without its braces and `Union{Nothing,Int}`. A field or argument that can hold any of them has the type `Type`.
 - A struct can be callable, as in Julia: after `function (limit::AtLeast)(value::Int)` … `end`, `limit(5)` calls this method. In a command, its name is `"(::AtLeast)(Int)"`.
-- Structs and methods can have type parameters, as in Julia: `struct Box{T}` with a field `value::T`, and `function get_first(values::Vector{T}) where {T}` … `end`. If a value has the type `Any`,
+- Structs and methods can have type parameters, as in Julia: `struct Box{T}` with a field `value::T`, and `function get_first(values::Vector{T}) where {T}` … `end`. A type parameter can also stand for a number, as the `N` of `struct Point{N,T}` with a field `parts::NTuple{N,T}`. If a value has the type `Any`,
   the method is selected when the program runs. The compiler refuses a few of these calls and says so.
-- There are no comprehensions, broadcasts or modules, and no `using`. A program can define macros and hold calls of them, but no macro runs yet, so a function that depends on one is blocked.
+- `[size * 2 for size in sizes if size > 1]` makes an array as in Julia, also with a type before the brackets, as in `Any[…]`. `sum(size * 2 for size in sizes)` and `Dict(name => 1 for name in names)` work as in Julia. A `for` over such a rule needs the brackets, as in `for y in [x + 1 for x in items]`. There are no broadcasts, no matrices and no modules, and no `using`.
+  A program can define macros and hold calls of them, but no macro runs yet, so a function that depends on one is blocked.
 - Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`. With the library, `values[2:end]` makes a new array. The loops are `for value in values`,
   `for index in 1:length(values)`, `for (index, value) in enumerate(values)`, `for (value, other) in zip(values, others)` and `while`. There is no `map` for arrays.
-- Build texts with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`, not with `*`. `ncodeunits(text)` is the number of bytes, and `length(text)` the number of characters.
+- Build texts with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`. `*` joins texts and characters, as in Julia. `ncodeunits(text)` is the number of bytes, and `length(text)` the number of characters.
   `String(name)` for a symbol comes from the library.
 - To read a number from a text, use `parse(Int, text)`, which throws an exception if the text is wrong, or `tryparse(Int, text)`, which returns `nothing`. Both also accept the other number types, but no `base`.
-- `print` and `println` write every value as Julia does, including arrays, tuples and structs. To change how your struct is printed, define `function Base.show(io::IO, item::Item)` … `end`. A call to them must be a statement of its own, and there is no `println(stderr, …)`.
+- The library has `Date`, `DateTime` and eight periods with the names of the package `Dates`, without the module: `Date(2026, 1, 31) + Month(1)`. A kept test that calls `now()` must declare `outside_effect`.
+- `print` and `println` write every value as Julia does, including arrays, tuples and structs. To change how your struct is printed, define `function Base.show(io::IO, item::Item)` … `end`. A call to them must be a statement of its own. `println(stderr, text)` writes to the error output.
   The answer of `set` does not show what a test prints. `explain` shows it for a test that does not pass, and `evaluate` for every call.
 - The library has `isempty`, `startswith`, `endswith`, `occursin`, `join`, `repeat`, `lowercase`, `uppercase`, `lpad` and `rpad` for texts, and `max`, `min`, `clamp`, `abs`, `sign`,
   `mod`, `floor` and `ceil` for numbers. If `store/giulia list agent-a` does not show the group `library/text.gl`, add the library with two commands, where `<giulia>` is the clone of Giulia that contains this guide:
   `store/giulia load <giulia>/library library`, and then `store/giulia merge library agent-a`. The first command can take one to two minutes, and prints a long list of old commits under `skipped`;
   ignore the list.
-- `split(text, ',')` splits at a character, `split(text, ", ")` at a text, and `split(text)` at spaces. The parts have the type `SubString{String}`. The functions for texts accept such a part too, as in `lowercase(part)`; only `parse` and `tryparse` need `String(part)`. There is no `*` for texts, so write
-  `string(text, part)`. `strip`, `replace` and `findfirst` work as in Julia.
+- `split(text, ',')` splits at a character, `split(text, ", ")` at a text, and `split(text)` at spaces. The parts have the type `SubString{String}`. The functions for texts accept such a part too, as in `lowercase(part)`; only `parse` and `tryparse` need `String(part)`.
+  `strip`, `replace` and `findfirst` work as in Julia.
 - `parse_code(text)` returns the code in a text as a value of the type `Code`, with the fields `head` and `args` of an `Expr`. For more than one statement or definition, the head is `:toplevel`. Add it to a branch with `store/giulia merge giulia-parser agent-a --only parse_code --with-used`
 - `parse_written_code(text)` returns the code as a person wrote it, for an editor: `total += 1` has the head `:+=`, and `parse_code` gives `total = total + 1`. The value always has the head `:toplevel`. It has the
   comments of the text, and a statement that is not in the language is a part `Code(:error, Any[text, line, message])`, so the function throws no error. Add it with `--only parse_written_code` ([the parser for a program](../package/parser/parser.md)).
@@ -168,4 +175,4 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - To call a C library, write `ccall((:strlen, LIBC), Csize_t, (Ptr{UInt8},), text)`, where `const LIBC = "libc.so.6"` names the library. `unsafe_load`, `unsafe_store!` and
   `unsafe_string` read and write C memory, and a wrong address stops the run. A test that writes there needs `declares(outside_effect)`.
   `Ref` comes from the library: pass `count = Ref{Cint}(0)` where C expects a `Ptr{Cint}` to write to, and read the value with `count[]`.
-- A comment above a definition is its documentation. A string above it is an error.
+- A comment above a definition belongs to it, and the store keeps it.

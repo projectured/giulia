@@ -9,6 +9,7 @@ const OUTCOME_FAILED = 1
 const OUTCOME_TIME_OVER = 3
 const OUTCOME_STOPPED = 4
 const OUTCOME_CRASHED = 5
+const OUTCOME_UNMADE = 6                     # the test called a function whose machine code the server could not make
 const RESULT_STAYS = 0                       # how long an outcome holds, as in `runtime/TestRun.c`: until a name of the record of the test changes
 const RESULT_CAN_BE_OLD = 1                  # the same, but the run used something outside of the program, or a search for free memory made a `WeakRef` empty
 const RESULT_FOR_ONE_RUN = 2                 # only for the run, because the stack was full, or because the record can not name each selection
@@ -231,7 +232,7 @@ end
 # Give the result of each test of a request. Compile and run only what the plan has.
 function run_planned_tests!(program::Program, plan::TestPlan, is_again::Bool)
     report = plan.report
-    for result in run_waiting_tests!(program, plan.waiting, plan.reached, report, is_again)
+    for result in run_waiting_tests!(program, plan.waiting, plan.reached, report, is_again, read_late_limit())
         push!(report.results, result)
         before = find_value(plan.kept_outcomes, result.test) - 1
         if before >= 0 && before != result.outcome
@@ -245,7 +246,7 @@ end
 # can not make the machine code for one of them.
 function run_and_keep_tests!(program::Program, tests::Vector{Int}, is_again::Bool)
     report = make_test_report()
-    results = run_waiting_tests!(program, tests, find_reached_slots(program, ASK_CODE, tests), report, is_again)
+    results = run_waiting_tests!(program, tests, find_reached_slots(program, ASK_CODE, tests), report, is_again, 0 - 1)
     if length(report.faults) > 0
         error(report.faults[1])
     end
@@ -253,12 +254,13 @@ function run_and_keep_tests!(program::Program, tests::Vector{Int}, is_again::Boo
 end
 
 # The same for a report, which gets the slots whose code the run made, and the tests that ran. `reached` has the slots that the tests reach. A test that reaches a
-# function without machine code is blocked by this function, and the others run.
-function run_waiting_tests!(program::Program, waiting::Vector{Int}, reached::Vector{Int}, report::TestReport, is_again::Bool)::Vector{TestResult}
+# function without machine code is blocked by this function, and the others run. When more than `late_limit` functions have no code, a test waits for a function at its first call, and only a
+# test that calls a function without code is blocked. A negative limit is no limit.
+function run_waiting_tests!(program::Program, waiting::Vector{Int}, reached::Vector{Int}, report::TestReport, is_again::Bool, late_limit::Int)::Vector{TestResult}
     if length(waiting) == 0
         return TestResult[]
     end
-    use = use_code!(program, reached, [TEST_SIGNATURE])
+    use = use_code_with_limit!(program, ASK_CODE, reached, [TEST_SIGNATURE], get_local_target(program.store.store), late_limit)
     for slot in use.compiled
         push!(report.compiled, slot)
     end
@@ -269,12 +271,26 @@ function run_waiting_tests!(program::Program, waiting::Vector{Int}, reached::Vec
         push!(report.faults, use.fault)
         # Each slot without code is one that a test reaches, so fewer tests wait.
         others = block_unmade_tests!(program, waiting, report, use.failed)
-        return run_waiting_tests!(program, others, find_reached_slots(program, ASK_CODE, others), report, is_again)
+        return run_waiting_tests!(program, others, find_reached_slots(program, ASK_CODE, others), report, is_again, late_limit)
     end
-    for test in waiting
-        push!(report.ran, test)
+    late_end = make_late_end()
+    results = TestResult[]
+    for result in run_tests(program, use, reached, waiting, late_end)
+        if result.outcome == OUTCOME_UNMADE
+            push!(report.blocked, result.test)
+            push!(report.error_slots, result.used[1])
+            push!(report.unmade, result.test)
+        else
+            push!(report.ran, result.test)
+            push!(results, result)
+        end
     end
-    results = run_tests(program, use, reached, waiting)
+    for slot in late_end.compiled
+        push!(report.compiled, slot)
+    end
+    if late_end.fault != ""
+        push!(report.faults, late_end.fault)
+    end
     keep_results!(program, results, is_again)
     return results
 end
@@ -335,8 +351,9 @@ end
 
 # --------------------------------------------------------------------------------------------------------------------------- the run
 
-# Run tests with the code that `use_code!` gave for the slots `reached`, which has the slots of the tests.
-function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::Vector{Int})
+# Run tests with the code that `use_code!` gave for the slots `reached`, which has the slots of the tests. `late_end` gets what the late functions of the use gave. A test
+# that called a function without machine code has the outcome `OUTCOME_UNMADE`, and only this function in the slots that it used.
+function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::Vector{Int}, late_end::LateEnd)
     slots = make_number_map()
     numbers = make_number_map()
     largest = 0
@@ -348,19 +365,26 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
             largest = use.numbers[index]
         end
     end
-    for word in [largest, length(reached), length(tests), use.callers[1], TEST_TIME_LIMIT, count_processors()]
+    for word in [largest, length(reached) - length(use.late), length(tests), use.callers[1], TEST_TIME_LIMIT, count_processors()]
         append_word!(bytes, word)
     end
     for index in 1:length(reached)
-        append_word!(bytes, use.numbers[index])
-        append_word!(bytes, use.places[index])
+        if use.places[index] >= 0
+            append_word!(bytes, use.numbers[index])
+            append_word!(bytes, use.places[index])
+        end
     end
     append_slot_names!(bytes, make_run_names(program, reached, use.numbers, false))
     for test in tests
         append_word!(bytes, find_value(numbers, test))
         append_word!(bytes, Int(declares_outside_effect(program, test)))
     end
-    ending = run_program([read_link("/proc/self/exe"), "run-tests", make_code_path(use.file), program.store.store.agent_folder], bytes)
+    arguments = [read_link("/proc/self/exe"), "run-tests", make_code_path(use.file), program.store.store.agent_folder]
+    if length(use.late) == 0
+        ending = run_program(arguments, bytes)
+    else
+        ending = run_with_late_code!(program, use, arguments, bytes, late_end)
+    end
     if ending.code != 0
         error(combine_texts(["the run process stopped with ", describe_process_end(ending.code), ": ", ending.message]))
     end
@@ -401,6 +425,9 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
         start = start + count_task_numbers(tasks)
         text = read_memory(get_text_address(ending.output) + 8 * (start - 1), size)
         fault = read_run_fault(slots, words[place + 4], words[place + 5], text)
+        if words[place + 1] == OUTCOME_UNMADE
+            used = [find_value(slots, words[place + 5])]
+        end
         push!(results, TestResult(find_value(slots, words[place]), words[place + 1], words[place + 2], validity, used, selections, inputs, input_keys,
             fault, calls, tasks))
         place = start + div(size + 7, 8)

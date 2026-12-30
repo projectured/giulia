@@ -1,6 +1,7 @@
 # A holder starts again from the store
 
-> **Status (2026-12-24):** a proposal of the assistant, **not approved**. The measure is done, which the owner asked for on 2026-12-24. No step starts before the owner approves this plan.
+> **Status (2026-12-29):** closed, and not built. The measure is done, which the owner asked for on 2026-12-24. The last measure of section 5 shows that a new holder is no repair of a stop at the limit of the memory. For the memory of a holder that waits, **the owner** approved another way on
+> 2026-12-29: each holder has a limit of 2 GB ([the holder keeps the answers of a test request](../pending/the-holder-keeps-the-answers-of-a-test-request.md)).
 
 ## 1. The goal
 

@@ -1,4 +1,4 @@
-# The small functions of the library for texts, lists and numbers: `strip`, `chop`, `replace`, `findnext`, `findall`, `argmin`, `sum`, `zeros` and the others of their groups. Each function gets random
+# The small functions of the library for texts, lists and numbers: `strip`, `chop`, `replace`, `findnext`, `findprev`, `findall`, `argmin`, `sum`, `zeros` and the others of their groups. Each function gets random
 # calls with known and with open types, with texts and with parts of texts, and stock Julia runs the same program with its own functions.
 
 load_helpers("LanguageRun", "SmallFunctionUse")
@@ -70,6 +70,20 @@ const TEXT_PROGRAM = """
         push!(texts, try_call(() -> findnext(is_mark, text, place)))
         push!(texts, try_call(() -> findnext(open_value(is_mark), open_value(part), open_value(place))))
         push!(texts, try_call(() -> findnext(open_value(other), open_value(text), open_value(place))))
+        # From a place near the start and from one near the end of the text. In Julia, only a search with a function throws at a place inside of a character.
+        for start in (place, ncodeunits(text) - place)
+            push!(texts, try_call(() -> findprev(other, text, start)))
+            push!(texts, try_call(() -> findprev(wanted, part, start)))
+            push!(texts, try_call(() -> findprev(character, text, start)))
+            push!(texts, try_call(() -> findprev(character, part, start)))
+            push!(texts, try_call(() -> findprev(==(character), part, start)))
+            push!(texts, try_call(() -> findprev(isequal(character), text, start)))
+            push!(texts, try_call(() -> findprev(!=(character), text, start)))
+            push!(texts, try_call(() -> findprev(is_mark, text, start)))
+            push!(texts, try_call(() -> findprev(open_value(is_mark), open_value(part), open_value(start))))
+            push!(texts, try_call(() -> findprev(open_value(==(character)), open_value(text), open_value(start))))
+            push!(texts, try_call(() -> findprev(open_value(other), open_value(part), open_value(start))))
+        end
         return texts
     end
     function run_searches(text::String)
@@ -148,6 +162,7 @@ const LIST_PROGRAM = """
         end
         texts = String[]
         for call in [() -> findnext(is_large, numbers, place), () -> findnext(==(3), numbers, place), () -> findnext(is_large, open_value(mixed), open_value(place)), () -> findlast(is_large, numbers),
+                     () -> findprev(is_large, numbers, place), () -> findprev(==(3), numbers, place), () -> findprev(is_large, open_value(mixed), open_value(place)), () -> findprev(is_large, 0:place, place), () -> findprev(flag -> flag, flags, place),
                      () -> findlast(==(3), numbers), () -> findlast(is_large, open_value(mixed)), () -> findlast(is_large, 0:place), () -> findall(is_large, numbers), () -> findall(flags), () -> findall(is_large, open_value(mixed)),
                      () -> findall(is_large, -1:place), () -> argmin(number -> abs(number - 3), numbers), () -> argmin(make_float, numbers), () -> argmin(item -> item.size, items).size, () -> argmin(make_mixed, open_value(numbers)),
                      () -> argmin(number -> (number - 2) * (number - 2), 0:place), () -> argmin(make_float, (numbers...,)), () -> argmin(numbers), () -> argmin(floats), () -> argmin(open_value(mixed)), () -> argmin((floats...,)),
