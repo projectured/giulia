@@ -567,6 +567,28 @@ function test_printer_moves_a_comment_behind_end_into_the_block()
            "function f(a::Int)\n    if a == 1                                # one\n    else\n        return 2                             # two\n        # three\n    end\n    return 0\nend\n"
 end
 
+# A function in a value has its lines when a comment stands behind its head, and else it is `s() = 5`. The statement `h() = 1` has the comment behind its line.
+function test_printer_keeps_the_comment_behind_the_head_of_a_function_in_a_value()
+    made = make_lines(["function f()",
+                       "    h() = 1                                  # first",
+                       "    g = (a = 1; (function k()                # second",
+                       "        return a",
+                       "    end))",
+                       "    m = ((function n(x)                      # third",
+                       "        return x",
+                       "    end);)",
+                       "    p = ((function q()                       # fourth",
+                       "        # fifth",
+                       "        return 4",
+                       "    end);)",
+                       "    r = (s() = 5;)",
+                       "    return (h(), g(), m(2), p(), r())",
+                       "end"])
+    text = combine_texts(["function f()\n function h() # first\n return 1;end\n g = (a = 1; function k() # second\n return a;end)\n m = (n(x) = begin # third\n return x;end;)\n",
+                          " p = (function q() # fourth\n # fifth\n return 4;end;)\n r = (function s()\n return 5;end;)\n return h(), g(), m(2), p(), r()\nend"])
+    return print_text(text) == made && print_text(made) == made
+end
+
 function test_printer_gives_a_constant_with_a_comment_an_empty_line()
     return print_text("# only\nconst A = 1\n# two\nconst B = 2") ==
            "# only\nconst A = 1\n\n# two\nconst B = 2\n"

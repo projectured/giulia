@@ -879,7 +879,7 @@ function print_code_only!(printer::Printer, node::Node, rest::Int)
         print!(printer, "(")
         print_simple_statement!(printer, node, rest + 1)
         print!(printer, ")")
-    elseif has_own_lines(node) || node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
+    elseif has_own_lines(node) || node.kind == NODE_CLOSURE && !is_short_value(printer, node)
         indent = printer.indent
         printer.indent = get_line_indent(printer)
         # Directly in the code and without parentheses, `function name(x) … end` is a definition of the program. In a block there, the parentheses change nothing.
@@ -887,8 +887,9 @@ function print_code_only!(printer::Printer, node::Node, rest::Int)
         is_enclosed = is_local_function && find_note(printer, node, NOTE_FORM) != "begin"
         if is_enclosed
             print!(printer, "(")
-        end
-        if is_local_function
+            print_mark!(printer, node)
+            print_long_function!(printer, node)
+        elseif is_local_function
             print_construct!(printer, node)
         else
             print_unmarked_construct!(printer, node)

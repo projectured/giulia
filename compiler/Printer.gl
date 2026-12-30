@@ -355,11 +355,7 @@ function print_unmarked_construct!(printer::Printer, node::Node)
     elseif (node.kind == NODE_CLOSURE || is_written_function(node)) && find_note(printer, node, NOTE_FORM) == "begin"
         print_function_with_begin!(printer, node)
     elseif is_written_function(node) && !is_short_method(printer, node) || node.kind == NODE_CLOSURE && !is_short_closure(printer, node) && !has_arrow_block(printer, node)
-        if has_noinline(node)
-            print!(printer, "@noinline ")
-        end
-        print_signature!(printer, node)
-        print_body!(printer, node, node.children[3])
+        print_long_function!(printer, node)
     elseif node.kind == NODE_IF && node.name == 0
         print_branch!(printer, node, "if ")
         print_end!(printer)
@@ -381,6 +377,15 @@ function print_unmarked_construct!(printer::Printer, node::Node)
         print_unmarked_statement!(printer, node, 0)
         end_node_line!(printer, node)
     end
+end
+
+# Print a function as `function name(x) … end`, with the end of its last line.
+function print_long_function!(printer::Printer, node::Node)
+    if has_noinline(node)
+        print!(printer, "@noinline ")
+    end
+    print_signature!(printer, node)
+    print_body!(printer, node, node.children[3])
 end
 
 function print_mark!(printer::Printer, node::Node)
@@ -1726,6 +1731,11 @@ function is_short_closure(printer::Printer, node::Node)
     return has_short_block(printer, node.children[3])
 end
 
+# Whether a closure in a value has its text in one line. The comment behind its head has a place behind the statement `name(x) = value`, but not in a value such as `(name(x) = value;)`.
+function is_short_value(printer::Printer, node::Node)
+    return is_short_closure(printer, node) && find_note(printer, node, NOTE_BEHIND) == ""
+end
+
 # Whether the one statement of a block can stand in the line of the head, because no comment is in the block.
 function has_short_block(printer::Printer, block::Node)
     return has_short_statement(block) && find_note(printer, block, NOTE_LAST) == "" && find_note(printer, block.children[1], NOTE_ABOVE) == "" &&
@@ -1738,7 +1748,7 @@ function has_long_part(printer::Printer, node::Node)
 end
 
 function find_long_part(printer::Printer, node::Node)::Bool
-    if node.kind == NODE_CLOSURE && !is_short_closure(printer, node) || node.kind == NODE_QUOTE && is_code_construct(node) || node.kind != NODE_BLOCK && has_own_lines(node)
+    if node.kind == NODE_CLOSURE && !is_short_value(printer, node) || node.kind == NODE_QUOTE && is_code_construct(node) || node.kind != NODE_BLOCK && has_own_lines(node)
         return true
     elseif node.kind == NODE_TEXT
         written = find_note(printer, node, NOTE_TEXT)

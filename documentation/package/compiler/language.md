@@ -1549,7 +1549,8 @@ get_name(_, name) = name
 - **A keyword** stands behind a `;`, as in `(text; size = 1) -> size` and `draw(text; size::Int, options...) = …`. It has the rules of a keyword of a method, and its default value has the rules of the line above.
 - **One closure has one printed form.** It is `x -> value` when the block is one short statement without a comment. A longer block is `do` when
   the closure is the first value of a call, and else it is `function (x)` … `end`. A local function is
-  `name(x) = value` or `function name(x)` … `end` by the same rule. In [code for a macro](#macros), each function keeps the form of its text.
+  `name(x) = value` or `function name(x)` … `end` by the same rule. A comment behind the head of a local function stands behind the statement `name(x) = value`. In a value such as
+  `(function name(x) … end;)`, it keeps the function in its lines. In [code for a macro](#macros), each function keeps the form of its text.
 
 **The types.** Each closure and each function has a type of its own below `Function`, and `Function` is below `Any`. A field, an argument or an
 array takes any function with `Function`, `Vector{Function}` or `Union{Nothing, Function}`. A message names the type of a closure as
