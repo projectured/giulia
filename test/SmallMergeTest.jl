@@ -578,7 +578,7 @@ make_test(name, value) = "function test_$name()\n    return $value\nend"
             @test read_report(ask("merge", "alice", "dan", "--only", "hide", "pass")) ==
                   make_report(; only = ["hide(Int)" => "from alice", "pass(Disk)" => "from alice"],
                               missing_things = ["apply(Function, Any)" => ["pass(Disk)"], "length(Color)" => ["hide(Int)", "pass(Disk)"], "length(Shape)" => ["pass(Disk)"],
-                                                "total" => ["pass(Disk)"], "total(Int)" => ["hide(Int)"]],
+                                                "total" => ["pass(Disk)"], "total(Int)" => ["hide(Int)", "pass(Disk)"]],
                               source_tests = ["test_hide()", "test_pass()"], with_used = 4, still_open = 12)
             @test contains(ask("merge", "alice", "eve", "--only", "length(Shape)"), "\"source_tests\": [\"test_measure()\", \"test_pass()\"], ")
             @test contains(ask("merge", "alice", "finn", "--only", "length(Color)"), "\"source_tests\": [\"test_hide()\", \"test_pass()\", \"test_total()\"], ")

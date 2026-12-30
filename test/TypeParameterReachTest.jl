@@ -36,6 +36,8 @@ const OWN_METHODS = [
      make_method.("Base.convert(::Type{Own}, size::Int)::Own", ("Own(size)", "Own(0)"))..., "convert(Type{Own}, Int)"),
     ("a field of the type T", "struct Cell{T}\n    value::T\nend\n\nfunction use(::Type{T}, value) where {T}\n    return Cell{T}(value)\nend\n", "use(Own, 3).value.size == 3",
      make_method.("Base.convert(::Type{Own}, size::Int)::Own", ("Own(size)", "Own(0)"))..., "convert(Type{Own}, Int)"),
+    ("a function as a value", "function use(x::T, y::T) where {T}\n    return x == y\nend\n\nfunction apply(action::Function, x, y)::Bool\n    return action(x, y)\nend\n", "apply(use, Own(1), Own(2))",
+     make_method.("Base.:(==)(a::Own, b::Own)::Bool", ("a.size + 1 == b.size", "a.size == b.size"))..., "==(Own, Own)"),
     ("subtypes(T)", "abstract type Shape end\n\nstruct Circle <: Shape\n    size::Int\nend\n\nfunction use(::Type{T}) where {T}\n    return length(subtypes(T))\nend\n", "use(Shape) == 2", "struct Square <: Shape\n    size::Int\nend\n",
      "struct Square\n    size::Int\nend\n", "Square"),
     ("subtypes of a type that is a value", "abstract type Shape end\n\nstruct Circle <: Shape\n    size::Int\nend\n\nfunction use(type::DataType)\n    return length(subtypes(type))\nend\n", "use(Shape) == 2", "struct Square <: Shape\n    size::Int\nend\n",

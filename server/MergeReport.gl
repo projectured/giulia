@@ -79,7 +79,7 @@ end
 # The things that a definition of a program uses: those that its text names, the struct of each field, the methods that its calls select, and the types below a type whose
 # subtypes it lists. A function is in the list only when the definition calls no method of it by its name, such as a function that is an argument. The code that the compiler
 # makes from another method for the types of a call can use more than this method itself, and that belongs to the caller. So a test with `is_same(Own(1), Own(2))` uses the own
-# `==(Own, Own)`, which `is_same(x::T, y::T) where {T}` calls for these types only.
+# `==(Own, Own)`, which `is_same(x::T, y::T) where {T}` calls for these types only. A function as a value brings what a call of it uses.
 function list_used_things(bound::BoundProgram, index::Int)
     codes = make_distinct_numbers()
     found = make_distinct_numbers()
@@ -89,7 +89,7 @@ function list_used_things(bound::BoundProgram, index::Int)
     place = 1
     while place <= length(codes.numbers)
         code = codes.numbers[place]
-        method = find_slot_thing(bound, find_made_method(bound.program, code))
+        method = find_code_method(bound, code)
         method_codes = make_distinct_numbers()
         method_uses = Int[]
         if method != 0
@@ -109,6 +109,15 @@ function list_used_things(bound::BoundProgram, index::Int)
         place = place + 1
     end
     return found.numbers
+end
+
+# The method that the compiler makes a code from, or 0 for the slot of a function as a value.
+function find_code_method(bound::BoundProgram, code::Int)
+    method = find_made_method(bound.program, code)
+    if method == 0
+        return 0
+    end
+    return find_slot_thing(bound, method)
 end
 
 # These things, without what the codes of other methods call. Each such code goes to the end of `codes`.
@@ -156,14 +165,15 @@ end
 # The methods that the code in a slot calls, and the types below each type whose subtypes it lists. A call that leaves out an argument or that names a keyword goes to a slot
 # that is made from the definition of the called method. A call that selects its method when the program runs goes to a slot that calls each method that it can select. A call such as
 # `a != b` goes to a slot of the language that calls the method of `==`, and a call with a list goes to a slot that calls the methods for its values. A function of the language as a
-# value, as in `apply(length, x)`, can call each of its methods. A slot that is made from another method for the types of a call goes to the end of `codes`.
+# value, as in `apply(length, x)`, can call each of its methods. A slot that is made from another method for the types of a call goes to the end of `codes`, and also the slot of
+# each other function as a value.
 function list_called_things!(codes::DistinctNumbers, bound::BoundProgram, slot::Int)
     program = bound.program
     names = program.names
     things = make_distinct_numbers()
     slots = make_distinct_numbers()
     add_number!(slots, slot)
-    if find_made_method(program, slot) == 0 && !has_type_parameters(ask_tree(program, slot))
+    if !has_made_code(names, slot) && find_made_method(program, slot) == 0 && !has_type_parameters(ask_tree(program, slot))
         # The body of a method with keywords has a slot of its own, which the code of the definition calls only when each keyword has a default value. The answer about a
         # method with type parameters is that of its body.
         add_number!(slots, get_body_slot(names, slot, list_keywords(ask_tree(program, slot))))
@@ -176,6 +186,10 @@ function list_called_things!(codes::DistinctNumbers, bound::BoundProgram, slot::
             if function_name != 0
                 for index in load_members!(bound, get_thing!(bound, function_name))
                     add_number!(things, index)
+                end
+            elseif is_type_slot(names, called)
+                if is_function_type(names, get_slot_type(names, called))
+                    add_number!(codes, called)
                 end
             elseif has_slot_start(names, called, BELOW_SLOT_START)
                 add_types_below!(things, bound, get_inner_slot(names, called))
@@ -214,12 +228,10 @@ function add_types_below!(found::DistinctNumbers, bound::BoundProgram, type::Int
     end
 end
 
-# The slots that the function in a slot calls, those that its closures call, and the slot of each function that it has as a value. The slot of such a value
-# leads to no method, because the value needs its function with each method, and not only those that the code can call now.
+# The slots that the function in a slot calls, those that its closures call, and the slot of each function that it has as a value. The slot of such a value calls the code that a call
+# of the value runs.
 function list_reached_slots(bound::BoundProgram, slot::Int)
-    if is_type_slot(bound.program.names, slot)
-        return Int[]
-    elseif has_made_code(bound.program.names, slot)
+    if has_made_code(bound.program.names, slot)
         return list_called_slots(bound, slot)
     end
     answer = ask_function_answer(bound, slot)

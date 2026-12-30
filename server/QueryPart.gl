@@ -110,7 +110,8 @@ function find_named_definitions(bound::BoundProgram, reference::String)
     return found
 end
 
-# What a search for the definitions that some definitions reach found: the definitions, and the codes that the compiler makes from a method for the types of a call.
+# What a search for the definitions that some definitions reach found: the definitions, the codes that the compiler makes from a method for the types of a call, and the slots of
+# functions as values.
 struct ReachedParts
     bound::BoundProgram
     things::DistinctNumbers
@@ -151,7 +152,7 @@ function find_reached_definitions(bound::BoundProgram, starts::Vector{Int})
         else
             code = codes.numbers[code_place]
             code_place = code_place + 1
-            index = find_slot_thing(bound, find_made_method(bound.program, code))
+            index = find_code_method(bound, code)
             for used in list_called_things!(codes, bound, code)
                 add_number!(things, used)
             end
