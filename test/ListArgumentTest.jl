@@ -567,8 +567,7 @@ const SHARED_LISTS = """
         return rate(items...)
     end
     """
-const NO_WINNER_END = "Julia can prefer one of them, and the language does not know which one"
-const NO_WINNER = ", and none of them accepts fewer types; $NO_WINNER_END"
+const NO_WINNER = ", and none of them accepts fewer types"
 const SHARED_CALLS = [
     "pass_marks()" => "the call mark() fits mark(Vararg{Int}) and mark(Vararg{String})", "mark(Int[]...)" => "the call mark() fits mark(Vararg{Int}) and mark(Vararg{String})",
     "pass_rates(1, 2, 3)" => "a list fits rate(Any, Vararg{Int}) and rate(Int, Vararg{Any})", "rate(1, [2, 3]...)" => "a list fits rate(Any, Vararg{Int}) and rate(Int, Vararg{Any})"]
@@ -579,7 +578,7 @@ const SHARED_CALLS = [
     @test find_call_differences(SHARED_LISTS, calls) == []
     program = compile_program(VALUES_START * SHARED_LISTS * make_runs(first.(SHARED_CALLS)))
     results = run_calls(program, ["run_$index" => "" for index in eachindex(SHARED_CALLS)])
-    @test [result.text for result in results] == [expected * NO_WINNER for (_, expected) in SHARED_CALLS]
+    @test [result.text for result in results] == [NO_WINNER_FACT * expected * NO_WINNER for (_, expected) in SHARED_CALLS]
     # No `catch` takes such an end.
     @test all(result -> result.outcome == Giulia.stopped, results)
 end
@@ -659,7 +658,7 @@ make_open_callers(names) = join("""
     @test find_call_differences(methods, make_calls(UNION_ORDER_NAMES)) == []
     # Where Julia throws a `MethodError` because none of the two wins, the run can end with the reason.
     differences = find_call_differences(methods, make_calls(NO_ORDER_NAMES))
-    @test filter(((_, expected, result),) -> expected[2] != "MethodError" || !endswith(result.text, NO_WINNER_END), differences) == []
+    @test filter(((_, expected, result),) -> expected[2] != "MethodError" || !is_no_winner(result.text), differences) == []
     # The compiler knows each type, and the call has a winner.
     exact = ["name(1)", "name(\"a\")", "name(\"a\", \"b\")", "name(\"a\", 2)", "grow(1)", "grow(1, 2)", "meet(1, nothing)", "meet(nothing, 1, 2)", "pair(1, 2)", "pair(1, 2, 3)", "wide(1)", "wide(1, \"b\")"]
     @test find_call_differences(UNION_ORDERS, exact) == []

@@ -2729,6 +2729,9 @@ static RARE void refuse_open_map(char **table, int64_t methods_slot, bool has_ma
     stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
 }
 
+// The start of the text for two methods without a winner when Julia can have one. `make_winner_stop` of the compiler has the same text.
+static const char NO_WINNER_FACT[] = "the language does not know which method Julia takes: ";
+
 // Writes the reason of a `MethodError`: no method fits the types, or two fit and none of them accepts fewer types than the other. The names are those
 // of the block, or those that the process keeps beside its table for the slot of the block, which the program shows: the block has the long
 // numbers of the things.
@@ -3055,8 +3058,11 @@ static int64_t choose_winner(char **table, int64_t methods_slot, const int64_t *
         if (method != first && compared[method].fits && !has_method_bit(rows, row_size, first, method)) second = method;
     write_selection_reason(table, methods_slot, types, count, first, second);
     if (methods[0] & HIDDEN_WINNER_MARK && !lacks_winner(rows, method_count, row_size, compared)) {
-        size_t size = strlen(fault_text);
-        snprintf(fault_text + size, sizeof fault_text - size, "; Julia can prefer one of them, and the language does not know which one");
+        // Two long names can fill the whole text, so the fact stands before them.
+        size_t size = sizeof NO_WINNER_FACT - 1;
+        memmove(fault_text + size, fault_text, sizeof fault_text - size - 1);
+        memcpy(fault_text, NO_WINNER_FACT, size);
+        fault_text[sizeof fault_text - 1] = 0;
         stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
     }
     return TWO_FIT;

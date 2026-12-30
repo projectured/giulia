@@ -559,14 +559,14 @@ function make_list_test(program::Program, method::Int)
     return make_node(NODE_CALL, NAME_ISA, [make_tuple_name(names), make_name_node(make_tuple_type(names, get_method_types(program, method)))])
 end
 
-# The end of the run for values that fit two methods, where none wins, as for a call with values of open types.
+# The end of the run for values that fit two methods, where none wins, as for a call with values of open types. The run process has the same text in `NO_WINNER_FACT`.
 function make_winner_stop(program::Program, start::String, methods::Vector{Int})
     texts = String[]
     for method in methods
         push!(texts, get_text(program.names, get_shown_method(program.names, method)))
     end
-    stop = make_node(NODE_STOP, get_number!(program.names, combine_texts([start, " fits ", join_texts(texts, " and "),
-        ", and none of them accepts fewer types; Julia can prefer one of them, and the language does not know which one"])), Node[])
+    stop = make_node(NODE_STOP, get_number!(program.names, combine_texts(["the language does not know which method Julia takes: ", start, " fits ", join_texts(texts, " and "),
+        ", and none of them accepts fewer types"])), Node[])
     stop.target = STOP_NOT_YET
     return stop
 end

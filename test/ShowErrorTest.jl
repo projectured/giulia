@@ -78,6 +78,7 @@ const ERROR_CODE = [
     "throw(StringIndexError(\"aé€b\", 3))", "throw(StringIndexError(\"é\", 2))", "throw(StringIndexError(\"€x\", 2))", "throw(StringIndexError(\"€x\", 3))",
     "throw(StringIndexError(\"é\\n\", 2))", "throw(StringIndexError(\"é\\\"\", 2))", "throw(StringIndexError(\"é\\\\\", 2))", "throw(StringIndexError(\"\\\$é\\\$\", 3))",
     "throw(StringIndexError(\"é\\u85\", 2))", "throw(StringIndexError(\"abc\", 9))", "throw(StringIndexError(\"abc\", 2))", "throw(StringIndexError(\"😀a\", 4))", "Char(1114112)",
+    "throw(TypeError(Symbol(\"dict key\"), \"\", Float32, 0.1))", "throw(TypeError(Symbol(\"dict key\"), \"\", Float32, \"a\"))", "throw(TypeError(Symbol(\"dict key\"), \"\", Float32, collect_items(30)))", "throw(TypeError(Symbol(\"dict key\"), \"\", Float32, Point(1, \"a\")))", "throw(TypeError(Symbol(\"dict key\"), \"\", Float32, nothing))",
     "parse(Int, \"a\")", "parse(Int8, \"300\")", "2 ^ get_part([-2], 1)", "if hide(3)\n        return 1\n    end"]
 
 # The text of a `FieldError` has no list of the fields of the type.

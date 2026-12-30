@@ -434,6 +434,17 @@ is_same((outcome, text, exception), result::CallResult) =
     outcome == result.outcome && exception == result.exception &&
     (outcome == Giulia.passed ? text == result.text : startswith(result.text, text) || exception == "TypeError" && startswith(sort_unions(result.text), sort_unions(text)))
 
+"The start of the text of a call that stops for two methods without a winner. The names of the methods come behind it, because the text of an end has a limit."
+const NO_WINNER_FACT = "the language does not know which method Julia takes: "
+
+"""
+Whether a call stops for two methods without a winner where the run process is not sure that stock Julia has none too. Julia can then continue its run, so its outcome tells
+nothing. A `MethodError` is no such stop: Julia must throw one too.
+"""
+is_no_winner(result::CallResult) = result.outcome == Giulia.stopped && is_no_winner(result.text)
+
+is_no_winner(reason::AbstractString) = startswith(reason, NO_WINNER_FACT)
+
 """
 Compile a program and compare each call with stock Julia. Return the calls that differ. `known` holds the functions of `known_text`,
 which belongs to the program. A call that reaches a limit of its run is not compared, because Julia has no such limits.

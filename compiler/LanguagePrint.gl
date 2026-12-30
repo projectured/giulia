@@ -242,6 +242,12 @@ const PRINT_FUNCTIONS = """
             write(io, string("TypeError: non-boolean (", type_name(got), ") used in boolean context"))
             return
         end
+        if exception.func === Symbol("dict key")
+            write(io, "TypeError: ")
+            show(add_key(io, :limit, true), got)
+            write(io, string(" is not a valid key for type ", exception.expected))
+            return
+        end
         context = exception.context
         place = string("in ", exception.func)
         if exception.func === Symbol("keyword argument")

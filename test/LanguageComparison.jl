@@ -353,14 +353,6 @@ end
 is_type_refusal(result::CallResult) = result.outcome == Giulia.stopped && endswith(result.text, " in a run whose program can change, is not in the language yet")
 
 """
-Whether a call stops for two methods without a winner where the run process is not sure that stock Julia has none too. Julia can then continue its run, so its outcome tells
-nothing. A `MethodError` is no such stop: Julia must throw one too.
-"""
-is_no_winner(result::CallResult) = result.outcome == Giulia.stopped && is_no_winner(result.text)
-
-is_no_winner(reason::AbstractString) = endswith(reason, "none of them accepts fewer types; Julia can prefer one of them, and the language does not know which one")
-
-"""
 Whether a call stops because the language does not have an operation of Julia for the types of its values, and stock Julia has a method for these types, as the
 reason says. Julia then continues its run, so its outcome tells nothing.
 """
