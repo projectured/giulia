@@ -90,8 +90,14 @@ const END_PROGRAM = """
             println("not here")
         elseif kind == "named function"
             atexit(hide(print_end))
+        elseif kind == "function that only throws"
+            atexit(throw_end)
+            atexit(() -> throw_end())
         end
         return nothing
+    end
+    function throw_end()
+        throw(NoLabel("c"))
     end
     function print_end()
         println("named")
@@ -139,7 +145,7 @@ const END_PROGRAM = """
     """
 
 const END_KINDS = ["order", "exception", "exit", "exit without a code", "exit of actions", "exit of one action", "error", "full stack", "action in an action", "values", "wait",
-                   "exit in a task", "named function"]
+                   "exit in a task", "named function", "function that only throws"]
 
 "The exit code, the output and the error output of a command."
 function run_end(command)
@@ -166,6 +172,7 @@ end
             end
             get_errors(kind) = results[findfirst(==([kind, "0"]), cases)][1][3]
             @test get_errors("exception") == "there is no label a\n"
+            @test get_errors("function that only throws") == "there is no label c\n"^2
             @test startswith(get_errors("error"), "ends: there is no label b\n")
 
             @testset "a test and an instance" begin
