@@ -385,7 +385,14 @@ end
   [decision 145](../../documentation/design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select) about type parameters has the two ways of the block.
 - *Fault 414, a wrong value without a message, which this repairs:* with `name_first(a::T, b::Int) where {T}` and `f(x, y) = invoke(name_first, Tuple{Any,typeof(y)}, x, y)`, the method got `Any` for `T` in `f(1, 2)`, and Julia gives `Int64`.
   The history says that it came with the general codes of 2026-12-24. No run of an older commit shows it.
-- *Shown by* [InvokeParameterTest.jl](../../test/InvokeParameterTest.jl): 39 calls against stock Julia, and 21 programs one after the other whose methods change below the same calls.
+- *Shown by* [InvokeParameterTest.jl](../../test/InvokeParameterTest.jl): 44 calls against stock Julia in a server and in an executable, and 21 programs one after the other whose methods change below the same
+  calls. About 12,000 random calls gave the result of Julia too, but for the two differences below.
+- *Two known differences from Julia,* which each call has and not only an `invoke`:
+  - A type parameter whose value is a tuple inside a tuple stops the run. With `name_last(pair::S) where {S}`, `invoke(name_last, Tuple{Any}, ((1, 2), 2))` in a function with the open value `(1, 2)` ends with
+    "a type parameter as a type, when its value is a tuple in the place of an open type, is not in the language yet". Julia gives `Tuple{Tuple{Int64, Int64}, Int64}`. It waits until a program needs it.
+  - Julia prefers one of two methods where none accepts fewer types. With `pick(a::T, b::Box{S}) where {T<:Real, S<:Union{Int,String}}` and `pick(a::S, b::Box{S}) where {S<:Union{Int,String}}`, `pick(1, Box(1))` runs the
+    second one in Julia. Giulia ends with "none of them accepts fewer types; Julia can prefer one of them, and the language does not know which one".
+- *Refused by the edit, as before:* a written union beside `typeof(x)` of an open value, a written `Val` or `DataType` when a method has `Val{…}` or `Type{…}`, a struct with the default constructor, and a function of the language.
 
 The plan of the calls left `invoke` out, because the method that runs is not the one that wins for the values. But one rule still selects it: the written types take the place of the
 types of the values.
