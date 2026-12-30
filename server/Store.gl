@@ -111,6 +111,7 @@ const LIST_TESTS = 3                         # the slots of functions without ar
 const LIST_LIBRARIES = 4                     # the names of the files of libraries of C that a check read
 const LIST_COLLECTS = 5                      # one item for each `collect`
 const LIST_WARNINGS = 6                      # questions whose answer had a warning
+const LIST_TYPE_MARKS = 7                    # this number and the next two: questions whose answer named the first, the second or the third mark of `list_type_marks`
 
 # The statements that a request prepared. Each constant is the place of one query.
 const QUERY_TEXT = 1

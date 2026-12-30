@@ -395,10 +395,14 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
     link.written_states = Int[]
     order = order_states!(program, has_parent)
     write = StateWrite(check, line, has_parent, make_number_map(), ReaderPair[], ReaderPair[], 0)
-    for number in order
+    for number in order.numbers
         if get_question_state(program, number) == STATE_VALID && is_stored(program.questions[number].kind)
             write_state!(write, program, number)
         end
+    end
+    for marked in order.marked
+        question = program.questions[marked.number]
+        add_to_list!(link.store, LIST_TYPE_MARKS + marked.mark - 1, store_name!(program, question.name) * KIND_ROOM + question.kind)
     end
     for number in program.answered
         push!(link.unnumbered, number)
@@ -432,9 +436,16 @@ end
 # here too. A new struct can bring a new code to a use whose answer stays the same, so the answers about the bodies count as well.
 # The walk finds each slot that `find_needed_slots!` finds, and it can find more. It asks for few codes, because each code is a state in the store that the next edits carry, and a large
 # program has one for each open call and for each method behind it. The first run of a test makes the codes that it needs.
-function answer_made_slots!(program::Program, number::Int, has_own_property::Bool)
+# The block with the constructors of a type waits for a call that can reach it (`answer_type_blocks!`).
+function answer_made_slots!(program::Program, order::StateOrder, number::Int, has_own_property::Bool)
+    question = program.questions[number]
     for slot in list_reached_slots!(program, number, has_own_property)
-        answer_made_slot!(program, slot)
+        if !keep_type_block!(order.blocks, program.names, question.name, slot)
+            answer_made_slot!(program, slot)
+        end
+        if question.kind == ASK_FUNCTION && has_number(order.marks_of_types, slot)
+            push!(order.marked, MarkedQuestion(find_number_place(order.marks_of_types, slot), number))
+        end
     end
 end
 

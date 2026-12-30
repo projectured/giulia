@@ -95,6 +95,63 @@ count_run_tests(answer) = parse(Int, match(r"\"ran_count\": (\d+)", answer)[1])
     end
 end
 
+# A program can have many types as values that it never calls. Their constructors are no part of the program before it calls a type that only the run knows.
+@testset "an error in a constructor counts for a type as a value only when the program calls such a type, in both servers" begin
+    with_both_servers() do ask
+        set(text) = ask("set"; input = text)
+        answer = set("""
+            struct Label
+                text::String
+            end
+            function Label(value::Int)
+                return Label(string("number ", missing_value))
+            end
+            function is_label(type)
+                return type === Label
+            end
+            function test_type()
+                return is_label(Label)
+            end
+            """)
+        @test contains(answer, "\"errors\": [{\"slot\": \"Label(Int)\"") && contains(answer, "\"passed\": 1, \"problems\": [], \"blocked\": []")
+        answer = set("function make_item(type, value)\n    return type(value)\nend\nfunction test_item()\n    return make_item(Label, \"a\") == Label(\"a\")\nend\n")
+        @test contains(answer, "{\"test\": \"test_item()\", \"error_in\": \"Label(Int)\"}")
+        answer = set("function Label(value::Int)\n    return Label(string(\"number \", value))\nend\n")
+        @test contains(answer, "\"errors\": [], \"blocked_count\": 0") && contains(answer, "\"passed\": 2")
+    end
+    # The code for each `T` can not know that `Queue{T}(size)` never calls the second method, so the two methods wait for the result type of each other.
+    with_both_servers() do ask
+        set(text) = ask("set"; input = text)
+        method(result) = "function Queue{T}(first::T, size::Int = 4)$result where {T}\n    queue = Queue{T}(size)\n    push!(queue.values, first)\n    return queue\nend\n"
+        answer = set("""
+            mutable struct Queue{T}
+                values::Vector{T}
+                size::Int
+            end
+            function Queue{T}(size::Int) where {T}
+                return Queue{T}(T[], size)
+            end
+            $(method(""))
+            function test_queue()
+                kind = Queue
+                return kind === Queue && Queue{String}("a").size == 4
+            end
+            """)
+        @test contains(answer, "\"errors\": [], \"blocked_count\": 0") && contains(answer, "\"passed\": 1")
+        answer = set("""
+            function fill_braces(kind, part, value)
+                return kind{part}(value)
+            end
+            function test_filled()
+                return fill_braces(Queue, String, "a").values == ["a"]
+            end
+            """)
+        @test contains(answer, "for a call that selects in the run: ") && contains(answer, "none of them has a written result type")
+        answer = set(method("::Queue{T}"))
+        @test contains(answer, "\"errors\": [], \"blocked_count\": 0") && contains(answer, "\"passed\": 2")
+    end
+end
+
 @testset "a running instance calls the constructors of its program" begin
     mktempdir() do folder
         with_new_server(folder) do send
@@ -116,5 +173,23 @@ end
             @test show_value("more[1](true)") == (0, "Label(\"flag true\")")
             @test ask("stop", "a")["code"] == 0
         end
+    end
+end
+
+# An answer about a constructor that nothing calls costs time in each edit, and it can name a caller that the program does not have.
+@testset "the store has no answer about the constructors of a type as a value until the program calls such a type" begin
+    folder = mktempdir()
+    with_new_server(folder) do send
+        set(text) = last(send("set", "main"; input = text))
+        list_blocks() = [String(name) for (name,) in run_store_query(folder, """SELECT DISTINCT text FROM states JOIN texts ON number = question / 64
+                                                                                WHERE question % 64 = ? AND text LIKE 'calls %' AND text NOT LIKE 'calls of %'""", Giulia.CompilerInJulia.ASK_CODE)]
+        answer = set("struct Label\n    text::String\nend\nfunction is_label(type)\n    return type === Label\nend\nfunction test_type()\n    return is_label(Label)\nend\n")
+        @test contains(answer, "\"passed\": 1") && list_blocks() == []
+        # The edit brings the first call, and the definition that has the type as a value is another one.
+        answer = set("function make_item(type, value)\n    return type(value)\nend\n")
+        @test contains(answer, "\"errors\": []") && length(list_blocks()) == 1
+        # The type of an open value can be each type with a description.
+        answer = set("function copy_item(item)\n    return typeof(item)(item.text)\nend\nfunction test_copy()\n    return copy_item(Label(\"a\")) == Label(\"a\")\nend\n")
+        @test contains(answer, "\"passed\": 2") && length(list_blocks()) > 1
     end
 end
