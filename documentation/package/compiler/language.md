@@ -1606,7 +1606,8 @@ wrap(Box, 1)                                        # Box{Int64}(1)
 - **A type is no `Function`.** An argument `action::Function` refuses it, as in Julia, and an argument without a type takes it.
 - **`kind{V}` is a type whose parts only the run knows.** Before the braces stands a variable, a type parameter or a type of the program. In them stand types, variables and other expressions, such as `typeof(value)`. It is a value, so
   `kind{V}(value)`, `value isa kind{V}` and `type = kind{V}` work. The type before the braces needs all its types there.
-- **Not in the language yet:** the call of an array type, of a union and of a tuple type, such as `type(undef, 3)` with `type = Vector{Int}`; `Tuple`, `Union`, `NamedTuple` and `Val` in the variable `kind` of `kind{V}`; and each constructor that the call by the
+- **Not in the language yet:** the call of an array type, of a union and of a tuple type, such as `type(undef, 3)` with `type = Vector{Int}`; `Tuple`, `Union`, `NamedTuple` and `Val` in the variable `kind` of `kind{V}`;
+  a list `values...` with more than 12 values in the call of a type or a function that only the run knows; and each constructor that the call by the
   name does not have, such as `Bool(2)`. The run stops there with a message.
 
 ## A struct that is a function
