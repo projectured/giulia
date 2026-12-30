@@ -52,9 +52,13 @@ end
 function number_definitions!(bound::BoundProgram, changes::Vector{PartChange}, sources::Vector{BoundProgram})
     link = bound.program.store
     link.new_versions = make_number_map()
-    last_text = read_last_text_number(link.store)
     rows = PartChange[]
-    for index in list_changed_definitions(bound, changes)
+    definitions = list_changed_definitions(bound, changes)
+    if length(definitions) == 0
+        return rows
+    end
+    last_text = read_last_text_number(link.store)
+    for index in definitions
         version = find_source_version!(bound, index, sources)
         if version == 0
             version = make_version!(bound, index, last_text)
