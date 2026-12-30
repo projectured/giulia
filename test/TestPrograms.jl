@@ -20,8 +20,7 @@ const TEST_PROGRAMS = [
     (; branch = "full-stack-tests", files = list_files("test/full-stack-groups"), search_each = 1_000_000)]
 
 """
-The programs with the tests of the server: those that call it with the words of a command, and those that run a program in it. Both hold the whole server. They start with one
-branch that has it, so the store checks and compiles it one time. In two branches that start empty, equal functions have other numbers and other code.
+The programs with the tests of the server: those that call it with the words of a command, and those that run a program in it. Both hold the whole server.
 """
 const SERVER_TEST_PROGRAMS = [
     (; branch = "server-tests", files = list_files("test/server-groups"), search_each = 1_000_000),
@@ -29,7 +28,7 @@ const SERVER_TEST_PROGRAMS = [
 
 """
 The files with the tests of the reader, the printer and the names, which `ReaderProgramTest.jl` runs. `TestProgramTest.jl` runs each other test of the first
-program, because both together need more than one file can use. Each part checks the whole compiler, so more parts make all files together cost more.
+program, so that the two run at the same time.
 """
 const READER_TEST_FILES = ["test/ReaderTest.gl", "test/PrinterTest.gl", "test/MacroTest.gl", "test/NamesTest.gl", "test/ParseCodeTest.gl"]
 
@@ -89,14 +88,6 @@ find_test_problems(program) = mktempdir() do folder
     with_new_server(send -> find_branch_problems(send, program), folder; search_each = string(program.search_each))
 end
 
-"The problems of the server in a branch of a new store, and then those of each program of `SERVER_TEST_PROGRAMS`, whose branch starts with it."
-find_server_problems() = mktempdir() do folder
-    with_new_server(folder; search_each = string(first(SERVER_TEST_PROGRAMS).search_each)) do send
-        problems = give_files(send, "server", list_files("server/groups"))
-        return [problems, (find_branch_problems(send, (; program..., files = filter(startswith("test/"), program.files)); base = "server") for program in SERVER_TEST_PROGRAMS)...]
-    end
-end
-
 "Check that a branch has no problem, and show each one."
 function check_branch(branch, problems)
     @testset "the branch $branch" begin
@@ -107,6 +98,3 @@ end
 
 "Check that each test of some programs passes. The programs do not use each other, so they run at the same time."
 test_programs(programs) = foreach((program, problems) -> check_branch(program.branch, problems), programs, asyncmap(find_test_problems, programs))
-
-"Check that each test of the server passes."
-test_server_programs() = foreach(check_branch, ["server"; [program.branch for program in SERVER_TEST_PROGRAMS]], find_server_problems())

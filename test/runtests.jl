@@ -45,6 +45,7 @@ end
 build_package()
 # A build of the server takes most of the memory that a file can use, so no file makes it.
 const SERVER = any(name -> loads_helper(get_test_path(name), "NewServerUse"), CHOSEN_FILES) ? build_test_server() : nothing
+const IS_STORE_WITHIN_LIMIT = !any(uses_prepared_store, CHOSEN_FILES) || prepare_test_store(SERVER; time_limit = max(180, OPTIONS.limit))
 const TIME = @elapsed const RESULTS = run_jobs(show_result, [make_test_job(name, get_report_path(name); server = SERVER) for name in CHOSEN_FILES]; process_count = OPTIONS.processes, time_limit = OPTIONS.limit,
                                                memory_limit = OPTIONS.memory * 2^20, instruction_limit = INSTRUCTION_LIMIT)
 const FAULT_COUNT = count(result -> !isempty(result.fault), RESULTS)
@@ -52,5 +53,6 @@ const CHECK_COUNT = sum(result -> something(first(read_report(result.job.name)),
 println(FAULT_COUNT == 0 ? "$(length(RESULTS)) files passed" : "$FAULT_COUNT of $(length(RESULTS)) files did not pass", ", ", format_number(CHECK_COUNT), " checks, ",
         round(TIME; digits = 1), " s", describe_sum(RESULTS))
 any(result -> result.instructions === nothing, RESULTS) && println("this machine can not count instructions, so no file has a limit for them")
+IS_STORE_WITHIN_LIMIT || println("the store with the server did not pass: it is over the limit of $(format_instructions(STORE_INSTRUCTION_LIMIT))")
 CHOSEN_FILES == LOCAL_FILES && println("GitHub runs $(join(FILES_ONLY_ON_GITHUB, ", ", " and ")) at each land, and this run did not. `--part 1/1` runs all files")
-exit(FAULT_COUNT == 0 ? 0 : 1)
+exit(FAULT_COUNT == 0 && IS_STORE_WITHIN_LIMIT ? 0 : 1)
