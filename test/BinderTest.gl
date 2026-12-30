@@ -115,3 +115,67 @@ end
 function test_binder_start_of_keys_is_behind_the_last_key()
     return is_text_before("zzzz", make_key_start("zzzz", 0)) && is_text_before("zzzzz7", make_key_start("zzzzz7", 0))
 end
+
+# The text of a definition
+
+# Give the function `f` a tree whose text the reader reads in another way: the call of a function is the call of a value there. Return the fault of the edit.
+function set_wrong_tree!(bound::BoundProgram, number::Int)::String
+    start_edit!(bound, compute_text_hash("f"), bound.last_short_number)
+    index = load_thing!(bound, find_things(bound, "f")[1]).members[1]
+    # Two empty lines stand before the definition, as other definitions do in the text of an edit.
+    definition = read_definitions(combine_texts(["\n\n", load_thing!(bound, index).content]), bound.program.names).definitions[1]
+    sum = definition.tree.children[3].children[1].children[1]
+    call = sum.children[1]
+    sum.children[2].name = number
+    call.children = [make_node(NODE_NAME, call.name, Node[]), call.children[1]]
+    call.kind = NODE_VALUE_CALL
+    set_definition_tree!(bound, index, definition.tree, definition.notes)
+    return bound.fault
+end
+
+# The store keeps the text of a definition. A text that gives another tree is refused, also when it is the text that the store has already: the printer would then write a changed line as the old one.
+function test_binder_refuses_a_definition_whose_text_gives_another_tree()
+    text = "function g(x::Int)\n    return x\nend\n\nfunction f(x::Int)\n    return g(x) + 1\nend"
+    for number in 1:2
+        bound = make_bound_program(make_program())
+        if edit_text!(bound, text, false) != "" || find_part(set_wrong_tree!(bound, number), "a fault in Giulia: the text that the store would keep means something else than line 2 of f₃(Int);", 1) != 1
+            return false
+        end
+    end
+    return true
+end
+
+function make_text_of_two_functions(number::String)
+    return combine_texts(["function g(x::Int)\n    return x\nend\n\nfunction f(x::Int)\n    return g(x) + ", number, "\nend"])
+end
+
+# A whole text has each definition. The text of a definition is not read again when its tree has the key of the tree that the kept text gave, and a definition with another meaning has another key.
+function test_binder_whole_text_changes_only_the_definition_with_another_tree()
+    bound = make_bound_program(make_program())
+    if edit_text!(bound, make_text_of_two_functions("1"), true) != ""
+        return false
+    end
+    kept = load_thing!(bound, load_thing!(bound, find_things(bound, "g")[1]).members[1])
+    changed = load_thing!(bound, load_thing!(bound, find_things(bound, "f")[1]).members[1])
+    kept_key = kept.tree_key
+    first_key = changed.tree_key
+    if edit_text!(bound, make_text_of_two_functions("2"), true) != "" || find_part(changed.content, " + 2", 1) == 0
+        return false
+    end
+    return kept_key != UInt64(0) && kept.tree_key == kept_key && changed.tree_key != first_key && changed.tree_key != UInt64(0)
+end
+
+# The key belongs to the text that was read, so a change of the text by another way, as an undo, takes it away.
+function test_binder_new_text_of_a_thing_has_no_key_of_the_old_tree()
+    bound = make_bound_program(make_program())
+    if edit_text!(bound, make_text_of_two_functions("1"), false) != ""
+        return false
+    end
+    index = load_thing!(bound, find_things(bound, "f")[1]).members[1]
+    thing = load_thing!(bound, index)
+    key = thing.tree_key
+    start_edit!(bound, compute_text_hash("f"), bound.last_short_number)
+    place = find_part(thing.content, " + 1", 1)
+    set_content!(bound, index, combine_texts([get_text_part(thing.content, 1, place - 1), " + 2", get_text_part(thing.content, place + 4, ncodeunits(thing.content))]))
+    return key != UInt64(0) && thing.tree_key == UInt64(0)
+end

@@ -7453,6 +7453,39 @@ proposal of the assistant.
 - **Rejected: the old error with a hint to `size = try … end`.** It gives one variable a value, and not two, and each text from a package of Julia needs a change by hand.
 - **Shown by:** "a variable that gets its value in each part of a `try` has it behind the `try`, as in stock Julia" in [BlockValueTest.jl](../../test/BlockValueTest.jl) and `test_reader_checks_the_paths_through_a_try` in [ReaderTest.gl](../../test/ReaderTest.gl).
 
+## 326. An edit is refused when its kept text gives another tree
+
+**Built in [Thing.gl](../../compiler/Thing.gl).** The owner approved the check on 2026-12-30. The form is a proposal of the assistant.
+
+```julia
+function get_size(row::Row)
+    return (row.parts)[1]       # when the store would keep a text with another meaning, the edit is refused and names this line
+end
+```
+
+- **The store keeps a text and not a tree.** The reader makes a tree of the text that comes in, and the printer makes the kept text of this tree ([decision 40](#40-the-tree-alone-decides-how-the-code-looks)). The
+  compiler reads only the kept text. A fault of the printer or of the reader for one form can so give a program that computes something else than its text says, with no message.
+- **The check:** `set_definition_tree!` reads the printed text again, and compares the two trees. The kind and the name of each node, and the count of its children, must be the same. The places in the text can differ.
+- **A text is read one time:** when the check passes, the thing keeps a key of 64 bits of the tree in memory (`compute_tree_key`). The check is left out only when the printed text is the kept one and the tree that comes in has
+  this key. So a whole text, which has each definition of the program, reads only the changed ones again. The key says nothing about the printer: a changed line that the printer writes as the old one, by a fault, has another tree and so
+  another key. Two different trees can have one key by chance, as each two values of 64 bits can. In this case, the edit is lost, and the program stays as it was. It gets no wrong meaning. A difference in only one number of a tree always
+  gives another key.
+- **The key is not in the store.** The process of an edit that wrote a program becomes the next holder ([decision 94](#94-a-holder-keeps-the-newest-program-of-a-branch)), so the keys stay. A new holder has none, and the first whole text
+  there reads each definition again.
+- **The limit:** the check compares two trees that the reader of Giulia made. So it does not find a text that the reader takes wrong in the same way both times. Only a comparison with another reader finds such a fault, as the kind
+  `reader` of [comparison/](../../comparison/compare.jl) does with the parser of Julia.
+- **The answer** is `a fault in Giulia: the text that the store would keep means something else than line 2 of get_size₄₁(Row); nothing has changed; report the line, and write it in another form`. The line is that of the innermost
+  node that differs.
+- **The cost:** a `set --whole` of 10,000 functions after a change of one function needs 1,062 M instructions in place of 1,057 M, which is 0.5 % more, also when the text comes in another layout. The first one after the start
+  of a holder needs 1,899 M in place of 1,496 M, which is 27 % more, because it reads each definition one time.
+- **Rejected: only random comparisons with the parser of Julia.** They found faults of this group, but a program can always hold a form that they do not write. The check covers each form that a program really uses.
+- **Rejected: the check for each definition of each edit.** A `set --whole` of 10,000 functions then needs 38 % more instructions.
+- **Rejected: no check for a definition whose printed text is the kept one.** It is as cheap as the key, but it trusts the printer that the check is there to test, so a changed line can be lost.
+- **Rejected: to compare the text that comes in with the kept text.** The kept text has the numbers of the things in the place of their names, so its lines can break at other places.
+- **Rejected: a comparison of the texts.** The printer changes the spaces and the lines of nearly each text that comes in, so two texts that differ say nothing.
+- **Shown by:** [BinderTest.gl](../../test/BinderTest.gl), which gives the binder a tree that no text can give; and the kinds `reader` and `printer` of [comparison/](../../comparison/compare.jl), whose random texts
+  ([RandomMacro.jl](../../test/RandomMacro.jl)) hold a macro call, a block and a short form directly beside a bracket, a comma and an operator.
+
 ## 328. A function in code for a macro keeps its written form
 
 **Built** in [Note.gl](../../compiler/Note.gl) and [Printer.gl](../../compiler/Printer.gl). **The owner** decided on 2026-12-30 that code for a macro keeps the form that the person wrote: `->`, `function` or `do`. The rest is a proposal of the assistant.
