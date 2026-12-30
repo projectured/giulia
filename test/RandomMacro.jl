@@ -127,9 +127,9 @@ function make_close_value(place, depth)
     choice == 1 && return string(choose(place, ("-", "!")), "((", value(), ", ", value(depth), "))", choose(place, ("", "[1]")))
     choice == 2 && return string("-((", value(), ", ", value(), ")[", choose(place, ("1", "end")), "])")
     choice == 3 && return string("-(", variable(), ", ", value(), ")")
-    choice == 4 && return string("(", variable(), " = ", mark(), " f1(", value(), choose(place, (", b...", "; b...", ", b..., 1", "; size = 1, b...")), "))")
-    choice == 5 && return string("(", mark(), " ", variable(), " = ", variable(), "[1])")
-    choice == 6 && return string("(", variable(), " += ", mark(), "(", variable(), "[1]))")
+    choice == 4 && return string("(", variable(), " = ", mark(), " f1(", value(), choose(place, (", b...", "; b...", ", b..., 1", "; size = 1, b...")), ");)")
+    choice == 5 && return string("(", mark(), " ", variable(), " = ", variable(), "[1];)")
+    choice == 6 && return string("(", variable(), " += ", mark(), "(", variable(), "[1]);)")
     choice == 7 && return string("ccall((:g, LIBC), Int, (Int, Int), ", mark(), "(", variable(), "[1]), ", value(), ")")
     choice == 8 && return string("f(x -> begin\nb = ", chain(), "\nreturn b\nend, ", chain(), choose(place, ("", "; size = $(chain())")), ")")
     return string("f(", chain(), ") do x\nreturn ", chain(), "\nend")
@@ -213,12 +213,14 @@ end
 
 "A local function with a block behind the `=`, or a mark before the only statement behind an `else`."
 function make_close_statement(place, depth)
-    value() = make_macro_value(place, depth - 1)
+    # Outside of the code for a macro, a block of lines gives a value only with `return`.
+    result = place.is_in_code ? "" : "return "
+    value() = result * make_macro_value(place, depth - 1)
     name = string("g", choose(place, 100:9999))
     choice = choose(place, 1:4)
     choice == 1 && return string(name, "(x) = begin\nf1(x)\n", value(), "\nend")
-    choice == 2 && return string(name, "(x)::Int = try\nf1(x)\ncatch\n", value(), "\nend")
-    choice == 3 && return string("function ", name, "(x)\nf1(x)\nreturn ", value(), "\nend")
+    choice == 2 && return string(name, "(x)::Int = try\n", result, "f1(x)\ncatch\n", value(), "\nend")
+    choice == 3 && return string("function ", name, "(x)\nf1(x)\nreturn ", make_macro_value(place, depth - 1), "\nend")
     return string("if a\nf1(b)\nelse\n", choose(place, ("@inline ", "@inbounds ")), "if b\nf1(a[1])\nend\nend")
 end
 

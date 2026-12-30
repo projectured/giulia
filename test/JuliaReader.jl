@@ -29,7 +29,7 @@ const C_TYPES = Dict(name => (type = getfield(Base, name); type === Int ? "Int" 
 function describe_definitions(text::String; has_values = false, has_local_functions = false)
     HAS_LOCAL_FUNCTIONS[] = has_local_functions
     try
-        return map(definition -> describe_definition(definition; has_values), mapreduce(split_struct, vcat, map(write_long_forms ∘ remove_method_marks ∘ remove_description, collect_definitions(Meta.parseall(text))); init = []))
+        return map(definition -> number_kept_values(describe_definition(definition; has_values)), mapreduce(split_struct, vcat, map(write_long_forms ∘ remove_method_marks ∘ remove_description, collect_definitions(Meta.parseall(text))); init = []))
     catch exception
         exception isa NotInLanguageException && return nothing
         # The parser of Julia stops with such errors for some wrong texts, such as `.:=`.
@@ -37,6 +37,18 @@ function describe_definitions(text::String; has_values = false, has_local_functi
         rethrow()
     end
 end
+
+"""
+A description whose kept values have their numbers in the order of the description. A reader can meet them in another order: it reads the second loop of a list from a rule before the
+first one, or behind it.
+"""
+function number_kept_values(description)
+    numbers = Dict{String,Int}()
+    return replace(description, r"(?<=\(kept )\d+" => number -> string(get!(numbers, number, length(numbers) + 1)))
+end
+
+"The same for the code of a `quote`, which counts its kept values for itself. Their other name keeps them apart from those of the code around the `quote`."
+number_quoted_values(description) = replace(number_kept_values(description), "(kept " => "(quoted ")
 
 "The definitions of a text. Those with a `;` between them are a list in the list."
 collect_definitions(expression) = Meta.isexpr(expression, :toplevel) ? mapreduce(collect_definitions, vcat, get_parts(expression); init = []) : [expression]
@@ -902,7 +914,7 @@ end
 
 "A part of a macro call, or the code of a `quote`."
 function describe_code_part(part)
-    Meta.isexpr(part, :block) && return join_parts("block", (describe_code_statement(statement; is_in_block = true) for statement in get_parts(part))...)
+    Meta.isexpr(part, :block) && return join_parts("block", (describe_code_statement(statement) for statement in get_parts(part))...)
     Meta.isexpr(part, :..., 1) && return describe_call_value(part)
     Meta.isexpr(part, (:&&, :||)) && !ends_with_statement(part) && return describe_value(part)
     return describe_code_statement(part)
@@ -926,14 +938,14 @@ is_statement(value) = Meta.isexpr(value, (:(=), :block, :if, :elseif, :while, :f
 is_definition(value) = Meta.isexpr(value, (:struct, :abstract, :const)) || Meta.isexpr(value, :function) && !Meta.isexpr(value.args[1], (:tuple, :...)) || find_noinline_method(value) !== nothing
 
 """
-Whether a `function` with a name in a block of the code for a macro is a local function. Julia has one tree for `(a; b)` and for `begin a; b end`. In the language, the
-first one is a value with a local function, and the second one holds a definition of the program.
+Whether a `function` with a name in the code for a macro is a local function. Julia has one tree for `(a; b)` and for `begin a; b end`, and one for `:(function f() … end)` and for
+`:((function f() … end))`. In the language, a function in parentheses of its own or in `(a; b)` is a local one, and each other one is a definition of the program.
 """
 const HAS_LOCAL_FUNCTIONS = Ref(false)
 
-function describe_code_statement(statement; is_in_block = false)
+function describe_code_statement(statement)
     check(!Meta.isexpr(statement, :macro))
-    return is_definition(statement) && !(is_in_block && HAS_LOCAL_FUNCTIONS[] && is_named_function(statement)) ? describe_definition(remove_method_marks(statement)) : describe_statement(statement)
+    return is_definition(statement) && !(HAS_LOCAL_FUNCTIONS[] && is_named_function(statement)) ? describe_definition(remove_method_marks(statement)) : describe_statement(statement)
 end
 
 "A part of a struct: a field, which can have a default value in code for a macro, a text about the next field, or a method."
@@ -963,7 +975,7 @@ function describe_quote(code)
     finally
         IS_IN_QUOTE[] = false
     end
-    return join_parts("quote", fill_values(text, values))
+    return join_parts("quote", fill_values(number_quoted_values(text), values))
 end
 
 const IS_IN_QUOTE = Ref(false)
@@ -1003,7 +1015,7 @@ function describe_value(value)
         return describe_text(args)
     elseif head === :block && IS_IN_CODE[]
         parts = get_parts(value)
-        return join_parts("block", (index == length(parts) && !is_definition(part) ? describe_last_statement(part) : describe_code_statement(part; is_in_block = true) for
+        return join_parts("block", (index == length(parts) && !is_definition(part) ? describe_last_statement(part) : describe_code_statement(part) for
                                     (index, part) in enumerate(parts))...)
     elseif head === :enclosed
         return describe_last_statement(only(args))
@@ -1300,7 +1312,7 @@ end
 "The trees of the compiler. Where the parser of Julia gives a method the one statement of its block as a value, the method has it here too."
 function describe_trees(names, trees, expected)
     has_value(index) = expected !== nothing && length(expected) == length(trees) && has_value_mark(expected[index])
-    return [describe_node(names, tree; has_value = has_value(index)) for (index, tree) in enumerate(trees)]
+    return [JuliaReader.number_kept_values(describe_node(names, tree; has_value = has_value(index))) for (index, tree) in enumerate(trees)]
 end
 
 function describe_node(names, node; has_value = false)
@@ -1328,7 +1340,7 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_MACRO_CALL && return join_parts(name, parts...)
     if kind == Compiler.NODE_QUOTE
         # The names of the values are `$11`, `$12` and so on, and `$210` for the tenth one.
-        code = replace(parts[1], r"(?<!\\)\$\d(\d+)" => s"$\1")
+        code = JuliaReader.number_quoted_values(replace(parts[1], r"(?<!\\)\$\d(\d+)" => s"$\1"))
         return join_parts("quote", JuliaReader.fill_values(code, [join_parts("\$", part) for part in parts[2:end]]))
     end
     kind == Compiler.NODE_FUNCTION_NAME && return join_parts("function", name)
