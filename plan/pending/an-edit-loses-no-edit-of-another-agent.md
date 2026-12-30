@@ -147,8 +147,9 @@ giulia set main --from 5 < advance
 
 The number of the steps is fixed. Steps 1 to 3 are the repair and one land. Step 4 is a land of its own, and it can wait. Each land needs a word of the owner.
 
-- [ ] **Step 1: the test of the loss.** The cases 1 and 2 of section 1.2 become a test file, which fails on `main`. The random comparison `merges` gets agents that take the number of their last answer, and a second description of the rule: each edit
-  of another agent stays, or a conflict names it. *Done when* both find the loss on `main`.
+- [x] **Step 1: the test of the loss.** [MergedEditTest.jl](../../test/MergedEditTest.jl) has the cases 1 and 2 of section 1.2, for `set`, `rename`, `move`, `delete` and an edit that another agent made too. The random comparison `agent-texts` has three
+  agents that take the number of their last answer, and a model that knows no numbers: each edit of another agent stays, or a conflict names it. It is a kind of its own, because `merges` runs in the server in Julia and names the program of each text.
+  *Done:* on `main` c53c246b5, the first two test sets fail in all six cases, and 4 of 4 rounds of the comparison (seeds 1000 to 1003) have a difference.
 - [ ] **Step 2: the program of the agent.** Sections 4.1 and 4.2, for `set`, `rename`, `move`, `delete` and `bind`. An edit by the code of an instance does not get it ([section 4.4](#44-what-this-does-not-change)). *Done when* step 1 finds no
   loss, and these questions have an answer:
   - What does the second program cost? The row "from an edit of an older program to its results" of the measures says it. When it gets more than 2 % worse, the plan stops, and the owner decides.
@@ -162,8 +163,16 @@ The number of the steps is fixed. Steps 1 to 3 are the repair and one land. Step
 
 **The server in Julia** serves only the tests. The comparisons of the two servers compare the numbers of the programs. So step 2 either brings the program of the agent into it, or the comparisons leave the numbers out. Step 2 decides this by what is smaller.
 
-**Before step 2 starts,** two other branches change the same code: `definition-versions`, which gives the answer of an edit the versions of the definitions, and the work at the check of `set`. The session of this plan asks both for their state first.
-When the overlap with `definition-versions` is large, step 2 starts after its land.
+**Other work at the same code.** Both sessions answered on 2026-12-30:
+
+- **The check of `set`** (`check-of-a-set`) changes the compiler and no file of the server, so there is no overlap.
+- **The versions of the definitions** (`definition-versions`) change `store_edit!` and the call of `write_program!`. The version of a definition fits to this plan: the edited definition gets its version in the program of the agent, and the merged
+  program has the same one. The order counts, because the merge reads the versions of its source from the store:
+  1. Store the program of the agent.
+  2. Let the program in the memory take its stored parts, with `keep_written_parts!`. This comes after `merge_edit!`, which compares the program with its stored parts.
+  3. Write the merged program with both origins, and with the program of the agent as its source.
+**An edit that changes nothing in the branch,** because another agent made the same one, stores no program. Its answer gives the number of `--from`, and not the one of the branch: with the number of the branch, the next edit has the loss again.
+The text of the agent is newer than this program, so her next edit of the same definition is a conflict. This is one more read, and no loss.
 
 ## 6. Not in this plan
 
