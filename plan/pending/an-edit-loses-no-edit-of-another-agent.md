@@ -1,7 +1,8 @@
 # An edit loses no edit of another agent
 
 > **Status (2026-12-30):** The owner approved steps 1 to 3 on 2026-12-30: "Simple questions of other sessions: yes to all", to the question "approve steps 1 to 3 of the plan for fault 387 (an edit overwrites the edit of another agent), and land
-> and push its file". Step 4 waits for a word of its own. The design is a proposal of the assistant, approved with the steps. Steps 1 to 3 are built and tested. The land of the repair needs another word of the owner. The loss that this plan repairs is the
+> and push its file". Step 4 waits for a word of its own. The design is a proposal of the assistant, approved with the steps. Steps 1 to 3 are built and tested. The owner approved the repair of fault 392 and the land on 2026-12-30 with "Yes", to the question "Do you want me to repair
+> fault 392 on the branch `edit-own-program`, and then land and push this branch to `main` when its tests pass?" The loss that this plan repairs is the
 > fault 387.
 
 ## 1. The goal
@@ -186,8 +187,8 @@ the number of `--from`. The first version of step 2 refused such an edit, and `B
 
 - **The smallest example:** the branch `one` has `function size(x::Union{Box,Int})` and no type `Box`, and the branch `two` has the same function and `struct Box`. The text of `size` is the same in both, so "bound" is right.
 - **The cause:** a union in a stored content has its types in another order when one of them gets its thing. A text has one order. The short forms compare the words at the first difference of the contents, which are `Box` and `Int` here, and print no text.
-- **The repair, a proposal:** at a difference inside `Union{…}` the short forms print the two texts, as they do in each other case that is not sure. It waits for a word of the owner. Until then, a round of `servers` can have this difference, as with
-  the seed 1007.
+- **The repair:** at a difference inside `Union{…}` the short forms print the two texts, as they do in each other case that is not sure (`is_in_union` in [QueryAnswer.gl](../../server/QueryAnswer.gl)). The comparison `servers` found the fault with the
+  seed 1007, and [CompareTest.jl](../../test/CompareTest.jl) has four definitions that are bound and two that change at or behind a union. Without the repair, both short forms fail there.
 
 ## 6. Not in this plan
 
