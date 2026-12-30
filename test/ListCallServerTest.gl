@@ -148,6 +148,22 @@ function test_list_beside_a_method_that_throws()
         combine_texts([pick, "function call(items::Vector{Any})\n    pick(items...)\n    return 1\nend\n\nfunction test_call()\n", catch_text])]) == ""
 end
 
+# A method that only throws has a default value, and for this value another method wins, as in Julia. So the call with an empty list comes back.
+function test_list_with_a_default_value_of_another_method()
+    declares(outside_effect)
+    pick = "function pick(size = 5)\n    error(\"stop\")\nend\n\n"
+    with_size = combine_texts([pick, "function pick(size::Int)\n    return size\nend\n\n"])
+    statement = "function call(items::Vector{Any})\n    pick(items...)\n    return 5\nend\n\n"
+    catch_text = "    try\n        call(Any[])\n    catch exception\n        return exception == ErrorException(\"small\")\n    end\n    return false\nend\n"
+    maker = combine_texts(["struct Maker <: Function\n    size::Int\nend\n\nfunction (maker::Maker)(value::String, scale = 5)\n    error(\"stop\")\nend\n\n",
+                           "function (maker::Maker)(value::String, scale::Int)\n    return scale\nend\n\n"])
+    return find_wrong_list_program([
+        combine_texts([with_size, statement, "function test_call()\n    return call(Any[]) == 5 && call(Any[7]) == 5\nend\n"]),
+        combine_texts([pick, "function pick(size::Int)\n    error(\"small\")\nend\n\n", statement, "function test_call()\n", catch_text]),
+        combine_texts(["function pick(size = 5)\n    return size\nend\n\nfunction pick(size::Int)\n    error(\"small\")\nend\n\n", statement, "function test_call()\n    call(Any[\"a\"]) == 5 || return false\n", catch_text]),
+        combine_texts([maker, "function call(make, names::NamedTuple)\n    make(\"a\"; names...)\n    return 5\nend\n\nfunction test_call()\n    return call(Maker(1), (;)) == 5\nend\n"])]) == ""
+end
+
 # A function that calls itself with a list of keywords needs a written result type.
 function test_message_of_recursion_with_list()
     declares(outside_effect)
