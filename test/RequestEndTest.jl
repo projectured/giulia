@@ -142,7 +142,8 @@ end
     mktempdir() do folder
         with_new_server(folder) do send
             @test first(send("set", "main"; input = program)) == 0 && first(send("start", "main", "work")) == 0
-            @test contains(last(send("evaluate", "work", "-"; input = "find_one(number -> error(\"$text\"), 1)")), "closure 1 of a request(Any) gives no value\"")
+            reason = "closure 1 of a request(Any) gives no value; a block of lines gives a value only with `return`"
+            @test contains(last(send("evaluate", "work", "-"; input = "find_one(number -> error(\"$text\"), 1)")), "\"$reason\"")
             @test contains(last(send("evaluate", "work", "-"; input = "find_one(number -> number > 0, 1) # $text")), "\"value\": \"1\"")
         end
     end
