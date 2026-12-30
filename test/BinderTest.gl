@@ -157,7 +157,7 @@ function test_binder_refuses_a_definition_whose_text_gives_another_tree()
 end
 
 function make_text_of_two_functions(number::String)
-    return combine_texts(["function g(x::Int)\n    return x\nend\n\nfunction f(x::Int)\n    return g(x) + ", number, "\nend"])
+    return combine_texts(["# group main.gl\n\nfunction g(x::Int)\n    return x\nend\n\nfunction f(x::Int)\n    return g(x) + ", number, "\nend"])
 end
 
 # A whole text has each definition. The text of a definition is not read again when its tree has the key of the tree that the kept text gave, and a definition with another meaning has another key.
