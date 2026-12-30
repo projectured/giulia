@@ -140,7 +140,8 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
 
 ## Limits of today
 
-- `run_code` refuses a definition: a `function`, a `macro`, a `struct`, an `abstract type` and a `const`. A closure, such as `x -> x + 1`, is no definition.
+- `run_code` refuses a definition: a `function`, a `macro`, a `struct`, an `abstract type` and a `const`. A closure, such as `x -> x + 1`, is no definition, and a function in a `let` is a local one.
+- A `local` stands in a `let`, a loop, a `try` or a function, as in each [request](../runtime/instance.md), and not directly in the new code.
 - A variable of the code can have no type, as in `x::Int = 3`.
 - `y = println(x)` is an error, because the call gives no value.
 - When only the run finds the called function, as in `cell.compute(3)`, and it gives no value, the code throws a `MissingFormError`

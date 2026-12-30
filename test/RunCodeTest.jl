@@ -208,10 +208,13 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     # A condition, a block and an assignment as a value, and new variables.
     "1 + (flag ? 1 : 2)", "flag ? count : name", "count > 5 ? 1 : count > 2 ? \"some\" : nothing", "(greet(name); 2)", "x = (greet(name); count + 1)", "[flag ? 1 : 2, (x = count; x * 2)]", "sum_with(x -> x > 1 ? 0.5 : rho, 3)", "\"\$(flag ? 1 : 2)\"",
     "let x = count, y = 2\n    x * y\nend", "let\n    count = 7\n    count + 1\nend", "begin\n    let count = count + 1, f(x) = x * 2\n        println(f(count))\n    end\n    count\nend", "let x = count\n    println(x)\nend", "1 + (let x = count\n    x * 2\nend)",
-    "let x = 1\n    if flag\n        count\n    else\n        name\n    end\nend", "let length = 2\n    length + 1\nend", "begin\n    local x = count\n    x + 1\nend", "local x = count", "local x, y = 1, 2", "a = b = count", "begin\n    a = (b = 2) + 1\n    a * b\nend",
+    "let x = 1\n    if flag\n        count\n    else\n        name\n    end\nend", "let length = 2\n    length + 1\nend", "let\n    local x = count\n    x + 1\nend", "let\n    local x = count\nend", "let\n    local x, y = 1, 2\nend", "a = b = count", "begin\n    a = (b = 2) + 1\n    a * b\nend",
     "begin\n    let x = count\n        x\n    end\n    name\nend", "sum_with(x -> let y = x * 2\n    return y\nend, 3)", "sum_with(x -> begin\n    twice(y) = y * 2\n    return twice(x)\nend, 3)", "x -> x",
     # One expression behind the `->` is the value, also `(a; b)`.
-    "begin\n    f = x -> (y = 2x; double(y))\n    f(2)\nend", "apply_all(x -> flag ? (y = x; y + 1) : 0, [1, 2])"]
+    "begin\n    f = x -> (y = 2x; double(y))\n    f(2)\nend", "apply_all(x -> flag ? (y = x; y + 1) : 0, [1, 2])",
+    # A local function.
+    "let\n    f(x) = (y = 2x; double(y))\n    1 + f(2)\nend", "let\n    function f(x)\n        return x + count\n    end\n    f(2)\nend", "let g(x) = begin\n        h(y) = y + 1\n        return h(x)\n    end\n    g(count)\nend",
+    "try\n    f(x) = x * 2\n    f(count)\ncatch\n    0\nend", "begin\n    f = let\n        g(x) = x + 1\n    end\n    f(count)\nend", "(let\n    g(x) = x + 1\nend)(count)"]
 
 "Texts with an empty list from a rule, and what the program gives. By decision 288 the list has the type that the compiler knows, and stock Julia takes the type of its own analysis."
 const EMPTY_LIST_TEXTS = ["[x + 0.5 for x in Any[]]" => "Float64[]"]
@@ -220,7 +223,8 @@ const EMPTY_LIST_TEXTS = ["[x + 0.5 for x in Any[]]" => "Float64[]"]
 const JULIA_TEXTS = ["1 < count < 4", "count + 1 + count", "count * 2 * rho + 1", "begin\n    x = 1\n    x += count\n    x\nend", "begin\n    list[1] *= 2\n    list[1]\nend",
     "if count > 5\n    1\nelseif count > 2\n    name\nelse\n    3\nend", "sum_with(3) do x\n    x * rho\nend", "0x1f + byte", "1 < next_number(numbers) < 3", "let f(x) = x * 2, y = count\n    f(y)\nend", "flag ? count : name",
     "sum_with(3) do x\n    y = x * rho\n    y + 1\nend", "apply_all(x -> begin\n    y = x + 1\n    y * y\nend, [1, 2])", "begin\n    f = x -> (y = 2x; double(y))\n    f(2)\nend", "apply_all(x -> if x > 1\n    y = x * 2\n    y + 1\nelse\n    0\nend, [1, 2])",
-    "let f(x) = begin\n        y = x\n        y * 2\n    end\n    f(count)\nend", "apply_all(x -> try\n    error(\"no\")\ncatch\n    x\nend, [1, 2])", "sum_with(x -> let y = x\n    y * 2\nend, 3)"]
+    "let f(x) = begin\n        y = x\n        y * 2\n    end\n    f(count)\nend", "apply_all(x -> try\n    error(\"no\")\ncatch\n    x\nend, [1, 2])", "sum_with(x -> let y = x\n    y * 2\nend, 3)",
+    "let\n    function f(x)\n        y = 2x\n        double(y)\n    end\n    f(2)\nend"]
 
 "Texts that throw an exception, and what the program says about it."
 const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTable` not defined", "foo + 1" => "! UndefVarError UndefVarError: `foo` not defined", "foo(count)" => "! UndefVarError UndefVarError: `foo` not defined",
@@ -236,6 +240,8 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
     "1 + functions[2](count)" => "! MissingFormError the called function gives no value, and the place of its call needs one",
     "greet(count)" => "! CodeException CodeException(1, \"there is no greet(Int); greet exists as greet(String)\")",
     "function f(x)\n    return x\nend" => "! CodeException CodeException(1, \"`run_code` can not run a definition, and this code has a `function`\")",
+    # The top of a request holds no `local`.
+    "begin\n    local x = count\n    x + 1\nend" => "! CodeException CodeException(1, \"`x = count`: `local x` makes a new variable of a function, a loop, a `let` or a `try`",
     "begin\n    const A = 1\n    A\nend" => "! CodeException CodeException(1, \"`run_code` can not run a definition, and this code has a `const`\")"]
 
 @testset "run_code" begin

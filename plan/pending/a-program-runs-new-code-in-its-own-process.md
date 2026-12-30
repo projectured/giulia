@@ -502,7 +502,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     it looks for a variable, so the text of the request has another name for such a value, and a message of the compiler gets the first name back.
   - [x] *The short forms* of the parser: `list[f(x)] += 1`, `a < f(x) < b` and a `break` out of `for i in a, j in b`. [CodeWriter.gl](../../parser/CodeWriter.gl) writes them as short forms again, because only a short form gives a tree with a
     value that runs one time.
-  - [ ] *One set of rules.* The owner said on 2026-12-30: "Giulia is one language with one set of rules, there should be no magic return here and there, the compiler compiles programs with the rules. It's only the Julia back and forth conversion that has return
+  - [x] *One set of rules.* The owner said on 2026-12-30: "Giulia is one language with one set of rules, there should be no magic return here and there, the compiler compiles programs with the rules. It's only the Julia back and forth conversion that has return
     insertion/removal rules". And: "The rules of return in Giulia is simple, ignore Julia for the implementation of the parser and the macro and the compiler. Make it simple and straightforward. The conversion to and from Julia is a different problem and it needs the rules for
     return handling."
     - `parse_code` gives the tree of the compiler, so `x -> x` has the block of `function (x) return x end`. The writer of the text and `run_code` know no other form. New code with `x -> (y = 2x; y + 1)` then has its value, as finished code has it.
@@ -511,7 +511,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
       choices of the assistant.
     - Tested in stock Julia on 2026-12-30. Of 12,406 texts, each one in the language gave its tree again through the text of the writer. Of 8,406 texts, `convert_julia_code` of the tree of `Meta.parseall` gave the tree of `parse_code` except for the `return` before
       a last value, and it refused two that are in the language: the name `÷` in `function Base.:(÷)(a, b) end`, and a long `function` in the `begin` block of a local `f(x) = begin … end`, which the parser refuses itself.
-  - [ ] *The trees of the parser of Julia:* a formula of the editor is such a tree, and `convert_julia_code` gives its code. In a tree of Julia, `a + b + c` is one call, a chain has the head `:comparison`, `x -> x^2` has no list of arguments, and a function gives the
+    - Tested in a program on 2026-12-30: RunCodeTest passed with 222 checks. `x -> (y = 2x; double(y))` gives 8 for 2 in the language and from a tree of Julia.
+  - [x] *The trees of the parser of Julia:* a formula of the editor is such a tree, and `convert_julia_code` gives its code. In a tree of Julia, `a + b + c` is one call, a chain has the head `:comparison`, `x -> x^2` has no list of arguments, and a function gives the
     value of its last statement. `parse_written_code` gives the same form in a program, and its comments are no code. Before the conversion had a function of its own, the random texts of the probe ran in both
     forms: on 2026-12-29, 1,000 texts with the seed 5 gave the same in new code, in new code from `parse_written_code` and in finished code. 7 of them differ from stock Julia, each one with an empty list from a rule (decision 288).
   - [x] *The default value of a closure* (fault 325) did not see a given value: with `count = 3`, `((x; size = count) -> x + size)(1)` took the function `count` of the program. It is a fault of each request, so a request in an instance has it too.
@@ -522,8 +523,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - The cases stand in [RequestTest.gl](../../test/RequestTest.gl), [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl) and [RunCodeTest.jl](../../test/RunCodeTest.jl), and they pass.
     - The owner said "Yes, land together" on 2026-12-29 to the question "May the repair of fault 325 also cover the default value of an argument, and land on `main` of Giulia with a push, together with steps 1 to 3 of `new-code-in-a-program`, when all tests
       pass?"
-  - [ ] *The forms of `language-joined`,* written on 2026-12-30 at the merge of `main` and not tested in a program yet: `a ? b : c`, `(a; b)`, `let`, `local`, an assignment as a value, and a list from a rule without brackets. `CodeWriter.gl` writes them, and `run_code` gives the value of a
-    `let` and of a `local`.
+  - [x] *The forms of `language-joined`,* written on 2026-12-30 at the merge of `main`, and tested in a program by [RunCodeTest.jl](../../test/RunCodeTest.jl): `a ? b : c`, `(a; b)`, `let`, `local`, an assignment as a value, and a list from a rule without brackets. `CodeWriter.gl` writes them, and `run_code` gives the value of a
+    `let` and of a `local` in it. A function in a `let` is a local one, so `run_code` takes it.
   - **What Giulia itself does not have.** Finished code has the same limits, and other plans close them:
 
     | Example | What is missing |
@@ -546,6 +547,15 @@ conditions as the other branches?" The conditions:
 5. The coordinator reads the last commit before the land.
 
 If one of them does not hold, the land goes back to the owner with the numbers. Step 4 and the land of step 6 in the editor need a word of their own.
+
+**Changes by hand at the next merge of `main`.** The trial merge stands on the local branch `new-code-merge-trial`, and the merge of a newer `main` goes into it.
+
+- [ ] *The numbers of the queries* in [Store.gl](../../server/Store.gl). `definition-versions` lands before this branch and takes 140 to 144. So `QUERY_LAST_BUILD`, `QUERY_ADD_BUILD`, `QUERY_LAST_BUILDS`, `QUERY_SLOT_NAME` and `QUERY_COMPILER_HASH` become 145 to 149, and
+  `QUERY_COUNT` becomes 149. Git shows no conflict for it, and two queries with one number are a fault without a message. This command must print nothing: `grep -o '^const QUERY_[A-Z_]* = [0-9]*' server/Store.gl | grep -v 'QUERY_COUNT ' | awk '{print $4}' | sort | uniq -d`.
+- [ ] *The lists of the files.* `test/server-groups` and `test/program-groups` name each file of `server/groups` in the same order.
+- [ ] *The old numbers of the functions.* Delete `build/slots` and build the server again before the exact run.
+- [ ] *Measure again:* the new bytes of the run process (section 4.5), and the number of definitions in [parser.md](../../documentation/package/parser/parser.md).
+- [ ] *Run by name* the seven `Server…ProgramTest` files with the near files, and check that a second build with copied parts has the same bytes as a build without copies.
 
 **The order from here (2026-12-29).** Step 6 for the formulas comes directly after the land of steps 1 to 3, and step 4 after it. The reason is a count of the test sets of the editor. 2,505 of 2,883 sets pass in Giulia, and 109 of the
 others need new code in a program. The sort comes from the texts of the tests, and none of these sets ran.

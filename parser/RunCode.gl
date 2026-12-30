@@ -61,6 +61,7 @@ function run_code(code::Any, names::Vector{Symbol}, values::Vector{Any}; hook::A
 end
 
 function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
+    refuse_new_definitions(given_code)
     writer = make_code_writer()
     code = given_code
     used_names = Symbol[]
@@ -423,7 +424,6 @@ function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
     count = length(code.args)
     if head == "toplevel" || head == "block"
         for index in 1:(count - 1)
-            refuse_new_definition(code.args[index])
             if is_only_value(code.args[index])
                 # The language allows no value that nothing uses.
                 write_named_value!(writer, variable, code.args[index])
@@ -499,10 +499,15 @@ function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
         add_code_text!(writer, combine_texts([" = ", value, "\n"]))
         write_kept_place!(writer, variable)
         add_code_text!(writer, value)
+    elseif head == "function"
+        # The value of a local function is the function.
+        write_code_form!(writer, code)
+        add_code_text!(writer, "\n")
+        write_kept_place!(writer, variable)
+        write_code_value!(writer, get_signature_call(code.args[1]).args[1])
     elseif head == "for" || head == "while" || head == "local" || head == "&&" || head == "||" || is_path_end(code)
         write_code_form!(writer, code)
     else
-        refuse_new_definition(code)
         write_kept_place!(writer, variable)
         write_code_value!(writer, code)
     end
@@ -608,7 +613,7 @@ function is_only_value(code::Any)
         end
         return false
     end
-    for name in ["block", "toplevel", "if", "for", "while", "try", "let", "local", "&&", "||", "=", "macrocall", "return", "break", "continue"]
+    for name in ["block", "toplevel", "if", "for", "while", "try", "let", "local", "&&", "||", "=", "macrocall", "function", "return", "break", "continue"]
         if head == name
             return false
         end
@@ -625,13 +630,20 @@ function is_path_end(code::Any)
     return false
 end
 
-function refuse_new_definition(code::Any)
-    if code isa Code
-        head = string(code.head)
-        for name in ["function", "macro", "struct", "abstract", "const"]
-            if head == name
-                refuse_code(combine_texts(["`run_code` can not run a definition, and this code has a `", name, "`"]))
-            end
+# Refuse a definition of the program. In a `let`, a loop, a `try` and a closure, a function is a local one.
+function refuse_new_definitions(code::Any)
+    if !(code isa Code)
+        return
+    end
+    head = string(code.head)
+    for name in ["function", "macro", "struct", "abstract", "const"]
+        if head == name
+            refuse_code(combine_texts(["`run_code` can not run a definition, and this code has a `", name, "`"]))
+        end
+    end
+    if head == "toplevel" || head == "block" || head == "if"
+        for part in code.args
+            refuse_new_definitions(part)
         end
     end
     return
