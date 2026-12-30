@@ -216,7 +216,7 @@ function store_edit!(store::Store, holder::Holder, branch::String, edited::Bound
         if is_move_open(bound, state, known)
             move_short_numbers!(bound, last_number)
             describe_move!(store, bound, list_edited_things(bound, changes, given))
-            new_number = write_program!(bound, state, [known], changes)
+            new_number = write_program!(bound, state, [known], changes, BoundProgram[])
             sources = BoundProgram[]
             if is_merged
                 push!(sources, edited)
@@ -596,6 +596,7 @@ function describe_shown_change(bound::BoundProgram, changed::ChangedThings, call
     open_object!(entry)
     write_text_field!(entry, "slot", slot)
     write_text_field!(entry, "change", kind.change)
+    write_versions!(entry, bound, changed, kind.place, kind.change)
     write_change!(entry, bound, changed, callers, kind, has_callers)
     close_object!(entry)
     return entry

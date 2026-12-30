@@ -15,6 +15,7 @@ Read a program:
   show                print a program, a group or single definitions
   uses                show where a function, type or field is used
   compare             show the differences between two branches
+  versions            list the versions of a definition
 
 Change a program:
   set                 add or replace definitions
@@ -112,6 +113,7 @@ Example:
 
 == show
 usage: giulia show <branch> [<thing>...] [--numbers]
+       giulia show <branch> <definition> --version <number>
 
 Print the whole program of a branch, or only the given groups or definitions. A
 definition is printed with the type of its result and its callers.
@@ -123,10 +125,18 @@ it back with 'giulia set'.
   <thing>    a group such as cart.gl, a name such as get_total, or one method
              such as 'get_total(Vector{Item})'
   --numbers  print the number behind the name of every definition and field
+  --version <number>
+             print this version of the definition, which 'giulia versions' lists;
+             a function is printed with the methods of that version, and
+             everything has the names that it has in the branch now
+
+To bring an older version back, send its text to 'giulia set'. This makes a new
+version. Methods that a function got later stay until you delete them.
 
 Example:
   giulia show main cart.gl
   giulia show main get_total Item
+  giulia show main get_total --version 2
 
 == uses
 usage: giulia uses <branch> <thing>... [--in <group>...]

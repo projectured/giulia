@@ -1,0 +1,190 @@
+# The versions of the definitions. A method, a function, a type, a constant and the call of a macro have versions with the numbers 1, 2, 3, … A definition gets a
+# new one when an edit changes what it says. So a definition with the number of a version always means the same:
+#
+#   a method, a constant   its text
+#   a type                 its text, the names of its fields, and the versions of its own methods
+#   a function             its line, and the versions of its methods
+#   the call of a macro    its text, and the names of the fields that it defines
+#
+# What the call of a macro defines gets a new version with the call. The name, the group, the place and the small number of a definition belong to no version, and
+# neither do the names of what it uses. A group and a function of the language, such as `length`, have no version.
+#
+# The version is one more part of a thing in the table `changes`, and the row has the number itself. A definition without a row has version 1, so the `load` of a
+# program into an empty store writes no row. A new number is larger than each one that the definition had in any program of the store. A merge gives no new
+# number to a definition that is the same as in the source.
+
+const PART_VERSION = 10                      # after the parts of `Thing` and `CONFLICT_STRUCT`
+
+# The version of a thing in the program that the store has, which is the one before the edit.
+function read_stored_version!(bound::BoundProgram, index::Int)
+    number = get_stored_number!(bound, index)
+    version = 0
+    if number != 0
+        version = read_version(bound.program.store, number, PART_VERSION)
+    end
+    return get_row_version(version)
+end
+
+# The version that a row of a definition gives. A definition without a row has the first one.
+function get_row_version(version::Int)
+    if version == 0
+        return 1
+    end
+    return version
+end
+
+# The version of a thing in the program of the memory. An edit gives the new ones in `number_definitions!`.
+function get_definition_version!(bound::BoundProgram, index::Int)
+    version = find_value(bound.program.store.new_versions, index)
+    if version != 0
+        return version
+    end
+    return read_stored_version!(bound, index)
+end
+
+# Whether a thing has versions.
+function has_versions(thing::Thing)
+    return is_live(thing) && !is_field(thing) && !is_language_thing(thing) && thing.kind != KIND_GROUP
+end
+
+# Give each definition that an edit changed its version, and return the rows that say so. `sources` are the other programs from which a merge made this one. Only a
+# request that writes calls this function, because no other one can then take the same number.
+function number_definitions!(bound::BoundProgram, changes::Vector{PartChange}, sources::Vector{BoundProgram})
+    link = bound.program.store
+    link.new_versions = make_number_map()
+    last_text = read_last_text_number(link.store)
+    rows = PartChange[]
+    for index in list_changed_definitions(bound, changes)
+        version = find_source_version!(bound, index, sources)
+        if version == 0
+            version = make_version!(bound, index, last_text)
+        end
+        set_value!(link.new_versions, index, version)
+        if version != read_stored_version!(bound, index)
+            push!(rows, PartChange(index, PART_VERSION))
+        end
+    end
+    return rows
+end
+
+# The definitions that need the look for a version after an edit. The methods come first, because the version of a function covers those of its methods.
+function list_changed_definitions(bound::BoundProgram, changes::Vector{PartChange})
+    methods = make_distinct_numbers()
+    others = make_distinct_numbers()
+    for change in changes
+        thing = load_thing!(bound, change.index)
+        if change.part == PART_NAME && is_field(thing)
+            add_changed_definition!(others, bound, get_defining_thing(bound, thing.owner))
+        elseif change.part == PART_CONTENT || is_side_part(change.part)
+            if thing.kind == NODE_FUNCTION
+                add_number!(methods, change.index)
+                add_changed_definition!(others, bound, thing.owner)
+            else
+                add_changed_definition!(others, bound, change.index)
+            end
+            stored = get_stored_thing!(bound, change.index)
+            if stored.kind == NODE_FUNCTION
+                add_changed_definition!(others, bound, stored.owner)
+            end
+        end
+    end
+    for index in others.numbers
+        add_number!(methods, index)
+    end
+    return methods.numbers
+end
+
+function add_changed_definition!(list::DistinctNumbers, bound::BoundProgram, index::Int)
+    if has_versions(load_thing!(bound, index))
+        add_number!(list, index)
+        for defined in list_defined_things(bound, index)
+            add_number!(list, defined)
+        end
+    end
+end
+
+# The version of a definition in the first source that has the same definition, or 0.
+function find_source_version!(bound::BoundProgram, index::Int, sources::Vector{BoundProgram})
+    for source_bound in sources
+        source = move_thing!(bound, source_bound, index)
+        if has_same_state(bound, index, source_bound, source)
+            return read_stored_version!(source_bound, source)
+        end
+    end
+    return 0
+end
+
+# The place in another program of a thing of a program.
+function move_thing!(bound::BoundProgram, other_bound::BoundProgram, index::Int)
+    return get_thing!(other_bound, get_number!(other_bound.program.names, get_text(bound.program.names, load_thing!(bound, index).number)))
+end
+
+# Whether a definition is the same in the program of the memory and in a program of the store, so that both can have one version.
+function has_same_state(bound::BoundProgram, index::Int, source_bound::BoundProgram, source::Int)
+    if !has_versions(load_thing!(source_bound, source))
+        return false
+    end
+    definer = get_defining_thing(bound, index)
+    source_definer = get_defining_thing(source_bound, source)
+    if move_thing!(bound, source_bound, definer) != source_definer ||
+       !has_definition_parts(load_thing!(bound, definer), get_definition_parts(load_thing!(source_bound, source_definer)))
+        return false
+    end
+    for inner in list_inner_things(bound, definer)
+        thing = load_thing!(bound, inner)
+        other = load_thing!(source_bound, move_thing!(bound, source_bound, inner))
+        if is_field(thing) && get_text(bound.program.names, thing.name) != get_text(source_bound.program.names, other.name)
+            return false
+        end
+    end
+    if !can_have_methods(load_thing!(bound, index))
+        return true
+    end
+    methods = list_thing_methods(bound, index)
+    if length(methods) != length(list_thing_methods(source_bound, source))
+        return false
+    end
+    for method in methods
+        other = move_thing!(bound, source_bound, method)
+        if load_thing!(source_bound, other).owner != source || get_definition_version!(bound, method) != read_stored_version!(source_bound, other)
+            return false
+        end
+    end
+    return true
+end
+
+# The next version of a definition in the store. `last_text` is the largest number of a text before the request wrote: the store did not know a thing with a larger one.
+function make_version!(bound::BoundProgram, index::Int, last_text::Int)
+    program = bound.program
+    store = program.store.store
+    number = store_name!(program, load_thing!(bound, index).number)
+    if number > last_text || get_stored_thing!(bound, index).kind == KIND_NONE && !had_definition(store, number)
+        return 1
+    end
+    statement = prepare_query!(store, QUERY_NEXT_VERSION, "SELECT 1 + MAX(IFNULL((SELECT MAX(version) FROM changes WHERE thing = ?1 AND part = ?2), 1),
+        IFNULL((SELECT version FROM last_versions WHERE thing = ?1), 1))")
+    bind_number!(statement, 1, number)
+    bind_number!(statement, 2, PART_VERSION)
+    return take_number!(statement)
+end
+
+# Whether a program of the store has or had a definition of a thing. What the call of a macro defines has only a name.
+function had_definition(store::Store, number::Int)
+    statement = prepare_query!(store, QUERY_HAD_DEFINITION, "SELECT COUNT(*) FROM (SELECT 1 FROM changes WHERE thing = ? AND part IN (?, ?) AND version != 0 LIMIT 1)")
+    bind_number!(statement, 1, number)
+    bind_number!(statement, 2, PART_NAME)
+    bind_number!(statement, 3, PART_CONTENT)
+    return take_number!(statement) != 0
+end
+
+# Before `collect` deletes the rows of old programs, it writes down the largest version of each definition with a row, so that no number is used two times.
+function save_last_versions!(store::Store)
+    run_commands!(store.database, combine_texts(["INSERT INTO last_versions SELECT thing, MAX(version) AS version FROM changes WHERE part = ", make_number_text(PART_VERSION),
+        " GROUP BY thing ON CONFLICT (thing) DO UPDATE SET version = MAX(version, excluded.version)"]))
+end
+
+# After that, only the versions stay that no row of `changes` has, of the things that a program still has.
+function drop_known_versions!(store::Store)
+    run_commands!(store.database, combine_texts(["DELETE FROM last_versions WHERE thing NOT IN (SELECT thing FROM changes)
+        OR version <= (SELECT MAX(version) FROM changes WHERE changes.thing = last_versions.thing AND part = ", make_number_text(PART_VERSION), ")"]))
+end

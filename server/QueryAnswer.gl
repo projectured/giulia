@@ -593,6 +593,7 @@ function describe_compared_thing(bound::BoundProgram, changed::ChangedThings, co
     write_text_field!(entry, "slot", compared.slot)
     if change == "renamed"
         write_text_field!(entry, "change", change)
+        write_versions!(entry, bound, changed, kind.place, change)
         write_text_field!(entry, "old_name", get_text(old_bound.program.names, old.name))
     elseif change == "moved"
         write_text_field!(entry, "change", change)
@@ -603,6 +604,7 @@ function describe_compared_thing(bound::BoundProgram, changed::ChangedThings, co
         write_number_field!(entry, "number", thing.short_number)
     elseif change == "added" || change == "removed"
         write_text_field!(entry, "change", change)
+        write_versions!(entry, bound, changed, kind.place, change)
         text = show_compared_text(bound, index)
         if change == "removed"
             text = show_compared_text(old_bound, old_index)
@@ -617,6 +619,7 @@ function describe_compared_thing(bound::BoundProgram, changed::ChangedThings, co
             compared.shown = "bound"
         end
         write_text_field!(entry, "change", compared.shown)
+        write_versions!(entry, bound, changed, kind.place, change)
         if thing.kind != KIND_GROUP && before.group != thing.group
             write_text_field!(entry, "group", show_changed_names(bound, changed, get_text(bound.program.names, load_thing!(bound, thing.group).number)))
         end

@@ -503,6 +503,7 @@ function collect_programs!(store::Store, instances::Vector{Int})
     lines = make_lines(stored, kept, parents)
     starts = find_line_starts(store, stored, kept, parents)
     mark_kept_numbers!(store, stored, kept)
+    save_last_versions!(store)
     run_commands!(store.database, "DELETE FROM lines; DELETE FROM changes WHERE program NOT IN (SELECT number FROM kept_numbers);
         DELETE FROM origins WHERE program NOT IN (SELECT number FROM kept_numbers); DELETE FROM programs WHERE number NOT IN (SELECT number FROM kept_numbers)")
     for index in 1:length(rewritten)
@@ -561,6 +562,7 @@ function collect_programs!(store::Store, instances::Vector{Int})
             end
         end
     end
+    drop_known_versions!(store)
 end
 
 # The numbers with each of the others that they do not have.

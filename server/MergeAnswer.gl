@@ -187,7 +187,7 @@ function store_merge!(holder::Holder, branch::String, bound::BoundProgram, merge
     move_short_numbers!(bound, last_number)
     changed = list_edited_things(bound, changes, given)
     describe_move!(store, bound, changed)
-    number = write_program!(bound, state, [known], changes)
+    number = write_program!(bound, state, [known], changes, [source_bound])
     for definition in definitions
         add_origin!(store, number, source, definition)
     end
