@@ -229,11 +229,27 @@ lacks, with the number of methods that wait for each name, gave the order. These
 - **`mapreduce(abs, +, UInt8[])`** and its like, because `abs` has no method for a `UInt8`. `float(Number)`, `float(Real)` and `bswap` of a float throw a `MethodError`.
 - **The size of a terminal.** `displaysize(stdout)` gives 24 and 80 when the variables are not set, also in a terminal.
 - **`skipmissing` and `nonmissingtype`** wait for the branch with `missing`.
-- **`escape_string` with an output and with its keywords, `isoverlong`, `'a' in "plan"`, `log2` and `sprint` with three values** are the next branch, `escape-keywords`. All together needed 1.41 % more for the load, which was too much for one branch.
+- **`escape_string` with an output and with its keywords, `isoverlong`, `'a' in "plan"`, `log2` and `sprint` with three values** stand on the next branch, in the section below. All together needed 1.41 % more for the load, which was too much for one branch.
 - **`showable`, `HTML`, `display`, `RoundUp`, `BitSet` and `Unicode.normalize`** need a decision, or each one is a larger part of its own.
 
 **The cost:** the load of the whole library into a new store needs 15,200 million instructions, where `main` needs 15,055 million: 0.97 % more. Of six small executables, five keep their size, and the one
 with `reduce(+, items)` gets 384 bytes larger.
+
+## `escape_string` with keywords, and four small functions
+
+On the local branch `escape-keywords` above `small-functions`: 134 new lines of the library, no change of the compiler and no seed.
+
+- [x] **`escape_string`** with an output, with the characters that get a `\` before them, and with the keywords `keep`, `ascii` and `fullhex`. `need_full_hex` and `escape_nul`, which Julia does not export.
+- [x] **`isoverlong`** of a character, and `'a' in "plan"`.
+- [x] **`log2`** of a `Float64` and of an `Int`, with the bits of Julia.
+- [x] **`sprint`** with three values after its function.
+- [x] **The comparison with stock Julia:** each form of the call of `escape_string` with each text of a list, as a result and into an `IOBuffer`. The list has broken UTF-8 too.
+
+**What is not there:** `sprint` with more than three values, because the language has no call of a value with `others...` of an open count. `keep` takes a character, a text, a tuple, a list or a set, and no
+other collection. `log2` of a `Float32`.
+
+**The cost:** the load needs 15,292 million instructions, 0.60 % more than `small-functions`. Of six small executables, five keep their size. The one with `escape_string` gets 392 KB in place of 365 KB. An
+open `in` for the values of `keep` cost at least 113 KB more there, so the search in a list looks only at the items that are characters.
 
 ## Outside of this list
 

@@ -250,3 +250,16 @@ function is_whole_form₉₆₁₀(text::String)::Bool
     end
     return count == 4
 end
+
+# Whether a character has more bytes than its code point needs.
+function isoverlong₉₆₂₂(character::Char)::Bool
+    text = string(character)
+    count = ncodeunits(text)
+    first = codeunit(text, 1)
+    if count == 1
+        return first == 0xc0 || first == 0xc1
+    end
+    second = codeunit(text, 2)
+    return first == 0xc0 || first == 0xc1 || first == 0xe0 && second < 0xa0 ||
+           first == 0xf0 && second < 0x90
+end

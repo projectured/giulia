@@ -141,6 +141,8 @@ in(Any, 7151{#1,<:7140{#1}}) m2ztwnv7bz
 in(Any, 7152{<:7139}) rkzmnqav39
 in(Any, AbstractVector) no1g0tk02s
 in(Any, Union{NamedTuple,Tuple}) vv52jhb7qs
+in(Char, AbstractString) vozfipniby
+in(Char, Char) bn5v80i0mg
 in(Int, 7207{Int}) kdmz08xzxx
 in(Union{Float64,Int}, 8964{Float64,<:Any,<:Any,Int}) ep9kf5n726
 isequal(7070, 7070) diuzj25zg9
@@ -622,6 +624,7 @@ write(String, Vector{UInt8}) bppop5584i
 5794(Function) xqhz57lo97
 5794(Function, Any) esf0qmlgwk
 5794(Function, Any, Any) dbnksok9ut
+5794(Function, Any, Any, Any) nqob7n7av3
 5795 wqcalkmz68
 5795(IOBuffer, Union{Nothing,IO}) uynjfmobve
 5796 zxqoxki24j library/reference.gl
@@ -2736,7 +2739,8 @@ write(String, Vector{UInt8}) bppop5584i
 8934 klcqg8uplb
 8934(Char) w2m8u8phur
 8935 kixaws8eyn
-8935(AbstractString) mysrc5538d
+8935(AbstractString, Any) yvib6y0ctp
+8935(IO, AbstractString, Any) v6k8g7ehje
 8936 ywzf6n921f
 8936(AbstractString, Any) x4as4n33x2
 8936(Any) leohx3r8k1
@@ -3373,3 +3377,19 @@ write(String, Vector{UInt8}) bppop5584i
 9621 ageeu8kze5
 9621() asfb0fdpmt
 9621(IO) jea8av0ir0
+9622 d2yi2l6nn5
+9622(Char) euu4ufbbho
+9623 wfoo1ybkpq
+9623(Char, AbstractVector) zksndeetfd
+9623(Char, Union{AbstractString,Char,Tuple,7070}) deq5u69lar
+9624 vznpbuxryu
+9624(IO, String, Int, Int) yebe34nv9o
+9625 t9sbdn2m7y
+9625(String, Int) nwalh90eea
+9626 kda56210w3
+9626(Union{Nothing,Char}) ojrue4c0jc
+9627 ez512om5hr
+9627(Union{Nothing,Char}) witf6426bz
+9628 jhcuywyckp
+9628(Float64) zyzymflei8
+9628(Int) h0ju1u44lo

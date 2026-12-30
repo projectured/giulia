@@ -31,7 +31,8 @@ const COUNT_BODIES = [["return string($(join(("repeat($text, $count), \"|\"" for
                       "return repeat(\"ab\", Int8(-1))"; "return repeat('a', open_count(-1))"]
 "The texts without the module of a type, and with one text for a wrong count of copies."
 forget_differences(text) = replace(text, "Base.CodeUnits" => "CodeUnits", r"can't repeat a .* -1 times|the number of copies of a text is negative" => "a wrong count")
-const CHARACTER_CALLS = [["ismalformed(first($text))" for text in ["String(UInt8[$bytes])" for bytes in ("0x61", "0xc3, 0xa9", "0xff", "0x80", "0xc3", "0xc0, 0x80", "0xc1, 0xbf", "0xc0", "0xe0, 0x80, 0x80", "0xe0, 0xa0, 0x80", "0xe0, 0x80", "0xe2, 0x82", "0xed, 0xa0, 0x80", "0xf0, 0x80, 0x80, 0x80", "0xf0, 0x90, 0x80, 0x80", "0xf4, 0x90, 0x80, 0x80", "0xf8")]];
+const CHARACTER_CALLS = ["'a' in \"plan\""; "'x' in \"plan\""; "'é' in SubString(\"café\", 2)"; "'a' in \"\""; "'a' in 'a'"; "'a' in 'b'"; "Any['a'][1] in Any[\"abc\"][1]"; "count(character -> character in \"an\", \"plan\")";
+    ["string(ismalformed(first($text)), isoverlong(first($text)))" for text in ["String(UInt8[$bytes])" for bytes in ("0x61", "0xc3, 0xa9", "0xff", "0x80", "0xc3", "0xc0, 0x80", "0xc1, 0xbf", "0xc0", "0xe0, 0x80, 0x80", "0xe0, 0xa0, 0x80", "0xe0, 0x80", "0xe2, 0x82", "0xed, 0xa0, 0x80", "0xf0, 0x80, 0x80, 0x80", "0xf0, 0x90, 0x80, 0x80", "0xf4, 0x90, 0x80, 0x80", "0xf8")]];
     ["isvalid(Char, $number)" for number in (-1, 0, 65, 55295, 55296, 57343, 57344, 1114111, 1114112)];
                          ["isvalid(Char, $type($number))" for type in ("UInt32", "Int32") for number in (0, 65, 55295, 55296, 57343, 57344, 1114111, 1114112)]; "isvalid(Char, UInt8(255))"; "isvalid(Char, UInt32(4294967295))"]
 
@@ -71,7 +72,7 @@ const INDEX_BODY = """
 
 @testset "the bytes, the lines and the parts of a text" begin
     bodies = [[write_text_body(call, texts) for call in TEXT_CALLS for texts in TEXT_LISTS]; write_body.([BYTE_CALLS; CHARACTER_CALLS]); COUNT_BODIES; PLACE_BODIES]
-    @test compare_bodies(CALL_LIBRARY * read_groups("codeunits.gl", "eachsplit.gl"), "function open_count(count::Integer)::Integer\n    return count\nend\n", bodies; julia_head = "using Base: ismalformed\n", forget = forget_differences) == []
+    @test compare_bodies(CALL_LIBRARY * read_groups("codeunits.gl", "eachsplit.gl"), "function open_count(count::Integer)::Integer\n    return count\nend\n", bodies; julia_head = "using Base: ismalformed, isoverlong\n", forget = forget_differences) == []
 end
 
 @testset "the search with a function that waits for its text, and the places of a text" begin

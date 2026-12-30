@@ -207,6 +207,15 @@ function log10₈₃₃₂(number::Int)::Float64
     return log10(Float64(number))
 end
 
+# The logarithm with the base 2.
+function log2₉₆₂₈(number::Float64)::Float64
+    return compute_logarithm(number, 1.4426950408889634, 2.0355273740931033e-17, "log2")
+end
+
+function log2₉₆₂₈(number::Int)::Float64
+    return log2(Float64(number))
+end
+
 # The logarithm with the base e.
 function log₈₈₅₃(number::Float64)::Float64
     return compute_logarithm(number, 1.0, 0.0, "log")
