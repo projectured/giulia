@@ -86,9 +86,9 @@ const PRINT_FUNCTIONS = """
 
     function show(io::IO, value::Float32)
         if is_known_type(io, Float32)
-            write(io, string(short(shown(value, true), is_compact(io))))
+            write(io, string(short(shown(value, true), io isa IOContext && is_compact(io))))
         else
-            write(io, string(short(shown(value), is_compact(io))))
+            write(io, string(short(shown(value), io isa IOContext && is_compact(io))))
         end
     end
 
@@ -455,9 +455,10 @@ const PRINT_FUNCTIONS = """
     end
 
     function is_compact(io::IO)::Bool
+        key = :compact
         context = io
         while context isa IOContext
-            if context.key === :compact
+            if context.key === key
                 return context.value === true
             end
             context = context.next
@@ -1566,7 +1567,7 @@ function make_print_tree(program::Program, name::Int, types::Vector{Int})
     add_print_line!(body, "")
     lines = join_texts(body.lines, "\n")
     if body.has_floats
-        lines = combine_texts(["is_short = is_compact(io)\n", lines])
+        lines = combine_texts(["is_short = io isa IOContext && is_compact(io)\n", lines])
     end
     tree = read_source(program, combine_texts(["function compute", head, "\n", lines, "\nend"]))
     fields = Int[]

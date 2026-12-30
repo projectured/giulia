@@ -20,6 +20,10 @@ They come from `base/ryu/Ryu.jl` and `base/ryu/shortest.jl` of Julia 1.14, and f
 - **`%short(value, is_compact(io))` is a part of a print,** as `%shown(value)` is. The library of the print writes it: `show(io, ::Float32)`, and the branches for a float in `show(io, ::Any)` and `print(io, ::Any)`. `is_compact(io)` reads the keys as `is_limited(io)` does.
 - **The compiler decides which code needs the question.** A float that goes to an output with the type `IOBuffer`, to the standard output or into a text has the same code as before. Only an output that can be an `IOContext` needs the question. A `print` with many values asks one time for all of them.
 - **The runtime makes the digits short** (`shorten_digits` in `runtime/FloatText.c`) between the search for the shortest digits and their text. So there is one place that writes a float, and it takes one more argument.
+  The search leaves the facts that the short text needs (`DigitSearch`), so there is one search for both texts.
+- **The digits of each float come from the function for whole numbers** (`write_digits`, now in `runtime/DigitText.h`). This is more than decision 348 asks: it changes the C code of each float, also without the key. The reason is the price.
+  The question whether the output wants short floats made the print of a float to an `io::IO` 2.8 % slower. The old code found the count of the digits with one division for each digit and wrote them with a second one.
+  The proof is a comparison with stock Julia: 16,000,000 texts of random floats have no difference, half of them short, and also the 5,000,000 texts of `probe/float-copies-against-julia.jl`.
 
 ## What stays another in Julia
 
@@ -36,5 +40,23 @@ These things also depend on `:compact` in Julia, and the decision is not about t
 - [x] **Step 3:** the tests beside stock Julia ([CompactPrintTest.jl](../../test/CompactPrintTest.jl)), and the key in the random comparison `prints`. 58 values, 12,000 lines with random floats and 4,800 random values have no difference.
   The test found a fault of this work: the machine takes each kind of a part from `PART_SHOWN_VALUE` on as a value of an open type, so the short forms stand before it.
 - [x] **Step 4:** the documents.
-- [ ] **Step 5:** the measures: the print of 1,000,000 floats with the key and without it, the size of a small executable that prints one float, and the exact rows. The output without the key must not get slower, and a row that is more than 2 % worse goes to the session "Giulia coordinator".
+- [x] **Step 5:** the measures. The instructions for one value, on `main` 818b2872d and here:
+
+  | Print | `main` | here | |
+  |---|---|---|---|
+  | `print` to an `IOBuffer` | 889 | 693 | -22 % |
+  | `print` to an `io::IO`, no key | 901 | 731 | -19 % |
+  | `show` to an `io::IO`, no key | 824 | 649 | -21 % |
+  | `string(x)` | 755 | 559 | -26 % |
+  | a value of the type `Any` | 1,013 | 654 | -35 % |
+  | a struct with two floats | 3,262 | 3,084 | -5 % |
+  | a vector with three floats | 4,697 | 4,189 | -11 % |
+  | an output with `:limit` | 925 | 844 | -9 % |
+  | `print` to an output with `:compact` | 925 | 1,012 | +9 % |
+  | `show` to an output with `:compact` | 848 | 934 | +10 % |
+  | a vector to an output with `:compact` | 4,868 | 4,674 | -4 % |
+
+  On `main` the key changes nothing, so the last three rows compare a short text with a full one. A small executable that prints one float has 344,609 bytes on both sides.
+  The ten small programs and a round of the compiler: 35 of 45 rows are equal, a round needs 0.07 % more instructions, and the compiler has 0.12 % more bytes. `Fibonacci`, `Mandelbrot` and `TextWork` are one page of 4,096 bytes larger (1.2 %).
+  They print no float. The table with the names of the C functions grew by 152 bytes, and their files stood just before the end of a page. `giulia build --small` leaves this table out.
 - [ ] **Before the land:** a word of the user, the merge with `main`, the seed and the exact run.
