@@ -97,8 +97,8 @@
 <title>PC</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M1086.78,-136.03C1086.78,-136.03 958.38,-136.03 958.38,-136.03 952.38,-136.03 946.38,-130.03 946.38,-124.03 946.38,-124.03 946.38,-98.89 946.38,-98.89 946.38,-92.89 952.38,-86.89 958.38,-86.89 958.38,-86.89 1086.78,-86.89 1086.78,-86.89 1092.78,-86.89 1098.78,-92.89 1098.78,-98.89 1098.78,-98.89 1098.78,-124.03 1098.78,-124.03 1098.78,-130.03 1092.78,-136.03 1086.78,-136.03"/>
 <text xml:space="preserve" text-anchor="middle" x="1022.58" y="-121.26" font-family="Helvetica,sans-Serif" font-size="11.00">A program changes itself</text>
-<text xml:space="preserve" text-anchor="middle" x="1022.58" y="-107.76" font-family="Helvetica,sans-Serif" font-size="11.00">0 of 5 steps</text>
-<text xml:space="preserve" text-anchor="middle" x="1022.58" y="-94.26" font-family="Helvetica,sans-Serif" font-size="11.00">(step 1 is in work)</text>
+<text xml:space="preserve" text-anchor="middle" x="1022.58" y="-107.76" font-family="Helvetica,sans-Serif" font-size="11.00">1 of 5 steps</text>
+<text xml:space="preserve" text-anchor="middle" x="1022.58" y="-94.26" font-family="Helvetica,sans-Serif" font-size="11.00">(step 2 is in work)</text>
 </g>
 <!-- NC&#45;&gt;PC -->
 <g id="edge27" class="edge">
