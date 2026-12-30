@@ -28,7 +28,7 @@ load_helpers("NewServerUse")
                 build(branch = "main") = first(send("build", branch, "count_marks(Vector{String})", path)) == 0
                 count_builds() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM kept_builds")))
                 # The next build shows which texts it takes: the kept ones have other numbers of the same length.
-                mark_texts() = run_store_query(folder, "UPDATE kept_builds SET conditions = CAST(replace(replace(replace(CAST(conditions AS TEXT), '< 1000', '< 1111'), '< 2000', '< 2222'), '`SIZES`', '`Sizes`') AS BLOB)")
+                mark_texts() = run_store_query(folder, "UPDATE kept_builds SET texts = CAST(replace(replace(replace(CAST(texts AS TEXT), '< 1000', '< 1111'), '< 2000', '< 2222'), '`SIZES`', '`Sizes`') AS BLOB)")
                 find_limits() = [limit for limit in ("1000", "1111", "2000", "2222") if findfirst(codeunits("number < $limit"), read(path)) !== nothing]
                 has_constant_text() = findfirst(codeunits("the constant `SIZES`"), read(path)) !== nothing
                 set(text) = @test first(send("set", "main"; input = text)) == 0
@@ -200,7 +200,8 @@ load_helpers("NewServerUse")
                 get_count_place(bytes) = only(reinterpret(Int, bytes[end-15:end-8])) + 1
                 read_table_count(bytes) = only(reinterpret(Int, bytes[get_count_place(bytes):get_count_place(bytes)+7]))
                 remove_table_count(bytes) = (place = get_count_place(bytes); [bytes[1:place-1]; bytes[place+8:end]])
-                mark_build() = run_store_query(folder, "UPDATE kept_builds SET table_count = table_count + 1000000")
+                # It is the first number of the lists, with 4 bytes: 1000001.
+                mark_build() = run_store_query(folder, "UPDATE kept_builds SET lists = CAST(X'41420F00' || substr(lists, 5) AS BLOB)")
                 function check_edit(is_kept)
                     kept = build()
                     @test (read_table_count(kept.bytes) > 1000000) == is_kept

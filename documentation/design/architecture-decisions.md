@@ -7057,6 +7057,7 @@ assistant. A build of the whole editor searched 130,000 functions, and made the 
   writes a text.
 - **A row belongs to the program of the server, and not only to its compiler.** The rules for the list and the texts are code of the server, and a row of another server can have other parts.
 - **An edit has no work with it.** Only a build writes and reads a row.
+- **The row has six columns,** with all numbers in one value and all texts in another one. Each process that opens the store reads the text of all its tables. With a column for each part, 16 columns, each request needed 42,000 instructions more, 2.3 % of `show` of one function.
 - **Cost:** a row for each start function, branch and safety level, and at most 8 rows.
 - **Rejected: a record for the texts of each function,** as for the answers of a question. The records of 130,000 functions need more time to read than the parts of the file.
 - **Rejected: to continue the search after a new type or a new open call.** The store must then keep each method that waits for a type.

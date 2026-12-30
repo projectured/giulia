@@ -194,6 +194,8 @@ Each step lands after its own word of the owner, and step 1 does not land. **Ste
   - **An earlier comparison said that a new search is 4 to 9 % slower, and it was wrong.** Its store had the answers of two versions of the server, so the search read twice as many rows. Both servers must have a fresh copy of the same store.
   - **One of four builds after a new function needed 9.7 s.** The edit made `get_document_title` larger than 20 nodes, which is the case above.
   - **The size of a row** is 18.2 MB.
+  - **The first exact run showed a cost in each request:** 42,000 to 95,000 instructions more than on `main` (40c4241c7), so `show main wrap` was 2.3 % worse and the tests with no change beside an error 3.9 %. The cause was the text of the new table with its 16 columns, which each process reads when it opens
+    the store. The table has six columns now.
   - **The whole editor against `main` (40c4241c7), on 2026-12-30 with load 13 to 17,** in one job, the median of 4 builds each:
 
     | The build | `main` | The branch |

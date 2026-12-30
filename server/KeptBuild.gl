@@ -18,7 +18,7 @@ struct KeptBuild
     reasons::Vector{Int}                     # for each function: the number of the slot that is its reason in `kept` of `ExecutableSlots`, and that in `named`
     types::Vector{Int}                       # for each type of `ExecutableSlots`: its number, and the numbers of its reasons in `made` and in `outer`
     ended::Vector{Int}                       # the numbers of the slots in `ended` of `ExecutableSlots`
-    names::Vector{UInt8}                     # the names as the file has them, without their count
+    names::Vector{UInt8}                     # the names as the file has them, without their count; a build from the store has the conditions behind them too
     conditions::Vector{UInt8}                # the conditions as the file has them
 end
 
@@ -224,6 +224,11 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------- the store
 
+# The number that stands for a start function and a safety level in the table. `start` is the number of the name of the function in the store.
+function compute_build_hash(program::Program, start::Int)
+    return compute_stored_hash(combine_texts([make_number_text(start), " ", make_number_text(get_safety_level(program))]))
+end
+
 # The last build of a start function on a branch, or the newest one on another branch, by the same server and at the same safety level.
 function read_kept_build(bound::BoundProgram, branch::String, start::Int)
     program = bound.program
@@ -232,37 +237,61 @@ function read_kept_build(bound::BoundProgram, branch::String, start::Int)
     if name == 0
         return make_no_build()
     end
-    statement = prepare_query!(store, QUERY_KEPT_BUILD, "SELECT program, table_count, can_stay, needs, entries, slots, reasons, types, ended, names, conditions FROM kept_builds
-                               WHERE start = ? AND level = ? AND server = ? ORDER BY branch = (SELECT number FROM branches WHERE name = ?) DESC, number DESC LIMIT 1")
-    bind_number!(statement, 1, name)
-    bind_number!(statement, 2, get_safety_level(program))
-    bind_number!(statement, 3, store.server)
-    bind_text!(statement, 4, branch)
+    statement = prepare_query!(store, QUERY_KEPT_BUILD, "SELECT program, lists, texts FROM kept_builds WHERE build = ? AND server = ? ORDER BY branch = (SELECT number FROM branches WHERE name = ?) DESC, rowid DESC LIMIT 1")
+    bind_number!(statement, 1, compute_build_hash(program, name))
+    bind_number!(statement, 2, store.server)
+    bind_text!(statement, 3, branch)
     if !next_row!(statement)
         return make_no_build()
     end
-    kept = KeptBuild(read_number_column(statement, 1), read_number_column(statement, 2), read_number_column(statement, 3) != 0, read_numbers_column(statement, 4), read_numbers_column(statement, 5),
-                     read_numbers_column(statement, 6), read_numbers_column(statement, 7), read_numbers_column(statement, 8), read_numbers_column(statement, 9), read_bytes_column(statement, 10),
-                     read_bytes_column(statement, 11))
+    kept = split_build_parts(read_number_column(statement, 1), read_numbers_column(statement, 2), read_bytes_column(statement, 3))
     end_rows!(statement)
     return kept
 end
 
+# The numbers of a build as one array: the number of the slots in the table, whether the lists can stay, the size of the names, and then the size and the numbers of each list.
+function join_build_lists(build::KeptBuild)
+    numbers = [build.table_count, Int(build.can_stay), length(build.names)]
+    for list in [build.needs, build.entries, build.slots, build.reasons, build.types, build.ended]
+        push!(numbers, length(list))
+        for number in list
+            push!(numbers, number)
+        end
+    end
+    return numbers
+end
+
+# The build whose numbers are those of `join_build_lists`. `texts` has the names and then the conditions.
+function split_build_parts(program::Int, numbers::Vector{Int}, texts::Vector{UInt8})
+    lists = Vector{Int}[]
+    place = 4
+    while place <= length(numbers)
+        list = Int[]
+        for index in place + 1:place + numbers[place]
+            push!(list, numbers[index])
+        end
+        push!(lists, list)
+        place = place + 1 + numbers[place]
+    end
+    conditions = UInt8[]
+    append_part!(conditions, texts, numbers[3], length(texts) - numbers[3])
+    return KeptBuild(program, numbers[1], numbers[2] != 0, lists[1], lists[2], lists[3], lists[4], lists[5], lists[6], texts, conditions)
+end
+
 # Whether the last build of a start function on a branch had this program too, so the store has its parts.
-function has_kept_build(store::Store, branch::String, name::Int, level::Int, program::Int)
-    statement = prepare_query!(store, QUERY_COUNT_KEPT_BUILD, "SELECT COUNT(*) FROM kept_builds WHERE start = ? AND level = ? AND server = ? AND program = ? AND branch IN (SELECT number FROM branches WHERE name = ?)")
-    bind_number!(statement, 1, name)
-    bind_number!(statement, 2, level)
-    bind_number!(statement, 3, store.server)
-    bind_number!(statement, 4, program)
-    bind_text!(statement, 5, branch)
+function has_kept_build(store::Store, branch::String, hash::Int, program::Int)
+    statement = prepare_query!(store, QUERY_COUNT_KEPT_BUILD, "SELECT COUNT(*) FROM kept_builds WHERE build = ? AND server = ? AND program = ? AND branch IN (SELECT number FROM branches WHERE name = ?)")
+    bind_number!(statement, 1, hash)
+    bind_number!(statement, 2, store.server)
+    bind_number!(statement, 3, program)
+    bind_text!(statement, 4, branch)
     next_row!(statement)
     count = read_number_column(statement, 1)
     end_rows!(statement)
     return count > 0
 end
 
-# Let the store keep the parts of a build in the place of those of the last one on the branch. A program that `collect` changed meanwhile keeps nothing.
+# Let the store keep the parts of a build in the place of those of the last one on the branch. A program that `collect` changed meanwhile keeps nothing. This call is the last use of the parts.
 function keep_build_parts!(bound::BoundProgram, branch::String, start::Int, build::KeptBuild)
     program = bound.program
     store = program.store.store
@@ -271,36 +300,26 @@ function keep_build_parts!(bound::BoundProgram, branch::String, start::Int, buil
         cancel_writing!(store)
         return
     end
-    level = get_safety_level(program)
-    name = store_name!(program, start)
-    if has_kept_build(store, branch, name, level, build.program)
+    hash = compute_build_hash(program, store_name!(program, start))
+    if has_kept_build(store, branch, hash, build.program)
         cancel_writing!(store)
         return
     end
-    statement = prepare_query!(store, QUERY_DELETE_KEPT_BUILD, "DELETE FROM kept_builds WHERE start = ? AND level = ? AND branch IN (SELECT number FROM branches WHERE name = ?)")
-    bind_number!(statement, 1, name)
-    bind_number!(statement, 2, level)
-    bind_text!(statement, 3, branch)
+    statement = prepare_query!(store, QUERY_DELETE_KEPT_BUILD, "DELETE FROM kept_builds WHERE build = ? AND branch IN (SELECT number FROM branches WHERE name = ?)")
+    bind_number!(statement, 1, hash)
+    bind_text!(statement, 2, branch)
     run_statement!(statement)
-    statement = prepare_query!(store, QUERY_ADD_KEPT_BUILD, "INSERT INTO kept_builds (branch, start, level, server, program, table_count, can_stay, needs, entries, slots, reasons, types, ended, names,
-                               conditions) SELECT number, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM branches WHERE name = ?")
-    bind_number!(statement, 1, name)
-    bind_number!(statement, 2, level)
-    bind_number!(statement, 3, store.server)
-    bind_number!(statement, 4, build.program)
-    bind_number!(statement, 5, build.table_count)
-    bind_number!(statement, 6, Int(build.can_stay))
-    bind_numbers!(statement, 7, build.needs)
-    bind_numbers!(statement, 8, build.entries)
-    bind_numbers!(statement, 9, build.slots)
-    bind_numbers!(statement, 10, build.reasons)
-    bind_numbers!(statement, 11, build.types)
-    bind_numbers!(statement, 12, build.ended)
-    bind_bytes!(statement, 13, build.names)
-    bind_bytes!(statement, 14, build.conditions)
-    bind_text!(statement, 15, branch)
+    lists = join_build_lists(build)
+    append_bytes!(build.names, build.conditions)
+    statement = prepare_query!(store, QUERY_ADD_KEPT_BUILD, "INSERT INTO kept_builds (branch, build, server, program, lists, texts) SELECT number, ?, ?, ?, ?, ? FROM branches WHERE name = ?")
+    bind_number!(statement, 1, hash)
+    bind_number!(statement, 2, store.server)
+    bind_number!(statement, 3, build.program)
+    bind_numbers!(statement, 4, lists)
+    bind_bytes!(statement, 5, build.names)
+    bind_text!(statement, 6, branch)
     run_statement!(statement)
-    statement = prepare_query!(store, QUERY_DROP_KEPT_BUILDS, "DELETE FROM kept_builds WHERE number NOT IN (SELECT number FROM kept_builds ORDER BY number DESC LIMIT ?)")
+    statement = prepare_query!(store, QUERY_DROP_KEPT_BUILDS, "DELETE FROM kept_builds WHERE rowid NOT IN (SELECT rowid FROM kept_builds ORDER BY rowid DESC LIMIT ?)")
     bind_number!(statement, 1, KEPT_BUILD_COUNT)
     run_statement!(statement)
     end_writing!(store)

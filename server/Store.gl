@@ -100,9 +100,9 @@ CREATE TABLE runs (number INTEGER PRIMARY KEY AUTOINCREMENT, test INTEGER NOT NU
 CREATE UNIQUE INDEX runs_by_test ON runs (test, slots);
 -- Each result is that of a run whose machine code and names came from one state of the store.
 CREATE TABLE results (run INTEGER, codes BLOB, outcome INTEGER NOT NULL, can_be_old INTEGER NOT NULL, ending BLOB NOT NULL, reason TEXT NOT NULL, PRIMARY KEY (run, codes)) WITHOUT ROWID;
--- The parts of the last builds of executables. `server` is the hash of the server that made them. An empty array is NULL.
-CREATE TABLE kept_builds (number INTEGER PRIMARY KEY AUTOINCREMENT, branch INTEGER NOT NULL, start INTEGER NOT NULL, level INTEGER NOT NULL, server INTEGER NOT NULL, program INTEGER NOT NULL,
-    table_count INTEGER NOT NULL, can_stay INTEGER NOT NULL, needs BLOB NOT NULL, entries BLOB NOT NULL, slots BLOB NOT NULL, reasons BLOB NOT NULL, types BLOB, ended BLOB, names BLOB, conditions BLOB);
+-- The parts of the last builds of executables. `build` is the hash of the start function and the safety level, and `server` that of the server that made them. The table has few columns, because each
+-- process that opens the store reads the text of all tables.
+CREATE TABLE kept_builds (branch INTEGER NOT NULL, build INTEGER NOT NULL, server INTEGER NOT NULL, program INTEGER NOT NULL, lists BLOB NOT NULL, texts BLOB NOT NULL);
 CREATE TABLE libraries (path TEXT PRIMARY KEY, size INTEGER NOT NULL, seconds INTEGER NOT NULL, nanoseconds INTEGER NOT NULL, version INTEGER NOT NULL) WITHOUT ROWID;"
 
 const LIST_GROUPS = 1                        # things that were a group
