@@ -429,6 +429,25 @@ const MAP_PLAY = DESCRIBE_TEXT * """
         return describe(100 * counts[1] + 10 * counts[2] + counts[3])
     end
 
+    # A list whose length has an open type.
+    struct Pool <: AbstractVector{Int}
+        places::Vector{Int}
+        count::Any
+    end
+    function Base.length(pool::Pool)
+        return pool.count
+    end
+    function Base.iterate(pool::Pool, place::Int = 1)
+        if place > pool.count
+            return nothing
+        end
+        return (pool.places[place], place + 1)
+    end
+    function use_open_length(text::String)
+        doubles = asyncmap(place -> 2 * place, Pool([3, 1, 4], 2))
+        return describe(10 * doubles[1] + doubles[2])
+    end
+
     # Julia throws a `DimensionMismatch` here.
     function change_length(text::String)
         steps = String[]
@@ -1052,7 +1071,7 @@ find_calls(text, start) = [String(m.captures[1]) => "" for m in eachmatch(Regex(
         @test length(calls) == 3
         @test find_library_differences(MAP_PLAY, calls) == []
         @test find_library_differences(MAP_PLAY, calls; safety_level = 2) == []
-        @test only(run_calls(compile_program(TASK_LIBRARY * "\n" * MAP_PLAY), ["change_length" => ""])).text == "argument argument"
+        @test [result.text for result in run_calls(compile_program(TASK_LIBRARY * "\n" * MAP_PLAY), ["change_length" => "", "use_open_length" => ""])] == ["argument argument", "62"]
     end
     @testset "the timers" begin
         timer_calls = find_calls(TIMER_TEXT, "time_")

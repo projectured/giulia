@@ -96,6 +96,32 @@ function fold_changed_halves₉₆₁₆(change::C, join::F, items::A, first::In
     return fold_changed(change, join, items, first + 1, last, change(items[first]))
 end
 
+# The items of each other value that a `for` loop takes, from the first one to the last one.
+function mapreduce₉₆₁₄(change::C, join::F, items::I; init = use_first_item)::Any where {C, F, I}
+    total = init
+    is_empty = init === use_first_item
+    for item in items
+        if is_empty
+            total = change(item)
+            is_empty = false
+        else
+            total = join(total, change(item))
+        end
+    end
+    if is_empty
+        return fold_empty(change, join, items)
+    end
+    return total
+end
+
+function reduce₈₃₁₈(join::F, items::I; init = use_first_item)::Any where {F, I}
+    return mapreduce(identity, join, items; init)
+end
+
+function foldl₈₃₁₄(join::F, items::I; init = use_first_item)::Any where {F, I}
+    return mapreduce(identity, join, items; init)
+end
+
 # The result for a list without items, as in Julia: a value that changes nothing in the join, where Julia names one for the type of the items. An empty tuple has no such type.
 function fold_empty₉₆₁₇(change::C, join::F, items::A)::Any where {C, F, T, A<:AbstractVector{T}}
     return mapreduce_empty(change, join, T)
@@ -104,6 +130,14 @@ end
 function fold_empty₉₆₁₇(change::C, join::F, items::Tuple)::Any where {C, F}
     check_not_empty(0)
     return nothing
+end
+
+# Another value than a list. Julia has a result for `mapreduce(abs, max, items)` only when the items are a list.
+function fold_empty₉₆₁₇(change::C, join::F, items::I)::Any where {C, F, I}
+    if join === max
+        check_not_empty(0)
+    end
+    return mapreduce_empty(change, join, eltype(items))
 end
 
 function reduce_empty₉₆₁₈(join::F, ::Type{T}) where {F, T}

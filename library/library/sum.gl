@@ -17,9 +17,45 @@ function sum₈₂₆₅(change::F, items::A; init::Union{Nothing,Number} = noth
         A<:AbstractVector}
     if init !== nothing
         return add_to(change, items, init)
+    elseif length(items) == 0
+        return sum_no_items(change, items)
     end
-    check_not_empty(length(items))
     return add_part(change, items, 1, length(items))
+end
+
+# The items of each other value that a `for` loop takes, from the first one to the last one.
+function sum₈₂₆₅(change::F, items::I; init::Union{Nothing,Number} = nothing)::Any where {F, I}
+    total::Any = init
+    is_empty = init === nothing
+    for item in items
+        number = widen_number(change(item))
+        if is_empty
+            total = number
+            is_empty = false
+        else
+            total = total + number
+        end
+    end
+    if is_empty
+        return sum_no_items(change, items)
+    end
+    return total
+end
+
+function sum₈₂₆₅(items::I; init::Union{Nothing,Number} = nothing)::Any where {I}
+    return sum(identity, items; init)
+end
+
+# The sum when there is no item. It needs the number 0 of the type of the results, which only these functions have in Julia.
+function sum_no_items₉₆₃₀(change::C,
+                          items::I)::Any where {C<:Union{typeof(abs2),typeof(abs),typeof(identity)},
+                                                I}
+    return widen_number(change(zero(eltype(items))))
+end
+
+function sum_no_items₉₆₃₀(change::C, items::I)::Any where {C, I}
+    check_not_empty(0)
+    return nothing
 end
 
 function sum₈₂₆₅(items::Tuple)::Any

@@ -251,6 +251,25 @@ other collection. `log2` of a `Float32`.
 **The cost:** the load needs 15,292 million instructions, 0.60 % more than `small-functions`. Of six small executables, five keep their size. The one with `escape_string` gets 392 KB in place of 365 KB. An
 open `in` for the values of `keep` cost at least 113 KB more there, so the search in a list looks only at the items that are characters.
 
+## The folds of each value that a loop takes
+
+On the local branch `own-iterators` above `escape-keywords`, for a program with a list of its own type that has only `iterate`. No change of the compiler and no seed.
+
+- [x] **`any`, `all`, `count`, `minimum`, `maximum`, `extrema`, `sum`, `foldl`, `reduce` and `mapreduce`** take a set, the keys and the values of a dictionary, the parts of `eachsplit`, a range, a text, and a value of the program
+  that has only a method of `iterate`. Each one has one general method beside those for a list and a tuple.
+- [x] **`sum(abs, Int[])`** is 0, as in Julia. It threw an `ArgumentError` before.
+- [x] **`items[places]`, `collect(items)` and `asyncmap(f, items)`** take a list whose `length` has an open result type.
+- [x] **The comparison with stock Julia:** 801 calls with known and with open values, also of a number and of `nothing`, which no loop or no fold takes. The differences are in the list below.
+
+**What is not there:** `max` and `min` take only numbers, so `maximum(length, eachsplit(text))` works, and `maximum(eachsplit(text))` throws a `MethodError`. A program can not write a method of `eltype` or of
+`Base.IteratorSize`. `foldr` takes a list or a tuple. The items of a dictionary have the order in which the program added them, so `foldl(-, keys(entries))` can differ from Julia.
+
+**`all([1, 2])` is no error of the edit any more.** The run throws the `TypeError` of Julia.
+
+**The cost:** the load needs 0.23 % more than `escape-keywords`. An executable with a list or a tuple of a known type keeps its size, also with `items[places]` and `collect(items)`. An open value costs more, because each
+collection can come: `maximum(value)` 545 KB in place of 419 KB, `sum(value)` 591 KB in place of 541 KB, `reduce(+, value)` 607 KB in place of 546 KB, and `any(test, value)` 534 KB in place of 524 KB. Most of this is the
+loop over an open value, which an executable pays once.
+
 ## Outside of this list
 
 - **Packages of Julia:** `Dates`, `TOML`, `Serialization`, the logs, and the reader JuliaSyntax. Each one is a question of its own.

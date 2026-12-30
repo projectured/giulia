@@ -64,7 +64,7 @@ end
 
 # A new array with the items of a list, in the order of a loop over the list.
 function collect₇₁₂₅(items::A)::Vector{T} where {T, A<:AbstractVector{T}}
-    result = Vector{T}(undef, length(items))
+    result = Vector{T}(undef, length(items)::Int)
     place = 0
     for item in items
         place = place + 1
