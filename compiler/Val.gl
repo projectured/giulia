@@ -3,7 +3,8 @@
 # All values of `Val` have one type with one layout, 8 bytes that say what stands in the braces. `Val{:dark}` is the type of such a value only at an argument of a method and in the slot of a
 # call, where it selects the method, as `Type{Label}` does. Each place that holds the value has the type `Val`. So a `Val(name)` whose symbol only the run knows makes no type.
 #
-# A type parameter such as `K` of `f(::Val{K}) where {K}` is no type but this value. An exact code has it as a literal. A general code and the own check of a method read it from the `Val`.
+# A type parameter such as `K` of `f(::Val{K}) where {K}` is no type but this value, and the `N` of `f(::NTuple{N,Int}) where {N}` is a whole number. An exact code has it as a literal. A general
+# code and the own check of a method read it from a `Val`, also when it stands in the braces of another type, such as `Point{N,T}`.
 
 const VAL_NEEDS = "`Val` needs a symbol, a whole number or a `Bool`, "
 # A number has 59 bits in the 8 bytes of a `Val`: 2 bits say what the value is, and one marks the key of a selection (`PART_VALUE_NUMBER_LIMIT`).
@@ -27,39 +28,135 @@ function holds_val(names::TextTable, type::Int)::Bool
     return false
 end
 
-# The type parameters of a method that stand for the value in a `Val`, such as `K` of `f(::Val{K}) where {K}`.
-function list_value_parameters(names::TextTable, tree::Node, parameters::Vector{Node})
-    found = Int[]
-    for type in list_argument_nodes(tree)
-        for member in get_member_types(names, type.name)
-            if is_val_in_braces(names, member)
-                part = get_type_arguments(names, member)[1]
-                for parameter in parameters
-                    if parameter.name == part && !has_number(found, part)
-                        push!(found, part)
-                    end
-                end
+# What a type parameter stands for, as its places in the types say it. In the braces of a struct without a field of this type, such as `Tag{K}`, it can be a type and a value.
+const MEANING_OPEN = 0
+const MEANING_TYPE = 1
+const MEANING_VALUE = 2                      # the value in a `Val`: a symbol, a whole number or a `Bool`
+const MEANING_COUNT = 3                      # a whole number: the count of the parts of a tuple, or of the dimensions of an array
+
+# What a type parameter with a name stands for in a type. `visited` has the places in braces of the definitions that the search met, two numbers for each one.
+function find_meaning(program::Program, type::Int, name::Int, visited::Vector{Int})::Int
+    names = program.names
+    if type == name
+        return MEANING_TYPE
+    elseif is_limit(names, type)
+        return find_meaning(program, get_limit_type(names, type), name, visited)
+    elseif !has_braces(names, type) || count_uses(names, type, name, USE_AT_EACH_PLACE) == 0
+        return MEANING_OPEN
+    end
+    family = get_type_family(names, type)
+    parts = get_type_arguments(names, type)
+    for index in 1:length(parts)
+        meaning = MEANING_OPEN
+        if parts[index] != name
+            meaning = find_meaning(program, parts[index], name, visited)
+        elseif family == NAME_VAL
+            meaning = MEANING_VALUE
+        elseif index == 2 && (family == NAME_ABSTRACT_ARRAY || is_repeated_part(names, type))
+            meaning = MEANING_COUNT
+        elseif is_language_name(family) || is_repeated_part(names, type)
+            meaning = MEANING_TYPE
+        else
+            meaning = find_place_meaning(program, family, index, visited)
+        end
+        if meaning != MEANING_OPEN
+            return meaning
+        end
+    end
+    return MEANING_OPEN
+end
+
+# What the type parameter at a place in the braces of a struct or of an abstract type of the program stands for: its limit, the fields and the type above say it.
+function find_place_meaning(program::Program, family::Int, place::Int, visited::Vector{Int})::Int
+    for index in 1:div(length(visited), 2)
+        if visited[2 * index - 1] == family && visited[2 * index] == place
+            return MEANING_OPEN
+        end
+    end
+    push!(visited, family)
+    push!(visited, place)
+    tree = ask_tree(program, family)
+    parameters = get_type_parameters(tree)
+    if !is_type_definition(tree) || place > length(parameters)
+        return MEANING_OPEN
+    elseif parameters[place].children[1].name != NAME_ANY
+        return MEANING_TYPE
+    end
+    types = [get_supertype(tree)]
+    for parameter in parameters
+        push!(types, parameter.children[1].name)
+    end
+    if is_struct(tree)
+        for field in get_fields(tree)
+            push!(types, field.children[1].name)
+        end
+    end
+    for type in types
+        meaning = find_meaning(program, type, parameters[place].name, visited)
+        if meaning != MEANING_OPEN
+            return meaning
+        end
+    end
+    return MEANING_OPEN
+end
+
+# What a type parameter of a method stands for: the types of the arguments, the result and the types in the body say it.
+function find_tree_meaning(program::Program, node::Node, name::Int)::Int
+    for index in 1:length(node.children)
+        child = node.children[index]
+        meaning = MEANING_OPEN
+        if names_type_in_tree(child) && !is_name_of_new(program.names, child.name) && (child.kind != NODE_NAME || child.name != name || holds_type(node, index))
+            meaning = find_meaning(program, child.name, name, Int[])
+        end
+        if meaning == MEANING_OPEN
+            meaning = find_tree_meaning(program, child, name)
+        end
+        if meaning != MEANING_OPEN
+            return meaning
+        end
+    end
+    return MEANING_OPEN
+end
+
+# Whether a tree names a type parameter at the place of a value, such as `K` in `K + 1`.
+function has_value_use(node::Node, name::Int)::Bool
+    for index in 1:length(node.children)
+        child = node.children[index]
+        if child.kind == NODE_NAME && child.name == name && !holds_type(node, index) || has_value_use(child, name)
+            return true
+        end
+    end
+    return false
+end
+
+# Put the value of a type parameter at each place of a method that names it as a value: `%part(Val{K}(), 2)`, where the number is what `K` stands for. A type parameter that stands
+# for a type keeps its name, which is a type as a value. The names of the type parameters then get their types as in each type.
+function put_value_parts!(program::Program, tree::Node, parameters::Vector{Node})
+    for parameter in parameters
+        if parameter.children[1].name == NAME_ANY && has_value_use(tree, parameter.name)
+            meaning = find_tree_meaning(program, tree, parameter.name)
+            if meaning != MEANING_TYPE
+                put_value_part!(program.names, tree, parameter.name, meaning)
             end
         end
     end
-    return found
 end
 
-# Put the value that a `Val` holds at each place where the body names a type parameter for it: `%part(Val{K}(), 1)`. The names of the type parameters then get their types as in each type.
-function put_value_parts!(node::Node, names::TextTable, value_parameters::Vector{Int})
-    if node.kind == NODE_NAME && has_number(value_parameters, node.name)
-        made = make_inner_node(node, NODE_CALL, make_braces_type(names, NAME_VAL, [node.name]), Node[])
-        node.children = [made, make_inner_node(node, NODE_INTEGER, 1, Node[])]
-        node.kind = NODE_CALL
-        node.name = NAME_PART
-    elseif node.kind != NODE_TYPE_PARAMETERS
-        for child in node.children
-            put_value_parts!(child, names, value_parameters)
+function put_value_part!(names::TextTable, node::Node, name::Int, meaning::Int)
+    for index in 1:length(node.children)
+        child = node.children[index]
+        if child.kind == NODE_NAME && child.name == name && !holds_type(node, index)
+            made = make_inner_node(child, NODE_CALL, make_braces_type(names, NAME_VAL, [name]), Node[])
+            child.children = [made, make_inner_node(child, NODE_INTEGER, meaning, Node[])]
+            child.kind = NODE_CALL
+            child.name = NAME_PART
+        elseif child.kind != NODE_TYPE_PARAMETERS
+            put_value_part!(names, child, name, meaning)
         end
     end
 end
 
-# Whether a node is such a value: `%part(Val{K}(), 1)`.
+# Whether a node is such a value: `%part(Val{K}(), 2)`.
 function is_val_part(names::TextTable, node::Node)
     return node.kind == NODE_CALL && node.name == NAME_PART && is_val_call(names, node.children[1]) && has_braces(names, node.children[1].name)
 end
@@ -200,6 +297,24 @@ function write_val_in_braces!(writer::LlvmWriter, node::Node)
     index = find_number_place(list_code_parameters(program, writer.checker.slot), part)
     place = add_value!(writer, ["getelementptr i64, ptr %selected, i64 ", make_number_text(index - 1)])
     return add_value!(writer, ["load i64, ptr ", place])
+end
+
+# The value of a type parameter in a general code: `%part(Val{K}(), 2)`, with what `K` stands for behind the `Val`. The word of a type is its number, and that of a value has a mark.
+function write_parameter_value!(writer::LlvmWriter, node::Node)
+    word = write_val_in_braces!(writer, node.children[1])
+    meaning = node.children[2].name
+    if meaning == MEANING_COUNT
+        moved = add_value!(writer, ["shl i64 ", word, ", 5"])
+        return add_value!(writer, ["ashr i64 ", moved, ", 5"])
+    end
+    type_type = "0"
+    if meaning == MEANING_OPEN
+        type_type = get_type_number!(writer, NAME_TYPE_TYPE)
+    end
+    get_type_number!(writer, NAME_VAL)
+    value = write_converted!(writer, add_value!(writer, ["insertvalue ", get_llvm_type!(writer.checker, NAME_VAL), " zeroinitializer, i64 ", word, ", 0"]), NAME_VAL, NAME_ANY)
+    note_node!(writer, node)
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_READ_PART), "(ptr %table, ptr ", value, ", i64 ", type_type, ")"])
 end
 
 # The 8 bytes of a `Val` with a literal: a symbol, a whole number or a `Bool`.

@@ -80,6 +80,8 @@ A task does not hold the lock of the store during the three long works:
 The server refuses `write-seed`, `build`, and the commands of the instances `start`, `evaluate`, `update`, `forget`, `stop` and `instances`. The
 answer says that only the server in the language has them
 ([decision 84](../../design/architecture-decisions.md#84-only-the-server-in-the-language-writes-a-seed-or-an-executable)).
+Its `compare` gives the lines of all changes and no other form, and its queries do not have the option `--reached-by`
+([decision 225](../../design/architecture-decisions.md#225-a-comparison-of-two-branches-is-complete-in-the-form-that-fits)).
 
 ## The files
 

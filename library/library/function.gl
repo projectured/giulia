@@ -5,7 +5,7 @@ function Base.:(|>)(value, f)
     return f(value)
 end
 
-function identity₆₈₇₂(value)
+function identity₆₈₇₂(value::T)::T where {T}
     return value
 end
 
@@ -243,7 +243,7 @@ function findnext₈₂₅₂(test::F, items::A, place::Int)::Union{Nothing,Int}
 end
 
 # The place of the last item at a place or before it for which the test is `true`, or `nothing`.
-function findprev₉₄₇₉(test::F, items::A, place::Int)::Union{Nothing,Int} where {F<:Function,
+function findprev₉₆₁₀(test::F, items::A, place::Int)::Union{Nothing,Int} where {F<:Function,
         A<:AbstractVector}
     next = place
     while next >= 1

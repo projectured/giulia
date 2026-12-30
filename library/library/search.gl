@@ -88,11 +88,11 @@ function findfirst₆₈₇₅(pattern::P,
     return findnext(pattern, text, 1)
 end
 
-function findprev₉₄₇₉ end
+function findprev₉₆₁₀ end
 
 # The place of the last character at a place or before it for which the test is `true`, or `nothing`. The place 0 and the one behind the last byte are places
 # where a search finds nothing.
-function findprev₉₄₇₉(test::F, text::S, place::Int)::Union{Nothing,Int} where {F<:Function,
+function findprev₉₆₁₀(test::F, text::S, place::Int)::Union{Nothing,Int} where {F<:Function,
         S<:Union{String,SubString{String}}}
     if place == 0 || place == ncodeunits(text) + 1
         return nothing
@@ -108,7 +108,7 @@ function findprev₉₄₇₉(test::F, text::S, place::Int)::Union{Nothing,Int} 
 end
 
 # The search for a character can also start in the middle of one, as in Julia.
-function findprev₉₄₇₉(character::Char, text::S,
+function findprev₉₆₁₀(character::Char, text::S,
                       place::Int)::Union{Nothing,Int} where {S<:Union{String,SubString{String}}}
     if place == 0 || place == ncodeunits(text) + 1
         return nothing
@@ -123,19 +123,19 @@ function findprev₉₄₇₉(character::Char, text::S,
     return nothing
 end
 
-function findprev₉₄₇₉(test::Fix2{typeof(==),Char}, text::S,
+function findprev₉₆₁₀(test::Fix2{typeof(==),Char}, text::S,
                       place::Int)::Union{Nothing,Int} where {S<:Union{String,SubString{String}}}
     return findprev(test.x, text, place)
 end
 
-function findprev₉₄₇₉(test::Fix2{typeof(isequal),Char}, text::S,
+function findprev₉₆₁₀(test::Fix2{typeof(isequal),Char}, text::S,
                       place::Int)::Union{Nothing,Int} where {S<:Union{String,SubString{String}}}
     return findprev(test.x, text, place)
 end
 
 # The last places of a text in another one, or `nothing`. The last character of the pattern stands at `place` or before it. A pattern with one character is found
 # as a character, and a longer one by its bytes. A `place` behind the end of the text is an error only for a pattern with less than two characters, as in Julia.
-function findprev₉₄₇₉(pattern::P, text::S,
+function findprev₉₆₁₀(pattern::P, text::S,
                       place::Int)::Union{Nothing,UnitRange{Int}} where {P<:Union{String,SubString{String}},
         S<:Union{String,SubString{String}}}
     count = ncodeunits(pattern)
@@ -164,7 +164,7 @@ function findprev₉₄₇₉(pattern::P, text::S,
 end
 
 # Throw the error of a place where no search to the start of a text can start.
-function check_last_place₉₄₈₀(text::S, place::Int)::Int where {S<:Union{String,SubString{String}}}
+function check_last_place₉₆₁₂(text::S, place::Int)::Int where {S<:Union{String,SubString{String}}}
     if place < 0 || place > ncodeunits(text) + 1
         throw(BoundsError(text, place))
     end

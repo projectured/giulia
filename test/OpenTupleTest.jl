@@ -672,9 +672,32 @@ const FOUND_TYPES = [
     "return choose((1, 2, 3))" => "String",
     "return (1, 2)::Tuple" => "Tuple{Int,Int}"]
 
+# When this program has no error, the language can select a method by the types in a tuple, and the `::Int` behind `add_$new_name` in `RandomShortForm.jl` must go away.
+@testset "the random programs write a type for the result of a local function that changes its variable" begin
+    write_program(result) = """
+        struct Label
+            count::Int
+        end
+        Base.:+(label::Label, parts::Tuple{Int,Int}) = 1
+        function use(count::Int)
+            total = 0
+            total += total
+            add(value) = begin
+                total += 1
+                return value
+            end
+            total = $result
+            return total
+        end
+        """
+    @test only(find_errors(ask_about(write_program("add(count)"))))[3] ==
+          "only the run knows whether +(Any, Any) fits +(Label, Tuple{Int,Int}), and a call selects no method by the types in a tuple yet; test value 2 with `isa Tuple{Int,Int}` first"
+    @test find_errors(ask_about(write_program("add(count)::Int"))) == []
+end
+
 const FOUND_ERRORS = [
     "return get_steps()[0]" => "get_steps() gives Tuple{Vararg{Int}}, which has no part 0",
-    "return (nothing..., 1)" => "`...` needs a tuple, a pair, an array, a text, a character or a number, nothing gives Nothing",
+    "return (nothing..., 1)" => "`...` needs a tuple, a pair, an array, a text, a character, a number or a value with an `iterate`, nothing gives Nothing",
     "steps = get_steps()\nsteps[1] = 5\nreturn steps" => "the parts of a tuple can not change; make a new tuple",
     "return take((1, \"a\"))" => "there is no take(Tuple{Int,String}); take exists as take(Tuple{Vararg{Int}})",
     "return choose(get_steps())" =>

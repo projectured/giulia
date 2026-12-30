@@ -367,7 +367,7 @@ const SPREAD_ERRORS = [
     "error((\"a\", 1)...)" => "`error` needs 1 values",
     "return (+)((1,)...)" => "`+` needs two values",
     "return (+)([1, 2]...)" => "the call of `+` with a list whose count only the run knows is not in the language yet",
-    "return pair(nothing...)" => "`...` needs a tuple, a pair, an array, a text, a character or a number, nothing gives Nothing"]
+    "return pair(nothing...)" => "`...` needs a tuple, a pair, an array, a text, a character, a number or a value with an `iterate`, nothing gives Nothing"]
 
 @testset "the errors of a call with a list" begin
     @test [body => found for (body, expected) in SPREAD_ERRORS for found in [find_body_errors(body, SPREAD_METHODS)] if found != [expected]] == []

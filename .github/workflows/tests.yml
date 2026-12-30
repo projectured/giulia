@@ -47,7 +47,7 @@ jobs:
           # The numbers are the medians of nine entries of one day.
           times=' questions 780 proof 550 type-parameters 500 memory 490 executables 485 prints 370 builds 365 orders 295 loads 265 collect 235 binder 210 reports 210
             queries 205 harmless 195 merges 185 programs 170 conditions 140 keyword-lists 140 tasks 140 properties 135 agents 130 operations 130 again 125
-            patterns 115 texts 115 exchange 110 forms 110 kills 110 obstacles 100 scopes 100 histories 90 servers 90 store 90 instances 80 field-renames 75
+            patterns 115 texts 115 exchange 110 forms 110 kills 110 list-rules 120 obstacles 100 scopes 100 histories 90 servers 90 store 90 instances 80 field-renames 75
             files 70 git-merges 70 structs 70 repeats 65 own-errors 60 small-merges 55 executable-tasks 45 list-arguments 45 numbers 45 queues 45 git-moves 40
             program-merges 40 '
           times=$(tr -s '\n ' ' ' <<< "$times")

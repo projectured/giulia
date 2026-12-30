@@ -566,7 +566,11 @@ function make_unmarked_code(maker::WrittenMaker, node::Node)::Any
         return make_update_code(maker, node)
     elseif kind == NODE_BREAK
         return make_code("break", Any[])
-    elseif kind == NODE_BLOCK
+    elseif kind == NODE_BLOCK && !is_enclosed_assignment(node)
+        if node.name == NAME_SEMICOLON
+            # A comment in `(first; second)` belongs to the statement around it.
+            return make_code("block", make_codes(maker, node.children))
+        end
         return make_code("block", make_list_codes(maker, node.children, node.first, false))
     elseif is_maintained_condition(node)
         return make_maintained_code(maker, node)
@@ -962,6 +966,14 @@ function make_for_code(maker::WrittenMaker, node::Node)
         return make_code("for", Any[places[1], make_code(maker, block)])
     end
     return make_code("for", Any[make_code("block", places), make_code(maker, block)])
+end
+
+# Julia keeps a function with the word `function` and a `$` in a block there.
+function stands_in_block(maker::WrittenMaker, variable::Node)
+    if variable.kind == NODE_CLOSURE
+        return is_word_at(get_code_text(maker), variable.first, "function")
+    end
+    return variable.kind == NODE_NAME && length(maker.quoted) > 0 && is_value_mark(get_text(maker.names, variable.name))
 end
 
 # The name before the `->` in a `provides`. It can stand in parentheses, and with a `,` behind it, it is a tuple.
