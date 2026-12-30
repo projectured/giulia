@@ -143,8 +143,8 @@ As in plan A, a function of the library comes in when a program needs it, as our
 
 - **A task has a stack of its own** in the memory of the process. It reserves 4 MB of addresses, and it takes memory only for the pages that it uses. The page behind the end is closed, so a full stack gives the
   exception of plan C. A new task gets the stack of one that ended.
-- **The number of threads** comes from `--threads`, as in Julia, and it is 1 without it. The pools `:default` and `:interactive` work as in Julia. Julia 1.12 changed its default to two threads,
-  so [section 24](#how-many-threads-a-program-has) asks the owner about the number without the option.
+- **The number of threads** comes from `--threads`, as in Julia. Without it, a program has the two threads of Julia since version 1.12: one in the pool `:interactive` for the first task, and one in `:default`
+  (the owner, 2026-12-30, [section 24](#how-many-threads-a-program-has)). The pools work as in Julia.
 - **`@async` stays on the thread of its parent.** So two such tasks never run at the same time, and one gives way only when it waits. The editor depends on this. A task of `@spawn` goes to each free thread.
 - **Scoped values.** A new task gets those of the task that started it (plan C).
 - **An exception that ends a task** comes out of `wait` and `fetch` as a `TaskFailedException`, as in Julia.
@@ -371,7 +371,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   [Section 22](#22-programs-streams-sockets-and-watched-folders-step-4) has the design and its five parts.
   *Done when* each function of section 4 has a test, and a test that starts a program has an error without `declares(outside_effect)`.
 - [ ] **Step 5: threads.** `@spawn`, the pools, atomic values, the search and the table of selections with many threads, and `--threads`.
-  [Section 24](#24-threads-step-5) has the design and its eight parts, which wait for the word of the owner.
+  [Section 24](#24-threads-step-5) has the design and its eight parts. The owner ordered the build of part 1 on 2026-12-30. The other parts wait for the open arenas and the word of the owner.
   The turns of 10,000 checks in a test come here, for the tasks of `@spawn`. A `while` loop will read a page and count no passes
   ([the plan of the speed](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md)). So the read of an atomic value counts as a check, and also `istaskdone`, `isready`, `isopen` and
   `islocked`. If they do not count, `while !istaskdone(task) end` holds the only thread of a test for ever (a proposal of the assistant).
@@ -1916,9 +1916,8 @@ The limits are proposals of the assistant, and nobody measured them yet.
 
 ## 24. Threads: step 5
 
-**Status: a design in text. Nothing of it is built.** The owner ordered it on 2026-12-30, before step 6 is built. The points below are proposals of the assistant, except where they name the owner. Two questions are open:
-[how many threads a program has](#how-many-threads-a-program-has), and [a task on one given thread](#a-task-on-one-given-thread). Nothing starts before the open arenas are on `main`, and each start needs a new word of the owner.
-Only [part 1](#the-parts-of-step-5) does not need the arenas.
+**Status: a design in text. Nothing of it is built.** The owner ordered it on 2026-12-30, before step 6 is built. On the same day the owner decided [how many threads a program has](#how-many-threads-a-program-has) and [a task on one given thread](#a-task-on-one-given-thread),
+and ordered the build of [part 1](#the-parts-of-step-5). All other points below are proposals of the assistant, except where they name the owner. The parts 2 to 8 wait for the open arenas on `main`, and each of them needs a new word of the owner.
 
 ```julia
 function count_all_words(paths::Vector{String})::Int
@@ -1939,7 +1938,7 @@ Today the reader refuses `@spawn`, because all tasks of a program share one thre
 
 ### How many threads a program has
 
-**An open question for the owner.** Section 5 says "it is 1 without it". This was right for older versions of Julia. Since version 1.12, Julia without an option has two threads: thread 1 runs the first task, in the pool `:interactive`, and
+**The owner chose way A on 2026-12-30:** without an option, a program has the threads of Julia. Before, section 5 said that it has one. This was right for older versions of Julia. Since version 1.12, Julia without an option has two threads: thread 1 runs the first task, in the pool `:interactive`, and
 thread 2 runs the tasks of `@spawn`, in the pool `:default`.
 
 ```julia
@@ -1952,7 +1951,7 @@ end
 
 | | Way | Price |
 |---|---|---|
-| A, the proposal | As Julia: `--threads 1,1` is the default. A thread starts when a task needs it, so a program without `@spawn` has one thread. | A program that forgot a lock can give a wrong result without any option, or break its memory and stop, as in Julia. |
+| **A, chosen** | As Julia: `--threads 1,1` is the default. A thread starts when a task needs it, so a program without `@spawn` has one thread. | A program that forgot a lock can give a wrong result without any option, or break its memory and stop, as in Julia. |
 | B | One thread until somebody gives `--threads`. | A program behaves in another way than in Julia. |
 
 **With each way:**
@@ -2117,7 +2116,7 @@ state = @atomic progress.state
 
 ### A task on one given thread
 
-**An open question for the owner.** The editor runs a tool call on a thread of its own, so that the window goes on. Julia has no public function for it, so the editor calls a C function of the inside of Julia:
+**The owner chose way A on 2026-12-30.** The editor runs a tool call on a thread of its own, so that the window goes on. Julia has no public function for it, so the editor calls a C function of the inside of Julia:
 
 ```julia
 task = Task(work)
@@ -2128,7 +2127,7 @@ schedule(task)
 
 | | Way | Price |
 |---|---|---|
-| A, the proposal | Giulia takes these lines. `Task` gets the field `sticky`, and the library gets `Threads.threadpooltids` and `Threads._spawn_set_thrpool`. The run process has a function of its own with the name `jl_set_task_tid`. | One name of the inside of Julia. A `ccall` of each other `jl_` function stays an error. |
+| **A, chosen** | Giulia takes these lines. `Task` gets the field `sticky`, and the library gets `Threads.threadpooltids` and `Threads._spawn_set_thrpool`. The run process has a function of its own with the name `jl_set_task_tid`. | One name of the inside of Julia. A `ccall` of each other `jl_` function stays an error. |
 | B | The converter writes a call of a function of Giulia in their place. | One more replacement, and [the converter](the-converter-is-a-tool-of-giulia.md) wants to have none. |
 | C | The editor changes. | Julia has no other way, so a tool call loses its thread. |
 
@@ -2189,7 +2188,7 @@ The storage is a dictionary in the object `Task`, which the first use makes. Onl
 The number is fixed. Each part ends with green tests, the documents up to date and one commit. Each start and each land needs the word of the owner. The parts 2 to 8 wait until the open arenas and two more branches are on `main`, which part 2 names.
 
 - [ ] **Part 1: the names, with one thread.** `task_local_storage`, `Threads.@spawn` as a task of the one thread, `threadid`, `nthreads`, `threadpool`, `threadpooltids`, `sticky` and the two functions of [the given thread](#a-task-on-one-given-thread), `Threads.Atomic`, and `@atomic`.
-  All answers are those of Julia with `--threads=1,0`. This part waits for nothing but the word of the owner, and it can come in two lands: the storage, and the rest with a new seed.
+  All answers are those of Julia with `--threads=1,0`. **The owner ordered it on 2026-12-30.** It waits for no other branch, and it can come in two lands: the storage, and the rest with a new seed.
   *What it brings:* the converter of the editor writes functions of its own today, because these names are missing. 3 of them put a task on a given thread, and 8 are there only because Giulia has no storage of a task. All 11 go away, and so do the rule that makes
   `@async` from `@spawn` (`has_one_thread`) and the converter's own form of `Threads.Atomic`.
   *Done when* each name gives the result of stock Julia, and the converter has none of these left.
