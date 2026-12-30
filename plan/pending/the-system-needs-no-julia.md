@@ -1207,12 +1207,14 @@ The number of parts is fixed. Each part ends with its tests green, the documents
   - **The second try was red too** (2026-12-30, run 52667549552, part 3 of 4): 36 of the 38 files of this part passed in 11 minutes, and `main` did not change. Two tests did not pass:
     - *`test_forms_after_changed_equality` reached the 1 s.* The run with 0.3 s had named it and three others, and the assistant left them as they were. A limit says only yes or no, and it changes with the load of the computer. So a changed copy
       of the server now wrote the processor time of each test. The 883 of the 1,191 tests that need more than 0.02 s need 42 s together. 8 of them needed more than 0.2 s and none more than 0.25 s, when the computer had little other work. The tests above 0.2 s are in two or three parts
-      now: the forms and the errors of an own comparison, the values of an executable, an index that is no number, and the agent that does not read. The write of the large log of `KeeperTest.gl` is in another process.
+      now, and no test needs more than 0.19 s: the forms and the errors of an own comparison, the values of an executable, an index that is no number, and the agent that does not read. The write of the large log of `KeeperTest.gl` is in another process.
       The same test needs up to 1.5 times as long when the computer has much other work.
     - *`test_end_of_process_that_writes_results` looked at a wrong process.* It ends the process that writes the results of the tests, and it took the first process that holds the lock of the store. The process of the request
       also holds this lock, for the short time in which it writes the edit. On a slow computer the test saw this one. The server was right. A trigger that makes the write of the edit slow gives the same error on the computer of the owner.
       The test now takes a process that used 0.1 s of processor time while it held the lock (`wait_for_slow_writer`). A process of a small edit uses at most 0.006 s with the lock (60 edits), and the slow write of the test needs minutes.
-      So neither a slow computer nor a load changes which process the test finds, because both numbers are processor time. With 0.5 s in place of 0.1 s, the part `ServerStoreProgramTest` went over its limit of instructions. With 0.1 s it needs 86 % of the limit, and before this repair it needed 71 %.
+      So neither a slow computer nor a load changes which process the test finds, because both numbers are processor time. With 0.5 s in place of 0.1 s, the part `ServerStoreProgramTest` went over its limit of instructions. With 0.1 s it needed 86 to 98 % when it ran alone.
+      The rest came from the tests of the profile: five of them work for one second each, and one second of a simple loop counts up to 35 G instructions, 8 % of the limit. Their program now divides in each step, so it works as long
+      with fewer instructions, and the part needs 74 % alone.
   - **Six more files have tests in Giulia:** what an update of an instance keeps and refuses (`InstanceUpdateTest`, 59 tests, from the second half of `InstanceCommandTest.jl`), the uses of a field that only the run finds (`FieldUseTest`, 70,
     from the first half of `FieldNameServerTest.jl`), own operations (`OwnOperationTest`, 13, `OperationErrorTest`, 13, and `CallMethodTest`, 13, from `OperationServerTest.jl`), and the short forms (`ShortFormServerTest`, 2). A constant that
     holds a struct is in `ComputedConstantServerTest.gl`, and a struct that becomes mutable is in `TypeQuestionServerTest.gl`. `server-tests` has 1,205 tests.
@@ -1327,6 +1329,10 @@ of the library again. In a store, each function is compiled once. So the convert
    - The direct form: `giulia build` makes one executable from the tests of a program, and each test runs in a process of its own.
 5. **The calls that stop, and the functions that the checker refuses,** stay in the converted tests that ask the compiler. A Julia test names each one with its message, and the converter keeps such a check. The 43 calls that break a
    declaration are the exception: the Julia test has no line for them, because both sides stop. So the check of these five programs stays in the converted form, with the answers of the record.
+
+*A check of the record* (2026-12-30): 26 of the 307 test sets that lose a check to a recorded program had no program in the first record, because the script that makes the record stopped at an earlier line of the test set. So those checks would
+be gone without a word. The script now runs only the statements that a recorded check needs, and it shows each error. The script also records the test of the library of the tasks now. So 304 of 308 test sets have programs, and there are 446 programs in
+place of 420. Of the four that are left, three compare the summary of a method with a run at level 2, and one makes random texts. They go to part 5. The script that takes the recorded checks out of a test set does it only when the list of the record has this test set.
 
 *The cost, measured:* all programs, one after the other, need 650 s of a server on the computer of the owner, with other work beside it. The Julia files that go away need 5,692 s at GitHub.
 

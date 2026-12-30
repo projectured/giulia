@@ -2,11 +2,17 @@
 #
 # The memory of a run is the same in each run, so its shares have exact values. The times differ, so a test of them checks the function that does almost all work.
 
-# Almost all time goes into `find_word`, and in `run_fault` into a function of C.
+# Almost all time goes into `find_word`, and in `run_fault` into a function of C. Each step of `find_word` waits for a division, so a second of the profile has few instructions, and the
+# limit of the test file counts them.
 const REPORT_PROGRAM = """
     const REPORT_LIBC = \"libc.so.6\"
     function find_word(text::String, word::String)
+        rest = 1
         for place in 1:(ncodeunits(text) - ncodeunits(word) + 1)
+            rest = rem(rest * 31 + place, ncodeunits(text)) + 1
+            if rest < 1
+                return rest
+            end
             index = 1
             while index <= ncodeunits(word) && codeunit(text, place + index - 1) == codeunit(word, index)
                 index = index + 1
@@ -20,7 +26,7 @@ const REPORT_PROGRAM = """
     function count_words(text::String)
         count = 0
         for word in [\"dog\", \"fox\", \"bird\"]
-            for round in 1:100
+            for round in 1:25
                 if find_word(text, word) > 0
                     count = count + 1
                 end
