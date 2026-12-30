@@ -1,0 +1,293 @@
+abstract type Shape end
+struct Circle <: Shape
+    size::Int
+end
+struct Square <: Shape
+    size::Int
+end
+struct Skipper
+    limit::Int
+end
+function Base.iterate(skipper::Skipper)
+    return (0, (nothing, 1))
+end
+function Base.iterate(skipper::Skipper, state::Tuple{Nothing,Any})
+    return (1, (state[2], state[2]))
+end
+function Base.iterate(skipper::Skipper, state::Tuple{Int,Int})
+    if state[1] >= skipper.limit
+        return nothing
+    end
+    return (state[1] + 1, (state[1] + 1, state[2]))
+end
+function join_all(items)::String
+    text = ""
+    for item in items
+        text = string(text, item, ",")
+    end
+    return text
+end
+function test_loop()::Bool
+    return join_all(Skipper(4)) == "0,1,2,3,4,"
+end
+function test_collect()::Bool
+    total = 0
+    for (index, item) in enumerate([1, 2])
+        for step in Skipper(index)
+            total += step * item
+        end
+    end
+    return total == 7
+end
+struct Grid{T}
+    values::T
+end
+function Grid(pair::Tuple{T,T}) where {T}
+    return Grid{Tuple{T,T}}(pair)
+end
+function describe(grid::Grid{Tuple{Int,Int}})::String
+    return "ints"
+end
+function describe(grid::Grid{<:Tuple})::String
+    return "tuple"
+end
+function describe(grid::Grid)::String
+    return "other"
+end
+function hide(value)::Any
+    return value
+end
+function test_grid()::Bool
+    return describe(hide(Grid((1, 2)))) == "ints" && describe(hide(Grid(("a", 2)))) == "tuple" && describe(hide(Grid(3))) == "other"
+end
+function area(pair::Tuple{Vararg{Shape}})::Int
+    total = 0
+    for shape in pair
+        total += shape.size
+    end
+    return total
+end
+function area(pair::Tuple{})::Int
+    return -1
+end
+function area(pair::Tuple{Circle,Vararg{Circle}})::Int
+    return 100
+end
+function test_area()::Bool
+    list = Any[(), (Circle(1),), (Square(2), Circle(3)), (Circle(1), Circle(2))]
+    return [area(item) for item in list] == [-1, 100, 5, 100]
+end
+function test_map()::Bool
+    list = Any[(), (Circle(1),), (Square(2), Circle(3)), (Circle(1), Circle(2))]
+    return map(area, ((), (Circle(1),), (Square(2), Circle(3)))) == (-1, 100, 5) && sum(area, list) == 204
+end
+function test_sort()::Bool
+    list = Any[(Square(2), Circle(3)), (), (Circle(1),)]
+    return [area(item) for item in sort(list; by = area)] == [-1, 5, 100]
+end
+function kind(; pair = hide((1, "a")))::String
+    return name_pair(pair)
+end
+function name_pair(pair::Tuple{Int,String})::String
+    return "right"
+end
+function name_pair(pair::Tuple{Int,Int})::String
+    return "ints"
+end
+function name_pair(pair)::String
+    return "any"
+end
+function test_keyword()::Bool
+    return kind() == "right" && kind(; pair = hide((1, 2))) == "ints" && kind(; pair = (1, 2.0)) == "any"
+end
+function test_field()::Bool
+    pairs = Dict{Any,Any}("a" => (1, 2), "b" => (1, "x"), "c" => 5)
+    return [name_pair(pairs[key]) for key in ["a", "b", "c"]] == ["ints", "right", "any"]
+end
+function test_pair_key()::Bool
+    text = ""
+    for (key, value) in Dict{Any,Any}((1, 2) => (1, "x"))
+        text = string(text, name_pair(key), name_pair(value))
+    end
+    return text == "intsright"
+end
+function first_or(pair::Tuple{Int,Vararg{Any}}, other)::String
+    return "int"
+end
+function first_or(pair::Tuple{Any,Vararg{Any}}, other::Tuple{})::String
+    return "any"
+end
+function first_or(pair::Tuple, other)::String
+    return "tuple"
+end
+function test_two()::Bool
+    list = Any[(1,), ("a",), ()]
+    text = ""
+    for item in list
+        for other in Any[(), 1]
+            text = string(text, try_first(item, other), ",")
+        end
+    end
+    return text == "none,int,any,tuple,tuple,tuple,"
+end
+function try_first(item, other)::String
+    try
+        return first_or(item, other)
+    catch exception
+        if exception isa MethodError
+            return "none"
+        end
+        return "other"
+    end
+end
+
+struct Point
+    x::Float64
+    y::Float64
+end
+function Base.convert(::Type{Point}, pair::Tuple{Real,Real})
+    return Point(pair[1], pair[2])
+end
+function Base.convert(::Type{Point}, pair::Tuple{Symbol,Real})
+    return Point(pair[2], -1.0)
+end
+function Base.convert(::Type{Point}, pair::@NamedTuple{x::Int,y::Int})
+    return Point(pair.x, pair.y)
+end
+struct Line
+    first::Point
+    last::Point
+end
+mutable struct Pen
+    place::Point
+end
+function draw(place)::Point
+    return place
+end
+const PLACES = Any[(1, 2), (:up, 3), (x = 4, y = 5), Point(6, 7), (1.5, 2)]
+function write_points(points)::String
+    text = ""
+    for point in points
+        text = string(text, point.x, ":", point.y, " ")
+    end
+    return text
+end
+function test_push()::Bool
+    points = Point[]
+    for place in PLACES
+        push!(points, place)
+    end
+    return write_points(points) == "1.0:2.0 3.0:-1.0 4.0:5.0 6.0:7.0 1.5:2.0 "
+end
+function test_field_convert()::Bool
+    return write_points([Pen(place).place for place in PLACES]) == "1.0:2.0 3.0:-1.0 4.0:5.0 6.0:7.0 1.5:2.0 "
+end
+function test_field_write()::Bool
+    pen = Pen(Point(0, 0))
+    points = Point[]
+    for place in PLACES
+        pen.place = place
+        push!(points, pen.place)
+    end
+    return write_points(points) == "1.0:2.0 3.0:-1.0 4.0:5.0 6.0:7.0 1.5:2.0 "
+end
+function test_result_convert()::Bool
+    return write_points([draw(place) for place in PLACES]) == "1.0:2.0 3.0:-1.0 4.0:5.0 6.0:7.0 1.5:2.0 "
+end
+function test_line()::Bool
+    line = Line(PLACES[1], PLACES[2])
+    return line.first.y == 2.0 && line.last.x == 3.0
+end
+function test_dictionary()::Bool
+    points = Dict{String,Point}()
+    for (index, place) in enumerate(PLACES)
+        points[string(index)] = place
+    end
+    return points["2"] === Point(3, -1) && points["3"] === Point(4, 5) && get(points, "9", (1, 2)) === (1, 2) && get!(points, "9", (:up, 2)) === Point(2, -1)
+end
+function test_list_convert()::Bool
+    points = convert(Vector{Point}, PLACES)
+    return points[3] === Point(4, 5) && Point[PLACES[1], PLACES[2]][2] === Point(3, -1)
+end
+function test_filter()::Bool
+    return length(filter(place -> name_place(place) == "numbers", PLACES)) == 2 && findfirst(place -> name_place(place) == "named", PLACES) == 3
+end
+function name_place(place::Tuple{Real,Real})::String
+    return "numbers"
+end
+function name_place(place::Tuple{Symbol,T})::String where {T<:Integer}
+    return string("symbol ", name_type(T))
+end
+function name_place(place::NamedTuple)::String
+    return "named"
+end
+function name_place(place)::String
+    return "other"
+end
+function name_type(type)::String
+    return string(type)
+end
+function test_group()::Bool
+    counts = Dict{String,Int}()
+    for place in PLACES
+        name = name_place(place)
+        counts[name] = get(counts, name, 0) + 1
+    end
+    return counts == Dict("numbers" => 2, "symbol Int64" => 1, "named" => 1, "other" => 1)
+end
+function test_foreach()::Bool
+    names = String[]
+    foreach(place -> push!(names, name_place(place)), PLACES)
+    return join(names, "|") == "numbers|symbol Int64|named|other|numbers"
+end
+function test_zip()::Bool
+    names = [string(name_place(first), index) for (first, index) in zip(PLACES, [1, 2, 3, 4, 5])]
+    return names == ["numbers1", "symbol Int641", "named3", "other4", "numbers5"] || names[5] == "numbers5"
+end
+function test_reduce()::Bool
+    return reduce((text, place) -> string(text, length(name_place(place))), PLACES; init = "") == "7125" * "57"
+end
+function test_any()::Bool
+    return any(place -> name_place(place) == "other", PLACES) && !all(place -> name_place(place) == "other", PLACES) && count(place -> name_place(place) == "numbers", PLACES) == 2
+end
+function test_task()::Bool
+    tasks = [@async name_place(place) for place in PLACES]
+    return join([fetch(task) for task in tasks], "|") == "numbers|symbol Int64|named|other|numbers"
+end
+function test_channel()::Bool
+    channel = Channel(5)
+    for place in PLACES
+        put!(channel, place)
+    end
+    return join([name_place(take!(channel)) for index in 1:5], "|") == "numbers|symbol Int64|named|other|numbers"
+end
+function test_nested_list()::Bool
+    pairs = Any[Any[(1, 2), 3], Any[(:a, 2)]]
+    return name_place(pairs[1][1]) == "numbers" && name_place(pairs[2][1]) == "symbol Int64" && name_place((pairs[1][2], pairs[2][1])) == "other"
+end
+function test_iterate_pairs()::Bool
+    text = ""
+    for pair in zip(Any[1, :a], Any[2, 3])
+        text = string(text, name_place(pair), "|")
+    end
+    for pair in enumerate(Any[1.5, "a"])
+        text = string(text, name_place(pair), "|")
+    end
+    return text == "numbers|symbol Int64|numbers|other|"
+end
+
+function test_map_open()::Bool
+    pairs = (PLACES[1], PLACES[2], PLACES[3])
+    return map(name_place, pairs) == ("numbers", "symbol Int64", "named") && map(name_place, (PLACES[4], (1, hide(2)))) == ("other", "numbers")
+end
+function test_group_key()::Bool
+    groups = Dict{Any,Vector{Any}}()
+    for place in PLACES
+        push!(get!(() -> Any[], groups, (name_place(place), 1)), place)
+    end
+    return length(groups[("numbers", 1)]) == 2 && haskey(groups, ("other", 1))
+end
+function test_compose()::Bool
+    names = [f(place) for place in PLACES for f in (name_place, place -> name_place(place))]
+    return names[3] == "symbol Int64" && names[4] == "symbol Int64" && length(names) == 10
+end

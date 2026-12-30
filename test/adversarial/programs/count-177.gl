@@ -1,0 +1,41 @@
+function open_it(x)::Any
+    return x
+end
+function apply(action, x)
+    return action(x)
+end
+struct Box{T}
+    item::T
+end
+function f0(d::T) where {T}
+    v = f5(d - 1)
+    if v isa Int
+        return f0(d - 1)
+    end
+    return d
+end
+function f1(d)::Any
+    return f6(d - 1)
+end
+function f2(d::T)::T where {T}
+    if d > 2
+        v = [f3(d - 1)][1]
+    end
+    return f2(open_it(d - 1))
+end
+function f3(d::Int)::Int
+    v = apply(f0, d - 1)
+    return f5(d - 1)
+end
+function f5(d::T) where {T}
+    return Box(f1(d - 1)).item
+end
+function f6(d)::Int
+    return [f5(d - 1)][1] + 1
+end
+function test_4()
+    if open_it(true) isa Bool
+        error(string("V ", typeof(f2(3))))
+    end
+    return true
+end
