@@ -194,6 +194,20 @@ Each step lands after its own word of the owner, and step 1 does not land. **Ste
   - **An earlier comparison said that a new search is 4 to 9 % slower, and it was wrong.** Its store had the answers of two versions of the server, so the search read twice as many rows. Both servers must have a fresh copy of the same store.
   - **One of four builds after a new function needed 9.7 s.** The edit made `get_document_title` larger than 20 nodes, which is the case above.
   - **The size of a row** is 18.2 MB.
+  - **The whole editor against `main` (40c4241c7), on 2026-12-30 with load 13 to 17,** in one job, the median of 4 builds each:
+
+    | The build | `main` | The branch |
+    | --- | --- | --- |
+    | after another body | 8.20 s, 67.5 G instructions | 2.01 s, 13.9 G |
+    | after a new function | 8.30 s, 67.7 G | 2.27 s, 13.7 G |
+    | after a new function, when the search starts again (1 of the 4) | as above | 12.4 s, 44.9 G |
+    | with a new search | as above | 6.20 s, 44.8 G |
+    | without an edit | 8.10 s, 67.1 G | 1.72 s, 13.6 G |
+    | the largest memory of the server with its request | 3,423 MB | 3,225 MB |
+
+    The build of 12.4 s was the first search after the start of the server, so it read its data from the disk. Its processor time was 8.3 s.
+  - **20 random edits of the whole editor,** each with a complete build beside it: all files have the same bytes. The kinds are another value, a call less, a call more, another call, a new function, a new name and a new struct. The list stayed in 11 of the 20, and the median of these builds is 2.0 s. It did not stay
+    for the 3 new names, the 2 new structs, the 3 edits that put another call in the place of one, and 1 of the 3 edits with a call more. Two builds at the same time on two branches, three times, gave the same bytes too.
   - **Two faults that these edits showed.** The code did not have the rule of [section 3.2](#32-when-the-list-of-the-functions-stays) for the result type of a function. And the type of the result of a method had this method as its reason, so each later edit of the method led to a new search. Both are
     corrected. No comparison found a file with other bytes.
   - **The functions for the texts of values** lie in the order of the numbers of their types in the file. Before, they had the order of the search.
