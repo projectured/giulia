@@ -182,6 +182,17 @@ Each step has a land of its own, and it updates the documents of its part and [n
   - A group gets versions in step 7, when it has a list of its own. A function of the language gets them in step 3, with its place in `Base`. The own methods of such a function have versions now.
   - A definition that an agent deletes and writes again is a new thing for the store, as today. So it starts with version 1.
   - `show --version` finds the versions of all branches, and it is a merge in the memory of the request. It is refused when the version does not fit into the program any more.
+
+  **To do when `main` with the repair of the fault 387 comes into the branch.** That repair stores the program of the agent when it merges an edit of an older program. Git shows no conflict here, so `store_edit!` needs a change by hand, in this order:
+  1. `store_program!` writes the program of the agent, with an empty list as `sources`.
+  2. `keep_written_parts!` makes this program the stored one of `edited`.
+  3. Only then `write_program!` writes the merged program, with `[edited]` as `sources`.
+
+  `find_source_version!` reads the version of the source from the store. Without 2, it reads the versions of the program of `--from`, and a new text gets the number of an old one. With an empty list in 3, nothing is wrong, but the same text gets
+  two numbers. `merge_edit!` compares `edited` with its stored parts, so it comes before 2. `start_change_answer` gets `edited` too, and it must need nothing from before 2. The checks are `MergedEditTest` and the comparisons `agent-texts` and
+  `program-merges`; the last one needs edits with `--from` of an older program, which it does not have.
+
+  **The numbers of the queries** in `server/Store.gl`: when both `build-copies-parts` and `new-code-in-a-program` are on `main`, 135 to 139 become 145 to 149, and `QUERY_COUNT` becomes 149. Git shows no conflict for this either.
 - [ ] **Step 3: namespaces in the store and in the binder.** The part of a definition, the entries, the words of `Base`, the long form in the reader and the printer, the line `# namespace`, the rule for a definition with a plain
   word, and the refusal and the conflict of proposal 9. A program without a line `# namespace` stands in `Main`. This closes fault 329: the six programs of its test, and each of the 1,100 words of the library as an own function.
 - [ ] **Step 4: the operations.** `using`, `import`, `export`, `move --namespace` and `namespaces`, the links with a version, the rule for two links, and the move of a link by an edit, with its refusal (proposal 10).
