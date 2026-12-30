@@ -33,6 +33,22 @@ struct Cmd₈₃₅₅ <: AbstractCmd
     end
 end
 
+function Base.:(==)(one::Cmd, other::Cmd)::Bool
+    return one.exec == other.exec && one.env == other.env &&
+           one.ignorestatus == other.ignorestatus && one.dir == other.dir &&
+           one.flags == other.flags
+end
+
+function Base.isequal(one::Cmd, other::Cmd)::Bool
+    return one == other
+end
+
+function Base.hash(command::Cmd, seed::UInt64)::UInt64
+    return hash(command.exec,
+                hash(command.env,
+                     hash(command.ignorestatus, hash(command.dir, hash(command.flags, seed)))))
+end
+
 # A text for a program can not have a byte 0, because each one ends there.
 function check_command_text₈₃₅₆(text::String)::String
     for index in 1:ncodeunits(text)

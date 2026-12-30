@@ -27,13 +27,14 @@ end
 
 const SHOWN_REASONS = 60
 
-function print_report(output, rows, commit)
+function print_report(output, rows, commit, change = nothing)
     counted = filter(row -> row.class == "counts", rows)
     passed = count_result(counted, "passes")
     println(output, "# The tests of Julia in Giulia\n")
     println(output, "**The language: ", write_number(passed), " of ", write_number(length(counted)), " checks pass, ", write_share(passed, length(counted)), ".** Julia ", VERSION, ", Giulia ", commit, ".\n")
     println(output, write_number(count_result(counted, "refused")), " checks are refused, because Giulia does not have a feature, and ", write_number(count_result(counted, "differs")),
         " give another result than in Julia.\n")
+    change === nothing || print_change(output, change, passed)
 
     differing = filter(row -> row.result == "differs", counted)
     unknown, known = filter(row -> find_known_difference(row) === nothing, differing), filter(row -> find_known_difference(row) !== nothing, differing)
@@ -59,6 +60,19 @@ function print_report(output, rows, commit)
     # the reason of a check that can not be cut is the answer of stock Julia, which only the record has
     print_table(output, ["Class", "Reason", "Checks"],
         [[class, reason, count] for ((class, reason), count) in count_values((row.class, first(split(row.reason, ": "))) for row in outside if row.class != "can not be cut")])
+end
+
+"What changed since the night before: the count, the checks that passed there and do not pass now, and each other lost check with its first night."
+function print_change(output, change, passed)
+    before = change.before
+    difference = passed - count(has_passed, values(before.rows))
+    count_text = difference == 0 ? "As many checks pass as" : string(write_number(abs(difference)), difference > 0 ? " more" : " fewer", " checks pass than")
+    println(output, "## Since the night of ", before.date, "\n")
+    println(output, count_text, " in the night of ", before.date, before.julia == string(VERSION) ? ".\n" : ", which had Julia $(before.julia) with other test files.\n")
+    describe(row) = [write_place(row), write_code(row.check), first(replace(row.message, "|" => "\\|"), 200)]
+    print_table(output, ["Passed in this night, and does not pass now", "Code", "Giulia"], map(describe, change.stopped))
+    print_table(output, ["Passed in this night, and has no row now", "Code"], [[write_place(row), write_code(row.check)] for row in change.missing_rows])
+    print_table(output, ["Passed in an earlier night, and does not pass now", "Code", "First night without a pass"], [[write_place(row), write_code(row.check), night] for (row, night) in change.older])
 end
 
 function print_reasons(output, refused)
