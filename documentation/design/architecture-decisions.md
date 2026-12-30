@@ -6460,6 +6460,8 @@ In Julia, `missing == 1` gives `missing` and no `Bool`. The editor uses `missing
 - **A place such as `Union{Missing,Float64}` changes a number** into a `Float64`, as `Union{Nothing,Float64}` does.
 - **A type parameter beside `Missing` can stand alone** when the program has a method for `Missing` itself. `nonmissingtype(::Type{Union{Missing,T}}) where {T}` gives `T`, and only for `Missing` this `T` has no type. The method `nonmissingtype(::Type{Missing})`
   takes this call. When an edit takes this method away, the first one has the error again. The rule holds for each function and each union.
+- **A test with `===` and the only value of a type tells the type of the variable,** as `=== nothing` does, and it holds for each such type, also for a struct without fields of a program. **The owner** on 2026-12-30: "Yes, I agree with way A". So `first = size` behind `size === Absent()` gives `first` the type
+  `Absent`, and `first = 0` after it is an error that names the form `first::Any = …`, as it is behind `size isa Absent`. *Rejected for now:* `first` gets the union type of `size` by itself, and the rule only for `nothing` and `missing`.
 - **The limit:** a program method such as `==(first::Label, second)` takes `Label(1) == missing`. In Julia, this call has no winner.
 - **Shown by:** [MissingTest.jl](../../test/MissingTest.jl), and [OperationComparison.jl](../../test/OperationComparison.jl), which gives `missing` to each operation beside each other kind of value.
 

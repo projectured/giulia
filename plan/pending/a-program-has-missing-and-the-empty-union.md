@@ -147,12 +147,13 @@ proposal is to leave it out until a program needs it.
 
 ## 7. What the question for the land names
 
-**The owner decided two things:**
+**The owner decided three things:**
 
 - On 2026-12-26 at 09:12 local time: `missing` is only a mark, and an operation on it stops the program (M2). The words: "yes, missing is only a mark".
 - On 2026-12-27 at 11:00 local time: this step, on a branch. The words: "3: yes".
+- On 2026-12-30 at 13:20 local time: the rule M7. The words: "Yes, I agree with way A". Way A is the rule as it is on the branch: a test with `===` and the only value of a type tells the type of the variable. The question showed program 2 below, which `main` accepts and the branch refuses. The words do not cover the land.
 
-**Three rules have no word of the owner yet:** M6, M7, and the result type `Union{}` of E3. M6 and M7 also hold for programs without `missing`, so the examples use `Nothing` and an own struct. Each example ran on 2026-12-29 with `main` 04f3f14b3, with the
+**Two rules have no word of the owner yet:** M6, and the result type `Union{}` of E3. The question for the land names both. M6 and M7 also hold for programs without `missing`, so the examples use `Nothing` and an own struct. Each example ran on 2026-12-29 with `main` 04f3f14b3, with the
 branch after its merge, and with stock Julia 1.14.
 
 **M6: a second method takes the call that gives a type parameter no type.**
@@ -225,7 +226,7 @@ so the language would refuse less than `main`. There are two forms:
 - *Form 2: the variable gets the wide type only when its values have two types that do not join,* where the error stands today. A program that is valid today keeps its types and its code. The checker must keep the type of `size` beside the type of the value, for each assignment from a variable.
   - *What it changes:* decision P8 of the owner says that a variable with values of two types is an error, because the error shows a mistake. With `size::Any`, `first = size` and then `first = "none"` would lose this error. With a union, only the types that the text of `size` names join, so the form needs the limit: only for a union, and not for `Any`.
   - *The price for a reader:* the text of `first = size` does not show that `first` is open. `first::Union{Absent,Int} = size` does.
-- *The proposal:* land rule B as it is, because the error names the form to write. Form 2 is a step of its own, with a word of the owner. It is worth its work when the second load of the whole editor, or a later program, has methods that rule B or `isa` refuses.
+- *The answer of the owner* on 2026-12-30 is the rule as it is, because the error names the form to write. Form 2 is a step of its own, with a word of the owner. It is worth its work when the second load of the whole editor, or a later program, has methods that M7 or `isa` refuses.
 
 **A fault of the branch, repaired on 2026-12-28:** `===` with a local function was refused. Three tests of ProjecturEd have this form.
 
@@ -274,9 +275,13 @@ error in Julia too: "Tuple field type cannot be Union{}".
 
 **What the question gives beside the rules:**
 
-- *The count of the methods of ProjecturEd that rule B refuses.* The load of 2026-12-28 found none. The second load comes with the final seed.
+- *The count of the methods of ProjecturEd that the rule M7 refuses.* The load of 2026-12-28 found none. The second load comes with the final seed.
 - *The rows of the measures.* On 2026-12-28, against the `main` of that day: `set --whole` +1.43 %, `DictionaryCopies` +0.99 %, the first build +0.58 %, and `giulia` 4,248 bytes more. No row was over 2 %. The final seed gives new numbers.
-- *A risk:* `CloneTest` used 94 % of its limit on 2026-12-28. When the lands before this one use the rest, the test does not pass, and only the owner changes the limit.
+- *A fault of rule M6, repaired on 2026-12-30:* for a type parameter that only a keyword names, as in `f(item::Int; size::T) where {T}`, the branch took the method itself as the second method, and it gave no error. A new test of `main` showed it.
+- *A risk:* `CloneTest` used 94 % of its limit on 2026-12-28, and 94 to 95 % on 2026-12-30 on other branches. Its number after the merge with `main` comes first of all. When the lands before this one use the rest, the test does not pass, and only the owner changes the limit.
 - *The place:* after `six-gaps` and `simple-spellings`, because the executable of ProjecturEd needs those first.
 
-The proposal is yes to M6, to M7 and to the refused result type `Union{}`. The land needs a word of the owner of its own.
+The proposal is yes to M6 and to the refused result type `Union{}`. The land needs a word of the owner of its own.
+
+**The next merge with `main`** comes after the lands of `memory-joined` and `ten-repairs`, so the branch needs only one seed. The local branch `union-merge-trial` has a trial of 2026-12-30 with `main` ed4a9c97b, where all conflicts but the numbers of the library are solved. The rule of `main` for a list from a rule
+keeps `Missing` beside the nearest type there, as `Nothing`, and eight test files of `main` use the name `Absent` in place of `Missing`.
