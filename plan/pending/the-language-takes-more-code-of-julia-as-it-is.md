@@ -1144,6 +1144,12 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     - A function that changes the length of the list gets an `ArgumentError` in the place of the `DimensionMismatch` of Julia, which the library does not have. The random test found this case.
     - `count_processors()` is the `Sys.CPU_THREADS` of Julia, which the converter must write so. It is a function and no constant, because the number differs between two computers. It calls C, so a test needs `declares(outside_effect)` for it, and no kept result holds the number.
     - The nearest type of the results comes from the run, as for a list from a rule. So the known limit of an instance holds here too: it makes no type that no text of the program names.
+  - [x] *A range of two bytes*, such as `UInt8('A'):UInt8('Z')` (2026-12-30, branch `byte-range`). It is one of the 19 causes in the list of the HTTP package, which the owner approved as the limit of this work.
+    - `UInt8` has methods of its own beside those of `Int32`. Methods for both types with `where {T<:Union{Int32,UInt8}, R<:AbstractUnitRange{T}}` stop each call whose types only the run knows, because their bodies use `T`.
+    - `item in range` compares with the two ends, for `Int32` too. Before, it went through all items.
+    - Julia takes the sum of a range from its ends, so `sum(0x02:0x04)` is an `Int`. The sum for each list gave a `UInt64`. The comparison of 180 calls with stock Julia found this case, and also that of `sum(x for x in 0x02:0x04)`.
+    - So `sum` of a unit range of `Int`, `Int32` or `UInt8` takes the start and the length, with the formula of Julia. `sum(1:n)` needs no loop now.
+    - `sort`, `unique`, `reverse`, `view` and a part of the range give an array, as for `Int32`. The guide has this difference already.
   - *What the tests of the platform and the whole editor name as missing* (2026-12-27, two counts of the converter). The owner did not decide yet which of them the library gets:
 
     | Function | Tests of the platform that stop because of it, of 1,474 |
