@@ -3259,7 +3259,8 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
   - *After the JSON editor:* the repair of fault 162, `Type` as a value, `K{Int}` with a variable, `fieldnames`, `fieldcount` and `hasfield` of `Box`, the types above `Box`, and `string(T)`, `typeof(T)` and `Any[T]` in a general code.
 - [ ] **Step 4.5: a type as a function.** `T(value)`, `type(value)` for a variable, and a type as an argument that is called, as in `map(Label, texts)`. *Done when* each one gives the result of stock Julia for a struct with own methods, for a
   struct with only its default constructor, and for a type of numbers.
-  - *Way of the user on 2026-12-30: the run selects the constructor by the type and its arguments.* [The design](#the-design-of-step-45-a-type-is-a-function) stands below. Its build waits for the word of the user about the size of an executable.
+  - *Way of the user on 2026-12-30: the run selects the constructor by the type and its arguments.* [The design](#the-design-of-step-45-a-type-is-a-function) stands below.
+  - *Built on 2026-12-30 on the branch `type-as-a-function`,* after the word of the user about the size of an executable. The land waits for the measures against `main` and for a new word of the user.
   - *Proposal of the assistant on 2026-12-25: after the JSON editor.* The converter found 6 methods of the 950 of a key press that call a type in a variable, and each one has a spelling without this step. Four make a cell, with one method
     for each cell type, as in step 4.4. Two copy a document with `base(arguments...)`, where the converter writes `make_from_values(::Type{<:TextLeaf}, values::Vector{Any})` beside the constructors of each document, and one makes an empty
     document with `T()`. One method stands in two of these groups. A probe with 507 calls of such methods gives the results of stock Julia.
@@ -3375,8 +3376,7 @@ type of a value stay out. The exact code in place of the general code (the rest 
 
 ### The design of step 4.5: a type is a function
 
-Written on 2026-12-30, before the code. The user agreed on that day to this way, with a text first: **the run selects the constructor by the type and its arguments, as it selects a method today.** The build starts after a new word of the user, who sees the
-number of [the size](#the-size-of-an-executable) first. Each other point is a proposal of the assistant. [Decision 335](../../documentation/design/architecture-decisions.md#335-a-type-that-only-the-run-knows-is-a-function) has the short form.
+Written on 2026-12-30, before the code. The user agreed on that day to this way, with a text first: **the run selects the constructor by the type and its arguments, as it selects a method today.** Each other point is a proposal of the assistant. [Decision 335](../../documentation/design/architecture-decisions.md#335-a-type-that-only-the-run-knows-is-a-function) has the short form.
 
 #### The problem
 
@@ -3486,7 +3486,7 @@ value that can be a type, no constructor comes in. With one, these come in:
 
 #### The size of an executable
 
-This is the number for the user before the build. The measure has a small program with N types in its text as values, one call `type(value)` with an open `value`, and a stand-in for the new call that Giulia has today: a function value for each type, such as `value -> Label(value)`. It
+The measure before the build has a small program with N types in its text as values, one call `type(value)` with an open `value`, and a stand-in for the new call that Giulia has today: a function value for each type, such as `value -> Label(value)`. It
 needs the same entry and the same constructors. The column shows how many bytes more the executable has than the same program without the call, which has 343 to 366 kB.
 
 | Types that can come | One field, only the default constructor | Two own constructors | A document with 5 fields and a check for 3 of them | A call with a keyword |
@@ -3539,17 +3539,18 @@ None of them changes.
 
 #### The steps, and what is not in this step
 
-1. **The entries and the block `calls Label`,** for a struct, a type of the language and an abstract type, also with keywords. *Done when* each row of the table above gives the result of stock Julia.
-2. **A type in braces, `T(value)` in a general code, and `K{V}(value)` with a type `K` that only the run knows.** Step 4.4 left the last form for this step.
-3. **A list, `type(values...)`,** which the call of a function in a variable gets too, because both use the entry that takes each count. Four methods of the converter wait for it.
-4. **The rule for executables,** with one program for each row of the table of the constructors in `ExecutableSlotsTest.jl`.
-5. **The proof:** a type as a function in the random programs of `type-parameters` and `executables`, an edit of a constructor in an instance that runs, and the measures against `main`.
+- [x] **1. The entries and the block `calls Label`,** for a struct, a type of the language and an abstract type, also with keywords. *Done when* each row of the table above gives the result of stock Julia. `CalledTypeTest.jl` compares the calls, and
+  [the list of the calls that Giulia still refuses](#what-the-build-found) stands below.
+- [x] **2. A type in braces, `T(value)` in a general code, and `K{V}(value)` with a type `K` that only the run knows.** Step 4.4 left the last form for this step.
+- [x] **3. A list, `type(values...)`,** which the call of a function in a variable gets too, because both use the entry that takes each count. Four methods of the converter wait for it.
+- [x] **4. The rule for executables,** with one program for each row of the table of the constructors in `ExecutableSlotsTest.jl`.
+- [ ] **5. The proof:** a type as a function in the random programs of `type-parameters` and `executables`, an edit of a constructor in an instance that runs, and the measures against `main`. The programs and the edit are done, and the measures are open.
 
 Not in this step: `convert(type, value)` with a type that only the run knows, and `hasmethod(type, …)` with the names of keywords.
 
 #### What the user decides
 
-Is [the size of an executable](#the-size-of-an-executable) good enough, so that the build can start? A program with 10 types that can come grows by 3.7 to 9.5 %, and one with 50 types by 11 to 39 %. The land needs a word of its own.
+The user agreed on 2026-12-30 to the build on a branch, with [the size of an executable](#the-size-of-an-executable) as the measure showed it: a program with 10 types that can come grows by 3.7 to 9.5 %, and one with 50 types by 11 to 39 %. The land needs a word of its own.
 
 #### What the build found
 
