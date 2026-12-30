@@ -442,6 +442,16 @@ const BLOCK_PROGRAM = """
         end))
         change() = (local count = 100; count = count + 1; count)
         push!(parts, string(change(), count))
+        # The value of a `local` has an inner variable with its name.
+        local grown = change_items(grown -> grown + 1, Int[1, 2])
+        local total = (let total = count; total * 2 end)
+        read = () -> string(grown, total)
+        push!(parts, read())
+        for index in 1:2
+            local number = [number + index for number in 1:3][index]
+            add_number = value -> value + number
+            push!(parts, string(add_number(10)))
+        end
         return join_texts(parts, "; ")
     end
 
