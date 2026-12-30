@@ -3,14 +3,15 @@
 # ------------------------------------------------------------------------------------------------------------------- the start of a server
 
 # What each request must know about the compiler. The server has it in memory that its copies share, and no request changes it: the number of the
-# compiler, the number of its functions, the numbers of the two machines and of the maker, and for each function the number of its name and the hash of its
+# compiler, the number of its functions, the numbers of the two machines and of the maker, the hash of the server, and for each function the number of its name and the hash of its
 # version.
 function load_compiler!(store::Store, address::Int)
-    head = read_words(address, 5)
+    head = read_words(address, 6)
     store.compiler = head[1]
     store.machine = head[3]
     store.general_machine = head[4]
     store.maker = head[5]
+    store.server = head[6]
     words = read_words(address + 8 * length(head), 2 * head[2])
     for index in 1:head[2]
         number = words[2 * index - 1]
@@ -80,7 +81,7 @@ end
 # compiler, a tab, and the hash of its code. A slot without a function of the compiler has an empty line.
 function store_compiler!(store::Store)
     seed = read_seed_source(read_file(combine_texts([get_code_folder(), SEED_SOURCE_FILE])))
-    words = [0, 0, 0, 0, 0]
+    words = [0, 0, 0, 0, 0, 0]
     for line in seed.part_lines
         tab = find_byte(line, 9)
         if tab == 0
@@ -100,6 +101,9 @@ function store_compiler!(store::Store)
     store.general_machine = words[4]
     words[5] = store_text!(store, describe_maker(seed.blocks))
     store.maker = words[5]
+    # The settings can change the compiler, so its hash is a part too.
+    words[6] = compute_stored_hash(combine_texts([compute_compiler_hash(seed), seed.program]))
+    store.server = words[6]
     return words
 end
 

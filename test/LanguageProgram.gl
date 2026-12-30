@@ -2865,6 +2865,35 @@ function run_methods_without_value(text::String)
     return join_texts(notes, ", ")
 end
 
+# The place of a text in a list, or a pair without numbers. So each part of the result can be `nothing`.
+function find_span(text::String)
+    if text == ""
+        return (nothing, nothing)
+    end
+    return (1, length(text))
+end
+
+function describe_span(span)
+    if span isa Tuple{Int,Int}
+        return describe(span[1] + span[2])
+    end
+    return "no span"
+end
+
+function run_pairs_with_nothing(text::String)
+    notes = String[]
+    for part in ["abc", "", "ab"]
+        span = find_span(part)
+        push!(notes, describe_span(span))
+        if span isa Tuple{Nothing,Nothing}
+            push!(notes, "nothing")
+        elseif span isa Tuple{Int,Int}
+            push!(notes, describe(span[2] * 10 + span[1]))
+        end
+    end
+    return join_texts(notes, ", ")
+end
+
 # The types decide some of the tests around and in the blocks of a `try`, so the code of these branches is not written.
 function catch_without_dead_code(box::Box, text::String)
     lines = String[]

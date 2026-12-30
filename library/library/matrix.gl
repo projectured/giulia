@@ -163,14 +163,23 @@ function Base.setindex!(matrix::Matrix{T}, item::T, place::Int)::Matrix{T} where
     return matrix
 end
 
-# An item of another type is converted before the test of the place, as in Julia.
+# An item of another type. When the language can not convert it, this error comes before the one of a wrong place, as in Julia.
 function Base.setindex!(matrix::Matrix{T}, item::S, row::Int, column::Int)::Matrix{T} where {T, S}
-    matrix[row, column] = convert(T, item)
+    height, width = matrix.size
+    if row < 1 || row > height || column < 1 || column > width
+        push!(T[], item)
+        throw(BoundsError(matrix, (row, column)))
+    end
+    matrix.items[(column - 1) * height + row] = item
     return matrix
 end
 
 function Base.setindex!(matrix::Matrix{T}, item::S, place::Int)::Matrix{T} where {T, S}
-    matrix[place] = convert(T, item)
+    if place < 1 || place > length(matrix.items)
+        push!(T[], item)
+        throw(BoundsError(matrix, (place,)))
+    end
+    matrix.items[place] = item
     return matrix
 end
 

@@ -1199,8 +1199,8 @@ function finds_known_part(program::Program, type::Int, test::Int)::Bool
     parts = get_part_types(names, type)
     for index in 1:length(parts)
         part_test = get_tested_type(names, test, index)
-        if !is_subtype(program, parts[index], part_test) &&
-           (is_open_type(program, parts[index]) && finds_open_part(program, part_test) || finds_known_part(program, parts[index], part_test))
+        is_open = is_open_type(program, parts[index])
+        if !is_subtype(program, parts[index], part_test) && (is_open && finds_open_part(program, part_test) || !is_open && finds_known_part(program, parts[index], part_test))
             return true
         end
     end

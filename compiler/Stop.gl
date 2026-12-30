@@ -1256,6 +1256,10 @@ function write_stop!(writer::LlvmWriter, node::Node)
         add_line!(writer, ["unreachable"])
         return
     end
+    if node.target == STOP_CALL && is_in_certain_tree(writer.checker)
+        write_limit_stop!(writer, "a method came back, and its text has no way to its end")
+        return
+    end
     first = ""
     second = "0"
     fault = FAULT_NOT_YET

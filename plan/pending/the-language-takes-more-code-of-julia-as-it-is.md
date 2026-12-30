@@ -703,8 +703,10 @@ end
     - the type of a value for a captured variable with an open type, as in `held = Counter(1)` inside the closure;
     - the type of a default value, as in `(x, y = Counter(1)) -> y`.
 
-    The local branch `closure-walk` has an unfinished start with the first of the four. With it, the three other forms still miss their error. These types can not go into `value_slots`, because
-    `find_obstacles` in `src/Program.jl` then blocks functions that can run.
+    A start with only the first of the four worked for that form, and the three other forms still missed their error. It had three parts: `list_closure_answers` in `compiler/ClosureCheck.gl` wrote the type that
+    the calls of a closure give into the answer about this closure (`ASK_CLOSURE`), except `Nothing`, `Any`, `String`, a plain type and a type that is not known; `list_reached_slots!` in `server/StoreWrite.gl`
+    followed the slot of this type; and `find_leading_kind` gave 0 for the type of a closure, so that the walk stopped there. The types of the other three forms need a place of their own in the answer.
+    They can not go into `value_slots`, because `find_obstacles` in `src/Program.jl` then blocks functions that can run.
 - **`ListPartTest` is two files.** It needed 98 % of its limit before this step and 100 % after it. `FlagListTest` has the last three of its tests, and no check went away.
 
 **What the programs with each type at each place found** (fault 258), on 2026-12-27 and 2026-12-28. Two sets of small programs, 16,240 together, have 28 types of a place, 20 kinds of a place, and values of 28 types. The pair refused 783 of them that `main` accepts.
@@ -1289,7 +1291,7 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     | the limit of the time, which only a test and a function of a server have | no: the limit ends the run and its actions, which have only the time that the run left. An instance that stops gives them the time of a new request. |
     | the limit of the memory of a test | yes, because this is the end by an error |
     | `SIGHUP`, `SIGKILL`, a crash of C, or `exit` of C | no |
-    | `SIGTERM` | no, and this differs from Julia, which runs them. The repair is small, but it is no part of this step. |
+    | `SIGTERM` | yes, as in Julia. This came later, on 2026-12-30 ([decision 301](../../documentation/design/architecture-decisions.md#301-the-run-process-calls-the-actions-of-atexit-after-the-end-of-the-run)). |
 
     *The way:* the run process keeps a list of tasks that did not start, `Base._wait2(nothing, task)`, which is a third form of a function that exists. It calls their functions in the first task after the run ended. So an action can wait, and the other tasks go on then.
     A test must declare `outside_effect` before it can call `exit`, as for each other effect outside of the program.

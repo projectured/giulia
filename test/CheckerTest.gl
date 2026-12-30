@@ -755,6 +755,23 @@ function test_checker_blocks_a_call_by_the_method_with_a_type_that_is_not_in_the
            find_block_of_call("", "Kind(5, 6)") == "Kind" && find_block_of_call("", "Kind{String}(5, 6)") == "Kind"
 end
 
+# For the value `Int`, a method with a `Type{Int}` wins against one with `DataType`, as one with a `Val{:dark}` against one with `Val`. When the language refuses the first one, it blocks the call, and no other
+# method runs. A refused method that takes none of the values blocks nothing.
+function test_checker_blocks_a_call_by_the_refused_method_for_a_type_as_a_value()
+    pack = "struct Pack size::Int end\nstruct Other size::Int end\n"
+    general = combine_texts([pack, "function Base.getindex(pack::Pack, type::DataType) return 1 end\nfunction Base.getindex(pack::Pack, type::UnionAll) return 1 end\n",
+                             "function Base.getindex(pack::Pack, type::Val) return 1 end\n"])
+    operator = combine_texts([pack, "function Base.:+(pack::Pack, type::DataType) return 1 end\nfunction Base.:+(pack::Pack, type::Type{Int}) return 2 end\n"])
+    own = combine_texts([pack, "function pick(pack::Pack, type::DataType) return 1 end\nfunction pick(pack::Pack, type::Type{Int}) return 2 end\n"])
+    return find_block_of_call(combine_texts([general, "function Base.getindex(pack::Pack, type::Type{Int}) return 2 end"]), "Pack(x)[Int]") == "getindex(Pack, Type{Int})" &&
+           find_block_of_call(combine_texts([general, "function Base.getindex(pack::Pack, type::Type{Vector}) return 2 end"]), "Pack(x)[Vector]") == "getindex(Pack, Type{Vector})" &&
+           find_block_of_call(combine_texts([general, "function Base.getindex(pack::Pack, type::Val{:dark}) return 2 end"]), "Pack(x)[Val(:dark)]") == "getindex(Pack, Val{:dark})" &&
+           find_block_of_call(operator, "Pack(x) + Int") == "+(Pack, Type{Int})" &&
+           find_block_of_call(combine_texts([general, "function Base.getindex(other::Other, type::Type{Int}) return 2 end"]), "Pack(x)[Int]") == "" &&
+           find_block_of_call(combine_texts([general, "function Base.getindex(pack::Pack, types::Vector{Type{Int}}) return 2 end"]), "Pack(x)[Int]") == "" &&
+           find_block_of_call(own, "pick(Pack(x), Int)") == "" && find_block_of_call(general, "Pack(x)[Int]") == ""
+end
+
 # A type with more types in its braces than its definition takes is an error where it stands, and fits no value
 
 # A method `h` with such a type, beside another method that takes the values, and beside a call that looks for a method: the errors of `h` when they
