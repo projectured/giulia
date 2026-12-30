@@ -365,10 +365,11 @@ function give_open_field_structs!(bound::BoundProgram, index::Int)
     end
 end
 
-# Give them again after a field changed that has the name or had it. A name that no open use ever had has no such input, and needs none.
+# Give them again after a field changed that has the name or had it. A name without an open use has no such input, and needs none. After a start, the input of a name with an open use
+# can have no answer, because the store has no empty input that no question read.
 function update_field_structs!(bound::BoundProgram, name::Int)
     question = bound.program.questions[get_question!(bound.program, ASK_FIELD_STRUCTS, name)]
-    if question.answer != 0
+    if question.answer != 0 || length(load_field_users!(bound, name)) > 0
         give_field_structs!(bound, name)
     end
 end
