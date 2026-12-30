@@ -271,7 +271,7 @@ static const Text *read_slot_name(char **table, int64_t number) {
 
 // Puts the names in the place of the marks of `add_name_mark`. The result lives until the next call.
 static RARE const MethodText *open_method_text(char **table, const char *marked) {
-    static MethodText opened;
+    static LARGE_TABLE(opened) MethodText opened;
     static const char START[] = "typeof(";
     opened.size = 0;
     // The last mark of a text that was too long can have no end.

@@ -99,6 +99,22 @@ end
         end
     end
 
+    @testset "each large table of the run process lies behind all small variables, so a process touches few pages for these" begin
+        if Sys.which("objdump") === nothing
+            @test_skip "objdump is not on this machine"
+        else
+            # A line of a variable has its place, its flags, its section, its size and its name.
+            lines = [match(r"^[0-9a-f]+ .{7} (\S+)\t([0-9a-f]+) +(?:\.hidden )?(\S+)$", line) for line in eachline(`objdump -t $(get_runtime_path())`)]
+            variables = [(; name = line[3], section = line[1], size = parse(Int, line[2]; base = 16)) for line in lines if line !== nothing]
+            @test count(variable -> variable.section == ".bss", variables) > 100 && count(variable -> variable.section == ".lbss", variables) > 20
+            unmarked = [variable.name for variable in variables if variable.section in (".data", ".bss") && variable.size >= 2000]
+            isempty(unmarked) || @info "give each of these tables the mark LARGE_TABLE of runtime/Runtime.h" unmarked
+            @test isempty(unmarked)
+            # The section of the large tables has a place in memory and no bytes in the file.
+            @test contains(read(`objdump -h $(get_runtime_path())`, String), r" \.lbss .*\n +ALLOC\n")
+        end
+    end
+
     @testset "the tests of the example, and the functions that ran for each" begin
         with_store() do store
             results = run_branch_tests(store, EXAMPLE)

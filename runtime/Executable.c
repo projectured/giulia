@@ -177,7 +177,7 @@ static void write_stop(const char *reason, int reason_size, const Fault *fault) 
 // place comes one time. A call in a function of the library can miss a form for many types, so the place is the call with the text of the reason.
 enum { MISSING_FORM_LIMIT = 1000 };
 static void write_missing_form(const Fault *fault, const char *place) {
-    static uint64_t written[MISSING_FORM_LIMIT];
+    static LARGE_TABLE(written) uint64_t written[MISSING_FORM_LIMIT];
     static int written_count;
     uint64_t number = (uint64_t)(uintptr_t)place;
     for (int64_t index = 0; index < fault->size; index++) number = (number ^ (unsigned char)fault->text[index]) * 1099511628211u;      // as FNV-1a
@@ -211,7 +211,7 @@ static void fill_empty_places(Program *program) {
 //
 // The buffer is that of `stdout` of the C library, so the texts of the program and of a C library that uses `printf` come in the order of their calls. This
 // process gives the memory of the buffer and also empties it: the C library loses text when a pipe does not wait, and it gives no reason at a full disk.
-static char output_buffer[64 << 10];
+static LARGE_TABLE(output_buffer) char output_buffer[64 << 10];
 static bool is_output_buffered;
 enum { SAFE_PIECE_SIZE = 4096, SIGNAL_PATIENCE = 100 };      // a pipe with room takes this many bytes without a wait; milliseconds
 

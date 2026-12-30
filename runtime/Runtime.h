@@ -24,6 +24,10 @@
 // A function that runs seldom. It has small code, and its callers do not hold it.
 #define RARE __attribute__((noinline, cold))
 
+// The mark of a fixed table of 2,000 bytes or more, with the name of the table. The linker puts these tables behind all small variables. So the small ones lie close
+// together, and a process that writes many of them touches few pages. The tables take no bytes in the file.
+#define LARGE_TABLE(name) __attribute__((section(".lbss." #name)))
+
 // Adds the calls that wait for an instruction to a list (`WaitingCalls.c`).
 struct WaitingCalls;
 typedef void AddWaitingCalls(struct WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end);

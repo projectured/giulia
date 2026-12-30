@@ -23,7 +23,7 @@ typedef struct {
 // The frames of some instructions, each at the index that its address gives. A deep recursion waits at the same few places. A sample can come while the
 // walk of a fault writes a frame, so the samples have frames of their own.
 enum { FRAME_COUNT = 1024 };
-static Frame frames[FRAME_COUNT], sampled_frames[FRAME_COUNT];
+static LARGE_TABLE(frames) Frame frames[FRAME_COUNT], sampled_frames[FRAME_COUNT];
 
 static struct {
     const Program *program;

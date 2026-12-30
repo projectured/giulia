@@ -570,6 +570,15 @@ hash of the files in `runtime/` and of the options that the command gives. So tw
 with the hash of these sources. The server in the language is this program itself: at its start it copies its own file into the store, when the
 file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) has the steps.
 
+### The order of the fixed variables
+
+The C runtime has about 240 small fixed variables, 8 kB together, and 25 large tables, 0.5 MB together. The system gives a process a page of 4 kB when the process first writes into
+it. So the small variables must lie close together: a new instance writes many of them, and it touches almost no table.
+
+Each fixed table of 2,000 bytes or more has the mark `LARGE_TABLE` of [Runtime.h](../../../runtime/Runtime.h), which puts it into the section `.lbss`, behind all small
+variables. Without the mark, a table that lies between small variables splits them, and each new variable can move a group of them over the border of a page. On 2026-12-30, a new
+instance had 220 kB alone with the marks, and 240 kB without them. `TestRunTest` finds a table without the mark.
+
 ## The files
 
 | File | What it does |
