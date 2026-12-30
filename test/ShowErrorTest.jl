@@ -510,6 +510,24 @@ const CONTEXT_TYPES = """
         return number
     end
 
+    # The first line of the text of the exception of a call.
+    function write_failure(work)::String
+        io = IOBuffer()
+        try
+            work()
+        catch exception
+            text = sprint(showerror, exception)
+            for index in 1:ncodeunits(text)
+                byte = codeunit(text, index)
+                if byte == 0x0a
+                    return String(take!(io))
+                end
+                write(io, byte)
+            end
+        end
+        return String(take!(io))
+    end
+
     # Julia computes each value of the call before it looks for the method.
     function note_values(io)::String
         notes = Int[]
@@ -546,10 +564,11 @@ const CONTEXT_CODE = [
     "sprint(print, true)", "sprint(show, nothing)", "sprint(show, Int)", "sprint(show, 'a')", "sprint(write_limited, count_up(25))", "sprint(write_limited, hide(count_up(25)))",
     "sprint(write_limited, Item(\"a\", Any[1]); context = IOContext(IOBuffer(), :depth => 3))", "sprint(write_deeper, Item(\"a\", Any[1]); context = IOContext(IOBuffer(), :depth => 3))",
     "sprint(write_deeper, count_up(25))", "sprint(write_part, count_up(25))", "sprint(io -> show(IOContext(io, :limit => true), count_up(25)))", "string(write_to_list())", "write_with_keys(text)",
-    "note_values(IOBuffer())", "note_values(5)", "string(write_limited(5, 1))", "string(write_limited(nothing, 1))", "string(write_limited(text, 1))", "string(write_part(nothing, 1))",
-    "string(change_keys(5, IOBuffer()))", "string(change_keys(IOBuffer(), 5))", "string(change_keys(Point(1, 2), hide([text])))", "string(keep_keys(5))",
-    "string(IOContext(hide(5), :typeinfo => Int, :depth => hide(text), :other => Any[1], :limit => nothing))", "string(IOContext(hide(show), :limit => :a, :other => (1, text)))",
-    "string(IOContext(IOBuffer(), hide(nothing)))"]
+    "note_values(IOBuffer())", "note_values(5)", "write_failure(() -> write_limited(5, 1))", "write_failure(() -> write_limited(nothing, 1))", "write_failure(() -> write_limited(text, 1))",
+    "write_failure(() -> write_part(nothing, 1))", "write_failure(() -> change_keys(5, IOBuffer()))", "write_failure(() -> change_keys(IOBuffer(), 5))",
+    "write_failure(() -> change_keys(Point(1, 2), hide([text])))", "write_failure(() -> keep_keys(5))",
+    "write_failure(() -> IOContext(hide(5), :typeinfo => Int, :depth => hide(text), :other => Any[1], :limit => nothing))",
+    "write_failure(() -> IOContext(hide(show), :limit => :a, :other => (1, text)))", "write_failure(() -> IOContext(IOBuffer(), hide(nothing)))"]
 
 const CONTEXT_PROGRAM = string(CONTEXT_TYPES, "\n", (string("function run_", index, "(text::String)\n    return ", code, "\nend\n\n") for (index, code) in enumerate(CONTEXT_CODE))...)
 

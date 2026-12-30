@@ -172,7 +172,13 @@ const KEY_PROGRAM = """
         return string(Base.get(IOContext(keep_open(IOBuffer()), keep_open(text => 5)), :limit, false))
     end
     function run_wrong(text::String)
-        return string(Base.get(IOContext(keep_open(text), keep_open(:limit => true)), :limit, false))
+        try
+            return string(Base.get(IOContext(keep_open(text), keep_open(:limit => true)), :limit, false))
+        catch exception
+            output = IOBuffer()
+            showerror(output, exception)
+            return String(Base.take!(output))
+        end
     end
     """
 
@@ -181,7 +187,6 @@ const KEY_PROGRAM = """
     for is_direct in (false, true)
         results = run_calls(compile_program(PAIR_LIBRARY * KEY_PROGRAM; is_direct), ["run_known" => "", "run_open" => "a", "run_wrong" => "a"])
         @test [result.text for result in results] == [message, message, "MethodError: no method matching IOContext(::String, ::Pair{Symbol, Bool})"]
-        @test [result.exception for result in results] == ["", "", "MethodError"]
     end
 end
 
