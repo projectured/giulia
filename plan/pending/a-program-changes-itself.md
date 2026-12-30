@@ -308,12 +308,13 @@ compiler. All times are from 2026-12-30, on a computer with other work.
 same table. A second table exists only for a version that left an old closure behind (section 4.4), because this closure can run at each moment. The store has the code of a version, and not its data, so the
 process also keeps the values of the constants that changed. *Origin:* the owner asked on 2026-12-30 whether one version in memory is enough, because the store can always bring back the others.
 
-**How an edit finds the functions of the file that it changes.** *Status: a proposal, not built.*
+**How an edit finds the functions of the file that it changes.** *Status:* decided by the owner on 2026-12-30, "I agree, it's way A"
+([decision 347](../../documentation/design/architecture-decisions.md#347-a-program-with-the-compiler-has-a-list-of-what-its-code-read)). The build and `collect` are built. The edit that follows the list is not.
 
 - **The problem.** The file has code that no check asks for: the code that selects a method in the run (`ASK_DIRECT_CODE`), and the code of slots that only the compiler makes. The store keeps these answers as records
   without a state ([decision 292](../../documentation/design/architecture-decisions.md#292-a-build-keeps-its-answers-as-records)), and `readers` has no row for them. So nothing leads from a changed method to them.
 - **Example.** `draw(shape::Shape)` calls `get_size(shape)`. The code of this call in the file holds a copy of the small method `get_size(circle::Circle)`. An edit of this method must also change that code.
-- **Way A, the proposal:** a build writes a second list, `build_readers`, with the rows that `readers` leaves out. An edit in a program follows both lists. An edit in the server follows only `readers`, so it does the
+- **Way A, the decision:** a build writes a second list, `build_readers`, with the rows that `readers` leaves out. An edit in a program follows both lists. An edit in the server follows only `readers`, so it does the
   same work as before. Three rules belong to it:
   - Only the build of a program with the compiler writes the list. A build of another program pays nothing.
   - Such a build writes the rows of all its answers, and not only of the new ones, because another build can have made a record first. This costs 1.3 s more for each such build of the complete editor (1,656,079 rows

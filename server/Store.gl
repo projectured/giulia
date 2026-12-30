@@ -35,7 +35,7 @@
 # The system computed the data of the other tables, so a new version can change their form. `ComputedTables.gl` makes them again.
 #
 #   slots      the number in the program table for a slot
-#   builds     the files of `giulia build` whose programs compile new code (`OwnStoreBuild.gl`)
+#   builds     the files of `giulia build` whose programs compile new code (`OwnStoreBuild.gl`); `has_readers` is 1 when `build_readers` has the rows of all answers of the build
 #   contents   what a content says: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that
 #              no thing had, and whether it has a use of a field without a number
 #   users      which thing used another one, or a name, in any program; a method uses its function, and a struct its fields
@@ -44,6 +44,7 @@
 #   states     the record and the answer of a question from a check on; an input has no record, and the one of a circle has a `-`
 #   records    all known answers: what a question read, with the answers, and what it gives
 #   readers    which question read another one, in any program
+#   build_readers   the same for the answers without a state that the build of a program with the compiler needs; only an edit inside of such a program reads it
 #   lists      what a request must find without a name, in any program; `LIST_…` says what
 #   compilers  the hash of all functions and settings of a compiler
 #   code_file  the number of the code file, which holds the blocks of the table `code`: `code-1`, `code-2`, and so on
@@ -77,7 +78,8 @@ CREATE INDEX saves_by_program ON saves (program);
 CREATE INDEX changes_by_version ON changes (part, version, thing);
 CREATE INDEX changes_by_program ON changes (program);
 CREATE TABLE slots (number INTEGER PRIMARY KEY, slot INTEGER NOT NULL UNIQUE);
-CREATE TABLE builds (number INTEGER PRIMARY KEY AUTOINCREMENT, build INTEGER NOT NULL, path TEXT NOT NULL, program INTEGER NOT NULL, compiler INTEGER NOT NULL, machine INTEGER NOT NULL);
+CREATE TABLE builds (number INTEGER PRIMARY KEY AUTOINCREMENT, build INTEGER NOT NULL, path TEXT NOT NULL, program INTEGER NOT NULL, compiler INTEGER NOT NULL, machine INTEGER NOT NULL,
+    has_readers INTEGER NOT NULL);
 CREATE TABLE contents (content INTEGER, requires INTEGER, provides INTEGER, declares INTEGER, keeps INTEGER, kind INTEGER NOT NULL, slot INTEGER NOT NULL,
     owner INTEGER NOT NULL, uses BLOB, members BLOB, open_names BLOB, open_fields BLOB,
     PRIMARY KEY (content, requires, provides, declares, keeps)) WITHOUT ROWID;
@@ -92,6 +94,7 @@ CREATE TABLE records (number INTEGER PRIMARY KEY AUTOINCREMENT, question INTEGER
     answer INTEGER NOT NULL, reads BLOB);
 CREATE INDEX records_by_start ON records (question, first_read, first_answer);
 CREATE TABLE readers (question INTEGER, reader INTEGER, PRIMARY KEY (question, reader)) WITHOUT ROWID;
+CREATE TABLE build_readers (question INTEGER, reader INTEGER, PRIMARY KEY (question, reader)) WITHOUT ROWID;
 CREATE TABLE lists (list INTEGER, item INTEGER, PRIMARY KEY (list, item)) WITHOUT ROWID;
 CREATE TABLE compilers (number INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE);
 CREATE TABLE code (answer INTEGER, machine INTEGER, place INTEGER NOT NULL, size INTEGER NOT NULL, hash INTEGER NOT NULL, PRIMARY KEY (answer, machine)) WITHOUT ROWID;
@@ -258,7 +261,9 @@ const QUERY_ADD_BUILD = 141
 const QUERY_LAST_BUILDS = 142
 const QUERY_SLOT_NAME = 143
 const QUERY_COMPILER_HASH = 144
-const QUERY_COUNT = 144
+const QUERY_ADD_BUILD_READER = 150
+const QUERY_BUILD_READERS = 151
+const QUERY_COUNT = 151
 
 mutable struct Store
     connection::Int                          # the agent that waits for the answer

@@ -6918,7 +6918,8 @@ writes each new answer into the table `records`, with what it read. The next bui
 - **What it gives,** for the text of the editor with 132,206 functions in the file: a build after a small change needs 8.0 s and 64 G instructions in place of 22.0 s and 228 G. The times of the edits are the same as before.
 - **Cost:** 36 MB more in the database of this program, 2.8 %. The first build writes the records in one change of the store.
 - **A build with another safety level than the process writes no record.** Its answers read the level as a setting of the request.
-- **`collect` deletes these records,** because no state names them. The next build makes them again, one time.
+- **`collect` deletes these records,** because no state names them. The next build makes them again, one time. The exception is the last build of each file with the compiler
+  ([decision 347](#347-a-program-with-the-compiler-has-a-list-of-what-its-code-read)).
 - **Rejected: a new check of the same program with the states of these answers,** as for a new version of a library. A build needs 6.7 s then. But the holder of the branch reads the program again after each build, so an edit of a body needs 0.36 s in place of 0.10 s, an edit
   with a new method makes the codes of selections that only a build needs, and the database gets 61 MB more.
 - **Shown by:** "a build keeps its answers as records without a state, so the next build makes only those that an edit changed" in [BuildTest.jl](../../test/BuildTest.jl), and the random comparison `builds`.
@@ -7354,3 +7355,19 @@ proposal of the assistant, and the owner approved it with the plan on 2026-12-30
   with code would need a command.
 - **Rejected: a call that names a version of the function.** Each change of a function would then change each caller up to the start of the program.
 - **Shown by:** nothing yet. Step 1 of the plan is a probe with the modules of ProjecturEd.
+
+## 347. A program with the compiler has a list of what its code read
+
+**Built** on a branch ([StoreWrite.gl](../../server/StoreWrite.gl), [StateOrder.gl](../../server/StateOrder.gl), [Collect.gl](../../server/Collect.gl)). **The owner** said on 2026-12-30 "I agree, it's way A", to the question how an edit inside of a program finds the code that it changes.
+
+`draw(shape::Shape)` calls `get_size(shape)`. The code of this call in an executable holds a copy of the small method `get_size(circle::Circle)`, so an edit of the method changes that code too. Only a build needs this code. The store keeps it as a record without a state
+([decision 292](#292-a-build-keeps-its-answers-as-records)), and nothing led from the method to it. Now the build of a program with the compiler writes the table `build_readers`: which question each of these answers read.
+
+- **An edit in the server never reads the table,** so its work stays the same. The build of a program without the compiler writes no row.
+- **A build writes the rows of all its answers,** also of one whose record another build wrote. The rows that are there stay.
+- **`collect` keeps the records and the rows of the last build of each file with the compiler.** Without them, a program that runs would find no code to change at its next edit.
+- **A build without the rows says so** in the column `has_readers` of its row in `builds`: a build at another safety level than the process, which writes no record, and a build beside a `collect`.
+- **Cost, for the text of the editor:** 163,066 answers with 1,656,079 reads, which need 26.1 MB, 1.7 % of the store. A build with the compiler needs about 1.3 s more (computed with SQLite from Python). `collect` keeps 62 MB more for each such file.
+- **Rejected: each program makes the list in its memory** at its first edit. Each process then needs at least 13 MB more, and reads all records.
+- **Rejected: an edit compares the code of all functions,** as a build does. This needs 8.0 s for the editor.
+- **Shown by:** "the store knows what the code of a program with an own store read" in [OwnStoreTest.jl](../../test/OwnStoreTest.jl).
