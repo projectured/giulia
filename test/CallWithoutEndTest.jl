@@ -74,6 +74,130 @@ const CATCH_CALL = """
     @test find_call_differences(FAILING_FUNCTIONS * CATCH_CALL * definitions, calls) == []
 end
 
+@testset "a print can call a method that never comes back" begin
+    definitions = """
+        struct Label
+            size::Int
+        end
+        struct Tag
+            size::Int
+        end
+        struct Broken <: Exception
+            size::Int
+        end
+        function Base.show(io::IO, label::Label)
+            error("no label")
+        end
+        function Base.print(io::IO, tag::Tag)
+            print(io, "tag ")
+            throw(ArgumentError("no tag"))
+        end
+        function Base.showerror(io::IO, broken::Broken)
+            print(io, "broken ")
+            throw(ArgumentError("no reason"))
+        end
+        function stop_general(value::Any)
+            error("no value")
+        end
+        function stop_general(value::Int)
+            return value
+        end
+        function print_label(io::IO, value::Any)
+            return print(io, value)
+        end
+        function show_label(io::IO, label::Label)
+            return show(io, label)
+        end
+        """
+    forms = ["string(VALUE)", "string(1, VALUE, 2)", "repr(VALUE)", "print(io, VALUE)", "print(io, 1, VALUE)", "println(io, VALUE)", "show(io, VALUE)", "print_label(io, VALUE)"]
+    values = ["Label(1)", "Tag(2)", "hide(Label(3))", "hide(Tag(4))", "Any[Label(5)]", "(Label(6), 7)"]
+    texts = [replace(form, "VALUE" => value) for form in forms for value in values]
+    append!(texts, ["showerror(io, Broken(1))", "showerror(io, hide(Broken(2)))", "show_label(io, Label(1))", "invoke(stop_general, Tuple{Any}, 1)", "invoke(stop_general, Tuple{Int}, 1)"])
+    functions = join("function write_$index()\n io = IOBuffer()\n try\n  $text\n catch exception\n  return string(typeof(exception), String(Base.take!(io)))\n end\n return String(Base.take!(io))\nend\n" for (index, text) in enumerate(texts))
+    @test find_call_differences(FAILING_FUNCTIONS * definitions * functions, ["write_$index()" for index in eachindex(texts)]) == []
+end
+
+"The methods of a program that the language calls, each one with an error that has its name."
+const FAILING_METHODS = join("function $method\n error(\"$(replace(first(split(method, '(')), "Base." => ""))\")\nend\n" for method in [
+    "Base.hash(item::Stopper, seed::UInt64)::UInt64", "Base.isequal(item::Stopper, other::Stopper)::Bool", "Base.isless(item::Stopper, other::Stopper)::Bool", "Base.iterate(item::Stopper)",
+    "Base.iterate(item::Stopper, state::Int)", "Base.length(item::Stopper)", "Base.getindex(item::Stopper, index::Int)", "Base.setindex!(item::Stopper, value::Int, index::Int)", "Base.lastindex(item::Stopper)",
+    "Base.eachindex(item::Stopper)", "Base.copy(item::Stopper)", "Base.push!(item::Stopper, value::Int)", "Base.pop!(item::Stopper)", "Base.convert(::Type{Int}, item::Stopper)", "Base.div(item::Stopper, other::Int)",
+    "Base.round(item::Stopper)", "Base.write(io::IO, item::Stopper)", "Base.Int(item::Stopper)", "Base.String(item::Stopper)", "Base.getproperty(gate::Gate, name::Symbol)",
+    "Base.setproperty!(gate::Gate, name::Symbol, value::Int)", "Base.propertynames(gate::Gate)", "Base.hasproperty(gate::Gate, name::Symbol)"])
+
+@testset "the language can call a method that never comes back" begin
+    definitions = """
+        struct Stopper
+            size::Int
+        end
+        mutable struct Gate
+            size::Int
+        end
+        mutable struct Holder
+            size::Int
+        end
+        struct Caller
+            size::Int
+        end
+        const DEPTH = ScopedValue(1)
+        function Base.:(==)(item::Stopper, other::Stopper)
+            error("equal")
+        end
+        function Base.:+(item::Stopper, other::Int)
+            error("add")
+        end
+        function Base.:-(item::Stopper)
+            error("change of the sign")
+        end
+        function Base.:!(item::Stopper)
+            error("not")
+        end
+        function (caller::Caller)(value::Int)
+            error("call")
+        end
+        function stop()
+            error("stop")
+        end
+        function take_int(value::Any)::Int
+            return value
+        end
+        function count_parts(parts...)
+            return length(parts)
+        end
+        function get_end(items::T) where {T}
+            return items[end]
+        end
+        function is_good(value::Int)
+            error("condition")
+        end
+        function need_good(value::Int)
+            requires(is_good(value))
+            return value
+        end
+        function give_good(value::Int)
+            provides(result -> is_good(result))
+            return value
+        end
+        function use_default(value::Int = stop())
+            return value
+        end
+        function use_keyword(; value::Int = stop())
+            return value
+        end
+        """
+    values = ["hash(ITEM)", "ITEM == ITEM", "isequal(ITEM, ITEM)", "ITEM < ITEM", "ITEM == ITEM ? 1 : 2", "ITEM > ITEM || ITEM < ITEM", "count_parts(ITEM...)", "[ITEM...]", "length(ITEM)", "ITEM[1]", "ITEM[end]", "[1, 2][ITEM[end]]",
+              "ITEM[[1, 2][end]]", "(1, ITEM[end + 1], 2)", "get_end(ITEM)", "[3, 4][get_end(ITEM)]", "ITEM + 1 + 2", "-ITEM", "!ITEM", "Holder(ITEM)", "take_int(ITEM)", "Int[ITEM]", "convert(Int, ITEM)", "copy(ITEM)", "pop!(ITEM)", "div(ITEM, 2)", "round(ITEM)",
+              "write(IOBuffer(), ITEM)", "Int(ITEM) + 1", "String(ITEM)", "(; size = ITEM[1])", "GATE.size", "propertynames(GATE)", "hasproperty(GATE, :size)", "getproperty(GATE, :size)", "CALLER(1)", "[CALLER(index) for index in 1:2]"]
+    statements = ["for part in ITEM\n println(1)\n end", "for index in eachindex(ITEM)\n println(index)\n end", "while !ITEM\n println(1)\n end", "if ITEM < ITEM && true\n println(1)\n end", "item = ITEM\n item[1] = 2", "item = ITEM\n item[end] = 2", "item = ITEM\n item[1] += 2",
+                  "item = ITEM\n item[end] += 2", "item = ITEM\n item[1], other = 3, 4", "value::Int = ITEM", "holder = Holder(1)\n holder.size = ITEM", "values = Int[]\n push!(values, ITEM)", "values = Int[1]\n values[1] = ITEM", "push!(ITEM, 1)", "gate = GATE\n gate.size = 3",
+                  "gate = GATE\n gate.size += 1", "total = 1\n total += ITEM[1]"]
+    texts = [replace(text, "ITEM" => item, "GATE" => gate, "CALLER" => caller) for text in [["value = $value" for value in values]; statements]
+             for (item, gate, caller) in (("Stopper(1)", "Gate(1)", "Caller(1)"), ("hide(Stopper(1))", "hide(Gate(1))", "hide(Caller(1))"))]
+    append!(texts, ["value = $call" for call in ("use_default()", "use_keyword()", "need_good(1)", "give_good(1)", "with(stop, DEPTH => 2)", "fetch(schedule(Task(stop)))", "hide(Stopper(1)) != hide(Stopper(2))", "hide(Stopper(1)) >= hide(Stopper(2))")])
+    functions = join("function use_$index()\n try\n  $text\n catch exception\n  return exception isa ErrorException ? exception.msg : string(typeof(exception))\n end\n return \"came back\"\nend\n" for (index, text) in enumerate(texts))
+    @test find_call_differences(FAILING_FUNCTIONS * definitions * FAILING_METHODS * functions, ["use_$index()" for index in eachindex(texts)]) == []
+end
+
 @testset "a closure that only throws can stand in the place of a value" begin
     uses = ["size = count > 3 ? count : stop(1)\n return size", "return stop(count)", "stop(count)\n return count", "return run_call(stop, count)", "return count > 3 || stop(count)", "return string(count, stop(count))"]
     closures = ["stop = function (value::Int)\n error(\"stop\")\n end", "stop = value -> error(\"stop\")", "function stop(value::Int)\n value > 100 ? error(\"large\") : error(\"small\")\n end", "stop = fail_for_each"]

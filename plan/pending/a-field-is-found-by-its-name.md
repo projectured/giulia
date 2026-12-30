@@ -1411,6 +1411,12 @@ In a program with an own `getproperty`, the edit says nothing about such a name 
      | `item.size = i` | 9.9 ns | 10.2 ns | 45 ns | 240 and 240 |
 
    - **A program that `main` takes can be refused:** `declares(makes_nothing)` with `return item.size` and `item::Any`. The part of a tuple needs a box, so the read can take memory. With `item::Item` the method is correct.
+   - **A second kind of program is refused,** found by `CompareTest` on 2026-12-30: a condition such as `requires(is_small(label))`, where `is_small(label)` computes `label.size * 2 < 10`, and the same calculation in a method with `keeps(…)`. The run selects the
+     method of `*`, so the compiler can not say what the call changes, as for each other open value. `label::Label`, `label.size::Int` or `label isa Label &&` make the program correct. The owner accepted this refusal on 2026-12-30.
+   - **A function that only reads a field keeps its place in the list of the calls that wait.** The read gives the result of the run process as it is, so LLVM made a jump of the call in `read_size(item) = item.size`, and the list after a
+     `FieldError` had no line of this function. The call in the text of `@read_field` has the word `notail`. Fault 398 is the same gap in the other calls of the run process, and it stays open.
+   - **An edit of a struct compiles less.** A new struct with a field `size` of another type compiled each function with `item.size` again, because the type of the use changed. The use has the type `Any` now, so
+     the edit compiles and runs nothing (`test_edit_of_field_runs_only_its_uses`: 0 functions and 0 tests, before 10 and 5).
 3. The message of question 2. *Built on 2026-12-30 on the branch `open-field-is-any`, not landed.* Facts from the work, by the assistant:
    - **The warning needs no new question.** The answer about the field, `ASK_FIELD`, says already that no struct has the name, and a new struct with the field changes this answer. So the check of the function runs again, and the warning goes away.
    - **A union keeps its error,** when no struct and no tuple that it names has the field. When one of its tuples has it, or it holds `NamedTuple`, the use has no error and no warning.

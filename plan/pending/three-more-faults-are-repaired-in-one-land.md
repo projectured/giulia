@@ -1,6 +1,6 @@
 # Three more faults are repaired in one land
 
-> **Status (2026-12-30):** the repairs of the faults 271, 354 and 252 are built and joined on the branch `later-repairs` above [the land of the faults of one night](the-faults-of-one-night-are-repaired-in-one-land.md), which goes first. The user
+> **Status (2026-12-30):** the repairs of the faults 271, 354 and 252 are built and joined on the branch `later-repairs` above [the land of the faults of one night](../done/the-faults-of-one-night-are-repaired-in-one-land.md), which goes first. The user
 > approved the land and the push, with the conditions of section 1.
 
 ## 1. The words of the user
@@ -33,6 +33,16 @@ _ = Tuple(items)      # what `show` and `save` write
 
 **One part of it stands here.** With the repair of 252, the method of default values of a function that only throws can be used as a value too. The call can still select another method, which comes back without a value. So the compiler reads the end of such a method from the
 method that its call selects (`find_end_result` in `compiler/Keyword.gl`). Without this part, the repair of 252 would let more programs end with signal 11.
+
+**A print can call a method that never comes back.** The program tests with a new seed found this on 2026-12-30. An own `show` that only throws, and then `string(Label(1))`, ended the compiler with "the index -2 is outside". The checks
+of `show`, `print` and `showerror`, of a `return` with a print and of an `@invoke` with an open value did not know the answer "never". They give the node its type with `keep_call_type!` now, as each other call does.
+
+**An `end` can call a `lastindex` that never comes back.** The search for the same gap in the other places found this. `item[end]` with such an own method made the compiler use memory without an end: the call became a stop, and the `end` around it did not, so
+each new check of the function added one more stop. `list_strict_parts` names the stop as a part of the `end` now. `CallWithoutEndTest.jl` has 116 places where the language calls a method of the program, each one with a method that only throws: `hash`, `iterate`,
+`convert`, `getproperty`, the operators, closures, default values, `requires`, `provides` and others. 60 forms with the functions of the library, such as `sort`, `filter`, `get!` and a dictionary, gave the result of Julia too.
+
+**These forms stay refused, as before:** `first != second` and `first >= second` of a known struct whose own `==` or `isless` only throws, `==` of two tuples with such a struct, and `value = push!(item, 1)` for an `item` of an open type. The language makes a
+method of its own for these calls, and the compiler does not see yet that this method never comes back.
 
 ## 3. The checks
 
