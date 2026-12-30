@@ -7327,3 +7327,23 @@ proposal of the assistant, and the owner approved it with the plan on 2026-12-30
   with code would need a command.
 - **Rejected: a call that names a version of the function.** Each change of a function would then change each caller up to the start of the program.
 - **Shown by:** nothing yet. Step 1 of the plan is a probe with the modules of ProjecturEd.
+
+## 326. An edit is refused when its kept text gives another tree
+
+**Built in [Thing.gl](../../compiler/Thing.gl).** The owner approved the check on 2026-12-30. The form is a proposal of the assistant.
+
+```julia
+function get_size(row::Row)
+    return (row.parts)[1]       # when the store would keep a text with another meaning, the edit is refused and names this line
+end
+```
+
+- **The store keeps a text and not a tree.** The reader makes a tree of the text that comes in, and the printer makes the kept text of this tree ([decision 40](#40-the-tree-alone-decides-how-the-code-looks)). The
+  compiler reads only the kept text. A fault of the printer or of the reader for one form can so give a program that computes something else than its text says, with no message.
+- **The check:** `set_definition_tree!` reads the printed text again, and compares the two trees. The kind and the name of each node, and the count of its children, must be the same. The places in the text can differ.
+- **The answer** is `a fault in Giulia: the text that the store would keep means something else than line 2 of get_size₄₁(Row); nothing has changed; report the line, and write it in another form`. The line is that of the innermost
+  node that differs.
+- **Rejected: only random comparisons with the parser of Julia.** They found faults of this group, but a program can always hold a form that they do not write. The check covers each form that a program really uses.
+- **Rejected: a comparison of the texts.** The printer changes the spaces and the lines of nearly each text that comes in, so two texts that differ say nothing.
+- **Shown by:** [BinderTest.gl](../../test/BinderTest.gl), which gives the binder a tree that no text can give; and the kinds `reader` and `printer` of [comparison/](../../comparison/compare.jl), whose random texts
+  ([RandomMacro.jl](../../test/RandomMacro.jl)) hold a macro call, a block and a short form directly beside a bracket, a comma and an operator.

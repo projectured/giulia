@@ -49,6 +49,7 @@ function make_macro_value(place, depth)
     end
     make(rest = depth - 1) = make_macro_value(place, rest)
     is_chosen(place, 0.15) && return make_block_value(place, depth - 1)
+    is_chosen(place, 0.08) && return make_close_value(place, depth - 1)
     choice = choose(place, 1:(place.is_in_code ? 20 : 18))
     choice == 16 && return make_chain(place, depth)
     choice == 17 && return string(choose(place, VARIABLES), choose(place, (" ≤ ", " ≥ ", " ≠ ")), make(0))
@@ -113,6 +114,27 @@ function make_block_value(place, depth)
     return string(variable(), " == (", variable(), " = ", value(), ")")
 end
 
+"""
+A value whose text is close to that of another value: `-((a, b))` beside `-(a, b)`, a mark before a call with a list, before an assignment in parentheses or before a part of a call,
+and a closure in front of or behind a value that runs one time.
+"""
+function make_close_value(place, depth)
+    value(rest = 0) = make_macro_value(place, rest)
+    variable() = choose(place, VARIABLES)
+    mark() = choose(place, ("@inline", "@inbounds"))
+    chain() = string(variable(), choose(place, (" < ", " <= ")), "2", variable(), choose(place, (" < ", " <= ")), value())
+    choice = choose(place, 1:9)
+    choice == 1 && return string(choose(place, ("-", "!")), "((", value(), ", ", value(depth), "))", choose(place, ("", "[1]")))
+    choice == 2 && return string("-((", value(), ", ", value(), ")[", choose(place, ("1", "end")), "])")
+    choice == 3 && return string("-(", variable(), ", ", value(), ")")
+    choice == 4 && return string("(", variable(), " = ", mark(), " f1(", value(), choose(place, (", b...", "; b...", ", b..., 1", "; size = 1, b...")), "))")
+    choice == 5 && return string("(", mark(), " ", variable(), " = ", variable(), "[1])")
+    choice == 6 && return string("(", variable(), " += ", mark(), "(", variable(), "[1]))")
+    choice == 7 && return string("ccall((:g, LIBC), Int, (Int, Int), ", mark(), "(", variable(), "[1]), ", value(), ")")
+    choice == 8 && return string("f(x -> begin\nb = ", chain(), "\nreturn b\nend, ", chain(), choose(place, ("", "; size = $(chain())")), ")")
+    return string("f(", chain(), ") do x\nreturn ", chain(), "\nend")
+end
+
 "Three or four values with a comparison between each two of them."
 function make_chain(place, depth)
     make() = is_chosen(place, 0.5) ? make_macro_value(place, 0) : string("f", choose(place, 1:3), "(", make_values(place, depth, 1), ")")
@@ -171,6 +193,7 @@ function make_macro_statement(place, depth)
     choice = choose(place, 1:(place.is_in_code ? 17 : 14))
     choice == 17 && return string(make_let_head(place, depth), "\n", make_macro_statement(place, depth - 1), "\nend")
     choice == 16 && return make_local(place, depth)
+    is_chosen(place, 0.06) && return make_close_statement(place, depth)
     choice == 10 && return make_update(place, depth)
     choice == 11 && return make_short_loop(place, depth)
     choice == 12 && return string(choose(place, ("@inline ", "@inbounds ")), choose(place, ("a = f1(b)", "f1(a, b)", "a[1] = b", "a.name += 1", "begin\n f1(a)\n a[1] = b\nend", "if a\n f1(b)\nend",
@@ -186,6 +209,17 @@ function make_macro_statement(place, depth)
     choice == 13 && return string(choose(place, ("(a, b)", "(a, _)", "_")), " = ", value())
     choice == 14 && return string("return ", value())
     return value()
+end
+
+"A local function with a block behind the `=`, or a mark before the only statement behind an `else`."
+function make_close_statement(place, depth)
+    value() = make_macro_value(place, depth - 1)
+    name = string("g", choose(place, 100:9999))
+    choice = choose(place, 1:4)
+    choice == 1 && return string(name, "(x) = begin\nf1(x)\n", value(), "\nend")
+    choice == 2 && return string(name, "(x)::Int = try\nf1(x)\ncatch\n", value(), "\nend")
+    choice == 3 && return string("function ", name, "(x)\nf1(x)\nreturn ", value(), "\nend")
+    return string("if a\nf1(b)\nelse\n", choose(place, ("@inline ", "@inbounds ")), "if b\nf1(a[1])\nend\nend")
 end
 
 "The value of a constant, or a `ScopedValue` that has it as its first value."
