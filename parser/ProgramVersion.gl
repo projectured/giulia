@@ -7,15 +7,7 @@
 # **The search for the changed codes** starts with the answers of the check that are other ones in the new version, and goes on in the table `build_readers` and in the rows that the process has about its
 # own codes (`server/BuildReaders.gl`). So its work grows with the change, and not with the program.
 #
-# **Closures.** The type of a closure names its function and its number there, and a value of an older version keeps the variables of the old code. So a closure that an edit changed gets another
-# number in the process, with each slot that has its type in the name. The state of a closure is the first version where it is the same: each of its codes, its variables, and the state of each closure
-# among them. The code that holds such a number is compiled again.
-#
-# **Constants.** A constant whose computation can reach another code is another one. Its state is the first version where the computation can reach no other code, too. The table of a version has the
-# state in the place of the value before the first use, and the first use gives the value to each table with the same state.
-#
-# **An edit can give back an old text.** Then the closures and the constants have their old states, and so the old closures run the code of now, and a constant has the value that it had. For this
-# comparison each version keeps the hash of each text that some version changed (`texts`).
+# `VersionState.gl` has the closures and the constants, whose values can be older than the version of now.
 
 # A version of the program in this process.
 mutable struct ProgramVersion
@@ -23,26 +15,12 @@ mutable struct ProgramVersion
     base::Int                                # the place of the version with which it was compared, or 0 for that of the file
     numbers::Vector{Int}                     # the slots with another code than in `base`, by their numbers in the process
     codes::NumberMap                         # and these codes, as in a `CodeTable`
-    closures::NumberMap                      # the state of each closure with another code than in the file, by its number in `closure_names`
-    constants::NumberMap                     # the same for the constants, by the numbers of their slots
-    texts::NumberMap                         # the hash of each part with another text than in the file, by its number in `ChangedParts`; the version of the file has those of all parts
+    states::NumberMap                        # the state of each closure and of each constant that the process knows in the version, by its number in `VersionStates`
     table::Int                               # the place of the table that the version left behind, or 0
 end
 
 function make_program_version(program::Int, base::Int)
-    return ProgramVersion(program, base, Int[], make_number_map(), make_number_map(), make_number_map(), make_number_map(), 0)
-end
-
-# The parts of the program that some version of the process changed: the codes, and the variables of the closures.
-struct ChangedParts
-    names::TextTable                         # the name of the slot, or `LAYOUT_PART_START` and the type of the closure
-    closures::Vector{Int}                    # the closure of each part, by its number in `closure_names`, or 0
-end
-
-const LAYOUT_PART_START = "variables of "
-
-function make_changed_parts()
-    return ChangedParts(make_text_table(), Int[])
+    return ProgramVersion(program, base, Int[], make_number_map(), make_number_map(), 0)
 end
 
 function copy_number_map(map::NumberMap)
@@ -64,88 +42,6 @@ end
 function has_version_slot(new_code::NewCode, place::Int, number::Int)
     code = find_version_code(new_code.versions, place, number)
     return code >= WAITING_CODE || code == CODE_OF_FILE && has_file_slot(new_code.process, number)
-end
-
-# ------------------------------------------------------------------------------------------------------------------------- the states of closures
-
-const CLOSURE_STATE_START = " in the versions "
-
-# The types of closures in the name of a slot, also those inside of another type.
-function list_name_closures(text::String)
-    found = String[]
-    for first in 1:ncodeunits(text)
-        last = find_closure_end(text, first)
-        if last != 0
-            push!(found, get_text_part(text, first, last))
-        end
-    end
-    return found
-end
-
-# The states of the closures in the name of a slot, or "" when each one has the code of the file.
-function find_closure_states(new_code::NewCode, text::String)
-    place = new_code.open.place
-    if place == 1
-        return ""
-    end
-    states = String[]
-    has_state = false
-    for type in list_name_closures(text)
-        state = get_closure_state(new_code, place, type)
-        has_state = has_state || state != 0
-        push!(states, make_number_text(state))
-    end
-    if !has_state
-        return ""
-    end
-    return join_texts(states, " ")
-end
-
-# The state of a closure in a version, or 0 for the code of the file. A closure of `run_code` belongs to the version of its time, because no edit looks at its code.
-function get_closure_state(new_code::NewCode, place::Int, type::String)
-    if place != 1 && is_request_closure(type)
-        return place
-    end
-    number = find_number(new_code.closure_names, type)
-    if number == 0
-        return 0
-    end
-    return find_value(new_code.versions[place].closures, number)
-end
-
-function is_request_closure(type::String)
-    return has_text_at(type, find_byte(type, 44) + 2, REQUEST_METHOD_START)
-end
-
-# The name of a slot without the states behind it.
-function drop_closure_states(text::String)
-    for place in ncodeunits(text):(0 - 1):1
-        if get_byte(text, place) == get_byte(CLOSURE_STATE_START, 1) && has_text_at(text, place, CLOSURE_STATE_START)
-            return get_text_part(text, 1, place - 1)
-        end
-    end
-    return text
-end
-
-# The closure whose code, entry or type is in a slot, such as `called Closure {1, f(Int)}(Any)`, or "".
-function find_slot_closure(text::String)
-    spaces = 0
-    for first in 1:ncodeunits(text)
-        last = find_closure_end(text, first)
-        byte = get_byte(text, first)
-        if last != 0
-            if last == ncodeunits(text) || get_byte(text, last + 1) == 40
-                return get_text_part(text, first, last)
-            end
-            return ""
-        elseif byte == 32
-            spaces = spaces + 1
-        end
-        if spaces > 1 || byte == 40 || byte == 44 || byte == 123
-            return ""
-        end
-    end
-    return ""
 end
 
 # ------------------------------------------------------------------------------------------------------------------------- a version gets its code
@@ -178,24 +74,18 @@ end
 function compare_version!(new_code::NewCode, place::Int)
     version = new_code.versions[place]
     base = version.base
-    version.closures = copy_number_map(new_code.versions[base].closures)
-    version.constants = copy_number_map(new_code.versions[base].constants)
+    version.states = copy_states(new_code, base)
     use_version!(new_code, place)
     use_version!(new_code, base)
     old_bound = new_code.open.bound
     use_version!(new_code, place)
     bound = new_code.open.bound
-    version.texts = copy_number_map(new_code.versions[base].texts)
-    if base == 1
-        version.texts = make_number_map()
-    end
     walk = walk_changed_answers!(old_bound, bound, list_changed_states(old_bound, bound), new_code.readers)
     if length(walk.codes) == 0 && length(walk.closures) == 0
         return
     end
-    note_changed_parts!(new_code, place, walk)
-    differences = list_differences(new_code, place)
-    holders = mark_changed_closures!(new_code, place, walk, differences)
+    codes = list_code_changes(new_code, walk)
+    holders = change_closure_states!(new_code, place, walk, codes)
     is_wanted = make_number_map()
     for slot in walk.codes
         set_value!(is_wanted, slot, 1)
@@ -218,6 +108,10 @@ function compare_version!(new_code::NewCode, place::Int)
             number = get_process_number!(new_code, slot)
             if number != old_number
                 add_code!(set, slot, old_number, NO_CODE)
+                if is_type_slot(bound.program.names, slot)
+                    note_closure_type!(new_code.process, old_number, base)
+                    note_closure_type!(new_code.process, number, place)
+                end
             end
             if find_slot_code!(bound.program, slot) == ""
                 add_code!(set, slot, number, NO_CODE)
@@ -229,7 +123,12 @@ function compare_version!(new_code::NewCode, place::Int)
     end
     gather_codes!(new_code, set, changed, number -> has_version_slot(new_code, base, number), slot -> find_value(is_wanted, slot) != 0)
     note_slot_names!(new_code, set)
-    find_changed_constants!(new_code, place, walk.codes, set, differences)
+    change_constant_states!(new_code, place, walk, codes)
+    for slot in set.slots
+        if has_slot_start(bound.program.names, slot, CONSTANT_SLOT_START)
+            find_state!(new_code, place, get_text(bound.program.names, slot), is_file_constant!(new_code, slot))
+        end
+    end
     version.numbers = set.numbers
     version.codes = set.codes
 end
@@ -257,194 +156,6 @@ function get_version_number!(new_code::NewCode, place::Int, slot::Int)::Int
     number = get_process_number!(new_code, get_number!(new_code.open.bound.program.names, text))
     use_version!(new_code, open)
     return number
-end
-
-# Write down the texts of the parts that a version changes. A part that no version changed before has the text of the file in the version before this one.
-function note_changed_parts!(new_code::NewCode, place::Int, walk::CodeWalk)
-    names = walk.new.names
-    for slot in walk.codes
-        text = get_text(names, slot)
-        old_code = find_slot_code!(walk.old, get_number!(walk.old.names, text))
-        note_changed_part!(new_code, place, text, find_slot_closure(text), old_code, find_slot_code!(walk.new, slot))
-    end
-    for type in walk.closures
-        text = get_text(names, type)
-        old_layout = find_question_text!(walk.old, ASK_CLOSURE, get_number!(walk.old.names, text))
-        note_changed_part!(new_code, place, combine_texts([LAYOUT_PART_START, text]), text, old_layout, find_question_text!(walk.new, ASK_CLOSURE, type))
-    end
-end
-
-function note_changed_part!(new_code::NewCode, place::Int, name::String, closure::String, old_text::String, text::String)
-    parts = new_code.parts
-    part = get_number!(parts.names, name)
-    if part > length(parts.closures)
-        number = 0
-        if closure != ""
-            number = get_number!(new_code.closure_names, closure)
-        end
-        push!(parts.closures, number)
-        set_value!(new_code.versions[1].texts, part, compute_part_hash(old_text))
-    end
-    set_value!(new_code.versions[place].texts, part, compute_part_hash(text))
-end
-
-# The hash of a text in a map, where 0 stands for no value.
-function compute_part_hash(text::String)
-    hash = compute_stored_hash(text)
-    if hash == 0
-        return 1
-    end
-    return hash
-end
-
-# What is another one in a version than in an older one of the process.
-struct VersionDifference
-    place::Int                               # of the older version
-    parts::Vector{Int}
-    closures::NumberMap                      # the closures with one of the parts, by their numbers in `closure_names`
-end
-
-# The differences between a version and each older one, in the order of the versions.
-function list_differences(new_code::NewCode, place::Int)
-    versions = new_code.versions
-    found = VersionDifference[]
-    for older in 1:(place - 1)
-        # A version whose code could not be compiled does not have all its texts.
-        if versions[older].program != 0
-            difference = VersionDifference(older, Int[], make_number_map())
-            for part in 1:length(new_code.parts.closures)
-                if get_part_hash(versions, older, part) != get_part_hash(versions, place, part)
-                    push!(difference.parts, part)
-                    if new_code.parts.closures[part] != 0
-                        set_value!(difference.closures, new_code.parts.closures[part], 1)
-                    end
-                end
-            end
-            push!(found, difference)
-        end
-    end
-    return found
-end
-
-function get_part_hash(versions::Vector{ProgramVersion}, place::Int, part::Int)
-    hash = find_value(versions[place].texts, part)
-    if hash == 0
-        return find_value(versions[1].texts, part)
-    end
-    return hash
-end
-
-# The closures that can be other ones in a version, by their types in the memory of the compiler.
-struct ClosureChanges
-    types::Vector{Int}
-    readers::Vector{Vector{Int}}             # for each of them the slots whose code holds it
-    inner::Vector{Vector{Int}}               # for each of them the places in `types` of the closures among its variables
-    places::NumberMap                        # the place in `types` of a type
-end
-
-function add_changed_closure!(changes::ClosureChanges, type::Int)::Int
-    if find_value(changes.places, type) == 0
-        push!(changes.types, type)
-        push!(changes.readers, Int[])
-        push!(changes.inner, Int[])
-        set_value!(changes.places, type, length(changes.types))
-    end
-    return find_value(changes.places, type)
-end
-
-# Find the closures with another code or other variables, and those with one of them among their variables.
-function find_changed_closures!(new_code::NewCode, walk::CodeWalk)
-    program = walk.new
-    names = program.names
-    changes = ClosureChanges(Int[], Vector{Int}[], Vector{Int}[], make_number_map())
-    for type in walk.closures
-        add_changed_closure!(changes, type)
-    end
-    for slot in walk.codes
-        type = find_slot_closure(get_text(names, slot))
-        if type != ""
-            add_changed_closure!(changes, get_number!(names, type))
-        end
-    end
-    next = 1
-    while next <= length(changes.types)
-        for reader in list_code_readers(new_code.readers, program, make_memory_question(ASK_CLOSURE, changes.types[next]))
-            slot = div(reader, KIND_ROOM)
-            push!(changes.readers[next], slot)
-            if is_type_slot(names, slot)
-                owner = find_slot_closure(get_text(names, slot))
-                # The description of a closure names its own variables, too.
-                if owner != "" && get_number!(names, owner) != changes.types[next]
-                    push!(changes.inner[add_changed_closure!(changes, get_number!(names, owner))], next)
-                end
-            end
-        end
-        next = next + 1
-    end
-    return changes
-end
-
-# Give each closure that can be another one in a version its state, and return the slots whose codes hold one with another state than in the version before.
-function mark_changed_closures!(new_code::NewCode, place::Int, walk::CodeWalk, differences::Vector{VersionDifference})
-    names = walk.new.names
-    changes = find_changed_closures!(new_code, walk)
-    states = new_code.versions[place].closures
-    old_states = new_code.versions[new_code.versions[place].base].closures
-    numbers = Int[]
-    for type in changes.types
-        push!(numbers, get_number!(new_code.closure_names, get_text(names, type)))
-    end
-    holders = Int[]
-    is_holder = make_number_map()
-    is_done = make_number_map()
-    # No closure is among its own variables, so each round finds the state of one of them.
-    while is_done.count < length(numbers)
-        count = is_done.count
-        for index in 1:length(numbers)
-            if find_value(is_done, index) == 0 && has_each_number(is_done, changes.inner[index])
-                inner = Int[]
-                for used in changes.inner[index]
-                    push!(inner, numbers[used])
-                end
-                set_value!(states, numbers[index], find_closure_state(new_code, place, numbers[index], inner, differences))
-                set_value!(is_done, index, 1)
-                if find_value(states, numbers[index]) != find_value(old_states, numbers[index])
-                    for slot in changes.readers[index]
-                        add_unknown_number!(holders, is_holder, slot)
-                    end
-                end
-            end
-        end
-        if is_done.count == count
-            error("a closure is among its own variables")
-        end
-    end
-    return holders
-end
-
-function has_each_number(map::NumberMap, numbers::Vector{Int})
-    for number in numbers
-        if find_value(map, number) == 0
-            return false
-        end
-    end
-    return true
-end
-
-# The state that a closure has in the first version where it is the same, or that of a new one.
-function find_closure_state(new_code::NewCode, place::Int, closure::Int, inner::Vector{Int}, differences::Vector{VersionDifference})
-    states = new_code.versions[place].closures
-    for difference in differences
-        older_states = new_code.versions[difference.place].closures
-        is_same = find_value(difference.closures, closure) == 0
-        for used in inner
-            is_same = is_same && find_value(older_states, used) == find_value(states, used)
-        end
-        if is_same
-            return find_value(older_states, closure)
-        end
-    end
-    return place
 end
 
 # The slots that the old code of a slot names and that have another number in the new version, because of a closure in their names. The old version has each of them, and the new one has none of these
@@ -477,105 +188,32 @@ function list_gone_slots!(new_code::NewCode, set::CodeSet, base::Int, place::Int
     return found
 end
 
-# Give each constant whose computation can reach a changed code its state.
-function find_changed_constants!(new_code::NewCode, place::Int, codes::Vector{Int}, set::CodeSet, differences::Vector{VersionDifference})
-    if length(codes) == 0
-        return
-    end
-    program = new_code.open.bound.program
-    versions = new_code.versions
-    changed = Int[]
-    is_changed = make_number_map()
-    for code in codes
-        for constant in list_reaching_constants(new_code, code)
-            add_unknown_number!(changed, is_changed, constant)
-        end
-    end
-    for slot in set.slots
-        if has_slot_start(program.names, slot, CONSTANT_SLOT_START) && !has_version_slot(new_code, versions[place].base, get_process_number!(new_code, slot))
-            add_unknown_number!(changed, is_changed, slot)
-        end
-    end
-    for slot in changed
-        # The new codes can reach others.
-        note_own_constant!(new_code.readers, program, slot)
-    end
-    is_open = make_number_map()
-    for reader in list_open_constants(new_code.readers, program)
-        set_value!(is_open, div(reader, KIND_ROOM), 1)
-        add_unknown_number!(changed, is_changed, div(reader, KIND_ROOM))
-    end
-    has_closed = length(changed) > is_open.count
-    reached = Vector{Int}[]                  # for each part the constants that can reach it
-    is_read = make_number_map()
-    left = copy(changed)
-    for difference in differences
-        reaching = make_number_map()
-        has_code = false
-        for part in difference.parts
-            text = get_text(new_code.parts.names, part)
-            if !starts_with(text, LAYOUT_PART_START)
-                has_code = true
-                if has_closed
-                    if find_value(is_read, part) == 0
-                        push!(reached, list_reaching_constants(new_code, get_number!(program.names, text)))
-                        set_value!(is_read, part, length(reached))
-                    end
-                    for constant in reached[find_value(is_read, part)]
-                        set_value!(reaching, constant, 1)
-                    end
-                end
-            end
-        end
-        next = Int[]
-        for slot in left
-            if has_code && find_value(is_open, slot) != 0 || find_value(reaching, slot) != 0
-                push!(next, slot)
-            else
-                number = get_process_number!(new_code, slot)
-                set_value!(versions[place].constants, number, find_value(versions[difference.place].constants, number))
-            end
-        end
-        left = next
-    end
-    for slot in left
-        set_value!(versions[place].constants, get_process_number!(new_code, slot), place)
-    end
-end
-
-# The constants whose computations can reach a code, but for those that can reach too many codes.
-function list_reaching_constants(new_code::NewCode, code::Int)
-    program = new_code.open.bound.program
-    found = Int[]
-    if has_slot_start(program.names, code, CONSTANT_SLOT_START)
-        push!(found, code)
-    end
-    for reader in list_code_readers(new_code.readers, program, make_memory_question(get_slot_kind(program, ASK_DIRECT_CODE, code), code))
-        slot = div(reader, KIND_ROOM)
-        if slot != code && has_slot_start(program.names, slot, CONSTANT_SLOT_START)
-            push!(found, slot)
-        end
-    end
-    return found
-end
-
 # The entries of some constants in a table before their first use.
 struct ConstantStates
     numbers::Vector{Int}
     entries::Vector{Int}
 end
 
-# The states for the constants among some codes that new code brings into the table of a version. The file does not have them, so no edit looked at them, and each version has its own one.
-function list_new_constants!(new_code::NewCode, place::Int, set::CodeSet)
+# The entries for the constants among some codes that new code brings into a table of a version. The file does not have them, so each version has its own ones.
+function list_new_constants!(new_code::NewCode, table::CodeTable, set::CodeSet)
+    place = table.version
     found = ConstantStates(Int[], Int[])
     names = new_code.open.bound.program.names
-    constants = new_code.versions[place].constants
     for index in 1:length(set.slots)
         number = set.numbers[index]
-        if has_slot_start(names, set.slots[index], CONSTANT_SLOT_START) && !has_file_slot(new_code.process, number) && find_value(constants, number) == 0
-            set_value!(constants, number, place)
-            push!(found.numbers, number)
-            push!(found.entries, place)
+        if has_slot_start(names, set.slots[index], CONSTANT_SLOT_START) && !has_file_slot(new_code.process, number)
+            thing = get_number!(new_code.states.things, get_text(names, set.slots[index]))
+            is_known = find_value(new_code.versions[place].states, thing) != 0
+            entry = get_constant_entry(table, number)
+            if entry < CONSTANT_VERSION_LIMIT || !is_known
+                if entry >= CONSTANT_VERSION_LIMIT
+                    # Only a constant of the first version can leave its value in the table without a word about it in this version.
+                    set_value!(new_code.process.constant_values, make_constant_key(number, 0), entry)
+                end
+                mark = get_state_mark(new_code.states, find_state!(new_code, place, get_text(names, set.slots[index]), false))
+                push!(found.numbers, number)
+                push!(found.entries, find_constant_entry(new_code, thing, number, mark))
+            end
         end
     end
     return found

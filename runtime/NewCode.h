@@ -87,36 +87,57 @@ __attribute__((used)) char *fill_waiting_slot(int64_t slot, char **table) {
     return table[slot];
 }
 
-// The first call of a function: it keeps the arguments, which are in registers or on the stack, gets the machine code, and jumps to it. The register r11 has the slot. When less than the
-// reserve is left on the stack, it throws the exception of a full stack, as `MAKE_ENTRY` does.
-__asm__(".text\n.type enter_waiting_slot,@function\nenter_waiting_slot:\n"
-        "movq %rsp,entry_stack(%rip)\ncmpq stack_limit(%rip),%rsp\njb .Lend_of_stack\n"
-        "push %rbp\nmov %rsp,%rbp\npush %rdi\npush %rsi\npush %rdx\npush %rcx\npush %r8\npush %r9\npush %rax\npush %r10\nsub $128,%rsp\n"
-        "movups %xmm0,(%rsp)\nmovups %xmm1,16(%rsp)\nmovups %xmm2,32(%rsp)\nmovups %xmm3,48(%rsp)\n"
-        "movups %xmm4,64(%rsp)\nmovups %xmm5,80(%rsp)\nmovups %xmm6,96(%rsp)\nmovups %xmm7,112(%rsp)\n"
-        "mov %rdi,%rsi\nmov %r11,%rdi\ncall fill_waiting_slot\nmov %rax,%r11\n"
-        "movups (%rsp),%xmm0\nmovups 16(%rsp),%xmm1\nmovups 32(%rsp),%xmm2\nmovups 48(%rsp),%xmm3\n"
-        "movups 64(%rsp),%xmm4\nmovups 80(%rsp),%xmm5\nmovups 96(%rsp),%xmm6\nmovups 112(%rsp),%xmm7\n"
-        "add $128,%rsp\npop %r10\npop %rax\npop %r9\npop %r8\npop %rcx\npop %rdx\npop %rsi\npop %rdi\npop %rbp\njmp *%r11\n"
-        ".size enter_waiting_slot,.-enter_waiting_slot\n");
-extern char enter_waiting_slot[] __attribute__((visibility("hidden")));
+// Refuses the call of a value whose function has no method with this count of values in the version of the caller, or gives the entry for each other count. `count` is that of the list of calls, so
+// `called` can also be the address of the values with the called one first.
+__attribute__((used)) static char *refuse_gone_call(int64_t count, char **table, int64_t called, int64_t value_count, const Tuple *keywords) {
+    const char *const *values = (const char *const *)called;
+    if (count == CALL_WITH_NAMES) refuse_keywords(table, values, value_count, keywords);
+    if (count != CALL_WITH_EACH_COUNT) return refuse_call(table, REFUSED_VALUE, called, count, 0);
+    if (write_call_reason(table, (int64_t)values[0], value_count - 1, true) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+    refuse_values(table, 0, value_count - 1, values + 1);
+}
 
-// Makes the entry of a slot that makes the machine code at the first call: `mov $slot, %r11` and a jump to `enter_waiting_slot`, whose address is the first word. Each table can have it.
-int64_t add_waiting_entry(int64_t slot) {
+// Such an entry keeps the arguments of the call, which are in registers or on the stack, asks a function for the machine code, and jumps to it. The register r11 has the number of the entry. When
+// less than the reserve is left on the stack, it throws the exception of a full stack, as `MAKE_ENTRY` does.
+#define MAKE_ASKING_ENTRY(name, function, arguments) \
+    __asm__(".text\n.type " name ",@function\n" name ":\n" \
+            "movq %rsp,entry_stack(%rip)\ncmpq stack_limit(%rip),%rsp\njb .Lend_of_stack\n" \
+            "push %rbp\nmov %rsp,%rbp\npush %rdi\npush %rsi\npush %rdx\npush %rcx\npush %r8\npush %r9\npush %rax\npush %r10\nsub $128,%rsp\n" \
+            "movups %xmm0,(%rsp)\nmovups %xmm1,16(%rsp)\nmovups %xmm2,32(%rsp)\nmovups %xmm3,48(%rsp)\n" \
+            "movups %xmm4,64(%rsp)\nmovups %xmm5,80(%rsp)\nmovups %xmm6,96(%rsp)\nmovups %xmm7,112(%rsp)\n" \
+            arguments "mov %rdi,%rsi\nmov %r11,%rdi\ncall " function "\nmov %rax,%r11\n" \
+            "movups (%rsp),%xmm0\nmovups 16(%rsp),%xmm1\nmovups 32(%rsp),%xmm2\nmovups 48(%rsp),%xmm3\n" \
+            "movups 64(%rsp),%xmm4\nmovups 80(%rsp),%xmm5\nmovups 96(%rsp),%xmm6\nmovups 112(%rsp),%xmm7\n" \
+            "add $128,%rsp\npop %r10\npop %rax\npop %r9\npop %r8\npop %rcx\npop %rdx\npop %rsi\npop %rdi\npop %rbp\njmp *%r11\n" \
+            ".size " name ",.-" name "\n")
+
+MAKE_ASKING_ENTRY("enter_waiting_slot", "fill_waiting_slot", "");
+MAKE_ASKING_ENTRY("enter_gone_call", "refuse_gone_call", "mov %rcx,%r8\nmov %rdx,%rcx\nmov %rsi,%rdx\n");
+extern char enter_waiting_slot[] __attribute__((visibility("hidden"))), enter_gone_call[] __attribute__((visibility("hidden")));
+
+// Makes an entry with a number: `mov $number, %r11` and a jump to the function whose address is one of the first two words.
+static int64_t add_asking_entry(int64_t number, int64_t word) {
     if (!new_code.entries) {
         new_code.entries = map_memory((size_t)WAITING_ENTRY_LIMIT * WAITING_ENTRY_SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_NORESERVE);
-        *(char **)new_code.entries = enter_waiting_slot;
+        ((char **)new_code.entries)[0] = enter_waiting_slot;
+        ((char **)new_code.entries)[1] = enter_gone_call;
         new_code.entry_count = 1;
     }
     if (new_code.entry_count == WAITING_ENTRY_LIMIT) fail("too many functions of the program wait for their first call");
     char *entry = new_code.entries + new_code.entry_count++ * WAITING_ENTRY_SIZE;
-    int32_t distance = (int32_t)(new_code.entries - (entry + WAITING_ENTRY_SIZE));
+    int32_t distance = (int32_t)(new_code.entries + 8 * word - (entry + WAITING_ENTRY_SIZE));
     memcpy(entry, "\x49\xbb", 2);
-    memcpy(entry + 2, &slot, sizeof slot);
+    memcpy(entry + 2, &number, sizeof number);
     memcpy(entry + 10, "\xff\x25", 2);
     memcpy(entry + 12, &distance, sizeof distance);
     return (int64_t)entry;
 }
+
+// The entry of a slot that makes the machine code at the first call. Each table can have it.
+int64_t add_waiting_entry(int64_t slot) { return add_asking_entry(slot, 0); }
+
+// The entry for the call of a value with a count of values that its function takes only in other versions.
+int64_t add_refusing_entry(int64_t count) { return add_asking_entry(count, 1); }
 
 // Gives each method that the build left out such an entry. New code can make a value that such a method takes, and the open calls of the file name its slot.
 void add_missing_entries(void) {
@@ -227,9 +248,23 @@ static struct {
     int64_t count, room;
 } new_blocks;
 
+// The memory for the new code. A description in the program names its list of calls by a distance of 32 bits, so the memory lies behind the program when there is room. The stack of the C code grows
+// down, so it keeps the room below it.
+static char *map_new_code(void) {
+    const uintptr_t step = (uintptr_t)64 << 20, stack = (uintptr_t)environ, start = (uintptr_t)get_called_program()->code;
+    const int protection = PROT_READ | PROT_WRITE | PROT_EXEC, flags = MAP_PRIVATE | MAP_NORESERVE;
+    for (uintptr_t place = (start + get_called_program()->code_space + step) / step * step; place + NEW_CODE_SPACE - start < INT32_MAX; place += step) {
+        if (place < stack && place + NEW_CODE_SPACE + step > stack) continue;
+        char *memory = mmap((void *)place, NEW_CODE_SPACE, protection, flags | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+        if (memory == (char *)place) return memory;
+        if (memory != MAP_FAILED) munmap(memory, NEW_CODE_SPACE);
+    }
+    return map_memory(NEW_CODE_SPACE, protection, flags);
+}
+
 // Puts some bytes behind the other new code, and gives the address behind the first `head_size` of them, which is a multiple of 64.
 static char *add_code_bytes(const char *bytes, int64_t size, int64_t head_size) {
-    if (!new_code.code) new_code.code = map_memory(NEW_CODE_SPACE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_NORESERVE);
+    if (!new_code.code) new_code.code = map_new_code();
     int64_t place = (new_code.size + head_size + 63) / 64 * 64;
     if (place + size > (int64_t)NEW_CODE_SPACE) fail("the new code of the program is too large");
     memcpy(new_code.code + place - head_size, bytes, size);
@@ -341,6 +376,47 @@ int64_t add_table_jump(int64_t slot, int64_t target) {
     memcpy(code + 10, "\xff\xa7", 2);
     memcpy(code + 12, &distance, sizeof distance);
     return (int64_t)add_code_bytes(code, sizeof code, 0);
+}
+
+// The address of a description is the type as a value, so a type keeps its first description in all versions. In another version, only its list of calls can differ. This function adds the calls of
+// `other` that the first description does not have. A table has an entry for each of them, which can refuse the call. The answer is 0 when the memory for the new list is too far away.
+int64_t add_type_calls(TypeDescription *first, const TypeDescription *other) {
+    if (!other->calls_place) return 1;
+    const int64_t *added = (const int64_t *)((const char *)other + other->calls_place);
+    const int64_t *calls = first->calls_place ? (const int64_t *)((const char *)first + first->calls_place) : NULL;
+    int64_t count = calls ? calls[0] : 0, words[1 + 2 * (count + added[0])];
+    if (calls) memcpy(words, calls, (1 + 2 * count) * sizeof *words);
+    words[0] = count;
+    for (int64_t index = 0; index < added[0]; index++) {
+        int64_t place = 0;
+        while (place < count && (words[1 + 2 * place] != added[1 + 2 * index] || words[2 + 2 * place] != added[2 + 2 * index])) place++;
+        if (place < count) continue;
+        memcpy(words + 1 + 2 * words[0]++, added + 1 + 2 * index, 2 * sizeof *words);
+    }
+    if (words[0] == count) return 1;
+    int64_t distance = add_code_bytes((const char *)words, (1 + 2 * words[0]) * sizeof *words, 0) - (const char *)first;
+    if (distance < 0 || distance > INT32_MAX) return 0;
+    if (is_program_code(get_called_program(), (const char *)first)) {
+        char *page = (char *)((uintptr_t)first / PAGE_SIZE * PAGE_SIZE);
+        size_t size = (const char *)(first + 1) - page;
+        if (mprotect(page, size, PROT_READ | PROT_WRITE | PROT_EXEC) < 0) return 0;
+        first->calls_place = (int32_t)distance;
+        mprotect(page, size, PROT_READ | PROT_EXEC);
+        return 1;
+    }
+    first->calls_place = (int32_t)distance;
+    return 1;
+}
+
+// Says that a type of a closure is not that of the version of now, and gives the version where it came. A 0 says that it is that of now.
+void set_closure_version(int64_t type, int64_t version) {
+    if (type >= closure_versions.count) {
+        int64_t count = type + 1024;
+        closure_versions.items = reallocate(closure_versions.items, count * sizeof *closure_versions.items);
+        memset(closure_versions.items + closure_versions.count, 0, (count - closure_versions.count) * sizeof *closure_versions.items);
+        closure_versions.count = count;
+    }
+    closure_versions.items[type] = (int32_t)version;
 }
 
 // Forgets what the process computed from the old table: the selections of the open calls, and the numbers of the types that the run looked up.

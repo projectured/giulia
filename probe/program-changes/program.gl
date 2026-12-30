@@ -78,6 +78,23 @@ function get_note()
     return "a note"
 end
 
+# No function of the program calls these, so the file does not have them, and only new code brings the struct and the closure.
+struct Hidden
+    count::Int
+end
+
+function make_hidden(count::Int)
+    return Hidden(count)
+end
+
+@noinline function describe_hidden(count::Int)
+    return string(make_hidden(count))
+end
+
+@noinline function make_hidden_cell(title::String)
+    return Cell(() -> string(title, " is hidden"), title)
+end
+
 # A cell whose closure calls the closure of another cell, which can be one of another version.
 @noinline function make_outer_cell(cell::Cell)
     return Cell(() -> string("(", cell.compute(), ")"), "outer")
@@ -252,7 +269,10 @@ function check_codes()
         else
             found = compiler_get_text(process.names, code)
         end
-        if found != right
+        if compiler_starts_with(found, "refused ") && right == "no code"
+            # The version has the function without a method for this count of values.
+            continue
+        elseif found != right
             push!(faults, string("missed ", text))
         end
     end

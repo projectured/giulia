@@ -285,6 +285,17 @@ function add_stored_readers!(found::Vector{Int}, program::Program, question::Int
     end
 end
 
+# Whether the build wrote a row about a question.
+function has_build_readers(program::Program, question::Int)
+    number = find_name_number!(program, div(question, KIND_ROOM))
+    if number == 0
+        return false
+    end
+    statement = prepare_query!(program.store.store, QUERY_BUILD_READERS, "SELECT reader FROM build_readers WHERE question = ?")
+    bind_number!(statement, 1, number * KIND_ROOM + rem(question, KIND_ROOM))
+    return length(take_numbers!(statement)) > 0
+end
+
 function add_own_readers!(found::Vector{Int}, own::OwnReaders, program::Program, name::String, kind::Int)
     number = find_number(own.names, name)
     if number == 0

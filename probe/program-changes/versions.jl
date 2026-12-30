@@ -150,6 +150,44 @@ const SPECIAL_VERSIONS = [
             return count + get_scale()
         end
         """,
+    # A function that takes other counts of values, and none without a value.
+    "counts" => """
+        function get_note(first::Any)
+            return string("a note of ", first)
+        end
+
+        function get_note(first::Any, second::Any, rest...)
+            return string("a note of ", 2 + length(rest))
+        end
+        # delete get_note()
+
+        @noinline function make_note_cell()
+            return Cell(get_note, "notes")
+        end
+        """,
+    # The function has a keyword too.
+    "keywords" => """
+        function get_note(; mark::String = "?")
+            return string("a note", mark)
+        end
+        """,
+    # What only new code brings.
+    "hidden" => """
+        struct Hidden
+            name::String
+            count::Int
+        end
+
+        function make_hidden(count::Int)
+            return Hidden("one", count)
+        end
+        """,
+    "covered" => """
+        @noinline function make_hidden_cell(title::String)
+            count = ncodeunits(title)
+            return Cell(() -> string("covered ", count), title)
+        end
+        """,
 ]
 
 # The parts of the small program that a random version chooses, each one with its texts. `Triangle` is a struct that some versions do not have.

@@ -3098,6 +3098,14 @@ static bool is_same_content(char **table, const TypeDescription *description, co
     return true;
 }
 
+// In a program that changed while it runs, the version of each type of a closure that is not that of now (`NewCode.h`). A closure of another version has another code, so the two are not the same.
+static struct {
+    int32_t *items;
+    int64_t count;
+} closure_versions;
+
+static int32_t get_closure_version(int64_t type) { return type < closure_versions.count ? closure_versions.items[type] : 0; }
+
 // Whether two types differ, but values of them can be the same: they are the types of one closure of the text in two codes of its method, or a struct with such types in its braces.
 static RARE bool have_same_place(char **table, int64_t type, int64_t other_type) {
     const TypeDescription *description = (const TypeDescription *)table[type], *other = (const TypeDescription *)table[other_type];
@@ -3105,6 +3113,7 @@ static RARE bool have_same_place(char **table, int64_t type, int64_t other_type)
     const JuliaPart *part = find_julia_part(description), *other_part = find_julia_part(other);
     if (part->kind != other_part->kind || part->seed != other_part->seed) return false;
     if (part->kind == VALUE_STRUCT) return true;
+    if (get_closure_version(type) != get_closure_version(other_type)) return false;
     const ClosurePlace *place = find_closure_place(part), *other_place = find_closure_place(other_part);
     if (!place || !other_place || place->used_count != other_place->used_count) return false;
     const Text *text = (const Text *)&place->used[place->used_count], *other_text = (const Text *)&other_place->used[other_place->used_count];
