@@ -598,10 +598,6 @@ const WRONG_KEY_BODIES = ["""
     return "no exception"
     """ for (items, call) in WRONG_KEY_CALLS]
 
-@testset "a key that a collection can not take throws the exception of stock Julia" begin
-    @test compare_bodies(CALL_LIBRARY, "", WRONG_KEY_BODIES; julia_head = "using Base: IdSet\n") == []
-end
-
 const UNION_CALLS = ["union([\"a\", \"b\"], [\"b\", \"c\"])", "union([2, 1, 2], [1, 3, 3])", "union(Int[], Int[])", "union(Int[], [1, 1])", "union([1, 1], Int[])", "union([1, 1])", "union(3:5)", "union([4], 2:5)", "union(1:2, 2:4)",
                      "union([1, 2], [2], [3, 1], [5])", "union(String[], [\"a\"], [\"a\", \"b\"])", "union(Any[1, \"a\"], [1, 2])", "union([1, 2], Any[1.0, \"a\"])", "union(Any[], [1])", "union([0.0, NaN], [-0.0, NaN])",
                      "union([1, 2], Set([2]))", "union(Set([1]), [1], [1])", "union(Real[1, 2.5], [2, 3])", "union([:a], [:b, :a])", "union([(1, 2)], [(1, 2), (2, 3)])", "union(['a'], ['a', 'b'])",
@@ -613,6 +609,8 @@ const KEPT_KEY_CALLS = [
     "items = Set{Int}()\nadded = 0\nfor number in 1:500\n    if !in!(number % 100, items)\n        added = added + 1\n    end\nend\nreturn string(added, length(items))";
     "items = Set([1])\nreturn string(sizehint!(items, 100) === items, length(items), sizehint!(Set{String}(), 0), sizehint!(IdSet{Int}(), 5) === nothing)"]
 
-@testset "the union of lists, and a key that a set gets when it does not have it" begin
-    @test compare_bodies(CALL_LIBRARY * read_groups("iterator.gl"), "", [["result = $call\nreturn string(result, typeof(result))" for call in UNION_CALLS]; KEPT_KEY_CALLS]; julia_head = "using Base: IdSet\n") == []
+# One program for all of them, because each program with the library costs much.
+@testset "the union of lists, a key that a set gets when it does not have it, and a key that a collection can not take" begin
+    bodies = [["result = $call\nreturn string(result, typeof(result))" for call in UNION_CALLS]; KEPT_KEY_CALLS; WRONG_KEY_BODIES]
+    @test compare_bodies(CALL_LIBRARY * read_groups("iterator.gl"), "", bodies; julia_head = "using Base: IdSet\n") == []
 end
