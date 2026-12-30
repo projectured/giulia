@@ -1313,8 +1313,13 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print!(printer, "for ")
         print_loop_head!(printer, node, rest)
     elseif is_list_loop(node)
+        # In a rule with parentheses, Julia reads no `for` behind `if @inbounds value`, but it reads one behind `if @inbounds(value)`.
         print!(printer, "if ")
-        print_tested_value!(printer, node.children[1], rest)
+        if ends_with_async(printer, node.children[1])
+            print_value!(printer, node.children[1], true, rest)
+        else
+            print_tested_value!(printer, node.children[1], rest)
+        end
     elseif node.kind == NODE_LIST || node.kind == NODE_TUPLE || node.kind == NODE_SPLAT_TUPLE
         print_type_list!(printer, node.children, rest)
     elseif node.kind == NODE_SPLAT

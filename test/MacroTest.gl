@@ -302,13 +302,15 @@ function test_short_form_in_a_quote_has_its_printed_form()
         PrintedText(":(x->1<f(x)<3)", ":(x -> 1 < f(x) < 3)")]) == ""
 end
 
-# A mark takes the rest of the line, so its value has parentheses before another part of the call and before the next loop of a list.
+# A mark takes the rest of the line, so its value has parentheses before another part of the call and in a loop or an `if` of a list.
 function test_marked_value_in_a_macro_call_has_parentheses()
     return find_wrong_form([
         ExpectedText("@m(@inbounds(a[1]), b)", "@m @inbounds(a[1]) b\n"), ExpectedText("@m (@inbounds a[1] = 2) b", "@m @inbounds(a[1] = 2) b\n"),
         ExpectedText("@m(x = @inline(f(a)), b)", "@m (x = @inline f(a)) b\n"), ExpectedText("@m b x = @inline(f(a))", "@m b x = @inline f(a)\n"),
         ExpectedText("@m (x = @async(f(a))) b", "@m (x = @async f(a)) b\n"), ExpectedText("@m a && @inline(f(a)) b", "@m a && @inline(f(a)) b\n"),
-        ExpectedText("@m [x for x in @inbounds(a[1]) if x]", "@m [x for x in @inbounds(a[1]) if x]\n")], "", "", "", "") == ""
+        ExpectedText("@m [x for x in @inbounds(a[1]) if x]", "@m [x for x in @inbounds(a[1]) if x]\n"),
+        ExpectedText("@m f(x for x in a if @inbounds(b[x]) for y in c)", "@m f(x for x in a if @inbounds(b[x]) for y in c)\n"),
+        ExpectedText("@m [x for x in a if x || @inbounds b[x]]", "@m [x for x in a if x || @inbounds(b[x])]\n")], "", "", "", "") == ""
 end
 
 # In Julia, the mark gets each part behind the function.
