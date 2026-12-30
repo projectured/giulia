@@ -98,6 +98,42 @@ const PAIR_PROGRAM = """
         push!(parts, string(add_last(pair, 9), add_last(Pair{Any,Any}(1, text), 2), ([1 => 2, 3 => 4]..., 5)))
         return join_texts(parts, "; ")
     end
+    struct LimitHolder
+        pair::Pair{<:Integer,Int}
+    end
+    function hold_first(pair::Pair{<:Integer,Int})
+        one, other = pair
+        return map(step -> one + step, (1, other))
+    end
+    function join_parts(pair::Pair{<:Union{Int,String},Int})::String
+        one, other = pair
+        return string(one, other)
+    end
+    function read_last(pair::Pair{<:Integer,<:AbstractVector})
+        count, items = pair
+        return string(count, length(items), items[2])
+    end
+    function add_pairs(pairs::Vector{<:Pair{<:Integer,Int}})
+        total = 0
+        for (key, value) in pairs
+            total = total * 3 + key * value
+        end
+        return total
+    end
+    function add_parts(pair::Pair{Int,<:Integer})
+        total = 0
+        for part in pair
+            total = total * 3 + part
+        end
+        return total
+    end
+    # A limit in the braces of a pair leaves the type of this part to the run.
+    function run_limits(text::String)
+        holder = LimitHolder(5 => 6)
+        one, other = holder.pair
+        return string(hold_first(1 => 2), hold_first(true => 3), join_parts(4 => 5), join_parts(text => 5), read_last(2 => [1, 7]), read_last(3 => [text, "b", "c"]), add_pairs([1 => 2, 3 => 4]),
+            add_parts(7 => 8), one + other, string(holder.pair), holder.pair isa Pair{<:Integer,Int})
+    end
     function run_too_many(text::String)
         a, b, c = Any[1 => 2][1]
         return string(a, b, c)
@@ -148,7 +184,7 @@ const PAIR_PROGRAM = """
     end
     """
 
-const PAIR_CALLS = [name => text for name in ("run_values", "run_open_values", "run_union", "run_splats", "run_too_many", "run_variables", "run_comparisons", "run_prints", "run_questions") for text in ("", "héllo")]
+const PAIR_CALLS = [name => text for name in ("run_values", "run_open_values", "run_union", "run_splats", "run_limits", "run_too_many", "run_variables", "run_comparisons", "run_prints", "run_questions") for text in ("", "héllo")]
 
 "The program of the pairs for stock Julia, which has the type `ScopedValue` in a module."
 const JULIA_PAIR_PROGRAM = TEXT_FUNCTIONS * PAIR_PROGRAM

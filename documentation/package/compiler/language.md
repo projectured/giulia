@@ -453,6 +453,7 @@ end
 - **What a program can do with it:** `===`, `==`, `isa`, the print, a call that selects its method, and [the functions that find the fields](#the-functions-that-find-a-field-by-its-name).
 - **A type with only its first types in braces is a `UnionAll` too,** such as `Pair{Int}` for a `Pair{T,S}`. It is no value when the limit of an open type parameter names one of these types, as in `struct Row{S,T<:Vector{S}}`.
 - **`Type` itself is no value,** and neither is a type with a limit in its braces, such as `Box{<:Item}`.
+- **A type in braces that does not exist is an error,** such as `Label{Int}` when `Label` has no type parameters, also when the program has a constructor `Label{P}(size::P) where {P}`. Julia throws a `TypeError` there.
 - **Nothing of a program stands below `Type`,** and no own method of `show` takes it.
 
 ## The statements
@@ -3249,7 +3250,7 @@ difference, and "no decision yet" stands where nobody accepted it.
 | A read after the end of a file asks the file again. Julia does it only after an `eof` or a `seek`. | [library.md, a file that stays open](../library/library.md#a-file-that-stays-open) | no decision yet |
 | `mktempdir()` without a `do` leaves its folder at the end of the program. | [library.md, files](../library/library.md#files) | no decision yet |
 | `isopen(stdin)` is always `true`, and `iswritable(stdin)` always `false`. | [library.md, the standard streams](../library/library.md#the-standard-streams) | no decision yet |
-| A function of `atexit` does not run after the signal `SIGTERM`. | [library.md, the end of a program](../library/library.md#the-end-of-a-program) | [301](../../design/architecture-decisions.md#301-the-run-process-calls-the-actions-of-atexit-after-the-end-of-the-run) |
+| A function of `atexit` does not run after the signal `SIGQUIT`, and the signal `SIGTERM` prints no report of the calls. | [library.md, the end of a program](../library/library.md#the-end-of-a-program) | [301](../../design/architecture-decisions.md#301-the-run-process-calls-the-actions-of-atexit-after-the-end-of-the-run) |
 | A function of `atexit` takes no exit code, and it does not see the scoped values of the `atexit`. | [library.md, the end of a program](../library/library.md#the-end-of-a-program) | no decision yet |
 | A `WeakRef` of a value that can not change names a box, which can go away while the program has the value. | [memory.md](../runtime/memory.md) | no decision yet |
 

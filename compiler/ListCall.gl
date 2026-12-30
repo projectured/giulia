@@ -31,8 +31,9 @@
 
 const SPREAD_SLOT_START = "spread "
 
-# The name of the function in a made tree. No text can have it, and no slot starts with it.
+# The name of the function in a made tree. No text can have it, and no slot starts with it. In a tree with the second name, a call that gives no value never comes back.
 const SPREAD_NAME = "list call"
+const CERTAIN_SPREAD_NAME = "certain list call"
 
 # The most values of a list whose count only the run knows, in the call of a value such as `f(values...)`. Its code has a branch for each count.
 const OPEN_LIST_LIMIT = 12
@@ -175,9 +176,12 @@ function make_spread_tree(program::Program, slot::Int)
     arguments = make_spread_arguments(names, call, tuple_type)
     called = get_named_call(program, call)
     if takes_open_names(names, call) && can_select_plain_method(program, called)
-        gives_value = have_results(program, list_selected_methods(program, get_positional_slot(names, called))) && have_results(program, list_selected_methods(program, called))
+        methods = list_selected_methods(program, get_positional_slot(names, called))
+        add_numbers!(methods, list_selected_methods(program, called))
+        is_certain = have_certain_ends(program, called, methods)
+        gives_value = is_certain || have_results(program, methods)
         test = make_empty_names_test(names, make_last_block(make_part_call(program, get_positional_slot(names, call), count), gives_value))
-        return make_function_tree(get_number!(names, SPREAD_NAME), arguments, join_nodes([test], make_last_block(make_part_call(program, call, count), gives_value).children))
+        return make_list_call_tree(names, is_certain, arguments, join_nodes([test], make_last_block(make_part_call(program, call, count), gives_value).children))
     end
     # The name `nothing` of the `return` says that the call can give no value.
     return make_function_tree(get_number!(names, SPREAD_NAME), arguments, [make_node(NODE_RETURN, NAME_NOTHING, [make_part_call(program, call, count)])])
@@ -233,6 +237,75 @@ function can_select_plain_method(program::Program, call::Int)
         end
     end
     return length(methods) == 0
+end
+
+# The tree of a call with a list. `is_certain` says that a call in it that gives no value never comes back.
+function make_list_call_tree(names::TextTable, is_certain::Bool, arguments::Vector{Node}, statements::Vector{Node})
+    name = SPREAD_NAME
+    if is_certain
+        name = CERTAIN_SPREAD_NAME
+    end
+    return make_function_tree(get_number!(names, name), arguments, statements)
+end
+
+# Whether a checker reads a made tree where a call that gives no value never comes back.
+function is_in_certain_tree(checker::FunctionChecker)::Bool
+    return checker.tree.name != 0 && get_text(checker.program.names, checker.tree.name) == CERTAIN_SPREAD_NAME
+end
+
+# Whether no call that can select some methods comes back without a value, and one gives a value. A function of the language has more than the methods. The value in the place of a function can
+# be a closure: the run process takes the value of an unknown one, and only its check knows how a known one ends.
+function have_certain_ends(program::Program, call::Int, methods::Vector{Int})::Bool
+    names = program.names
+    name = find_function_name(program, call)
+    has_value = false
+    if name == NAME_DECLARE
+        type = get_selecting_types(names, call)[1]
+        has_value = can_be_function(names, type)
+        if is_function_type(names, type) || !has_value && !is_own_type(names, type)
+            return false
+        end
+    elseif is_language_name(name)
+        return false
+    end
+    for method in methods
+        if can_end_without_value(program, method)
+            return false
+        end
+        has_value = has_value || has_method_result(program, method)
+    end
+    return has_value
+end
+
+# Whether a call of the method in a slot can come back without a value, as its text says it. The slot `default pick()` of `pick(size = 5)` calls `pick(5)`, which can select each method for one
+# value. Its code drops the value of this call when the text of its own method has no result.
+function can_end_without_value(program::Program, slot::Int)::Bool
+    has_value = has_method_result(program, slot)
+    if !has_value && !never_comes_back(program, slot)
+        return true
+    elseif !has_slot_start(program.names, slot, DEFAULT_SLOT_START)
+        return false
+    end
+    methods = list_methods_of_default_values(program, slot)
+    for method in methods
+        if can_end_without_value(program, method) || !has_value && has_method_result(program, method)
+            return true
+        end
+    end
+    return length(methods) == 0
+end
+
+# The methods that the call with all values in a slot `default f(Int)` can select. Only the check of this call knows the types of the default values, and each one
+# fits the written type of its argument.
+function list_methods_of_default_values(program::Program, slot::Int)
+    names = program.names
+    call = get_general_slot(names, get_positional_slot(names, slot))
+    method = find_default_method(program, call)
+    if method == 0
+        return Int[]
+    end
+    types = copy_first_types(find_widest_types(program, method), count_fixed_arguments(names, get_slot_types(names, method)))
+    return find_possible_methods(program, get_slot!(names, find_method_name(program, call), types))
 end
 
 # Whether the text of each method has a result.
@@ -340,7 +413,10 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
     counts = Int[]
     throwing = Bool[]                        # for each count, and then for each method with a part that repeats, whether the call throws for the keywords
     can_be_plain = takes_open_names(names, call) && has_plain_method(program, name, parts.types)
-    gives_value = !can_be_plain || have_results(program, list_named_methods(program, name))
+    called = Int[]                           # each method that the tree can call
+    if can_be_plain
+        called = list_methods_and_defaults(program, name, parts.types)
+    end
     types = copy(parts.types)
     limit = find_count_limit(program, name)
     for count in length(parts.types):limit
@@ -365,20 +441,20 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
             push!(counts, count)
             push!(throwing, throw_for_keywords(program, fitting))
             push!(counted, make_part_call(program, call, count))
-            for method in fitting
-                gives_value = gives_value && has_method_result(program, method)
-            end
+            add_numbers!(called, fitting)
         end
     end
     methods = list_repeated_methods(program, opened, parts)
     for method in methods
-        gives_value = gives_value && has_method_result(program, method)
         if has_type_parameters(ask_tree(program, method)) || takes_named_type(names, get_method_types(program, method))
             return make_node(NODE_OTHER, get_number!(names, combine_texts(["the call of ", get_text(names, method),
                 " with a list whose count only the run knows is not in the language yet: the method has a type parameter or an argument for one type"])), Node[])
         end
     end
     methods = sort_methods(program, methods)
+    add_numbers!(called, methods)
+    is_certain = have_certain_ends(program, opened, called)
+    gives_value = is_certain || have_results(program, called)
     for method in methods
         push!(throwing, throw_for_keywords(program, [make_opened_method(program, opened, method)]))
     end
@@ -410,7 +486,7 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
         body.children = join_nodes(stops, body.children)
         if is_subtype(program, tuple_type, make_tuple_type(names, get_method_types(program, methods[index])))
             # Each list that is left fits this method.
-            return make_function_tree(get_number!(names, SPREAD_NAME), make_spread_arguments(names, call, tuple_type), join_nodes(statements, body.children))
+            return make_list_call_tree(names, is_certain, make_spread_arguments(names, call, tuple_type), join_nodes(statements, body.children))
         end
         push!(statements, make_node(NODE_IF, 0, [make_list_test(program, methods[index]), body, make_node(NODE_BLOCK, 0, Node[])]))
     end
@@ -424,7 +500,7 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
         push!(parts_of_error, make_given_list(names, call))
     end
     push!(statements, make_throw(make_node(NODE_CALL, block, parts_of_error)))
-    return make_function_tree(get_number!(names, SPREAD_NAME), make_spread_arguments(names, call, tuple_type), statements)
+    return make_list_call_tree(names, is_certain, make_spread_arguments(names, call, tuple_type), statements)
 end
 
 # The call with the values of the tuple and without keywords: `f(t...)`, or `t[1](t...)` without the first part for the call of a value.
@@ -435,11 +511,10 @@ function make_plain_list_call(names::TextTable, name::Int)
     return make_node(NODE_LIST_CALL, name, [make_tuple_name(names)])
 end
 
-# Whether a function has a method without keywords, or a default constructor. `types` are those of the first values of a call. The first one selects the methods of the function `::`, which has
-# those of all structs.
+# Whether a function has a method without keywords, or a default constructor. `types` are those of the first values of a call.
 function has_plain_method(program::Program, name::Int, types::Vector{Int})
-    for method in list_named_methods(program, name)
-        if !has_keywords(ask_tree(program, method)) && (name != NAME_DECLARE || can_meet(program, types[1], find_widest_types(program, method)[1]))
+    for method in list_plain_methods(program, name, types)
+        if !has_keywords(ask_tree(program, method))
             return true
         end
     end
@@ -510,6 +585,34 @@ function list_named_methods(program::Program, name::Int)
     for method in ask_methods(program, name)
         if fits_called_type(program, name, method)
             push!(methods, method)
+        end
+    end
+    return methods
+end
+
+# The methods of `list_named_methods` for a call whose first values have some types. The first one selects the methods of the function `::`, which has those of all structs.
+function list_plain_methods(program::Program, name::Int, types::Vector{Int})
+    if name != NAME_DECLARE
+        return list_named_methods(program, name)
+    end
+    methods = Int[]
+    for method in list_named_methods(program, name)
+        if can_meet(program, types[1], find_widest_types(program, method)[1])
+            push!(methods, method)
+        end
+    end
+    return methods
+end
+
+# The same methods, and the made methods for their default values.
+function list_methods_and_defaults(program::Program, name::Int, first_types::Vector{Int})
+    names = program.names
+    methods = Int[]
+    for method in list_plain_methods(program, name, first_types)
+        types = get_slot_types(names, method)
+        push!(methods, method)
+        for count in count_required_arguments(names, ask_tree(program, method)):(count_fixed_arguments(names, types) - 1)
+            push!(methods, make_selection_slot(names, DEFAULT_SLOT_START, get_slot!(names, find_function_name(program, method), copy_first_types(types, count))))
         end
     end
     return methods

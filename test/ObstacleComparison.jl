@@ -60,6 +60,9 @@ end
 "The functions with an error, or `nothing` when the state has no answer to an edit."
 list_error_slots(state) = state.blocked_count == -1 ? nothing : [found[1] for found in eachmatch(r"\{\"slot\": \"([^\"]*)\"", state.errors)]
 
+"Whether each blocked test names a function with an error."
+names_errors(state) = state.blocked_count == -1 || issubset(last.(state.blocked), list_error_slots(state))
+
 """
 Compare after each of some random steps. A step edits the branch `main`, or a new branch from the same holder, which can come back with a merge. `blocked` counts the states with a blocked
 test, and `moved` those where the same functions as before have an error and where other tests are blocked, so only the search can say what changed.
@@ -105,7 +108,7 @@ function compare_obstacles(random, step_count)
                         if now.blocked_count == -1
                             fresh = (; fresh..., errors = now.errors, blocked_count = -1)
                         end
-                        if code_of_new != 0 || now != fresh
+                        if code_of_new != 0 || now != fresh || !names_errors(now)
                             counts[:different] += 1
                             println("step $step, branch $branch:\n$text\nthe branch: $now\na new branch: $(code_of_new == 0 ? fresh : answer_of_new)\n")
                         end
