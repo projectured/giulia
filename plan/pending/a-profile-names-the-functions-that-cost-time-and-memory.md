@@ -527,3 +527,35 @@ The own time of a method has the searches that start at its values. So a method 
 - **`find_place` and `compute_text_hash`** need 18.1 % together. They look up the number of a text, and 5.2 % of it comes from the lines of an answer that is a list of names. An answer with numbers in place of names would not need this.
 
 Nothing of this is repaired.
+
+## 16. Fault 402: `explain` answers "Segmentation fault" for a function without code (2026-12-30, no repair)
+
+The traced run of `explain` has machine code only for the functions that the test called in its normal run. When the traced run takes another way, it can call a function without code. Then the answer
+must say "the run called a function that the test did not call before". When this function gives a struct of more than two numbers, the answer says "Segmentation fault".
+
+```julia
+struct Four
+    a::Int
+    b::Int
+    c::Int
+    d::Int
+end
+make_new(x::Int)::Four = Four(x, x, x, x)
+
+function test_other_way()
+    declares(outside_effect)
+    if is_first_time()        # true only in the normal run: a file, a lock or a clock can do this
+        error("not yet")
+    end
+    made = make_new(5)        # only the traced run comes here
+    return false
+end
+```
+
+- **The cause:** `fill_table` in `runtime/TracedRun.c` puts `stop_unknown_function` into each slot without code. This function takes the table from its first argument. A function whose result is a larger struct
+  gets the address of the result as its first argument, and the table comes after it. So the stop reads the memory of the result as the table.
+- **The proof:** with `Int`, `String`, a mutable struct and a struct of two numbers as the result, the same test gives the right message. With `Four`, it gives the fault each time. The fault is also on
+  354cb181f, the base of `memory-joined`, and probably since `explain` exists.
+- **What is safe:** only the answer of `explain` is wrong. Each normal run has the code of all its functions. The entry of a late function (`enter_late_call` in `runtime/Call.c`) keeps all registers and does
+  not read the table.
+- **How it showed:** `test_end_of_process_of_commit()` stopped in its normal run, because the helper `change_tables` did not wait for a lock of the store. The traced run got no lock. The helper waits now.
