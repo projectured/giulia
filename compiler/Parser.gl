@@ -674,6 +674,9 @@ function parse_marked_value!(parser::Parser)::Node
     if is_enclosed_assignment(value)
         # Without its parentheses, the assignment is a statement, and it keeps the mark.
         value.children[1].first = start.first
+    elseif value.kind == NODE_BLOCK && value.name == 0
+        # The parser ends a `begin` block before its `end`, as the block of a function. With a mark, it is a value in such a block.
+        value.last = parser.tokens[parser.place - 1].last
     end
     return value
 end
