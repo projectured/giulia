@@ -183,8 +183,9 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 
 1. The command merges the branch with `main`, or with the last branch that waits, and pushes the merge as a temporary branch `queue/<number>-facts`. It needs no checkout
    of the branch.
-2. GitHub runs all test files in four parts, and the comparisons that `--compare` names: [random comparisons](#the-random-comparisons) and kinds of
+2. GitHub runs all test files, and the comparisons that `--compare` names: [random comparisons](#the-random-comparisons) and kinds of
    [comparison/](#the-comparison-with-stock-julia-by-commands), in one list. For a branch that changes only documents, it runs only their check.
+   With a name that is no comparison, such as `all`, the command ends before it pushes, and prints all names.
 3. When all are green, `main` moves to exactly this commit, and the checkout of `main` follows.
 
 | Exit code | What it means | What you do |
@@ -210,15 +211,25 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 
 A fault that only another machine shows would reach a user, such as a library that only one machine has. So GitHub runs the tests on a clean
 machine, with the newest official build of Julia 1.14 and only the needs that the [setup guide](setup-guide.md) names. The workflow is
-[tests.yml](../../.github/workflows/tests.yml). Its first job checks the documents and decides which tests the commit needs. Then four jobs run the test files at
-the same time, each with a quarter of them (`runtests.jl --part 1/4`). The limit of a job is 30 minutes, for a runner that is much slower than the others.
+[tests.yml](../../.github/workflows/tests.yml). Its first job checks the documents and decides which tests the commit needs. The job `build` makes the package and
+the server one time ([prepare-build.jl](../../test/prepare-build.jl)), and each other job takes them. Then the jobs with the tests run at the same time.
+
+**A job has at most 10 minutes of tests.** [share-work.jl](../../.github/share-work.jl) shares the test files and the comparisons between the jobs. The name of a job says what it runs: `test-files:2/10` is the
+second of ten parts of the test files, and `proof:1/2 closures` is the first half of the rounds of `proof` and all of `closures`.
+
+- **The seconds of each work come from the last runs.** Each green run keeps them in a small file, the artifact `times`, and the median of the last five counts. So nobody corrects a table, and a new kind counts 100 s until its first green run.
+  When GitHub gives no times, for example because it does not answer, the older ones in [times.tsv](../../.github/times.tsv) count.
+- **A job has about 5 minutes of tests, and at most 20 jobs run at a time.** An entry with more work gets 40 jobs, which fill two rounds.
+  An entry never has more than 40 jobs. The page of the run has a warning when the tests need more than 90 % of their time. Then the session whose land added the most makes its comparison cheaper.
+- A kind of [comparison/](#the-comparison-with-stock-julia-by-commands) has no parts, so it can need more than 10 minutes alone. The page of the run names the longest job.
+- GitHub ends a job after 30 minutes, because one machine can be two times slower than another one.
 
 | It starts | What it runs |
 | --- | --- |
 | for each push to `main`, and for each pull request | the check of the documents, and all test files |
 | the same, when only plans and documents changed after a green commit | the check of the documents |
 | for a push to `main` of a commit that has a green run | the check of the documents |
-| for each push to a branch `queue/*` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. They share jobs of about 300 s, and an entry that needs more than eight of these jobs gets jobs of at most 450 s. A comparison that needs more than 450 s alone, such as `proof`, has parts in different jobs. Each kind of [comparison/](#the-comparison-with-stock-julia-by-commands) has a job of its own, with three processes for 300 s. |
+| for each push to a branch `queue/*` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. |
 | by hand, with `gh workflow run tests.yml` | the check of the documents, and all test files |
 
 So a green commit always means that its code passed all tests.
@@ -784,6 +795,8 @@ clone from the seed; `long-chain`, the longest chain of calls that the compiler 
 the server into an empty folder. Run `exact` in a job with 4 cores and 8 GB, and `times` in a job with 8 cores. The server splits a
 compile among the processors that it can use, and each more compile process counts more instructions. So `exact` gives each server 4 processors, and
 stops when the job has fewer. In a job with more cores each server still gets 4.
+The server of the rows `from the edit to its results` has one processor. With 4, one to three compile processes got a function of this small edit, and each one costs 5.9 million instructions, so the same commit gave three
+values. With one processor, these rows count the work of the edit, and they do not show when the start of more compile processes becomes more expensive. The rows of the builds have 4 processors and show it.
 The group `work` runs the test files, so its job needs 24 GB. Each result goes into the history
 `~/.local/state/giulia-measures/history.tsv`, with the commit, the load of the machine and the configuration: the processor and the versions
 of LLVM, the C compiler, the C library and Julia. The variable `GIULIA_MEASURES_HOME` puts the history into another folder. An exact value of
