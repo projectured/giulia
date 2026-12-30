@@ -7327,3 +7327,56 @@ proposal of the assistant, and the owner approved it with the plan on 2026-12-30
   with code would need a command.
 - **Rejected: a call that names a version of the function.** Each change of a function would then change each caller up to the start of the program.
 - **Shown by:** nothing yet. Step 1 of the plan is a probe with the modules of ProjecturEd.
+
+## 324. A variable hides a thing of the program only in its block
+
+**Built** in [Reader.gl](../../compiler/Reader.gl), [Use.gl](../../compiler/Use.gl) and [Checker.gl](../../compiler/Checker.gl). **The owner** agreed to the rule on 2026-12-30: "agree, way A". The way to build it is a proposal of the
+assistant.
+
+- **What it says:** a variable that only a loop or a part of a `try` has hides a constant, a function or a struct with its name in this block. Before the block and after it, the name means the thing of the program, as in Julia.
+
+      const limit = 7
+      function work()
+          total = 0
+          for limit in 1:3
+              total += limit
+          end
+          return total + limit       # 13, with the constant
+      end
+
+- **Why:** stock Julia runs this program. A name such as `width` or `limit` is often a function of the program and the variable of a loop in the same method.
+- **Each scope has its own variables in the reader and in the search for the uses.** They go away at the end of the scope. So both see at each place the variables that Julia sees there, and a scope of a namespace can use the same walk later
+  ([decision 322](#322-a-name-belongs-to-a-namespace-and-each-definition-has-versions)).
+- **A name that nothing has is an error of the check.** The reader does not know the things of the program, so it can not tell the constant `limit` from a mistake. The message stays `a path reads limit before it has a value`. The edit is accepted and blocks the method, as each other
+  name without a thing does. An edit that defines `limit` later repairs it.
+- **The text shows the number of the thing in the whole method** when a variable there has its name, as `limit₄₁` behind the loop. This is the rule for each variable of a definition, also for the argument of a closure.
+- **Rejected: the rule that a name has one meaning in a method.** It refuses programs of Julia, and the error names a line that has no fault.
+- **Rejected: the number only where a variable hides the name.** It needs a second search for the uses of each such method, and it takes the number away in the head of `change(::typeof(insert₄), insert)`, where it tells a person that the two names differ.
+- **Shown by:** "a variable hides a thing with its name only in its block" in [ShortFormServerTest.jl](../../test/ShortFormServerTest.jl), `run_outside` in [BlockValueTest.jl](../../test/BlockValueTest.jl),
+  `test_reader_takes_a_name_outside_of_the_block_of_its_variable_for_a_use` in [ReaderTest.gl](../../test/ReaderTest.gl) and `test_checker_finds_a_read_of_a_variable_outside_of_its_block` in [CheckerTest.gl](../../test/CheckerTest.gl).
+
+## 325. A variable gets its first value in each part of a `try`
+
+**Built** in [Reader.gl](../../compiler/Reader.gl). **The owner** agreed to the rule on 2026-12-30, first for a variable with a `local`: "Way A, as in Julia", and then for each variable: "Way A agreed". The way to build it is a
+proposal of the assistant.
+
+- **What it says:** a variable of a scope around a `try` has a value behind it when each path that goes on there gives it one. The `finally` runs on each path, so its value is enough. Else the `try` and the `catch` must both give
+  one, and a part that never goes on counts as one that does.
+
+      function find_size(items)
+          local size
+          try
+              size = items[1]
+          catch
+              size = 0
+          end
+          return size          # no error
+      end
+
+- **Why:** stock Julia runs this program, and packages of Julia often have this form. No path reads the variable without a value, so the error was wrong.
+- **The `catch` and the `finally` see the values of before the `try`,** because the `try` can stop before its first statement ends.
+- **The reader joins the paths, as for an `if`.** The later phases do not change: `size = try … catch … end` becomes an assignment in each part, so they know a variable that gets its value there.
+- **It needs [decision 324](#324-a-variable-hides-a-thing-of-the-program-only-in-its-block).** A name that only the parts of the `try` assign is a variable of each part, and the reader must not take it for one variable of the function.
+- **Rejected: the rule only for a variable with a `local`.** The same program with an assignment on one path before the `try` would stay an error, and the message could not say why.
+- **Rejected: the old error with a hint to `size = try … end`.** It gives one variable a value, and not two, and each text from a package of Julia needs a change by hand.
+- **Shown by:** "a variable that gets its value in each part of a `try` has it behind the `try`, as in stock Julia" in [BlockValueTest.jl](../../test/BlockValueTest.jl) and `test_reader_checks_the_paths_through_a_try` in [ReaderTest.gl](../../test/ReaderTest.gl).

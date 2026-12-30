@@ -57,7 +57,7 @@ find_function_name(text) = match(r"(?:^|\n)(?:@inline )?(?:function )?([\w!]+)\(
     end
 end
 
-# New variables of a `let` and of a `local` with the name of a function or of a constant.
+# Variables of a `let`, of a `local`, of a loop and of a `try` with the name of a function or of a constant.
 const HIDDEN_NAMES = """
     const limit = 4
     first_of(a::Int) = a + 100
@@ -100,20 +100,41 @@ const HIDDEN_NAMES = """
         end
         return first_of(x)
     end
+    function add_loops(x::Int)
+        for limit in limit:6
+            x += limit
+        end
+        for last in 1:2
+            x += grow(last)
+        end
+        while x < 21
+            first_of = x
+            x += first_of
+        end
+        try
+            error("a")
+        catch limit
+            x += limit isa ErrorException ? 1 : 100
+        end
+        return first_of(x) + grow(x) + limit
+    end
     test_limit() = add_limit(10) == 24
     test_first() = add_first(1) == 106
     test_each() = add_each(0) == 115
     test_small() = add_small(0) == 113
+    test_loops() = add_loops(0) == 187
     """
 
-@testset "a variable of a `let` or of a `local` hides a thing with its name" begin
+@testset "a variable hides a thing with its name only in its block" begin
     with_both_servers() do ask
-        @test contains(ask("set"; input = HIDDEN_NAMES), "\"passed\": 4")
+        @test contains(ask("set"; input = HIDDEN_NAMES), "\"passed\": 5")
         # The text shows the number of a thing when a variable of the definition has its name.
         @test contains(ask("show", "add_first"), r"let first_of = first_of[₀-₉]+\(x\), last = first_of \+ 1\\n        limit = last\\n.*return x \+ limit[₀-₉]+")
+        @test contains(ask("show", "add_loops"), r"for limit in limit[₀-₉]+:6\\n.*return first_of[₀-₉]+\(x\) \+ grow\(x\) \+ limit[₀-₉]+\\n")
         answer = ask("rename", "grow", "last")
         @test contains(answer, "\"errors\": []") && !contains(answer, "compiled_count")
         @test contains(ask("show", "add_each"), r"x \+= last[₀-₉]+\(first_of\) \+ last\\n")
-        @test contains(ask("test"), "\"passed\": 4")
+        @test contains(ask("show", "add_loops"), r"for last in 1:2\\n        x \+= last[₀-₉]+\(last\)\\n.*return first_of[₀-₉]+\(x\) \+ last[₀-₉]+\(x\) \+ limit[₀-₉]+\\n")
+        @test contains(ask("test"), "\"passed\": 5")
     end
 end
