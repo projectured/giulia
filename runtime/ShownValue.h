@@ -197,12 +197,23 @@ static int64_t describe_value(char **table, int64_t question, const char *value,
     }
 }
 
-// The field of a struct at a place, from 1 on, as a value of an open type. For a `Val` it is the value in its braces.
+static int64_t make_type_value(char **table, int64_t type, int64_t type_type);
+
+// The type of a type parameter as a value, from its word in the list of the types of a general code. `type_type` is the number of `Type`.
+static char *read_type_parameter(char **table, int64_t type, int64_t type_type) {
+    if (!type) stop_match(table, "a type parameter that the call leaves without a type");
+    if (type > 0 && is_any_tuple(table, type)) stop_match(table, "a type parameter as a type, when its value is a tuple in the place of an open type,");
+    return (char *)make_type_value(table, llabs(type), type_type);
+}
+
+// The field of a struct at a place, from 1 on, as a value of an open type. For a `Val` it is the value in its braces. A general code puts the word of a type parameter into a `Val`, and
+// `index` is then the number of `Type`, for a type parameter that can also be a type.
 static char *read_part(char **table, char *value, int64_t index) {
     const TypeDescription *description = (const TypeDescription *)table[get_type(value)];
     const JuliaPart *part = find_julia_part(description);
     if (part->kind == VALUE_VAL) {
         int64_t key = *(const int64_t *)value, held = get_val_word(key);
+        if (!is_part_value(key)) return read_type_parameter(table, key, index);
         return make_open_value(table, part->fields[get_val_kind(key) - VAL_SYMBOL], (const char *)&held);
     }
     if (description->kind == DESCRIPTION_WEAK) check_same_result(table, "show");

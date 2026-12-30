@@ -350,7 +350,7 @@ step 1.
 | 843 | 576 | `let` | simple forms, step 3 |
 | 812 | 305 | a short function `f(x) = x` | simple forms, step 1 |
 | 281 | 169 | a type with its own `where` | none |
-| 280 | 18 | a last value without `return` | simple forms, step 2 |
+| 280 | 18 | a last value without `return` | not planned: a method gives a value only with `return` ([decision 242](../../documentation/design/architecture-decisions.md#242-one-expression-gives-its-value-and-a-block-of-lines-gives-a-value-only-with-return)) |
 | 248 | 49 | an operator as a value in parentheses, such as `(<:)` | none |
 | 237 | 137 | `missing` | the library, when the editor needs it |
 | 213 | 0 | an `@atomic` field | the tasks, step 5 |

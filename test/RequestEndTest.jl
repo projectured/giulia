@@ -152,3 +152,16 @@ end
         end
     end
 end
+
+# The type of a closure of a request has the text of the request in it, so the reason of a fault that names the type is as long as the request.
+@testset "an agent gets the whole reason for a closure of a request with $(length(text)) letters" for text in ("x"^10, "x"^170, "x"^400)
+    program = "function find_one(test::F, value::Int)::Int where {F<:Function}\n    if test(value)\n        return value\n    end\n    return 0\nend\n"
+    mktempdir() do folder
+        with_new_server(folder) do send
+            @test first(send("set", "main"; input = program)) == 0 && first(send("start", "main", "work")) == 0
+            reason = "closure 1 of a request(Any) gives no value; a block of lines gives a value only with `return`"
+            @test contains(last(send("evaluate", "work", "-"; input = "find_one(number -> error(\"$text\"), 1)")), "\"$reason\"")
+            @test contains(last(send("evaluate", "work", "-"; input = "find_one(number -> number > 0, 1) # $text")), "\"value\": \"1\"")
+        end
+    end
+end

@@ -153,8 +153,8 @@ static void write_calls(const Fault *fault) {
     }
 }
 
-// Writes why a run broke: a line for the reason and a line for the program that the file holds, so that an agent can find its source.
-static void write_stop(const char *reason, int reason_size, const Fault *fault) {
+// Writes why a run broke: a line for the reason, which starts with `start`, and a line for the program that the file holds, so that an agent can find its source.
+static void write_reason(const char *start, const char *reason, int reason_size, const Fault *fault) {
     empty_output_buffer();              // the text of the program comes before the reason
     char *source = allocate(executable.source_size + 1, 1);
     read_at(executable.file, source, executable.source_size, executable.source_place);
@@ -163,12 +163,30 @@ static void write_stop(const char *reason, int reason_size, const Fault *fault) 
     const char *program = find_source_line(source, "program ", &program_size);
     const char *branch = find_source_line(source, "branch ", &branch_size);
     // The reason is written with fwrite, because the text of an error can hold a 0 byte.
-    fprintf(stderr, "%s: ", executable.name);
+    fprintf(stderr, "%s: %s", executable.name, start);
     fwrite(reason, 1, reason_size, stderr);
     fprintf(stderr, "\n%s: made from program %.*s of %.*s", executable.name, program_size, program, branch_size, branch);
     if (fault) write_calls(fault);
     fprintf(stderr, "\n");
     free(source);
+}
+
+static void write_stop(const char *reason, int reason_size, const Fault *fault) { write_reason("", reason, reason_size, fault); }
+
+// Writes a missing form that a handler takes, so that it does not stay hidden when a `catch` lets the program go on. A program can come to the same form at each key press, so a
+// place comes one time. A call in a function of the library can miss a form for many types, so the place is the call with the text of the reason.
+enum { MISSING_FORM_LIMIT = 1000 };
+static void write_missing_form(const Fault *fault, const char *place) {
+    static uint64_t written[MISSING_FORM_LIMIT];
+    static int written_count;
+    uint64_t number = (uint64_t)(uintptr_t)place;
+    for (int64_t index = 0; index < fault->size; index++) number = (number ^ (unsigned char)fault->text[index]) * 1099511628211u;      // as FNV-1a
+    for (int index = 0; index < written_count; index++)
+        if (written[index] == number) return;
+    if (written_count == MISSING_FORM_LIMIT) return;
+    written[written_count++] = number;
+    write_reason("a missing form: ", fault->text, (int)fault->size, fault);
+    if (written_count == MISSING_FORM_LIMIT) fprintf(stderr, "%s: the program came to %d places with a missing form, and it writes no more of them\n", executable.name, written_count);
 }
 
 // Ends the process because the program can not go on.
@@ -405,6 +423,9 @@ void run_executable(int argument_count, char **arguments) {
     if (!get_search_threads()) set_search_threads(header.search_threads);     // the variable of the person who runs the file is stronger
     prepare_output();
     set_value_print(write_end_text);
+    // With the value `stop`, a missing form ends the run, also when a `catch` waits. So a comparison with stock Julia sees that the program went no other way.
+    const char *missing_form = getenv("GIULIA_MISSING_FORM");
+    if (!missing_form || strcmp(missing_form, "stop") != 0) throw_missing_forms(write_missing_form);
     take_interrupts();
     atexit(report_searches);
 

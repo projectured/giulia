@@ -1,7 +1,7 @@
 # Compares the rules of the type parameters with stock Julia, for random types and methods: which type is below which one, which method a call selects and
 # with which types, which methods accept the same calls, and which method or default constructor makes a value of a type in braces.
 
-load_helpers("CallComparison", "LanguageRun")
+load_helpers("CallComparison", "LanguageRun", "NumberParameterComparison")
 
 using Random: Xoshiro
 
@@ -1234,8 +1234,8 @@ function compare_tuple_selections(random, count)
     calls = String[]
     for number in 1:count
         type = ""
-        # The language has no tuple with an open part as a part of a tuple with names yet.
-        while !contains(type, "@NamedTuple") || !contains(type, r"\b[TS]\b") || contains(type, r"@NamedTuple.*\bTuple\{")
+        # The language has no tuple with an open part as a part of a tuple with names yet, and it refuses the limit `<:Union{Nothing,T}`.
+        while !contains(type, "@NamedTuple") || !contains(type, r"\b[TS]\b") || contains(type, r"@NamedTuple.*\bTuple\{|<:Union\{[^{}]*\b[TS]\}")
             type = make_tuple_argument_type(random, 3)
         end
         names = filter(name -> contains(type, Regex("\\b$name\\b")), ["T", "S"])
@@ -1295,13 +1295,15 @@ function compare_type_parameters(random, count)
     apart_differences, _, apart_count, _ = compare_apart_methods(random, count)
     val_differences, val_counts = compare_val_selections(random, count ÷ 3)
     function_differences, function_counts = compare_function_selections(random, count ÷ 3)
+    number_differences, number_counts = compare_number_parameters(random, count ÷ 15)
     tuple_differences, tuple_counts = compare_tuple_selections(random, count ÷ 5)
     differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences; value_differences; run_value_differences;
-                          run_type_differences; empty_differences; sure_differences; apart_differences; val_differences; function_differences; tuple_differences])
+                          run_type_differences; empty_differences; sure_differences; apart_differences; val_differences; function_differences;
+                          number_differences; tuple_differences])
     foreach(println, differences)
     return (; different = length(differences), types = 10count, tested = count * count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
             no_winner = selections["a winner only in Julia"] + made["a winner only in Julia"], equal = equal_count, made = made["a method"],
             made_by_default = made["the default constructor"], without_julia = made["no answer of Julia"], selected_in_run = run_selections["a call"],
             types_selected_in_run = run_values["a call"], made_in_run = run_types, empty_values = empty_count, sure_without_winner = sure_count, apart = apart_count, calls_with_val = val_counts["a call"],
-            calls_with_function = function_counts["a call"], calls_with_tuple = tuple_counts["a call"] - tuple_counts["refused"])
+            calls_with_function = function_counts["a call"], calls_with_number = number_counts["calls"], calls_with_tuple = tuple_counts["a call"] - tuple_counts["refused"])
 end

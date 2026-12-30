@@ -160,7 +160,7 @@ function are_same_readings(left::Reading, right::Reading)::Bool
     for index in 1:length(left.definitions)
         left_definition = left.definitions[index]
         right_definition = right.definitions[index]
-        if describe_tree(left.names, left_definition.tree) != describe_tree(right.names, right_definition.tree)
+        if describe_tree(left.names, left_definition.tree) != describe_tree(right.names, right_definition.tree) || !are_same_kinds(left_definition.tree, right_definition.tree)
             return false
         end
         if length(left_definition.notes) != length(right_definition.notes)
@@ -172,6 +172,19 @@ function are_same_readings(left::Reading, right::Reading)::Bool
             if left_note.node != right_note.node || left_note.kind != right_note.kind || left_note.text != right_note.text
                 return false
             end
+        end
+    end
+    return true
+end
+
+# Whether two trees have the same kinds of nodes. The description of a tree writes some kinds in one way, such as a call and a call with a list.
+function are_same_kinds(left::Node, right::Node)::Bool
+    if left.kind != right.kind || length(left.children) != length(right.children)
+        return false
+    end
+    for index in 1:length(left.children)
+        if !are_same_kinds(left.children[index], right.children[index])
+            return false
         end
     end
     return true
@@ -283,6 +296,10 @@ function describe_tree(names::TextTable, node::Node)::String
         return "(continue)"
     elseif kind == NODE_TRY
         return describe_parts(["try", describe_name(name)], parts)
+    elseif kind == NODE_LET
+        return describe_parts(["let"], parts)
+    elseif kind == NODE_LOCAL
+        return describe_parts(["local"], parts)
     elseif kind == NODE_C_CALL
         return describe_parts(["ccall", name], parts)
     elseif kind == NODE_PARAMETERS

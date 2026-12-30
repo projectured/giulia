@@ -51,6 +51,11 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
             option in parameters && throw(RequestException("only the server in the language takes $option"))
         end
     end
+    if command in ("uses", "list", "compare")
+        for option in (command == "compare" ? ("--reached-by", "--in", "--names", "--counts") : ("--reached-by",))
+            option in parameters[2:end] && throw(RequestException("only the server in the language takes $option in `$command`"))
+        end
+    end
     command == "test" && "--again" in parameters &&
         throw(RequestException("only the server in the language takes --again"))
     command == "test" && "--again-outside" in parameters &&
@@ -71,7 +76,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         count = query === nothing ? -1 : length(query.references)
         command == "uses" && count >= 1 && return answer_query!(find_uses, server, parameters[1], query)
         command == "list" && count in (0, 1) && return answer_query!(list_program, server, parameters[1], query)
-        command == "compare" && count == 1 && isempty(query.groups) && return answer_comparison!(server, parameters[1], only(query.references), query)
+        command == "compare" && count > 1 && throw(RequestException("only the server in the language compares the named things alone"))
+        command == "compare" && count == 1 && return answer_comparison!(server, parameters[1], only(query.references), query)
     elseif command == "test" && length(filter(!=("--all"), parameters)) == 1
         return answer_tests!(server, only(filter(!=("--all"), parameters)), read_answer_limit(parameters))
     elseif command == "explain" && length(parameters) == 2
