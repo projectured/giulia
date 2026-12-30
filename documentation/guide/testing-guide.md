@@ -183,9 +183,12 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 
 1. The command merges the branch with `main`, or with the last branch that waits, and pushes the merge as a temporary branch `queue/<number>-facts`. It needs no checkout
    of the branch.
-2. GitHub runs all test files in four parts, and the comparisons that `--compare` names: [random comparisons](#the-random-comparisons) and kinds of
+2. GitHub runs all test files, and the comparisons that `--compare` names: [random comparisons](#the-random-comparisons) and kinds of
    [comparison/](#the-comparison-with-stock-julia-by-commands), in one list. For a branch that changes only documents, it runs only their check.
-3. When all are green, `main` moves to exactly this commit, and the checkout of `main` follows.
+   With a name that is no comparison, such as `all`, the command ends before it pushes, and prints all names.
+3. The first job that does not pass ends the command, which prints the failure. So correct one fault, and the next run can show another one. When the fault is one of the machine at GitHub, such as
+   a download that ended, start the command again.
+4. When all are green, `main` moves to exactly this commit, and the checkout of `main` follows.
 
 | Exit code | What it means | What you do |
 |---|---|---|
@@ -194,7 +197,9 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 | 2 | the branch has a conflict with `main`, it is there already, or it has commits of another branch that left the queue | do what the message says, for example merge `main` into the branch by hand, and start again |
 | 3 | GitHub gave no result | look at the state of GitHub, and start again |
 
-- **A red branch leaves the queue,** and the branches behind it enter again without it. So they need the time of two runs.
+- **A red branch leaves the queue,** and the branches behind it enter again without it. So they need the time of two runs. The command also stops the run of
+  an entry that left the queue. GitHub refuses this for a login that can only read. Then the command says so, the jobs that work go on to their end, and each later job ends at its first step.
+- **An entry can be red before the entry in front of it has a result.** The command then ends too, and names the entry in front. When that one does not pass either, the fault can be there: start your command again.
 - **A branch that has commits of a red branch does not enter again by itself.** It would bring the fault to `main`, tested only with its own comparisons. The command stops and names the red branch and
   the commits. Merge the repair into your branch, and start the command again. The command also stops when the other branch left without a result and is not back in the queue. Commits that are on `main`, or in an
   entry in front of yours, or in a green entry stop nothing.
@@ -210,15 +215,33 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 
 A fault that only another machine shows would reach a user, such as a library that only one machine has. So GitHub runs the tests on a clean
 machine, with the newest official build of Julia 1.14 and only the needs that the [setup guide](setup-guide.md) names. The workflow is
-[tests.yml](../../.github/workflows/tests.yml). Its first job checks the documents and decides which tests the commit needs. Then four jobs run the test files at
-the same time, each with a quarter of them (`runtests.jl --part 1/4`). The limit of a job is 30 minutes, for a runner that is much slower than the others.
+[tests.yml](../../.github/workflows/tests.yml). Its first job checks the documents and decides which tests the commit needs. The job `build` makes the package and
+the server one time ([prepare-build.jl](../../test/prepare-build.jl)), and the other jobs take them. The jobs with the tests are in three groups:
+
+| Group | What it has | When it starts |
+| --- | --- | --- |
+| `early` | the kinds of [comparison/](#the-comparison-with-stock-julia-by-commands), which do not use the build | beside the job `build` |
+| `first` | the test files, because most faults are there | after the job `build` |
+| `second` | the random comparisons | when all test files passed |
+
+When an entry has at most 18 jobs, the random comparisons are in the group `first` too, and nothing waits. A job that does not pass ends the other jobs of its group.
+
+**A job has at most 10 minutes of tests.** [share-work.jl](../../.github/share-work.jl) shares the test files and the comparisons between the jobs. The name of a job says what it runs: `test-files:2/10` is the
+second of ten parts of the test files, and `proof:1/2 closures` is the first half of the rounds of `proof` and all of `closures`.
+
+- **The seconds of each work come from the last runs.** Each green run keeps them in a small file, the artifact `times`, and the median of the last five counts. So nobody corrects a table, and a new kind counts 100 s until its first green run.
+  When GitHub gives no times, for example because it does not answer, the older ones in [times.tsv](../../.github/times.tsv) count.
+- **A job has about 5 minutes of tests, and an entry has at most 18 jobs at a time.** GitHub gives the account 20 machines, and other entries and other repositories use some of them. An entry with more work gets 36 jobs, which fill two rounds. GitHub starts jobs in an order of its own, so only the groups put the test files first.
+  An entry never has more than 36 jobs. The page of the run has a warning when the tests need more than 10 minutes for each of them. Then the session whose land added the most makes its comparison cheaper.
+- A kind of [comparison/](#the-comparison-with-stock-julia-by-commands) has no parts, so it can need more than 10 minutes alone. The page of the run names the longest job.
+- GitHub ends a job after 30 minutes, because one machine can be two times slower than another one.
 
 | It starts | What it runs |
 | --- | --- |
 | for each push to `main`, and for each pull request | the check of the documents, and all test files |
 | the same, when only plans and documents changed after a green commit | the check of the documents |
 | for a push to `main` of a commit that has a green run | the check of the documents |
-| for each push to a branch `queue/*` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. They share jobs of about 300 s, and an entry that needs more than eight of these jobs gets jobs of at most 450 s. A comparison that needs more than 450 s alone, such as `proof`, has parts in different jobs. Each kind of [comparison/](#the-comparison-with-stock-julia-by-commands) has a job of its own, with three processes for 300 s. |
+| for each push to a branch `queue/*` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. |
 | by hand, with `gh workflow run tests.yml` | the check of the documents, and all test files |
 
 So a green commit always means that its code passed all tests.
@@ -572,7 +595,7 @@ the files of a runner of GitHub go away. The second line has the sum of what the
 | `git-merges` | 60 steps: two servers share four branches through git, and a third server has all four. Edits, small merges and full merges give the same answers and the same programs in both ways, each commit gives the same files in both stores, and the file `origins` names only programs of commits. A round ends when two programs have the same files | the file `origins`, `save`, `load`, the graph of each definition |
 | `field-renames` | a new name for each field of a program where many functions find a field when they run, and the old name again after it, by `rename` or by a new text of the struct, in both servers: the answers are equal, each test that a new name breaks used a definition of the lists `open_uses` and `texts`, and a merge lists the open use and the text that its source brings. A method with a type parameter that also has an exact code is in `open_uses`, also when no test runs its use | the lists of open uses, `rename`, `set` of a struct, the merge |
 | `histories` | 100 edits of a method and of its struct by a new text, a new name or a merge: type parameters, limits, default values, keywords, inner constructors and errors come and go. The branch gives the errors, the blocked functions and the outcomes of the tests of a new branch with the same text. Each blocked test has an error that says why, the answer to the edit counts each blocked test, and each other test passes when it passes in stock Julia. `waiting` counts the states with a test that an error of another function blocks | the slots that the compiler makes from a method, the search for the blocked functions, the store |
-| `obstacles` | 40 edits of a program whose functions call each other with exact values, with values of open types and as values: a method with another body or other types, a method less, a new name of a function, a merge, a second branch from the same holder and a new start of the server. The branch gives the errors, the blocked functions with the error that stops each one, and the outcomes of a new branch with the same text. `moved` counts the states with the errors of the state before and other blocked tests | the search for the functions that can not run, and its result in the memory of a holder |
+| `obstacles` | 40 edits of a program whose functions call each other with exact values, with values of open types and as values: a method with another body or other types, a method less, a new name of a function, a merge, a second branch from the same holder and a new start of the server. The branch gives the errors, the blocked functions with the error that stops each one, and the outcomes of a new branch with the same text. The definition that stops a test is one in the list of the errors. `moved` counts the states with the errors of the state before and other blocked tests | the search for the functions that can not run, and its result in the memory of a holder |
 | `orders` | 4 programs, half of them of the whole language and half of them with errors, circles of calls and missing names. Each one goes into four branches: all definitions in one step, in the order of the text and in a random order; one step for each definition in a random order; and random groups, where some definitions have a wrong text first and some go away and come back. With names in the place of numbers, the branches give the same texts, errors, facts, uses, answers of the compiler and outcomes of tests, and stock Julia gives these outcomes too. Then each branch gets one more edit: the functions that compile are those with a new text for LLVM, the tests that run are those for which no kept result holds, and the branches are equal to a new one with the text after the edit. Differences with a known cause count apart: `union_order`, `list_order`, `member_order` and `examples` come from the order of the long numbers, `error_in` and `circles` from the way to a circle of calls in a program with errors, `old_fields` from a use that keeps the field of an old type, `old_callers` from the callers of a code for exact types that no call needs any more, and `refused_groups` from a step with a missing type and a method that waited for it | the binder, the questions of the compiler and what they depend on, the kept results |
 | `own-errors` | 80 errors, one after the other, in the functions of the library, of a random program of the whole language, and of methods whose statements have an error for a value of a wrong type, such as `count(items[2:end])`, or use the value of a call that never comes back. Each error blocks the callers of its function. No other function gets an error or a warning of its own, and in half of the cases an own error of a second function stays | what the checker says behind a blocked call |
 | `exchange` | 60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange | `save`, `load`, the merge |
@@ -784,6 +807,8 @@ clone from the seed; `long-chain`, the longest chain of calls that the compiler 
 the server into an empty folder. Run `exact` in a job with 4 cores and 8 GB, and `times` in a job with 8 cores. The server splits a
 compile among the processors that it can use, and each more compile process counts more instructions. So `exact` gives each server 4 processors, and
 stops when the job has fewer. In a job with more cores each server still gets 4.
+The server of the rows `from the edit to its results` has one processor. With 4, one to three compile processes got a function of this small edit, and each one costs 5.9 million instructions, so the same commit gave three
+values. With one processor, these rows count the work of the edit, and they do not show when the start of more compile processes becomes more expensive. The rows of the builds have 4 processors and show it.
 The group `work` runs the test files, so its job needs 24 GB. Each result goes into the history
 `~/.local/state/giulia-measures/history.tsv`, with the commit, the load of the machine and the configuration: the processor and the versions
 of LLVM, the C compiler, the C library and Julia. The variable `GIULIA_MEASURES_HOME` puts the history into another folder. An exact value of

@@ -3595,12 +3595,13 @@ static const Selection *select_row(char **table, int64_t select_slot, int64_t me
     int64_t found[count + 1];
     read_type_values(table, methods, types, count, found);
     selection_reads.count = 0;
+    // The search can end the run, and the result of the test depends on the methods then too.
+    if (selection_record && !known) add_to_record(table, select_slot, found, count);
     ComparedMethod compared[(methods[0] & (LANGUAGE_MARK - 1)) + 1];
     const int64_t *rows = compare_methods(table, methods, found, count, compared);
     int64_t place = choose_winner(table, methods_slot, found, count, compared, rows);
     int64_t entry = place >= 0 ? compared[place].entry : place == TWO_FIT ? NO_WINNER : place == PARTS_NEEDED ? PARTS_DECIDE : 0;
     if (known) return known;            // each call without a winner needs the text of its reason
-    if (selection_record) add_to_record(table, select_slot, found, count);
     if (place == PARTS_NEEDED) selected = keep_left_methods(methods, compared, rows);
     if (keeps_types && place >= 0 && methods[0] & FORMS_MARK && compared[place].word[0] > 0) selected = keep_selected_types(table, compared[place].word, found, count, NULL);
     if (selected && place >= 0 && methods[0] & EXACT_CODES_MARK) entry = find_exact_entry(methods, place, selected, entry);
