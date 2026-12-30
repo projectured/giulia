@@ -19,7 +19,7 @@ const STRICTER_TEXTS = r"@\d|\.\s+\.\.|\.\.\s+\.|(\b|\d)(in|isa)\b|@\w+\.\.\.|\.
 # A condition or a declaration is a statement of its own, so nothing follows it in its last line.
 const CONDITION_IN_VALUE = r"\b(requires|provides|declares)(\(.*\)|(\(([^()]|(?3))*\)))[^\n;#]*[^\s;#)]"
 # In Julia, an `if`, a `try` or a `let` at the start of a statement can be the first value of an operation, as in `if a … end + 1`. In the language, the statement ends there.
-const OPERATOR_BEHIND_END = r"\bend[ \t]*[^\s;#)\]}]"
+const OPERATOR_BEHIND_END = r"\bend[ \t\r]*[^\s;#)\]}]"
 # The parser of Julia reads `(;;)` as a block without a statement. In the language, a block in parentheses has a last value.
 const EMPTY_BLOCK = r"\(\s*;\s*;"
 # After the comma of a condition stands its level.
@@ -63,10 +63,12 @@ const CALLED_SYMBOL = r"^`:[^\w\s(]+\(|^`:(baremodule|begin|break|const|continue
 
 # The tree of Julia does not show the parentheses around a definition such as `(area(box) = 1)`, which the language does not have.
 const ENCLOSED_DEFINITION = r"^`\(.*the top level holds only"s
+# Some of these definitions get another message, because their first word is no value.
+const ENCLOSED_DEFINITION_TEXT = r"\((\s|#[^\n]*\n)*(const|mutable\s+struct|abstract\s+type)\b"
 
 is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages) ||
                               any(message -> occursin(CALLED_SYMBOL, message) && endswith(message, "this is not in the language"), messages) ||
-                              any(message -> occursin(ENCLOSED_DEFINITION, message), messages) ||
+                              any(message -> occursin(ENCLOSED_DEFINITION, message), messages) || occursin(ENCLOSED_DEFINITION_TEXT, text) ||
                               (occursin(CONDITION_IN_VALUE, text) || occursin(OPERATOR_BEHIND_END, text)) && any(contains("is missing between two statements"), messages) ||
                               occursin(EMPTY_BLOCK, text) && any(contains("a value is missing before `;`"), messages) ||
                               occursin(CONDITION_WITHOUT_LEVEL, text) && any(contains("a value is missing before `)`"), messages) ||

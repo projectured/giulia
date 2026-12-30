@@ -6,8 +6,13 @@ load_helpers("LibraryCalls")
 
 const DATE_LIBRARY = CALL_LIBRARY * read_groups("clock.gl", "date.gl")
 const DATE_HEAD = """
-    using Dates: AbstractDateTime, AbstractTime, Date, DatePeriod, DateTime, Day, Hour, Millisecond, Minute, Month, Period, Second, TimePeriod, TimeType, UTC, Week, Year
+    using Dates: Dates, AbstractDateTime, AbstractTime, Date, DatePeriod, DateTime, Day, Hour, Millisecond, Minute, Month, Period, Second, TimePeriod, TimeType, UTC, Week, Year
     using Dates: UTD, UTM, datetime2unix, day, dayofweek, days, daysinmonth, firstdayofweek, format, hour, isleapyear, millisecond, minute, month, now, second, totaldays, unix2datetime, value, year, yearmonthday
+    # `format` writes the sign of a negative year since Julia 1.14.0-rc2. An older Julia gets this method, so that each Julia gives the texts of the newest one.
+    format(Date(-4), "yyyy") == "-0004" || @eval function Dates.format(io, part::Dates.DatePart{'y'}, time)
+        digits = string(abs(year(time)); pad = part.width)
+        print(io, year(time) < 0 ? "-" : "", last(digits, part.width))
+    end
     """
 
 # A call has a line for each time: the kind of the line, and its arguments with a `\1` between them. The result has a `\2` between the results of the lines.

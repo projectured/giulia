@@ -130,6 +130,7 @@ const COMPILER_PARTS = [
     "the questions about types" => (["TypeQuestion"], ["TypeQuestionTest", "TypeQuestionServerTest"]),
     "the closures" => (["Closure", "ClosureCheck"], ["TestProgramTest", "ClosureTest", "DefaultClosureTest", "ClosureFieldTest", "ClosurePlaceTest"]),
     "the scoped values" => (["ScopedValue", "ComputedConstant"], ["TestProgramTest", "ScopedValueTest", "ComputedConstantTest"]),
+    "the values of blocks" => (["BlockValue"], ["TestProgramTest", "BlockValueTest"]),
     "the values of places" => (["PlacedValue"], ["TestProgramTest", "ConvertTest", "ConvertPlaceTest"]),
     "the commands" => (["Command"], ["TestProgramTest", "CommandTest"]),
     "the tasks" => (["Task"], ["TestProgramTest", "TaskTest"]),

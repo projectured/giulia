@@ -413,7 +413,7 @@ A program writes the names of the package `Dates` without the module, as `Date("
 count of days from the last day before the year 1, and a `DateTime` is the count of milliseconds from the same start.
 
 - **A period that ends on a day that does not exist** ends on the last day of the month: `Date(2026, 1, 31) + Month(1)` is `Date("2026-02-28")`.
-- **`format` and the read of a text have nine codes.** The codes `U`, `e`, `E`, `I`, `p` and `n` of Julia are an error that names the codes that are there. So no such letter goes into a text as it is. The names of the months are English.
+- **`format` and the read of a text have nine codes.** The codes `U`, `e`, `E`, `I`, `p` and `n` of Julia are an error that names the codes that are there. So no such letter goes into a text as it is. The names of the months are English. The code `y` writes only the last digits of the year, and it keeps the sign of a negative one: the year -4 is `-0004` with `yyyy`, as in Julia since 1.14.0-rc2.
 - **A `Date` with the code of an hour** is an `ArgumentError`. Julia throws a `MethodError` there.
 - **Two periods with different units compare as counts,** as in Julia: `Week(1) == Day(7)` is `true`. A count of years or months and one of days have no order, so `Month(1) < Day(31)` is an `ArgumentError`, and `==` gives `true` for them only when both counts are 0. Julia throws a `MethodError` for the order.
 - **A period that is too long for a comparison** is an `OverflowError`, as `Week(typemax(Int)) == Day(1)`. Julia throws an `InexactError`.

@@ -657,7 +657,7 @@ function describe_tuple_type(parts)
         part === :Vararg && return ["Vararg{Any}"]
         length(part.args) == 2 && return [string("Vararg{", describe_type(part.args[2]), "}")]
         check(length(part.args) == 3 && !any(is_repeated, part.args[2:3]))
-        part.args[3] isa Symbol && return [string("Vararg{", describe_type(part.args[2]), ",", part.args[3], "}")]
+        part.args[3] isa Symbol && return [string("Vararg{", describe_type(part.args[2]), ",", describe_name(part.args[3]), "}")]
         check(part.args[3] isa Int && 0 <= part.args[3] <= 100)
         return fill(describe_type(part.args[2]), part.args[3])
     end
