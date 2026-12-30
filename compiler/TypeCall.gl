@@ -24,6 +24,13 @@ function list_type_marks(names::TextTable)
     return [get_number!(names, TYPE_CALL_SLOT), get_number!(names, EACH_TYPE_SLOT), get_number!(names, BRACES_CALL_SLOT)]
 end
 
+# Whether the name of a slot starts with the letter of `calls Label`, of `calls of types` or of `forms Box`. A walk over all slots that a program calls asks this first, because almost no slot is
+# one of them.
+function can_be_type_block(names::TextTable, slot::Int)
+    first = peek_byte(get_text(names, slot), 1)
+    return first == 99 || first == 102
+end
+
 function is_type_call_mark(names::TextTable, slot::Int)
     return has_slot_start(names, slot, CALL_MARK_START)
 end

@@ -481,10 +481,12 @@ struct CallerSearch
     read_calls::NumberMap                    # the slots `select f(T)` that are in `calls`
     reader_places::NumberMap                 # the place of the name of a function in `readers`
     readers::Vector{NumberMap}               # for each of these names, the questions about a body that `find_name_readers!` gives
+    has_type_call::Bool                      # whether the store had a program that calls a type which only the run knows; only such a call reaches a constructor through the block of its type
 end
 
 function make_caller_search(bound::BoundProgram)
-    return CallerSearch(bound, make_made_callers(), make_slot_lists(), make_slot_lists(), make_number_map(), make_number_map(), make_number_map(), NumberMap[])
+    has_type_call = length(read_list(bound.program.store.store, LIST_TYPE_MARKS)) > 0
+    return CallerSearch(bound, make_made_callers(), make_slot_lists(), make_slot_lists(), make_number_map(), make_number_map(), make_number_map(), NumberMap[], has_type_call)
 end
 
 # Add the questions about a body that read a question to `readers`, and write down what their answers name.
@@ -564,7 +566,7 @@ function list_reaching_callers!(search::CallerSearch, slot::Int)
     callers = Int[]
     seen = make_number_map()
     add_naming_callers!(callers, seen, search, readers, slot)
-    if is_change_slot || count_called_values(names, slot) > 0 || constructs_called_type(search.bound, slot)
+    if is_change_slot || count_called_values(names, slot) > 0 || search.has_type_call && constructs_called_type(search.bound, slot)
         if !search.made.is_known
             find_made_callers!(search.made, search.bound)
         end

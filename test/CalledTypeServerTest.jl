@@ -160,12 +160,14 @@ end
             @test ask("start", "main", "a")["code"] == 0
             show_value(code) = (answer = ask("evaluate", "a", code); (answer["code"], get(answer, "value", get(answer, "reason", ""))))
             @test first(show_value("types = Any[Label, Size]")) == 0
+            @test show_value("kind = Label") == (0, "Label")
             @test show_value("make_item(types[1], \"b\")") == (0, "Label(\"b\")")
             @test show_value("make_item(types[2], 2.0)") == (0, "Size(2)")
             @test show_value("make_item(types[1], 1)") == (1, "no method changes a value of Int64 into String")
             @test ask("set", "main"; input = "function Label(value::Int)\n    return Label(string(\"number \", value))\nend\n")["code"] == 0
             @test ask("update", "a")["code"] == 0
             @test show_value("make_item(types[1], 1)") == (0, "Label(\"number 1\")")
+            @test show_value("kind(1)") == (0, "Label(\"number 1\")")
             # The type of a value that only the run knows stays in a variable too.
             @test show_value("more = Any[typeof(make_item(types[1], 1))]") == (0, "Any[Label]")
             @test ask("set", "main"; input = "function Label(value::Bool)\n    return Label(string(\"flag \", value))\nend\n")["code"] == 0

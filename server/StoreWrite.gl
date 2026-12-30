@@ -440,11 +440,14 @@ end
 function answer_made_slots!(program::Program, order::StateOrder, number::Int, has_own_property::Bool)
     question = program.questions[number]
     for slot in list_reached_slots!(program, number, has_own_property)
+        if !can_be_type_block(program.names, slot)
+            answer_made_slot!(program, slot)
+            continue
+        elseif question.kind == ASK_FUNCTION && has_number(order.marks_of_types, slot)
+            push!(order.marked, MarkedQuestion(find_number_place(order.marks_of_types, slot), number))
+        end
         if !keep_type_block!(order.blocks, program.names, question.name, slot)
             answer_made_slot!(program, slot)
-        end
-        if question.kind == ASK_FUNCTION && has_number(order.marks_of_types, slot)
-            push!(order.marked, MarkedQuestion(find_number_place(order.marks_of_types, slot), number))
         end
     end
 end

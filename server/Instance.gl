@@ -1331,6 +1331,12 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
     starts = copy(used)
     add_held_types!(starts, store, bound, state, request)
     blocks = make_type_blocks()
+    # The walk starts at the slots that the code of the request names, so it does not find the blocks of the types that this code has as values.
+    for slot in used
+        if is_type_call_block(program.names, slot)
+            push!(blocks.named, slot)
+        end
+    end
     reached = find_reached_slots(program, ASK_CODE, starts, blocks)
     if add_held_blocks!(starts, bound, state, request, reached)
         reached = find_reached_slots(program, ASK_CODE, starts, blocks)
