@@ -940,3 +940,33 @@ function test_report_of_c_function_with_other_values()
     check_text(read_difference(time), "test_time() | result | true | false")
     return check_parts(random, ["\"first_difference\": null, \"note\": \"the two runs differ, and no changed function did it; these functions of C can give something else each time: ccall((:rand, LIBC))\""])
 end
+
+const RANDOM_DRAW_PROGRAM = """
+    function draw_from(values::Vector{String}, last::Int)
+        first = length(rand(2))
+        if last == 0
+            return rand(first:last)
+        end
+        return ncodeunits(rand(values)) + length(rand(values, first))
+    end
+
+    function test_range()
+        return draw_from(["one"], 0) > 0
+    end
+
+    function test_values()
+        return draw_from(String[], 1) > 0
+    end
+    """
+
+# The report of a test names the call of `rand` that ended the run.
+function test_explained_random_draw()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, RANDOM_DRAW_PROGRAM)
+    range = ask_server(server, ["explain", "main", "test_range()"])
+    values = ask_server(server, ["explain", "main", "test_values()"])
+    end_test_server(server)
+    check_parts(range, ["\"exception\": \"ArgumentError\"", "\"call\": \"draw_from([\\\"one\\\"], 0)\", \"expression\": \"rand(first:last)\""])
+    return check_parts(values, ["\"exception\": \"ArgumentError\"", "\"call\": \"draw_from(String[], 1)\", \"expression\": \"rand(values)\""])
+end

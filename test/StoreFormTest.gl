@@ -1,25 +1,6 @@
 # The form of the data that somebody made. It only grows, so each later version of the server reads the stores of this one. The start of a server makes the computed tables of a store
 # again when they are from another version. `check_ready_tables` compares them with a slow reading of the programs.
 
-# Do what the start of a server does with the store in the working folder. A server reads the functions of its compiler from the file `source` of its code. A test has no folder
-# with this code, so the file comes from the folder of the store. It names no function, as `make_test_server` does it, and its compiler has another number than that one.
-function start_on_store(folder::String)::TestServer
-    return start_with_compiler(folder, "")
-end
-
-# The same with the lines of some functions of the compiler: the name, a tab and the hash of the code of each one.
-function start_with_compiler(folder::String, lines::String)::TestServer
-    write_file(SEED_SOURCE_FILE, combine_texts(["program test\nmaker test\nblocks test\n", lines]))
-    return TestServer(folder, run_preparation(), 0, 0, 0)
-end
-
-function run_in_store(commands::String)
-    database = open_database(STORE_FILE)
-    run_commands!(database, "PRAGMA busy_timeout = 20000")
-    run_commands!(database, commands)
-    close_database(database)
-end
-
 # The rows of a query that gives one text, with a comma between them.
 function list_in_store(query::String)::String
     database = open_database(STORE_FILE)
@@ -69,64 +50,6 @@ end
 const PROGRAM_ROWS = "SELECT number || ' ' || parent || ' ' || line FROM programs ORDER BY number"
 
 # ------------------------------------------------------------------------------------------------------------------- the computed tables
-
-# The parts that each thing has in each program, from the changes of the program and of all programs before it. The parent of a program has a smaller number.
-const STORE_DEFINITIONS = "
-CREATE TEMP TABLE ancestors AS WITH RECURSIVE steps(program, ancestor) AS (SELECT number, number FROM programs
-    UNION ALL SELECT steps.program, programs.parent FROM steps JOIN programs ON number = ancestor WHERE parent != 0) SELECT * FROM steps;
-CREATE TEMP TABLE part_values AS SELECT ancestors.program, thing, part, version, MAX(ancestor) FROM ancestors JOIN main.changes ON changes.program = ancestor GROUP BY 1, 2, 3;
-CREATE TEMP TABLE definitions AS SELECT DISTINCT thing, content, requires, provides, declares, keeps FROM (SELECT thing, SUM(version * (part = 3)) AS content,
-    SUM(version * (part = 5)) AS requires, SUM(version * (part = 6)) AS provides, SUM(version * (part = 7)) AS declares, SUM(version * (part = 8)) AS keeps
-    FROM part_values GROUP BY program, thing) WHERE content != 0;
-CREATE TEMP TABLE expected_users (used INTEGER, user INTEGER);
-CREATE TEMP TABLE expected_field_users (name INTEGER, user INTEGER);"
-
-# Each query gives one row for each difference of a table with the slow reading.
-function list_table_differences()::Vector{String}
-    return [make_difference_query("SELECT content, requires, provides, declares, keeps FROM contents", "SELECT DISTINCT content, requires, provides, declares, keeps FROM definitions"),
-            make_difference_query("SELECT used, user FROM users", "SELECT used, user FROM expected_users"),
-            make_difference_query("SELECT name, user FROM field_users", "SELECT name, user FROM expected_field_users"),
-            make_difference_query("SELECT IFNULL((SELECT text FROM texts WHERE number = container), '') || ' ' || key, thing FROM places",
-                                  "SELECT (SELECT text FROM texts WHERE number = version), thing FROM changes WHERE part = 2 AND version != 0"),
-            make_difference_query("SELECT item FROM lists WHERE list = 1", "SELECT thing FROM definitions JOIN contents USING (content, requires, provides, declares, keeps) WHERE kind = 31")]
-end
-
-function make_difference_query(found::String, expected::String)::String
-    return combine_texts(["SELECT (SELECT COUNT(*) FROM (", found, " EXCEPT ", expected, ")) + (SELECT COUNT(*) FROM (", expected, " EXCEPT ", found, "))"])
-end
-
-# Write a row for each number in a list of a definition: the thing uses what the number names.
-function add_expected_users!(database::Int, table::String, thing::Int, used::Vector{Int})
-    for number in used
-        if number != 0
-            run_commands!(database, combine_texts(["INSERT INTO ", table, " VALUES (", make_number_text(number), ", ", make_number_text(thing), ")"]))
-        end
-    end
-end
-
-# Compare the tables that must be there before the first request with a slow reading of the programs. `contents` says what each definition says, because only the compiler can read one.
-function check_ready_tables()::Bool
-    database = open_database(STORE_FILE)
-    run_commands!(database, STORE_DEFINITIONS)
-    statement = prepare_statement(database, "SELECT thing, owner, uses, members, open_names, open_fields FROM definitions JOIN contents USING (content, requires, provides, declares, keeps)")
-    while next_row!(statement)
-        thing = read_number_column(statement, 1)
-        add_expected_users!(database, "expected_users", thing, [read_number_column(statement, 2)])
-        for column in 3:5
-            add_expected_users!(database, "expected_users", thing, read_numbers_column(statement, column))
-        end
-        add_expected_users!(database, "expected_field_users", thing, read_numbers_column(statement, 6))
-    end
-    for query in list_table_differences()
-        count = read_first_number(database, query)
-        if count != 0
-            error(combine_texts([make_number_text(count), " differences: ", query]))
-        end
-    end
-    count = read_first_number(database, "SELECT COUNT(*) FROM expected_users")
-    close_database(database)
-    return count > 0
-end
 
 # Give the store computed tables that this version of the server can not use: another number, a table less, other columns, and wrong rows.
 const SPOIL_TABLES = "DROP TABLE users; ALTER TABLE places RENAME COLUMN key TO other_key; CREATE INDEX places_by_thing ON places (thing);

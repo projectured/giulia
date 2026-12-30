@@ -1,0 +1,619 @@
+# The values that an instance keeps between requests, with the names, the functions and the conditions of the program that it has now.
+
+function start_with_values(program::String, code::String)::TestServer
+    server = start_instance_server(program)
+    ask_good(server, ["start", "main", "a"], "")
+    if code != ""
+        ask_good(server, ["evaluate", "a", code], "")
+    end
+    return server
+end
+
+function check_value(server::TestServer, code::String, value::String)
+    found = evaluate_code(server, "a", code)
+    if found != value
+        error(combine_texts(["`", code, "` gives ", found, "\nexpected: ", value]))
+    end
+end
+
+# Check that a request can not run, for a reason.
+function check_refused_code(server::TestServer, code::String, reason::String)
+    answer = send_request(server, ["evaluate", "a", "-"], code)
+    if answer.is_good || answer.text != combine_texts(["{\"error\": \"", reason, "\"}\n"])
+        error(combine_texts(["`", code, "` gives ", answer.text, "\nexpected the refusal: ", reason]))
+    end
+end
+
+# Edit `main`, and give the instance the new program.
+function update_program(server::TestServer, command::String, words::Vector{String}, input::String)
+    change_main(server, command, words, input)
+    ask_good(server, ["update", "a"], "")
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the functions in values
+
+const HELD_FUNCTIONS_PROGRAM = """
+    abstract type Holder end
+    struct Cell <: Holder
+        compute::Function
+    end
+    struct Link <: Holder
+        action::Union{Nothing, Function}
+    end
+    function double(value::Int)
+        return 2 * value
+    end
+    function triple(value::Int)
+        return 3 * value
+    end
+    function call(f::Function, value::Int)
+        return f(value)
+    end
+    function call_holder(holder::Holder, value::Int)
+        if holder isa Cell
+            return holder.compute(value)
+        end
+        return nothing
+    end
+    function make_cell()
+        return Cell(double)
+    end
+    function make_holder(value::Int)::Holder
+        if value > 1
+            return Cell(double)
+        end
+        return Link(double)
+    end
+    function make_link()
+        return Link(double)
+    end
+    function make_any(value::Any)
+        return value
+    end
+    function call_any(value::Any, count::Int)
+        if value isa Function
+            return value(count)
+        end
+        return nothing
+    end
+    function make_mixed(value::Function)::Tuple{Int,Function}
+        return (1, value)
+    end
+    function make_row(value::Function)::@NamedTuple{name::Int,action::Function}
+        return (name = 1, action = value)
+    end
+    function call_action(value::NamedTuple, count::Int)
+        if value isa @NamedTuple{name::Int,action::Function}
+            return value.action(count)
+        end
+        return nothing
+    end
+    function call_second(value::Any, count::Int)
+        if value isa Tuple{Int,Function}
+            return value[2](count)
+        end
+        return nothing
+    end
+    """
+
+const HELD_FUNCTIONS_CODE = """
+    cell = make_cell()
+    other = Cell(triple)
+    actions = Function[]
+    push!(actions, double)
+    push!(actions, triple)
+    holder = make_holder(2)
+    link = make_link()
+    value = make_any(double)
+    twice = double
+    count = 4
+    pair = (1, double)
+    mixed = make_mixed(double)
+    pairs = Any[]
+    push!(pairs, (1, double))
+    table = (name = 1, action = double)
+    tables = NamedTuple[]
+    push!(tables, make_row(double))
+    """
+
+# The calls of `double` through each place that can hold a function. The code says nothing about the function in a field, in an array, below an abstract type, in a union, in a tuple or in `Any`.
+const DOUBLE_CALLS = ["cell.compute(4)", "call_holder(holder, 4)", "call_any(value, 4)", "call_any(link.action, 4)", "twice(4)", "pair[2](4)", "mixed[2](4)", "call_second(pairs[1], 4)",
+                      "call_second(mixed, 4)", "table.action(4)", "call_action(tables[1], 4)"]
+const LISTED_CALLS = ["actions[1](4)", "other.compute(4)", "actions[2](4)", "call(actions[2], 4)"]
+
+# Check each call at once, because each request needs some milliseconds.
+function check_held_calls(server::TestServer, double::String, listed::String)
+    expected = String[]
+    for call in DOUBLE_CALLS
+        push!(expected, double)
+    end
+    check_value(server, combine_texts(["Any[", join_texts(DOUBLE_CALLS, ", "), "]"]), combine_texts(["Any[", join_texts(expected, ", "), "]"]))
+    if listed != ""
+        check_value(server, combine_texts(["Any[", join_texts(LISTED_CALLS, ", "), "]"]), listed)
+    end
+end
+
+function test_functions_in_values()
+    declares(outside_effect)
+    server = start_with_values(HELD_FUNCTIONS_PROGRAM, HELD_FUNCTIONS_CODE)
+    check_held_calls(server, "8", "Any[8, 12, 12, 12]")
+    update_program(server, "set", String[], "function double(value::Int)\n    return 20 * value\nend\nfunction triple(value::Int)\n    return 30 * value\nend")
+    # The first call after an update goes through each place one time.
+    for call in DOUBLE_CALLS
+        check_value(server, call, "80")
+    end
+    check_held_calls(server, "80", "Any[80, 120, 120, 120]")
+    # A function with an error stops each request that can call it, and no other one.
+    update_program(server, "set", String[], "function triple(value::Int)\n    return 3 * other\nend")
+    check_refused_code(server, "cell.compute(4)", "a variable of the request can hold typeof(triple), and triple(Int) has an error")
+    check_values(server, ["count + 1", "twice(4)"], ["5", "80"])
+    # A function that is gone refuses the update as long as a value holds it.
+    change_main(server, "delete", ["triple(Int)"], "")
+    refused = send_request(server, ["update", "a"], "")
+    check_parts(refused.text, ["\"old_values\": [{\"struct\": \"typeof(triple)\", \"count\": 2, \"places\": ["])
+    check_parts(refused.text, ["\"other.compute\""])
+    check_parts(refused.text, ["\"actions[2]\""])
+    ask_good(server, ["forget", "a", "other", "actions"], "")
+    check_parts(ask_good(server, ["update", "a"], ""), [combine_texts(["\"program\": ", make_number_text(find_main_program(server)), ", "])])
+    check_held_calls(server, "80", "")
+    end_test_server(server)
+    return !refused.is_good
+end
+
+const CALLED_STRUCTS_PROGRAM = """
+    abstract type Test end
+    struct AtLeast <: Test
+        bound::Int
+    end
+    struct Below <: Test
+        bound::Int
+    end
+    function (below::Below)(value::Int)
+        return value < below.bound
+    end
+    function call(test, value::Int)
+        return test(value)
+    end
+    function make_pair(test::AtLeast)::Tuple{Int,Union{Nothing,AtLeast}}
+        return (1, test)
+    end
+    """
+
+function make_limit_method(condition::String)::String
+    return combine_texts(["function (limit::AtLeast)(value::Int)\n    return ", condition, "\nend\n"])
+end
+
+function is_code_refused(server::TestServer, code::String)::Bool
+    return !send_request(server, ["evaluate", "a", code], "").is_good
+end
+
+# A struct that is a function has the methods of the program of now, also when its first method is new.
+function test_methods_of_struct_in_values()
+    declares(outside_effect)
+    server = start_with_values(CALLED_STRUCTS_PROGRAM,
+                               "limit = AtLeast(3)\nbelow = Below(3)\ntests = Any[]\npush!(tests, limit)\npush!(tests, below)\nown = Test[]\npush!(own, limit)\npush!(own, below)\npair = make_pair(limit)")
+    below_calls = "(below(3), tests[2](3), own[2](3), call(below, 2))"
+    check_value(server, below_calls, "(false, false, false, true)")
+    check_parts(ask_server(server, ["evaluate", "a", "limit(3)"]), ["a call needs a function, limit gives AtLeast"])
+    # The code of these requests does not name the struct.
+    limit_calls = ["tests[1](3)", "call(own[1], 3)", "call(pair[2], 3)", "limit(3)", "call(limit, 3)", "own[1](3)"]
+    for call in limit_calls
+        if !is_code_refused(server, call)
+            error(combine_texts([call, " runs without a method"]))
+        end
+    end
+    change_main(server, "set", String[], make_limit_method("value >= limit.bound"))
+    check_parts(ask_good(server, ["update", "a"], ""), ["\"(::AtLeast)(Int)\""])
+    for call in limit_calls
+        check_value(server, call, "true")
+    end
+    check_value(server, below_calls, "(false, false, false, true)")
+    # A method with an error stops each request that can call it, and no other one.
+    update_program(server, "set", String[], make_limit_method("value >= other"))
+    check_refused_code(server, "tests[1](3)", "a variable of the request can hold AtLeast, and (::AtLeast)(Int) has an error")
+    check_values(server, ["limit.bound", "below(2)"], ["3", "true"])
+    end_test_server(server)
+    return true
+end
+
+# Each call is the first one of a new version of the method, and then of a program without it.
+function test_first_call_of_new_method()
+    declares(outside_effect)
+    server = start_with_values(CALLED_STRUCTS_PROGRAM, "limit = AtLeast(3)\ntests = Any[limit]\nown = Test[limit]\npair = make_pair(limit)")
+    for call in ["tests[1](3)", "call(own[1], 3)", "call(pair[2], 3)", "limit(3)", "own[1](3)"]
+        update_program(server, "set", String[], make_limit_method("value > limit.bound"))
+        check_value(server, call, "false")
+        update_program(server, "set", String[], make_limit_method("value + 1 > limit.bound"))
+        check_value(server, call, "true")
+        update_program(server, "delete", ["(::AtLeast)(Int)"], "")
+        if !is_code_refused(server, call)
+            error(combine_texts([call, " runs without a method"]))
+        end
+    end
+    end_test_server(server)
+    return true
+end
+
+# --------------------------------------------------------------------------------------------------------- the functions with an error that a request reaches
+
+const BROKEN_CALLS_PROGRAM = """
+    struct Item
+        price::Int
+    end
+    struct Scale
+        factor::Int
+    end
+    function (scale::Scale)(value::Int)::Int
+        return missing_factor(value)
+    end
+    function compute_total(items::Vector{Item})::Int
+        return sum_prices(items)
+    end
+    function compute_double(items::Vector{Item})::Int
+        return 2 * compute_total(items)
+    end
+    function get_price(item::Any)::Int
+        return 1
+    end
+    function get_price(item::Item)::Int
+        return item.cost
+    end
+    """
+
+function test_request_that_reaches_error()
+    declares(outside_effect)
+    server = start_test_server()
+    change_main(server, "set", String[], BROKEN_CALLS_PROGRAM)
+    ask_good(server, ["start", "main", "a"], "")
+    check_value(server, "items = [Item(2)]\nthings = Any[Item(2), 3]", "Any[Item(2), 3]")
+    # The function gives its result type, so the call itself has no error. It can also stand in a function or in a closure of the request.
+    total = "the request can not run, because compute_total(Vector{Item}) has an error"
+    for code in ["compute_total(items)", "count = compute_total(items)", "compute_double(items)", "[compute_double(items)]", "function (value::Int)\n    return value + compute_total(items)\nend"]
+        check_refused_code(server, code, total)
+    end
+    check_refused_code(server, "get_price(things[1])", "the request can not run, because get_price(Item) has an error")
+    # A closure of a request is no caller of the program. The second request has a variable that can hold a function, so it looks at each error too.
+    check_value(server, "actions = Function[]\npush!(actions, function (value::Int)\n    return value + length(items)\nend)\nactions[1](1)", "2")
+    check_refused_code(server, "(actions[1](1), compute_total(items))", total)
+    # The description of a struct has the code of its call.
+    for code in ["scale = Scale(2)", "Any[Scale(2)]", "Scale(2)(3)"]
+        check_refused_code(server, code, "the request can not run, because (::Scale)(Int) has an error")
+    end
+    check_value(server, "length(items)", "1")
+    repaired = replace_text(replace_text(replace_text(BROKEN_CALLS_PROGRAM, "sum_prices(items)", "length(items)"), "missing_factor(value)", "scale.factor * value"), "item.cost", "item.price")
+    change_good(server, "main", "set", String[], repaired)
+    ask_good(server, ["update", "a"], "")
+    check_values(server, ["compute_double(items)", "get_price(things[1])", "scale = Scale(2)", "scale(3)"], ["2", "2", "Scale(2)", "6"])
+    end_test_server(server)
+    return true
+end
+
+# The program needs the code of `weigh` for `Box{Int}` only. The values of a request can need another code, or the general one.
+function check_error_of_general_method(head::String)
+    text = replace_text("""
+        struct Box{T}
+            item::T
+        end
+        function open_box(item)::Any
+            return Box(item)
+        end
+        function HEAD
+            return missing_call(1)
+        end
+        function carry(box::Box{Int})::Int
+            return weigh(box)
+        end
+        """, "HEAD", head)
+    server = start_test_server()
+    change_main(server, "set", String[], text)
+    ask_good(server, ["start", "main", "a"], "")
+    for code in ["weigh(Box(2))", "weigh(open_box(2))", "weigh(Box(\"a\"))", "weigh(open_box(\"a\"))", "carry(Box(2))", "Any[weigh(Box(\"a\"))]", "weigh(Box(Box(2)))"]
+        check_parts(ask_server(server, ["evaluate", "a", code]), ["{\"error\": \"the request can not run, because weigh("])
+    end
+    check_value(server, "Box(2)", "Box{Int64}(2)")
+    change_good(server, "main", "set", String[], replace_text(text, "missing_call(1)", "1"))
+    ask_good(server, ["update", "a"], "")
+    check_value(server, "(weigh(open_box(2)), weigh(Box(\"a\")), carry(Box(2)))", "(1, 1, 1)")
+    end_test_server(server)
+end
+
+function test_error_of_open_method()
+    declares(outside_effect)
+    check_error_of_general_method("weigh(box::Box)::Int")
+    return true
+end
+
+function test_error_of_method_with_type_parameter()
+    declares(outside_effect)
+    check_error_of_general_method("weigh(box::Box{T})::Int where {T}")
+    return true
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------- the names of now
+
+function test_names_of_types_in_prints()
+    declares(outside_effect)
+    server = start_with_values("abstract type Shape end\nstruct Round <: Shape\n    radius::Int\nend\nfunction make_round(radius::Int)::Shape\n    return Round(radius)\nend\n", "")
+    check_value(server, "shape = make_round(1)", "Round(1)")
+    change_good(server, "main", "rename", ["Round", "Circle"], "")
+    update_program(server, "rename", ["Shape", "Form"], "")
+    check_values(server, ["shape", "forms = Form[]\npush!(forms, shape)\nforms", "typeof(shape)"], ["Circle(1)", "Form[Circle(1)]", "Circle"])
+    # A text that the code of a request makes has the name of now too, also when no request names the type.
+    update_program(server, "rename", ["Circle", "Disk"], "")
+    check_values(server, ["repr(forms)", "forms", "string(typeof(shape))"], ["\\\"Form[Disk(1)]\\\"", "Form[Disk(1)]", "\\\"Disk\\\""])
+    end_test_server(server)
+    return true
+end
+
+const EQUAL_NAMES_PROGRAM = """
+    const width = 3
+    struct Size
+        width::Int
+        compute::Function
+    end
+    mutable struct Cell
+        width::Int
+    end
+    function compute(number::Int)::Int
+        return number * 2
+    end
+    function apply(action::Function, number::Int)
+        return action(number)
+    end
+    function keep(number::Int)::Int
+        return number
+    end
+    function get_width(; width::Int = 1, compute::Function = keep)::Int
+        return compute(width)
+    end
+    """
+
+# A name of a keyword, a field or a symbol in a request is no use of a constant or a function with this name. A function of the program with the same code gives the same value.
+function test_equal_names_in_request()
+    declares(outside_effect)
+    codes = ["get_width(; width = width)", "get_width(; width)", "get_width(; compute = compute, width = 4)", "get_width(; compute, width)", "get_width(; width = width) + width",
+             "get_width(width = width)", "get_width(width = 4) + width", "get_width(width = width, compute = compute) + compute(1)", "(; width = width)", "(; width, height = width)",
+             "(width = 4, height = width)", "(; width).width + width", "(; Cell(5).width).width + width", "Size(width, compute).width + width", "Size(1, compute).compute(width) + compute(1)",
+             "(width, :width, compute(1), :compute)", "getfield(Cell(5), :width) + width", "\"\$(get_width(; width)) \$width \$(Cell(6).width)\"", "apply(width -> width + 1, width)",
+             "apply(number -> get_width(; width = number) + width, 5)", "(width = width,) isa @NamedTuple{width::Int}", "(Size = Size(1, compute),) isa @NamedTuple{Size::Size}",
+             "Tuple{Size,Vector{Size}} == Tuple{Size,Vector{Size}}", "Any[width, (width = width,), :width][3]"]
+    values = ["3", "3", "8", "6", "6", "3", "7", "8", "(width = 3,)", "(width = 3, height = 3)", "(width = 4, height = 3)", "6", "8", "6", "8", "(3, :width, 2, :compute)", "8", "\\\"3 3 6\\\"",
+              "4", "8", "true", "true", "true", ":width"]
+    functions = [EQUAL_NAMES_PROGRAM]
+    for index in 1:length(codes)
+        push!(functions, combine_texts(["function use_", make_number_text(index), "()\n    return ", codes[index], "\nend\n"]))
+    end
+    server = start_with_values(combine_texts(functions), "")
+    for index in 1:length(codes)
+        check_value(server, combine_texts(["use_", make_number_text(index), "()"]), values[index])
+        check_value(server, codes[index], values[index])
+    end
+    check_value(server, "cell = Cell(1)\ncell.width = width\ncell.width", "3")
+    check_parts(ask_server(server, ["evaluate", "a", "get_width(;\n  width = width,\n  height = width)"]), ["\"errors\": [{\"line\": 1, \"message\": \"get_width() has no keyword height\"}]"])
+    end_test_server(server)
+    return true
+end
+
+const FIELD_NAMES_PROGRAM = """
+    abstract type Shape end
+    struct Box <: Shape
+        size::Int
+        weight::Int
+    end
+    struct Label
+        text::String
+        size::Float64
+    end
+    mutable struct Holder
+        item::Shape
+    end
+    function make_value(kind::Int)::Any
+        if kind == 1
+            return Box(2, 3)
+        elseif kind == 2
+            return Label("a", 1.5)
+        elseif kind == 3
+            return [1, 2]
+        elseif kind == 4
+            return Holder(Box(4, 5))
+        elseif kind == 5
+            return DomainError(-1, "far")
+        end
+        return 7
+    end
+    """
+
+# The code of these requests names no type, so the instance has the names of the fields from another request or because the store knows the struct.
+function test_fields_of_values_by_name()
+    declares(outside_effect)
+    server = start_with_values(FIELD_NAMES_PROGRAM, "value1 = make_value(1)\nvalue2 = make_value(2)\nvalue3 = make_value(3)\nvalue4 = make_value(4)\nvalue5 = make_value(5)\nvalue6 = make_value(6)")
+    # `DomainError` is a struct of the language, and no request before this one looks for a field by its name.
+    check_values(server, ["value5.msg", "value5.size"], ["\\\"far\\\"", "a value of DomainError has no field size"])
+    check_values(server, ["value1.size", "value2.size", "value3.size", "value4.size", "value6.size", "value1.size === 2"],
+                 ["2", "1.5", "the language does not have the field size of Vector{Int64}", "a value of Holder has no field size", "a value of Int64 has no field size", "true"])
+    check_values(server, ["value4.item = value1\nvalue4.item.weight", "value4.item = value2", "value4"],
+                 ["3", "no method changes a value of Label into Shape", "Holder(Box(2, 3))"])
+    # The new name reaches the value that the instance has, and so does a new abstract type above its struct.
+    change_good(server, "main", "rename", ["Box.size", "width"], "")
+    change_good(server, "main", "set", String[], "struct Label <: Shape\n    text::String\n    size::Float64\nend")
+    check_value(server, "value1.size", "2")
+    ask_good(server, ["update", "a"], "")
+    check_values(server, ["value1.size", "value2.size", "value1.width", "value4.item.width", "value4.item = value2\nvalue4.item"],
+                 ["a value of Box has no field size", "1.5", "2", "2", "Label(\\\"a\\\", 1.5)"])
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the conditions
+
+# A broken `provides` in a request names the struct of its value as the program names it now.
+function test_struct_name_in_broken_condition()
+    declares(outside_effect)
+    server = start_with_values("""
+        struct Mark
+            place::Int
+            notes::Vector{String}
+        end
+        function make_mark(place::Int)
+            provides(mark -> mark.place < 3)
+            return Mark(place, ["far"])
+        end
+        """, "")
+    check_parts(ask_server(server, ["evaluate", "a", "make_mark(5)"]), ["\"outcome\": \"stopped\"", "with mark = Mark(5, [\\\"far\\\"])\"", "\"exception\": \"ConditionError\""])
+    check_parts(ask_server(server, ["evaluate", "a", "throw(Mark(5, String[]))"]), ["\"exception\": \"Mark\""])
+    update_program(server, "rename", ["Mark", "Spot"], "")
+    check_parts(ask_server(server, ["evaluate", "a", "make_mark(5)"]), ["\"outcome\": \"stopped\"", "with mark = Spot(5, [\\\"far\\\"])\""])
+    check_parts(ask_server(server, ["evaluate", "a", "throw(Spot(5, String[]))"]), ["\"exception\": \"Spot\""])
+    is_old_refused = is_code_refused(server, "throw(Mark(5, String[]))")
+    end_test_server(server)
+    return is_old_refused
+end
+
+function make_broken_list_text(breaker::String, values::String)::String
+    return combine_texts([breaker, " broke `list.count <= length(list.items)` of `List`, with list = List(", values, ")"])
+end
+
+# A request checks the condition of a struct, also for its own steps. A request that ends with a fault changes no variable.
+function test_condition_of_struct_in_request()
+    declares(outside_effect)
+    server = start_with_values("""
+        mutable struct List
+            items::Vector{Int}
+            count::Int
+        end
+        maintains(List, list -> list.count <= length(list.items))
+        function make_list()
+            return List([1, 2], 2)
+        end
+        function add_wrong!(list::List)
+            list.count = list.count + 1
+            return list.count
+        end
+        """, "")
+    check_value(server, "list = make_list()\nlist.count = 1\npush!(list.items, 3)\nlist.count = 3\nlist.count", "3")
+    check_value(server, "add_wrong!(list)", make_broken_list_text("`add_wrong!(List)`", "[1, 2, 3], 4"))
+    check_value(server, "list.count", "3")
+    check_value(server, "list.count = 4", make_broken_list_text("the request", "[1, 2, 3], 4"))
+    check_value(server, "pop!(list.items)", make_broken_list_text("the request", "[1, 2], 3"))
+    check_value(server, "drop = () -> pop!(list.items)\ndrop()\n1", make_broken_list_text("the request", "[1, 2], 3"))
+    check_value(server, "List([1], 2)", make_broken_list_text("the request", "[1], 2"))
+    check_value(server, "other = make_list()\ntext = \"no\"\ntry\n    add_wrong!(other)\ncatch exception\n    if exception isa ConditionError\n        text = \"caught\"\n    end\nend\ntext", "\\\"caught\\\"")
+    update_program(server, "delete", ["maintains(List)"], "")
+    check_value(server, "list.count = 4\nlist.count", "4")
+    end_test_server(server)
+    return true
+end
+
+# ----------------------------------------------------------------------------------------------------------------------- the memory of old values
+
+const OLD_BOX_PROGRAM = """
+    struct Point
+        x::Int
+    end
+    mutable struct Box
+        point::Point
+    end
+    function make_shelf(count::Int)
+        points = Point[]
+        for index in 1:count
+            push!(points, Point(index))
+        end
+        return points
+    end
+    """
+
+# A value of a changed struct that no variable holds stays where no search reads it. Values follow the old box on its page, so a walk with the size of the new box reads a wrong value.
+function test_old_value_that_no_variable_holds()
+    declares(outside_effect)
+    server = start_with_values(OLD_BOX_PROGRAM, "old = Box(Point(1))\nshelf = make_shelf(3)\n1")
+    ask_good(server, ["forget", "a", "old"], "")
+    update_program(server, "set", String[], "mutable struct Box\n    point::Point\n    size::Int\nend")
+    check_value(server, "boxes = Box[]\nfor index in 1:2000\n    push!(boxes, Box(Point(index), index))\nend\nlength(boxes) + length(shelf)", "2003")
+    end_test_server(server)
+    return true
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------- the life of an instance
+
+# `collect` keeps the program of each instance, and it is refused while an instance runs a request.
+function test_collect_beside_request_of_instance()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    ask_good(server, ["start", "main", "a"], "")
+    evaluate_code(server, "a", "table = make_table(2)")
+    change_step(server, "main", 5)
+    ask_good(server, ["collect"], "")
+    check_parts(show_instance(server, "a"), ["\"program\": 2, ", "{\"name\": \"program\", \"type\": \"BranchProgram\"}, {\"name\": \"table\", \"type\": \"Table\"}"])
+    check_text(evaluate_code(server, "a", "length(table.rows)"), "2")
+    ask_good(server, ["start", "main", "b"], "")
+    long = start_code(server, ["evaluate", "b", "-"], make_wait_code(server, "work"))
+    wait_for_code(server, "work")
+    check_refusal(send_request(server, ["collect"], ""), "the instance b runs a request, and `collect` must keep its program; try again later")
+    end_wait(server, "work")
+    check_parts(finish_code(long), ["\"outcome\": \"passed\""])
+    ask_good(server, ["collect"], "")
+    check_parts(show_instance(server, "a"), ["\"program\": 2, "])
+    check_number(read_number_field(show_instance(server, "b"), "program"), find_main_program(server))
+    end_test_server(server)
+    return true
+end
+
+# An instance ends after its pause. A copy has no pause, so it stays, and a copy that ends in another way loses its socket file too.
+function test_pause_of_instance()
+    declares(outside_effect)
+    set_environment("GIULIA_INSTANCE_PAUSE", "1")
+    server = start_instance_server(INSTANCE_PROGRAM)
+    process = read_number_field(ask_good(server, ["start", "main", "a"], ""), "process")
+    copy_process = read_number_field(ask_good(server, ["copy-instance", "a", "b"], ""), "process")
+    other_process = read_number_field(ask_good(server, ["copy-instance", "a", "c"], ""), "process")
+    wait_for_instance_names(server, "b c")
+    if has_file(make_process_path(process, "stat"))
+        error("the process of the instance is still there")
+    end
+    wait_some_time(1500)
+    check_number(read_number_field(show_instance(server, "b"), "process"), copy_process)
+    check_number(read_number_field(show_instance(server, "c"), "process"), other_process)
+    send_signal(other_process, 9)
+    while has_file(combine_texts([INSTANCE_FOLDER, "/c"]))
+        wait_shortly()
+    end
+    check_parts(ask_good(server, ["copy-instance", "b", "c"], ""), ["\"copy_of\": \"b\""])
+    stop_instance(server, "b")
+    check_text(evaluate_code(server, "c", "1 + 1"), "2")
+    # The pause belongs to the place, so the process that was the copy ends now, and the other one stays.
+    process = read_number_field(ask_good(server, ["start", "main", "d"], ""), "process")
+    copy_process = read_number_field(ask_good(server, ["copy-instance", "d", "e"], ""), "process")
+    check_number(read_number_field(ask_good(server, ["exchange-instances", "d", "e"], ""), "process"), copy_process)
+    wait_for_instance_names(server, "c e")
+    check_number(read_number_field(show_instance(server, "e"), "process"), process)
+    end_test_server(server)
+    return true
+end
+
+# Whether a process runs. After the end of its parent, nobody has to read how a process ended, and until then the system keeps its row with the state `Z`.
+function is_process_alive(process::Int)::Bool
+    state = read_process_file(process, "stat")
+    return state != "" && !has_text_part(state, ") Z ")
+end
+
+function test_instances_end_with_server()
+    declares(outside_effect)
+    server = start_instance_server(INSTANCE_PROGRAM)
+    processes = Int[]
+    for words in [["start", "main", "a"], ["start", "main", "b"], ["copy-instance", "a", "c"]]
+        push!(processes, read_number_field(ask_good(server, words, ""), "process"))
+    end
+    send_signal(server.process, 9)
+    round = 0
+    for process in processes
+        while is_process_alive(process)
+            round = round + 1
+            if round == 2000
+                error("an instance lives without its server")
+            end
+            wait_shortly()
+        end
+    end
+    end_test_server(server)
+    return length(processes) == 3
+end

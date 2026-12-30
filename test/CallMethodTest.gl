@@ -1,0 +1,674 @@
+# The methods of the call of a struct, such as `(::AtLeast)(Int)`, the commands that name an own operation, and the reports about calls that have no text in the program.
+
+# The functions that the compiler checked again since a record of the store.
+function list_checked_since(server::TestServer, record::Int)::String
+    store = open_test_store(server)
+    statement = prepare_statement(store.database, "SELECT DISTINCT text FROM records JOIN texts ON texts.number = question / 64 WHERE question % 64 = ? AND records.number > ? AND first_read > 0")
+    bind_number!(statement, 1, ASK_FUNCTION)
+    bind_number!(statement, 2, record)
+    bound = open_program(store, find_branch(store, "main"))
+    slots = String[]
+    while next_row!(statement)
+        push!(slots, show_names(bound, read_text_column(statement, 1)))
+    end
+    end_rows!(statement)
+    disconnect_store!(store)
+    return join_texts(slots, ", ")
+end
+
+# ---------------------------------------------------------------------------------------------------------------------- commands that name an own operation
+
+# The branch `main` of a new server with the own operations of `Color`, `Stack` and `Order`.
+function make_named_operation_server()::TestServer
+    server = make_test_server()
+    change_good(server, "main", "set", String[], combine_texts([OWN_OPERATION_PROGRAM, """
+        function Base.:(==)(a::Color, b::Color)
+            return a.red == b.red
+        end
+        function Base.length(stack::Stack)
+            return length(stack.items)
+        end
+        function Base.length(order::Order)
+            return 1
+        end
+        """]))
+    return server
+end
+
+function test_commands_name_own_operation()
+    declares(outside_effect)
+    server = make_named_operation_server()
+    for reference in ["==(Color, Color)", "=="]
+        check_parts(ask_server(server, ["show", "main", reference]), ["function Base.:(==)(a::Color, b::Color)"])
+    end
+    # A function of the language is no thing of the program, so its name means its methods, and an answer about one thing lists them.
+    check_parts(ask_server(server, ["show", "main", "length"]), ["more than one thing has the name length: length(Order), length(Stack)\""])
+    check_parts(change_main(server, "move", ["length", "stack.gl"], ""), ["length(Order), length(Stack); write its types too\""])
+    uses = ask_server(server, ["uses", "main", "==(Color, Color)"])
+    check_parts(uses, ["test_same()", "test_other()"])
+    if has_text_part(uses, "test_red()")
+        error(uses)
+    end
+    change_good(server, "main", "move", ["length(Stack)", "stack.gl"], "")
+    check_parts(ask_server(server, ["show", "main", "stack.gl"]), ["function Base.length(stack::Stack)"])
+    change_good(server, "main", "delete", ["length(Order)"], "")
+    shown = ask_server(server, ["show", "main", "length"])
+    if length(split_at_text(shown, "function Base.length(")) != 1
+        error(shown)
+    end
+    # A new name of the struct is the new name in its methods.
+    change_good(server, "main", "rename", ["Color", "Paint"], "")
+    check_parts(ask_server(server, ["show", "main", "==(Paint, Paint)"]), ["function Base.:(==)(a::Paint, b::Paint)"])
+    change_good(server, "main", "delete", ["==(Paint, Paint)"], "")
+    check_parts(ask_server(server, ["test", "main"]), ["\"passed\": 4"])
+    # An operation of the language has no definition that an edit can change.
+    check_refusal(change_branch(server, "main", "delete", ["+"], ""), "the program has no +")
+    check_refusal(change_branch(server, "main", "rename", ["length", "size"], ""), "length is a method; its name is that of the function length")
+    end_test_server(server)
+    return true
+end
+
+# A function that waits for another one with an error asks for no other result type, but its call is a use.
+function test_call_in_function_with_error_is_use()
+    declares(outside_effect)
+    server = make_named_operation_server()
+    set_main(server, "function get_wrong()\n    return missing_name\nend\nfunction count_items(stack::Stack)\n    first = get_wrong()\n    return length(stack)\nend")
+    check_parts(ask_server(server, ["uses", "main", "length(Stack)"]), ["count_items(Stack)"])
+    check_parts(ask_server(server, ["show", "main", "length(Stack)"]), ["\"callers\": [\"count_items(Stack)\"]"])
+    end_test_server(server)
+    return true
+end
+
+const CARD_PROGRAM = """
+    struct Card
+        rank::Int
+    end
+    function get_wrong()
+        return missing_name
+    end
+    function Base.:(==)(card::Card, rank::Int)
+        return card.rank == rank
+    end
+    function Base.isless(card::Card, rank::Int)
+        return card.rank < rank
+    end
+    function count_points(card::Card, factor::Int = 2)
+        return card.rank * factor
+    end
+    function is_other(card::Card)
+        return card != 2
+    end
+    function is_below(card::Card)
+        get_wrong()
+        return card < 2
+    end
+    function count_twice(card::Card)
+        get_wrong()
+        return count_points(card)
+    end
+    """
+
+# A call through a method of the language or of a default value is a call of the own method, also when this method or the caller has an error or waits for one.
+function test_call_through_method_of_language_is_use()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, CARD_PROGRAM)
+    for body in ["true", "missing_name", "get_wrong()"]
+        set_main(server, combine_texts(["function Base.:(==)(card::Card, rank::Int)\n    return ", body, "\nend\nfunction Base.isless(card::Card, rank::Int)\n    return ", body,
+                                        "\nend\nfunction count_points(card::Card, factor::Int = 2)\n    return ", body, "\nend"]))
+        for pair in [["==(Card, Int)", "is_other(Card)"], ["isless(Card, Int)", "is_below(Card)"], ["count_points(Card, Int)", "count_twice(Card)"]]
+            check_parts(ask_server(server, ["show", "main", pair[1]]), [combine_texts(["\"callers\": [\"", pair[2], "\"]"])])
+            check_parts(ask_server(server, ["uses", "main", pair[1]]), [combine_texts(["\"slot\": \"", pair[2], "\""])])
+        end
+    end
+    # A function that calls itself is one of its callers.
+    set_main(server, "function count_down(x::Int)::Int\n    if x == 0\n        return 0\n    end\n    return count_down(x - 1)\nend")
+    check_parts(ask_server(server, ["show", "main", "count_down"]), ["\"callers\": [\"count_down(Int)\"]"])
+    end_test_server(server)
+    return true
+end
+
+const MARK_PROGRAM = """
+    struct Mark
+        place::Int
+    end
+    function Base.:(:)(first::Mark, last::Mark)
+        return last.place - first.place
+    end
+    function test_distance()
+        return Mark(1):Mark(4) == 3
+    end
+    function test_loop()
+        count = 0
+        for place in 1:3
+            count = count + place
+        end
+        return count == 6
+    end
+    """
+
+function test_commands_name_method_of_colon()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(change_good(server, "main", "set", String[], MARK_PROGRAM), ["\"passed\": 2"])
+    for reference in [":", "Base.:(:)", ":(Mark, Mark)", "Base.:(:)(Mark, Mark)"]
+        check_parts(ask_server(server, ["show", "main", reference]), ["function Base.:(:)(first::Mark, last::Mark)"])
+    end
+    uses = ask_server(server, ["uses", "main", "Base.:(:)(Mark, Mark)"])
+    check_parts(uses, ["test_distance()"])
+    if has_text_part(uses, "test_loop()")
+        error(uses)
+    end
+    check_text(show_edit_work(server, "set", String[], "function Base.:(:)(first::Mark, last::Mark)\n    return last.place + first.place\nend"), "2 1 test_distance")
+    change_main(server, "delete", ["Base.:(:)(Mark, Mark)"], "")
+    check_parts(ask_server(server, ["show", "main", "test_distance"]), ["there is no method :(Mark, Mark)"])
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the call of a struct
+
+const CALLED_STRUCT_PROGRAM = """
+    struct AtLeast
+        bound::Int
+    end
+    struct Shift
+        distance::Int
+    end
+    function count_values(test, values::Vector{Int})
+        count = 0
+        for value in values
+            if test(value)::Bool
+                count = count + 1
+            end
+        end
+        return count
+    end
+    function test_closure()
+        return count_values(value::Int -> value == 1, [1, 2]) == 1
+    end
+    function test_other()
+        return Shift(1).distance == 1
+    end
+    """
+
+const CALLED_STRUCT_TESTS = """
+    function (limit::AtLeast)(value::Int)
+        return value >= limit.bound
+    end
+    function test_known()
+        return AtLeast(2)(2)
+    end
+    function test_open()
+        return count_values(AtLeast(2), [1, 2, 3]) == 2
+    end
+    """
+
+# Only the tests that ran a method of the call of a struct run again after an edit of it.
+function test_edit_of_method_of_struct()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(change_good(server, "main", "set", String[], CALLED_STRUCT_PROGRAM), ["\"passed\": 2"])
+    check_parts(change_good(server, "main", "set", String[], CALLED_STRUCT_TESTS), ["\"passed\": 4"])
+    check_text(show_edit_work(server, "set", String[], "function (limit::AtLeast)(value::Int)\n    return value > limit.bound\nend"), "3 2 test_known test_open")
+    check_parts(ask_server(server, ["explain", "main", "test_known()"]), ["AtLeast(2)(2)"])
+    # The method of another struct is not a part of the programs of these tests.
+    check_text(show_edit_work(server, "set", String[], "function (shift::Shift)(value::Int, more::String = \"a, b\")\n    return value + shift.distance\nend"), "0 0 test_known test_open")
+    end_test_server(server)
+    return true
+end
+
+function test_commands_name_method_of_struct()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], combine_texts([CALLED_STRUCT_PROGRAM, CALLED_STRUCT_TESTS]))
+    check_parts(ask_server(server, ["show", "main", "(::AtLeast)(Int)"]), ["function (limit::AtLeast)(value::Int)\\n    return value >= limit.bound\\nend"])
+    uses = ask_server(server, ["uses", "main", "(::AtLeast)(Int)"])
+    check_parts(uses, ["test_known()"])
+    if has_text_part(uses, "test_other()")
+        error(uses)
+    end
+    check_parts(ask_server(server, ["uses", "main", "AtLeast"]), ["(::AtLeast)(Int)"])
+    # The method stands beside its struct, and a new name of the struct is the new name in the method.
+    change_good(server, "main", "move", ["Shift", "shift.gl"], "")
+    change_good(server, "main", "set", String[], "function (shift::Shift)()\n    return shift.distance\nend")
+    check_parts(ask_server(server, ["show", "main", "shift.gl"]), ["function (shift::Shift)()"])
+    change_good(server, "main", "rename", ["AtLeast", "Limit"], "")
+    check_parts(ask_server(server, ["show", "main", "(::Limit)(Int)"]), ["function (limit::Limit)(value::Int)"])
+    check_parts(set_main(server, "function f(limit::Limit)\n    return limit(\"a\")\nend"), ["there is no (::Limit)(String); the methods for this value are (::Limit)(Int)"])
+    change_main(server, "delete", ["f"], "")
+    change_main(server, "delete", ["(::Limit)(Int)"], "")
+    check_parts(ask_server(server, ["show", "main", "test_known"]), ["a call needs a function, Limit gives Limit"])
+    check_parts(change_good(server, "main", "set", String[], "function (limit::Limit)(value::Int)\n    return value >= limit.bound\nend"), ["\"passed\": 4"])
+    end_test_server(server)
+    return true
+end
+
+const DECLARED_CALL_PROGRAM = """
+    const LIBC = "libc.so.6"
+    abstract type Test end
+    struct AtLeast <: Test
+        bound::Int
+    end
+    struct Below <: Test
+        bound::Int
+        action::Function
+    end
+    mutable struct Counter
+        count::Int
+        action::Function
+    end
+    function rest()
+        return
+    end
+    function ask_parent()
+        ccall((:getppid, LIBC), Cint, ())
+        return
+    end
+    function add_one(counter::Counter)
+        counter.count = counter.count + 1
+        return
+    end
+    function keep_all(counter::Counter)
+        return
+    end
+    function (limit::AtLeast)(value::Int)
+        requires(value > 0)
+        provides(result -> result || value < limit.bound)
+        return value >= limit.bound
+    end
+    function (below::Below)(value::Int, factor::Int = 2)
+        declares(no_outside_effect)
+        below.action()
+        return value * factor < below.bound
+    end
+    function (counter::Counter)()
+        declares(reads_only)
+        counter.action(counter)
+        return counter.count
+    end
+    function call(test, value::Int)
+        return test(value)
+    end
+    function find_test(index::Int)::Test
+        if index == 1
+            return AtLeast(2)
+        end
+        return Below(5, rest)
+    end
+    function test_known()
+        return AtLeast(2)(3) && Below(5, rest)(2)
+    end
+    function test_open()
+        return call(AtLeast(2), 3)::Bool
+    end
+    function test_above()
+        return find_test(1)(3)::Bool && find_test(2)(2)::Bool
+    end
+    function test_condition()
+        return call(AtLeast(2), 0)::Bool
+    end
+    function test_outside()
+        return call(Below(20, ask_parent), 7)::Bool
+    end
+    function test_quiet()
+        return Counter(1, keep_all)() == 1
+    end
+    function test_change()
+        return Counter(1, add_one)() == 2
+    end
+    function test_made()
+        return length(AtLeast[]) == 0
+    end
+    """
+
+# The tests of `main` that do not pass, each with its outcome.
+function show_problem_outcomes(server::TestServer)::String
+    problems = String[]
+    for line in split_at_text(ask_server(server, ["test", "main", "--all"]), "{\"test\": \"test_")
+        middle = "()\", \"outcome\": \""
+        place = find_text_place(line, middle, 1)
+        if place > 0
+            push!(problems, combine_texts([get_text_part(line, 1, place - 1), " ", read_value_text(line, place + ncodeunits(middle))]))
+        end
+    end
+    return join_texts(problems, ", ")
+end
+
+# The conditions, the declarations and the record of a test hold for a method of the call of a struct.
+function test_declarations_of_method_of_struct()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], DECLARED_CALL_PROGRAM)
+    check_text(show_problem_outcomes(server), "change stopped, condition stopped, outside stopped")
+    for stop in [["test_condition()", "value > 0", "(::AtLeast)(Int)"], ["test_outside()", "no_outside_effect", "(::Below)(Int, Int)"], ["test_change()", "reads_only", "(::Counter)()"]]
+        problem = ask_server(server, ["explain", "main", stop[1]])
+        check_parts(problem, [stop[2], stop[3]])
+        if has_text_part(problem, "::(")
+            error(problem)
+        end
+    end
+    # The three tests that ran the method run again, and the results of the two others that stop stay. A report names the first difference.
+    check_text(show_edit_work(server, "set", String[], "function (below::Below)(value::Int, factor::Int = 3)\n    return value * factor < below.bound\nend"), "3 3 test_above test_change test_condition test_known test_outside")
+    check_text(show_problem_outcomes(server), "above failed, change stopped, condition stopped, known failed, outside failed")
+    check_parts(ask_server(server, ["explain", "main", "test_known()"]), ["Below(5, "])
+    # A method with fewer types does not win, so it changes no selection of a test.
+    set_main(server, "function (test::Test)(value::Int)\n    return false\nend")
+    check_text(show_problem_outcomes(server), "above failed, change stopped, condition stopped, known failed, outside failed")
+    set_main(server, "function (test::Test)(value::String)\n    return false\nend")
+    check_parts(ask_server(server, ["show", "main", "(::Below)(Int, Int)"]), ["function (below::Below)(value::Int, factor::Int = 3)"])
+    # Without the method, the general one takes the call.
+    change_main(server, "delete", ["(::AtLeast)(Int)"], "")
+    check_text(show_problem_outcomes(server), "above failed, change stopped, condition failed, known failed, open failed, outside failed")
+    end_test_server(server)
+    return true
+end
+
+const HELD_CALL_PROGRAM = """
+    abstract type Test end
+    struct AtLeast <: Test
+        bound::Int
+    end
+    struct Below <: Test
+        bound::Int
+    end
+    struct Holder
+        tests::Vector{AtLeast}
+    end
+    function (limit::AtLeast)(value::Int)
+        return value >= limit.bound
+    end
+    function (below::Below)(value::Int, factor::Int = 1)
+        return value * factor < below.bound
+    end
+    function call(test, value::Int)
+        return test(value)
+    end
+    function make_test(bound::Int)
+        return AtLeast(bound)
+    end
+    function make_test(bound::String)
+        return AtLeast(1)
+    end
+    function make_holder()
+        return Holder([AtLeast(1)])
+    end
+    function keep(value)
+        return value
+    end
+    function pass_value(value)
+        return keep(make_test(value))
+    end
+    function test_known()
+        return AtLeast(2)(3)
+    end
+    function test_field()
+        return AtLeast(2).bound == 2
+    end
+    function test_open()
+        return call(AtLeast(2), 3)::Bool
+    end
+    function test_above()
+        tests = Test[]
+        push!(tests, AtLeast(2))
+        return tests[1](3)::Bool
+    end
+    function test_holder()
+        return keep(make_holder()) isa Holder
+    end
+    function test_selected()
+        values = Any[]
+        push!(values, 1)
+        return pass_value(values[1]) isa AtLeast
+    end
+    function test_closure()
+        limit = AtLeast(2)
+        keep_limit = () -> keep(limit)
+        return keep_limit() isa AtLeast
+    end
+    function test_tuple()
+        return keep((1, AtLeast(2))) isa Tuple{Int,AtLeast}
+    end
+    function test_text()
+        return keep("a") isa String
+    end
+    function test_below()
+        return call(Below(5), 2)::Bool
+    end
+    """
+
+# An error in a method of the call of a struct blocks each function that can meet a value of the struct in the place of an open type.
+function test_error_in_method_of_struct_blocks_open_places()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(change_good(server, "main", "set", String[], HELD_CALL_PROGRAM), ["\"passed\": 10"])
+    blocked = "above closure holder known open selected tuple"
+    set_main(server, "function (limit::AtLeast)(value::Int)\n    return value >= other\nend")
+    check_text(list_all_blocked(server), blocked)
+    check_refusal(send_request(server, ["explain", "main", "test_holder()"], ""), "test_holder() can not run, because (::AtLeast)(Int) has an error")
+    # A method that calls a function with an error is as one with an error.
+    change_good(server, "main", "set", String[], "function (limit::AtLeast)(value::Int)\n    return find_bound(limit) <= value\nend\nfunction find_bound(limit::AtLeast)\n    return limit.bound\nend")
+    set_main(server, "function find_bound(limit::AtLeast)\n    return limit.other\nend")
+    check_text(list_all_blocked(server), blocked)
+    change_good(server, "main", "set", String[], "function find_bound(limit::AtLeast)\n    return limit.bound\nend")
+    check_text(list_all_blocked(server), "")
+    # A method of default values has the errors of its method.
+    set_main(server, "function (below::Below)(value::Int, factor::Int = 1)\n    return other\nend")
+    check_text(list_all_blocked(server), "above below")
+    end_test_server(server)
+    return true
+end
+
+const GROWTH_START = """
+    struct Step
+        size::Int
+    end
+    struct Box{T}
+        item::T
+    end
+    function (step::Step)(value::Int)
+        return value + step.size
+    end
+    function find_size()
+        return 1
+    end
+    function test_step()
+        return Step(1)(2) == 3
+    end
+    """
+
+const GROWTH = """
+    function grow(item::T) where {T}
+        deep = Box(Box(Box(Box(Box(Box(Box(Box(Box(1)))))))))
+        find_size()
+        return grow(deep)
+    end
+    function start_growth(value::Int)
+        deep = Box(Box(Box(Box(Box(Box(Box(Box(Box(value)))))))))
+        find_size()
+        return grow(deep)
+    end
+    """
+
+const WRONG_SIZE = "function find_size()\n    return other\nend\n"
+
+# The slots of the errors of an answer.
+function list_error_slots(answer::String)::String
+    slots = String[]
+    for line in split_lines(show_errors(answer))
+        place = find_text_place(line, ": ", 1)
+        if place > 0
+            push!(slots, get_text_part(line, 1, place - 1))
+        end
+    end
+    return join_texts(slots, " ")
+end
+
+# A call of `grow` for such a type has a message, but not behind a call of a function with an error. The function then names the code of `grow` for the type, which has no tree and an empty
+# answer. Each walk from a function to those that it calls comes to this code.
+function test_type_with_many_levels_behind_function_with_error()
+    declares(outside_effect)
+    server = make_test_server()
+    limit = "which has more than 8 types inside each other, is not in the language yet"
+    answer = set_main(server, combine_texts([GROWTH_START, GROWTH]))
+    check_text(list_error_slots(answer), "grow(Any) start_growth(Int)")
+    check_parts(answer, [limit])
+    answer = set_main(server, WRONG_SIZE)
+    check_text(list_error_slots(answer), "find_size()")
+    if has_text_part(answer, limit)
+        error(answer)
+    end
+    # The callers of the method of a struct.
+    answer = set_main(server, "function (step::Step)(value::Int)\n    return value + other\nend")
+    check_text(list_error_slots(answer), "(::Step)(Int) find_size()")
+    check_parts(answer, ["\"test\": \"test_step()\""])
+    check_refusal(send_request(server, ["explain", "main", "test_step()"], ""), "test_step() can not run, because (::Step)(Int) has an error")
+    check_text(list_error_slots(set_main(server, "function find_size()\n    return 1\nend")), "(::Step)(Int) grow(Any) start_growth(Int)")
+    end_test_server(server)
+    return true
+end
+
+function test_merge_and_collect_with_type_with_many_levels()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], GROWTH_START)
+    ask_good(server, ["branch", "growth", "main"], "")
+    changed = change_branch(server, "growth", "set", String[], combine_texts([WRONG_SIZE, GROWTH]))
+    check_text(list_error_slots(changed.text), "find_size()")
+    # The definitions that a merged one uses, and the code that stays in the store.
+    for merged in [["grow", "grow(Any)"], ["start_growth", "start_growth(Int)"]]
+        branch = combine_texts(["with-", merged[1]])
+        ask_good(server, ["branch", branch, "main"], "")
+        check_text(list_error_slots(ask_good(server, ["merge", "growth", branch, "--only", merged[1]], "")), merged[2])
+    end
+    ask_good(server, ["collect"], "")
+    check_parts(ask_good(server, ["test", "main"], ""), ["\"passed\": 1"])
+    end_test_server(server)
+    return true
+end
+
+const MOVE_RUN_PROGRAM = """
+    struct State
+        position::Int
+    end
+    struct Move
+        distance::Int
+    end
+    function (move::Move)(state::State)
+        return State(state.position + move.distance)
+    end
+    function apply(change, state::State)
+        return change(state)::State
+    end
+    function make_state()
+        return State(0)
+    end
+    function advance(state::State)
+        return apply(Move(2), state)
+    end
+    """
+
+# A program that runs takes an edit of a method of the call of a struct.
+function test_run_takes_edit_of_method_of_struct()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], MOVE_RUN_PROGRAM)
+    run = start_run(server, "main", "2")
+    check_parts(read_line_bytes(run.output), ["\"called (::Move)(Any)\""])
+    for step in 0:5
+        check_text(read_line_bytes(run.output), combine_texts(["{\"step\": ", make_number_text(step), ", \"state\": {\"position\": ", make_number_text(2 * step), "}}"]))
+    end
+    change_good(server, "main", "set", String[], replace_text(MOVE_RUN_PROGRAM, "position + move", "position - move"))
+    line = read_other_line(run)
+    check_parts(line, ["{\"program\": 3, ", "(::Move)(State)"])
+    if has_text_part(line, "::(")
+        error(line)
+    end
+    position = read_number_field(read_line_bytes(run.output), "position")
+    for count in 1:2
+        next = read_number_field(read_line_bytes(run.output), "position")
+        check_text(make_number_text(next), make_number_text(position - 2))
+        position = next
+    end
+    stop_command(run)
+    end_test_server(server)
+    return true
+end
+
+# The method of the call of the struct `Limit<index>`.
+function make_limit_call(index::Int, sign::String)::String
+    return combine_texts(["function (limit::Limit", make_number_text(index), ")(value::Int)\n    return value ", sign, " limit.bound\nend\n"])
+end
+
+# An edit of a method of the call of a struct checks, compiles and runs only what it reaches.
+function test_edit_of_method_of_struct_reaches_its_callers()
+    declares(outside_effect)
+    server = make_test_server()
+    texts = ["function calls(test, value::Int)\n    return test(value)::Bool\nend\nfunction test_known()\n    return Limit1(1)(5)\nend\n"]
+    tests = ["test_known()"]
+    for index in 1:5
+        number = make_number_text(index)
+        push!(texts, combine_texts(["struct Limit", number, "\n    bound::Int\nend\nfunction test_limit_", number, "()\n    return calls(Limit", number, "(", number, "), 5)\nend\n"]))
+        push!(tests, combine_texts(["test_limit_", number, "()"]))
+    end
+    for index in 1:4
+        push!(texts, make_limit_call(index, ">="))
+    end
+    set_main(server, combine_texts(texts))
+    # `test_known` has a copy of the small method.
+    record = count_in_store(server, "SELECT MAX(number) FROM records")
+    check_text(set_and_list(server, make_limit_call(1, ">"), tests), "(::Limit1)(Int), called (::Limit1)(Any), test_known()\n2 ran, 5 passed, not: test_limit_5()")
+    check_text(list_checked_since(server, record), "(::Limit1)(Int)")
+    # The first method makes the struct a function: it gets an entry and a new description, and no other struct does.
+    record = count_in_store(server, "SELECT MAX(number) FROM records")
+    check_text(set_and_list(server, make_limit_call(5, ">="), tests), "(::Limit5)(Int), called (::Limit5)(Any), type Limit5\n1 ran, 6 passed, not: ")
+    check_text(list_checked_since(server, record), "(::Limit5)(Int)")
+    end_test_server(server)
+    return true
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- the report of a fault
+
+const MADE_CALL_PROGRAM = """
+    struct Color
+        red::Int
+    end
+    function Base.:(==)(a::Color, b::Color)
+        return a.red == b.red
+    end
+    function Base.isless(a::Color, b::Color)
+        return a.red < b.red
+    end
+    function test_different()
+        return !([Color(1)] != [Color(1)])
+    end
+    function test_order()
+        return Color(1) <= Color(2)
+    end
+    function scale(x::Int, factor::Int = 2)
+        return x * factor
+    end
+    function test_scale()
+        return scale(4) == 8
+    end
+    """
+
+# A function that the language or a default value makes has no text, so its call in a report has its name and its arguments, and no expression.
+function test_report_goes_through_function_without_text()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(change_good(server, "main", "set", String[], MADE_CALL_PROGRAM), ["\"passed\": 3"])
+    set_main(server, "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red + 1\nend")
+    check_parts(ask_server(server, ["explain", "main", "test_different()"]),
+                ["{\"call\": \"==(Color(1), Color(1))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\"",
+                 "{\"call\": \"==([Color(1)], [Color(1)])\", \"expression\": null}, {\"call\": \"!=([Color(1)], [Color(1)])\", \"expression\": null}, ",
+                 "{\"call\": \"test_different()\", \"expression\": \"[Color(1)] != [Color(1)]\"}"])
+    set_main(server, "function Base.isless(a::Color, b::Color)\n    return div(a.red, b.red - 2) == 0\nend")
+    check_parts(ask_server(server, ["explain", "main", "test_order()"]), ["{\"call\": \"<=(Color(1), Color(2))\", \"expression\": null}", "\"expression\": \"a.red ÷ (b.red - 2)\""])
+    set_main(server, "function scale(x::Int, factor::Int = 2)\n    return x + factor\nend")
+    check_parts(ask_server(server, ["explain", "main", "test_scale()"]),
+                ["{\"call\": \"scale(4, 2)\", \"place\": \"result\", \"before\": \"8\", \"now\": \"6\"",
+                 "[{\"call\": \"scale(4)\", \"expression\": null}, {\"call\": \"test_scale()\", \"expression\": \"scale(4)\"}]"])
+    end_test_server(server)
+    return true
+end

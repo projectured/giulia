@@ -1,0 +1,297 @@
+# What the server compiles and runs after an edit of the language: a function that is copied into its callers, a keyword, a function of C, and a library of C.
+
+# Give an edit to the branch `main`. Return the functions whose machine code is new, of those that some tests reach, and then the results of the tests.
+function set_and_list(server::TestServer, input::String, tests::Vector{String})::String
+    size = get_code_size(server)
+    answer = set_main(server, input)
+    return combine_texts([list_code_behind(server, size, tests), "\n", make_number_text(read_number_field(answer, "ran_count")), " ran, ", make_number_text(read_number_field(answer, "passed")),
+                          " passed, not: ", replace_text(list_field_values(answer, "test"), "\n", ", ")])
+end
+
+# The functions that some tests reach and whose machine code lies behind a place of the code file. New code goes to the end of the file.
+function list_code_behind(server::TestServer, place::Int, tests::Vector{String})::String
+    store = open_test_store(server)
+    statement = prepare_statement(store.database, "SELECT answer FROM code WHERE place > ?")
+    bind_number!(statement, 1, place)
+    answers = take_numbers!(statement)
+    bound = open_program(store, find_branch(store, "main"))
+    slots = Int[]
+    for test in tests
+        push!(slots, find_entry_slot(bound, test))
+    end
+    found = Int[]
+    for slot in find_reached_slots(bound.program, ASK_CODE, slots)
+        if has_number(answers, find_question_answer!(bound.program, ASK_CODE, slot))
+            push!(found, slot)
+        end
+    end
+    text = join_texts(show_sorted_names(bound, found), ", ")
+    disconnect_store!(store)
+    return text
+end
+
+# The names in a list of an answer, with a comma between two of them.
+function read_name_list(answer::String, name::String)::String
+    start = combine_texts(["\"", name, "\": ["])
+    place = find_text_place(answer, start, 1)
+    if place == 0
+        error(combine_texts(["no list ", name, " in ", answer]))
+    end
+    first = place + ncodeunits(start)
+    if has_text_at(answer, first, "]")
+        return ""
+    end
+    # A name can hold a `]`, but not with a `"` before it.
+    return replace_text(get_text_part(answer, first + 1, find_text_place(answer, "\"]", first) - 1), "\", \"", ", ")
+end
+
+const SMALL_AND_LARGE = """
+    function add_small(x::Int)
+        return x + 1
+    end
+    function add_large(x::Int)
+        a = x * 2
+        b = a * 3
+        c = b * 4
+        d = c * 5
+        e = d * 6
+        return a + b + c + d + e
+    end
+    function test_small()
+        return add_small(1) == 2
+    end
+    function test_large()
+        return add_large(1) == 872
+    end
+    """
+
+# The code of a small function is copied into its callers, and that of a large one is not.
+function test_edit_of_small_and_large_function()
+    declares(outside_effect)
+    tests = ["test_small()", "test_large()"]
+    server = make_test_server()
+    first = set_and_list(server, SMALL_AND_LARGE, tests)
+    small = set_and_list(server, replace_text(SMALL_AND_LARGE, "x + 1", "x + 2"), tests)
+    # The small function is back.
+    large = set_and_list(server, replace_text(SMALL_AND_LARGE, "x * 2", "x * 9"), tests)
+    end_test_server(server)
+    return check_text(first, "add_large(Int), add_small(Int), test_large(), test_small()\n2 ran, 2 passed, not: ") &&
+        check_text(small, "add_small(Int), test_small()\n1 ran, 1 passed, not: test_small()") &&
+        check_text(large, "add_large(Int)\n1 ran, 1 passed, not: test_large()")
+end
+
+# `@noinline` is a part of the content of the method. The caller then calls the method, and holds no copy of it. The code of the method is the same with and without the mark.
+function test_edit_of_method_without_copies()
+    declares(outside_effect)
+    marked = replace_text(SMALL_AND_LARGE, "function add_small", "@noinline function add_small")
+    server = make_test_server()
+    set_main(server, SMALL_AND_LARGE)
+    tests = ["test_small()"]
+    mark = set_and_list(server, marked, tests)
+    shown = ask_server(server, ["show", "main", "add_small(Int)"])
+    edited = set_and_list(server, replace_text(marked, "x + 1", "x + 2"), tests)
+    unmarked = set_and_list(server, replace_text(SMALL_AND_LARGE, "x + 1", "x + 3"), tests)
+    end_test_server(server)
+    return check_text(mark, "test_small()\n1 ran, 2 passed, not: ") && check_parts(shown, ["@noinline function add_small(x::Int)"]) &&
+        # An edit of the method compiles no caller, and the test runs again.
+        check_text(edited, "add_small(Int)\n1 ran, 1 passed, not: test_small()") &&
+        check_text(unmarked, "add_small(Int), test_small()\n1 ran, 1 passed, not: test_small()")
+end
+
+const DRAW_TESTS = """
+    function test_plain()
+        return draw("a") == 12
+    end
+    function test_size()
+        return draw("b"; size = 14) == 14
+    end
+    function test_color()
+        return draw("c"; color = 2) == 14
+    end
+    """
+
+function make_draw_method(keywords::String, result::String)::String
+    return combine_texts(["function draw(text::String; ", keywords, ")\n    return ", result, "\nend\n"])
+end
+
+# A method with keywords has its body, and a small code for each set of keywords that a caller gives, which fills in the default values.
+function test_edit_of_keywords()
+    declares(outside_effect)
+    tests = ["test_plain()", "test_size()", "test_color()"]
+    server = make_test_server()
+    first = set_and_list(server, combine_texts([make_draw_method("color::Int = 0, size::Int = 12", "color + size"), DRAW_TESTS]), tests)
+    other_default = set_and_list(server, make_draw_method("color::Int = 1, size::Int = 12", "color + size"), tests)
+    new_keyword = set_and_list(server, make_draw_method("color::Int = 0, size::Int = 12, weight::Int = 0", "color + size"), tests)
+    other_body = set_and_list(server, make_draw_method("color::Int = 0, size::Int = 12, weight::Int = 0", "size + weight + color"), tests)
+    size = get_code_size(server)
+    removed = set_main(server, make_draw_method("size::Int = 12, weight::Int = 0", "size + weight"))
+    without_color = list_code_behind(server, size, ["test_plain()", "test_size()"])
+    end_test_server(server)
+    return check_text(first, combine_texts(["draw(String), draw(String; color::Int), draw(String; color::Int, size::Int), draw(String; size::Int), test_color(), test_plain(), test_size(), ",
+                                            "type AbstractString, type String\n3 ran, 3 passed, not: "])) &&
+        # The small codes that fill in the value.
+        check_text(other_default, "draw(String), draw(String; size::Int)\n2 ran, 1 passed, not: test_plain(), test_size()") &&
+        # The body and the small codes, and no caller.
+        check_text(new_keyword, combine_texts(["draw(String), draw(String; color::Int), draw(String; color::Int, size::Int, weight::Int), draw(String; size::Int)\n",
+                                               "3 ran, 3 passed, not: "])) &&
+        check_text(other_body, "draw(String; color::Int, size::Int, weight::Int)\n3 ran, 3 passed, not: ") &&
+        # Each caller that gives the removed keyword gets an error.
+        check_text(without_color, "draw(String), draw(String; size::Int), draw(String; size::Int, weight::Int)") &&
+        check_text(show_errors(removed), "test_color(): draw(String) has no keyword color") &&
+        check_parts(removed, ["\"blocked\": [{\"test\": \"test_color()\", \"error_in\": \"test_color()\"}]"])
+end
+
+# The absolute value depends only on its argument. The number of the parent process can be another one in each run.
+const PURE_C_PROGRAM = """
+    const LIBC = "libc.so.6"
+    const LIBC_abs_is_pure = true
+    const LIBC_getppid_is_pure = false
+    function get_absolute(x::Int32)
+        return ccall((:abs, LIBC), Int32, (Int32,), x)
+    end
+    function get_parent()
+        return ccall((:getppid, LIBC), Int32, ())
+    end
+    function test_absolute()
+        return get_absolute(Int32(0 - 5)) == Int32(5)
+    end
+    function test_parent()
+        declares(outside_effect)
+        return get_parent() != Int32(0)
+    end
+    """
+
+# Check that both tests pass, that a second run keeps their results, and that only the one of `test_parent` can be old. Or check that `test_absolute` can not run,
+# because its C function is an effect that the test does not declare.
+function check_absolute_test(server::TestServer, is_pure::Bool)::Bool
+    ask_server(server, ["test", "main"])
+    answer = ask_server(server, ["test", "main", "--all"])
+    if is_pure
+        return check_parts(answer, ["{\"passed\": 2, \"can_be_old_count\": 1, ", "\"blocked\": []", "\"ran\": []"])
+    end
+    return check_parts(answer, ["{\"passed\": 1, ", "\"blocked\": [{\"test\": \"test_absolute()\", \"error_in\": \"test_absolute()\"}]"])
+end
+
+# The declaration that a C function is pure is a part of the program.
+function test_declaration_of_pure_c_function()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(set_main(server, PURE_C_PROGRAM), ["\"passed\": 2", "\"ran_count\": 2"])
+    check_absolute_test(server, true)
+    set_main(server, "const LIBC_abs_is_pure = false")
+    check_absolute_test(server, false)
+    set_main(server, "const LIBC_abs_is_pure = true")
+    check_absolute_test(server, true)
+    change_main(server, "rename", ["LIBC_abs_is_pure", "abs_is_pure"], "")
+    check_absolute_test(server, false)
+    change_main(server, "rename", ["abs_is_pure", "LIBC_abs_is_pure"], "")
+    check_absolute_test(server, true)
+    change_main(server, "delete", ["LIBC_abs_is_pure"], "")
+    check_absolute_test(server, false)
+    end_test_server(server)
+    return true
+end
+
+# Make a library of C with a function that gives a number. The new file takes the place of the old one in one step.
+function make_number_library(path::String, number::Int)
+    source = combine_texts([path, ".c"])
+    new_path = combine_texts([path, ".new"])
+    write_file(source, combine_texts(["int get_number(void) { return ", make_number_text(number), "; }\n"]))
+    ended = run_program(["/usr/bin/env", "cc", "-shared", "-fPIC", "-o", new_path, source], UInt8[])
+    if ended.code != 0
+        error(ended.message)
+    end
+    check_call(Int(ccall((:rename, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), new_path, path)), "give the library its name")
+end
+
+# A new version of a library runs the tests that used it, and no other test.
+function test_new_version_of_library()
+    declares(outside_effect)
+    server = make_test_server()
+    library = combine_texts([server.folder, "/libnumber.so"])
+    program = combine_texts(["const NUMBER = \"", library, "\"\nconst NUMBER_get_number_is_pure = true\n",
+                             "function test_number()\n    return ccall((:get_number, NUMBER), Int32, ()) == Int32(1)\nend\nfunction test_other()\n    return true\nend"])
+    # There is no library yet.
+    first = set_main(server, program)
+    make_number_library(library, 1)
+    made = ask_server(server, ["test", "main", "--all"])
+    again = ask_server(server, ["test", "main", "--all"])
+    make_number_library(library, 2)
+    changed = ask_server(server, ["test", "main", "--all"])
+    end_test_server(server)
+    return check_parts(first, ["\"passed\": 1", "{\"test\": \"test_number()\", \"outcome\": \"stopped\""]) &&
+        check_parts(made, ["{\"passed\": 2, ", "\"problems\": []", "\"ran\": [\"test_number()\"]"]) &&
+        check_parts(again, ["{\"passed\": 2, ", "\"ran\": []"]) &&
+        check_parts(changed, ["{\"passed\": 1, ", "{\"test\": \"test_number()\", \"outcome\": \"failed\"", "\"compiled\": [\"ccall((:get_number, NUMBER))\"]", "\"ran\": [\"test_number()\"]"])
+end
+
+const STOPPED_TESTS = """
+    function read_first(v::Vector{Int})
+        return v[1]
+    end
+    function test_first()
+        return read_first(Int[]) == 1
+    end
+    function test_message()::Bool
+        error("a \\"text\\" of the program")
+    end
+    const LIBC = "libc.so.6"
+    function test_library()
+        declares(outside_effect)
+        return ccall((:no_such_function, LIBC), Int32, ()) == Int32(0)
+    end
+    """
+
+# A test that stops gives its reason and keeps its result, but not when the system does not have a C function.
+function test_kept_results_of_stopped_tests()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, STOPPED_TESTS)
+    for round in 1:2
+        answer = ask_server(server, ["test", "main", "--all"])
+        check_parts(answer, ["\"ran\": [\"test_library()\"]", "{\"test\": \"test_first()\", \"outcome\": \"stopped\", \"exception\": \"BoundsError\", \"reason\": ",
+                             "{\"test\": \"test_message()\", \"outcome\": \"stopped\", \"exception\": \"ErrorException\", \"reason\": \"a \\\"text\\\" of the program\"", "no_such_function"])
+    end
+    end_test_server(server)
+    return true
+end
+
+# A program that runs takes another constant, and a step that stops gives its reason.
+function test_run_takes_constant_and_stops()
+    declares(outside_effect)
+    server = start_test_server()
+    program = "const STEP = 3\nfunction make_state()\n    return 1\nend\nfunction advance(state::Int)\n    return state + STEP\nend"
+    run = run_main(server, program, "5")
+    check_text(read_line_bytes(run.output), "{\"step\": 0, \"state\": 1}")
+    check_text(read_line_bytes(run.output), "{\"step\": 1, \"state\": 4}")
+    set_main(server, "const STEP = 0")
+    check_text(read_edit_report(run), "\"changed\": [\"advance(Int)\"]")
+    state = read_number_field(read_line_bytes(run.output), "state")
+    check_text(make_number_text(read_number_field(read_line_bytes(run.output), "state")), make_number_text(state))
+    set_main(server, "function advance(state::Int)::Int\n    error(\"no step\")\nend")
+    check_parts(read_edit_report(run), ["\"changed\": [\"advance(Int)\", \"type "])
+    check_parts(read_other_line(run), [", \"fault\": \"stopped\", \"reason\": \"no step\"}"])
+    stop_command(run)
+    end_test_server(server)
+    return true
+end
+
+function test_run_takes_other_library()
+    declares(outside_effect)
+    server = start_test_server()
+    first = combine_texts([server.folder, "/libfirst.so"])
+    second = combine_texts([server.folder, "/libsecond.so"])
+    make_number_library(first, 1)
+    make_number_library(second, 2)
+    program = combine_texts(["const NUMBER = \"", first, "\"\nfunction make_state()\n    return 0\nend\n",
+                             "function advance(state::Int)\n    return Int(ccall((:get_number, NUMBER), Int32, ()))\nend"])
+    run = run_main(server, program, "5")
+    check_text(read_line_bytes(run.output), "{\"step\": 0, \"state\": 0}")
+    check_text(read_line_bytes(run.output), "{\"step\": 1, \"state\": 1}")
+    set_main(server, combine_texts(["const NUMBER = \"", second, "\""]))
+    check_text(read_edit_report(run), "\"changed\": [\"ccall((:get_number, NUMBER))\"]")
+    check_parts(read_line_bytes(run.output), ["\"state\": 2}"])
+    stop_command(run)
+    end_test_server(server)
+    return true
+end

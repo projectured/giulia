@@ -2,7 +2,8 @@
 
 > **Status (2026-12-22):** written after a discussion with the owner. Approved by the owner on 2026-12-22 ("yes, land and push the plan, then start
 > step 1"). The decisions that section 2 marks as proposals are the assistant's, and the owner approved them with the plan. The owner decided about P10 after the two rounds
-> of step 3, on 2026-12-23 ("Yes, refuse without being green").
+> of step 3, on 2026-12-23 ("Yes, refuse without being green"). All 5 steps are done. The owner closed the plan on 2026-12-30 with the numbers of section 19. Measure 1 does not hold any more,
+> and [the plan of the limits](../pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md) goes on with it.
 
 ## 1. The goal
 
@@ -44,7 +45,7 @@ The other decisions are proposals of the assistant.
 | P11 | No pull request. The word of the owner stays the condition for each land, before the command. | A pull request for each branch: one step more, and nobody reads it. |
 
 P7, P8 and P9 change [decision 146](../../documentation/design/architecture-decisions.md) and the rules of a land in
-[CLAUDE.md](../../CLAUDE.md). They also change P9 of [the plan of the short tests](../done/the-tests-stay-short-and-github-does-the-heavy-work.md), which
+[CLAUDE.md](../../CLAUDE.md). They also change P9 of [the plan of the short tests](the-tests-stay-short-and-github-does-the-heavy-work.md), which
 rejected "a land that waits for GitHub". A session now waits for GitHub, but it uses no core of this machine, and it can do other work.
 
 ## 3. What exists today
@@ -138,7 +139,7 @@ Each push of a step, also one to a branch `queue/*`, needs the word of the owner
   The two rounds ran in the night to 2026-12-23, and the measures 2 to 4 hold. The protection of `main` is on since then. Section 13 has the results.
 - [x] **Step 4: the rules.** `CLAUDE.md`, the testing guide, decision 146 and the requirement `GR-BOUNDED-TESTS` describe the new way. A message tells the other sessions.
   The step also has the check of the budget of each day, `test/check-budget.sh`; section 14 says why.
-- [ ] **Step 5: three days of use.** The plan gets the results of the five measures, and then it moves to `plan/done/`.
+- [x] **Step 5: three days of use.** The plan gets the results of the five measures, and then it moves to `plan/done/`. It had eight days of use; section 19 has the results.
 
 ## 9. Not in this plan
 
@@ -226,7 +227,7 @@ GitHub can not ask for them. The setting of the branch has these values:
 ## 14. What step 4 gave
 
 **The check of each day did not exist.** P8 needs a run of each day on this machine. The guard of each day is step 6 of
-[the plan of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), and it is not built. So step 4 has a small one for the budget alone. The owner approved this
+[the plan of the measures](../pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), and it is not built. So step 4 has a small one for the budget alone. The owner approved this
 way on 2026-12-23.
 
 - **`test/check-budget.sh`** runs all test files of `main` two times, compares the second run with the limit, and writes a finding. `LandTest` has its test. Four planted faults
@@ -237,7 +238,7 @@ way on 2026-12-23.
 - **When step 6 of the plan of the measures is done,** its guard takes this check over.
 
 **The sum has no limit any more.** On 2026-12-24, the owner decided that one file and one job have a limit. So [check-test-files.sh](../../test/check-test-files.sh) takes the place of `check-budget.sh`, and it has no
-limit for the sum ([the plan of the limits](the-tests-have-a-limit-for-one-file-and-for-one-job.md)).
+limit for the sum ([the plan of the limits](../pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md)).
 
 ## 15. What the first night of use changed (2026-12-23)
 
@@ -252,7 +253,7 @@ The entry `queue/1182-waiting-calls` hung in the job of the comparisons `again` 
 
 **A check of `WorkersTest` failed by chance** in the entry `queue/1217-plain-tuples` on the same day. A process that crashes must end within 5 s there, and it did not. The runner
 of the tests did not switch off the report of a crash, which takes seconds on GitHub (section 15 of
-[the plan of the short tests](../done/the-tests-stay-short-and-github-does-the-heavy-work.md) has the same cause for an instance). Now it does, and the check has 8 s.
+[the plan of the short tests](the-tests-stay-short-and-github-does-the-heavy-work.md) has the same cause for an instance). Now it does, and the check has 8 s.
 
 ## 16. What the night of 2026-12-24 changed
 
@@ -341,4 +342,23 @@ They took 2:18 and 2:46 hours with up to 12 of the 20 runners, in the time of th
   timer starts no run when there is one, and a run that GitHub starts then ends after its first job. A run by hand with a kind, a count or a seed has another title and does not count.
 - **Not chosen: an earlier time in the schedule alone.** Two delays of about six hours do not say how long the next one is. Without a delay, the run comes in the evening, in the time of the lands.
 - The timer is a unit of systemd in the home folder of the owner, `giulia-night.timer`, and it is not in the repository, as the timer of the check of each day.
-- [ ] The proof is the night of 12-26: the run starts at 02:17, and the run that GitHub starts ends after its first job.
+- [x] The proof is the night of 12-26: the run started at 02:17, and the run that GitHub started at 08:50 ended after its first job. Each night until 12-30 did the same.
+
+## 19. What step 5 gave (2026-12-30)
+
+The numbers come from the list of all runs at GitHub, from 2026-12-23 00:00 UTC, when the protection of `main` was on, to 2026-12-30 08:43 UTC. The time of a run goes from its start to its end at GitHub.
+So it does not have the seconds of the command before the push and after the result.
+
+| | Measure | Limit | Result |
+|---|---|---|---|
+| 1 | from the command to `main` with an empty queue | 6 minutes | held at the start, with 4:40, 5:14 and 4:07 minutes. It does not hold any more, see below. |
+| 2 | three branches that start in the same minute | 10 minutes | 8:26 minutes, in step 3 |
+| 3 | a planted fault between two good branches | only this branch leaves the queue | holds, in step 3. In the eight days, 92 runs of entries were red, and none of these commits reached `main`. |
+| 4 | the processor time of this machine for the command | 10 s | holds, in step 3 |
+| 5 | red runs of commits that landed through the queue | 0 | 0 of 241 |
+
+- **241 entries landed in eight days,** and each push to `main` was green. The queue had 410 runs: 313 green, 92 red and 5 stopped.
+- **An entry with tests needs more time than at the start.** The median was 9 minutes from 12-23 to 12-25, for 133 entries, and 21 minutes from 12-26 to 12-29, for 77 entries. The longest one had 51 minutes. The language
+  grew, so an entry has more kinds of comparisons and more test files. An entry that changes only documents needs half a minute.
+- **A green entry does not say that `main` has no fault.** A land runs fixed seeds, and each night runs new ones. Each night until 12-30 found differences on a `main` whose entries were all green.
+- The time of an entry is now a part of [the plan of the limits](../pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md): one job has at most 10 minutes of tests.

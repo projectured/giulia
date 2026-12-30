@@ -1,0 +1,831 @@
+# A program that runs with `giulia run`: it takes the edits of its branch between two steps, it refuses an edit that does not fit its state, and it keeps its state when a step can
+# not end. Each test has a whole server, because the run is a process beside the server.
+
+# The example of the plans without its tests, so an edit runs no test.
+const RUN_PROGRAM = """
+    struct State
+        position::Int
+        speed::Int
+    end
+
+    function make_state()
+        return State(0, 2)
+    end
+
+    function wrap(position::Int)
+        if position < 100
+            return position
+        else
+            return 0
+        end
+    end
+
+    function advance(state::State)
+        return State(wrap(state.position + state.speed), state.speed)
+    end
+    """
+
+const OTHER_STATE = "\"refused\": \"State, or a struct in it, changed; the program runs with the old one\""
+
+# A program that runs, with the position of the last state that the test read, and the position at which `wrap` goes back to 0.
+mutable struct WatchedRun
+    program::StartedProgram
+    position::Int
+    limit::Int
+end
+
+function start_run(server::TestServer, branch::String, pause::String)::StartedProgram
+    return start_command(server, ["run", branch, pause])
+end
+
+# The next line of a program that is no state.
+function read_other_line(program::StartedProgram)::String
+    line = read_line_bytes(program.output)
+    while is_state_line(line)
+        line = read_line_bytes(program.output)
+    end
+    return line
+end
+
+# What the next line that is no state says behind the number of the program.
+function read_edit_report(program::StartedProgram)::String
+    line = read_other_line(program)
+    start = "{\"program\": "
+    place = find_text_place(line, ", ", 1)
+    if !starts_with(line, start) || place == 0
+        error(combine_texts(["no report of an edit: ", line]))
+    end
+    return get_text_part(line, place + 2, ncodeunits(line) - 1)
+end
+
+function check_next_state(run::WatchedRun, line::String)::Bool
+    run.position = run.position + 2
+    if run.position >= run.limit
+        run.position = 0
+    end
+    return check_text(make_number_text(read_number_field(line, "position")), make_number_text(run.position))
+end
+
+# Check the states before the next line of another kind, and return this line. The number of the states depends on the machine.
+function read_checked_line(run::WatchedRun)::String
+    line = read_line_bytes(run.program.output)
+    while is_state_line(line)
+        check_next_state(run, line)
+        line = read_line_bytes(run.program.output)
+    end
+    return line
+end
+
+# Start the program of the branch `main` after an edit, and check its first line.
+function run_main(server::TestServer, program::String, pause::String)::StartedProgram
+    change_good(server, "main", "set", String[], program)
+    run = start_run(server, "main", pause)
+    check_parts(read_line_bytes(run.output), ["{\"program\": 2, \"changed\": ["])
+    return run
+end
+
+# Check the first lines of the run of a program behind the line of its functions.
+function check_run_lines(program::String, lines::Vector{String})::Bool
+    server = start_test_server()
+    run = run_main(server, program, "1")
+    for line in lines
+        check_text(read_line_bytes(run.output), line)
+    end
+    stop_command(run)
+    end_test_server(server)
+    return true
+end
+
+function test_program_takes_edits_between_steps()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], RUN_PROGRAM)
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    other = start_run(server, "main", "2")
+    run = WatchedRun(start_run(server, "agent-a", "2"), 0, 100)
+    check_text(read_line_bytes(run.program.output), "{\"program\": 2, \"changed\": [\"advance(State)\", \"make_state()\", \"wrap(Int)\"]}")
+    check_text(read_line_bytes(run.program.output), "{\"step\": 0, \"state\": {\"position\": 0, \"speed\": 2}}")
+    for step in 1:30
+        check_text(read_line_bytes(run.program.output),
+                   combine_texts(["{\"step\": ", make_number_text(step), ", \"state\": {\"position\": ", make_number_text(2 * step), ", \"speed\": 2}}"]))
+    end
+    run.position = 60
+    change_good(server, "agent-a", "set", String[], replace_text(RUN_PROGRAM, "< 100", "< 50"))
+    check_text(read_checked_line(run), "{\"program\": 3, \"changed\": [\"advance(State)\", \"wrap(Int)\"]}")
+    run.limit = 50
+    check_next_state(run, read_line_bytes(run.program.output))
+    # Another state is refused, and the program goes on with the old one.
+    paused = replace_text(replace_text(replace_text(RUN_PROGRAM, "    speed::Int\n", "    speed::Int\n    paused::Bool\n"), "State(0, 2)", "State(0, 2, false)"),
+                          "), state.speed)", "), state.speed, state.paused)")
+    change_good(server, "agent-a", "set", String[], paused)
+    check_text(read_checked_line(run), combine_texts(["{\"program\": 4, ", OTHER_STATE, "}"]))
+    check_next_state(run, read_line_bytes(run.program.output))
+    # The old state comes back.
+    change_good(server, "agent-a", "set", String[], replace_text(RUN_PROGRAM, "< 100", "< 2"))
+    check_text(read_checked_line(run), "{\"program\": 5, \"changed\": [\"advance(State)\", \"wrap(Int)\"]}")
+    run.limit = 2
+    check_next_state(run, read_line_bytes(run.program.output))
+    # The program of the other branch took no edit.
+    check_parts(read_line_bytes(other.output), ["{\"program\": 2, "])
+    for step in 0:30
+        check_text(make_number_text(read_number_field(read_line_bytes(other.output), "position")), make_number_text(2 * step))
+    end
+    stop_command(other)
+    stop_command(run.program)
+    end_test_server(server)
+    return true
+end
+
+const CLOSURE_RUN = """
+    struct State
+        position::Int
+    end
+    function apply(f::Function, value::Int)::Int
+        return f(value)::Int
+    end
+    function make_state()
+        return State(0)
+    end
+    function advance(state::State)
+        next = state.position
+        apply(2) do step::Int
+            next = next + step
+            return next
+        end
+        return State(next)
+    end
+    """
+
+# An edit of the closure changes two slots: the closure, and its code for a call of a value. A state can not hold a function.
+function test_step_with_closure()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], CLOSURE_RUN)
+    run = start_run(server, "main", "2")
+    slots = "\"called closure 1 of advance(State)(Int)\", \"closure 1 of advance(State)(Int)\""
+    check_parts(read_line_bytes(run.output), ["{\"program\": 2, ", slots])
+    for step in 0:5
+        check_text(read_line_bytes(run.output),
+                   combine_texts(["{\"step\": ", make_number_text(step), ", \"state\": {\"position\": ", make_number_text(2 * step), "}}"]))
+    end
+    change_good(server, "main", "set", String[], replace_text(CLOSURE_RUN, "next + step", "next - step"))
+    check_text(read_other_line(run), combine_texts(["{\"program\": 3, \"changed\": [", slots, "]}"]))
+    position = read_number_field(read_line_bytes(run.output), "position")
+    for count in 1:2
+        next = read_number_field(read_line_bytes(run.output), "position")
+        check_text(make_number_text(next), make_number_text(position - 2))
+        position = next
+    end
+    stop_command(run)
+    holding = replace_text(replace_text(CLOSURE_RUN, "position::Int\n", "position::Int\n    act::Function\n"), "State(0)", "State(0, (x::Int) -> x)")
+    set_main(server, replace_text(holding, "State(next)", "State(next, (x::Int) -> x)"))
+    check_text(ask_server(server, ["run", "main"]), "{\"error\": \"a state holds only numbers, Bool values, addresses of C and structs of them that can not change, so it can not hold Function\"}\n")
+    end_test_server(server)
+    return true
+end
+
+const SEARCH_RUN = """
+    struct State
+        count::Int
+    end
+    function make_state()
+        return State(0)
+    end
+    function advance(state::State)
+        texts = String[]
+        for index in 1:20000
+            push!(texts, string(index))
+        end
+        return State(length(texts))
+    end
+    """
+
+# At which look the process of a program had more than one thread, or 0 when it never did. A thread that helps lives only during a search for free memory, so the looks do not
+# wait for a line of the program. The lines of all looks fit into the pipe.
+function find_look_with_helper(run::StartedProgram, limit::Int)::Int
+    for look in 1:limit
+        if !has_text_part(read_process_file(run.process, "status"), "Threads:\t1\n")
+            return look
+        end
+        ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(300))
+    end
+    return 0
+end
+
+function test_threads_of_search_in_run()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], SEARCH_RUN)
+    # The command gets this setting. With it, a search of few values starts its threads at once, and only when it has a number of threads.
+    set_environment("GIULIA_SEARCH_EACH", "100")
+    run = start_command(server, ["run", "main", "0", "--search-threads", "3"])
+    read_line_bytes(run.output)
+    look = find_look_with_helper(run, 3000)
+    stop_command(run)
+    if look == 0
+        error("the search for free memory had no thread that helps")
+    end
+    run = start_command(server, ["run", "main", "0"])
+    read_line_bytes(run.output)
+    other = find_look_with_helper(run, 5 * look + 100)
+    stop_command(run)
+    end_test_server(server)
+    return other == 0
+end
+
+const SELECTION_RUN = """
+    abstract type Shape end
+    struct Box <: Shape
+        size::Int
+    end
+    struct State
+        kind::Int
+    end
+    function describe(value::Any)
+        return 1
+    end
+    function describe(shape::Shape)
+        return 2
+    end
+    function describe_box(value::Any)
+        return describe(value)
+    end
+    function make_state()
+        return State(0)
+    end
+    function advance(state::State)
+        return State(describe_box(Box(1)))
+    end
+    """
+
+# The selection of a step stays in a table of the process. The code of `describe(Any)` is the same after the edit, and only the supertypes of `Box` change.
+function test_run_selects_method_after_edit_of_supertype()
+    declares(outside_effect)
+    server = start_test_server()
+    run = run_main(server, SELECTION_RUN, "2")
+    for kind in [0, 2, 2, 2]
+        check_text(make_number_text(read_number_field(read_line_bytes(run.output), "kind")), make_number_text(kind))
+    end
+    programs = [replace_text(SELECTION_RUN, "struct Box <: Shape", "struct Box"), SELECTION_RUN]
+    for index in 1:2
+        change_good(server, "main", "set", String[], programs[index])
+        check_parts(read_edit_report(run), ["\"changed\": ["])
+        for step in 1:3
+            check_text(make_number_text(read_number_field(read_line_bytes(run.output), "kind")), make_number_text(index))
+        end
+    end
+    stop_command(run)
+    end_test_server(server)
+    return true
+end
+
+# An edit of the example, and what a program that runs says about it.
+struct RunEdit
+    old::String
+    new::String
+    report::String
+end
+
+function test_what_run_takes_and_refuses()
+    declares(outside_effect)
+    server = start_test_server()
+    run = run_main(server, RUN_PROGRAM, "1")
+    for edit in [RunEdit("    position::Int", "    # a comment\n    position::Int", "\"changed\": []"),
+                 # `make_state` ran already.
+                 RunEdit("State(0, 2)", "State(0, 3)", "\"changed\": []"),
+                 # The places in memory are the same here, but the values would change their meaning.
+                 RunEdit("position::Int\n    speed", "speed::Int\n    position", OTHER_STATE),
+                 RunEdit("return 0", "return false", "\"refused\": \"advance(State) can not run, because wrap(Int) has an error\""),
+                 RunEdit("function advance(state::State)", "function advance(state::State)\n    if true\n        return 1\n    end", "\"refused\": \"advance(State) has an error\""),
+                 RunEdit("return State(wrap(state.position + state.speed), state.speed)", "return state.speed", "\"refused\": \"advance(State) gives Int and not State\""),
+                 RunEdit("make_state()\n    return State(0, 2)", "make_state()\n    return 0", "\"changed\": []")]
+        text = replace_text(RUN_PROGRAM, edit.old, edit.new)
+        if text == RUN_PROGRAM
+            error(combine_texts(["the program does not have ", edit.old]))
+        end
+        set_main(server, text)
+        check_text(read_edit_report(run), edit.report)
+    end
+    change_main(server, "delete", ["advance(State)"], "")
+    check_text(read_edit_report(run), "\"refused\": \"the program has no advance(State)\"")
+    stop_command(run)
+    end_test_server(server)
+    return true
+end
+
+function set_wrap_result(server::TestServer, expression::String)
+    change_good(server, "main", "set", String[], combine_texts(["function wrap(x::Int)::Int\n    return ", expression, "\nend"]))
+end
+
+# The memory that a process does not share with another one, in bytes.
+function read_private_memory(process::Int)::Int
+    path = make_memory_path(process)
+    return read_memory_field(path, "Private_Clean:") + read_memory_field(path, "Private_Dirty:") + read_memory_field(path, "Private_Hugetlb:")
+end
+
+# A step that can not end is a fault. The program keeps the state from before the step, and tries again only after an edit that the step reaches.
+function check_step_without_end(expression::String, fault::String)::Bool
+    server = start_test_server()
+    run = run_main(server, RUN_PROGRAM, "1")
+    set_wrap_result(server, "8")
+    check_text(read_edit_report(run), "\"changed\": [\"advance(State)\", \"wrap(Int)\"]")
+    check_text(make_number_text(read_number_field(read_line_bytes(run.output), "position")), "8")
+    set_wrap_result(server, expression)
+    check_text(read_edit_report(run), "\"changed\": [\"advance(State)\", \"wrap(Int)\"]")
+    line = read_other_line(run)
+    check_parts(line, [combine_texts([", \"fault\": \"", fault, "\""])])
+    # A full stack has 8 MB.
+    if read_private_memory(run.process) >= 1000000
+        error("the program keeps the memory of the step")
+    end
+    change_good(server, "main", "set", String[], "function unused()\n    return 1\nend")
+    check_text(read_edit_report(run), "\"changed\": []")
+    set_main(server, "struct State\n    position::Int\nend")
+    check_text(read_edit_report(run), "\"refused\": \"advance(State) has an error\"")
+    # The field comes back with its number. Without it, this is another field.
+    speed = find_numbered_name(ask_server(server, ["show", "main"]), "speed")
+    change_good(server, "main", "set", String[], combine_texts(["struct State\n    position::Int\n    ", speed, "::Int\nend"]))
+    check_text(read_edit_report(run), "\"changed\": []")
+    set_wrap_result(server, "x + 100")
+    check_text(read_edit_report(run), "\"changed\": [\"advance(State)\", \"wrap(Int)\"]")
+    step = make_number_text(read_number_field(line, "step"))
+    check_text(read_line_bytes(run.output), combine_texts(["{\"step\": ", step, ", \"state\": {\"position\": 110, \"speed\": 2}}"]))
+    stop_command(run)
+    end_test_server(server)
+    return true
+end
+
+function test_state_after_full_stack()
+    declares(outside_effect)
+    return check_step_without_end("0 - wrap(x + 1)", "stack_full")
+end
+
+function test_state_after_step_without_end()
+    declares(outside_effect)
+    return check_step_without_end("wrap(x + 1)", "time_over")
+end
+
+# Without a state, there is nothing to keep.
+function test_run_ends_without_first_state()
+    declares(outside_effect)
+    server = start_test_server()
+    program = replace_text(RUN_PROGRAM, "make_state()\n    return State(0, 2)", "make_state()::State\n    return State(make_state().position + 1, 2)")
+    run = run_main(server, program, "1")
+    ended = finish_program(run)
+    end_test_server(server)
+    return check_text(ended.output, "{\"step\": 0, \"fault\": \"stack_full\"}\n") && ended.code == 1
+end
+
+function test_run_names_struct_of_broken_provides()
+    declares(outside_effect)
+    program = replace_text(RUN_PROGRAM, "function make_state()\n", "function make_state()\n    provides(state -> state.speed > 2)\n")
+    server = start_test_server()
+    run = run_main(server, program, "1")
+    line = read_line_bytes(run.output)
+    end_test_server(server)
+    return check_parts(line, ["{\"step\": 0, \"fault\": \"stopped\"", "with the value State(0, 2)\"}"])
+end
+
+# The method that makes the state declares that it makes no value. A call that selects its method makes an array, so the compiler can not say it before the run.
+const COUNT_METHODS = """
+    function count_parts(value::Int)
+        return length([value, value])
+    end
+
+    function count_parts(value::String)
+        return ncodeunits(value)
+    end
+
+    function count_all(value::Any)
+        declares(makes_nothing)
+        return count_parts(value)
+    end
+    """
+
+function test_run_names_broken_declaration()
+    declares(outside_effect)
+    server = start_test_server()
+    run = run_main(server, combine_texts([replace_text(RUN_PROGRAM, "State(0, 2)", "State(0, count_all(3))"), "\n", COUNT_METHODS]), "1")
+    line = read_line_bytes(run.output)
+    end_test_server(server)
+    return check_parts(line, ["{\"step\": 0, \"fault\": \"stopped\"", combine_texts([" declares the fact ", make_number_text(FACT_MAKES_NOTHING), ", and its run made a value\"}"])])
+end
+
+# Two methods fit the call, and none of them accepts fewer types.
+const COMBINE_METHODS = """
+    abstract type Shape end
+
+    struct Box <: Shape
+        size::Int
+    end
+
+    function combine(first::Box, second::Shape)
+        return 0
+    end
+
+    function combine(first::Shape, second::Box)
+        return 1
+    end
+    """
+
+function test_run_names_stopped_selection()
+    declares(outside_effect)
+    program = replace_text(RUN_PROGRAM, "    return State(0, 2)\n",
+                           "    shapes = Shape[]\n    push!(shapes, Box(1))\n    return State(combine(shapes[1], shapes[1]), 2)\n")
+    server = start_test_server()
+    run = run_main(server, combine_texts([program, "\n", COMBINE_METHODS]), "1")
+    line = read_line_bytes(run.output)
+    end_test_server(server)
+    # The order of the two methods is that of the store.
+    line = replace_text(line, "combine(Shape, Box) and combine(Box, Shape)", "combine(Box, Shape) and combine(Shape, Box)")
+    return check_text(line, combine_texts(["{\"step\": 0, \"fault\": \"stopped\", \"reason\": \"the call combine(Shape, Shape) fits combine(Box, Shape) and combine(Shape, Box) ",
+                                           "with the types of its values, and none of them accepts fewer types\"}"]))
+end
+
+const FOUND_FIELD_RUN = """
+    struct State
+        position::Int
+    end
+    struct Step
+        size::Int
+        count::Int
+    end
+    struct Jump
+        size::Int
+    end
+    function get_size(value)
+        return value.size
+    end
+    function make_state()
+        return State(0)
+    end
+    function advance(state::State)
+        return State(state.position + get_size(Step(1, 100)))
+    end
+    """
+
+# How far a program goes in one step.
+function read_step_length(run::StartedProgram)::String
+    position = read_number_field(read_line_bytes(run.output), "position")
+    return make_number_text(read_number_field(read_line_bytes(run.output), "position") - position)
+end
+
+# A field that the run finds by its name has the place of now after a new order of the fields, and it is not there after a new name.
+function test_run_finds_field_by_name_of_now()
+    declares(outside_effect)
+    server = start_test_server()
+    run = run_main(server, FOUND_FIELD_RUN, "2")
+    check_text(read_step_length(run), "1")
+    change_good(server, "main", "set", String[], "struct Step\n    count::Int\n    size::Int\nend")
+    check_text(read_other_line(run), "{\"program\": 3, \"changed\": []}")
+    check_text(read_step_length(run), "100")
+    change_good(server, "main", "rename", ["Step.size", "width"], "")
+    check_text(read_other_line(run), "{\"program\": 4, \"changed\": []}")
+    check_parts(read_other_line(run), ["\"fault\": \"stopped\", \"reason\": \"a value of Step has no field size\"}"])
+    stop_command(run)
+    end_test_server(server)
+    return true
+end
+
+const THROWN_STATE = """
+        try
+            error("taken")
+        catch
+        end
+        state = State(7, 1)
+        if state.position == 7
+            throw(state)
+        end
+        return state
+    """
+
+# A throw without a `catch` ends the step with the print of the exception.
+function test_run_shows_thrown_value()
+    declares(outside_effect)
+    server = start_test_server()
+    run = run_main(server, replace_text(RUN_PROGRAM, "    return State(0, 2)\n", THROWN_STATE), "1")
+    line = read_line_bytes(run.output)
+    end_test_server(server)
+    return check_text(line, "{\"step\": 0, \"fault\": \"stopped\", \"reason\": \"State(7, 1)\"}")
+end
+
+# The program sends the signal of Ctrl-C to its own process, so the place of the stop is the same in each run.
+const PRESS_METHOD = """
+    const LIBC = "libc.so.6"
+
+    function press(position::Int)
+        ccall((:raise, LIBC), Int32, (Int32,), Int32(2))
+        while position > 0
+            position = position + 1
+        end
+        return position
+    end
+    """
+
+const SIGNAL_OF_PERSON = 2                   # `SIGINT`
+
+# The output of a program that calls `press` in its first step. Its process ends with the signal.
+function run_until_press(call::String)::String
+    program = replace_text(replace_text(RUN_PROGRAM, "State(0, 2)", "State(1, 2)"), "wrap(state.position + state.speed)", call)
+    server = start_test_server()
+    ended = finish_program(run_main(server, combine_texts([program, "\n", PRESS_METHOD]), "1"))
+    end_test_server(server)
+    return combine_texts([ended.output, make_number_text(ended.code - FIRST_SIGNAL_CODE)])
+end
+
+function test_stop_by_person_in_step()
+    declares(outside_effect)
+    return check_text(run_until_press("press(state.position)"),
+                      "{\"step\": 0, \"state\": {\"position\": 1, \"speed\": 2}}\n{\"step\": 1, \"fault\": \"stopped\", \"reason\": \"InterruptException()\"}\n2")
+end
+
+function test_stop_by_person_at_end_of_step()
+    declares(outside_effect)
+    return check_text(run_until_press("press(0)"),
+                      "{\"step\": 0, \"state\": {\"position\": 1, \"speed\": 2}}\n{\"step\": 1, \"state\": {\"position\": 0, \"speed\": 2}}\n2")
+end
+
+function test_stop_by_person_between_steps()
+    declares(outside_effect)
+    server = start_test_server()
+    run = run_main(server, RUN_PROGRAM, "3600000")
+    check_text(read_line_bytes(run.output), "{\"step\": 0, \"state\": {\"position\": 0, \"speed\": 2}}")
+    ccall((:kill, LIBC), Int32, (Int32, Int32), Int32(run.process), Int32(SIGNAL_OF_PERSON))
+    ended = finish_program(run)
+    end_test_server(server)
+    return check_text(ended.output, "") && ended.code == FIRST_SIGNAL_CODE + SIGNAL_OF_PERSON
+end
+
+# The process has a table of the functions that it can call. An edit that adds many functions to the run needs a larger one.
+function test_table_of_run_grows()
+    declares(outside_effect)
+    server = start_test_server()
+    run = run_main(server, "function make_state()\n    return 1\nend\nfunction keep(x::Int)\n    return x\nend\nfunction advance(state::Int)\n    return keep(state)\nend", "1")
+    check_text(read_line_bytes(run.output), "{\"step\": 0, \"state\": 1}")
+    methods = String[]
+    calls = String[]
+    for index in 1:300
+        name = combine_texts(["add_", make_number_text(index)])
+        push!(methods, combine_texts(["@noinline function ", name, "(x::Int)\n    return x + 1\nend\n"]))
+        push!(calls, combine_texts(["    state = ", name, "(state)\n"]))
+    end
+    push!(methods, combine_texts(["function advance(state::Int)\n", join_texts(calls, ""), "    return keep(state)\nend\n"]))
+    change_good(server, "main", "set", String[], combine_texts(methods))
+    check_parts(read_edit_report(run), ["\"changed\": [\"add_1(Int)\", ", "\"add_30(Int)\", \"add_300(Int)\"", "\"advance(Int)\"]"])
+    for state in [301, 601, 901]
+        check_text(make_number_text(read_number_field(read_line_bytes(run.output), "state")), make_number_text(state))
+    end
+    stop_command(run)
+    end_test_server(server)
+    return true
+end
+
+function test_refused_starts_of_run()
+    declares(outside_effect)
+    server = start_test_server()
+    check_refusal(send_request(server, ["run", "main"], ""), "the program has no make_state()") || error("a run without a state")
+    check_refusal(send_request(server, ["run", "nobody"], ""), "there is no branch nobody") || error("a run without a branch")
+    set_main(server, replace_text(RUN_PROGRAM, "return 0", "return false"))
+    check_refusal(send_request(server, ["run", "main"], ""), "advance(State) can not run, because wrap(Int) has an error") || error("a run with an error")
+    set_main(server, RUN_PROGRAM)
+    for pause in ["x", "-1", "3600001"]
+        check_refusal(send_request(server, ["run", "main", pause], ""), "the pause is a number of milliseconds from 0 to 3600000") || error(pause)
+    end
+    # The state holds only values that never change and that need no other memory.
+    for state in ["Int[]", "\"a\"", "M(1)"]
+        set_main(server, combine_texts(["mutable struct M\n    x::Int\nend\nfunction make_state()\n    return ", state, "\nend"]))
+        answer = send_request(server, ["run", "main"], "")
+        if answer.is_good
+            error(combine_texts(["a run with the state ", state]))
+        end
+        check_parts(answer.text, ["a state holds only numbers, Bool values, addresses of C and structs of them that can not change, so it can not hold "])
+    end
+    end_test_server(server)
+    return true
+end
+
+# Two branches with a new `advance` each: a merge can leave both in the program.
+function test_run_with_two_steps()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, replace_text(RUN_PROGRAM, "function advance", "function start_advance"))
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    set_main(server, "function advance(state::State)\n    return State(1, 2)\nend")
+    change_good(server, "agent-a", "set", String[], "function advance(state::State)\n    return State(3, 4)\nend")
+    check_parts(ask_good(server, ["merge", "agent-a", "main"], ""), ["\"errors\": []", "\"same_names\": [["])
+    answer = send_request(server, ["run", "main"], "")
+    end_test_server(server)
+    return check_refusal(answer, "the program has more than one advance(State)")
+end
+
+# A branch with a program that runs can not go away, and it can after the end of the run.
+function test_run_keeps_its_branch()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], RUN_PROGRAM)
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    run = start_run(server, "agent-a", "1")
+    read_line_bytes(run.output)
+    check_refusal(send_request(server, ["delete-branch", "agent-a"], ""), "a program runs with the branch agent-a") || error("the branch went away")
+    stop_command(run)
+    answer = send_request(server, ["delete-branch", "agent-a"], "")
+    # The request of the run ends a short time after its program.
+    while !answer.is_good
+        check_text(answer.text, "{\"error\": \"a program runs with the branch agent-a\"}\n")
+        wait_shortly()
+        answer = send_request(server, ["delete-branch", "agent-a"], "")
+    end
+    end_test_server(server)
+    return true
+end
+
+function test_run_ends_with_its_server()
+    declares(outside_effect)
+    server = start_test_server()
+    run = run_main(server, RUN_PROGRAM, "1")
+    end_test_server(server)
+    ended = finish_program(run)
+    return check_text(ended.message, "the server stopped, so the program stops too\n") && ended.code == 100
+end
+
+# A branch whose program is not there is a fault of the store. The program that runs says so, and goes on with the code that it has.
+function test_run_goes_on_after_fault_of_server()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], RUN_PROGRAM)
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    ask_good(server, ["branch", "agent-b", "main"], "")
+    run = WatchedRun(start_run(server, "agent-a", "1"), 0, 100)
+    read_line_bytes(run.program.output)
+    read_line_bytes(run.program.output)
+    store = open_test_store(server)
+    start_writing!(store)
+    run_commands!(store.database, "UPDATE branches SET program = 1000 WHERE name = 'agent-a'")
+    end_writing!(store)
+    disconnect_store!(store)
+    # An edit of another branch tells each run that the store changed.
+    change_good(server, "agent-b", "set", String[], "function wrap(x::Int)\n    return 0\nend")
+    check_parts(read_checked_line(run), ["{\"program\": 1000, \"refused\": \"a fault in the server: ", "the store has no program or check 1000"])
+    check_next_state(run, read_line_bytes(run.program.output))
+    stop_command(run.program)
+    end_test_server(server)
+    return true
+end
+
+# A float is a number of JSON, and NaN and Inf are texts.
+function test_floats_in_state()
+    declares(outside_effect)
+    return check_run_lines("""
+        struct State
+            size::Float64
+            part::Float32
+            flag::Bool
+        end
+        function make_state()
+            return State(1.0e16, 1.5f0, true)
+        end
+        function advance(state::State)
+            return State(state.size * -1.0e300, state.part - state.part / 0.0f0, !state.flag)
+        end
+        """, ["{\"step\": 0, \"state\": {\"size\": 1.0e16, \"part\": 1.5, \"flag\": true}}", "{\"step\": 1, \"state\": {\"size\": \"-Inf\", \"part\": \"-Inf\", \"flag\": false}}",
+              "{\"step\": 2, \"state\": {\"size\": \"Inf\", \"part\": \"NaN\", \"flag\": true}}"])
+end
+
+const NESTED_STATE_PROGRAM = """
+    struct Place
+        row::Int
+        column::Int
+    end
+    struct Item
+        kind::UInt8
+        place::Place
+        size::Int32
+    end
+    struct State
+        is_even::Bool
+        item::Item
+        count::UInt8
+        last::Item
+    end
+    function make_state()
+        return State(true, Item(UInt8(1), Place(2, 3), Int32(4)), UInt8(5), Item(UInt8(6), Place(7, 8), Int32(9)))
+    end
+    function advance(state::State)
+        place = Place(state.item.place.row + 1, state.item.place.column)
+        return State(!state.is_even, Item(state.item.kind, place, state.item.size), state.count, state.last)
+    end
+    """
+
+# A struct in a struct in the state, with room between the fields. An edit that changes the meaning of the values of an inner struct does not fit the state.
+function test_structs_in_state()
+    declares(outside_effect)
+    server = start_test_server()
+    run = run_main(server, NESTED_STATE_PROGRAM, "1")
+    last = "\"count\": 5, \"last\": {\"kind\": 6, \"place\": {\"row\": 7, \"column\": 8}, \"size\": 9}}}"
+    check_text(read_line_bytes(run.output), combine_texts(["{\"step\": 0, \"state\": {\"is_even\": true, \"item\": {\"kind\": 1, \"place\": {\"row\": 2, \"column\": 3}, \"size\": 4}, ", last]))
+    check_text(read_line_bytes(run.output), combine_texts(["{\"step\": 1, \"state\": {\"is_even\": false, \"item\": {\"kind\": 1, \"place\": {\"row\": 3, \"column\": 3}, \"size\": 4}, ", last]))
+    set_main(server, "struct Place\n    column::Int\n    row::Int\nend")
+    check_text(read_edit_report(run), OTHER_STATE)
+    stop_command(run)
+    end_test_server(server)
+    return true
+end
+
+# The least and the largest number of each size, and the step that a constant gives.
+function test_small_numbers_in_state()
+    declares(outside_effect)
+    return check_run_lines("""
+        struct Counter
+            small::UInt8
+            number::Int32
+            is_even::Bool
+            large::UInt64
+        end
+        const STEP = 3
+        function make_state()
+            return Counter(UInt8(250), Int32(0 - 2), true, UInt64(0) - UInt64(1))
+        end
+        function advance(state::Counter)
+            return Counter(state.small + UInt8(STEP), state.number + Int32(1), !state.is_even, state.large - UInt64(1))
+        end
+        """, ["{\"step\": 0, \"state\": {\"small\": 250, \"number\": -2, \"is_even\": true, \"large\": 18446744073709551615}}",
+              "{\"step\": 1, \"state\": {\"small\": 253, \"number\": -1, \"is_even\": false, \"large\": 18446744073709551614}}"])
+end
+
+# A character is a text with its form in the language.
+function test_characters_in_state()
+    declares(outside_effect)
+    return check_run_lines("""
+        struct State
+            letter::Char
+            count::Int8
+        end
+        function make_state()
+            return State('"', Int8(0))
+        end
+        function advance(state::State)
+            letters = ['\\\\', 'é', Char(0), Char(8203), String(copy([UInt8(192), UInt8(128)]))[1]]
+            return State(letters[Int(state.count) + 1], state.count + Int8(1))
+        end
+        """, ["{\"step\": 0, \"state\": {\"letter\": \"'\\\"'\", \"count\": 0}}", "{\"step\": 1, \"state\": {\"letter\": \"'\\\\\\\\'\", \"count\": 1}}",
+              "{\"step\": 2, \"state\": {\"letter\": \"'é'\", \"count\": 2}}", "{\"step\": 3, \"state\": {\"letter\": \"'\\\\0'\", \"count\": 3}}",
+              "{\"step\": 4, \"state\": {\"letter\": \"'\\\\u200b'\", \"count\": 4}}", "{\"step\": 5, \"state\": {\"letter\": \"'\\\\xc0\\\\x80'\", \"count\": 5}}"])
+end
+
+function test_symbols_in_state()
+    declares(outside_effect)
+    return check_run_lines("""
+        struct State
+            name::Symbol
+            count::Int8
+        end
+        function make_state()
+            return State(:size, Int8(0))
+        end
+        function advance(state::State)
+            names = [Symbol("a b"), Symbol("=="), :push!, Symbol("é")]
+            return State(names[Int(state.count) + 1], state.count + Int8(1))
+        end
+        """, ["{\"step\": 0, \"state\": {\"name\": \":size\", \"count\": 0}}", "{\"step\": 1, \"state\": {\"name\": \"Symbol(\\\"a b\\\")\", \"count\": 1}}",
+              "{\"step\": 2, \"state\": {\"name\": \":(==)\", \"count\": 2}}", "{\"step\": 3, \"state\": {\"name\": \":push!\", \"count\": 3}}",
+              "{\"step\": 4, \"state\": {\"name\": \":é\", \"count\": 4}}"])
+end
+
+const ADDRESS_STATE_PROGRAM = """
+    struct Link
+        next::Ptr{Link}
+        size::Int
+    end
+
+    struct State
+        name::Symbol
+        next::Ptr{Link}
+        place::Ptr{Int}
+        count::Cshort
+    end
+
+    function make_state()
+        return State(:size, Ptr{Link}(C_NULL), Ptr{Int}(C_NULL + 40), Cshort(0))
+    end
+
+    function advance(state::State)
+        return State(Symbol("a b"), state.next + 1, state.place - 8, state.count - Cshort(1))
+    end
+    """
+
+# The state holds only an address of a `Link` and no value of it, so the program takes an edit of this struct.
+function test_addresses_in_state()
+    declares(outside_effect)
+    server = start_test_server()
+    run = run_main(server, ADDRESS_STATE_PROGRAM, "1")
+    for line in ["{\"step\": 0, \"state\": {\"name\": \":size\", \"next\": \"Ptr{Link}(0x0000000000000000)\", \"place\": \"Ptr{Int64}(0x0000000000000028)\", \"count\": 0}}",
+                 "{\"step\": 1, \"state\": {\"name\": \"Symbol(\\\"a b\\\")\", \"next\": \"Ptr{Link}(0x0000000000000001)\", \"place\": \"Ptr{Int64}(0x0000000000000020)\", \"count\": -1}}",
+                 "{\"step\": 2, \"state\": {\"name\": \"Symbol(\\\"a b\\\")\", \"next\": \"Ptr{Link}(0x0000000000000002)\", \"place\": \"Ptr{Int64}(0x0000000000000018)\", \"count\": -2}}"]
+        check_text(read_line_bytes(run.output), line)
+    end
+    change_good(server, "main", "set", String[], "struct Link\n    next::Ptr{Link}\n    size::Int\n    count::Int\nend")
+    check_text(read_other_line(run), "{\"program\": 3, \"changed\": []}")
+    stop_command(run)
+    end_test_server(server)
+    return true
+end
