@@ -5,6 +5,9 @@ load_helpers("LanguageComparison", "RuleTexts")
 "Elements whose text starts with a digit. The call of the rule then starts with a digit too, as a number such as `0x1f` does."
 const NUMBER_ELEMENTS = ["1", "0x1f", "2x"]
 
+"Elements that start with a mark. The call of the rule then starts with the `@` too, but the mark is only that of the element."
+const MARKED_ELEMENTS = ["@inbounds(a[x])", "(@inline f(x))"]
+
 @testset "a rule without brackets has the tree of Julia" begin
     # As a value in parentheses, and as a value of a call.
     places = ["(@)", "f(@)", "f(@; c = 1)", "f(b, @)", "f(y -> b, @)", "f((@), b)", "(@).x", "(@)[1]", "((@), b)", "[(@), b]", "f(@).x", "f(@) + 1", "f(g(@))", "x -> f(@)", "f(k = (@))", "a.x(@)", "Base.length(@)", "\"\$(f(@))\"",
@@ -12,7 +15,7 @@ const NUMBER_ELEMENTS = ["1", "0x1f", "2x"]
     rules = ["function f(a, b)\n return $(replace(place, "@" => element * loop))\nend" for place in places for element in RULE_ELEMENTS for loop in RULE_LOOPS]
     @test compare_readers(rules).different == 0
     @test compare_readers(rules).accepted > 1500
-    kept = ["function f(a, b)\n return $(replace(place, "@" => element * loop))\nend" for place in places[1:18] for element in [RULE_ELEMENTS[1:8]; NUMBER_ELEMENTS] for loop in RULE_LOOPS[1:10]]
+    kept = ["function f(a, b)\n return $(replace(place, "@" => element * loop))\nend" for place in places[1:18] for element in [RULE_ELEMENTS[1:8]; NUMBER_ELEMENTS; MARKED_ELEMENTS] for loop in RULE_LOOPS[1:10]]
     @test compare_readers(kept) == (; accepted = length(kept), rejected = 0, stricter = 0, different = 0)
     # The print of each one has the same tree, and its print has the same bytes.
     @test all(kept) do text

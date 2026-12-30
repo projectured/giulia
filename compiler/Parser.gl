@@ -2087,8 +2087,10 @@ function parse_generator!(parser::Parser, start::Token, element::Node)::Node
     while index > 0
         loop = loops[index]
         values = loop.children[1]
-        if loop.children[2].kind != NODE_NONE
-            values = finish_node(parser, start, NODE_CALL, NAME_FILTER, [make_loop_closure(loop, loop.children[2]), values])
+        test = loop.children[2]
+        if test.kind != NODE_NONE
+            # It starts at its loop and not at the element, whose mark would also be its own.
+            values = Node(NODE_CALL, NAME_FILTER, [make_loop_closure(loop, test), values], loop.first, test.last, loop.line, 0, 0, 0)
         end
         change = make_inner_statement(value, NODE_SYMBOL, Node[])
         if loop.name != 0 && value.kind == NODE_NAME && value.name == loop.name && !is_unused_name(parser.names, loop.name)
