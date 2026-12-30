@@ -363,6 +363,12 @@ step use `repr(x; context = IOContext(IOBuffer(), :limit => true))`.
 - **The limit of 10 % is not reached.** For `Int`, Julia adds many items with one instruction, and Giulia does this for no list. The question to the owner is open: a copy limit of 64 nodes for a `getindex` or a `setindex!` of an array with an `Int` for each dimension.
   Its price against `main`: 448 bytes more in the file of the compiler, and 0.04 % more instructions in a round of the compiler.
 
+**Two subjects of their own came out, and no part of step 2 waits for them:**
+
+1. **A loop over an array or a range that is a value** (`for item in matrix`, `for place in eachindex(matrix)`) needs 10 to 17 ns for each step, and stock Julia 0.43. The loop calls `iterate` for each step, which gives a tuple or `nothing`. A loop over `1:n`, and one over the
+   places of a `Vector`, make no such call. The code of the compiler shows the same call for each `UnitRange` and `OneTo` in a variable, also without a matrix.
+2. **Many items with one instruction.** Julia adds the items of a `Vector{Int}` in 0.05 ns for each one, and Giulia needs 0.2 to 0.4 ns. The test of the place and the count-down in each block of 1,024 steps stand between the additions. It is the same for a list and for a matrix.
+
 **A read of a value whose type only the run knows** costs 54 to 88 ns in Giulia: 57 for a `Vector`, 54 for an own struct, 77 to 84 with type parameters, 84 to 88 below `AbstractArray{T,N}`. Stock Julia needs 12 to 13 ns for the read alone, and 19 to 20 ns with the
 sum of an open value. But Julia compiles such a loop for the type of its argument, and then a read needs 0.4 ns.
 
