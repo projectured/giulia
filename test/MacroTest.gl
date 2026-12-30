@@ -335,9 +335,21 @@ function test_function_in_code_for_a_macro_keeps_its_form()
                is_printed_as_written(combine_texts(["f(a) = quote\n    for i in a\n", inner, "    end\nend\n"])) &&
                is_printed_as_written(combine_texts(["f(a) = quote\n    function h(z)\n", inner, "        return g(z)\n    end\nend\n"])) &&
                is_printed_as_written("@m struct A\n    x::Int\n\n    A(x) = begin\n        y = x\n        new(y)\n    end\nend\n") &&
-               is_printed_as_written("@m b @inline g(x) = begin\n    y = x\n    y + 1\nend\n")
+               is_printed_as_written("@m b @inline g(x) = begin\n    y = x\n    y + 1\nend\n") && are_lines_of_code_kept()
     # The code of a function, and the value of a `$` in a `quote`, are no code for a macro.
     return are_same && print_text("function f(a)\ng(x) = begin\ny = x\nreturn y\nend\nreturn g(a)\nend") == "function f(a)\n    function g(x)\n        y = x\n        return y\n    end\n    return g(a)\nend\n"
+end
+
+# As a line of its own, a local function keeps the parentheses. Without them, it is a definition of the program.
+function are_lines_of_code_kept()
+    inner = "    (function g(x)\n        y = x\n        return y\n    end)\n"
+    comment = "    (function g(x)                           # c\n        return x\n    end)\n"
+    return is_printed_as_written(combine_texts(["f(a) = quote\n", inner, "    g(1)\nend\n"])) && is_printed_as_written(combine_texts(["@m begin\n", inner, "end\n"])) &&
+           is_printed_as_written(combine_texts(["@m if a\n", inner, "end\n"])) && is_printed_as_written(combine_texts(["f(a) = quote\n", comment, "end\n"])) &&
+           is_printed_as_written("f(a) = quote\n    function h(z)\n        (function g(x)\n            return x\n        end)\n        return g(z)\n    end\nend\n") &&
+           is_printed_as_written("f(a) = quote\n    (@inline function g(x)\n        return x\n    end)\nend\n") && is_printed_as_written("@m (function g(x)\n    return x\nend)\n") &&
+           print_text("f(a) = quote\n@inline (function g(x)\nreturn x\nend)\nend") == "f(a) = quote\n    (@inline function g(x)\n        return x\n    end)\nend\n" &&
+           print_text("@m begin\n(function g(x)\nreturn x\nend) # c\nend") == "@m begin\n    (function g(x)\n        return x\n        # c\n    end)\nend\n"
 end
 
 # Julia gives a macro another tree for each form of a function without a name: `x -> value`, `function (x) … end` and a `do` block.

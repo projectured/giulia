@@ -265,6 +265,10 @@ function get_function_form(reader::NoteReader, node::Node)
         return ""
     end
     start = find_code_start(reader, node)
+    while node.kind == NODE_CLOSURE && get_byte(reader.text, start) == 40
+        # `@inline (function g(x) … end)`: the mark stands before the parentheses.
+        start = find_next_code(reader, start + 1)
+    end
     if is_word_at(reader.text, start, "function")
         if node.kind == NODE_CLOSURE
             return "function"
