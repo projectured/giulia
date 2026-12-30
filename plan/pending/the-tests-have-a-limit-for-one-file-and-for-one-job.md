@@ -280,6 +280,9 @@ the same run has 40 jobs, and the longest one has 629 s. A recorded time always 
   of the next five entries decide if `language` gets parts.
 - **The general processor costs nothing.** One round of `language` on this machine needed 154.5 s with `x86-64-v3` and 154.9 s with the code for its own processor.
 
+**The owner approved the land and the push** on 2026-12-30: "Yes to all 3", with 363 against 310 machine minutes and the condition that the run at GitHub is green. The step is done when five entries with all kinds keep the measures of
+section 5.
+
 **The libraries.** [install-libraries.sh](../../.github/install-libraries.sh) gives a try of the download 60 s, and the next try goes on with the files that are complete.
 
 **Rejected:**
