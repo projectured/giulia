@@ -275,8 +275,9 @@ other calls go through the table, also those in the copy.
   compiled nearly all of them again, and the server used more than 3 GB of memory.
 - **Rejected for now:** two kinds of code, a quick one after an edit and a fast one later. It keeps each edit
   local, but the proof must then cover both.
-- **One exception, approved by the owner on 2026-12-25:** a caller also copies the small functions that the code of an own `getproperty` or `setproperty!` for one name calls ([decision 55](#55-a-struct-can-say-what-its-fields-give)).
+- **Two exceptions.** The first one, approved by the owner on 2026-12-25: a caller also copies the small functions that the code of an own `getproperty` or `setproperty!` for one name calls ([decision 55](#55-a-struct-can-say-what-its-fields-give)).
   Without it, each `document.title` has a call of the `getindex` of its cell.
+  The second one, approved by the owner on 2026-12-30: the limit is 64 nodes for the read and the write of one item of an array ([decision 343](#343-a-loop-over-an-array-holds-a-copy-of-the-read-and-of-the-write-of-an-item)).
 - **`@noinline` before a method** says that no caller holds a copy of it, as in Julia. It is a part of the content of the method, so an agent sees it, and a new one gives the
   callers new code. The owner approved it with the design of the weak references on 2026-12-22. A test needs it: it makes values in a function that ends, and
   a copy of this function in the test could keep their addresses in the frame of the test.
@@ -7343,3 +7344,23 @@ proposal of the assistant, and the owner approved it with the plan on 2026-12-30
 - **`:` alone is the function `:`,** with the type `Colon`. So `matrix[:, 1]` is `getindex(matrix, :, 1)`, and a program can write a method with `rows::Colon`.
 - **Not in this step:** a function that makes an array with three or more dimensions, and a list from a rule over a matrix, as `[x + 1 for x in matrix]`. The type `Array{Int,3}` is known. The list would be a `Vector` where Julia makes a matrix, so the compiler refuses it, and the run stops there when it alone knows the type.
 - **Shown by:** the comparison of the calls with stock Julia in [MatrixLibraryTest.jl](../../test/MatrixLibraryTest.jl).
+
+## 343. A loop over an array holds a copy of the read and of the write of an item
+
+**Built** on the branch `matrix-of-the-library`. **The owner** approved it on 2026-12-30, as the second exception to [decision 18](#18-a-small-function-is-copied-into-its-callers).
+
+- **What it says:** a caller copies a `getindex` or a `setindex!` with at most 64 nodes when its first argument is an array and each index is an `Int`, as in `matrix[row, column]`, `flags[index]` and `view[index] = item`. An array is a value of a type below `AbstractArray`, also of an own type. The limit is 20 nodes for each other function.
+- **Why:** such a method tests each index before it reads the item, so it has more than 20 nodes: the read of a `Matrix` has 51. Without the copy, each item of a loop needs a call through the table, and LLVM can not take the tests out of the loop. The time for one item, on a computer with other work:
+
+  | Loop | Limit 20 | Limit 64 | Stock Julia |
+  | --- | --- | --- | --- |
+  | the sum of a `Matrix{Float64}` | 4.4 ns | 0.5 to 1.0 ns | 0.41 ns |
+  | the write into a `Matrix{Float64}` | 5.1 ns | 0.4 to 1.1 ns | 0.07 ns |
+  | the read of a `BitVector` | 1.4 to 1.6 ns | 0.3 ns | 0.24 ns |
+
+- **Cost:** an executable with one loop over a matrix has 653,409 bytes, 7,104 more than without the copy (1.1 %). Each more loop adds about 250 bytes to this difference, so an executable with 100 loops is 4.5 % larger. The compiler has few such methods: its file has 448 bytes more, and a round has 0.04 % more instructions.
+- **Rejected: a higher limit for each function.** Decision 18 has the measure: with 40 nodes, the code of the reader is 1.5 times as large.
+- **Rejected: a copy that also holds the small functions that it calls.** It gave almost no more speed. In place of this, the write has two methods: one takes an item of the type of the array and calls nothing, and the other one converts the item first.
+- **An own array** gets the copy too. So a new body of its `getindex` compiles each function that reads an item with an `Int` for each index, when the body has at most 64 nodes. `@noinline` before the method stops this.
+- **The setting `copy limit`** of the compiler replaces both numbers.
+- **Shown by:** the test of the copies in [MatrixLibraryTest.jl](../../test/MatrixLibraryTest.jl).

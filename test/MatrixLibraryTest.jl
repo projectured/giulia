@@ -31,6 +31,18 @@ const MATRIX_TYPES = """
     take_colon(all::Colon) = "all"
     take_colon(other) = "other"
     take_only_colon(all::Colon) = "all"
+    struct Grid
+        items::Vector{Int}
+    end
+    function Base.Array{T,2}(grid::Grid) where {T}
+        matrix = Matrix{T}(undef, length(grid.items), 1)
+        for place in 1:length(grid.items)
+            matrix[place] = grid.items[place]
+        end
+        return matrix
+    end
+    Base.Array{Bool,2}(grid::Grid) = fill(true, 1, length(grid.items))
+    Base.Array(grid::Grid) = grid.items
     struct Table <: AbstractMatrix{Int}
         height::Int
         width::Int
@@ -286,6 +298,12 @@ const MATRIX_STEPS = [
     # The code of the editor for small charts in the cells of a table.
     "present = Dict{Tuple{Tuple,Tuple},Matrix{Bool}}()\nflags = falses(2, 3)\nflags[1, 2] = true\npresent[((1,), (\"a\",))] = flags\nreturn string(present, findall(present[((1,), (\"a\",))][1, :]))",
     "rows = [collect(row) for row in [make_matrix(2, 3)[r, :] for r in axes(make_matrix(2, 3), 1)]]\nreturn string(rows)",
+    # The methods of `Array` that a program has for its own struct.
+    "return string(Matrix{Int}(Grid([1, 2])), Array{Float64,2}(Grid([1, 2])), Matrix{Bool}(Grid([1, 2])), Array(Grid([1, 2])))",
+    "return string(Matrix{Float64}(hide(Grid([1, 2]))), Matrix{Bool}(hide(Grid([1, 2]))), Array(hide(Grid([1, 2]))))",
+    # The code of the editor for the vectors of texts.
+    "columns = Vector{Float32}[]\nmatrix = isempty(columns) ? Matrix{Float32}(undef, 0, 0) : reduce(hcat, columns)\nreturn string(size(matrix), matrix)",
+    "columns = [Float32[1, 2], Float32[3, 4], Float32[5, 6]]\nmatrix = isempty(columns) ? Matrix{Float32}(undef, 0, 0) : reduce(hcat, columns)\nreturn string(size(matrix), matrix, matrix[:, 2])",
     "matrix = make_matrix(2, 3)\npart = view(matrix, 1:2, [3, 1])\npart[2, 1] = 9\npart[1, :] = [7, 8]\nreturn string(matrix, part, size(part), part[4])", "return string(view(make_matrix(2, 3), 1:2, 2:3)[3, 1])",
     "matrix = make_matrix(2, 3)\nview(matrix, :, 2)[1] = 9\nview(matrix, 1, :)[3] = 8\nreturn string(matrix)",
 ]
@@ -536,4 +554,12 @@ end
     program = ask_about(string(MATRIX_LIBRARY, "\n", join("function f_$index(value::$type)\n return $call\nend\n" for (index, (type, call, _)) in enumerate(calls))))
     @test find_errors(program) == []
     @test [string(get_answer(program, Compiler.ASK_RESULT_TYPE, "f_$index($type)")) for (index, (type, _, _)) in enumerate(calls)] == last.(calls)
+end
+
+@testset "a caller copies the read and the write of one item" begin
+    copied = ["getindex(Matrix, Int, Int) where {Float64}", "setindex!(Matrix{#1}, #1, Int, Int) where {Float64}", "getindex(Matrix, Int) where {Int}", "getindex(BitVector, Int)", "getindex(BitMatrix, Int, Int)", "getindex(Table, Int, Int)"]
+    others = ["make_matrix(Int, Int)", "count_type(Any)"]
+    list_copies(program) = filter(slot -> get_answer(program, Compiler.ASK_COPY, slot) != "", [copied; others])
+    @test list_copies(ask_about(string(MATRIX_LIBRARY, "\n", MATRIX_TYPES))) == copied
+    @test list_copies(ask_about(string(MATRIX_LIBRARY, "\n", MATRIX_TYPES); copy_limit = 20)) == []
 end
