@@ -1,6 +1,6 @@
 # A closure gives a variable its first value, and three more faults of variables
 
-> **Status (2026-12-31):** the repairs of the faults 421, 422 and 425 stand on the branch `first-value-from-a-closure`. The user approved each repair on this branch: 421 on 2026-12-30 at 22:13 UTC, 422 at
+> **Status (2026-12-31):** the repairs of the faults 421, 422, 424 and 425 stand on the branch `first-value-from-a-closure`. The user approved each repair on this branch: 421 on 2026-12-30 at 22:13 UTC, 422 at
 > 22:17, 424 at 22:58 and 425 at 23:11. At 23:13, the user agreed with way A for fault 423, which is decision 350. The land needs a word of its own.
 
 ## 1. The faults
@@ -51,6 +51,15 @@ end
 The same happens with a pair `(number, name)`, with the variable of a list from a rule, with an array of a struct, and when the element of a list changes its own variable, also by `catch item`. The last form came
 first as a part of fault 405.
 
+**Fault 424: an exponent that is the first variable of a function counts as a written number.** Julia has rules of its own for `x ^ 2` with a number in the text (`literal_pow`), and the checker marks such an exponent
+with the number 1. The first variable of a function has this number too:
+
+```julia
+Base.:(^)(x::Angle, y::Int) = Angle(x.size * 100 + y)
+raise_angle(y) = Angle(3) ^ y                 # main refuses it: "`^` needs a value of an exact type, y gives Any"
+raise_second(x, y) = Angle(3) ^ y             # main takes it, because `y` is the second variable
+```
+
 ## 2. What the repairs do, and what they do not
 
 | The program | Before | After |
@@ -83,12 +92,17 @@ place of this form in 31 packages, and ProjecturEd has none. The question whethe
 - A function whose variables keep their types gets the same code as before. In the library (2,184 functions), the compiler (4,403) and four test programs (696), no variable gets a larger type. In the converted editor (38,328),
   one function has such a variable.
 
-## 5. The steps
+## 5. How the repair of 424 works
+
+- `is_written_exponent` asks for the kind of the node first, and then for the mark. Each of the four places that read the mark asks this function, also the writer of the machine code.
+- The other marks in the `target` of a node (`STOP_…`) stand on nodes of the kind `NODE_STOP` alone, and each place that reads them tests the kind. The printer and the server read no mark there.
+
+## 6. The steps
 
 - [x] The repair of 421 with its tests: `CheckerTest.gl` (the types and the errors), `ClosureTest.jl` (ten functions with the values of Julia, in both forms of the machine code).
 - [x] The repair of 422 with its tests: `ReaderTest.gl` (the refused and the accepted forms), `SimpleFormTest.jl` (the values of Julia).
 - [x] The repair of 425 with its tests: `VariableTypeTest.jl` (seven forms with eight pairs of types each, and arrays of a struct, in both forms of the machine code; the error of two types with nothing in common).
-- [ ] The repair of 424.
+- [x] The repair of 424 with its tests: `PowerTest.jl` (the exponent as the first and as the second variable, as a field, as a given value and as a written number, with own methods, in both forms of the machine code).
 - [ ] The refusal of 423 (decision 350).
 - [ ] The near tests, and random functions beside Julia.
 - [ ] Raise the branch to `main` after the land of `language-repairs`, which changes the same part of the check. Then the seed and the exact run, at the word of the coordinator.

@@ -1136,7 +1136,7 @@ function write_power!(writer::LlvmWriter, node::Node)
     value = write_value!(writer, node.children[1])
     count = write_exponent!(writer, exponent, type)
     note_node!(writer, node)
-    if exponent.kind == NODE_INTEGER && exponent.target == 1
+    if is_written_exponent(exponent)
         if exponent.name < 0 && is_integer_type(type)
             value = write_float_conversion!(writer, value, type, NAME_FLOAT64)
             type = NAME_FLOAT64
