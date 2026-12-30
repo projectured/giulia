@@ -52,7 +52,7 @@ Each repair is one commit with a test that fails without it.
   `histories` with seeds 1 and 2 have no difference.
 - [x] `main` 6c3318cea with the repair of fault 382 is merged, and the repairs of 374 (77e73f9ff), 381 (2bd535854) and 57 (7d0ce6b70).
 - [x] The last correction of fault 374 (6060a81c2) is merged. An earlier state refused 34 of 6,000 random programs with calls of lists that `main` takes. All 34 run now, with the results of stock Julia.
-- [ ] The 6,000 random programs on the last state: no correct program is refused that `main` takes.
+- [x] The 6,000 random programs with calls of lists on 6060a81c2: no program is refused that `main` runs, and 936 run that `main` refuses. One gives another result than stock Julia, on `main` too (fault 384). Of 2,400 programs with default values, none is lost and 14 are new. 1,200 states after an edit are equal to those of a new server.
 - [x] The near files after these merges: 17 files with 5,087 checks before the last correction of 374, and 12 files with 1,901 checks after it.
 - [ ] A new seed. The repair of fault 100 adds a function to the server, so `CloneTest` uses 110 % of its limit with the old seed, and 94 % before the repair.
 - [ ] One seed on `main` with the branches before this land, all tests, and the exact measures against the record of `main`.
