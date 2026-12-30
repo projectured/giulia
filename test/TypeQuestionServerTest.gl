@@ -1,0 +1,527 @@
+# The questions about types in the store and in each kind of run: what a new name, a new type and a new method compile and repeat, what the commands show, and what an instance and an
+# executable find.
+
+const TYPE_QUESTIONS = """
+    abstract type Format end
+    struct JsonFormat <: Format end
+    struct YamlFormat <: Format end
+    struct TextFormat <: Format end
+    abstract type Shape end
+    struct Color
+        size::Int
+    end
+    function get_extensions(format::YamlFormat)
+        return ".yaml"
+    end
+    function get_extensions(format::JsonFormat)
+        return ".json"
+    end
+    function get_type_name(value)
+        return nameof(typeof(value))
+    end
+    function list_formats()
+        text = ""
+        for type in list_argument_types(get_extensions, 1)
+            text = string(text, type, " ")
+        end
+        return text
+    end
+    function count_below(type::DataType)
+        return length(subtypes(type))
+    end
+    function test_color()
+        return Color(3).size == 3
+    end
+    function test_name()
+        return nameof(Color) === :Color
+    end
+    function test_found_name()
+        return get_type_name(Color(3)) === :Color
+    end
+    function test_function_name()
+        return nameof(get_extensions) === :get_extensions
+    end
+    function test_formats()
+        return list_formats() == "JsonFormat YamlFormat "
+    end
+    function test_extension()
+        return get_extensions(JsonFormat()) == ".json"
+    end
+    function test_subtypes()
+        return length(subtypes(Format)) == 3
+    end
+    function test_found_subtypes()
+        return count_below(supertype(typeof(Any[JsonFormat()][1]))) == 3
+    end
+    function test_shapes()
+        return length(subtypes(Shape)) == 0
+    end
+    function test_below()
+        return typeof(Any[JsonFormat()][1]) <: Format
+    end
+    """
+
+# The names of the tests in a part of an answer, such as `"test_name()"`, in their order.
+function list_test_names(answer::String, first::Int)::String
+    names = String[]
+    place = find_text_place(answer, "\"test_", first)
+    while place > 0
+        name = read_value_text(answer, place + 1)
+        push!(names, get_text_part(name, 1, ncodeunits(name) - 2))
+        place = find_text_place(answer, "\"test_", place + 1)
+    end
+    return join_texts(names, " ")
+end
+
+# The count of the blocks that an edit compiled, the count of the tests that it ran, and the names of the tests that did not pass.
+function show_edit_work(server::TestServer, command::String, words::Vector{String}, input::String)::String
+    answer = change_branch(server, "main", command, words, input).text
+    problems = String[]
+    for line in split_at_text(answer, "{\"test\": \"")
+        if has_text_part(line, "\", \"outcome\"")
+            push!(problems, replace_text(read_value_text(line, 1), "()", ""))
+        end
+    end
+    return combine_texts([make_number_text(read_number_field(answer, "compiled_count")), " ", make_number_text(read_number_field(answer, "ran_count")), " ", join_texts(problems, " ")])
+end
+
+# The parts of a text behind each use of another one.
+function split_at_text(text::String, part::String)::Vector{String}
+    parts = String[]
+    place = find_text_place(text, part, 1)
+    while place > 0
+        next = find_text_place(text, part, place + 1)
+        last = next - 1
+        if next == 0
+            last = ncodeunits(text)
+        end
+        push!(parts, get_text_part(text, place + ncodeunits(part), last))
+        place = next
+    end
+    return parts
+end
+
+# The names of the tests that ran again after a new name, which compiles nothing.
+function rename_and_find_tests(server::TestServer, old::String, new::String)::String
+    change_good(server, "main", "rename", [old, new], "")
+    return find_tests_after_rename(server)
+end
+
+function find_tests_after_rename(server::TestServer)::String
+    answer = ask_server(server, ["test", "main"])
+    check_parts(answer, ["\"compiled\": []"])
+    place = find_text_place(answer, "\"ran\": [", 1)
+    if place == 0
+        error(answer)
+    end
+    return list_test_names(answer, place)
+end
+
+function explain_test(server::TestServer, name::String)::String
+    return ask_server(server, ["explain", "main", combine_texts([name, "()"])])
+end
+
+function start_type_questions()::TestServer
+    server = make_test_server()
+    check_parts(set_main(server, TYPE_QUESTIONS), ["\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 10,"])
+    return server
+end
+
+function test_new_name_of_type_and_function()
+    declares(outside_effect)
+    server = start_type_questions()
+    check_text(rename_and_find_tests(server, "Color", "Paint"), "test_found_name test_name")
+    check_parts(explain_test(server, "test_found_name"),
+                ["a name in a text of the run changed: Color is now Paint\", \"last_calls\": [{\"call\": \"get_type_name(Paint(3))\", \"result\": \":Paint\"}]"])
+    check_text(rename_and_find_tests(server, "Paint", "Color"), "")
+    check_text(rename_and_find_tests(server, "get_extensions", "list_extensions"), "test_function_name")
+    check_text(rename_and_find_tests(server, "list_extensions", "get_extensions"), "")
+    # The lists have the order of the names of now.
+    check_text(rename_and_find_tests(server, "JsonFormat", "ZsonFormat"), "test_formats test_found_subtypes test_subtypes")
+    check_parts(explain_test(server, "test_formats"), ["a name in a text of the run changed: JsonFormat is now ZsonFormat"])
+    check_text(rename_and_find_tests(server, "ZsonFormat", "JsonFormat"), "")
+    end_test_server(server)
+    return true
+end
+
+# A new method makes one new list, and no code of a caller. The old methods give the old results. A new type makes its description and one new list, for a type in the text and for one
+# that only the run knows.
+function test_new_method_and_new_type()
+    declares(outside_effect)
+    server = start_type_questions()
+    check_text(show_edit_work(server, "set", String[], "function get_extensions(format::TextFormat)\n    return \".txt\"\nend\n"), "1 1 test_formats")
+    check_parts(explain_test(server, "test_formats"),
+                ["\"first_difference\": {\"call\": \"list_formats()\", \"place\": \"result, at byte 12\", \"before\": \"\\\"JsonFormat YamlFormat \\\"\", \"now\": \"\\\"JsonFormat TextFormat YamlFormat \\\"\""])
+    check_text(show_edit_work(server, "delete", ["get_extensions(TextFormat)"], ""), "0 0 ")
+    check_text(show_edit_work(server, "set", String[], "struct XmlFormat <: Format end\n"), "2 2 test_found_subtypes test_subtypes")
+    check_parts(explain_test(server, "test_found_subtypes"), ["\"first_difference\": {\"call\": \"count_below(Format)\", \"place\": \"result\", \"before\": \"3\", \"now\": \"4\""])
+    check_text(show_edit_work(server, "delete", ["XmlFormat"], ""), "0 0 ")
+    check_text(show_edit_work(server, "set", String[], "struct Ring <: Shape end\n"), "2 1 test_shapes")
+    # The type moves from one list to another one, and a list has no type with an error.
+    check_text(show_edit_work(server, "set", String[], "struct Ring <: Format end\n"), "2 2 test_found_subtypes test_subtypes")
+    answer = set_main(server, "struct Ring <: Format\n    size::Missing\nend\n")
+    check_parts(answer, ["\"errors\": [{\"slot\": \"Ring\"", "\"problems\": []"])
+    end_test_server(server)
+    return true
+end
+
+# A question that ends the run is the place of the end.
+function test_question_that_ends_run()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, "function get_above(value)\n    return supertype(typeof(value))\nend\nfunction test_above()\n    return get_above([1]) === Any\nend\n")
+    check_parts(explain_test(server, "test_above"), ["\"expression\": \"supertype(typeof(value))\""])
+    end_test_server(server)
+    return true
+end
+
+const FUNCTION_NAMES = """
+    function make_step(size::Int)
+        return step -> size + step
+    end
+    function get_type_name(value)
+        return string(nameof(typeof(value)))
+    end
+    function test_closure()
+        return get_type_name(make_step(1)) == "#closure 1 of make_step"
+    end
+    function test_known()
+        return nameof(typeof(make_step(1))) === Symbol("#closure 1 of make_step")
+    end
+    function test_function()
+        return get_type_name(get_type_name) == "#get_type_name"
+    end
+    function test_call()
+        return make_step(1)(2) == 3
+    end
+    function show_names(arguments::Vector{String})
+        println(get_type_name(make_step(1)), ", ", get_type_name(get_type_name), ", ", nameof(typeof(make_step(1))))
+        return 0
+    end
+    """
+
+# A test that asked for the name of the type of a function runs again when the name changes.
+function test_new_name_of_function_type()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(set_main(server, FUNCTION_NAMES), ["\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 4,"])
+    check_text(rename_and_find_tests(server, "make_step", "make_stride"), "test_closure test_known")
+    check_text(rename_and_find_tests(server, "make_stride", "make_step"), "")
+    check_text(rename_and_find_tests(server, "get_type_name", "find_type_name"), "test_function")
+    check_text(rename_and_find_tests(server, "find_type_name", "get_type_name"), "")
+    # A closure before it comes and goes.
+    answer = set_main(server, "function make_step(size::Int)\n    first = () -> size\n    first()\n    return step -> size + step\nend\n")
+    check_parts(answer, ["\"test\": \"test_closure()\", \"outcome\"", "\"test\": \"test_known()\", \"outcome\""])
+    check_parts(set_main(server, "function make_step(size::Int)\n    return step -> size + step\nend\n"), ["\"problems\": []"])
+    end_test_server(server)
+    return true
+end
+
+# Build an executable of a program, and return what it writes.
+function run_built(server::TestServer, entry::String, name::String)::String
+    path = combine_texts([server.folder, "/", name])
+    ask_good(server, ["build", "main", entry, path], "")
+    ended = run_program([path], UInt8[])
+    if ended.code != 0
+        error(combine_texts([name, ": ", ended.message]))
+    end
+    return ended.output
+end
+
+# The type of a function has the same name in a test, in an instance and in an executable.
+function test_function_type_in_each_run()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], FUNCTION_NAMES)
+    ask_good(server, ["start", "main", "a"], "")
+    names = "#closure 1 of make_step, #get_type_name, #closure 1 of make_step\n"
+    check_parts(ask_good(server, ["evaluate", "a", "show_names([\"\"])"], ""), [combine_texts(["\"output\": \"", replace_text(names, "\n", "\\n"), "\""])])
+    check_text(evaluate_code(server, "a", "kept = Any[make_step(1)][1]; get_type_name(kept)"), "\\\"#closure 1 of make_step\\\"")
+    change_good(server, "main", "rename", ["make_step", "make_stride"], "")
+    ask_good(server, ["update", "a"], "")
+    check_text(evaluate_code(server, "a", "get_type_name(kept)"), "\\\"#closure 1 of make_stride\\\"")
+    check_text(run_built(server, "show_names(Vector{String})", "show-names"), replace_text(names, "make_step", "make_stride"))
+    end_test_server(server)
+    return true
+end
+
+const TYPES_IN_RUN = """
+    abstract type Format end
+    struct JsonFormat <: Format end
+    struct YamlFormat <: Format end
+    function read_format(format::JsonFormat, depth::Int)
+        return depth
+    end
+    function describe(type::DataType)
+        text = string(nameof(type), " below ", nameof(supertype(type)), ":")
+        if isabstracttype(type)
+            for subtype in subtypes(type)
+                text = string(text, " ", subtype)
+            end
+        end
+        for argument in list_argument_types(read_format, 1)
+            text = string(text, ", ", argument)
+        end
+        return text
+    end
+    function describe_all(arguments::Vector{String})
+        println(describe(typeof(Any[JsonFormat()][1])))
+        println(describe(supertype(typeof(Any[JsonFormat()][1]))))
+        return 0
+    end
+    """
+
+# Check the value of some codes in the instance `a`.
+function check_values(server::TestServer, codes::Vector{String}, values::Vector{String})
+    for index in 1:length(codes)
+        check_text(combine_texts([codes[index], ": ", evaluate_code(server, "a", codes[index])]), combine_texts([codes[index], ": ", values[index]]))
+    end
+end
+
+function test_names_and_lists_of_types_in_each_run()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], TYPES_IN_RUN)
+    ask_good(server, ["start", "main", "a"], "")
+    check_values(server, ["describe(JsonFormat)", "describe(Format)", "subtypes(Format)", "nameof(read_format)", "list_argument_types(read_format, 2)", "YamlFormat <: Format"],
+                 ["\\\"JsonFormat below Format:, JsonFormat\\\"", "\\\"Format below Any: JsonFormat YamlFormat, JsonFormat\\\"", "Any[JsonFormat, YamlFormat]", ":read_format",
+                  "DataType[Int64]", "true"])
+    change_good(server, "main", "rename", ["JsonFormat", "ZsonFormat"], "")
+    change_good(server, "main", "set", String[], "struct TextFormat <: Format end\nfunction read_format(format::TextFormat, name::String)\n    return 1\nend\n")
+    ask_good(server, ["update", "a"], "")
+    check_values(server, ["describe(Format)", "subtypes(Format)"],
+                 ["\\\"Format below Any: TextFormat YamlFormat ZsonFormat, TextFormat, ZsonFormat\\\"", "Any[TextFormat, YamlFormat, ZsonFormat]"])
+    check_text(run_built(server, "describe_all(Vector{String})", "describe-all"),
+               "ZsonFormat below Format:, TextFormat, ZsonFormat\nFormat below Any: TextFormat YamlFormat ZsonFormat, TextFormat, ZsonFormat\n")
+    end_test_server(server)
+    return true
+end
+
+const UNION_NAMES = """
+    struct Box{T}
+        item::T
+    end
+    function show_plants()
+        return string(Union{Fern,Beta,Nothing,Dune,Alpha,Echo,Crow})
+    end
+    function show_type(value)
+        return string(typeof(value))
+    end
+    function list_plants()
+        return string(show_type(Union{Fern,Beta,Nothing,Dune,Alpha,Echo,Crow}[]), " ", show_type(Box{Union{Beta,String,Alpha}}(Beta(1))))
+    end
+    function print_plants(arguments::Vector{String})
+        println(show_plants(), " ", list_plants())
+        return 0
+    end
+    function test_plants()
+        return show_plants() == "Union{Nothing, Alpha, Beta, Crow, Dune, Echo, Fern}"
+    end
+    function test_list()
+        return list_plants() == "Vector{Union{Nothing, Alpha, Beta, Crow, Dune, Echo, Fern}} Box{Union{Alpha, Beta, String}}"
+    end
+    """
+
+# A struct has a random number in the store. The order of six numbers is that of the six names in one of 720 stores.
+function test_order_of_union_in_each_run()
+    declares(outside_effect)
+    server = start_test_server()
+    structs = String[]
+    for name in ["Fern", "Beta", "Dune", "Alpha", "Echo", "Crow"]
+        push!(structs, combine_texts(["struct ", name, "\n    size::Int\nend\n"]))
+    end
+    check_parts(change_good(server, "main", "set", String[], combine_texts([combine_texts(structs), UNION_NAMES])), ["\"tests\": {\"passed\": 2,"])
+    ask_good(server, ["start", "main", "a"], "")
+    check_values(server, ["show_plants()", "list_plants()"],
+                 ["\\\"Union{Nothing, Alpha, Beta, Crow, Dune, Echo, Fern}\\\"",
+                  "\\\"Vector{Union{Nothing, Alpha, Beta, Crow, Dune, Echo, Fern}} Box{Union{Alpha, Beta, String}}\\\""])
+    # A new name that keeps the order compiles nothing, and one that changes the order gives the new order.
+    check_text(rename_and_find_tests(server, "Crow", "Cress"), "test_list test_plants")
+    change_good(server, "main", "rename", ["Alpha", "Zinnia"], "")
+    ask_server(server, ["test", "main"])
+    ask_good(server, ["update", "a"], "")
+    plants = "Union{Nothing, Beta, Cress, Dune, Echo, Fern, Zinnia}"
+    list = combine_texts(["Vector{", plants, "} Box{Union{Beta, String, Zinnia}}"])
+    check_values(server, ["show_plants()", "list_plants()"], [combine_texts(["\\\"", plants, "\\\""]), combine_texts(["\\\"", list, "\\\""])])
+    check_text(run_built(server, "print_plants(Vector{String})", "print-plants"), combine_texts([plants, " ", list, "\n"]))
+    end_test_server(server)
+    return true
+end
+
+# The text of `@NamedTuple{a::Int64}` in the compiler is `NamedTuple{:a,Tuple{Int}}`, and this text gives the type its place in a union. The first types stand in the program. The others are
+# only there in the run, which makes them from the types of the values.
+const UNION_ORDERS = """
+    struct Zebra
+        size::Int
+    end
+    struct Alpha
+        size::Int
+    end
+    struct Moth
+        size::Int
+    end
+    struct Box{T}
+        item::T
+    end
+    function hide(value)::Any
+        return value
+    end
+    function list_names()
+        return [string(Vector{Union{@NamedTuple{a::Float64},Float64}}), string(Vector{Union{@NamedTuple{b::Bool,a::Float64},Nothing,Box{Int}}}),
+            string(Union{@NamedTuple{b::Int},@NamedTuple{a::Int,c::Int}}), string(Union{Zebra,Tuple{Int,Int,Int,Int,Int},Alpha,String}),
+            string(Union{@NamedTuple{a::Zebra},Zebra,Alpha}), string(Union{Box{Union{Zebra,Alpha}},Box{Union{Moth,Alpha}},Box{Int}})]
+    end
+    function name_type(value)
+        return string(typeof(value))
+    end
+    function list_made_names(first::T, second::S, third::R) where {T,S,R}
+        return [name_type(Union{@NamedTuple{a::T},T}[]), name_type(Union{@NamedTuple{b::Bool,a::T},Nothing,Box{T}}[]),
+            name_type(Union{@NamedTuple{b::T},@NamedTuple{a::T,c::T}}[]), name_type(Union{S,Tuple{T,T,T,T,T},R,String}[]),
+            name_type(Union{@NamedTuple{a::T},S,R}[]), name_type(Union{Box{Union{S,R,T}},Box{Union{Moth,R,T}},Box{T}}[])]
+    end
+    function test_names()
+        return list_names() == ["Vector{Union{Float64, @NamedTuple{a::Float64}}}", "Vector{Union{Nothing, Box{Int64}, @NamedTuple{b::Bool, a::Float64}}}",
+            "Union{@NamedTuple{a::Int64, c::Int64}, @NamedTuple{b::Int64}}", "Union{Alpha, String, NTuple{5, Int64}, Zebra}",
+            "Union{Alpha, @NamedTuple{a::Zebra}, Zebra}", "Union{Box{Int64}, Box{Union{Alpha, Moth}}, Box{Union{Alpha, Zebra}}}"]
+    end
+    function test_made_names()
+        return list_made_names(hide(Float32(1)), hide(Zebra(1)), hide(Alpha(1))) == ["Vector{Union{Float32, @NamedTuple{a::Float32}}}",
+            "Vector{Union{Nothing, Box{Float32}, @NamedTuple{b::Bool, a::Float32}}}", "Vector{Union{@NamedTuple{a::Float32, c::Float32}, @NamedTuple{b::Float32}}}",
+            "Vector{Union{Alpha, String, NTuple{5, Float32}, Zebra}}", "Vector{Union{Alpha, @NamedTuple{a::Float32}, Zebra}}",
+            "Vector{Union{Box{Float32}, Box{Union{Alpha, Float32, Moth}}, Box{Union{Alpha, Float32, Zebra}}}}"]
+    end
+    """
+
+# Each new branch gives the structs other long numbers.
+function test_order_of_union_with_other_numbers()
+    declares(outside_effect)
+    server = make_test_server()
+    for index in 1:6
+        branch = combine_texts(["copy", make_number_text(index)])
+        ask_good(server, ["branch", branch, "main"], "")
+        check_parts(change_good(server, branch, "set", ["--all"], UNION_ORDERS), ["\"tests\": {\"passed\": 2,"])
+    end
+    end_test_server(server)
+    return true
+end
+
+# The types right below a type are an input of the compiler. The store of a compiler that did not have this question has no answer of it.
+function test_types_below_type_for_other_compiler()
+    declares(outside_effect)
+    first_server = start_test_server()
+    change_good(first_server, "main", "set", String[], TYPE_QUESTIONS)
+    change_tables(first_server, combine_texts(["DELETE FROM states WHERE question % 64 = ", make_number_text(ASK_SUBTYPES)]))
+    server = start_with_other_settings(first_server)
+    # The other compiler checks and compiles all, so only the tests that do not pass are of interest.
+    if !ends_with(show_edit_work(server, "set", String[], "struct XmlFormat <: Format end\n"), " test_found_subtypes test_subtypes")
+        error("the new compiler did not find the types below each type")
+    end
+    end_test_server(server)
+    return true
+end
+
+const NUMBERED_TYPES = """
+    abstract type Shape{S} end
+    struct Label
+        size::Int
+    end
+    struct Couple{S,T} <: Shape{S}
+        first::S
+        second::T
+    end
+    mutable struct Row{T}
+        item::T
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    function make_open_couples(::T) where {T}
+        return Couple{T}[]
+    end
+    function make_couple(first::S, second::T) where {S,T}
+        return Couple{S,T}(first, second)
+    end
+    function make_row(item::T) where {T}
+        return Row{T}(item)
+    end
+    function get_part(::Vector{T}) where {T}
+        return T
+    end
+    function name_kind(::AbstractArray{T,1}) where {T}
+        return "array"
+    end
+    function name_kind(::Shape{S}) where {S}
+        return "shape"
+    end
+    function name_kind(::Row{T}) where {T}
+        return "row"
+    end
+    """
+
+const NUMBERED_TYPE_TESTS = """
+    function test_open_field()
+        return fieldtype(get_part(make_open_couples(hide(Label(1))))::Type, :second) === Int
+    end
+    function test_kinds()
+        return [name_kind(hide(value)) for value in (make_couple(hide(Label(1)), hide(2)), make_row(hide(Label(1))), [Label(1)], [1])] == ["shape", "row", "array", "array"]
+    end
+    function test_types()
+        return !(make_couple(hide(Label(1)), hide(2)) isa AbstractArray) && !(make_row(hide(Label(1))) isa AbstractVector) && hide([Label(1)]) isa AbstractArray{Label}
+    end
+    function test_names()
+        return string(typeof(make_couple(hide(Label(1)), hide(2)))) == "Couple{Label, Int64}" && string(typeof(make_open_couples(hide(Label(1))))) == "Vector{Couple{Label}}"
+    end
+    """
+
+# Each type of a program can have the first number of the slots of a store.
+function test_type_with_first_number_of_slots()
+    declares(outside_effect)
+    for name in ["Shape", "Label", "Couple", "Row", "AbstractArray"]
+        server = make_test_server()
+        program = read_number_field(change_good(server, "main", "set", String[], NUMBERED_TYPES), "program")
+        store = open_test_store(server)
+        start_writing!(store)
+        bound = open_program(store, program)
+        type = NAME_ABSTRACT_ARRAY
+        if name != "AbstractArray"
+            type = load_thing!(bound, find_things(bound, name)[1]).number
+        end
+        check_number(get_type_slot_number!(bound.program, type), 1)
+        end_writing!(store)
+        disconnect_store!(store)
+        # The type of the field `second` is open, so its test stops.
+        check_parts(set_main(server, NUMBERED_TYPE_TESTS), ["\"passed\": 3, ", "the language does not find the type of the field second of Couple{Label}, which leaves a type parameter open"])
+        end_test_server(server)
+    end
+    return true
+end
+
+const MUTABLE_QUESTION_PROGRAM = """
+    struct Scope
+        depth::Int
+    end
+    @noinline function get_open(value)
+        return value
+    end
+    function test_exact()
+        return !ismutable(Scope(1)) && isbits(Scope(1))
+    end
+    function test_open()
+        return !ismutable(get_open(Scope(1))) && isbits(get_open(Scope(1)))
+    end
+    function test_other()
+        return isbits(get_open(1))
+    end
+    """
+
+# An edit that makes a struct mutable, or gives it a field that is no bits, runs the tests again that ask for its type.
+function test_mutable_struct_runs_tests_with_question()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(change_good(server, "main", "set", String[], MUTABLE_QUESTION_PROGRAM), ["\"passed\": 3"])
+    check_text(show_edit_work(server, "set", String[], "mutable struct Scope\n    depth::Int\nend"), "3 2 test_exact test_open")
+    check_parts(change_good(server, "main", "set", String[], "struct Scope\n    depth::Int\nend"), ["\"passed\": 3"])
+    check_text(show_edit_work(server, "set", String[], "struct Scope\n    depth::Any\nend"), "4 2 test_exact test_open")
+    end_test_server(server)
+    return true
+end
