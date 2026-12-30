@@ -53,7 +53,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/number.gl](../../../library/library/number.gl) | `max`, `min` | two values of any types, in the order of `isless`, or three values of the type `Int` or of the type `Float64` |
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64`; `clamp` also a `Float64` between two numbers of the type `Int`, and `mod` also one of each type |
 | | `floor`, `ceil` | `Float64` |
-| | `fld`, `cld`, `mod1`, `isodd`, `iseven`, `prevpow`, `divrem`, `ndigits` | `Int` |
+| | `fld`, `cld`, `mod1`, `prevpow`, `divrem`, `ndigits` | `Int` |
+| | `isodd`, `iseven` | each type of a whole number, also `Bool`. Julia also takes a float. |
 | | `isnan`, `isinf`, `isfinite`, `isinteger`, `isone` | each number |
 | | `isapprox` | two values of the type `Float64`, `Int` or `Float32`, of which at least one is a `Float64` or both are an `Int`, with the keyword `atol`, and with a float also `rtol` and `nans` |
 | | `signbit`, `iszero`, `copysign`, `eps` | an `Int` or a `Float64`, `copysign` two floats, and `eps` a `Float64` |
@@ -1051,6 +1052,7 @@ port, server = listenany(8000)                              # the first free por
 - **`close` first lets the writes end that other tasks started,** as in Julia. So it waits for the other end to read. A read or an `accept` of another task ends at once: the read gives the end of the bytes, and the `accept` throws an `IOError`.
 - **`closewrite`** ends the writes, and the other end can still answer. A `TCPSocket` that read the last byte still takes writes. A connection through a path closes then.
 - **`accept(action, server)`** calls `action` with each connection in one task, one after the other, until the server closes.
+- **`eachline(connection)` finds each line when the loop asks for it,** as for `stdin`, for a pipe and for a program. So a loop can answer each line before the next one comes.
 - **`getaddrinfo(name)` lets the other tasks run** while a thread of the C library asks for the address. A text with the numbers of an address, and `localhost`, need no thread. A copy of the process that the system makes during a search has no such thread, and it asks again without one.
 - **A test** that uses a connection needs `declares(outside_effect)`.
 - **In an instance,** the [backup](../runtime/instance.md) holds the connections of the requests before too. So the other end sees a `close` of such a connection at the end of the request, and not at once.

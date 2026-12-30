@@ -477,8 +477,10 @@ write(String, Vector{UInt8}) bppop5584i
 33(Int, Int) ni1i35qud1
 34 il886c1luu
 34(Int) b11jj5ji16
+34(Union{Bool,Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}) umhk28w2py
 35 dwcfdvd0ec
 35(Int) gdr91ubn4l
+35(Union{Bool,Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}) ydcgqa2h6f
 36 t0ngmww5w9
 37 zgckf8lvnv
 38 e16iofip2k
@@ -858,11 +860,14 @@ write(String, Vector{UInt8}) bppop5584i
 6840() hrt6t1yo5p
 6840(7027) x5xp3egd6r
 6840(8353) xbs2a5z3tw
+6840(8424) sg60h6i6i8
 6840(8433) rp2kn0gnlr
+6840(8437) kifae58daw
 6840(8455) m5r9keqh4q
 6840(8456) g139x8dtys
 6840(8494) l3huomiemp
 6840(9107) b0wdoselx1
+6840(9137) l3kvlddyg7
 6840(AbstractString) cwvjzgmeep
 6840(IOBuffer) dxofgpohmq
 6841 e3z15nthqz

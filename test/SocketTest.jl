@@ -466,6 +466,13 @@ const CONNECTION_TESTS = """
             return sprint(showerror, exception)
         end
     end
+    function list_lines(stream)::Vector{String}
+        lines = String[]
+        for line in eachline(stream; keep = true)
+            push!(lines, line)
+        end
+        return lines
+    end
     function ip_of_this_computer()::IPv4
         return IPv4(127, 0, 0, 1)
     end
@@ -488,6 +495,11 @@ const CONNECTION_TESTS = """
             # The backup of the instance also holds the connections of the requests before, until the request ends.
             @test run_code("first", "close(client); 0") == ("passed", "0")
             @test run_code("first", "rest = read(other, String); close(server); rest") == ("passed", "\"b\"")
+            # `list_lines` does not know the type of its stream. An instance makes no type that no text names, and the library names the type of the lines of each stream.
+            lines = ("passed", "[\"a\\n\", \"b\"]")
+            @test run_code("first", "server = listen(0); client = connect(getsockname(server)[2]); other = accept(server); write(client, \"a\\nb\"); close(client); close(server); list_lines(other)") == lines
+            @test run_code("first", "pipe = link_pipe!(Pipe()); write(pipe, \"a\\nb\"); close(pipe.in); list_lines(pipe.out)") == lines
+            @test run_code("first", "pipe = link_pipe!(Pipe()); write(pipe, \"a\\nb\"); close(pipe.in); list_lines(pipe)") == lines
             # The thread of a search ends some time after it, and a copy of the process does not have it.
             no_address = ("passed", repr("DNSError: a b, unknown node or service (EAI_NONAME)"))
             @test run_code("first", "describe_search(\"a b\")") == no_address
