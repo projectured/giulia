@@ -574,7 +574,7 @@ function compare_run_selections(random, count; takes_types = false)
     runs = [index for index in eachindex(calls) if !(index in known)]
     for ((name, _), (_, expected, _), result) in find_differences(string(text, run_texts[runs]...), ["run_$index" => "" for index in runs])
         index = parse(Int, chopprefix(name, "run_"))
-        if endswith(result.text, "Julia can prefer one of them, and the language does not know which one") && contains(get(refused, "exact_$index()", ""), "none of them accepts fewer types")
+        if is_no_winner(result.text) && contains(get(refused, "exact_$index()", ""), "none of them accepts fewer types")
             counts["no winner"] += 1
         else
             heads = families[match(r"^f\d+", calls[index]).match]
@@ -1220,7 +1220,7 @@ function compare_value_selections(random, count, definitions, argument_types, ma
         end
     end
     for ((name, _), (_, expected, _), result) in find_differences(string(text, run_texts[runs]...), ["run_$index" => "" for index in runs])
-        if endswith(result.text, "Julia can prefer one of them, and the language does not know which one")
+        if is_no_winner(result.text)
             counts["no winner in the run"] += 1
         elseif startswith(result.text, "a type parameter as a type, when its value is a tuple in the place of an open type,")
             counts["a tuple in a tuple"] += 1

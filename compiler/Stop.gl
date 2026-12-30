@@ -251,8 +251,8 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
         parts = copy(list_loop_values(node))
     elseif kind == NODE_LIST_RULE
         push!(parts, node.children[2])
-    elseif kind == NODE_LAST_INDEX && length(node.children) > 0 && node.children[1].kind == NODE_CALL
-        push!(parts, node.children[1])
+    elseif kind == NODE_LAST_INDEX && length(node.children) > 0 && (node.children[1].kind == NODE_CALL || node.children[1].kind == NODE_STOP)
+        push!(parts, node.children[1])       # the call of `lastindex`, or its stop
     elseif kind == NODE_IF || kind == NODE_WHILE || kind == NODE_FIELD || kind == NODE_TYPED_VALUE || kind == NODE_INVOKE
         push!(parts, node.children[1])
     elseif kind == NODE_RETURN || kind == NODE_INDEX || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE || kind == NODE_SPLAT_TUPLE || kind == NODE_ARRAY || kind == NODE_LIST_ARRAY ||

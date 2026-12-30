@@ -18,7 +18,8 @@
 #              entry counts, or 0 for all of them, and `OriginGraph.gl` says how a merge uses it. An origin can have a larger number than its program.
 #   branches   the program of each branch; no other branch ever gets its number, also when it goes away
 #   changes    the version of a part of a thing from a program on: the number of a text, or a short number; 0 takes the part away. The first program of a line
-#              can also have the version of its parent.
+#              can also have the version of its parent. The part `PART_VERSION` has the number of the version of the definition, as `Version.gl` says.
+#   last_versions     the largest number of a version of a definition, when `collect` deleted the row with it
 #   saves      the hash of the files of each program that `save` wrote or that `load` read
 #   saved_origins     the text of the file `origins` of such a program, with long numbers; a program without the file has no row. A program with a row also has
 #              one in `kept` with the reason `origins`. An older server writes no such file.
@@ -57,6 +58,7 @@ CREATE TABLE IF NOT EXISTS lines (line INTEGER PRIMARY KEY, start INTEGER NOT NU
 CREATE TABLE IF NOT EXISTS origins (program INTEGER, origin INTEGER, definition INTEGER, PRIMARY KEY (program, origin, definition)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS branches (number INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, program INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS changes (thing INTEGER, part INTEGER, program INTEGER, line INTEGER NOT NULL, version INTEGER NOT NULL, PRIMARY KEY (thing, part, program)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS last_versions (thing INTEGER PRIMARY KEY, version INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS saves (hash TEXT, program INTEGER, PRIMARY KEY (hash, program)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS saved_origins (program INTEGER PRIMARY KEY, origins TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS waiting_origins (hash TEXT, program INTEGER, definition TEXT, PRIMARY KEY (hash, program, definition)) WITHOUT ROWID;
@@ -252,7 +254,12 @@ const QUERY_DELETE_KEPT_BUILD = 136
 const QUERY_ADD_KEPT_BUILD = 137
 const QUERY_DROP_KEPT_BUILDS = 138
 const QUERY_COUNT_KEPT_BUILD = 139
-const QUERY_COUNT = 139
+const QUERY_NEXT_VERSION = 140
+const QUERY_HAD_DEFINITION = 141
+const QUERY_VERSION_PROGRAM = 142
+const QUERY_DEFINING_PROGRAMS = 143
+const QUERY_FORMER_PROGRAMS = 144
+const QUERY_COUNT = 144
 
 mutable struct Store
     connection::Int                          # the agent that waits for the answer
@@ -308,7 +315,7 @@ end
 # all 40 places that SQLite makes, and then each run of a statement calls `malloc` and `free`.
 const SQLITE_DBCONFIG_LOOKASIDE = 1001
 const POOL_PLACE_SIZE = 1200
-const POOL_PLACE_COUNT = 120
+const POOL_PLACE_COUNT = 200
 
 # Open a connection to the store in the working folder.
 function open_store()

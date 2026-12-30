@@ -50,7 +50,8 @@ process of its own. At most 8 run at the same time, and fewer with fewer cores o
 `/proc/<pid>/smaps_rollup`. A page that many processes share counts in each one only for its part, so a fork that only reads the memory of its parent
 adds little. A process that still uses the memory of its parent, because its own program did not start yet, adds nothing. The runner reads this file only for the processes of the test files, because one read takes about 0.4 ms. [Workers.jl](../../test/Workers.jl) starts the processes. When one reaches
 its limit, the answer says which test ran and in which lines. When the memory of the machine is
-full, the system ends a process. Such a file runs again when there is room, at most two more times. Each process has a group of its own for the processes that it starts, such as a server. This group ends
+full, the system ends a process with the signal 9, or a program that guards the memory, such as `earlyoom`, ends it with the signal 15. Such a file runs again when there is room, at most two more times, and
+the answer has a line for each try before: `the file ran again, because the try 1 ended with the signal 15, as a program that guards the memory does`. Each process has a group of its own for the processes that it starts, such as a server. This group ends
 with the file, and also when someone stops the command. A path in place of a name runs a file that is not a part of the tests, with all
 the helpers.
 
@@ -201,7 +202,8 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 | 3 | GitHub gave no result | look at the state of GitHub, and start again |
 
 - **A red branch leaves the queue,** and the branches behind it enter again without it. So they need the time of two runs. The command also stops the run of
-  an entry that left the queue. GitHub refuses this for a login that can only read. Then the command says so, the jobs that work go on to their end, and each later job ends at its first step.
+  an entry that left the queue. GitHub refuses this for a login that can only read, so the command takes the login of the owner of the repository when `gh` has it on this computer, only for this stop.
+  Without it, the command says that GitHub refused. Then the jobs that work go on to their end, and each later job ends at its first step.
 - **An entry can be red before the entry in front of it has a result.** The command then ends too, and names the entry in front. When that one does not pass either, the fault can be there: start your command again.
 - **A branch that has commits of a red branch does not enter again by itself.** It would bring the fault to `main`, tested only with its own comparisons. The command stops and names the red branch and
   the commits. Merge the repair into your branch, and start the command again. The command also stops when the other branch left without a result and is not back in the queue. Commits that are on `main`, or in an
@@ -333,6 +335,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `LanguagePrograms.gl`, `NumberProgram.gl`, `FullStackProgram.gl` | the programs of the tests of the language in Giulia. The tests have the results that stock Julia gave, and the kind `language` of [comparison/](#the-comparison-with-stock-julia-by-commands) asks stock Julia again. |
 | `Explaining.gl`, `GitUse.gl`, `StoreUse.gl`, `ProcessUse.gl` | more helpers of the tests of the server in Giulia: the first difference in a report of `explain`; a repository, another writer and a `git` with faults; the blocks of the code file; an edit that runs in a process of its own, and what the system says about a process ([below](#a-test-of-the-server-in-giulia)) |
 | `Checking.gl` | the helpers of the tests of the checker in Giulia: the check of each definition of a program and of each slot without a definition that it needs, as `check_program` of `src/Questions.jl` makes it, and the comparison with expected errors, types, messages and called slots |
+| `Editing.gl` | the helpers of the tests that edit a program in the memory in Giulia: a text for some definitions or for the whole program, and why the edit is refused |
 | `WindowProgram.gl` | a program that draws into a window of SDL2. Its function `show_window` opens the window on the screen. |
 | `AddressState.jl`, `OpenValueProgram.jl` | programs for the tests of both servers: a state with a symbol and addresses of C, tests that use the memory of C, and edits of values of open types and of addresses for a report |
 | `OutputProgram.jl` | a program whose tests write to the standard output and read the standard input |
@@ -665,7 +668,7 @@ A random edit can miss what the kind compares: an edit that breaks the start fun
 table of the kinds in [run-comparisons.jl](../../test/run-comparisons.jl) can name a count and its least mean for a round, and the comparison does not pass with a smaller mean.
 
 The last line of a comparison has its memory: the most memory of a process, the number of processes at the same time, the least free memory of the machine, and how many processes
-the system ended. The system ends a process when the memory is full, and the command then runs it again, at most two times. So a number over 0 there says that the kind
+ended because the memory was full. The system or a program that guards the memory ends such a process, and the command then runs it again, at most two times. So a number over 0 there says that the kind
 needs fewer processes at the same time, also when no round has a fault. A runner of GitHub has 16 GB for up to 4 processes.
 
 Two rounds of `conditions` used 1,343 MB in a process, so a job with 5 GB is enough for a few rounds. But a random edit can make a test that fills the memory, and such a test has 4 GB before the run process

@@ -109,10 +109,17 @@ function find_constant_type!(checker::FunctionChecker, node::Node)
     return find_method_result_type!(checker, node, get_value_slot(checker.program.names, node.name))
 end
 
-# The rules of the method of a computed constant: it needs no value of a constant that needs this one, and it has no effect outside of the program and the same
+# The rules of the method of a computed constant: it comes back, it needs no value of a constant that needs this one, and it has no effect outside of the program and the same
 # result each time. The run finds a circle that goes through a call of an open value, and at the safety level 2 what the compiler can not say.
 function check_constant!(checker::FunctionChecker)
     program = checker.program
+    statements = checker.tree.children[3].children
+    value = statements[length(statements)].children[1]
+    if value.kind == NODE_STOP                # the check puts a stop in the place of a value that never comes
+        insert_check_error!(checker, value, combine_texts(["the computation of the constant ", get_text(program.names, get_constant_name(program, checker.slot)),
+            " never comes back, so the constant has no value"]))
+        return
+    end
     members = read_lines(program, ask(program, ASK_CYCLE, checker.slot))
     circle = Int[]
     if program.worker.needed == 0 && length(members) > 0

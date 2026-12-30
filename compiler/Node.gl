@@ -227,11 +227,23 @@ function list_given_places(node::Node)
     return [node.children[1]]
 end
 
-# The names of the variables that an assignment gives a value. A name such as `_` is no variable.
+# Whether a node itself gives a variable a value: an assignment, a `try` with a name for its exception, or a local function. The nodes in it do not count.
+function gives_variable(node::Node)
+    if node.kind == NODE_ASSIGNMENT
+        return node.children[1].kind == NODE_NAME || node.children[1].kind == NODE_TUPLE
+    end
+    return (node.kind == NODE_TRY || node.kind == NODE_CLOSURE) && node.name != 0
+end
+
+# The names of the variables that a node itself gives a value (`gives_variable`). A name such as `_` is no variable.
 function list_given_names(names::TextTable, node::Node)
     found = Int[]
-    target = node.children[1]
-    if target.kind != NODE_NAME && target.kind != NODE_TUPLE
+    if !gives_variable(node)
+        return found
+    elseif node.kind != NODE_ASSIGNMENT
+        if !is_unused_name(names, node.name)
+            push!(found, node.name)
+        end
         return found
     end
     for place in list_given_places(node)

@@ -1083,18 +1083,23 @@ function answer_show(store::Store, holder::Holder, branch::String, references::V
     return make_answer(true, writer)
 end
 
-# The one thing with a text that a request means. The text of a thing that the call of a macro defines is the call.
-function find_shown_thing(bound::BoundProgram, reference::String)
-    link = bound.program.store
+# The one thing that a request means.
+function find_one_thing(bound::BoundProgram, reference::String)
+    store = bound.program.store.store
     things = find_things(bound, reference)
     if length(things) == 0
-        refuse_request(link.store, combine_texts(["the program has no ", reference]))
+        refuse_request(store, combine_texts(["the program has no ", reference]))
     elseif length(things) > 1
-        refuse_request(link.store, combine_texts(["more than one thing has the name ", reference, ": ", list_things(bound, things)]))
+        refuse_request(store, combine_texts(["more than one thing has the name ", reference, ": ", list_things(bound, things)]))
     end
-    index = get_defining_thing(bound, things[1])
+    return things[1]
+end
+
+# The one thing with a text that a request means. The text of a thing that the call of a macro defines is the call.
+function find_shown_thing(bound::BoundProgram, reference::String)
+    index = get_defining_thing(bound, find_one_thing(bound, reference))
     if load_thing!(bound, index).content == ""
-        refuse_request(link.store, combine_texts([reference, " has no text of its own"]))
+        refuse_request(bound.program.store.store, combine_texts([reference, " has no text of its own"]))
     end
     return index
 end

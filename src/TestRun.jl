@@ -16,9 +16,10 @@ are those of `Outcome` in `runtime/Runtime.h`.
 
 """
 How long the outcome of a run holds, as in `runtime/TestRun.c`: until a name of the record of the test changes; the same, but the run used something outside of the
-program, or a search for free memory made a `WeakRef` empty; or only for the run, because the stack was full, or because the record can not name each selection.
+program, or a search for free memory made a `WeakRef` empty; or only for the run. The run did not come to the end of its work, the stack was full, the names of the
+types that it made have more than 256 KB together (`KEPT_NAME_LIMIT` in `runtime/Runtime.h`), or the record can not name each type that it used.
 """
-@enum Validity result_stays result_can_be_old result_for_one_run
+@enum Validity result_stays result_can_be_old result_for_one_run result_of_full_stack result_of_long_names result_of_unnamed_type
 
 """
 Why a run stopped, as data: the kind of the fault, the slot of the method of a broken condition with the place of the condition in its part, and

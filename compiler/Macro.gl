@@ -290,15 +290,6 @@ function parse_code_part!(parser::Parser)::Node
     return node
 end
 
-# Whether a value is the body of a closure, `x -> value`.
-function is_behind_arrow(parser::Parser)
-    place = parser.place - 1
-    while place > 1 && parser.tokens[place].kind == TOKEN_NEW_LINE
-        place = place - 1
-    end
-    return place > 0 && is_sign(parser.tokens[place], NAME_ARROW)
-end
-
 # The block from a `begin` or a `quote` to its `end`.
 function parse_code_block!(parser::Parser)::Node
     start = take_token!(parser)
@@ -536,8 +527,7 @@ end
 function check_code_alone!(reading::Reading, node::Node)
     reader = make_path_reader(reading, false)
     assigned = Bool[]
-    enter_path_scope!(reader, assigned, node, 0)
-    add_block_variables!(reader, assigned, node)
+    add_scope_variables!(reader, assigned, node, 0)
     check_expression!(reader, node, assigned)
 end
 
@@ -603,8 +593,7 @@ function check_quote!(reader::PathReader, node::Node, assigned::Vector{Bool})
     code = node.children[1]
     code_reader = make_path_reader(reading, false)
     code_assigned = Bool[]
-    enter_path_scope!(code_reader, code_assigned, code, 0)
-    add_block_variables!(code_reader, code_assigned, code)
+    add_scope_variables!(code_reader, code_assigned, code, 0)
     check_code_part!(code_reader, code, code_assigned)
     reading.is_in_code = was_in_code
     reading.holds_definitions = held_definitions
@@ -890,13 +879,17 @@ function print_code_only!(printer::Printer, node::Node, rest::Int)
         print!(printer, "(")
         print_simple_statement!(printer, node, rest + 1)
         print!(printer, ")")
-    elseif has_own_lines(node) || node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
+    elseif has_own_lines(node) || node.kind == NODE_CLOSURE && !is_short_value(printer, node)
         indent = printer.indent
         printer.indent = get_line_indent(printer)
-        # Without parentheses, a function with a name is a definition of the program.
+        # Directly in the code and without parentheses, `function name(x) … end` is a definition of the program. In a block there, the parentheses change nothing.
         is_local_function = node.kind == NODE_CLOSURE && node.name != 0
-        if is_local_function
+        is_enclosed = is_local_function && find_note(printer, node, NOTE_FORM) != "begin"
+        if is_enclosed
             print!(printer, "(")
+            print_mark!(printer, node)
+            print_long_function!(printer, node)
+        elseif is_local_function
             print_construct!(printer, node)
         else
             print_unmarked_construct!(printer, node)
@@ -908,7 +901,7 @@ function print_code_only!(printer::Printer, node::Node, rest::Int)
         while printer.line_start > 0 && printer.bytes[printer.line_start] != UInt8(10)
             printer.line_start = printer.line_start - 1
         end
-        if is_local_function
+        if is_enclosed
             print!(printer, ")")
         end
     else
@@ -936,7 +929,8 @@ function print_code_statements!(printer::Printer, block::Node)
         end
         if is_long_local_function(printer, statement)
             print_statement_start!(printer, statement)
-            print_local_function!(printer, statement)
+            print_mark!(printer, statement)
+            print_function_with_begin!(printer, statement)
         else
             print_statement!(printer, statement)
         end
@@ -945,22 +939,25 @@ function print_code_statements!(printer::Printer, block::Node)
     printer.indent = printer.indent - 4
 end
 
+# Whether a statement of a block is a local function that needs the form `name(x) = begin … end`, also without a note about its form. Directly in the code for a macro, `function name(x) … end` is
+# a definition of the program.
 function is_long_local_function(printer::Printer, node::Node)
-    return node.kind == NODE_CLOSURE && node.name != 0 && !is_short_closure(printer, node)
+    return node.kind == NODE_CLOSURE && node.name != 0 && !is_short_closure(printer, node) && find_note(printer, node, NOTE_FORM) != "function"
 end
 
-# Print a local function that is a statement of a block as `name(x) = begin … end`, with the end of its last line. There, `function name(x) … end` is a definition of the program.
-function print_local_function!(printer::Printer, node::Node)
-    print_mark!(printer, node)
+# Print a function as `name(x) = begin … end`, with the end of its last line.
+function print_function_with_begin!(printer::Printer, node::Node)
+    if has_noinline(node)
+        print!(printer, "@noinline ")
+    end
     print_function_name!(printer, node)
     print_signature_rest!(printer, node, 8)
     print!(printer, " = begin")
-    end_line!(printer)
+    end_node_line!(printer, node)
     print_code_statements!(printer, node.children[3])
     print_spaces!(printer, printer.indent)
     print!(printer, "end")
-    # The reader gives a comment behind the `begin` to the line above the function.
-    end_node_line!(printer, node)
+    end_line!(printer)
 end
 
 function is_long_definition(node::Node)

@@ -125,8 +125,8 @@ const CONSTRUCTOR_ERRORS = [
 @testset "the errors of a call of a constructor with types in braces" begin
     @test [body => found for (body, expected) in CONSTRUCTOR_ERRORS for found in [find_body_errors(body, CONSTRUCTOR_METHODS)] if found != [expected]] == []
     # The same limit for a call whose types only the run knows.
-    @test only(find_stops(CONSTRUCTOR_METHODS, ["Frame{Int,String}(hide(1), hide(\"a\"))"])) == "the call Frame{Int,String}(Any, Any) fits Frame{Int,String}(Int, String) and " *
-          "Frame{Int,String}(Vararg{Any}) with the types of its values, $NO_WINNER; Julia can prefer one of them, and the language does not know which one"
+    @test only(find_stops(CONSTRUCTOR_METHODS, ["Frame{Int,String}(hide(1), hide(\"a\"))"])) == NO_WINNER_FACT * "the call Frame{Int,String}(Any, Any) fits Frame{Int,String}(Int, String) and " *
+          "Frame{Int,String}(Vararg{Any}) with the types of its values, $NO_WINNER"
 end
 
 # `Crate` has only the constructor of the struct. `Shelf` and `Tray` also have methods for some types, and `Sack` has one for each type.

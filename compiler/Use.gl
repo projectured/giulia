@@ -30,12 +30,12 @@ function collect_type_parameters(tree::Node)
     return names
 end
 
-# The names that have a meaning only in a definition: its type parameters, the arguments of a function, and each name that gets a value. In the call of a macro, these are the
-# names that get a value in its parts.
+# The names that have a meaning only in a definition: its type parameters, the arguments of a function, and each name that gets a value outside the loops and the parts of a `try` in it. In
+# the call of a macro, these are the names that get a value in its parts.
 function collect_definition_variables(names::TextTable, tree::Node)
     variables = collect_type_parameters(tree)
     if tree.kind == NODE_MACRO_CALL
-        collect_variables!(variables, names, tree)
+        add_block_names!(variables, names, tree)
     end
     if tree.kind == NODE_FUNCTION
         for argument in tree.children[1].children
@@ -43,9 +43,24 @@ function collect_definition_variables(names::TextTable, tree::Node)
                 push!(variables, get_argument(argument).name)
             end
         end
-        collect_variables!(variables, names, tree.children[3])
+        add_block_names!(variables, names, tree.children[3])
     end
     return variables
+end
+
+# Add the variables that a block makes outside the scopes in it.
+function add_block_names!(variables::Vector{Int}, names::TextTable, block::Node)
+    collect_names!(variables, names, block, SCOPE_NAMES)
+end
+
+# Add the variables of a part of a node that is a scope of its own (`is_scope_part`): those of the block, and the variable of the `for` or of the `catch`.
+function add_scope_part_names!(variables::Vector{Int}, names::TextTable, node::Node, index::Int)
+    if node.kind == NODE_FOR
+        add_loop_variables!(variables, node)
+    elseif node.kind == NODE_TRY && index == 2 && node.name != 0
+        push!(variables, node.name)
+    end
+    add_block_names!(variables, names, node.children[index])
 end
 
 # The variables of a closure: those that it sees around it, its arguments, and each other name that gets a value in it.
@@ -60,7 +75,7 @@ function collect_closure_variables(names::TextTable, node::Node, outer::Vector{I
             end
         end
     end
-    collect_variables!(variables, names, node.children[3])
+    add_block_names!(variables, names, node.children[3])
     return variables
 end
 
@@ -75,7 +90,7 @@ function add_loop_variables!(variables::Vector{Int}, part::Node)
     end
 end
 
-# Add the variables of each closure, of each list from a rule, of each `let` and of each `local` in a node, and those of each definition in the call of a macro.
+# Add the variables of each closure, of each list from a rule, of each `let`, of each loop and of each part of a `try` in a node, and those of each definition in the call of a macro.
 function add_inner_variables!(variables::Vector{Int}, names::TextTable, node::Node)
     if node.kind == NODE_CLOSURE
         for name in collect_closure_variables(names, node, Int[])
@@ -91,22 +106,23 @@ function add_inner_variables!(variables::Vector{Int}, names::TextTable, node::No
     elseif node.kind == NODE_LIST_RULE
         part = node.children[2]
         while part.kind != NODE_ADD
-            collect_variables!(variables, names, part.children[1])
+            add_block_names!(variables, names, part.children[1])
             add_loop_variables!(variables, part)
             part = part.children[2].children[1]
         end
-        collect_variables!(variables, names, part.children[1])
+        add_block_names!(variables, names, part.children[1])
     elseif node.kind == NODE_LET
         for variable in get_new_variables(node)
             add_new_names!(variables, names, variable)
         end
         collect_value_names!(variables, names, node)
-        collect_variables!(variables, names, node.children[2])
-    elseif node.kind == NODE_LOCAL
-        collect_local_names!(variables, names, node)
+        add_block_names!(variables, names, node.children[2])
     end
-    for child in node.children
-        add_inner_variables!(variables, names, child)
+    for index in 1:length(node.children)
+        if is_scope_part(node, index)
+            add_scope_part_names!(variables, names, node, index)
+        end
+        add_inner_variables!(variables, names, node.children[index])
     end
 end
 
@@ -121,7 +137,7 @@ end
 function collect_value_names!(variables::Vector{Int}, names::TextTable, node::Node)
     for variable in get_new_variables(node)
         if variable.kind == NODE_ASSIGNMENT
-            collect_variables!(variables, names, variable.children[2])
+            add_block_names!(variables, names, variable.children[2])
         end
     end
 end
@@ -298,7 +314,7 @@ function add_restriction_uses!(uses::Vector{Use}, names::TextTable, node::Node)
     end
 end
 
-# Add the uses in a part of a definition. `variables` are the variables that the part sees. A `local` adds its names up to the end of the scope that it stands in.
+# Add the uses in a part of a definition. `variables` are the variables that the part sees. The block of a loop and each part of a `try` see also their own variables.
 function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, variables::Vector{Int})
     if node.kind == NODE_EMPTY_ARRAY
         add_type_uses!(uses, names, node.children[1], variables)
@@ -310,12 +326,12 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         inner = copy(variables)
         part = node.children[2]
         while part.kind != NODE_ADD
-            collect_variables!(inner, names, part.children[1])
+            add_block_names!(inner, names, part.children[1])
             collect_block_uses!(uses, names, part.children[1], inner)
             add_loop_variables!(inner, part)
             part = part.children[2].children[1]
         end
-        collect_variables!(inner, names, part.children[1])
+        add_block_names!(inner, names, part.children[1])
         collect_block_uses!(uses, names, part.children[1], inner)
         return
     elseif node.kind == NODE_NAME
@@ -353,12 +369,10 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         for variable in get_new_variables(node)
             add_new_variable_uses!(uses, names, variable, inner)
         end
-        collect_variables!(inner, names, node.children[2])
+        add_block_names!(inner, names, node.children[2])
         collect_block_uses!(uses, names, node.children[2], inner)
         return
     elseif node.kind == NODE_LOCAL
-        # The value of a `local` sees no older variable or thing with the name.
-        collect_local_names!(variables, names, node)
         for variable in node.children
             add_new_variable_uses!(uses, names, variable, variables)
         end
@@ -441,13 +455,16 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         return
     end
     for index in 1:length(node.children)
-        count = length(variables)
-        collect_block_uses!(uses, names, node.children[index], variables)
         if is_scope_part(node, index)
-            # The variables of each `local` in this scope end here.
+            count = length(variables)
+            add_scope_part_names!(variables, names, node, index)
+            collect_block_uses!(uses, names, node.children[index], variables)
             while length(variables) > count
                 pop!(variables)
             end
+        elseif node.kind != NODE_FOR || index == 1
+            # The third part of `for (name, other) in values` holds the names of its variables.
+            collect_block_uses!(uses, names, node.children[index], variables)
         end
     end
 end
@@ -498,7 +515,7 @@ end
 function collect_quote_variables(names::TextTable, node::Node)
     code = node.children[1]
     variables = Int[]
-    collect_variables!(variables, names, code)
+    add_block_names!(variables, names, code)
     found = Use[]
     collect_block_uses!(found, names, code, variables)
     for use in found

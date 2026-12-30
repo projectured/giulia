@@ -221,8 +221,8 @@ function run_round(compare, seed)
     print_result(seed, join(("$name=$count" for (name, count) in pairs(counts)), ' '))
 end
 
-"How many processes the system ended, as it does when the memory is full. The last try of a job ends in another way, or it is the third one."
-count_ended_processes(results) = sum(result -> result.tries - 1 + (result.fault == ENDED_BY_SYSTEM), results)
+"How many processes ended because the memory was full. The last try of a job ends in another way, or it is the third one."
+count_ended_processes(results) = sum(result -> length(result.old_faults) + (result.fault in FAULTS_OF_FULL_MEMORY), results)
 
 """
 Run the rounds with some seeds in many processes. Print the seed of each round with a difference, for the first one also what it printed,

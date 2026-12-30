@@ -351,6 +351,7 @@ const SPREAD_CALLS = [
     "Point((1, 2)...).y", "Couple((1, 2)...).b", "Couple{Int}((1, 2)...).b", "Point((hide(1), hide(2.0))...).x", "Point((1.5, 2)...)",
     "string((1, \"a\", 'b')...)", "length(((1, 2),)...)", "ncodeunits((\"abc\",)...)", "iterate(([4, 5], 2)...)", "Int((2.0,)...)",
     "(+)((1, 2)...)", "(+)(1, (2, 3.5)...)", "(-)((5,)...)", "(-)((5, 3)...)", "(÷)((7, 0)...)", "(%)((-7, 3)...)", "(<)((hide(1), 2)...)", "(==)((1, hide(1.0))...)", "(!)((true,)...)", "(+)((1, hide(\"a\"))...)",
+    "+((1, 2)...)", "+(1, (2, 3.5)...)", "-((5,)...)", "-((5, 3)...)", "-((5, 3)...)^2 + 1", "*(2, (3,)...)", "<((hide(1), 2)...)", "!((true,)...)", "+((1, hide(\"a\"))...)",
     "push!((Stack([5]), 2)...).items", "list_items()", "fail(0)", "fail(1)", "count_down(5, 0)"]
 
 @testset "a call with a list whose count the compiler knows" begin
@@ -367,10 +368,13 @@ const SPREAD_ERRORS = [
     "error((\"a\", 1)...)" => "`error` needs 1 values",
     "return (+)((1,)...)" => "`+` needs two values",
     "return (+)([1, 2]...)" => "the call of `+` with a list whose count only the run knows is not in the language yet",
+    "return +([1, 2]...)" => "the call of `+` with a list whose count only the run knows is not in the language yet",
     "return pair(nothing...)" => "`...` needs a tuple, a pair, an array, a text, a character, a number or a value with an `iterate`, nothing gives Nothing"]
 
 @testset "the errors of a call with a list" begin
     @test [body => found for (body, expected) in SPREAD_ERRORS for found in [find_body_errors(body, SPREAD_METHODS)] if found != [expected]] == []
+    # An operator that is no function has its error in the reader.
+    @test_throws "`===((1, 2)...)`: the call of `===` with a list is not in the language yet; give it each value" find_body_errors("return ===((1, 2)...)", SPREAD_METHODS)
 end
 
 # Lists whose count only the run knows. `pass(…)` gives a call each number of values.
@@ -562,8 +566,7 @@ const SHARED_LISTS = """
         return rate(items...)
     end
     """
-const NO_WINNER_END = "Julia can prefer one of them, and the language does not know which one"
-const NO_WINNER = ", and none of them accepts fewer types; $NO_WINNER_END"
+const NO_WINNER = ", and none of them accepts fewer types"
 const SHARED_CALLS = [
     "pass_marks()" => "the call mark() fits mark(Vararg{Int}) and mark(Vararg{String})", "mark(Int[]...)" => "the call mark() fits mark(Vararg{Int}) and mark(Vararg{String})",
     "pass_rates(1, 2, 3)" => "a list fits rate(Any, Vararg{Int}) and rate(Int, Vararg{Any})", "rate(1, [2, 3]...)" => "a list fits rate(Any, Vararg{Int}) and rate(Int, Vararg{Any})"]
@@ -574,7 +577,7 @@ const SHARED_CALLS = [
     @test find_call_differences(SHARED_LISTS, calls) == []
     program = compile_program(VALUES_START * SHARED_LISTS * make_runs(first.(SHARED_CALLS)))
     results = run_calls(program, ["run_$index" => "" for index in eachindex(SHARED_CALLS)])
-    @test [result.text for result in results] == [expected * NO_WINNER for (_, expected) in SHARED_CALLS]
+    @test [result.text for result in results] == [NO_WINNER_FACT * expected * NO_WINNER for (_, expected) in SHARED_CALLS]
     # No `catch` takes such an end.
     @test all(result -> result.outcome == Giulia.stopped, results)
 end
@@ -654,7 +657,7 @@ make_open_callers(names) = join("""
     @test find_call_differences(methods, make_calls(UNION_ORDER_NAMES)) == []
     # Where Julia throws a `MethodError` because none of the two wins, the run can end with the reason.
     differences = find_call_differences(methods, make_calls(NO_ORDER_NAMES))
-    @test filter(((_, expected, result),) -> expected[2] != "MethodError" || !endswith(result.text, NO_WINNER_END), differences) == []
+    @test filter(((_, expected, result),) -> expected[2] != "MethodError" || !is_no_winner(result.text), differences) == []
     # The compiler knows each type, and the call has a winner.
     exact = ["name(1)", "name(\"a\")", "name(\"a\", \"b\")", "name(\"a\", 2)", "grow(1)", "grow(1, 2)", "meet(1, nothing)", "meet(nothing, 1, 2)", "pair(1, 2)", "pair(1, 2, 3)", "wide(1)", "wide(1, \"b\")"]
     @test find_call_differences(UNION_ORDERS, exact) == []

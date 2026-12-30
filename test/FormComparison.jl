@@ -36,7 +36,7 @@ compiler can read one.
 function compute_ready_tables(folder, contents)
     changes = Dict{Int,Vector{NTuple{3,Any}}}()
     for (program, thing, part, version) in run_store_query(folder, """SELECT program, things.text, part, versions.text FROM changes
-            JOIN texts AS things ON things.number = thing LEFT JOIN texts AS versions ON versions.number = version AND part != 4""")
+            JOIN texts AS things ON things.number = thing LEFT JOIN texts AS versions ON versions.number = version AND part NOT IN (4, 10)""")
         push!(get!(changes, program, []), (thing, part, something(version, "")))
     end
     programs, definitions, places = Dict(0 => Dict{Tuple{String,Int},String}()), Set{Tuple{String,NTuple{5,String}}}(), Set{NTuple{3,String}}()

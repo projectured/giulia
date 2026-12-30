@@ -325,3 +325,8 @@ function bswap₉₆₂₄(number::N)::N where {N<:Union{Int,Int16,Int32,UInt16,
     end
     return result
 end
+
+# Whether Julia defines a type as a number of bits, as `Int`, `Char` and `Ptr{Int}`. So it is no struct, no abstract type and no union. A value that is no type gives `false`.
+function isprimitivetype₉₆₈₇(type)::Bool
+    return type isa Type && isconcretetype(type) && !isstructtype(type)
+end

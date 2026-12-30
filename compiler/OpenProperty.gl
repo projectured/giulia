@@ -96,6 +96,9 @@ end
 # method gives its argument `name` another value.
 function find_property_code(program::Program, name::Int, struct_type::Int, field::Int, types::Vector{Int})
     names = program.names
+    if !has_layout(program, struct_type)
+        return 0                             # an edit took the struct away
+    end
     layout = ask_fields(program, struct_type)
     own_field = find_struct_field(program, ask_shown_name(program, field), struct_type).field
     if own_field == 0 || name == NAME_GETPROPERTY && !layout.has_getproperty || name == NAME_SETPROPERTY && !layout.has_setproperty

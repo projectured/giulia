@@ -20,7 +20,9 @@ const PROGRAM_OF_RESULTS = raw"""
     # Without a list of commits, the command asks for the page or the log of a run.
     case "$*" in
       "run list "*headSha*) ;;
-      "run cancel "*) echo "$3" >> stopped; [ ! -e refused ]; exit ;;
+      "run cancel "*) echo "$3 $GH_TOKEN" >> stopped; [ ! -e refused ]; exit ;;
+      "repo view "*) echo owner; exit 0 ;;
+      "auth token -u "*) echo "login-of-$4"; exit 0 ;;
       "api "*/runs/*/jobs*) commit=${2#*/runs/}; git -C github ls-tree --name-only "${commit%%/*}^2" | grep -qxFf faulty && echo true; exit 0 ;;
       *) echo "the page of the run"; exit 0 ;;
     esac
@@ -130,7 +132,8 @@ read_state(run_git) = (; files = split(run_git("ls-tree", "--name-only", "origin
             @test code == 1 && startswith(text, "the tests of queue/5-faulty did not pass\nqueue/3-facts before it has no result yet. ") &&
                   endswith(text, "the page of the run\nGitHub did not stop the run $(first(runs)), so its jobs that work now go on to their end\n")
             @test contains(readline(tasks), "GitHub did not stop the run $(last(runs))") && contains(readline(tasks), "so tasks enters again") && contains(readline(tasks), "is entry 2 of the queue")
-            @test readlines(joinpath(folder, "stopped")) == runs && read_state(run_git).files == ["start"]
+            # The stop of a run has the login of the owner of the repository.
+            @test readlines(joinpath(folder, "stopped")) == runs .* " login-of-owner" && read_state(run_git).files == ["start"]
             hold()
             @test finish(facts).code == finish(tasks).code == 0 && read_state(run_git) == (; files = ["facts", "start", "tasks"], entries = [])
         end

@@ -313,7 +313,13 @@ end
 # Print a definition, a field or a statement.
 function print_statement!(printer::Printer, node::Node)
     print_statement_start!(printer, node)
-    print_construct!(printer, node)
+    if node.kind == NODE_CLOSURE && node.name != 0 && find_note(printer, node, NOTE_FORM) == "function"
+        # Directly in the code for a macro, `function g(x) … end` is a local function only in parentheses. They are right in each block there.
+        print_code_only!(printer, node, 0)
+        end_line!(printer)
+    else
+        print_construct!(printer, node)
+    end
 end
 
 # Print the lines above a statement and the spaces of its first line.
@@ -342,12 +348,14 @@ function print_unmarked_construct!(printer::Printer, node::Node)
         print!(printer, "struct ")
         print_type_head!(printer, node)
         print_body!(printer, node, get_field_block(node))
-    elseif is_written_function(node) && !is_short_method(printer, node) || node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
-        if has_noinline(node)
-            print!(printer, "@noinline ")
-        end
-        print_signature!(printer, node)
-        print_body!(printer, node, node.children[3])
+    elseif is_code_construct(node) || node.kind == NODE_CLOSURE && node.name == 0 && find_note(printer, node, NOTE_FORM) == "begin"
+        # The comment of the node stands in its first line.
+        print_unmarked_statement!(printer, node, 0)
+        end_line!(printer)
+    elseif (node.kind == NODE_CLOSURE || is_written_function(node)) && find_note(printer, node, NOTE_FORM) == "begin"
+        print_function_with_begin!(printer, node)
+    elseif is_written_function(node) && !is_short_method(printer, node) || node.kind == NODE_CLOSURE && !is_short_closure(printer, node) && !has_arrow_block(printer, node)
+        print_long_function!(printer, node)
     elseif node.kind == NODE_IF && node.name == 0
         print_branch!(printer, node, "if ")
         print_end!(printer)
@@ -365,14 +373,19 @@ function print_unmarked_construct!(printer::Printer, node::Node)
         print!(printer, "for ")
         block = print_loop_heads!(printer, node)
         print_body!(printer, node, block)
-    elseif is_code_construct(node)
-        # The comment of the node stands in its first line.
-        print_unmarked_statement!(printer, node, 0)
-        end_line!(printer)
     else
         print_unmarked_statement!(printer, node, 0)
         end_node_line!(printer, node)
     end
+end
+
+# Print a function as `function name(x) … end`, with the end of its last line.
+function print_long_function!(printer::Printer, node::Node)
+    if has_noinline(node)
+        print!(printer, "@noinline ")
+    end
+    print_signature!(printer, node)
+    print_body!(printer, node, node.children[3])
 end
 
 function print_mark!(printer::Printer, node::Node)
@@ -1210,7 +1223,10 @@ end
 # Whether the text of a value or of a part of a macro call ends with an `@async` or a mark without parentheses, which take what follows them. A `return` outside of a closure
 # has parentheses of its own.
 function ends_with_async(printer::Printer, node::Node)::Bool
-    if node.kind == NODE_CLOSURE && is_short_closure(printer, node)
+    if node.kind == NODE_CLOSURE && find_note(printer, node, NOTE_FORM) == "return"
+        # `(x -> return value)` has them too.
+        return false
+    elseif node.kind == NODE_CLOSURE && (is_short_closure(printer, node) || find_note(printer, node, NOTE_FORM) == "->")
         statement = node.children[3].children[1]
         if statement.kind == NODE_RETURN && length(statement.children) == 1 && find_note(printer, statement, NOTE_MARK) == ""
             return ends_with_async(printer, statement.children[1])
@@ -1364,7 +1380,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_call_values!(printer, parts, 1, rest)
     elseif node.kind == NODE_LIST_CALL && node.name != 0
         if is_method_operator(node.name)
-            # `(+)(pair...)`: the parser takes no list directly behind an operator.
+            # `+(pair...)` and `(+)(pair...)` are the same call, and this is its text.
             print!(printer, "(")
             print_name!(printer, node.name)
             print!(printer, ")")
@@ -1466,7 +1482,11 @@ function is_short_keyword(node::Node)
 end
 
 function print_call!(printer::Printer, node::Node, rest::Int)
-    if node.name == NAME_MINUS && length(node.children) == 1
+    if length(node.children) > 0 && node.children[1].kind == NODE_CLOSURE && find_note(printer, node.children[1], NOTE_FORM) == "do"
+        # `|>(f) do x … end` in code for a macro: between two values, no function is a `do` block.
+        print_name!(printer, node.name)
+        print_call_values!(printer, node.children, 1, rest)
+    elseif node.name == NAME_MINUS && length(node.children) == 1
         # `-1` is a number, and `-(1)` is the minus before a number.
         value = node.children[1]
         print!(printer, "-")
@@ -1575,19 +1595,47 @@ function print_do_arguments!(printer::Printer, arguments::Vector{Node})
     end
 end
 
-# Whether the closure that a call gets first is a `do` block. The line of a `do` takes no default value.
+# Whether the closure that a call gets first is a `do` block. The line of a `do` takes no default value. In code for a macro, the note names the written form.
 function is_do_block(printer::Printer, node::Node)
-    return node.kind == NODE_CLOSURE && !is_short_closure(printer, node) && count_required_arguments(printer.names, node) == length(node.children[1].children)
+    if node.kind != NODE_CLOSURE
+        return false
+    end
+    form = find_note(printer, node, NOTE_FORM)
+    if form != ""
+        return form == "do"
+    end
+    return !is_short_closure(printer, node) && count_required_arguments(printer.names, node) == length(node.children[1].children)
 end
 
-# Print a closure as `x -> value`, or as `function (x) … end` with its block in lines of its own.
+# Print a closure as `x -> value`, or as `function (x) … end` with its block in lines of its own. In code for a macro, a note names the written form.
 function print_closure!(printer::Printer, node::Node, rest::Int)
-    if !is_short_closure(printer, node)
+    form = find_note(printer, node, NOTE_FORM)
+    if form == "begin"
+        indent = get_line_indent(printer)
+        print_arrow_arguments!(printer, node)
+        print!(printer, " begin")
+        print_closure_block!(printer, node, indent)
+    elseif form == "return"
+        # Without the parentheses, Julia reads `x -> return x, 1` as the return of a tuple.
+        print!(printer, "(")
+        print_short_closure!(printer, node, rest + 1)
+        print!(printer, ")")
+    elseif is_short_closure(printer, node)
+        print_short_closure!(printer, node, rest)
+    elseif form == "->"
+        # `x -> let … end`: the construct starts in the line of the `->`.
+        print_arrow_arguments!(printer, node)
+        print!(printer, " ")
+        print_arrow_value!(printer, node, rest)
+    else
         indent = get_line_indent(printer)
         print_signature!(printer, node)
         print_closure_block!(printer, node, indent)
-        return
     end
+end
+
+# Print the arguments of a closure and the `->` behind them.
+function print_arrow_arguments!(printer::Printer, node::Node)
     arguments = node.children[1].children
     if length(arguments) == 1 && arguments[1].name != 0 && arguments[1].children[1].name == NAME_ANY && !has_default_value(arguments[1])
         print_name!(printer, arguments[1].name)
@@ -1597,16 +1645,21 @@ function print_closure!(printer::Printer, node::Node, rest::Int)
         print!(printer, ")")
     end
     print!(printer, " ->")
+end
+
+# Print `x -> value`.
+function print_short_closure!(printer::Printer, node::Node, rest::Int)
+    print_arrow_arguments!(printer, node)
     count = length(printer.bytes)
     line_start = printer.line_start
     tried_line = printer.tried_line
     print!(printer, " ")
     if printer.is_flat
-        print_short_body!(printer, node.children[3].children[1], rest)
+        print_arrow_value!(printer, node, rest)
         return
     end
     printer.tried_line = line_start
-    print_short_body!(printer, node.children[3].children[1], rest)
+    print_arrow_value!(printer, node, rest)
     printer.tried_line = tried_line
     is_too_long = line_start != tried_line && is_line_too_long(printer, line_start)
     if is_too_long || printer.line_start != tried_line && get_width(printer) + rest > LINE_LIMIT
@@ -1615,7 +1668,17 @@ function print_closure!(printer::Printer, node::Node, rest::Int)
         printer.line_start = line_start
         end_line!(printer)
         print_spaces!(printer, printer.indent + 8)
-        print_short_body!(printer, node.children[3].children[1], rest)
+        print_arrow_value!(printer, node, rest)
+    end
+end
+
+# Print what stands behind the `->` of a short closure.
+function print_arrow_value!(printer::Printer, node::Node, rest::Int)
+    statement = node.children[3].children[1]
+    if find_note(printer, node, NOTE_FORM) == "return"
+        print_simple_statement!(printer, statement, rest)
+    else
+        print_short_body!(printer, statement, rest)
     end
 end
 
@@ -1652,12 +1715,31 @@ function is_short_method(printer::Printer, node::Node)
     return find_note(printer, node, NOTE_FORM) == "=" && has_short_block(printer, node.children[3]) && (node.children[2].kind == NODE_NONE || !has_type_parameters(node))
 end
 
+# Whether a closure in code for a macro is `x -> begin … end`, or `x ->` with another construct that has an `end`.
+function has_arrow_block(printer::Printer, node::Node)
+    if node.kind != NODE_CLOSURE || node.name != 0
+        return false
+    end
+    form = find_note(printer, node, NOTE_FORM)
+    return form == "begin" || form == "->" && !is_short_closure(printer, node)
+end
+
 # Whether the text of a closure is `x -> value`, or `name(x) = value` for a local function.
 function is_short_closure(printer::Printer, node::Node)
-    if node.name == 0 && (node.children[2].kind != NODE_NONE || find_note(printer, node, NOTE_BEHIND) != "")
+    form = find_note(printer, node, NOTE_FORM)
+    if form == "->"
+        return has_short_statement(node.children[3])
+    elseif form != ""
+        return form == "return"
+    elseif node.name == 0 && (node.children[2].kind != NODE_NONE || find_note(printer, node, NOTE_BEHIND) != "")
         return false
     end
     return has_short_block(printer, node.children[3])
+end
+
+# Whether a closure in a value has its text in one line. The comment behind its head has a place behind the statement `name(x) = value`, but not in a value such as `(name(x) = value;)`.
+function is_short_value(printer::Printer, node::Node)
+    return is_short_closure(printer, node) && find_note(printer, node, NOTE_BEHIND) == ""
 end
 
 # Whether the one statement of a block can stand in the line of the head, because no comment is in the block.
@@ -1672,7 +1754,7 @@ function has_long_part(printer::Printer, node::Node)
 end
 
 function find_long_part(printer::Printer, node::Node)::Bool
-    if node.kind == NODE_CLOSURE && !is_short_closure(printer, node) || node.kind == NODE_QUOTE && is_code_construct(node) || node.kind != NODE_BLOCK && has_own_lines(node)
+    if node.kind == NODE_CLOSURE && !is_short_value(printer, node) || node.kind == NODE_QUOTE && is_code_construct(node) || node.kind != NODE_BLOCK && has_own_lines(node)
         return true
     elseif node.kind == NODE_TEXT
         written = find_note(printer, node, NOTE_TEXT)
@@ -1695,7 +1777,9 @@ function print_conditional!(printer::Printer, node::Node, rest::Int)
     is_test_enclosed = takes_rest(test) && (!is_operation(test) || get_rank(test.name) < RANK_CONDITIONAL) || has_own_lines(test)
     print_value!(printer, test, is_test_enclosed, 2)
     print!(printer, " ?")
-    is_enclosed = !ends_with_jump(value) && (value.kind == NODE_ASSIGNMENT || is_conditional(value) || has_open_range(value) || ends_with_async(printer, value))
+    # In code for a macro, no operator stands behind the `end` of `x -> begin … end`.
+    is_enclosed = !ends_with_jump(value) && (value.kind == NODE_ASSIGNMENT || is_conditional(value) || has_open_range(value) || ends_with_async(printer, value) ||
+                  has_arrow_block(printer, value))
     print_next_value!(printer, value, is_enclosed, 2, " ", column)
     print!(printer, " :")
     print_next_value!(printer, other, other.kind == NODE_ASSIGNMENT, rest, " ", column)

@@ -113,7 +113,7 @@ find_program_number(send, branch) = match(r"^# program (\d+)", accept(send, "sho
                 accept(send, "branch", "edited", "main")
                 @test contains(last(send("delete", "main", "--from", "2", call)), "\"changes\": [{\"slot\": \"$call\", \"change\": \"removed\"}]")
                 @test !contains(show_branch(send, "main"), "function wrap end")
-                @test contains(last(send("set", "edited", "--from", "2"; input = "$call 100 function wrap end")), "\"changes\": [{\"slot\": \"$call\", \"change\": \"changed\"}]")
+                @test contains(last(send("set", "edited", "--from", "2"; input = "$call 100 function wrap end")), "\"changes\": [{\"slot\": \"$call\", \"change\": \"changed\", \"version\": {\"old\": 1, \"new\": 2}}]")
                 @test !contains(show_branch(send, "edited"), "LIMIT")
             end
         end

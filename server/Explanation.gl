@@ -314,7 +314,7 @@ struct CallList
     calls::Vector{TracedCall}
 end
 
-# The answer of the run process. `state` is 1 when a call differs, and 2 when the runs differ and no changed function did it.
+# The answer of the run process. `state` is 1 when a call differs, 2 when the runs differ and no changed function did it, and 3 when the process of the test ended before the report.
 struct RunReport
     state::Int
     fault::RunFault
@@ -853,9 +853,10 @@ function get_type_slot_number!(program::Program, type::Int)
     return get_slot_number!(program, get_type_slot(program.names, type))
 end
 
-# The result type of a call with values of open types, which the compiler gives for its slot `select f(T)`.
+# The result type of a call with values of open types, which the compiler gives for its slot `select f(T)`. A call that never comes back gives nothing.
 function get_select_result_type(program::Program, slot::Int)
-    return get_number!(program.names, find_question_text!(program, ASK_RESULT_TYPE, slot))
+    find_question_text!(program, ASK_RESULT_TYPE, slot)
+    return find_known_result_type(program, slot)
 end
 
 # Whether a type is a struct, the type of a function, or a tuple type.
@@ -1135,6 +1136,9 @@ function write_difference!(writer::JsonWriter, program::TracedProgram, report::R
     note = "the test gave the same in both programs when it ran again"
     if report.state != 0
         note = "the two runs differ, and no changed function did it"
+    end
+    if report.state == 3
+        note = "the process of the test ended in the run for the explanation too, so the answer names no call"
     end
     if starts_with(report.fault.text, MADE_TYPE_REFUSAL)
         note = "the run for the explanation stopped before the end of the test, because the test makes a type that no code of its run names"

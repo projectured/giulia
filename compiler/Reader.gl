@@ -46,11 +46,10 @@ mutable struct PathReader
     catches::Int                             # how many `catch` blocks are around a statement
     finally_loops::Int                       # in a `finally` block, the loops around the innermost one, else -1
     is_in_list::Bool                         # whether a list from a rule is around a statement, and no closure is between them
-    scopes::Vector{Node}                     # the block of each scope around a statement, the innermost one last
 end
 
 function make_path_reader(reading::Reading, gives_value::Bool)
-    return PathReader(reading, Int[], Int[], gives_value, 0, 0, -1, false, Node[])
+    return PathReader(reading, Int[], Int[], gives_value, 0, 0, -1, false)
 end
 
 # Add a variable with its flag in `assigned`.
@@ -64,10 +63,10 @@ function add_path_variable!(reader::PathReader, assigned::Vector{Bool}, name::In
     end
 end
 
-# Add each variable of a block that is no variable yet. None of them has a value.
+# Add each variable that a block makes outside the scopes in it and that is no variable yet. None of them has a value.
 function add_block_variables!(reader::PathReader, assigned::Vector{Bool}, block::Node)
     names = Int[]
-    collect_variables!(names, reader.reading.names, block)
+    collect_names!(names, reader.reading.names, block, SCOPE_NAMES)
     for name in names
         if find_variable(reader, name) == 0
             add_path_variable!(reader, assigned, name, false)
@@ -75,11 +74,11 @@ function add_block_variables!(reader::PathReader, assigned::Vector{Bool}, block:
     end
 end
 
-# Enter the scope of a block. Each `local` in it makes a new variable of the scope, which hides an older one with its name also before the `local`. The variables of the scope itself, such as
-# the arguments of a function, stand after the first `count` ones, and no `local` has their names.
-function enter_path_scope!(reader::PathReader, assigned::Vector{Bool}, block::Node, count::Int)
-    push!(reader.scopes, block)
+# Add the variables of the scope of a block. Each `local` in it makes a new variable, which hides an older one with its name also before the `local`. The variables that the scope has already,
+# such as the arguments of a function, stand after the first `count` ones, and no `local` has their names.
+function add_scope_variables!(reader::PathReader, assigned::Vector{Bool}, block::Node, count::Int)
     add_scope_locals!(reader, assigned, block, count)
+    add_block_variables!(reader, assigned, block)
 end
 
 # Add a variable for each `local` of a scope that stands in a part of it.
@@ -95,32 +94,6 @@ function add_scope_locals!(reader::PathReader, assigned::Vector{Bool}, part::Nod
             reader.given[length(reader.given)] = GIVEN_LATER
         end
     end
-end
-
-# Leave the innermost scope with its variables, which stand after the first `count` ones.
-function leave_path_scope!(reader::PathReader, count::Int)
-    pop!(reader.scopes)
-    remove_path_variables!(reader, count)
-end
-
-# The names of the variables of the scopes around a statement: those that have a value there, and those that get one in the text of a scope, also behind the statement.
-function list_known_names(reader::PathReader, assigned::Vector{Bool})
-    known = Int[]
-    for index in 1:length(reader.variables)
-        if assigned[index]
-            add_name!(known, reader.variables[index])
-        end
-    end
-    for scope in reader.scopes
-        parts = [scope]                      # the code of a macro call and the value of a constant can be without a block
-        if scope.kind == NODE_BLOCK
-            parts = scope.children
-        end
-        for part in parts
-            collect_names!(known, reader.reading.names, part, SCOPE_NAMES)
-        end
-    end
-    return known
 end
 
 # Remove the variables after the first `count`.
@@ -262,7 +235,7 @@ end
 
 # Give the nodes their numbers, and each definition its notes.
 function read_notes!(reading::Reading, comments::Vector{Token})
-    reader = NoteReader(reading.text, comments, 1, Note[])
+    reader = NoteReader(reading.text, comments, 1, Note[], false)
     reading.comment = take_text_comment!(reader, reading.definitions[1].tree)
     for definition in reading.definitions
         number_nodes!(definition.tree, 1)
@@ -1582,8 +1555,7 @@ function check_function_definition!(reading::Reading, node::Node)
         add_path_variable!(reader, assigned, typed.name, true)
     end
     block = node.children[3]
-    enter_path_scope!(reader, assigned, block, 0)
-    add_block_variables!(reader, assigned, block)
+    add_scope_variables!(reader, assigned, block, 0)
     result_type = node.children[2]
     if result_type.kind != NODE_NONE
         reader.gives_value = true
@@ -1782,25 +1754,21 @@ function check_not_variable!(reader::PathReader, name::Int, node::Node)
 end
 
 # Which names `collect_names!` finds.
-const ASSIGNED_NAMES = 0                     # those that a part of a function assigns. The variables of a closure, of a `let`, of a `local` and of a list from a rule are their own
+const ASSIGNED_NAMES = 0                     # those that a part of a function assigns or makes with a `local`, also in the loops and the parts of a `try` in it
 const SCOPE_NAMES = 1                        # those that a part of a scope assigns or makes with a `local`, outside the scopes in it
 const LOCAL_NAMES = 2                        # of these, only those that a `local` makes
 
-# Collect the names that a part of a function assigns, with the names of its local functions.
-function collect_variables!(variables::Vector{Int}, names::TextTable, node::Node)
-    collect_names!(variables, names, node, ASSIGNED_NAMES)
-end
-
-# Add the names of a part of a function that `wanted` asks for, such as `ASSIGNED_NAMES`. Return whether the part has a `local` outside the scopes in it.
-function collect_names!(found::Vector{Int}, names::TextTable, node::Node, wanted::Int)::Bool
+# Add the names of a part of a function that `wanted` asks for, such as `ASSIGNED_NAMES`, with the names of its local functions. The variables of a closure, of a `let` and of a list from a rule
+# are their own.
+function collect_names!(found::Vector{Int}, names::TextTable, node::Node, wanted::Int)
     kind = node.kind
-    has_local = false
     if length(node.children) == 0
-        return false
+        return
     elseif wanted != ASSIGNED_NAMES && (kind == NODE_FOR || kind == NODE_WHILE)
-        return collect_names!(found, names, node.children[1], wanted)
+        collect_names!(found, names, node.children[1], wanted)
+        return
     elseif wanted != ASSIGNED_NAMES && kind == NODE_TRY
-        return false
+        return
     elseif wanted != LOCAL_NAMES && (kind == NODE_ASSIGNMENT || kind == NODE_FOR && node.name == 0)
         for place in list_given_places(node)
             if place.kind == NODE_NAME && !is_unused_name(names, place.name)
@@ -1812,19 +1780,18 @@ function collect_names!(found::Vector{Int}, names::TextTable, node::Node, wanted
     end
     if kind == NODE_LIST_RULE
         # The values of the first loop are computed around the list. The other parts of the list have variables of their own.
-        return collect_names!(found, names, node.children[2].children[1], wanted)
+        collect_names!(found, names, node.children[2].children[1], wanted)
+        return
     elseif kind == NODE_LOCAL
-        if wanted != ASSIGNED_NAMES
-            collect_local_names!(found, names, node)
-        end
+        collect_local_names!(found, names, node)
         for variable in node.children
             if variable.kind == NODE_ASSIGNMENT
                 collect_names!(found, names, variable.children[2], wanted)
             end
         end
-        return true
+        return
     elseif kind == NODE_CLOSURE || kind == NODE_LET || defines_thing(node)
-        return false
+        return
     end
     is_call = kind == NODE_CALL || kind == NODE_LIST_CALL || kind == NODE_VALUE_CALL
     for index in 1:length(node.children)
@@ -1832,32 +1799,10 @@ function collect_names!(found::Vector{Int}, names::TextTable, node::Node, wanted
         if is_call && is_assigned_keyword(child)
             child = child.children[2]
         end
-        count = length(found)
         # The variables in the code of a `quote` are those of the code that a macro makes.
-        if (kind != NODE_QUOTE || index > 1) && collect_names!(found, names, child, wanted)
-            if is_scope_part(node, index)
-                remove_local_names!(found, names, child, count)
-            else
-                has_local = true
-            end
+        if kind != NODE_QUOTE || index > 1
+            collect_names!(found, names, child, wanted)
         end
-    end
-    return has_local
-end
-
-# Remove the names of each `local` of a scope from the names that the scope added to the first `count` ones.
-function remove_local_names!(found::Vector{Int}, names::TextTable, scope::Node, count::Int)
-    locals = Int[]
-    collect_names!(locals, names, scope, LOCAL_NAMES)
-    kept = count
-    for place in (count + 1):length(found)
-        if !has_number(locals, found[place])
-            kept = kept + 1
-            found[kept] = found[place]
-        end
-    end
-    while length(found) > kept
-        pop!(found)
     end
 end
 
@@ -2001,12 +1946,14 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         check_local_function!(reader, node, assigned)
     elseif node.kind == NODE_VALUE_CALL
         check_value_call!(reader, node, assigned)
+        drop_made_tuple!(reader.reading, node)
     elseif node.kind == NODE_LIST_CALL
         check_list_call!(reader, node, assigned)
     elseif node.kind == NODE_C_CALL || node.kind == NODE_MACRO_CALL
         check_expression!(reader, node, assigned)
     elseif node.kind == NODE_CALL && !is_value_operator(get_sign_function(node.name)) && !is_based_number(reader.reading.text, node) && !is_generator(node)
         check_call!(reader, node, assigned)
+        drop_made_tuple!(reader.reading, node)
         return !is_throw(node)
     elseif node.kind == NODE_OTHER
         add_code_error!(reader.reading, node, get_text(reader.reading.names, node.name))
@@ -2026,6 +1973,17 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         add_code_error!(reader.reading, node, "nothing uses this value; write `return` before it, or give it to a variable")
     end
     return true
+end
+
+# A statement such as `NamedTuple{names}(values)` or `Tuple(items)` makes a tuple that nobody uses. The run still checks the names and walks over the items, so the statement is `_ = Tuple(items)`.
+function drop_made_tuple!(reading::Reading, node::Node)
+    if reading.is_in_code || node.kind != NODE_SPLAT_TUPLE && node.kind != NODE_NAMED_TUPLE
+        return
+    end
+    value = Node(node.kind, node.name, node.children, node.first, node.last, node.line, node.number, 0, 0)
+    node.kind = NODE_ASSIGNMENT
+    node.name = 0
+    node.children = [Node(NODE_NAME, get_number!(reading.names, "_"), Node[], node.first, node.first, node.line, 0, 0, 0), value]
 end
 
 function check_assignment_paths!(reader::PathReader, node::Node, assigned::Vector{Bool})
@@ -2093,6 +2051,14 @@ function check_part_place!(reader::PathReader, place::Node, assigned::Vector{Boo
     end
 end
 
+# Give a value to the variable of a `for` or of a `catch`, which is a new one when no variable has its name yet.
+function add_given_name!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    if !is_unused_name(reader.reading.names, node.name) && find_variable(reader, node.name) == 0
+        add_path_variable!(reader, assigned, node.name, false)
+    end
+    check_part_name!(reader, node, assigned)
+end
+
 # A name that gets a part of a tuple, the value of a loop or an exception. A name such as `_` gets no value.
 function check_part_name!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if !is_unused_name(reader.reading.names, node.name)
@@ -2129,6 +2095,7 @@ end
 function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
     body_assigned = assigned
     loops = reader.loops
+    outer_count = length(reader.variables)
     if node.kind == NODE_WHILE
         # The test runs before the first pass, so what it assigns has a value in the block and behind the loop.
         reader.loops = LOOPS_OF_TEST
@@ -2141,33 +2108,32 @@ function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
         reader.loops = loops
         body_assigned = copy(assigned)
         if node.name != 0
-            check_part_name!(reader, node, body_assigned)
+            add_given_name!(reader, node, body_assigned)
         else
             for place in list_given_places(node)
-                check_part_name!(reader, place, body_assigned)
+                add_given_name!(reader, place, body_assigned)
             end
         end
     end
+    add_scope_variables!(reader, body_assigned, node.children[2], length(reader.variables))
     first = 1
     if has_loop_measure(node)
         # The measure reads the variables that have a value at the start of each pass.
         check_declared_values!(reader, node.children[2].children[1], body_assigned)
         first = 2
     end
-    count = length(reader.variables)
-    enter_path_scope!(reader, body_assigned, node.children[2], count)
     reader.loops = reader.loops + 1
     check_statements_from!(reader, node.children[2], first, body_assigned)
     reader.loops = reader.loops - 1
-    leave_path_scope!(reader, count)
+    remove_path_variables!(reader, outer_count)
 end
 
 # Check a block that is a scope of its own. `assigned` belongs to this block alone.
 function check_scope_block!(reader::PathReader, block::Node, assigned::Vector{Bool}, gives_value::Bool)::Bool
     count = length(reader.variables)
-    enter_path_scope!(reader, assigned, block, count)
+    add_scope_variables!(reader, assigned, block, count)
     continues = check_block!(reader, block, assigned, gives_value)
-    leave_path_scope!(reader, count)
+    remove_path_variables!(reader, count)
     return continues
 end
 
@@ -2176,15 +2142,12 @@ end
 function check_let!(reader::PathReader, node::Node, assigned::Vector{Bool}, gives_value::Bool)::Bool
     count = length(reader.variables)
     inner = copy(assigned)
-    known = list_known_names(reader, assigned)
     for variable in get_new_variables(node)
         if variable.kind == NODE_ASSIGNMENT
-            add_scope_locals!(reader, inner, variable.children[2], count)
-            add_inner_variables!(reader, inner, variable.children[2], known, count)
+            add_scope_variables!(reader, inner, variable.children[2], count)
         end
     end
     own_count = length(reader.variables)
-    push!(reader.scopes, make_node(NODE_BLOCK, NAME_LET, [make_node(NODE_LOCAL, 0, get_new_variables(node)), node.children[2]]))
     for variable in get_new_variables(node)
         if variable.kind == NODE_ASSIGNMENT
             check_whole_value!(reader, variable.children[2], inner)
@@ -2195,30 +2158,16 @@ function check_let!(reader::PathReader, node::Node, assigned::Vector{Bool}, give
         check_new_variable!(reader, variable, inner)
     end
     block = node.children[2]
-    enter_path_scope!(reader, inner, block, own_count)
-    add_inner_variables!(reader, inner, block, known, count)
+    add_scope_variables!(reader, inner, block, own_count)
     continues = check_block!(reader, block, inner, gives_value)
-    pop!(reader.scopes)
-    leave_path_scope!(reader, count)
+    remove_path_variables!(reader, count)
     for index in 1:count
         assigned[index] = inner[index]
     end
     return continues
 end
 
-# Add each variable that a part of a `let` assigns, when the scopes around the `let` do not have it. `count` is how many variables there were before the `let`.
-function add_inner_variables!(reader::PathReader, assigned::Vector{Bool}, node::Node, known::Vector{Int}, count::Int)
-    names = Int[]
-    collect_variables!(names, reader.reading.names, node)
-    for name in names
-        variable = find_variable(reader, name)
-        if variable == 0 || variable <= count && !has_number(known, name)
-            add_path_variable!(reader, assigned, name, false)
-        end
-    end
-end
-
-# Check the new variables of a `local`. The scope has them already (`enter_path_scope!`), so a value of a `local` does not see an older variable with the name.
+# Check the new variables of a `local`. The scope has them already (`add_scope_variables!`), so a value of a `local` does not see an older variable with the name.
 function check_local!(reader::PathReader, node::Node, assigned::Vector{Bool})
     names = reader.reading.names
     for variable in node.children
@@ -2229,6 +2178,10 @@ function check_local!(reader::PathReader, node::Node, assigned::Vector{Bool})
                 reader.given[place] = GIVEN_NOTHING
             else
                 is_new = false
+                if place != 0
+                    # The reads of the name get no error of their own.
+                    assigned[place] = true
+                end
                 text = get_text(names, name)
                 add_code_error!(reader.reading, variable, combine_texts(["`local ", text, "` makes a new variable of a function, a loop, a `let` or a `try`; it stands there one time, before each other use of ",
                     text, ", and no argument has this name"]))
@@ -2282,29 +2235,38 @@ end
 const LEAVES_FINALLY = "a `finally` block runs to its end, so that it does not hide an exception"
 const LEAVES_LIST = "a list from a rule holds no `return`, and no `break` and no `continue` of a loop around it; write a loop with `push!`"
 
-# A `try`, its `catch` and its `finally` are scopes of their own, as in Julia: a variable that gets its first value in one of them has none after
-# the `try`. The `catch` and the `finally` can start before the first statement of the `try` ends, so they see only the values of before.
+# A `try`, its `catch` and its `finally` are scopes of their own, as in Julia: a variable that only they assign ends with them. The `catch` and the
+# `finally` can start before the first statement of the `try` ends, so they see only the values of before. A variable of a scope around the `try` has a
+# value behind it when the `finally` gives it one, or when the `try` and the `catch` both do. A part that never goes on counts as one that gives it.
 # When `gives_value` holds, the `try` and the `catch` give a value.
 function check_try!(reader::PathReader, node::Node, assigned::Vector{Bool}, gives_value::Bool)::Bool
-    body_continues = check_scope_block!(reader, node.children[1], copy(assigned), gives_value)
+    block_assigned = copy(assigned)
+    catch_assigned = copy(assigned)
+    finally_assigned = copy(assigned)
+    body_continues = check_scope_block!(reader, node.children[1], block_assigned, gives_value)
     catch_continues = false
     catch_block = node.children[2]
     if catch_block.kind != NODE_NONE
-        catch_assigned = copy(assigned)
+        count = length(reader.variables)
         if node.name != 0
-            check_part_name!(reader, node, catch_assigned)
+            add_given_name!(reader, node, catch_assigned)
         end
         reader.catches = reader.catches + 1
         catch_continues = check_scope_block!(reader, catch_block, catch_assigned, gives_value)
         reader.catches = reader.catches - 1
+        remove_path_variables!(reader, count)
     end
     finally_continues = true
     finally_block = node.children[3]
     if finally_block.kind != NODE_NONE
         finally_loops = reader.finally_loops
         reader.finally_loops = reader.loops
-        finally_continues = check_scope_block!(reader, finally_block, copy(assigned), false)
+        finally_continues = check_scope_block!(reader, finally_block, finally_assigned, false)
         reader.finally_loops = finally_loops
+    end
+    for index in 1:length(assigned)
+        is_given = (block_assigned[index] || !body_continues) && (catch_assigned[index] || !catch_continues)
+        assigned[index] = is_given || finally_assigned[index]
     end
     return (body_continues || catch_continues) && finally_continues
 end
@@ -2450,13 +2412,12 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool}, 
         end
     end
     block = node.children[3]
-    enter_path_scope!(reader, inner, block, outer_count)
-    add_block_variables!(reader, inner, block)
+    add_scope_variables!(reader, inner, block, outer_count)
     result_type = node.children[2]
     if result_type.kind != NODE_NONE
         check_inner_type!(reader, result_type)
     end
-    outer = PathReader(reading, reader.variables, reader.given, reader.gives_value, reader.loops, reader.catches, reader.finally_loops, reader.is_in_list, reader.scopes)
+    outer = PathReader(reading, reader.variables, reader.given, reader.gives_value, reader.loops, reader.catches, reader.finally_loops, reader.is_in_list)
     reader.gives_value = result_type.kind != NODE_NONE || has_result(block)
     reader.loops = 0
     reader.catches = 0
@@ -2477,7 +2438,7 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool}, 
     reader.catches = outer.catches
     reader.finally_loops = outer.finally_loops
     reader.is_in_list = outer.is_in_list
-    leave_path_scope!(reader, outer_count)
+    remove_path_variables!(reader, outer_count)
 end
 
 # Check a value of a call that the parser makes from a list without brackets: the closure, or the values of a loop.
@@ -2531,7 +2492,7 @@ end
 # Check a default value. The code of a default value has no variables of its own.
 function check_default_block!(reader::PathReader, value::Node, assigned::Vector{Bool})
     names = Int[]
-    collect_variables!(names, reader.reading.names, value)
+    collect_names!(names, reader.reading.names, value, ASSIGNED_NAMES)
     if has_node_kind(value, NODE_LET) || has_node_kind(value, NODE_LOCAL)
         add_code_error!(reader.reading, value, "the default value of an argument makes no variable; write a function, and call it here")
     elseif length(names) > 0
@@ -2881,7 +2842,7 @@ function check_list_call!(reader::PathReader, node::Node, assigned::Vector{Bool}
         check_condition_name!(reader.reading, node.name, node.line)
         if is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_address_type(names, node.name) || node.name == NAME_ENUMERATE || node.name == NAME_ZIP ||
            node.name == NAME_HASMETHOD || node.name == NAME_INVOKE
-            add_code_error!(reader.reading, node, combine_texts(["the call of `", get_text(names, node.name), "` with a list is not in the language yet; give it each value"]))
+            add_code_error!(reader.reading, node, describe_refused_list(names, node.name))
         elseif node.name == NAME_WITH
             add_code_error!(reader.reading, node, WITH_FORM)
         end

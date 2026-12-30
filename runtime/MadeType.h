@@ -143,6 +143,9 @@ static void write_made_key(const MadeType *type, TypeKey *key) {
     }
 }
 
+// Whether the names of the made types are too long for a kept result.
+bool has_long_names(void) { return made_name_bytes > KEPT_NAME_LIMIT; }
+
 // Adds a row for each made type to the record of a test: 0 in the place of the slot, the number of the type and the words of `write_made_key`. Each type in these words has the words of
 // `write_type_words`, and a type that stands in another one has the row before it. So the server can name a made type in the rows of the selections. This is for the time after the test, when
 // no fault can end the run: a record without room for a type counts as one that can not name it.
@@ -151,8 +154,7 @@ static void write_made_key(const MadeType *type, TypeKey *key) {
 // times has names of many MB. So a run with more bytes than `KEPT_NAME_LIMIT` has no record, and the test runs again.
 void record_made_types(void) {
     static TypeKey key;
-    if (made_name_bytes > KEPT_NAME_LIMIT) has_unnamed = true;
-    if (has_unnamed) return;
+    if (has_unnamed || has_long_names()) return;
     for (int64_t index = 0; index < made_count; index++) {
         write_made_key(&made_types[index], &key);
         int64_t form = key.words[0], start = form == KEY_BRACES ? 2 : form == KEY_NAMED_TUPLE ? 3 + (key.words[2] + 7) / 8 : 1;

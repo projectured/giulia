@@ -2,8 +2,8 @@
 
 > **Kind:** design · **For:** user, developer · **Status:** current · **Stands on:** [concepts.md](concepts.md), [architecture-decisions.md](architecture-decisions.md)
 
-This document says how a name leads to a function, what a group and a namespace are, and what a version of a function is. **It is planned and not
-built.** [The plan](../../plan/pending/a-name-belongs-to-a-namespace.md) has the steps, and [program.md](../package/compiler/program.md#things-names-and-places) says what is built today. The owner made this model on
+This document says how a name leads to a function, what a group and a namespace are, and what a version of a function is. **The versions of the definitions are built. The namespaces, their versions and the versions of
+the groups are planned.** [The plan](../../plan/pending/a-name-belongs-to-a-namespace.md) has the steps, and [program.md](../package/compiler/program.md#things-names-and-places) says how a name works today. The owner made this model on
 2026-12-29 and 2026-12-30, one point at a time ([decision 322](architecture-decisions.md#322-a-name-belongs-to-a-namespace-and-each-definition-has-versions)).
 
 ## The model in one picture
@@ -39,8 +39,9 @@ Each function, method, struct, constant, namespace and group has versions. **A v
 | a function | its own part, such as its comment, and the exact version of each of its methods |
 | a struct | its fields, its comment, and the exact version of each of its own methods |
 | a constant | its value and its comment |
-| a namespace | its words, its links to other namespaces, and which words it exports |
-| a group | its comment, and the ordered list of its definitions |
+| a call of a macro | its text, and the names of the fields that it defines. What it defines gets a new version with the call. |
+| a namespace (planned) | its words, its links to other namespaces, and which words it exports |
+| a group (planned) | its comment, and the ordered list of its definitions |
 | a program | the exact version of each function, struct, constant, namespace and group |
 
 **References go down with a version, and up without one.** A function version names the versions of its methods. A method names only its function, and a call names only
@@ -65,7 +66,17 @@ branch b:    version 3 → 5
 the merge:   version 6, made from 4 and 5
 ```
 
+A merge gives a new number only when both sides changed the thing and its result is new. When one side changed it, its version holds.
+
+### What is built
+
+Methods, functions, structs, abstract types, constants and calls of macros have versions. An answer of an edit, a merge or `compare` names those that it changed, `giulia versions` lists where a version comes from, and
+`giulia show --version` prints one ([the commands](../guide/command-reference.md#the-versions-of-a-definition)). [store.md](../package/server/store.md#the-versions-of-the-definitions) says how the store keeps them.
+Until a namespace gives the functions of the language a place in the program, these functions have no version, and their own methods have one. A group has none before it has a list of its definitions.
+
 ## Namespaces
+
+> **Planned.** Nothing of this section and of the sections after it is built.
 
 **A function has no name of its own. A namespace gives it a word.** Two independent functions can have the same word in two namespaces, and one function can have a word in many namespaces:
 

@@ -1,7 +1,7 @@
 # The functions of the library for sets: `IdSet{T}` with `push!`, `in`, `length`, `isempty` and `==`. Random series of these calls give what the `IdSet` of
 # stock Julia gives, with keys of an exact type and with keys whose type only the run knows.
 
-load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
+load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "LibraryCalls")
 
 const SET_LIBRARY = read_library_group("set.gl")
 
@@ -579,4 +579,42 @@ end
         @test !isempty(changed) && all(slot -> startswith(slot, "methods ") || startswith(slot, "select "), changed)
         @test all(slot -> contains(slot, "Any"), changed)
     end
+end
+
+"Calls with a key that the collection `items` can not take. The number of the key changes with the type, or an `IdSet` and an `IdDict` get a key of another type."
+const WRONG_KEY_CALLS = [("Dict{Float32,Int}(0.5f0 => 1)", "items[0.1] = 2"), ("Dict{Float32,Int}()", "get!(items, 0.1, 2)"), ("Dict{Float32,Int}()", "get!(() -> 2, items, 0.1)"), ("Set{Float32}([0.5])", "push!(items, 0.1)"),
+                         ("Set{Float32}()", "union!(items, [0.5, 0.1])"), ("Set{Int}()", "push!(items, 2.5)"), ("Set{UInt8}()", "push!(items, 300)"), ("IdSet{Float64}()", "push!(items, 1)"), ("IdDict{Float64,Int}()", "items[1] = 2"),
+                         ("IdDict{String,Int}()", "get!(items, Any[2][1], 2)"), ("Dict{Float32,Int}()", "items[Any[0.1][1]] = 2")]
+const WRONG_KEY_BODIES = ["""
+    items = $items
+    try
+        $call
+    catch exception
+        if exception isa TypeError
+            return string(exception.func, "|", exception.context, "|", length(items))
+        end
+        return string(typeof(exception), length(items))
+    end
+    return "no exception"
+    """ for (items, call) in WRONG_KEY_CALLS]
+
+const UNION_CALLS = ["union([\"a\", \"b\"], [\"b\", \"c\"])", "union([2, 1, 2], [1, 3, 3])", "union(Int[], Int[])", "union(Int[], [1, 1])", "union([1, 1], Int[])", "union([1, 1])", "union(3:5)", "union([4], 2:5)", "union(1:2, 2:4)",
+                     "union([1, 2], [2], [3, 1], [5])", "union(String[], [\"a\"], [\"a\", \"b\"])", "union(Any[1, \"a\"], [1, 2])", "union([1, 2], Any[1.0, \"a\"])", "union(Any[], [1])", "union([0.0, NaN], [-0.0, NaN])",
+                     "union([1, 2], Set([2]))", "union(UInt8[1], UInt8[2, 1], UInt8[2])", "union(Real[1, 2.5], [2, 3])", "union([:a], [:b, :a])", "union([(1, 2)], [(1, 2), (2, 3)])", "union(['a'], ['a', 'b'])",
+                     "union(Any[[1, 2]][1], Any[[2, 3]][1])", "union(Any[Set([1])][1], [1])", "union([1], Any[[2]][1], 3:4)", "union([1], [2], [1, 3], Any[[4, 2]][1], 3:5)", "union(Any[[1.5, 1.5]][1])"]
+const KEPT_KEY_CALLS = [
+    ["items = $items\nfirst = in!($key, items)\nsecond = in!($key, items)\nreturn string(first, second, length(items), typeof(items), $key in items)" for (items, key) in
+        (("Set{Int}()", "3"), ("Set([3])", "3"), ("Set{Any}([1])", "1.0"), ("Set{Any}()", "\"a\""), ("Set{Float32}()", "0.1"), ("Set{Float64}([1.0])", "1"), ("Set{String}()", "SubString(\"abc\", 2)"), ("IdSet{Any}([1])", "1.0"),
+         ("IdSet{Any}([1])", "1"), ("Set{Int}()", "2.0"), ("Set{Int}()", "2.5"), ("Set{Union{Nothing,Int}}()", "nothing"), ("Set{Int}()", "Any[4][1]"))];
+    "items = Set{Int}()\nadded = 0\nfor number in 1:500\n    if !in!(number % 100, items)\n        added = added + 1\n    end\nend\nreturn string(added, length(items))";
+    "items = Set([1])\nreturn string(sizehint!(items, 100) === items, length(items), sizehint!(Set{String}(), 0), sizehint!(IdSet{Int}(), 5) === nothing)"]
+
+# The key of a dictionary is the object that `getkey` gives, also for an equal key of another type.
+const GET_KEY_CALLS = ["getkey(Dict(\"a\" => 1), \"a\", nothing)", "getkey(Dict(\"a\" => 1), \"b\", nothing)", "getkey(Dict(\"a\" => 1), SubString(\"xa\", 2), 0)", "typeof(getkey(Dict(\"a\" => 1), SubString(\"xa\", 2), 0))", "getkey(Dict(1 => 2), 1.0, \"none\")",
+                       "getkey(Dict{Any,Any}(1.0 => 2), 1, \"none\")", "getkey(Dict{String,Int}(), \"a\", 'd')"]
+
+# One program for all of them, because each program with the library costs much.
+@testset "the union of lists, a key that a set gets when it does not have it, the key of a dictionary, and a key that a collection can not take" begin
+    bodies = [["result = $call\nreturn string(result, typeof(result))" for call in UNION_CALLS]; KEPT_KEY_CALLS; write_body.(GET_KEY_CALLS); WRONG_KEY_BODIES]
+    @test compare_bodies(CALL_LIBRARY * read_groups("iterator.gl"), "", bodies; julia_head = "using Base: IdSet\n") == []
 end

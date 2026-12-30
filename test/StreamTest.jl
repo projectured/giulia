@@ -214,3 +214,79 @@ const FIXED_TEXT = """
     @test [call(name, "/tmp/giulia-test/$name"; has_test_clock = true) for (name, _) in expected] == last.(expected)
     @test call("use_many_files", "/tmp/giulia-test/a"; has_test_clock = true) == "true 1000 x"
 end
+
+const TEMPORARY_TEXT = """
+    # The name, the permission and the stream of a new file. The stream reads what it wrote.
+    function use_new_file(folder::String)::String
+        path, file = mktemp(folder)
+        name = basename(path)
+        results = string(dirname(path) == folder, " ", startswith(name, "jl_"), " ", length(name), " ", filesize(path), " ", Int(filemode(path)) & 511, " ", startswith(repr(file), "IOStream(<fd "),
+                         " ", isreadable(file), " ", iswritable(file))
+        print(file, "one two")
+        seek(file, 4)
+        results = string(results, " ", read(file, String), " ", position(file))
+        close(file)
+        other, second = mktemp(folder; cleanup = false)
+        close(second)
+        third, last_file = mktemp()
+        close(last_file)
+        return string(results, " ", read(path, String), " ", other != path, " ", length(readdir(folder)) > 1, " ", dirname(third) == tempdir(), " ", isfile(third))
+    end
+
+    # The file goes away after the call, also when the call throws, closes the stream or removes the file.
+    function use_file_of_call(folder::String)::String
+        paths = String[]
+        results = mktemp(folder) do path, file
+            push!(paths, path)
+            write(file, "abc")
+            flush(file)
+            return string(filesize(path), " ", isopen(file))
+        end
+        try
+            mktemp(folder) do path, file
+                push!(paths, path)
+                throw(ArgumentError("stop"))
+            end
+        catch exception
+            results = string(results, " ", describe_failure(exception))
+        end
+        mktemp(folder) do path, file
+            push!(paths, path)
+            close(file)
+            rm(path)
+        end
+        for path in paths
+            results = string(results, " ", ispath(path))
+        end
+        return results
+    end
+
+    function use_wrong_folder(folder::String)::String
+        results = String[]
+        write(joinpath(folder, "file"), "x")
+        for name in ["missing", "file", string("a", Char(0), "b")]
+            try
+                mktemp(joinpath(folder, name))
+            catch exception
+                push!(results, describe_failure(exception))
+            end
+        end
+        return join(results, "|")
+    end
+    """
+
+@testset "a new file that nobody needs later" begin
+    program = compile_program(join((STREAM_LIBRARY, ACTION_TEXT, TEMPORARY_TEXT), "\n"))
+    in_julia = define_in_julia("const IOError = Base.IOError\n" * ACTION_TEXT * TEMPORARY_TEXT)
+    names = ["use_new_file", "use_file_of_call", "use_wrong_folder"]
+    mktempdir() do folder
+        paths = map(name -> joinpath(folder, name), [names; names .* "_in_julia"])
+        foreach(mkdir, paths)
+        expected = [replace(Base.invokelatest(getfield(in_julia, Symbol(name)), path), path => "folder") for (name, path) in zip(names, paths[4:6])]
+        @test expected == ["true true 9 0 384 true true true two 7 one two true true true true", "3 true ArgumentError stop false false false",
+                           "SystemError mktemp 2|SystemError mktemp 20|ArgumentError embedded NULs are not allowed in C strings: \"folder/a\\0b/jl_XXXXXX\""]
+        @test [replace(only(run_calls(program, [name => path])).text, path => "folder") for (name, path) in zip(names, paths)] == expected
+        # The same in a test, which has a folder of its own.
+        @test [replace(only(run_calls(program, [name => "/tmp/giulia-test"]; has_test_clock = true)).text, "/tmp/giulia-test" => "folder") for name in names] == expected
+    end
+end

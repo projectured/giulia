@@ -15,6 +15,7 @@ Read a program:
   show                print a program, a group or single definitions
   uses                show where a function, type or field is used
   compare             show the differences between two branches
+  versions            list the versions of a definition
 
 Change a program:
   set                 add or replace definitions
@@ -112,6 +113,7 @@ Example:
 
 == show
 usage: giulia show <branch> [<thing>...] [--numbers]
+       giulia show <branch> <definition> --version <number>
 
 Print the whole program of a branch, or only the given groups or definitions. A
 definition is printed with the type of its result and its callers.
@@ -123,10 +125,18 @@ it back with 'giulia set'.
   <thing>    a group such as cart.gl, a name such as get_total, or one method
              such as 'get_total(Vector{Item})'
   --numbers  print the number behind the name of every definition and field
+  --version <number>
+             print this version of the definition; 'giulia versions' lists them.
+             A function is printed with the methods of that version, and
+             everything has the names that it has in the branch now.
+
+To bring an older version back, send its text to 'giulia set'. This makes a new
+version. Methods that a function got later stay until you delete them.
 
 Example:
   giulia show main cart.gl
   giulia show main get_total Item
+  giulia show main get_total --version 2
 
 == uses
 usage: giulia uses <branch> <thing>... [--in <group>...]
@@ -154,7 +164,8 @@ usage: giulia compare <branch> <branch> [<thing>...] [--in <group>...]
 Show what the second branch has that differs from the first: definitions that
 were added, removed, changed, renamed or moved, with the lines that changed. If
 the lines do not fit into the answer, it has the names of the definitions in
-each group, and if these do not fit either, their number in each group.
+each group, and if these do not fit either, their number in each group. With
+the lines, every changed definition also has its version in both branches.
 
   <thing>          show only the changes to these definitions
   --in <group>...  show only the changes in these groups; must come after the
@@ -170,6 +181,30 @@ Example:
   giulia compare main agent-a
   giulia compare main agent-a --reached-by get_total
 
+== versions
+usage: giulia versions <branch> <definition> [--all]
+
+List the versions of a definition: the one that the branch has, the versions
+that an edit or a merge made it from, and so on. The newest version comes first.
+Every entry has the number of the version, the versions that it was made from,
+and the first program with it.
+
+A definition gets a new version when its text changes. A function also gets one
+when one of its methods gets one, or when a method is added or removed. A new
+name or another group makes no new version. The numbers belong to one store:
+another store can give the same text another number.
+
+  <definition>  a function, one method such as 'get_total(Vector{Item})', a
+                type or a constant
+  --all         print the whole list, however long it is
+
+'giulia collect' deletes old versions with their programs. No number is given a
+second time.
+
+Example:
+  giulia versions main get_total
+  giulia show main get_total --version 2
+
 == set
 usage: giulia set <branch> --from <program> [<group>] [--whole] [--all]
                   [--message <text>]
@@ -178,7 +213,8 @@ Read definitions from standard input, store them in a branch, and run the tests
 that the change affects. The answer lists the changes, the errors and the tests
 that do not pass. The edit is stored even if a test fails, unless the branch
 has the setting 'tests' (see 'giulia help branch-settings'). An edit with a
-syntax error is not stored.
+syntax error is not stored. Every changed definition gets a new version (see
+'giulia help versions').
 
 A definition replaces the one with the same name and the same argument types.
 Any other definition is new and goes to the end of its group. Definitions that
@@ -478,7 +514,8 @@ By default, all changes are merged. To merge only some of them:
                           not an option is such a name
   --known                 merge only definitions that both branches have
   --with-used             also bring what the merged definitions use and <into>
-                          does not have
+                          does not have, and the methods that they reach through
+                          functions that both branches have
   --replace               with --only, take the version of <from> even if <into>
                           changed the definition too
 
