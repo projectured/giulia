@@ -420,7 +420,7 @@ end
 
 @testset "a long list of tests that run again shows the first ones, and the number of the others" begin
     get_name(number) = "test_symbol_with_a_comma_$number"
-    test_text = join("function $(get_name(number))()\n    return is_comma(hide(Val(Symbol(\",\", $number))))\nend\n" for number in 101:200)
+    test_text = join("function $(get_name(number))()\n    return is_comma(hide(Val(Symbol(string(\",\", $number)))))\nend\n" for number in 101:200)
     program = """
         function hide(value::Any)::Any
             return value
