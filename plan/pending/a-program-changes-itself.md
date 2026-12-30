@@ -2,6 +2,7 @@
 
 > **Status (2026-12-30):** approved by the owner, with the start of step 1. The owner and the assistant discussed the design on this day, and [section 2](#2-what-is-decided) has the decisions of the owner. All other
 > points are proposals of the assistant, which the owner approved with the plan. The session "Giulia live program copy" has the plan. The start of each later step and each land of code need a word of the owner.
+> **Step 1 has its results** on the branch `program-changes-probe` ([section 6.1](#61-the-results-of-step-1)). Nothing of its code is on `main`.
 
 ## 1. The goal
 
@@ -109,8 +110,29 @@ slot and the number of the code for each function of a build.
 - **A closure whose code changed waits on a stack.** It started with the table of now, and this table gets the new version. So the closure counts as a modified function. After the change, an old closure runs with
   the table of its own version, and then it can wait during each later change.
 - **The function that makes a changed closure waits on a stack.** Its text did not change, but its code holds the number of the type of the closure, so it gets new machine code ([section 4.4](#44-closures)).
+- **A function that waits holds a copy of a small function that changed.** The compiler copies a function of at most 20 nodes into each caller. So a small function that the main loop calls directly is a part of the
+  main loop:
+
+```julia
+function get_step()                                   # version 413 returns 2
+    return 1
+end
+
+function run_loop(state)                              # waits in each version, and holds a copy of get_step
+    while true
+        wait_for_event(state)
+        state.count = state.count + get_step()
+    end
+end
+```
+
+  The answer is then `the function run_loop(State) waits in the task 1`. It names the function that waits, because `get_step` does not wait anywhere. The word `@noinline` before `get_step` prevents the copy, and then
+  the change is possible. A function with a `try` is never copied.
 
 A struct is compared with all structs of the process, and not only with those of the version of now: an old closure can still use a struct that a version between the two took away.
+
+**A struct that somebody deleted and wrote again is another struct,** also with the same text, because the store gives it another number. The change is possible, but a value of the old one fits no function of the new
+version, and a call with it throws a `MethodError`. The change back to an older version is not such a case: it takes the struct of that version.
 
 A refused change changes nothing. The version stays in the store, and the agent can try again or write another edit.
 
@@ -138,6 +160,15 @@ cell of 413 ──────────────────────�
   value can name changed its code or is gone.
 - **One rule joins the tables:** each table knows all types of the process, and a call of a function that its version does not have jumps to a version that has it. Only calls through the description of a value need
   this. A direct call stands in the code of one version, and a changed closure has another number there. The rule holds in both directions, because an old closure can get a new one as an argument.
+- **A call stays in the version of its caller when this version has the code.** So an old closure calls also a closure that did not change in its own old version:
+
+```julia
+outer = Cell(() -> string("(", inner.compute(), ")"))   # changed in 413, so it stays in 412
+inner = Cell(() -> describe(shape))                     # the same in both versions
+```
+
+  `inner.compute()` runs with `describe` of 413 when the program calls it, and with `describe` of 412 when `outer` calls it. This follows from decision 4b. For a cell that keeps its value, it means that the first
+  caller decides which version made the value. The new picture after a change ([section 4.6](#46-the-picture-after-a-change)) computes these values again.
 - **A task that starts later** calls its closure through the description too, so it starts in the version of the closure.
 - **The table of a version is used again** after the change back, so the number of the tables is at most the number of the versions.
 
@@ -146,7 +177,8 @@ cell of 413 ──────────────────────�
 - An old closure never gets a repair, and also the functions that it calls stay old for it. For a picture this is no problem, because the program makes its closures again. A timer with an old closure keeps its old
   code until something makes the closure again.
 - A closure of 412 that gets a value of a struct that is new in 413 finds no method for it, and throws a `MethodError`. Version 412 does the same.
-- Each version with a changed closure needs memory for its table: 8 bytes for each slot. The store of the complete editor has 181,116 slots, so this is about 1.6 MB (computed). The probe measures it.
+- Each version with a changed closure needs memory for its table: 8 bytes for each slot, and at most as much for the list of the constants. The store of the complete editor has 181,116 slots, so this is 1.5 to 2.9 MB
+  (computed), and 100 versions need 150 to 290 MB. In the small program of the probe, a table needs 0.1 MB (measured).
 
 **The values of the constants belong to the version too.** Nothing can write into the value of a constant, so a change loses nothing that the program put into one. But a constant that the change computes again has
 two values as long as an old closure lives:
@@ -158,7 +190,8 @@ const COLORS = make_colors()        # 412: [1, 2]      413: ["red", "blue"]
 
 So each table has a list with one entry for each constant. An entry is the value, or a small number before the first use. This number names the version of the constant: both tables have the same number for a constant
 that did not change, and the new table gets another one for a constant that did. A first use gives the value to each table that has the same number, so an unchanged constant always is one object, also when its first
-use comes after the change. The code reads this list with one load, and with three before this plan.
+use comes after the change. The code reads this list with one load, and with three before this plan. One function writes the first value into the tables: `change_constant_entries` of
+[ConstantValue.h](../../runtime/ConstantValue.h), which `keep_constant` calls at the end of the computation. An exception in the computation writes nothing.
 
 ### 4.5 The calls that select their method in the run
 
@@ -194,7 +227,7 @@ The change from 413 to 412 follows the same rules. Two things are different from
 
 Each step needs a word of the owner. Step 1 has it.
 
-- [ ] **Step 1: a probe with a small program,** on a branch without a land. A loop runs with a second task that waits, and with cells that hold closures. The versions come from the server, and the process only
+- [x] **Step 1: a probe with a small program,** on a branch without a land (2026-12-30, [the results](#61-the-results-of-step-1)). A loop runs with a second task that waits, and with cells that hold closures. The versions come from the server, and the process only
   changes between them. *Done when* 1,000 random changes forward and back give the results of a fresh executable of the same version, each case of section 4.3 is refused with the right name, and the plan has the time
   that the program stands still. *Needs* the branch with `run_code`.
 - [ ] **Step 2: an edit from inside of the executable.** `edit_program` checks the edit, writes the version, and gives the list of the modified functions. *Done when* the version is equal to that of `giulia set`
@@ -210,6 +243,53 @@ Each step needs a word of the owner. Step 1 has it.
 
 **Proposed limits,** for the complete editor: 1 s from the edit to the new picture, without the time of the model, and 20 ms in which the program stands still for the change of the table. Steps 1 to 3 measure them, and the
 owner decides about a limit that does not hold.
+
+### 6.1 The results of step 1
+
+The probe lies in `probe/program-changes/` of the branch, and the change of a version in `parser/ProgramChange.gl` and `runtime/NewCode.h`. The small program has about 4,800 functions, because it holds the
+compiler. All times are from 2026-12-30, on a computer with other work.
+
+| *Done when* | Result |
+|---|---|
+| 1,000 random changes give the results of a fresh executable of the same version | **Yes.** 24 versions. After each change, the picture, old and new closures, closures that call others, constants, values of a struct that a version does not have, and tasks that start later were compared. No fault in 1,000 changes, in 24,000 more with eight seeds, in one run of 30,000, and in 2,000 with a search of the memory that moves all values. |
+| each case of section 4.3 is refused with the right name | **Yes.** 9 cases: the function that calls `change_program`, a second task, a copy of a small function, a closure that waits, a function that waits and makes a changed closure, and a struct with another field, another type of a field, the word `mutable` or another type above it. The change is possible when the task ended. The program goes on after each one. |
+| the time that the program stands still | **0.01 to 0.02 ms** in the median, and 5.5 ms at most in 57,000 changes. |
+
+**The time for the count of the changed functions.** A program with 4,000 more functions and 1,000 more closures, 20 changes each:
+
+| What changed | Changed entries of the table | Preparation, first time | Preparation, later | Stands still, first time | Stands still, median |
+|---|---|---|---|---|---|
+| 10 functions | 10 | 14 ms | 1.9 ms | 0.03 ms | 0.02 ms |
+| 1,000 functions | 1,000 | 13 ms | 1.8 ms | 0.06 ms | 0.02 ms |
+| 4,000 functions | 4,000 | 15 ms | 4.4 ms | 0.18 ms | 0.09 ms |
+| 10 closures | 50 | 197 ms | 1.1 ms | 0.03 ms | 0.01 ms |
+| 100 closures | 500 | 658 ms | 1.9 ms | 0.10 ms | 0.03 ms |
+| 1,000 closures | 5,000 | 6,475 ms | 6.0 ms | 0.70 ms | 0.21 ms |
+
+- **The preparation also holds the program,** because all tasks run on one thread. It reads the lists of the version, compares the structs, and loads the code. It is not in the time of "stands still". It is short
+  except for the first change to a version with changed closures: the process then compiles each function that holds the number of such a closure, in 1.3 ms for each one. Step 2 must move this work to the
+  edit, or do it in small parts.
+- **Memory grows with the versions, and not with the changes.** From 3,000 to 30,000 changes, the process had 391 MB, 24 tables and 5,192 pieces of code. With a search that runs often, it had 130 MB, and a
+  version needed about 1.6 MB: 0.1 MB for the table, and the rest for the lists that the probe keeps for each version. In the complete editor, these lists would need up to 54 MB for each version (computed). So step 2
+  must read them from the store again, or keep a smaller form.
+- **The read of a constant is not slower.** 1,000,000,000 reads in a function of their own: 25.0 instructions for each one in place of 26.0, and 1.40 s in place of 1.41 s (median of 7 runs each).
+- **The near tests pass** with the list of the constants in each table: `ComputedConstantTest`, `StructConstantTest`, `ComputedConstantServerTest` and `RunCodeTest`, 574 checks. No complete test ran.
+
+**What the main loop of ProjecturEd holds** (read in its Julia source, and not measured in a build):
+
+- When the change runs between two frames, only `run_editor!`, `_run_editor_loop!` and the functions around them wait. The small functions that they call directly are `invalidate_projection!`,
+  `run_with_evaluation_editor` and `run_with_evaluation_starter`. None of them draws. The frame, `run_measured_frame!`, has a `try`, so the loop has no copy of it. So a new function that draws, prints or reads an input
+  meets no function that waits.
+- **So the change must start in the loop, between two frames.** When it starts in an operation, such as a call of a tool that runs in the frame, all functions of the frame wait, with their copies.
+- **A task that waits long keeps its functions.** The turn of the assistant is one: an agent in the window can not change the functions of its own turn before the turn ends.
+
+**What the probe does not solve:**
+
+- The search for the functions that hold the number of a closure reads the text of each function of the version. The complete editor needs a list of the users of a slot for it.
+- A closure of `run_code` that comes after a change does not know the new number of a changed closure.
+- The first value of a scoped value that changed is that of the version of now, also for an old closure.
+- The type of a function as a value (`typeof(f)`) can have two descriptions after a change, so a comparison of two such types with `===` can give `false`.
+- Two closures of one place with other code can be equal with `===`, when the function that makes them has more than one code.
 
 ## 7. Not in this plan
 

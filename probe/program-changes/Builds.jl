@@ -19,3 +19,14 @@ function build_version(send, file, name, base, edit)
     println(file, name, " ", match(r"\"program\": (\d+)", answer)[1])
     flush(file)
 end
+
+# A copy of the library in a repository with one commit: `load` brings each commit of the history, and the probe needs only the last one.
+function copy_library(folder)
+    copy = joinpath(folder, "library")
+    rm(copy; recursive = true, force = true)
+    cp(joinpath(dirname(dirname(@__DIR__)), "library"), copy)
+    run(`git -C $copy init --quiet`)
+    run(`git -C $copy add .`)
+    run(`git -C $copy -c user.name=probe -c user.email=probe commit --quiet -m library`)
+    return copy
+end

@@ -113,6 +113,23 @@ end
     return
 end
 
+# The closure of this task waits until the command `release`.
+@noinline function make_waiting_task(state::ProbeState)
+    return Task(() -> println("the closure held ", take!(state.holds)::Int))
+end
+
+# This function waits, and then it makes a closure with a copy of a small function.
+@noinline function hold_and_make(state::ProbeState)
+    tick = take!(state.holds)::Int
+    push!(state.cells, Cell(() -> string("made with ", get_made_text()), "made"))
+    println("made after ", tick)
+    return
+end
+
+function get_made_text()
+    return "one"
+end
+
 # `many-functions.jl` gives this function very many others that it calls.
 @noinline function compute_sum()
     return 0
@@ -233,6 +250,12 @@ function answer_command(state::ProbeState, words::Vector{String})
         change_inside(state, parse(Int, words[2]))
     elseif words[1] == "hold"
         @async hold_in_task(state)
+        yield()
+    elseif words[1] == "hold-closure"
+        schedule(make_waiting_task(state))
+        yield()
+    elseif words[1] == "hold-maker"
+        @async hold_and_make(state)
         yield()
     elseif words[1] == "release"
         put!(state.holds, 1)

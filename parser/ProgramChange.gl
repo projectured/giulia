@@ -987,7 +987,12 @@ end
 function describe_waiting_function(changer::ProgramChanger, open::OpenVersions, number::Int, task::Int)
     bound = get_version_program!(open, changer.current.program)
     name = load_name!(bound.program, find_value(changer.slot_names, get_store_slot(changer, number)))
-    return combine_texts(["the function ", show_names(bound, get_text(bound.program.names, name)), " waits in the task ", make_number_text(task)])
+    text = get_text(bound.program.names, name)
+    if starts_with(text, CALLED_SLOT_START)
+        # The code of a closure lies in the entry `called closure 1 of f(Int)()`.
+        text = get_text_part(text, ncodeunits(CALLED_SLOT_START) + 1, ncodeunits(text))
+    end
+    return combine_texts(["the function ", show_names(bound, text), " waits in the task ", make_number_text(task)])
 end
 
 # Four numbers for each function that waits, as `list_waiting_functions` of `runtime/NewCode.h` says.

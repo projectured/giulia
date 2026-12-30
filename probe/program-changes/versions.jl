@@ -76,6 +76,18 @@ const VERSIONS = [
 
 # Versions that the process of the first one refuses: a task that waits holds a copy of a function that changed, or a struct is another one.
 const REFUSED_VERSIONS = [
+    # The closure of a task that waits.
+    "closure" => """
+        @noinline function make_waiting_task(state::ProbeState)
+            return Task(() -> println("the closure of another version held ", take!(state.holds)::Int))
+        end
+        """,
+    # A small function that a closure copies. The function that makes the closure waits.
+    "maker" => """
+        function get_made_text()
+            return "two"
+        end
+        """,
     "step" => """
         function get_step()
             return 1

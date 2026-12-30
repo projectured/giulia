@@ -8,17 +8,6 @@ include("versions.jl")
 
 include("Builds.jl")
 
-# A copy of the library in a repository with one commit: `load` brings each commit of the history, and the probe needs only the last one.
-function copy_library()
-    copy = joinpath(FOLDER, "library")
-    rm(copy; recursive = true, force = true)
-    cp(joinpath(dirname(dirname(@__DIR__)), "library"), copy)
-    run(`git -C $copy init --quiet`)
-    run(`git -C $copy add .`)
-    run(`git -C $copy -c user.name=probe -c user.email=probe commit --quiet -m library`)
-    return copy
-end
-
 const FOLDER = ARGS[1]
 const STORE = joinpath(FOLDER, "store")
 "--new" in ARGS && rm(STORE; recursive = true, force = true)
@@ -36,7 +25,7 @@ with_new_server(STORE) do send
     contains(branches, "\"giulia-compiler\"") && show_step("merge", () -> send("merge", "giulia-compiler", "main", "--known", "--with-used"; limit = 120))
     show_step("set", () -> send("set", "main"; input = program, limit = 120))
     if !contains(branches, "\"library\"")
-        show_step("load the library", () -> send("load", copy_library(), "library"; limit = 120)) == "" && error("the last step failed")
+        show_step("load the library", () -> send("load", copy_library(FOLDER), "library"; limit = 120)) == "" && error("the last step failed")
         show_step("merge the library", () -> send("merge", "library", "main"; limit = 120)) == "" && error("the last step failed")
     end
     show_step("merge", () -> send("merge", "giulia-compiler", "main", "--only", "compiler_change_program!", "compiler_open_program_changer", "run_code", "showerror", "--with-used"; limit = 120)) == "" && error("the last step failed")
