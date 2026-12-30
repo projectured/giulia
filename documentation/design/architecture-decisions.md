@@ -7050,7 +7050,7 @@ method. It reads the fields by their names, copies each one, and gives them to a
 - **The condition of a struct holds in the copy.** At the safety level 2, the method checks the `maintains` of each copy at its end, as for a `new` that leaves a field empty.
 - **Rejected: way A, a copy method that the compiler writes for each struct.** The code of an executable grows with the count of its structs, because a call with an open type can reach each of them.
 - **Rejected: way C, the whole copy in the run process.** It is the fastest way. But the C code must then know the rules of `Dict`, `Set` and `IdDict`, and it can not call a method that the program wrote for its own struct.
-- **Shown by:** [DeepCopyTest.jl](../../test/DeepCopyTest.jl), which compares the copies with stock Julia: circles, one value at two places, numbers without a box, fields without a value, type parameters, a constructor that refuses the values, and an own `deepcopy_internal`.
+- **Shown by:** [DeepCopyStructTest.jl](../../test/DeepCopyStructTest.jl) and [DeepCopyTest.jl](../../test/DeepCopyTest.jl), which compare the copies with stock Julia: circles, one value at two places, numbers without a box, fields without a value, type parameters, a constructor that refuses the values, and an own `deepcopy_internal`.
 
 ## 305. The connections are code of the library, and not names of `call_system`
 
