@@ -536,10 +536,9 @@ end
 
 @testset "the functions for matrices give what those of stock Julia give" begin
     bodies = [map(write_body, [MATRIX_CALLS; OWN_MATRIX_CALLS]); MATRIX_STEPS; map(write_place_read, PLACE_READS); map(write_place_write, PLACE_WRITES)]
-    # A program of Julia names `size` with its module to give it a method. One program with all bodies needs more memory than a test file has.
-    for part in Iterators.partition(bodies, 60)
+    # A program of Julia names `size` with its module to give it a method. One program with all bodies needs more memory than a test file has, and each program compiles the library again.
+    for part in Iterators.partition(bodies, 160)
         @test compare_bodies(MATRIX_LIBRARY, MATRIX_TYPES, collect(part); julia_head = "import Base: size\n", forget = forget_known_parts) == []
-        GC.gc()
     end
 end
 
