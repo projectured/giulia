@@ -1,6 +1,6 @@
 # The faults of one night are repaired in one land
 
-> **Status (2026-12-30):** the repairs are built and have their tests. Nine are of the faults that the night of 2026-12-30 and the tests of the converted programs found; the repair of a tenth one, 368, is not in this land. The repairs of the faults 100, 381 and 57 joined later. The land waits for the branches before it. The user approved the repairs, the land and the push, with the conditions of section 1.
+> **Status (2026-12-30):** the repairs are built and have their tests. Nine are of the faults that the night of 2026-12-30 and the tests of the converted programs found; the repair of a tenth one, 368, is not in this land. The repairs of the faults 100, 381 and 57 joined later. All checks before the land passed. The user approved the repairs, the land and the push, with the conditions of section 1.
 
 ## 1. The words of the user
 
@@ -72,8 +72,10 @@ Each repair is one commit with a test that fails without it.
 - [x] **The repair of fault 368 is not in this land.** The fault: after an edit, `show` can name a caller whose last call went away, because the store keeps the code of the caller. Two forms of the repair were on this branch, and both are out:
   - The first form looked at each function of the program after some edits. In a program of 10,000 functions, such an edit had 187,253,464 instructions, and `main` has 4,317,861.
   - Both forms lost a caller that `main` names: a method with an error that stands in the default value of a keyword. In 272 new random programs, 80 answers differed from `main`. A caller too few is worse than a caller too many.
-  - The local branch `callers-without-old-codes` (bab45268f) keeps the second form, its measure, and its tests. Its next step is a random test that compares new programs with `main`, and edited programs with new ones.
+  - The local branch `callers-without-old-codes` keeps the second form, its measure, its tests, two random tests of the callers, and a plan with the steps that are open.
   - The tests of the callers that `main` passes stay in `test/GeneralAnswerServerTest.jl`: 17 kinds of use, and the default value of a keyword.
-- [ ] One seed on `main` with the branches before this land, all tests, and the exact measures against the record of `main`.
+- [x] The last seed is the same in two rounds (code 5,643,972 bytes), on `main` 1ed322adf. On this state:
+  - The test files near the change pass: 19 files with 5,700 checks. In 349 new random programs, the callers of 2,774 methods are those of `main`.
+  - In the complete exact run, no row is worse than its record by more than its step. The ring of 300 functions is 1.0 % better in three runs, and it has a new record. The row of an edit with one edit by others is 3.5 % better in this run and equal to its record in the run before, so it keeps its record.
 - [x] The converted ProjecturEd and IDE: `main` and this branch both load the text with 0 errors and 0 blocked calls, and the 5,469 warnings about two methods that fit are equal line for line. So the repairs of 362, 374 and 377 stop
   no call there. The converter already wrote other forms for the calls that an older Giulia refused, so this program does not show such calls.
