@@ -527,6 +527,10 @@ function make_marked_code(maker::WrittenMaker, node::Node)::Any
     if peek_byte(text, place) == 40 && is_name_start(peek_byte(text, place - 1))
         place = find_next_code(maker.reader, place + 1)
     end
+    if node.kind == NODE_CLOSURE
+        # The word `function` decides which code the closure has.
+        place = find_function_start(maker.reader, place)
+    end
     code = make_unmarked_code(maker, move_start(node, place))
     for index in length(words):-1:1
         if words[index] == "Base.@propagate_inbounds"

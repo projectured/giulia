@@ -17,7 +17,7 @@ const FUNCTION_FORMS = [[head * block * "\n end" for head in ("x -> begin\n ", "
 
 "The places of a function in code for a macro, also in a `quote` and in a macro call in another one."
 const FUNCTION_PLACES = [form -> "@m ($form) b", form -> "@m a $form", form -> "@m($form, b)", form -> "@m @n $form", form -> "@m @n($form, a) b", form -> "@m g($form, 1)", form -> "@m begin\n 1\n $form\nend",
-    form -> "f(a) = :($form)", form -> "f(a) = quote\n $form\n 1\nend", form -> "f(a) = quote\n @m ($form) \$a\nend"]
+    form -> "@m @inline ($form)", form -> "@m g(@inbounds($form), 1)", form -> "f(a) = :($form)", form -> "f(a) = quote\n $form\n 1\nend", form -> "f(a) = quote\n @m ($form) \$a\nend"]
 
 "The text of a program as the printer of Giulia writes it."
 function print_program(text)
@@ -33,6 +33,15 @@ end
     @test compare_written_codes(printed).different == 0
     @test filter(index -> drop_lines(Meta.parseall(texts[index])) != drop_lines(Meta.parseall(printed[index])), eachindex(texts)) == Int[]
     @test map(print_program, printed) == printed
+end
+
+@testset "a function in parentheses keeps its form behind a mark" begin
+    forms = ["(function g(x)\n f1(x)\nend)", "(function g(x)\n return x\nend)", "(function g(x; size = 2)\n return x\nend)", "(function g(x)\n x\nend)", "(function g(x)\n return begin\n x\n end\nend)",
+        "(function (x)\n return x\nend)", "((function (x)\n return x\nend))", "( # c\n function (x)\n return x\nend)", "(x -> x)", "(x) -> x", "(g(x) = x)"]
+    places = ["|", "@n |", "f(1, |)", "a = |", "return |", "f(a) do x\n|\nend", "function f(a)\n|\nend"]
+    texts = [replace(place, "|" => "$mark $form") for place in places for mark in ("@inline", "@inbounds") for form in forms]
+    result = compare_written_codes(texts)
+    @test result.different == 0 && result.wrong == 0 && result.same > 100
 end
 
 @testset "parse_written_code gives the tree of Meta.parseall" begin
