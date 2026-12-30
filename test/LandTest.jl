@@ -254,10 +254,12 @@ end
         @test startswith(String(take!(messages)), "::warning::the tests need ") == has_warning
     end
 
-    # A work without a time counts 100 s, and all files 2,400 s. A short entry has jobs of 300 s, and never more than its works.
-    @test share_work(["queues", "patterns"]) == [["queues", "patterns"]] && share_work(String[]) == []
-    @test sort(only.(share_work(["test-files"]))) == sort(["test-files:$part/8" for part in 1:8])
-    @test length(share_work(["queues", "proof"], ["proof\t301\n"])) == 2
+    # A new work counts 100 s. A short entry has jobs of 300 s, and never more than its works.
+    @test share_work(["new", "newer"]) == [["new", "newer"]] && share_work(String[]) == []
+    @test sort(only.(share_work(["new"], ["new\t2400\n"]))) == sort(["new:$part/8" for part in 1:8])
+    @test length(share_work(["new", "proof"], ["proof\t301\n"])) == 2
+    # When GitHub gives no times of the last runs, the file in the repository still has a time of each long work, so no job is longer than 10 minutes.
+    @test length(share_work(works)) == 40 && share_work(works, ["proof\t301\n"]) != share_work(works) && length(share_work(["test-files"])) >= 8
     # The middle one of the last five times counts, so the two slow machines and the old time change nothing.
     @test share_work(["proof"], ["proof\t$count\n" for count in (9000, 9000, 290, 280, 9000, 270, 9000)]) == [["proof"]]
     # Together the parts have the seeds of the whole comparison.

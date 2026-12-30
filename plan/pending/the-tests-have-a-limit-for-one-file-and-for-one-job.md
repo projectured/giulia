@@ -246,6 +246,10 @@ When the job `build` fails, each job builds by itself.
 keeps the seconds of its works in the artifact `times` for 90 days, and the next run takes the median of the last five times of each work. A work with more than 300 s is divided into parts. The kinds of `compare.jl` have no parts,
 because each one makes its rounds in three processes. With the times of the nine entries, all kinds give 40 jobs, and the longest one is `language` with 629 s, which contains the build of the package. The test files alone give 10 jobs.
 
+**A run that finds no recorded times takes them from a file.** [times.tsv](../../.github/times.tsv) has the medians of nine runs. The first proof run on 2026-12-30 had no such file, so each kind counted 100 s. It got 20 jobs, and
+some of them had about 27 minutes of tests, such as `agents field-renames library questions`, near the end of a job after 30 minutes. A land would get such jobs each time when GitHub gives no answer about the last runs. With the file,
+the same run has 40 jobs, and the longest one has 416 s. A recorded time always goes before the file, so nobody has to correct the file when the times change slowly.
+
 **The libraries.** [install-libraries.sh](../../.github/install-libraries.sh) gives a try of the download 60 s, and the next try goes on with the files that are complete.
 
 **Rejected:**

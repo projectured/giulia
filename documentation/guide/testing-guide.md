@@ -207,7 +207,8 @@ server and the prepared store one time ([prepare-build.jl](../../test/prepare-bu
 **A job has at most 10 minutes of tests.** [share-work.jl](../../.github/share-work.jl) shares the test files and the comparisons between the jobs. The name of a job says what it runs: `test-files:2/10` is the
 second of ten parts of the test files, and `proof:1/2 closures` is the first half of the rounds of `proof` and all of `closures`.
 
-- **The seconds of each work come from the last runs.** Each green run keeps them in a small file, the artifact `times`, and the median of the last five counts. So nobody writes a table, and a new kind counts 100 s until its first green run.
+- **The seconds of each work come from the last runs.** Each green run keeps them in a small file, the artifact `times`, and the median of the last five counts. So nobody corrects a table, and a new kind counts 100 s until its first green run.
+  When GitHub gives no times, for example because it does not answer, the older ones in [times.tsv](../../.github/times.tsv) count.
 - **A job has about 5 minutes of tests, and at most 20 jobs run at a time.** An entry with more work gets 40 jobs, which fill two rounds, and the longest job starts first.
   An entry never has more than 40 jobs. The page of the run has a warning when the tests need more than 90 % of their time. Then the session whose land added the most makes its comparison cheaper.
 - A kind of [comparison/](#the-comparison-with-stock-julia-by-commands) has no parts, so it can need more than 10 minutes alone. The page of the run names the longest job.

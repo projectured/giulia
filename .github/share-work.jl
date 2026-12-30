@@ -6,7 +6,8 @@
 # longest job comes first. A line has the works of the job, such as `proof:1/2 closures`, and `proof:1/2` is the first of two parts of its rounds.
 #
 # The folder has the times of the last runs, a file `<run>.tsv` for each one. Its lines are such as `proof	550`: the seconds of all parts of a work together. The median of the
-# last five times counts, so one slow machine changes nothing. A work without a time counts 100 s, and the next run knows its time.
+# last five times counts, so one slow machine changes nothing. A work without such a time has the one in `.github/times.tsv`, for example when GitHub gives no answer about the last
+# runs. A new work counts 100 s, and the next run knows its time.
 
 # With these seconds as medians, a job ends in 10 minutes also on a machine that needs 15 % more time. GitHub ends a job after 30 minutes, because one machine can be two times slower than another one.
 const LONGEST_JOB = 520
@@ -15,17 +16,19 @@ const LONGEST_JOB = 520
 const MACHINES, MOST_JOBS = 20, 40
 # A job needs about 40 s before its tests, so a shorter job costs more than it gives. A longer part fits badly into the time that a job has left.
 const SHORTEST_JOB = LONGEST_PART = 300
-const NEW_WORK, NEW_FILES = 100, 2400
+const NEW_WORK = 100
 
-"The median of the last five times of each work in the files of a folder. The number of a run grows, so the last run has the largest one."
+"The works and their seconds in the lines of a file."
+read_seconds(path) = [string(found[1]) => parse(Int, found[2]) for found in map(line -> match(r"^([a-z-]+)\t(\d+)$", line), eachline(path)) if found !== nothing]
+
+"The median of the last five times of each work in the files of a folder, or its time in `times.tsv`. The number of a run grows, so the last run has the largest one."
 function read_times(folder)
     times = Dict{String,Vector{Int}}()
     paths = isdir(folder) ? filter(endswith(".tsv"), readdir(folder; join = true)) : String[]
-    for path in sort(paths; by = path -> parse(Int, first(splitext(basename(path)))), rev = true), line in eachline(path)
-        found = match(r"^([a-z-]+)\t(\d+)$", line)
-        found === nothing || push!(get!(times, found[1], Int[]), parse(Int, found[2]))
+    for path in sort(paths; by = path -> parse(Int, first(splitext(basename(path)))), rev = true), (work, seconds) in read_seconds(path)
+        push!(get!(times, work, Int[]), seconds)
     end
-    return Dict(work => (last_times = sort(first(values, 5)); last_times[cld(length(last_times), 2)]) for (work, values) in times)
+    return merge(Dict(read_seconds(joinpath(@__DIR__, "times.tsv"))), Dict(work => (last_times = sort(first(values, 5)); last_times[cld(length(last_times), 2)]) for (work, values) in times))
 end
 
 "The comparisons with stock Julia by commands. Each one makes its rounds in three processes, and has no parts."
@@ -57,7 +60,7 @@ is_too_long(job) = job.seconds > LONGEST_JOB && length(job.works) > 1
 "The jobs for some works. No job with two works is longer than `LONGEST_JOB`, unless `MOST_JOBS` jobs are too few. A kind without parts can need more time alone."
 function share_works(works, times)
     whole_kinds = list_command_kinds()
-    parts = sort!(reduce(vcat, [split_work(work, get(times, work, work == "test-files" ? NEW_FILES : NEW_WORK), whole_kinds) for work in works]; init = Pair{String,Int}[]); by = last, rev = true)
+    parts = sort!(reduce(vcat, [split_work(work, get(times, work, NEW_WORK), whole_kinds) for work in works]; init = Pair{String,Int}[]); by = last, rev = true)
     isempty(parts) && return fill_jobs(parts, 0)
     count = min(choose_job_count(sum(last, parts)), length(parts))
     while true
@@ -74,5 +77,5 @@ if abspath(PROGRAM_FILE) == @__FILE__
     minutes, most_minutes = cld(sum(job -> job.seconds, jobs; init = 0), 60), div(MOST_JOBS * LONGEST_JOB, 60)
     minutes > 0.9 * most_minutes && println(stderr, "::warning::the tests need $minutes minutes, and $MOST_JOBS jobs have $most_minutes. Make the comparison cheaper that grew the most.")
     isempty(jobs) || println(stderr, length(jobs), " jobs with ", minutes, " minutes of tests. The longest one has ", first(jobs).seconds, " s: ", join(first(jobs).works, ' '),
-                             ". Without a time: ", join(filter(work -> !haskey(times, work), ARGS[2:end]), ' '))
+                             ". New works: ", join(filter(work -> !haskey(times, work), ARGS[2:end]), ' '))
 end
