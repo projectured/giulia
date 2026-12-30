@@ -7442,3 +7442,17 @@ A tuple in the place of an open type has the type number of `Tuple` or of `Named
 - **An own array** gets the copy too. So a new body of its `getindex` compiles each function that reads an item with an `Int` for each index, when the body has at most 64 nodes. `@noinline` before the method stops this.
 - **The setting `copy limit`** of the compiler replaces both numbers.
 - **Shown by:** the test of the copies in [MatrixLibraryTest.jl](../../test/MatrixLibraryTest.jl).
+
+## 344. A test that makes types with very long names runs again
+
+**Built** ([MadeType.h](../../runtime/MadeType.h), [TestRun.c](../../runtime/TestRun.c)). **The owner** said on 2026-12-30 "I agree with way A", to the question whether the server keeps no result when the run of a test made type names of more than 256 KB in total.
+
+The name of `Two{T,T}` is two times as long as that of `T`. A test that puts such a value into itself 19 times makes names of 12 MB. The server keeps the types that a test made in the record of the test, and it describes each of them again at each request that asks whether
+the result still holds. For this test, the first edit needed 52 s, and each later `test` 43 to 60 s, also after an edit that has nothing to do with the test.
+
+- **The run process gives no record** when the names of the made types have more than 262,144 bytes together (`KEPT_NAME_LIMIT`). A result without a record holds for one run, as for a run whose record can not name a selection. So neither server needs a rule of its own, and the seed is the same.
+- **What it gives:** the first edit of the test above needs 0.13 s, and each later `test` 0.06 s (2026-12-30).
+- **What it costs:** such a test runs at each request, and the answer names it in `ran`. The result of a test just under the limit stays, and its types still need about 0.8 s at each request.
+- **Rejected: the store keeps each description.** The first edit then still needs 52 s, and the store grows by some hundred MB.
+- **Rejected: a lower limit for the names of one run.** Giulia then stops programs that run today, and some seconds for each request stay.
+- **Shown by:** "a result stays when its run makes types whose names have 256 KB, and with longer names the test runs again" in [GeneralAnswerServerTest.jl](../../test/GeneralAnswerServerTest.jl), in both servers, with names of 261,969 and 278,338 bytes.
