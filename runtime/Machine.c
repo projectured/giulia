@@ -573,6 +573,12 @@ static RARE void add_value_argument(char **table, const char *value) {
 // Starts the text for the call of a value. A text that ends with a `(` still needs the types of the values (`finish_method_text`).
 static RARE void start_call_text(char **table, const char *called) {
     int64_t type = get_type(called);
+    if (find_julia_part((const TypeDescription *)table[type])->kind == VALUE_DATA_TYPE) {
+        start_method_text("no method matching ");
+        add_name_mark(find_julia_part(*(const TypeDescription *const *)called)->type, NAME_WHOLE);
+        add_method_text(&method_text, "(");
+        return;
+    }
     if (!((const TypeDescription *)table[type])->calls_place) {
         start_method_text("objects of type ");
         add_value_type(table, called);
@@ -625,6 +631,22 @@ static int64_t write_output_reason(void) {
     return FAULT_LANGUAGE_LIMIT;
 }
 
+// Whether a called value is a type.
+static bool is_called_type(char **table, const char *called) { return find_julia_part((const TypeDescription *)table[get_type(called)])->kind == VALUE_DATA_TYPE; }
+
+// The list of the calls of a value: their count, and for each one the count of its values, or a `CallMark`, and the slot of its entry. NULL when no call takes the value. The list of a
+// type as a value is a block of its own (`compiler/TypeCall.gl`), whose mark says that a test read it.
+static const int64_t *find_call_list(char **table, const char *called) {
+    const TypeDescription *description = (const TypeDescription *)table[get_type(called)];
+    if (is_called_type(table, called)) {
+        int64_t slot = (*(const TypeDescription *const *)called)->constructors;
+        if (!slot || !table[slot]) return NULL;
+        ((char *)table)[-slot] = 1;
+        return (const int64_t *)table[slot];
+    }
+    return description->calls_place ? (const int64_t *)((const char *)description + description->calls_place) : NULL;
+}
+
 // Writes the reason of the call of a value that takes no such values, or not this count of them, and returns the kind of the fault.
 static int64_t write_call_reason(char **table, int64_t called, int64_t count, bool fits_count) {
     int64_t type = *(const int32_t *)((const char *)called - HEADER_SIZE);
@@ -635,8 +657,8 @@ static int64_t write_call_reason(char **table, int64_t called, int64_t count, bo
         return FAULT_LANGUAGE_LIMIT;
     }
     if (kind == VALUE_FUNCTION && !fits_count && strcmp(name, "typeof(print)") == 0) return write_output_reason();
-    if (kind == VALUE_DATA_TYPE) {
-        snprintf(fault_text, sizeof fault_text, "Giulia has no call of a type that only the run knows yet, and Julia has one");
+    if (kind == VALUE_DATA_TYPE && !find_call_list(table, (const char *)called)) {
+        snprintf(fault_text, sizeof fault_text, "Giulia has no call of this type that only the run knows yet, and Julia has one");
         return FAULT_LANGUAGE_LIMIT;
     }
     start_call_text(table, (const char *)called);
@@ -2190,16 +2212,19 @@ void write_task_failure(char **table, const Task *task) {
     free(text);
 }
 
+// The entry of a value for a count of values or for a `CallMark`, or NULL.
+static char *find_marked_entry(char **table, const char *called, int64_t count) {
+    const int64_t *calls = find_call_list(table, called);
+    for (int64_t index = 0; calls && index < calls[0]; index++)
+        if (calls[1 + 2 * index] == count) return table[calls[2 + 2 * index]];
+    return NULL;
+}
+
 // Calls a function that is a value, without other values, as the code of a program does (`write_find_entry_helper` of `compiler/LlvmHelper.gl`).
 char *call_function_value(char **table, char *function) {
-    int32_t type = get_type(function);
-    const TypeDescription *description = (const TypeDescription *)table[type];
-    if (description->calls_place) {
-        const int64_t *calls = (const int64_t *)((const char *)description + description->calls_place);
-        for (int64_t index = 0; index < calls[0]; index++)
-            if (calls[1 + 2 * index] == 0) return ((char *(*)(char **, char *))table[calls[2 + 2 * index]])(table, function);
-    }
-    ((char *)table)[-type] = 1;
+    char *entry = find_marked_entry(table, function, 0);
+    if (entry) return ((char *(*)(char **, char *))entry)(table, function);
+    ((char *)table)[-get_type(function)] = 1;
     if (write_call_reason(table, (int64_t)function, 0, true) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
     refuse_values(table, 0, 0, NULL);
 }
@@ -2837,16 +2862,6 @@ static char *call_list_entry(char **table, const char *called, ...) {
 
 __attribute__((visibility("hidden"))) extern __typeof__(call_list_entry) enter_call_list_entry;
 
-// The entry of a value with a mark in the place of its count, or NULL.
-static char *find_marked_entry(char **table, const char *called, enum CallMark mark) {
-    const TypeDescription *description = (const TypeDescription *)table[get_type(called)];
-    if (!description->calls_place) return NULL;
-    const int64_t *calls = (const int64_t *)((const char *)description + description->calls_place);
-    for (int64_t index = 0; index < calls[0]; index++)
-        if (calls[1 + 2 * index] == mark) return table[calls[2 + 2 * index]];
-    return NULL;
-}
-
 // Whether a value has an entry for each other count of values, which the next call of `call_list_entry` then calls.
 static bool find_list_entry(char **table, const char *called, int64_t count) {
     char *entry = find_marked_entry(table, called, CALL_WITH_EACH_COUNT);
@@ -2881,6 +2896,11 @@ static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t coun
     }
     bool fits_count = count >= 0;
     if (!fits_count) count = -1 - count;
+    if (kind == REFUSED_VALUE && fits_count && is_called_type(table, (const char *)first)) {
+        // The code looks only in the description of the value, which has no calls of the type itself.
+        char *entry = find_marked_entry(table, (const char *)first, count);
+        if (entry) return entry;
+    }
     if (kind == REFUSED_VALUE && fits_count && find_list_entry(table, (const char *)first, count)) return (char *)enter_call_list_entry;
     if (kind == REFUSED_VALUE && write_call_reason(table, first, count, fits_count) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
     if (kind == REFUSED_TEXT || kind == REFUSED_CONVERSION) copy_reason((const Text *)first);

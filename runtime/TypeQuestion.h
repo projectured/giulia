@@ -6,7 +6,7 @@
 enum TypeQuestion { TYPE_QUESTION_NAME = 1, TYPE_QUESTION_FUNCTION_NAME, TYPE_QUESTION_SUPERTYPE, TYPE_QUESTION_BELOW, TYPE_QUESTION_ABSTRACT, TYPE_QUESTION_CONCRETE,
                     TYPE_QUESTION_STRUCT, TYPE_QUESTION_MUTABLE, TYPE_QUESTION_VALUE, TYPE_QUESTION_BITS, TYPE_QUESTION_DATA_TYPE, TYPE_QUESTION_HOLDS,
                     TYPE_QUESTION_WITHOUT_BRACES, TYPE_QUESTION_NUMBER, TYPE_QUESTION_NEEDED, TYPE_QUESTION_OF_VALUE, TYPE_QUESTION_SELECTED, TYPE_QUESTION_SAME,
-                    TYPE_QUESTION_SAME_OF_VALUES };
+                    TYPE_QUESTION_SAME_OF_VALUES, TYPE_QUESTION_VECTOR };
 
 // The list behind the places of a description: a count, and then the types above the type, the members of a union, or the types of the parts of a `Tuple` that repeats one.
 static const int64_t *get_type_list(const TypeDescription *description) { return description->places + description->place_count; }
@@ -171,6 +171,15 @@ static int64_t find_type_without_nothing(char **table, int64_t type) {
     return needed;
 }
 
+// The number of `Vector{T}` for a type, which the selection of a constructor of a made type gets.
+static int64_t find_vector_type(char **table, int64_t type) {
+    FormTypes parts = {0};
+    add_form_type(&parts, false, type);
+    int64_t found = find_braces_type(table, FAMILY_VECTOR, 0, &parts, false).type;
+    if (ready_count < made_count) complete_new_types(table);
+    return found;
+}
+
 // `asked` and `other` are the addresses of two descriptions. `other` is the right side of `<:`, `Any` for `supertype`, `Vector` for the type without its braces, `Type` for the type as a value, and NULL for each other question.
 // For `value isa T`, `asked` is `T`, and `other` is a value of an open type.
 static int64_t ask_type(char **table, int64_t question, const char *asked, const char *other) {
@@ -203,6 +212,7 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
         return (int64_t)asked;
     case TYPE_QUESTION_WITHOUT_BRACES: return find_type_without_braces(table, part->type, other_type);
     case TYPE_QUESTION_NUMBER: return part->type;
+    case TYPE_QUESTION_VECTOR: return find_vector_type(table, part->type);
     case TYPE_QUESTION_SAME: return is_same_type(table, part->type, other_type);
     case TYPE_QUESTION_NEEDED: return (int64_t)table[find_type_without_nothing(table, part->type)];
     default: fail("the code asks an unknown question about a type");

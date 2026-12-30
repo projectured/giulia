@@ -526,13 +526,13 @@ function answer_made_slot!(program::Program, slot::Int)
 end
 
 # The kind of this question, or 0 for a slot that needs none. The function of a tree has the errors of the tree. The code of a type names the entries for the calls of its values, that of
-# such an entry names what it calls, and that of a constructor names the methods that change its values. The result type of `select f(T)` asks the codes behind this slot and behind
+# `calls Label` names the entries for the calls of the type, that of such an entry names what it calls, and that of a constructor names the methods that change its values. The result type of `select f(T)` asks the codes behind this slot and behind
 # `methods f(T)`, `open f(M)` and `boxed f(M)`. The use of a property has its codes from `list_used_codes`.
 function find_leading_kind(program::Program, slot::Int)
     names = program.names
     if has_made_tree(names, slot)
         return ASK_FUNCTION
-    elseif is_type_slot(names, slot) || has_slot_start(names, slot, CALLED_SLOT_START) || has_slot_start(names, slot, FORMS_SLOT_START) || has_slot_start(names, slot, NEW_SLOT_START)
+    elseif is_type_slot(names, slot) || has_slot_start(names, slot, CALLED_SLOT_START) || has_slot_start(names, slot, FORMS_SLOT_START) || has_slot_start(names, slot, NEW_SLOT_START) || is_type_call_block(names, slot)
         return ASK_CODE
     elseif has_slot_start(names, slot, SELECT_SLOT_START) && !is_property_call(program, get_inner_slot(names, slot))
         return ASK_RESULT_TYPE

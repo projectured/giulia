@@ -90,7 +90,8 @@ enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TE
 enum { TYPE_PART_SIZE = -8 };
 enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS, IDENTITY_FIELDS };
 typedef struct {
-    int64_t kind;
+    int32_t kind;
+    int32_t constructors;               // the number of the slot with the calls of the type itself, such as `calls Label`, or 0. The program has this block only when it can call the type
     int64_t size;                       // of a struct or a box, or of one element of an array
     int32_t calls_place;                // the place in bytes of the list of the calls of a value of the type, or 0 for a value that no call takes; only the code reads the list
     int32_t braces_place;               // the place in bytes of a `BracesPart`, or 0, and `PLACED_CLOSURE_MARK`

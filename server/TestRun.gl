@@ -324,13 +324,34 @@ function find_reached_slots(program::Program, kind::Int, slots::Vector{Int})
 end
 
 # Add some slots, the slots that these call, and so on, to the end of a list. `reached` holds the slots of the list. The list has the slots that each of
-# its slots calls.
+# its slots calls. The block of the calls of a type waits until the list has a call of a value that can be a type (`compiler/TypeCall.gl`).
 function add_reached_slots!(program::Program, kind::Int, slots::Vector{Int}, reached::NumberMap, list::Vector{Int})
+    names = program.names
+    type_call = get_number!(names, TYPE_CALL_SLOT)
+    each_type = get_number!(names, EACH_TYPE_SLOT)
     index = length(list) + 1
+    waiting = Int[]
+    described = Int[]
     add_new_slots!(slots, reached, list)
     while index <= length(list)
-        add_new_slots!(read_code_slots(program, find_question_text!(program, get_slot_kind(program, kind, list[index]), list[index])), reached, list)
+        direct = Int[]
+        for named in read_code_slots(program, find_question_text!(program, get_slot_kind(program, kind, list[index]), list[index]))
+            if !is_type_call_block(names, named)
+                push!(direct, named)
+            elseif is_type_slot(names, list[index])
+                push!(described, named)
+            else
+                push!(waiting, named)
+            end
+        end
+        add_new_slots!(direct, reached, list)
         index = index + 1
+        if index > length(list) && find_value(reached, type_call) != 0
+            add_new_slots!(waiting, reached, list)
+            if find_value(reached, each_type) != 0
+                add_new_slots!(described, reached, list)
+            end
+        end
     end
 end
 

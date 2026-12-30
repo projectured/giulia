@@ -887,6 +887,7 @@ function write_language_call!(writer::LlvmWriter, node::Node)
     elseif node.name == NAME_PART_TYPE
         type = write_value!(writer, node.children[1])
         index = write_value!(writer, node.children[2])
+        note_each_type!(writer.checker)
         return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_GET_PART_TYPE), "(ptr %table, ptr ", type, ", i64 ", index, ")"])
     elseif node.name == NAME_CHANGE
         return write_change!(writer, node)
@@ -964,6 +965,7 @@ function write_type_of_value!(writer::LlvmWriter, node::Node, value::String)::St
     if !is_open_type(writer.checker.program, value_type) && !is_run_tuple(writer.checker.program, value_type)
         return write_type_value!(writer, value_type)
     end
+    note_each_type!(writer.checker)
     entry = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", write_type_number_of!(writer, node, value)])
     return add_value!(writer, ["load ptr, ptr ", entry])
 end

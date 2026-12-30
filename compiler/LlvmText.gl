@@ -1292,8 +1292,11 @@ function write_literal_box!(writer::LlvmWriter, value::String, type::Int, llvm_t
     return combine_texts(["getelementptr (i8, ptr @b\$0_", make_number_text(place), ", i64 8)"])
 end
 
-# A type as a value is the address of its description, which is the entry of its slot.
+# A type as a value is the address of its description, which is the entry of its slot. The slot of its calls says that the program can call the type (`TypeCall.gl`).
 function write_type_value!(writer::LlvmWriter, type::Int)::String
+    if has_constructor_calls(writer.checker.program, type)
+        add_slot!(writer.checker, get_type_call_block(writer.checker.program.names, type))
+    end
     entry = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", write_type_number!(writer, type)])
     return add_value!(writer, ["load ptr, ptr ", entry])
 end
@@ -3098,6 +3101,7 @@ end
 # the keywords, which is the last one of `values`. The code names the type of an empty tuple with names. So the builder of an executable sees that the program has such a call, and
 # keeps the entries for it (`add_keyword_entries!`).
 function write_keyword_call!(writer::LlvmWriter, node::Node, called::String, values::Vector{String})
+    note_type_call!(writer.checker, node.children[1].type)
     get_type_number!(writer, make_type_of_values(writer.checker.program, Int[], Int[]))
     count = make_number_text(length(values))
     arguments = list_open_arguments!(writer, node, called, values, length(values) - 1)
@@ -3128,6 +3132,7 @@ end
 
 # The call of a value of an open type, whose code the run finds. `values` are the arguments in LLVM. The function gives a null address when it has no value.
 function write_open_call!(writer::LlvmWriter, node::Node, called::String, values::Vector{String})
+    note_type_call!(writer.checker, node.children[1].type)
     arguments = list_open_arguments!(writer, node, called, values, length(values))
     entry = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_FIND_ENTRY), "(ptr %table, ptr ", called, ", i64 ",
         make_number_text(length(node.children) - 1), ")"])

@@ -243,10 +243,10 @@ end
 
 is_select_slot(slot::String) = startswith(slot, Compiler.SELECT_SLOT_START)
 
-"Whether a slot is data that code reads: the description of a type, a block `methods f(T)`, `has f(T)`, `properties f(T)` or `forms Box`, the name of a field, or the names of calls."
+"Whether a slot is data that code reads: the description of a type, a block `methods f(T)`, `has f(T)`, `properties f(T)` or `forms Box`, the name of a field, the calls of a type, or the names of calls."
 is_data_slot(slot::String) = is_type_slot(slot) || is_block_slot(slot) ||
                               startswith(slot, Compiler.FIELD_SLOT_START) || startswith(slot, Compiler.FORMS_SLOT_START) || startswith(slot, Compiler.ENDED_SLOT_START) ||
-                              is_type_list_slot(slot) || slot == Compiler.CALL_NAMES_SLOT
+                              is_type_list_slot(slot) || startswith(slot, Compiler.CALLS_SLOT_START) || slot == Compiler.CALL_NAMES_SLOT
 
 "Whether a slot is a block with methods, which only the run process reads: `methods f(T)`, `has f(T)` or `properties f(T)`."
 is_block_slot(slot::String) = any(start -> startswith(slot, start), (Compiler.METHODS_SLOT_START, Compiler.HAS_SLOT_START, Compiler.PROPERTIES_SLOT_START))
