@@ -50,5 +50,11 @@ The rule needs the branch `variables-of-blocks` (decision 324, fault 346). Witho
 - [x] **Step 1:** merge `variables-of-blocks`, the join in `check_try!`, and the tests: `ReaderTest` with the refused forms, `BlockValueTest` with nine forms beside stock Julia, in the run process and in an executable. Done on 2026-12-30, with 6a4a1ecae of `variables-of-blocks`.
 - [x] **Step 2:** the random programs make such a `try` (`test/RandomShortForm.jl`), and `language` and `executables` have no difference. Done on 2026-12-30, with the new seed and `main` c53c246b5: `language` with 878 calls and 28,335 tests of the checker from seed 9500, `executables` with 360 calls from
   seed 9200, and `printer` with 1,219 texts from seed 9400. The 15 near files pass, with `CloneTest` at 94 % of its limit.
-- [ ] **Step 3:** the guide, decision 325, the seed for both branches, the near files, and the exact measures, with the rows of an edit and of the load.
+- [x] **Step 3:** the guide, decision 325, the seed for both branches (7c34138bd), the near files, and the exact measures of c395fbeea. Done on 2026-12-30:
+  - An edit: `set` of an edit is 10,605,438 instructions, and its record is 10,617,943. The `load` of 10,000 functions is 38,118,598,782, and its record is 38,125,197,214.
+  - Against `variables-of-blocks` no row is more than 0.2 % worse.
+  - Two rows are worse than their record by more than the rule allows: "CompilerRounds: memory of the work" with 637,188 kB against 621,320 (+2.55 %), and the instructions from a failed test to its report
+    with 44,105,566 against 43,866,418 (+0.55 %). The second value is the one of `main`. The first comes with `variables-of-blocks`: the four rounds do 49 searches for free memory, and `main` does 50, so a search starts at another
+    moment. The source of the compiler is not longer.
+  - The merge of 859d8ce65 (faults 385 and 386) is behind these measures. The land needs one seed and one exact run behind the merge of `main`.
 - [ ] **Before the land:** a word of the owner.
