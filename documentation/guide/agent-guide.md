@@ -29,8 +29,10 @@ store/giulia branches
 store/giulia branch <new branch> <branch>
 store/giulia list <branch> [<text>] [--in <group>...] [--reached-by <definition>...] [--all]
 store/giulia show <branch> [<thing>...]
+store/giulia show <branch> <definition> --version <number>
 store/giulia uses <branch> <thing>... [--in <group>...] [--reached-by <definition>...] [--all]
 store/giulia compare <branch> <branch> [<thing>...] [--in <group>...] [--reached-by <definition>...] [--names|--counts] [--all]
+store/giulia versions <branch> <definition> [--all]
 store/giulia set <branch> --from <program> [<group>] [--whole] [--all]
 store/giulia rename <branch> --from <program> <thing> <name> [--all]
 store/giulia delete <branch> --from <program> <thing> [--all]
@@ -66,6 +68,7 @@ store/giulia help [<command>]
 | see how two branches differ: the changed lines, or only the names or the counts when the lines do not fit | `store/giulia compare main agent-a` |
 | see the changed lines of some definitions, or of a group | `store/giulia compare main agent-a get_total Item`, `store/giulia compare main agent-a --in cart.gl` |
 | see which changes can affect the result of a function | `store/giulia compare main agent-a --reached-by get_total` |
+| list the older versions of a definition, and read one | `store/giulia versions agent-a get_total`, `store/giulia show agent-a get_total --version 2` |
 
 ## Change
 

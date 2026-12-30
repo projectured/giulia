@@ -14,8 +14,10 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | **Read a program** | |
 | `giulia list <branch> [<text>] [--in <group>...] [--reached-by <definition>...] [--all]` | List the groups, the definitions in some groups, or the definitions that contain a text. |
 | `giulia show <branch> [<thing>...] [--numbers]` | Print the whole program, a group, or single definitions with their result types and callers. With `--numbers`, print the number of every definition and field. |
+| `giulia show <branch> <definition> --version <number>` | Print an older version of a definition, with the names that everything has now ([details](#the-versions-of-a-definition)). |
 | `giulia uses <branch> <thing>... [--in <group>...] [--reached-by <definition>...] [--all]` | List every definition that uses a thing, with the lines of the uses. |
 | `giulia compare <branch> <branch> [<thing>...] [--in <group>...] [--reached-by <definition>...] [--names\|--counts] [--all]` | Show how the second branch differs from the first, in the whole program or in a part of it: with the lines that changed, with only the names, or with only the counts ([details](#a-comparison-of-two-branches)). |
+| `giulia versions <branch> <definition> [--all]` | List the versions of a definition, with the versions that each one was made from ([details](#the-versions-of-a-definition)). |
 | **Change a program** | |
 | `giulia set <branch> --from <program> [<group>] [--all]` | Store the definitions from standard input in a branch. New definitions go to the end of their group. |
 | `giulia set <branch> --from <program> [<group>] --whole [--all]` | The same, but the input is the whole program or the whole group: definitions that are not in it are deleted. |
@@ -118,7 +120,8 @@ giulia list main --in motion.gl
 giulia list main screen
 {"program": 2, "definitions": [{"slot": "wrap(Int)", "lines": ["# The point stays on the screen."]}]}
 giulia compare main agent-a
-{"old_program": 2, "program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "lines": [{"line": 3, "old": ["    if position < 100"], "new": ["    if position < 640"]}]}]}
+{"old_program": 2, "program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "version": {"old": 1, "new": 2}, "function_version": {"old": 1, "new": 2},
+ "lines": [{"line": 3, "old": ["    if position < 100"], "new": ["    if position < 640"]}]}]}
 ```
 
 The queries are functions of the compiler, in [Query.gl](../../compiler/Query.gl). They read the things of the program and their uses, so they never have to search text to find a name.
@@ -169,6 +172,48 @@ listed even if its methods changed in the same way.
 ### `show`
 
 `show` has no limit, because its output is meant to be changed and sent back. See [the edits by text](#the-edits-by-text) for its form.
+
+### The versions of a definition
+
+A method, a function, a struct, an abstract type, a constant and the call of a macro have versions: 1, 2, 3 and so on. An edit gives a definition a new version when it changes what the definition says:
+
+| The version of | changes with |
+| --- | --- |
+| a method, a constant, the call of a macro | its text |
+| a function | the comment on its own line, and its methods: a new one, a deleted one, or a new version of one |
+| a struct, an abstract type | its text, the names of its fields, and its own methods |
+
+A new name, another place and another group make no new version, and neither does a change in a function that the definition calls. What the call of a macro defines gets a new version with the call.
+A group has no version, and neither has a function of the language, such as `length`; your own methods of it do.
+
+The answers of `compare`, `merge` and the edits have the versions in their `changes`:
+
+| Field | Meaning |
+| --- | --- |
+| `version` | The version of an added definition, or the `old` and the `new` version of a changed one. |
+| `function_version` | In the entry of a method, the versions of its function. |
+| `type_version` | In the entry of a renamed field, the versions of its struct. |
+
+`versions` lists where the version of a branch comes from. `made_from` names the versions before it: one after an edit, two after a merge of two changes, and none for the first version. `program` is the
+first program with the version:
+
+```
+giulia versions main wrap
+{"program": 7, "thing": "wrap", "versions": [{"version": 6, "made_from": [5, 4], "program": 7}, {"version": 5, "made_from": [3], "program": 6}, …]}
+giulia show main wrap --version 4
+{"program": 7, "slot": "wrap", "version": 4, "text": "function wrap(position::Int)\n    return position % 100\nend"}
+```
+
+- **One number never means two texts.** Two branches that change the same definition get different numbers, so a larger number is not always the newer one. `made_from` says which version came after which.
+- **A merge keeps the version of the source** if only the source changed the definition. If both branches changed it, your decision makes a new version, unless it is the text of the source.
+- **`show --version`** also finds the versions of other branches. The text of a function has all methods of that version. Everything has the name that it has in the branch now, but the version of a struct
+  has the names that its fields had. The command is refused when the version does not fit into the program any more.
+- **To bring a version back,** send its text to `giulia set`. This makes a new version. Methods that the function got later stay until you delete them.
+- **A definition that you delete and write again is a new one,** so it starts with version 1.
+- **`collect` deletes old versions** together with their programs, and `versions` then lists only the others. The numbers go on after the largest one.
+- **The numbers belong to one store.** After `save` and `load`, the other store counts for itself.
+
+The server in Julia, which serves only the tests of Giulia, has no versions.
 
 ## An edit names the program that it was made from
 
@@ -252,7 +297,8 @@ So an agent that gets only names or counts asks again for the lines of the part 
 
 ```
 giulia set main --from 2 < new-text      # a `wrap` with another limit
-{"program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Int"}}], "errors": [], "blocked_count": 0,
+{"program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "version": {"old": 1, "new": 2}, "function_version": {"old": 1, "new": 2},
+ "result": {"old": "Int", "new": "Int"}}], "errors": [], "blocked_count": 0,
  "tests": {"passed": 3, "problems": [{"test": "test_advance()", "outcome": "failed", "signal": 0, "used": ["advance(State)", "test_advance()", "wrap(Int)"]}],
  "blocked": [], "compiled_count": 3, "ran_count": 3}}
 ```
@@ -260,6 +306,7 @@ giulia set main --from 2 < new-text      # a `wrap` with another limit
 - **Exit status.** It is 0 if the edit was stored, even if a test does not pass. If you interrupt the command while a test is running, the edit stays.
 - **`changes`** is sorted by slot. If two changes have the same slot, such as a method that was deleted and written again, they are sorted by the long numbers of their things, so every server gives the same
   answer.
+- **`version`** and **`function_version`** say which [versions](#the-versions-of-a-definition) the edit made.
 - **`result`** has the result type of a function before and after the edit, or `null` where there is none. A constant with a computed value, such as `const WHITE = make_color(255, 255, 255)`, has it too;
   one with a written value, such as `const LIMIT = 640`, does not. If the type changed, `callers` lists the definitions that use the function or the constant.
 - **`errors`** has every error in the program, and `blocked_count` is the number of other functions that cannot run because of them. `load` reports both as well. The list also has an error in a method that
@@ -319,7 +366,7 @@ The answers of `rename`, `set` and `merge` therefore list these uses under `open
 
 ```
 giulia rename main --from 2 Label.size height
-{"program": 3, "changes": [{"slot": "Label", "change": "changed", "caller_count": 2}], "errors": [], "blocked_count": 0,
+{"program": 3, "changes": [{"slot": "Label", "change": "changed", "version": {"old": 1, "new": 2}, "caller_count": 2}], "errors": [], "blocked_count": 0,
  "open_uses": [{"field": "Label.size", "definitions": [{"slot": "get_size(Item)", "lines": ["return item.size"], "tests": 2}, {"slot": "print_size(Item)", "lines": ["return string(item.size)"], "tests": 0}]}],
  "tests": {"passed": 1, "problems": […], "blocked": [], "compiled_count": 0, "ran_count": 2}}
 ```

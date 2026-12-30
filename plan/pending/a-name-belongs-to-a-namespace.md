@@ -1,6 +1,6 @@
 # A name belongs to a namespace, and each definition has versions
 
-> **Status (2026-12-30):** approved, and step 1 is in work. The owner made the model of [section 2](#2-what-is-decided) on 2026-12-29 and 2026-12-30, one point at a time. The points of
+> **Status (2026-12-30):** approved. Step 1 is done, and step 2 is built on the branch `definition-versions`: its land needs a new word of the owner. The owner made the model of [section 2](#2-what-is-decided) on 2026-12-29 and 2026-12-30, one point at a time. The points of
 > [section 3](#3-the-proposals) are proposals of the assistant, and the owner approved them with the plan on 2026-12-30: "Yes, I approve this". Each step starts only with the word of the owner.
 
 [Names, groups and versions](../../documentation/design/names-and-versions.md) describes the model. This plan says how Giulia gets it.
@@ -78,7 +78,7 @@ All points of this section are proposals of the assistant, approved with the pla
 | 9 | **Two different things with one word in one namespace are refused** in an edit. In a merge, they are a conflict, and the answer shows both definitions. The agent gives one of them another word or another namespace. | Both stay, and a use is an error. The fault then shows late and at another place. |
 | 10 | **An edit moves a link itself,** when its text uses a word that the link does not have yet, and each word that the own namespace uses still means the same thing. The server compares the things and not the words. When a definition moved from one linked namespace to another one, the edit moves both links. The links are a part of the namespace, so the move makes a new version of the own namespace, and the old version keeps its links. One edit makes one new version, however many links it moves. A link can point to a version that the same edit makes. The answer names each link with its old and its new version. When a used word would mean another thing, the edit is refused, and the error names the way out: write `Cells.make_group`, or move the link with `giulia using main Tokens Cells`. | An edit is refused for each new word, and the agent moves the link with a command. This was the first form of this proposal, and [step 1](#5-the-steps) counted it: 18.5 % of the commits with code need such a move. Also rejected: a link moves without an edit in its own namespace. A word can then change its meaning, and nobody sees it. |
 | 11 | **A use of a deleted thing, and a field that the object does not have any more,** keep their thing when the same definition comes back with the same word at this use. The text shows only the word, and the error says what it was. | A mark in the text. It would be a new form that Julia does not know. |
-| 12 | **A variable that hides a word** makes the printer write the long form. When a variable also has the name of the namespace, the edit is refused. | |
+| 12 | **A variable that hides a word** makes the printer write the long form at each place that sees the variable. A use there that needs the long form is refused when a variable also hides the name of the namespace. | |
 | 13 | **Git has words in place of small numbers.** The file `numbers` has the long number for each word, such as `Tokens.isspace(Token) p8w4c6t1xz`. A new file `namespaces` has the links, the imports and the exports. A link says how the linked version differs from the one in the same commit, because the number of a version counts in one store. | The number of the version in git. It means another version in another store. |
 | 14 | **`x₁` becomes an ordinary name,** as in Julia, because no digit below the line has a meaning any more. | |
 
@@ -171,7 +171,17 @@ Each step has a land of its own, and it updates the documents of its part and [n
   - Each module of ProjecturEd gets a namespace of its own after step 4. One for each package leaves 41 words that meet.
   - Step 4 measures the check of a moved link with 266 namespaces and 2,265 links before its land. This is the only cost without a number.
   - Step 6 has no real example of a call of a macro that defines nothing, so its form needs a proposal of its own.
-- [ ] **Step 2: versions.** The part with the number, `versions`, `show --version`, and the versions in the answers of an edit, a merge and `compare`. It does not need the namespaces, and an agent can use it at once.
+- [x] **Step 2: versions. Built on 2026-12-30, and not landed.** The part with the number, `versions`, `show --version`, and the versions in the answers of an edit, a merge and `compare`. It does not need the namespaces, and an agent can use it at once.
+  [store.md](../../documentation/package/server/store.md#the-versions-of-the-definitions) has the rules, and [the command reference](../../documentation/guide/command-reference.md#the-versions-of-a-definition) the commands.
+  Decisions of the assistant during the work, where the plan said nothing:
+  - The part has the number 10, after the parts of a thing and the part 9 of a conflict. No branch with a part above 8 exists, so the number is free.
+  - A table `last_versions` keeps the largest number that a definition ever had. Only `collect` writes it, before it deletes programs. The entry goes away with the last program that has the definition.
+  - A renamed field shows the versions of its struct as `type_version`, because the version of a struct covers the names of its fields.
+  - What the call of a macro defines gets a new version with the call.
+  - The version of a merge with a decision is that of the source when the decision is the text of the source.
+  - A group gets versions in step 7, when it has a list of its own. A function of the language gets them in step 3, with its place in `Base`. The own methods of such a function have versions now.
+  - A definition that an agent deletes and writes again is a new thing for the store, as today. So it starts with version 1.
+  - `show --version` finds the versions of all branches, and it is a merge in the memory of the request. It is refused when the version does not fit into the program any more.
 - [ ] **Step 3: namespaces in the store and in the binder.** The part of a definition, the entries, the words of `Base`, the long form in the reader and the printer, the line `# namespace`, the rule for a definition with a plain
   word, and the refusal and the conflict of proposal 9. A program without a line `# namespace` stands in `Main`. This closes fault 329: the six programs of its test, and each of the 1,100 words of the library as an own function.
 - [ ] **Step 4: the operations.** `using`, `import`, `export`, `move --namespace` and `namespaces`, the links with a version, the rule for two links, and the move of a link by an edit, with its refusal (proposal 10).
@@ -191,7 +201,8 @@ The converter of ProjecturEd can keep the modules after step 4. This is a step i
 - **[The team](a-team-has-a-common-program.md)** gets a simpler text: two persons who each make a function see two namespaces, or a conflict, and no numbers.
 - **[New code in a program](a-program-runs-new-code-in-its-own-process.md)** reads its text in a namespace. Without one it is `Main`.
 - **[The macros](the-macros-are-a-program-of-their-own.md)** have a program of their own. A name in a `quote` means a thing of the program that gets the code, and it is read in the namespace of the call.
-- **The two servers.** The server in Julia serves only tests. It gets each step as long as [the bootstrap](the-system-needs-no-julia.md) keeps it.
+- **The two servers.** The server in Julia serves only tests. It gets no versions: the owner decided on 2026-12-30 that only the server in Giulia has them ("A: yes to all", row A18). The comparisons of the two servers leave the fields of the versions out, and
+  [VersionModel.jl](../../test/VersionModel.jl), a second description of the rules, checks the numbers with random edits, merges and collects. The server in Julia gets each other step as long as [the bootstrap](the-system-needs-no-julia.md) keeps it.
 
 ## 7. The measures
 
