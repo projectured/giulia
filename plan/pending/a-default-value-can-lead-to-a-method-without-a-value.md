@@ -33,8 +33,9 @@ The run of `value = pick()` ended with signal 11, because `pick(size::Int)` wins
 
 ## 3. The checks
 
-- [ ] The near files, and the two files of "Giulia adversarial" about default values: 36 cases.
-- [ ] 6,000 random programs with calls of lists, and 2,400 programs with default values. Each program that `main` runs and this branch refuses is a use of a value as in section 1.
+- [x] The near files: 10 files pass. `DefaultValueOfQuietMethod.jl` of "Giulia adversarial" passes. In `ErrorMethodWithDefaultValue.jl`, 8 of the 16 forms have an error of their own, which `main` finds too: `find_message` gives an Int or a text and needs `::Any`. The other 8 pass.
+- [x] 6,000 random programs with calls of lists: no program is lost, and 600 more are right. One has another result, which is fault 384 on both sides.
+- [ ] The random programs of "Giulia adversarial": 3,600 with calls of lists and 2,400 with default values. Each program that `main` runs and this branch refuses is a use of a value as in section 1.
 - [ ] The 11 programs that end with signal 11 on `main`.
 - [ ] The large converted program loads with the errors and the warnings of `main`.
 - [ ] One new seed, all tests, and the exact measures against the record of `main`.
