@@ -21,8 +21,9 @@ const TASK_SOURCE = joinpath(RUNTIME_FOLDER, "Task.c")
 const RANDOM_SOURCE = joinpath(RUNTIME_FOLDER, "Random.c")
 const FILE_SOURCE = joinpath(RUNTIME_FOLDER, "File.c")
 const COMMAND_SOURCE = joinpath(RUNTIME_FOLDER, "Command.c")
-foreach(include_dependency, (MACHINE_SOURCE, TASK_SOURCE, RANDOM_SOURCE, FILE_SOURCE, COMMAND_SOURCE,
-                             joinpath.(RUNTIME_FOLDER, ("Arena.h", "ArenaValue.h", "LiveValue.h", "Machine.c", "MadeType.h", "OldValue.h", "OpenOperation.h", "Print.c", "Runtime.h", "ShownValue.h", "TypeMatch.h", "TypeQuestion.h"))...))
+# A change of any of these files builds the library again. The files contain most headers of the folder, so the list has all of them.
+foreach(include_dependency, [MACHINE_SOURCE, TASK_SOURCE, RANDOM_SOURCE, FILE_SOURCE, COMMAND_SOURCE, joinpath(RUNTIME_FOLDER, "Machine.c"), joinpath(RUNTIME_FOLDER, "Print.c"),
+                             filter(endswith(".h"), readdir(RUNTIME_FOLDER; join = true))...])
 const MACHINE_LIBRARY = mktempdir() do folder
     path = joinpath(folder, "machine.so")
     run(`$C_COMPILER -shared -fPIC -o $path $MACHINE_SOURCE $TASK_SOURCE $RANDOM_SOURCE $FILE_SOURCE $COMMAND_SOURCE`)
