@@ -1821,6 +1821,7 @@ it also fits each other one.
   other branch, a union loses its members of the type `T`. `x === nothing` is `x isa Nothing`, and `!`, `&&`, `||` and a guard such as `x isa Label || return 0` combine
   the tests. After an `if`, the branches that reach its end join. A loop gives each variable that it assigns its whole type.
   A `catch`, a `finally` and the code after a `try` can start after each statement of the blocks before them, so they do the same.
+  When the function has a variable with the name of a `catch`, as `failure` in `catch failure`, the `catch` assigns this variable.
 - **A test that narrows nothing:** a type that does not exist, and a type of which no value can exist, such as a struct with an error, narrow nothing. The check of
   `isa` gives the error or the obstacle of the type, so no check reads the fields of such a type. Found by the random programs of part 6.2 of plan B.
 - **A branch whose test can never hold: the owner, 2026-12-22.** The types of the values can say that a test never holds, such as `x isa Label` for
@@ -1839,7 +1840,8 @@ it also fits each other one.
   runs, a call is no use for `callers`, and a field without its number stays a name that a rename does not change.
 - **Shown by:** the tests "A value of an open type", "A branch whose test can never hold has no check and no result" and
   "Types and structs" of [CheckerTest.gl](../../test/CheckerTest.gl), "a use in code that never runs" of
-  [BinderTest.jl](../../test/BinderTest.jl), and `run_nothing`, `run_decided_tests` and `run_without_dead_code` of [LanguageProgram.gl](../../test/LanguageProgram.gl).
+  [BinderTest.jl](../../test/BinderTest.jl), "a variable whose name a `catch` has holds the exception behind each block around the `try`" of
+  [BlockValueTest.jl](../../test/BlockValueTest.jl), and `run_nothing`, `run_decided_tests` and `run_without_dead_code` of [LanguageProgram.gl](../../test/LanguageProgram.gl).
 
 ## 103. The conditions of a method are two parts of its thing
 

@@ -249,6 +249,16 @@ function get_caught_name(names::TextTable, node::Node)
     return node.name
 end
 
+# The names of the variables that a node itself gives a value: an assignment gives its value, and a `try` gives its exception.
+function list_changed_names(names::TextTable, node::Node)
+    if node.kind == NODE_ASSIGNMENT
+        return list_given_names(names, node)
+    elseif node.kind == NODE_TRY && get_caught_name(names, node) != 0
+        return [node.name]
+    end
+    return Int[]
+end
+
 # Whether a node is an assignment to a variable with a type in the text, `name::Type = value`. Its third child is this type.
 function has_written_type(node::Node)
     return node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_NAME && length(node.children) == 3

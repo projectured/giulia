@@ -734,3 +734,40 @@ end
         @test map(difference -> (difference[1], difference[2][2], difference[3].text), differences) == []
     end
 end
+
+const CAUGHT_TRY = "try\n stop_with(\"a\")\ncatch failure\nend"
+
+# The places of a `try` whose `catch` has the name of the variable `failure`. `READ` reads the variable, and `HAS_FIRST` says whether it has its first value.
+const PLACES_OF_CATCH = [
+    "no block" => CAUGHT_TRY,
+    "an `if`" => "if round > 0\n$CAUGHT_TRY\nend",
+    "a `let`" => "let size = round\n$CAUGHT_TRY\nend",
+    "a second `try` after it" => "$CAUGHT_TRY\n$CAUGHT_TRY",
+    "a `try` that ends" => "try\n$CAUGHT_TRY\ncatch\nend",
+    "a `try` that stops" => "try\n$CAUGHT_TRY\nstop_with(\"b\")\ncatch\nend",
+    "a `try`, and its `catch` reads the variable" => "try\n$CAUGHT_TRY\nstop_with(\"b\")\ncatch\ntext = READ\nend",
+    "a `try`, and its `finally` reads the variable" => "try\n$CAUGHT_TRY\nfinally\ntext = READ\nend",
+    "the `catch` of a `try`" => "try\nstop_with(\"b\")\ncatch\n$CAUGHT_TRY\nend",
+    "a `for`" => "for index in 1:2\n$CAUGHT_TRY\nend",
+    "a `for` with a `break`" => "for index in 1:2\n$CAUGHT_TRY\nbreak\nend",
+    "a `for` that reads the variable first" => "for index in 1:3\ntext = string(text, READ, \";\")\n$CAUGHT_TRY\nend",
+    "a `for` in a `for`" => "for index in 1:2\ntext = string(text, READ, \";\")\nfor part in 1:2\n$CAUGHT_TRY\nend\nend",
+    "a `while`" => "index = 0\nwhile index < 2\nindex = index + 1\n$CAUGHT_TRY\nend",
+    "a `while` that tests the variable" => "index = 0\nwhile HAS_FIRST && index < 9\nindex = index + 1\n$CAUGHT_TRY\nend\ntext = string(index)",
+    "the right side of `&&`" => "if HAS_FIRST && begin\n$CAUGHT_TRY\ntrue\nend\ntext = READ\nend",
+    "the right side of `||`" => "if !(HAS_FIRST) || begin\n$CAUGHT_TRY\nfalse\nend\ntext = \"no\"\nelse\ntext = READ\nend",
+    "a value with `&&`" => "is_same = HAS_FIRST && begin\n$CAUGHT_TRY\ntrue\nend\ntext = string(is_same)"]
+
+# The type of the first value, the value, and the text that a read gives for a value of this type.
+const VALUES_BEFORE_CATCH = [("Nothing", "nothing", "\"nothing\""), ("Int", "4", "string(failure + 5)"), ("String", "\"abc\"", "string(ncodeunits(failure))"), ("Vector{Int}", "[1, 2]", "string(length(failure))")]
+
+@testset "a variable whose name a `catch` has holds the exception behind each block around the `try`, as in stock Julia" begin
+    cases = [(place, block, type, value, read, written) for (place, block) in PLACES_OF_CATCH for (type, value, read) in VALUES_BEFORE_CATCH for written in ("", "::Any")]
+    functions = map(enumerate(cases)) do (number, (_, block, type, value, read, written))
+        fill(text) = replace(text, "READ" => "(failure isa $type ? $read : \"exception\")", "HAS_FIRST" => "failure isa $type")
+        "function run_$number(text::String)::String\nround = 1\nfailure$written = $value\n$(fill(block))\nreturn string(text, \" \", $(fill("READ")))\nend\n"
+    end
+    program = string("function stop_with(text::String)\nerror(text)\nend\n", join(functions))
+    differences = find_differences(compile_program(string(CALL_LIBRARY, "\n", program)), program, ["run_$number" => "" for number in eachindex(cases)])
+    @test [(cases[parse(Int, chopprefix(call, "run_"))], expected, result.text) for ((call, _), expected, result) in differences] == []
+end
