@@ -212,7 +212,7 @@ function check_commits_of_answers(server::TestServer, repository::String, answer
     for place in 1:length(answers)
         commit = commits[place + 1]
         check_text(read_commit(answers[place]), commit.id)
-        check_text(make_number_text(read_number_field(answers[place], "program")), make_number_text(commit.program))
+        check_text(make_number_text(read_branch_number(answers[place])), make_number_text(commit.program))
     end
     return true
 end
