@@ -1,5 +1,5 @@
 # The part of the random programs of `RandomLanguageProgram.jl` with the short forms of Julia: updates, chains of comparisons, loops with more than one variable, products without a sign,
-# numbers with another base and marks. Many values write a number into a log, so the text of a run shows the order of the steps and how often each one ran.
+# numbers with another base, marks, and blocks, tests and assignments in the place of a value. Many values write a number into a log, so the text of a run shows the order of the steps and how often each one ran.
 
 const SHORT_FORM_DEFINITIONS = """
     "The numbers of the steps that ran, in their order."
@@ -24,6 +24,8 @@ const SHORT_FORM_DEFINITIONS = """
         shelf.items[note_form!(shelf.log, 92, place)] = value
         return shelf
     end
+
+    run_form(value::Int, action) = action(value)
 
     Base.in(item::Int, shelf::FormShelf) = item == note_form!(shelf.log, 94, shelf.items[1])
 
@@ -57,14 +59,18 @@ mutable struct FormWriter
     const random::MersenneTwister
     step::Int                                # the last number for the log
     loop_count::Int                          # the variables of the loops of this program, so each one has its own name
+    local_count::Int                         # the variables of each `let` and of each `local`
+    value_depth::Int                         # how many values are around the statements of a block; there, a value can stand in an index
 end
 
 form_chance(writer, part) = rand(writer.random) < part
 next_step!(writer) = writer.step += 1
+next_local!(writer) = "v$(writer.local_count += 1)"
 
 "A whole number. An operation has brackets around it, so each text can be the part of another one."
 function write_form_number(writer, place, depth)
     random = writer.random
+    depth > 0 && form_chance(writer, 0.2) && return write_form_block_value(writer, place, depth)
     kind = depth == 0 ? rand(random, 1:3) : rand(random, 1:12)
     kind == 1 && return string(rand(random, 0:9))
     kind == 2 && return rand(random, [place.variables; place.others])
@@ -77,6 +83,43 @@ function write_form_number(writer, place, depth)
     kind == 10 && return "($(write_form_product(writer, place, depth - 1)) - $(deeper()))"
     kind == 11 && return rand(random, ("@inline(", "@inbounds(")) * "note_form!(log, $(next_step!(writer)), $(deeper())))"
     return "check_form!(log, $(next_step!(writer)), $(deeper()))"
+end
+
+"""
+A whole number from a block, from `test ? value : other` or from an assignment, in parentheses. The assignment changes a variable that the values around it can read, so the result shows the order
+of the steps. No `begin` is in it, because `begin` in an index is the first place of the list.
+"""
+function write_form_block_value(writer, place, depth)
+    random = writer.random
+    value(inner = place) = write_form_number(writer, inner, depth - 1)
+    function statement(inner = place)
+        writer.value_depth += 1
+        text = write_form_block(writer, inner, 0, 0, 1)
+        writer.value_depth -= 1
+        return text
+    end
+    kind = rand(random, 1:10)
+    kind <= 2 && return "($(write_form_condition(writer, place, 0)) ? $(value()) : $(value()))"
+    kind <= 4 && return "($(rand(random, place.variables)) = $(value());)"
+    if kind == 5
+        block = "($(replace(statement(), "\n" => "; ")); $(value()))"
+        return form_chance(writer, 0.3) ? "@inbounds($block)" : block
+    elseif kind == 6
+        first_name, second_name = next_local!(writer), next_local!(writer)
+        inner = FormPlace([place.variables; first_name; second_name], place.others, place.in_loop)
+        return "(let $first_name = $(value()), $second_name = $first_name + $(value())\n$(statement(inner))\n$(value(inner))\nend)"
+    end
+    if kind == 10
+        # The block of a closure, where the value needs a `return`. No loop of the function is around it.
+        name, new_name = next_local!(writer), next_local!(writer)
+        others = [place.others; name]
+        inner = FormPlace([place.variables; new_name], others, false)
+        head = "$name -> $(rand(random, ("", "", "@inbounds ")))let $new_name = $name + $(value(FormPlace(place.variables, others, false)))"
+        return "(run_form($(value()), $head\n$(statement(inner))\nreturn $(value(inner))\nend)::Int)"
+    end
+    kind == 7 && return "(if $(write_form_condition(writer, place, 0))\n$(statement())\n$(value())\nelse\n$(value())\nend)"
+    kind == 8 && return "(try\n$(statement())\ncheck_form!(log, $(next_step!(writer)), $(value()))\ncatch\n$(value())\nend)"
+    return "($(write_form_condition(writer, place, 0)) ? $(value()) : (note_form!(log, $(next_step!(writer)), 0); $(value())))"
 end
 
 "A number directly before a name, a bracket or a read, as in `2x`, `3(x + 1)` and `2items[1]`."
@@ -131,10 +174,12 @@ function write_form_heads(writer, place, count)
     heads, names = String[], String[]
     for _ in 1:count
         name = "i$(writer.loop_count += 1)"
-        inner = FormPlace(place.variables, [place.others; names], true)
+        # No `break` and no `continue` stands in the head of a loop.
+        inner = FormPlace(place.variables, [place.others; names], false)
         kind = rand(writer.random, 1:4)
         sign = rand(writer.random, (" in ", " = "))
-        list = kind == 1 ? "items" : kind == 2 ? "1:3" : kind == 3 ? "1:note_form!(log, $(next_step!(writer)), $(rand(writer.random, 0:3)))" : "$(write_form_number(writer, inner, 1)) & 3:2:5"
+        # A variable can hold a value of an open type, and a range in a `for` needs an exact one.
+        list = kind == 1 ? "items" : kind == 2 ? "1:3" : kind == 3 ? "1:note_form!(log, $(next_step!(writer)), $(rand(writer.random, 0:3)))" : "($(write_form_number(writer, inner, 1)) & 3)::Int:2:5"
         push!(heads, "$name$sign$list")
         push!(names, name)
     end
@@ -146,6 +191,10 @@ end
 function write_form_block(writer, place, depth, heads, count = rand(writer.random, 1:3))
     lines = String[]
     for _ in 1:count
+        if form_chance(writer, 0.15)
+            place = write_form_block_statement!(lines, writer, place, depth, heads)
+            continue
+        end
         kind = rand(writer.random, 1:12)
         if kind <= 5
             sign = rand(writer.random, FORM_UPDATES)
@@ -171,9 +220,49 @@ function write_form_block(writer, place, depth, heads, count = rand(writer.rando
     return join(lines, "\n")
 end
 
+"""
+Add a statement with a block in the place of its value, or with new variables. Return the place for the statements behind it, which can use the variables of a `local`.
+"""
+function write_form_block_statement!(lines, writer, place, depth, heads)
+    random = writer.random
+    value(inner = place) = write_form_number(writer, inner, 1)
+    block(inner = place) = write_form_block(writer, inner, max(depth - 1, 0), 0, 1)
+    name = rand(random, place.variables)
+    kind = rand(random, 1:10)
+    if kind == 1
+        push!(lines, "$name = if $(write_form_condition(writer, place, 1))", block(), value(), "elseif $(write_form_condition(writer, place, 0))", value(), "else", block(), value(), "end")
+    elseif kind == 2 && writer.value_depth == 0
+        push!(lines, "$name = $(rand(random, ("", "@inbounds ")))begin", block(), value(), "end")
+    elseif kind == 3
+        push!(lines, "$name = $(rand(random, place.variables)) = $(value())")
+    elseif kind == 4
+        push!(lines, "$(write_form_condition(writer, place, 1)) ? note_form!(log, $(next_step!(writer)), $(value())) : check_form!(log, $(next_step!(writer)), $(value()))")
+    elseif kind == 5
+        # The value of the new variable can name the older one, and the older one keeps its value.
+        push!(lines, "let $name = $(value())", block(), "end")
+    elseif kind == 6 || kind == 7
+        new_name = next_local!(writer)
+        push!(lines, "local $new_name = $(value())")
+        return FormPlace([place.variables; new_name], place.others, place.in_loop)
+    elseif kind == 8 && heads > 0
+        # The test runs before each pass, also behind a `continue`.
+        counter = next_local!(writer)
+        push!(lines, "local $counter = 0", "while ($counter += 1;) <= $(rand(random, 1:4))", block(FormPlace(place.variables, [place.others; counter], true)), "end")
+    elseif kind == 10
+        # A short function whose block has lines of its own. In an index, no `begin` can stand.
+        argument, new_name = next_local!(writer), next_local!(writer)
+        inner = FormPlace([place.variables; new_name], [place.others; argument], false)
+        is_let = writer.value_depth > 0 || form_chance(writer, 0.5)
+        push!(lines, "add_$new_name($argument) = $(rand(random, ("", "", "@inline ")))$(is_let ? "let" : "begin\n") $new_name = $argument + 1", block(inner), "return $(value(inner))", "end", "$name = add_$new_name($(value()))")
+    else
+        push!(lines, "$name = try", "check_form!(log, $(next_step!(writer)), $(value()))", "catch", value(), "finally", "note_form!(log, $(next_step!(writer)), 0)", "end")
+    end
+    return place
+end
+
 "The definitions with the short forms, and the run `name`, which gives the log and the last values."
 function make_short_forms(random, name)
-    writer = FormWriter(random, 0, 0)
+    writer = FormWriter(random, 0, 0, 0, 0)
     block = write_form_block(writer, FormPlace(["x", "y"], ["z"], false), 2, 3, rand(random, 3:8))
     return SHORT_FORM_DEFINITIONS * """
 

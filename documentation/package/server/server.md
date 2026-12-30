@@ -137,8 +137,9 @@ this program, and reads from the store only what the holder does not have.
   whether the memory of its program can read this state (`is_program_current` in [OpenProgram.gl](../../../server/OpenProgram.gl)). A write asks in its transaction, and begins again. The process of the tests, the
   print for a commit in git and `explain` open the program again.
 - **The answer of an edit** is made in two parts ([EditAnswer.gl](../../../server/EditAnswer.gl)). `start_change_answer` says what changed and what is wrong now,
-  before the end of the transaction. So a fault in it changes nothing. It looks for the callers of each changed method. The callers of many methods with one name are the same functions, so the
-  search reads the answer about a function one time for all changes of the edit (`ReachedLists` in [Query.gl](../../../compiler/Query.gl)). `end_change_answer` runs the tests after the transaction, because a process of its own
+  before the end of the transaction. So a fault in it changes nothing. It looks for the callers of each changed method. The callers of many methods with one name read the same questions about this
+  name, so the search goes over them once for each name, and writes down what each one calls ([decision 320](../../design/architecture-decisions.md#320-the-search-for-callers-goes-over-the-readers-of-a-name-once)). `ReachedLists` in
+  [Query.gl](../../../compiler/Query.gl) has the callers of now, and `OldReachedLists` in [ShowAnswer.gl](../../../server/ShowAnswer.gl) those from before the edit. `end_change_answer` runs the tests after the transaction, because a process of its own
   reads the program from the store. This process also counts the tests of each open use that the change leaves behind. `merge` works in the same way. `merge` and `load` make the answer before their transaction when the branch only moves
   to a program that the store has.
 - **A check names its compiler.** A request that opens a program with another compiler checks it again
@@ -395,7 +396,8 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [TestRun.gl](../../../server/TestRun.gl) | runs the tests of a program with the run process, and keeps their results |
 | [ShowAnswer.gl](../../../server/ShowAnswer.gl) | what the answers say about the definitions of a program: their names, their errors, what calls them, and which can not run |
 | [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |
-| [EditAnswer.gl](../../../server/EditAnswer.gl), [MergeAnswer.gl](../../../server/MergeAnswer.gl), [MergeReport.gl](../../../server/MergeReport.gl), [QueryAnswer.gl](../../../server/QueryAnswer.gl) | the edits of a branch; `merge`; `uses`, `list` and `compare` |
+| [EditAnswer.gl](../../../server/EditAnswer.gl), [MergeAnswer.gl](../../../server/MergeAnswer.gl), [MergeReport.gl](../../../server/MergeReport.gl) | the edits of a branch; `merge` |
+| [QueryPart.gl](../../../server/QueryPart.gl), [QueryAnswer.gl](../../../server/QueryAnswer.gl) | the part of a program that a query is about: names, groups, and what a definition reaches; the answers of `uses`, `list` and `compare` |
 | [LostField.gl](../../../server/LostField.gl) | the open uses, the texts and the symbols that an edit or a merge leaves behind when a struct loses the name of a field, with the number of their tests |
 | [ProgramRun.gl](../../../server/ProgramRun.gl), [Explanation.gl](../../../server/Explanation.gl) | the programs that run; `explain` |
 | [FactsAnswer.gl](../../../server/FactsAnswer.gl) | `explain --facts`: the facts of a method, each with its cause, and the steps that can break the condition of a struct |

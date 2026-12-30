@@ -197,10 +197,32 @@ function find_closure_field(program::Program, type::Int, name::String)
     return ""
 end
 
+# The struct of an open type when each of its values has this struct, such as `Box` for `Box` and `Box{<:Item}`, or 0.
+function find_single_struct(program::Program, type::Int)
+    names = program.names
+    if !is_own_type(names, type) || is_union_type(names, type) || is_function_type(names, type) || is_unknown_type(names, type)
+        return 0
+    end
+    struct_type = get_type_name(names, type)
+    kind = ask_tree_kind(program, struct_type)
+    if kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT
+        return struct_type
+    end
+    return 0
+end
+
 # The structs that have a field with this name, or the one with this number, when a value of an open type can be no other struct. `Box` stands for each type of a struct with type parameters.
+# For an open type with a single struct, the list has only this struct, so the work for one use does not grow with the number of the structs. The question about such a type can also come
+# from a run, for a name that no use in the text has, and then `ASK_FIELD_STRUCTS` has no list.
 function list_field_structs(program::Program, field::Int, type::Int)
     if !is_thing_number(get_text(program.names, field))
-        return read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
+        struct_type = find_single_struct(program, type)
+        if struct_type == 0
+            return read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
+        elseif find_struct_field(program, get_text(program.names, field), struct_type).type == 0
+            return Int[]
+        end
+        return [struct_type]
     end
     found = find_numbered_struct(program, field, type)
     if found == 0

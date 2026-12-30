@@ -783,13 +783,15 @@ end
 end
 
 @testset "a circle through the general code of a method that stops is an error of the method" begin
-    # The general code of `draw(Kept)` stops at the text of `T`, so the check of this code does not see the call that closes the circle.
+    # The general code of `draw(Kept)` stops at the text of `T`, so the check of this code does not see the call that closes the circle. The field `items` makes `T` a type:
+    # without it, `T` can be a number too, and then it is a value with a text.
     make_program(result) = """
         struct Plain
             value::Any
         end
         struct Kept{T}
             value::Any
+            items::Vector{T}
         end
         function draw(plain::Plain)::Nothing
             draw(plain.value)
@@ -821,9 +823,11 @@ end
         answer = ask("set", "--all"; input = """
             struct Left{T}
                 value::Any
+                items::Vector{T}
             end
             struct Right{T}
                 value::Any
+                items::Vector{T}
             end
             function draw(left::Left{T}) where {T}
                 print(T)

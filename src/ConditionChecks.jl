@@ -102,7 +102,7 @@ end
 function pass_broken_declaration(expression::Expr)
     body, name, block = expression.args
     block === false && return expression
-    name === false && (name = gensym(:exception))
+    (name === false || is_unused_name(name)) && (name = gensym(:exception))
     return Expr(:try, body, name, Expr(:block, :($name isa $DeclarationError && rethrow()), block.args...), expression.args[4:end]...)
 end
 
@@ -317,8 +317,8 @@ function check_depth(method::String, types::Tuple, text::String, depth::Int)
 end
 
 """
-The head of a method in which each argument has a name, and for each argument, in the order of the language, its name and how a reason names it:
-"the argument `shapes`", or "the argument 2" for an argument that the text gives no name.
+The head of a method in which each argument has a name that a check can read, and for each argument, in the order of the language, its name and how a
+reason names it: "the argument `shapes`", or "the argument 2" for an argument without a name or with a name such as `_`.
 """
 function name_each_argument(head)
     if has_call_inside(head)
@@ -338,12 +338,17 @@ function name_each_argument(head)
             return is_repeated ? Expr(:..., named) : named
         end
         name = get_argument_name(argument)
+        if is_unused_name(name)
+            name = gensym(:argument)
+            push!(arguments, (name, "the argument $place"))
+            return replace_argument_name(argument, name)
+        end
         push!(arguments, (name, "the argument `$name`"))
         return argument
     end
     for group in head.args[2:end], keyword in (Meta.isexpr(group, :parameters) ? group.args : ())
         name = get_argument_name(keyword)
-        push!(arguments, (name, "the argument `$name`"))
+        is_unused_name(name) || push!(arguments, (name, "the argument `$name`"))
     end
     return Expr(:call, head.args[1], named...), arguments
 end
@@ -353,6 +358,12 @@ function get_argument_name(argument)
     Meta.isexpr(argument, :(::)) && return argument.args[1]
     return argument
 end
+
+"The argument `argument` with the name `name`. Its type, its default value and its `...` stay."
+replace_argument_name(argument, name::Symbol) = argument isa Expr ? Expr(argument.head, replace_argument_name(argument.args[1], name), argument.args[2:end]...) : name
+
+"Whether stock Julia lets no code read the name, because it has only the letter `_`."
+is_unused_name(name) = name isa Symbol && all(==('_'), string(name))
 
 "The objects of a walk that found none."
 const NO_OBJECTS = IdDict{Any,Int}()

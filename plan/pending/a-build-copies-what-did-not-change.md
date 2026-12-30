@@ -195,7 +195,7 @@ Each step lands after its own word of the owner, and step 1 does not land. **Ste
   - **One of four builds after a new function needed 9.7 s.** The edit made `get_document_title` larger than 20 nodes, which is the case above.
   - **The size of a row** is 18.2 MB.
   - **The first exact run showed a cost in each request:** 42,000 to 95,000 instructions more than on `main` (40c4241c7), so `show main wrap` was 2.3 % worse and the tests with no change beside an error 3.9 %. The cause was the text of the new table with its 16 columns, which each process reads when it opens
-    the store. The table has six columns now, and the cost is half: `show main wrap` is 1.2 % worse, and the tests beside an error 2.1 %, from 2,449,000 to 2,500,000 instructions. This row is over the limit of 2 %, so the land needs the word of the owner.
+    the store. The table has six columns now, and the cost is half: `show main wrap` is 1.2 % worse, and the tests beside an error 2.1 %, from 2,449,000 to 2,500,000 instructions. This row is over the limit of 2 %. **The owner approved the land with this row on 2026-12-30.** If another row is more than 2 % worse after the merge with `main`, the owner decides again.
   - **The gain in the exact rows:** a build of the compiler after an edit of one function needs 339 M instructions in place of 1,326 M, one without an edit 240 M in place of 1,228 M, and one with 2000 methods behind open calls 149 M in place of 307 M.
   - **The whole editor against `main` (40c4241c7), on 2026-12-30 with load 13 to 17,** in one job, the median of 4 builds each:
 

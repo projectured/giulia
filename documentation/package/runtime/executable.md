@@ -230,6 +230,7 @@ the largest size that the system gives. The other half is for the stack, the C l
 | an exception or another value that the program throws | 1, `label: there is no label b`, which is the text of [`showerror`](../compiler/language.md#the-text-of-an-exception), also of an own method. When `showerror` itself throws, the line is `label: NoLabel, and its text failed with DomainError`. |
 | a broken condition | 1, ``share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)` ``, with the names of the program of the build, and for a `provides` with a value, ``share: `get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500``. The value has the text of `show`, also of an own method. |
 | a broken declaration, at the safety level 2 | 1, ``sum: `sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid` ``, with the names of the program of the build. A method that declares `same_result` gives ``… declares `same_result`, and its run called the function `objectid` ``, or `` `getproperty(WeakRef, :value)` `` for a read of the value of a `WeakRef`. A method that declares what it changes gives ``… declares `reads_only`, and its run changed the argument `sources` ``, or ``… changed the memory of the run with `GC.gc` ``. A method that declares `makes_nothing` gives ``… declares `makes_nothing`, and its run made a value``. A method with a measure gives ``… declares `ends`, and its measure is less than 0``, or ``… is not smaller than the measure of the call of `count_down(Int, Int)` that it runs in``. A method with a depth gives ``… declares `ends`, and more calls of it than its depth `50` wait inside each other``. A `while` with a measure gives ``… declares `ends` for a `while`, and its measure `high - low` is less than 0``, or ``… is not smaller than at the pass before``. A method that declares its exceptions gives ``… declares `throws, DivideError`, and its run threw `Refused` `` |
+| a form that Giulia does not have yet, when no `catch` takes the `MissingFormError` | 1, ``editor: Giulia has no `getindex` of `Int64` and `Int64` yet, and Julia has one`` ([below](#a-form-that-giulia-does-not-have-yet)) |
 | a wait for a task that failed, when no `catch` takes the exception | 1, `modes: no file`, which is the text of the exception inside of the task |
 | no task can ever run again | 1, `modes: each task waits for another one` ([tasks.md](tasks.md#the-line)) |
 | a full stack that no `catch` takes, or the end of the region | 1, `count-words: the stack is full`, or `count-words: the run used 268435456 bytes of memory` |
@@ -248,6 +249,26 @@ sends names the source. After a fault, the line also has [the calls that waited]
 An executable has the clock and the random numbers of the system, and a test has those of a test ([tasks.md](tasks.md#the-line)). The run ends when the start
 function ends, also while other tasks sleep or wait. A task that fails says nothing when no task waits for it, as in Julia.
 [ExecutableTaskTest.jl](../../../test/ExecutableTaskTest.jl) shows both.
+
+## A form that Giulia does not have yet
+
+A run can come to a form that Julia has and that Giulia does not have yet. In a test, this ends the run, and no `catch` takes the end. In an executable, it throws a
+[`MissingFormError`](../compiler/language.md#a-form-that-giulia-does-not-have-yet), so a program with a `catch` goes on ([decision 317](../../design/architecture-decisions.md#317-a-missing-form-is-an-exception-in-an-executable)).
+
+When a `catch`, a `finally` or a task takes the exception, the process writes the text and the calls that waited to its error output, and the program goes on:
+
+```text
+editor: a missing form: Giulia has no `getindex` of `Int64` and `Int64` yet, and Julia has one
+editor: made from program 12 of main; calls 512:1a 77:3f 3:120
+```
+
+- **`giulia explain-fault` gives the names of these calls** and their expressions, as for a fault that ended the run. When the input has several faults, the command takes the last one.
+- **The process writes each place one time.** A place is the call that came to the form, together with the text. After 1,000 places, one more line says that the process writes no more of them.
+- **An end behind a `finally` or a `rethrow()`** has the lines of the end too, so the text is there two times.
+- **With the variable `GIULIA_MISSING_FORM=stop`,** a missing form ends the run as in a test. The random comparisons with stock Julia set it. Without it, a program could go another way than in stock Julia, and the comparison would show a false difference.
+
+The run process has one switch for this rule: `throw_missing_forms` of [Machine.c](../../../runtime/Machine.c), which only [Executable.c](../../../runtime/Executable.c) calls. The code of the program is the same as in a test. When a missing form or a full stack comes in the
+middle of the work on [new types](runtime.md), the process first takes away the types that are not complete.
 
 ## The calls that waited at a fault
 

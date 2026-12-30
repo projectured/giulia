@@ -34,10 +34,14 @@ end
 "The number of the program in the answer of an edit."
 read_edit_program(answer) = parse(Int, match(r"\"program\": (\d+)", answer)[1])
 
-"What a file gives for a call: the exit code, or the number of its signal as a negative number, the output and the error output."
-function run_executable(path, arguments...)
+"""
+What a file gives for a call: the exit code, or the number of its signal as a negative number, the output and the error output. A missing form ends the file as it ends a test.
+With `missing_form = nothing`, a `catch` takes it, as in a file that a person runs.
+"""
+function run_executable(path, arguments...; missing_form = "stop")
     output, errors = IOBuffer(), IOBuffer()
-    process = run(pipeline(ignorestatus(`$path $arguments`); stdout = output, stderr = errors))
+    command = addenv(`$path $arguments`, "GIULIA_MISSING_FORM" => missing_form)
+    process = run(pipeline(ignorestatus(command); stdout = output, stderr = errors))
     return (process.termsignal != 0 ? -process.termsignal : process.exitcode, String(take!(output)), String(take!(errors)))
 end
 

@@ -13,7 +13,7 @@
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
 # stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
-# `closures`, `open-calls`, `open-builds`, `first-set`, `circles`, `errors`, `open-properties`, `kept-tests`, `field-names`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
+# `closures`, `open-calls`, `open-builds`, `first-set`, `circles`, `errors`, `open-properties`, `kept-tests`, `field-names`, `listed-callers`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
 # `idle-server`, `clone`, `long-chain` and `work`.
 # Run `exact` in a job with 4 cores or more and 8 GB: it gives each server 4 processors, and stops when the job has fewer. Run `times` in a job with 8
 # cores. The group `work` runs all test files, so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
@@ -786,6 +786,28 @@ function measure_field_names()
     end
 end
 
+"The own methods of `getproperty` in the program of `measure_listed_callers`, and the functions that read a property."
+const LISTED_METHOD_COUNT = 400
+
+"""
+Give each own `getproperty` of a program another result type, and ask for the whole answer, which names the callers of each method before and after the edit. The callers of all these methods read the
+methods of one name, so the work must not grow with the methods times the callers.
+"""
+function measure_listed_callers()
+    item(index) = "struct Item$index\n    size::Int\nend\nfunction read_$index(item::Item$index)\n    return item.size\nend\n"
+    make_methods(type, value) = join("function Base.getproperty(item::Item$index, name::Symbol)::$type\n    return $value\nend\n" for index in 1:LISTED_METHOD_COUNT)
+    texts = [make_methods("Any", "getfield(item, name)"), make_methods("Int", "getfield(item, name)::Int")]
+    with_counted_server(; program = join(item(index) for index in 1:LISTED_METHOD_COUNT) * texts[1]) do server
+        samples = RequestSamples()
+        warm_count, counted_count = OTHER_RUNS
+        for index in 1:warm_count+counted_count
+            answer = measure_run!(() -> send_edit(server.folder, "set", "--all"; input = texts[1+index%2]), samples, server, index, warm_count)
+            count("\"callers\": [\"read_", answer) == LISTED_METHOD_COUNT || push!(CHECK_FAILURES, "the answer does not name the caller of each `getproperty`: $(first(answer, 500))")
+        end
+        return make_request_results("the whole answer about $LISTED_METHOD_COUNT own methods of `getproperty` with a new result type", samples)
+    end
+end
+
 "The tests of the program of `measure_kept_tests`. Each one makes types that no text of the program names, and reads the clock of the system."
 const KEPT_TEST_COUNT = 200
 
@@ -1337,7 +1359,7 @@ const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" =
                 "cycles" => [() -> measure_cycles(label, program) for (label, program) in LABELED_PROGRAMS],
                 "memory" => [() -> measure_memory("the example", EXAMPLE), () -> measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)],
                 "queries" => [measure_queries], "executables" => [measure_executables],
-                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "open-builds" => [measure_open_builds, measure_open_checks], "first-set" => [measure_first_set], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "kept-tests" => [measure_kept_tests], "field-names" => [measure_field_names], "whole-texts" => [measure_whole_texts],
+                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "open-builds" => [measure_open_builds, measure_open_checks], "first-set" => [measure_first_set], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "kept-tests" => [measure_kept_tests], "field-names" => [measure_field_names], "listed-callers" => [measure_listed_callers], "whole-texts" => [measure_whole_texts],
                 "renames" => [measure_renames, measure_field_renames],
                 "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
                 "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],

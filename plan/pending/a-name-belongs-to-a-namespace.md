@@ -1,6 +1,6 @@
 # A name belongs to a namespace, and each definition has versions
 
-> **Status (2026-12-30):** approved, and no step is started. The owner made the model of [section 2](#2-what-is-decided) on 2026-12-29 and 2026-12-30, one point at a time. The points of
+> **Status (2026-12-30):** approved, and step 1 is in work. The owner made the model of [section 2](#2-what-is-decided) on 2026-12-29 and 2026-12-30, one point at a time. The points of
 > [section 3](#3-the-proposals) are proposals of the assistant, and the owner approved them with the plan on 2026-12-30: "Yes, I approve this". Each step starts only with the word of the owner.
 
 [Names, groups and versions](../../documentation/design/names-and-versions.md) describes the model. This plan says how Giulia gets it.
@@ -46,6 +46,7 @@ The owner decided these points on 2026-12-29 and 2026-12-30:
 | L | A definition with a plain word belongs to the own namespace. A method for another one needs the long form. | "Yes" |
 | M | The number of a version says which version it is, and "made from" says how two versions are related. | "Yes" |
 | N | No store needs a migration. | "there are no other stores then the ones you created" |
+| O | An edit moves a link itself when each used word still means the same thing. The move makes a new version of the namespace ([proposal 10](#3-the-proposals)). | "I agree, I assume it creates a new version right?" |
 
 These points change older decisions:
 
@@ -75,7 +76,7 @@ All points of this section are proposals of the assistant, approved with the pla
 | 7 | **`Base` is the namespace of the library and of the functions of the language.** Each new namespace has a link to it. So `Base.isspace`, `Base.size` and `Base.length` have one form, as in Julia. Dates, iterators and other parts that Julia has in modules get the names of Julia, such as `Base.Iterators`. | The name `Library`. A text would then not run in Julia. |
 | 8 | **An own function can not have the name of a function that the compiler knows,** such as `length`. This is the rule of today, and the error says to write `Base.length` for a method. It is a limit of the compiler, and not of the library. | The rule goes away in this plan. The compiler finds these functions by fixed names, so this is a larger change of its own. |
 | 9 | **Two different things with one word in one namespace are refused** in an edit. In a merge, they are a conflict, and the answer shows both definitions. The agent gives one of them another word or another namespace. | Both stay, and a use is an error. The fault then shows late and at another place. |
-| 10 | **A new word of a linked namespace that the link does not have yet** is an error that names the way out: "`Cells` version 13 has `make_group`, and `Tokens` uses version 12; write `Cells.make_group`, or move the link with `giulia using main Tokens Cells`". | The server moves the link by itself. A word can then change its meaning without an edit. |
+| 10 | **An edit moves a link itself,** when its text uses a word that the link does not have yet, and each word that the own namespace uses still means the same thing. The server compares the things and not the words. When a definition moved from one linked namespace to another one, the edit moves both links. The links are a part of the namespace, so the move makes a new version of the own namespace, and the old version keeps its links. One edit makes one new version, however many links it moves. A link can point to a version that the same edit makes. The answer names each link with its old and its new version. When a used word would mean another thing, the edit is refused, and the error names the way out: write `Cells.make_group`, or move the link with `giulia using main Tokens Cells`. | An edit is refused for each new word, and the agent moves the link with a command. This was the first form of this proposal, and [step 1](#5-the-steps) counted it: 18.5 % of the commits with code need such a move. Also rejected: a link moves without an edit in its own namespace. A word can then change its meaning, and nobody sees it. |
 | 11 | **A use of a deleted thing, and a field that the object does not have any more,** keep their thing when the same definition comes back with the same word at this use. The text shows only the word, and the error says what it was. | A mark in the text. It would be a new form that Julia does not know. |
 | 12 | **A variable that hides a word** makes the printer write the long form. When a variable also has the name of the namespace, the edit is refused. | |
 | 13 | **Git has words in place of small numbers.** The file `numbers` has the long number for each word, such as `Tokens.isspace(Token) p8w4c6t1xz`. A new file `namespaces` has the links, the imports and the exports. A link says how the linked version differs from the one in the same commit, because the number of a version counts in one store. | The number of the version in git. It means another version in another store. |
@@ -129,17 +130,30 @@ $ giulia versions main Base.isspace
 
 Each step has a land of its own, and it updates the documents of its part and [names-and-versions.md](../../documentation/design/names-and-versions.md), where the built part loses its mark "planned".
 
-- [ ] **Step 1: the probe, no change of the system.** It answers four questions with the modules of ProjecturEd and its last 400 commits. It has 266 modules, and 201 of them have 2,265 links with `using`:
+- [ ] **Step 1: the probe, no change of the system. In work.** It answers four questions with the modules of ProjecturEd and its last 400 commits. It has 266 modules, and 201 of them have 2,265 links with `using`:
   1. How often does an edit need a move of a link, because it uses a word that is new in another namespace? This is the largest risk of point I for an agent.
   2. How many rows and how much time do a word, a link and a version cost, for a load and for an edit?
   3. How often does a text of today show a small number, and for which of the reasons: two things with one name, a hidden name, a field, a deleted thing, a call of a macro?
   4. Which names of ProjecturEd meet each other in one namespace after the conversion?
 
   **It stops the plan** when more than one of ten commits needs a move of a link, or when a cost of [section 7](#7-the-measures) can not hold. The owner then decides again.
+
+  **The answer to question 1** was over this limit. Only 18 of the last 400 commits change a definition in a module, so the count took the last 2,000:
+
+  | Commits | Number | Of the commits with code |
+  |---|---:|---:|
+  | that change a definition in a module | 712 | 100 % |
+  | that need a move of a link | 132 | 18.5 % |
+  | the same, where one commit adds the word and uses it | 85 | 11.9 % |
+  | with a move that gives a used word another thing | 0 | 0 % |
+
+  The 132 commits move 381 links. The last row compares the things behind the words: in no commit does a used word go to another definition or to none. One commit must move a second link, because a definition went from one linked module to another one. A
+  count that compares only the words finds seven commits for this row, so the server must compare the things. "The same definition" means here that only one of the two modules defines the word. The count does not know the words that a macro exports, and
+  each link starts at the newest version. The owner decided again on 2026-12-30: an edit moves the link itself (point O).
 - [ ] **Step 2: versions.** The part with the number, `versions`, `show --version`, and the versions in the answers of an edit, a merge and `compare`. It does not need the namespaces, and an agent can use it at once.
 - [ ] **Step 3: namespaces in the store and in the binder.** The part of a definition, the entries, the words of `Base`, the long form in the reader and the printer, the line `# namespace`, the rule for a definition with a plain
   word, and the refusal and the conflict of proposal 9. A program without a line `# namespace` stands in `Main`. This closes fault 329: the six programs of its test, and each of the 1,100 words of the library as an own function.
-- [ ] **Step 4: the operations.** `using`, `import`, `export`, `move --namespace` and `namespaces`, the links with a version, the rule for two links, and the error of proposal 10.
+- [ ] **Step 4: the operations.** `using`, `import`, `export`, `move --namespace` and `namespaces`, the links with a version, the rule for two links, and the move of a link by an edit, with its refusal (proposal 10).
 - [ ] **Step 5: git.** The files with words, the file `namespaces`, `save`, `load`, and the merge of two commits. The folder `library/` gets its new form in this step. The other stores are made again, so nothing is migrated.
 - [ ] **Step 6: the small number goes away** from the reader, the printer, the store and the answers. Uses of deleted things and of fields follow proposal 11. A call of a macro that defines nothing gets the form that step 1 finds.
   `x₁` is an ordinary name from here on.
@@ -177,8 +191,7 @@ A loss over 2 % against the record needs the word of the owner, as in each other
 
 ## 8. The risks
 
-- **An agent must move links often.** It writes a function in one namespace and wants the plain word in another one at once. The long form always works, and the error says the command. Step 1 counts how often this occurs before
-  anything is built.
+- **An edit moves a link, and the agent does not expect it.** The answer names each link that moved, and `versions` shows it later. No used word changes its meaning by such a move, and no code changes.
 - **A text needs its namespace.** An agent can forget the line. Then its functions stand in `Main`, and a word of the other namespace is an error with the long form in its text. No function changes by accident.
 - **The change is wide.** The small number has about 130 uses in 26 files of the compiler and the two servers, and 43 files of the tests have such a text. Steps 3 to 5 work beside it, and only step 6 removes it.
 

@@ -2,7 +2,9 @@
 #
 # A type parameter is a part of its definition, as an argument is, and no thing. In a type it stands under its own name, such as `T` in `Vector{T}`.
 
-const VALUES_ARE = "`Val` takes a symbol, a whole number, `true`, `false` or a type parameter in its braces, as in `Val{:dark}`, and `AbstractArray{T,1}` the number of its dimensions; no other type takes a value there"
+const VALUES_ARE = "`Val` takes a symbol, a whole number, `true`, `false` or a type parameter in its braces, as in `Val{:dark}`; a struct and an abstract type of a program take a whole number, `true` and `false`, as in `Point{2,Int}`, and `AbstractArray{T,1}` the number of its dimensions; no other type takes a value there"
+const NUMBERS_ARE = "a whole number in the braces of a type is from -288230376151711744 to 288230376151711743 here"
+const COMPUTED_PARTS_ARE = "a computed part of a type, as in `Point{N + 1}`, is not in the language yet; write a type, a whole number, `true`, `false` or a type parameter in the braces"
 const SYMBOLS_ARE = "a symbol in the braces of `Val` has no comma, no brace, no quote, no `\\`, no `\$` and no control character here"
 const WHOLE_TYPE_ONLY = "write each type in the braces here, and not a limit such as `<:Item`"
 
@@ -34,7 +36,7 @@ function check_type_parameters!(reading::Reading, node::Node)
             check_type!(reading, limit)
             check_limit!(reading, limit)
             if is_value_parameter(reading, parameter.name) && limit.name != NAME_ANY
-                add_code_error!(reading, parameter, combine_texts([name, " is the value in `Val{", name, "}`, so it has no limit"]))
+                add_code_error!(reading, parameter, combine_texts([name, " is a value in braces, as in `Val{", name, "}` or `NTuple{", name, ",Int}`, so it has no limit"]))
             end
             named = Int[]
             collect_named_types!(named, names, limit.name)
@@ -110,16 +112,18 @@ function read_braces_type!(reading::Reading, node::Node)::Int
     return make_braces_type(names, family, read_type_parts!(reading, node))
 end
 
-const DIMENSIONS_ARE = "the number of the dimensions of an array is a whole number in the text, as in `AbstractArray{Int,1}`, which is `AbstractVector{Int}`; `AbstractArray{Int}` has each number of dimensions"
+const DIMENSIONS_ARE = "the number of the dimensions of an array is a whole number in the text, as in `AbstractArray{Int,1}`, which is `AbstractVector{Int}`, or a type parameter; `AbstractArray{Int}` has each number of dimensions"
 
 # The type `AbstractArray{Int}` or `AbstractArray{Int,2}`, from what stands in its braces.
 function read_abstract_array_type!(reading::Reading, nodes::Vector{Node})
     names = reading.names
-    parts = [read_type_part!(reading, nodes[1], false)]
+    parts = [read_type_part!(reading, nodes[1], NAME_ABSTRACT_ARRAY)]
     if length(nodes) == 2
         dimensions = nodes[2]
         if dimensions.kind == NODE_INTEGER && dimensions.name >= 0 && dimensions.name < PART_VALUE_NUMBER_LIMIT
             push!(parts, get_number!(names, make_number_text(dimensions.name)))
+        elseif is_parameter_node(reading, dimensions)
+            push!(parts, dimensions.name)
         elseif !is_limit_node(dimensions) || dimensions.children[1].kind != NODE_NAME || dimensions.children[1].name != NAME_ANY
             add_code_error!(reading, dimensions, DIMENSIONS_ARE)
         end
@@ -131,12 +135,19 @@ end
 function read_type_parts!(reading::Reading, node::Node)
     parts = Int[]
     for part in node.children
-        push!(parts, read_type_part!(reading, part, node.name == NAME_VAL))
+        push!(parts, read_type_part!(reading, part, node.name))
     end
     return parts
 end
 
-function read_type_part!(reading::Reading, node::Node, is_in_val::Bool)::Int
+# Whether the braces behind a name take a whole number or a `Bool` beside a type: those of a type of a program, and those of `new`.
+function takes_number(family::Int)
+    return !is_language_name(family) || family == NAME_NEW
+end
+
+# The name of a part in the braces behind the name `family`: a type, a limit or a value.
+function read_type_part!(reading::Reading, node::Node, family::Int)::Int
+    is_in_val = family == NAME_VAL
     names = reading.names
     if is_in_val && is_symbol_call(node)
         node.kind = NODE_SYMBOL
@@ -148,10 +159,13 @@ function read_type_part!(reading::Reading, node::Node, is_in_val::Bool)::Int
         end
     end
     if is_type_value_node(node)
-        if !is_in_val
+        part = get_number!(names, print_flat_value(names, node))
+        if !is_in_val && (node.kind == NODE_SYMBOL || !takes_number(family))
             add_code_error!(reading, node, VALUES_ARE)
+        elseif !is_in_val && !fits_val(names, part)
+            add_code_error!(reading, node, NUMBERS_ARE)
         end
-        return get_number!(names, print_flat_value(names, node))
+        return part
     elseif is_in_val && (node.kind != NODE_NAME || !has_number(reading.type_parameters, node.name) && !reading.is_in_code)
         add_code_error!(reading, node, VALUES_ARE)
         return NAME_TRUE
@@ -161,9 +175,35 @@ function read_type_part!(reading::Reading, node::Node, is_in_val::Bool)::Int
         check_type!(reading, node.children[1])
         check_limit!(reading, node.children[1])
         return make_limit(names, node.children[1].name)
+    elseif node.kind == NODE_NAME && takes_number(family) && is_value_parameter(reading, node.name)
+        return node.name
+    elseif node.kind == NODE_CALL && takes_number(family) && !is_type_of_name(node)
+        add_code_error!(reading, node, COMPUTED_PARTS_ARE)
+        return NAME_INT
     end
     check_type!(reading, node)
     return node.name
+end
+
+# Add the names that stand for a number in a tree that the reader did not check yet: `N` of `NTuple{N,T}`, of `Vararg{T,N}` and of `AbstractArray{T,N}`.
+function collect_count_names!(found::Vector{Int}, names::TextTable, node::Node)
+    if node.kind == NODE_PARAMETERS && length(node.children) == 2
+        count = node.children[2]
+        if node.name == NAME_NTUPLE
+            count = node.children[1]
+        end
+        if count.kind == NODE_NAME && (node.name == NAME_NTUPLE || node.name == NAME_ABSTRACT_ARRAY || is_repeated_form(names, node))
+            add_number!(found, count.name)
+        end
+    end
+    for child in node.children
+        collect_count_names!(found, names, child)
+    end
+end
+
+# Whether a node is the name of a type parameter.
+function is_parameter_node(reading::Reading, node::Node)
+    return node.kind == NODE_NAME && has_number(reading.type_parameters, node.name)
 end
 
 # Add the names in the braces of each `Val` of a tree that the reader did not check yet, such as `K` of `Val{K}`.
@@ -176,14 +216,14 @@ function collect_val_names!(found::Vector{Int}, node::Node)
     end
 end
 
-# Whether a name is a type parameter that stands for the value in a `Val`.
+# Whether a name is a type parameter that stands for the value in a `Val` or for a number.
 function is_value_parameter(reading::Reading, name::Int)
     return has_number(reading.value_parameters, name) && has_number(reading.type_parameters, name)
 end
 
 function describe_value_parameter(names::TextTable, name::Int)
     text = get_text(names, name)
-    return combine_texts([text, " is the value in `Val{", text, "}`, and no type"])
+    return combine_texts([text, " is a value in braces, as in `Val{", text, "}` or `NTuple{", text, ",Int}`, and no type"])
 end
 
 function is_type_value_node(node::Node)
@@ -411,6 +451,13 @@ function count_uses(names::TextTable, type::Int, name::Int, place::Int)::Int
         return count_uses(names, get_limit_type(names, type), name, place)
     elseif !has_braces(names, type)
         return 0
+    elseif is_repeated_part(names, type)
+        # The part stands for two parts or more, and its count is no type of a value.
+        count = 2 * count_uses(names, get_type_arguments(names, type)[1], name, place)
+        if place == USE_AT_EACH_PLACE && get_part_count(names, type) == name
+            count = count + 1
+        end
+        return count
     end
     count = 0
     is_wider = grows_with_parts(names, type)
@@ -423,9 +470,6 @@ function count_uses(names::TextTable, type::Int, name::Int, place::Int)::Int
                 count = count + part_count
             end
         end
-    end
-    if is_repeated_part(names, type)
-        return 2 * count                     # it stands for two parts or more
     end
     return count
 end
@@ -512,6 +556,8 @@ end
 function put_limit_into_braces(names::TextTable, type::Int, parameter::Int, limit::Int)::Int
     if !has_braces(names, type)
         return type
+    elseif is_repeated_part(names, type) && get_part_count(names, type) == parameter
+        return make_repeated_part(names, get_type_arguments(names, type)[1])
     end
     is_wider = grows_with_parts(names, type)
     parts = Int[]

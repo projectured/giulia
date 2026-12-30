@@ -58,6 +58,11 @@ function add_block!(chain, tokens, index, before)
         JS.kind(JS.children(chain[end])[end]) == JS.K"do" && push!(chain, JS.children(chain[end])[end])
         push!(chain, JS.children(chain[end])[end])
     end
+    if JS.kind(chain[end]) == JS.K"let" && last(JS.byte_range(JS.children(chain[end])[1])) < first(tokens[index].range)
+        # Behind the variables of a `let`, a comment is in its block, as behind the condition of an `if`.
+        push!(chain, JS.children(chain[end])[end])
+        return
+    end
     next !== nothing && JS.kind(tokens[next]) in (JS.K"end", JS.K"else", JS.K"elseif", JS.K"catch", JS.K"finally") || return
     # The `else` belongs to the last `elseif`.
     while !JS.is_leaf(chain[end]) && JS.kind(chain[end]) != JS.K"block"
@@ -70,9 +75,9 @@ end
 
 is_space_token(token) = JS.kind(token) in (JS.K"Comment", JS.K"Whitespace", JS.K"NewlineWs")
 
-"Whether a node is a list of statements. The variables of a `let` and the arguments `(x; size = 2)` before an `->` have the same kind, and they are none."
+"Whether a node is a list of statements. The variables of a `let`, the arguments `(x; size = 2)` before an `->` and the parts of `(a; b)` have the same kind, and they are none."
 is_statement_list(chain, place) = JS.kind(chain[place]) == JS.K"toplevel" ||
-                                  JS.kind(chain[place]) == JS.K"block" && !(JS.kind(chain[place - 1]) in (JS.K"let", JS.K"->") && first(JS.children(chain[place - 1])) === chain[place])
+                                  JS.kind(chain[place]) == JS.K"block" && !JS.has_flags(JS.head(chain[place]), JS.PARENS_FLAG) && !(JS.kind(chain[place - 1]) in (JS.K"let", JS.K"->") && first(JS.children(chain[place - 1])) === chain[place])
 
 function make_comment_call(text, range, is_behind)
     comment = String(codeunits(text)[range])
