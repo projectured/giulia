@@ -805,8 +805,14 @@ function describe_statement(statement)
         return head === :&& ? join_parts("if", describe_value(condition), block, "(block)") : join_parts("if", describe_value(condition), "(block)", block)
     end
     check(head in (:call, :do) || is_async(statement) || is_macro_call(statement))
-    return describe_value(statement)
+    value = describe_value(statement)
+    # A tuple that nobody uses is the value of `_`. In code for a macro, the call stays a call.
+    return !IS_IN_CODE[] && head === :call && is_tuple_call(args) ? join_parts("=", "_", value) : value
 end
+
+"Whether a call makes a tuple: `NamedTuple()`, `NamedTuple{names}(values)` or `Tuple(items)`. A call with a list, as `Tuple(items...)`, is another form."
+is_tuple_call(args) = args == [:NamedTuple] || Meta.isexpr(args[1], :curly) && args[1].args[1] === :NamedTuple ||
+                      args[1] === :Tuple && !any(argument -> Meta.isexpr(argument, :...), args)
 
 is_async(value) = Meta.isexpr(value, :macrocall) && value.args[1] === Symbol("@async")
 
