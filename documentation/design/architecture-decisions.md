@@ -7410,13 +7410,16 @@ A tuple in the place of an open type has the type number of `Tuple` or of `Named
 
 ## 329. An order is a value with a plain name
 
-**The owner** agreed on 2026-12-30 ("yes, Way 1"). [The plan](../../plan/pending/an-order-is-a-value.md) has the steps.
+**The owner** agreed on 2026-12-30 ("yes, Way 1"). [The plan](../../plan/done/an-order-is-a-value.md) has the steps.
 
 - **What it says:** the library has the values of `Base.Order` of Julia: `Forward`, `Reverse`, `By`, `Lt`, `Perm` and the functions `lt`, `ord` and `ordtype`. The functions that sort and search take one as their keyword `order`. They compare two items only with
   `lt(order, a, b)`, so a program gives an order of its own with a type below `Ordering` and a method of `lt`.
 - **The names are plain** until Giulia has [namespaces](#322-a-name-belongs-to-a-namespace-and-each-definition-has-versions). Then they move to `Base.Order`. Until then, a program with the library can not use them for its own things.
-- **Why now:** 130 methods of packages need only these names. No Julia source of the owner has an own `By`, `Lt`, `Perm`, `Forward`, `Reverse`, `ord` or `lt`.
-- **Rejected: wait for the namespaces.** The 130 methods would wait too, and the move of a name is a small step then.
+- **Why now:** 219 methods of DataFrames and the 17 packages below it need only these names, and 214 of them get a text in Giulia with them. No Julia source of the owner has an own `By`, `Lt`, `Perm`, `Forward`, `Reverse`, `ord` or `lt`.
+- **The keywords of a sort go into one struct,** `KeywordOrder`, because the body of a method with keywords knows no exact type of their values. So only the calls of `by`, `lt` and an order of the program are open. A sort without `by`, `lt` and `order` gets the exact value `Forward` or
+  `Reverse`. **Rejected:** the combined order as an open value. A sort then needs 3.8 times the instructions, and an executable with a sort is 174 kB larger.
+- **Cost:** an executable with a sort or a search is 13 kB larger (3.3 %), because an order of the program can be each order. The load of the library needs 1.8 % more, with the five small functions of the same branch (2026-12-30).
+- **Rejected: wait for the namespaces.** The 219 methods would wait too, and the move of a name is a small step then.
 - **Shown by:** [OrderValueTest.jl](../../test/OrderValueTest.jl).
 
 ## 344. A test that makes types with very long names runs again

@@ -1,6 +1,6 @@
 # An order is a value
 
-Status on 2026-12-30: approved by the owner ("yes, Way 1", 12:49) for a branch. A land needs a new word. Decision [329](../../documentation/design/architecture-decisions.md#329-an-order-is-a-value-with-a-plain-name).
+Status on 2026-12-30: complete. The owner approved it ("yes, Way 1", 12:49) for a branch, and a land needs a new word. Decision [329](../../documentation/design/architecture-decisions.md#329-an-order-is-a-value-with-a-plain-name).
 
 Julia has values that describe an order, in its module `Base.Order`. Giulia has only the keywords `lt`, `by` and `rev` of a sort:
 
@@ -15,7 +15,7 @@ Packages of Julia name such a value in their types and in their methods, for exa
 `Ordering`, `Forward`, `Reverse`, `By`, `Lt`, `Perm`, `ReverseOrdering`, `ForwardOrdering`, `DirectOrdering`, `lt`, `ord` and `ordtype` are plain names of the library now. In Julia, a program gets them with `using Base.Order`.
 
 - **A program can not use these names for its own things** while it has the library. No Julia source of the owner does.
-- **When Giulia gets [namespaces](a-name-belongs-to-a-namespace.md), they move to `Base.Order`.** The step that gives the library its namespaces must do it. The names stand together at the start of `library/order.gl`.
+- **When Giulia gets [namespaces](../pending/a-name-belongs-to-a-namespace.md), they move to `Base.Order`.** The step that gives the library its namespaces must do it. The names stand together at the start of `library/order.gl`.
 
 ## Steps
 
