@@ -4473,7 +4473,8 @@ end
 # asks no question about the types below `Item`, and a change of these types checks no more functions.
 function get_field_read_type(program::Program, type::Int, found::Int)
     names = program.names
-    if found == 0 || found == NAME_ANY || !is_open_type(program, type) || !is_unknown_type(names, type) && is_own_type(names, type)
+    # The question about a type of the program comes first, because `is_open_type` looks at the text of a type many times.
+    if found == 0 || found == NAME_ANY || !is_unknown_type(names, type) && is_own_type(names, type) || !is_open_type(program, type)
         return found
     elseif can_meet(program, type, NAME_NAMED_TUPLE)
         return NAME_ANY
