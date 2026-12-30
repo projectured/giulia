@@ -224,15 +224,15 @@ the server one time ([prepare-build.jl](../../test/prepare-build.jl)), and the o
 | `first` | the test files, because most faults are there | after the job `build` |
 | `second` | the random comparisons | when all test files passed |
 
-When all jobs of an entry fit on 20 machines, the random comparisons are in the group `first` too, and nothing waits. A job that does not pass ends the other jobs of its group.
+When an entry has at most 18 jobs, the random comparisons are in the group `first` too, and nothing waits. A job that does not pass ends the other jobs of its group.
 
 **A job has at most 10 minutes of tests.** [share-work.jl](../../.github/share-work.jl) shares the test files and the comparisons between the jobs. The name of a job says what it runs: `test-files:2/10` is the
 second of ten parts of the test files, and `proof:1/2 closures` is the first half of the rounds of `proof` and all of `closures`.
 
 - **The seconds of each work come from the last runs.** Each green run keeps them in a small file, the artifact `times`, and the median of the last five counts. So nobody corrects a table, and a new kind counts 100 s until its first green run.
   When GitHub gives no times, for example because it does not answer, the older ones in [times.tsv](../../.github/times.tsv) count.
-- **A job has about 5 minutes of tests, and at most 20 jobs run at a time.** An entry with more work gets 40 jobs, which fill two rounds. GitHub starts jobs in an order of its own, so only the groups put the test files first.
-  An entry never has more than 40 jobs. The page of the run has a warning when the tests need more than 90 % of their time. Then the session whose land added the most makes its comparison cheaper.
+- **A job has about 5 minutes of tests, and an entry has at most 18 jobs at a time.** GitHub gives the account 20 machines, and other entries and other repositories use some of them. An entry with more work gets 36 jobs, which fill two rounds. GitHub starts jobs in an order of its own, so only the groups put the test files first.
+  An entry never has more than 36 jobs. The page of the run has a warning when the tests need more than 10 minutes for each of them. Then the session whose land added the most makes its comparison cheaper.
 - A kind of [comparison/](#the-comparison-with-stock-julia-by-commands) has no parts, so it can need more than 10 minutes alone. The page of the run names the longest job.
 - GitHub ends a job after 30 minutes, because one machine can be two times slower than another one.
 
