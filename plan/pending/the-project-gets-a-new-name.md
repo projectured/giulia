@@ -1,6 +1,7 @@
 # The project gets a new name
 
-> **Status (2026-12-30):** proposed. The owner asked for the plan and said "keep the name open". The name is the first question ([section 3](#3-the-name)). No step starts before the owner approves the plan.
+> **Status (2026-12-30):** proposed and deferred. The owner asked for the plan, read the candidates of [section 3](#3-the-name), and said: "Let's keep the plan and I will think about the name more, defer now."
+> No step starts before the owner names the new name and approves the plan.
 > In this plan, `<name>` stands for the new name.
 
 ## 1. The goal
