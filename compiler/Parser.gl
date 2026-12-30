@@ -626,7 +626,7 @@ end
 # Whether a mark can stand before a value. It says nothing before a name, a literal, another mark, an `@async` and a line that says something about the method, such as a
 # `requires`.
 function can_follow_mark(text::String, value::Node)
-    if is_literal(value) || is_based_number(text, value) || has_mark(text, value) ||
+    if is_literal(value) || is_based_number(text, value) || has_mark(text, open_assignment(value)) ||
        value.kind == NODE_CALL && (value.name == NAME_ASYNC || value.name == NAME_REQUIRES || value.name == NAME_PROVIDES || value.name == NAME_DECLARES || value.name == NAME_KEEPS)
         return false
     end
@@ -656,6 +656,10 @@ function parse_marked_value!(parser::Parser)::Node
         return finish_other(parser, start, MARK_FORM)
     end
     value.first = start.first
+    if is_enclosed_assignment(value)
+        # Without its parentheses, the assignment is a statement, and it keeps the mark.
+        value.children[1].first = start.first
+    end
     return value
 end
 

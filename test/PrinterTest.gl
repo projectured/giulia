@@ -1131,6 +1131,18 @@ function test_printer_writes_a_tuple_whose_names_are_a_value()
            "function f(a, b)\n    NamedTuple()\n    x = -NamedTuple{a}(b)\n    return NamedTuple{(:c,)}((b,)).c\nend\n"
 end
 
+# A mark before an assignment in parentheses stays, also where the assignment is a statement.
+function test_printer_keeps_a_mark_before_an_assignment_in_parentheses()
+    return print_text("function f(a)\n@inbounds (x = a[2]); a[1] > 1 && @inline (x = f(a)); z = (@inline (x = f(a))) + 1\nreturn x + z\nend") ==
+           "function f(a)\n    @inbounds x = a[2]\n    a[1] > 1 && @inline x = f(a)\n    z = (@inline x = f(a)) + 1\n    return x + z\nend\n"
+end
+
+# Directly behind a `-` or a `!`, statements have parentheses of their own.
+function test_printer_writes_statements_behind_a_sign_in_parentheses()
+    return print_text("function f(a)\nx = -(y = 1); x = -((y = [1])[1])\nreturn !((a;)) || -((f(a); a)) > 1\nend") ==
+           "function f(a)\n    x = -(y = 1)\n    x = -((y = [1])[1])\n    return !((a;)) || -((f(a); a)) > 1\nend\n"
+end
+
 # Two values or more stand without parentheses beside a tuple of places, and with them in each other place and where the line is too short.
 function test_printer_writes_the_parentheses_of_values_only_where_they_are_needed()
     return print_text("function f(p)\n(a, b) = (1, 2); (a,) = p; c = 1, 2; return a, b\nend") ==
