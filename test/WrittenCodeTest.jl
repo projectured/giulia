@@ -49,9 +49,7 @@ end
         @test compare_written_codes(texts) == (; same = length(texts), rejected = 0, wrong = 0, different = 0)
     end
     random = MersenneTwister(17)
-    # Fault 406: a function in parentheses behind a mark, as `@inline (function g(x) … end)`, gets the tree of `g(x) = begin … end`.
-    texts = filter(!contains(r"@(inline|inbounds) \(function"), [make_random_statements(random) for _ in 1:600])
-    result = compare_written_codes(texts)
+    result = compare_written_codes([make_random_statements(random) for _ in 1:600])
     @test result.different == 0 && result.same > 300
 end
 
