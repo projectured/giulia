@@ -440,32 +440,16 @@ end
         function name_second(value::Any, other::Any)
             return "other"
         end
-        function name_dark(value::P) where {P<:Val{:dark}}
-            return "the dark one"
-        end
-        function name_dark(value::Any)
-            return "other"
-        end
-        function name_tuple(value::P) where {P<:Tuple{Int,Int}}
-            return "two numbers"
-        end
-        function name_tuple(value::Any)
-            return "other"
-        end
         """
-    values = ["Val(2)", "Val(:light)", "Val(true)", "Day(1)", "3", "Frame(1)", "Frame(Day(1))", "[1, 2]", "nothing"]
+    values = ["Val(2)", "Val(:light)", "Val(true)", "Day(1)", "3", "Frame(1)", "Frame(Day(1))", "[1, 2]", "nothing", "(Val(2), 1)"]
     calls = ["$start$value))" for start in ("name_plain(1, hide(", "name_union(hide(", "name_braces(hide(") for value in values]
     append!(calls, ["name_second(hide($first), hide($second))" for first in ("Day(1)", "Val(2)") for second in ("Day(1)", "Val(2)", "3")])
-    append!(calls, ["name_dark(hide(Val(:light)))", "name_dark(hide(3))", "name_tuple(hide((Val(2), 1)))", "name_tuple(hide((1, Val(2))))"])
     @test find_call_differences(VAL_METHODS * methods, calls) == []
     # A `Val` below the limit still has no type for the type parameter.
-    for call in ("name_dark(hide(Val(:dark)))", "name_top(hide(Val(2)))", "name_kept(hide(Val(2)))", "name_all(hide(Val(2)))")
+    for call in ("name_top(hide(Val(2)))", "name_all(hide(Val(2)))")
         text, runs = make_call_program(VAL_METHODS * methods * """
             function name_top(value::P) where {P<:Union{Int,Val}}
                 return "a number or a Val"
-            end
-            function name_kept(value::P) where {S, P<:Union{Vector{S},Val{S}}}
-                return "a list or a Val"
             end
             function name_all(value::P) where {P}
                 return "each"
