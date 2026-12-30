@@ -242,16 +242,22 @@ function findnext₈₂₅₂(test::F, items::A, place::Int)::Union{Nothing,Int}
     return nothing
 end
 
-# The place of the last item for which the test is `true`, or `nothing`. The search starts at the end.
-function findlast₈₂₅₅(test::F, items::A)::Union{Nothing,Int} where {F<:Function, A<:AbstractVector}
-    place = length(items)
-    while place >= 1
-        if test(items[place])
-            return place
+# The place of the last item at a place or before it for which the test is `true`, or `nothing`.
+function findprev₉₄₇₉(test::F, items::A, place::Int)::Union{Nothing,Int} where {F<:Function,
+        A<:AbstractVector}
+    next = place
+    while next >= 1
+        if test(items[next])
+            return next
         end
-        place = place - 1
+        next = next - 1
     end
     return nothing
+end
+
+# The place of the last item for which the test is `true`, or `nothing`. The search starts at the end.
+function findlast₈₂₅₅(test::F, items::A)::Union{Nothing,Int} where {F<:Function, A<:AbstractVector}
+    return findprev(test, items, length(items))
 end
 
 # The places of all items for which the test is `true`.

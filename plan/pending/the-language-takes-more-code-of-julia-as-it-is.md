@@ -1160,7 +1160,13 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - *The time of the functions that got more methods is the same:* `join` of four texts 195 ns, `split` at a character 195 ns, `lpad` of a text 528 ns, `issubset` of two sets 21 ns, `Dict` with one pair 489 ns.
   - *What the library can not have without a change of the compiler:* `parse` with a base, because `parse` takes no keyword; `items[places]` with a list of places and `eachindex` of a tuple, because the compiler asks for no method there; and the signs `≈` and `⊆`, for which the converter writes the names.
   - [ ] *The next functions,* which free no test and few methods: `sizeof` (6 methods, 2 of them only because of it), `eachsplit` (4, 3), `foreach` of a tuple, a set or a dictionary, `pairs` of a text, `hypot`, `contains`, `reverse` and
-    `titlecase` of a text, `isvalid`, `findprev`, `argmax(list)`, `isnothing`, `split` with a list of characters, and `sin`.
+    `titlecase` of a text, `isvalid`, `argmax(list)`, `isnothing`, `split` with a list of characters, and `sin`.
+  - [x] *Four functions for programs that start other programs* (2026-12-30, branch `functions-for-runs`): `findprev`, `shell_escape`, `asyncmap(f, items; ntasks)` and `count_processors()`.
+    - `findprev` with a `Char` does not throw at a place inside of a character, and with a function it does. Stock Julia 1.14 does the same. `findlast` calls `findprev` now.
+    - `asyncmap` has the group `library/asyncmap.gl`. It starts its tasks, gives them the items and waits for them in the order of Julia, so the random comparison `tasks` can compare the order of all calls. It takes one list, as decision 56 says.
+    - A function that changes the length of the list gets an `ArgumentError` in the place of the `DimensionMismatch` of Julia, which the library does not have. The random test found this case.
+    - `count_processors()` is the `Sys.CPU_THREADS` of Julia, which the converter must write so. It is a function and no constant, because the number differs between two computers. It calls C, so a test needs `declares(outside_effect)` for it, and no kept result holds the number.
+    - The nearest type of the results comes from the run, as for a list from a rule. So the known limit of an instance holds here too: it makes no type that no text of the program names.
   - *What the tests of the platform and the whole editor name as missing* (2026-12-27, two counts of the converter). The owner did not decide yet which of them the library gets:
 
     | Function | Tests of the platform that stop because of it, of 1,474 |
