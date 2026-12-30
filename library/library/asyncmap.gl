@@ -2,7 +2,7 @@
 
 # The results of a function for the items of a list, in the order of the items. At most `ntasks` calls of the function run at the same time, and at most 100
 # without `ntasks`. When a call throws, the tasks take no more items, and the exception comes out as a `CapturedException` with its calls.
-function asyncmap₉₅₄₄(change::F, items::A; ntasks::Int = 0)::Vector where {F, A<:AbstractVector}
+function asyncmap₉₆₀₈(change::F, items::A; ntasks::Int = 0)::Vector where {F, A<:AbstractVector}
     if ntasks < 0
         throw(ArgumentError(string("ntasks must be specified as a positive integer or a 0-arg function. ntasks=",
                                    ntasks)))
@@ -37,7 +37,7 @@ function asyncmap₉₅₄₄(change::F, items::A; ntasks::Int = 0)::Vector wher
 end
 
 # The work of one task: change one item after the other, until the line of the items is closed. An exception of the function closes the line.
-function change_items!₉₅₄₅(change::F, results::Vector{Any}, line::Channel) where {F}
+function change_items!₉₆₀₆(change::F, results::Vector{Any}, line::Channel) where {F}
     try
         while true
             entry = take_entry!(line)
@@ -53,7 +53,7 @@ function change_items!₉₅₄₅(change::F, results::Vector{Any}, line::Channe
 end
 
 # The next place with its item, or `nothing` when the line of the items is closed.
-function take_entry!₉₅₄₆(line::Channel)::Union{Nothing,Tuple{Int,Any}}
+function take_entry!₉₆₁₁(line::Channel)::Union{Nothing,Tuple{Int,Any}}
     if !isopen(line) && !isready(line)
         return nothing
     end
@@ -68,7 +68,7 @@ function take_entry!₉₅₄₆(line::Channel)::Union{Nothing,Tuple{Int,Any}}
 end
 
 # Wait for each task, and throw the first exception that one of them gives.
-function throw_first_exception₉₅₄₇(workers::Vector{Task})::Nothing
+function throw_first_exception₉₆₀₉(workers::Vector{Task})::Nothing
     for worker in workers
         result = fetch(worker)
         if result isa CapturedException

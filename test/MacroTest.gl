@@ -227,7 +227,7 @@ end
 
 # As in Julia, `:(; b = 1)` is a tuple with names.
 function test_quote_in_parentheses_holds_one_value()
-    return are_rejected(make_quote_texts([":(a; b = 1)", ":(a;)", ":(\$a;\n \$b = [1])"]), 2, CODE_VALUE_FORM) && are_read(make_quote_texts([":(; b = 1)", ":(\n; \$a...)"]))
+    return are_read(make_quote_texts([":(a; b = 1)", ":(a;)", ":(\$a;\n \$b = [1])", ":((a; b))", ":(; b = 1)", ":(\n; \$a...)"]))
 end
 
 function test_quote_says_what_is_wrong_in_its_text()
@@ -302,13 +302,27 @@ function test_short_form_in_a_quote_has_its_printed_form()
         PrintedText(":(x->1<f(x)<3)", ":(x -> 1 < f(x) < 3)")]) == ""
 end
 
-# A mark takes the rest of the line, so its value has parentheses before another part of the call and before the next loop of a list.
+# A mark takes the rest of the line, so its value has parentheses before another part of the call and in a loop or an `if` of a list.
 function test_marked_value_in_a_macro_call_has_parentheses()
     return find_wrong_form([
-        ExpectedText("@m(@inbounds(a[1]), b)", "@m @inbounds(a[1]) b\n"), ExpectedText("@m (@inbounds a[1] = 2) b", "@m @inbounds(a[1] = 2) b\n"),
+        ExpectedText("@m(@inbounds(a[1]), b)", "@m @inbounds(a[1]) b\n"), ExpectedText("@m (@inbounds a[1] = 2) b", "@m (@inbounds a[1] = 2) b\n"),
         ExpectedText("@m(x = @inline(f(a)), b)", "@m (x = @inline f(a)) b\n"), ExpectedText("@m b x = @inline(f(a))", "@m b x = @inline f(a)\n"),
         ExpectedText("@m (x = @async(f(a))) b", "@m (x = @async f(a)) b\n"), ExpectedText("@m a && @inline(f(a)) b", "@m a && @inline(f(a)) b\n"),
-        ExpectedText("@m [x for x in @inbounds(a[1]) if x]", "@m [x for x in @inbounds(a[1]) if x]\n")], "", "", "", "") == ""
+        ExpectedText("@m [x for x in @inbounds(a[1]) if x]", "@m [x for x in @inbounds(a[1]) if x]\n"),
+        ExpectedText("@m f(x for x in a if @inbounds(b[x]) for y in c)", "@m f(x for x in a if @inbounds(b[x]) for y in c)\n"),
+        ExpectedText("@m [x for x in a if x || @inbounds b[x]]", "@m [x for x in a if x || @inbounds(b[x])]\n"), ExpectedText("@m (x += @inbounds(a[1])) b", "@m (x += @inbounds a[1]) b\n"),
+        ExpectedText("@m((@inbounds (x = a[1])), b)", "@m (@inbounds x = a[1]) b\n")], "", "", "", "") == ""
+end
+
+# In a `begin` block, in a `quote` and as a part of the call without parentheses, `function g(x) … end` is a definition of the program. In parentheses and in a construct with an `end`,
+# it is a local function.
+function test_local_function_in_a_macro_call_is_no_definition()
+    return find_wrong_form([
+        ExpectedText("@m begin\ng(x) = begin\nh(x)\n2x\nend\n1\nend", "@m begin\n    g(x) = begin\n        h(x)\n        2x\n    end\n    1\nend\n"),
+        ExpectedText("@m begin # a\ng(x) = begin # b\nh(x) = begin\nx\ny\nend\nh(1)\nend # c\nend", "@m begin                                     # a\n    # b\n    g(x) = begin\n        h(x) = begin\n            x\n            y\n        end\n        h(1)\n    end                                      # c\nend\n"),
+        ExpectedText("@m (g(x)::Int = try\nh(x)\ncatch\n2\nend) b", "@m (function g(x)::Int\n    try\n        h(x)\n    catch\n        2\n    end\nend) b\n"),
+        ExpectedText("@m if a\ng(x) = begin\nh(x)\n2x\nend\nend", "@m if a\n    function g(x)\n        h(x)\n        2x\n    end\nend\n")], "", "", "", "") == "" &&
+           find_printer_fault("f(a) = quote\ng(x) = begin\nh(x)\nreturn 2x\nend\ng(1)\nend") == ""
 end
 
 # In Julia, the mark gets each part behind the function.

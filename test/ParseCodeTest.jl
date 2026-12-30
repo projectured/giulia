@@ -1,6 +1,6 @@
 # `parse_code`, the parser of Giulia as a function for a program: the trees are those of the parser of Julia, and a program gets it from the branch `giulia-parser`.
 
-load_helpers("LanguageText", "JuliaCode", "CodeTexts", "WrittenCode", "NewServerUse", "NewStoreUse")
+load_helpers("LanguageText", "JuliaCode", "CodeTexts", "WrittenCode", "ParserMerge")
 
 parse_code_in_julia(text) = invokelatest(CompilerInJulia.parse_code, text)
 
@@ -33,22 +33,8 @@ end
     @test result.different == 0 && result.same > 50
 end
 
-const MERGE_OF_PARSER = ("merge", "giulia-parser", "main", "--only", "parse_code", "--with-used")
-const PRINT_CODE = "function print_code(arguments::Vector{String})::Int\n    println(parse_code(arguments[1]))\n    return 0\nend"
-
 "The text that a program prints for a `Code`, from an `Expr` with the same parts."
 repr_code(code) = code isa Expr ? string("Code(", repr(code.head), ", Any[", join(map(repr_code, code.args), ", "), "])") : repr(code)
-
-"Call a function with a new store, whose branch `main` has a program. The function also gets the answer to the edit that sets the program."
-with_program(action, program; seed = 1) = mktempdir() do folder
-    with_new_server(folder; seed) do send
-        action(send, folder, last(send("set", "main"; input = program)))
-    end
-end
-
-"The long numbers of the things of the first program of the branch `giulia-parser`, with their names and their other parts, but without the small numbers."
-read_parser_things(send, folder) = filter(row -> row[2] != Giulia.PART_SHORT_NUMBER, read_new_parts(folder, find_branch_program(send, "giulia-parser")))
-find_branch_program(send, branch) = parse(Int, match(Regex("\"$branch\", \"program\": (\\d+)"), last(send("branches")))[1])
 
 @testset "a program takes the parser from the branch giulia-parser" begin
     @testset "the error for a program without parse_code names the command, which makes the branch" begin
@@ -81,26 +67,6 @@ find_branch_program(send, branch) = parse(Int, match(Regex("\"$branch\", \"progr
             for text in texts
                 @test read(`$path $text`, String) == string(repr_code(something(read_written_code_in_julia(text))), "\n")
             end
-        end
-    end
-
-    @testset "two stores get the same things" begin
-        things = map((1, 2)) do seed
-            with_program("const LIMIT = $seed"; seed) do send, folder, _
-                @test first(send(MERGE_OF_PARSER...)) == 0
-                return read_parser_things(send, folder)
-            end
-        end
-        @test length(things[1]) > 1000 && things[1] == things[2]
-    end
-
-    @testset "an executable that does not call the parser does not get larger" begin
-        with_program(replace(PRINT_CODE, r"parse_code\((.*?\])\)" => s"\1")) do send, folder, _
-            paths = joinpath.(folder, ("first", "second"))
-            @test first(send("build", "main", "print_code(Vector{String})", paths[1])) == 0
-            @test first(send(MERGE_OF_PARSER...)) == 0
-            @test first(send("build", "main", "print_code(Vector{String})", paths[2])) == 0
-            @test filesize(paths[1]) == filesize(paths[2])
         end
     end
 end

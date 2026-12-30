@@ -119,6 +119,8 @@ const PRINT_FUNCTIONS = """
             showerror(io, exception)
         elseif exception isa TaskFailedException
             showerror(io, exception)
+        elseif exception isa MissingFormError
+            showerror(io, exception)
         else
             show(io, exception)
         end
@@ -134,6 +136,10 @@ const PRINT_FUNCTIONS = """
     end
 
     function showerror(io::IO, exception::ErrorException)
+        write(io, exception.msg)
+    end
+
+    function showerror(io::IO, exception::MissingFormError)
         write(io, exception.msg)
     end
 

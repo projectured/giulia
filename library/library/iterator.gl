@@ -1,5 +1,10 @@
 # Loops that take their items from another collection.
 
+# A collection that holds no items: each loop computes them again. In Julia, the types below it have no common type but `Any`.
+abstract type ComputedItems₉₄₅₀ end
+
+function start_loop₈₈₂₄ end
+
 # The first step of a loop over a collection. A collection of another type can be one of this group, whose loop then calls itself, so the type of its result is written.
 function start_loop₈₈₂₄(items::C) where {C<:Union{AbstractDict,AbstractSet,AbstractString,AbstractVector,NamedTuple,Tuple}}
     return iterate(items)
@@ -8,6 +13,13 @@ end
 function start_loop₈₈₂₄(items::C)::Any where {C}
     return iterate(items)
 end
+
+# A number and a character are the only item of themselves.
+function start_loop₈₈₂₄(value::V) where {V<:Union{Char,Number}}
+    return (value, nothing)
+end
+
+function continue_loop₈₈₂₅ end
 
 # Each step after it.
 function continue_loop₈₈₂₅(items::C,
@@ -20,8 +32,21 @@ function continue_loop₈₈₂₅(items::C, state::S)::Any where {C, S}
     return iterate(items, state)
 end
 
+function continue_loop₈₈₂₅(value::V, state::Nothing)::Nothing where {V<:Union{Char,Number}}
+    return nothing
+end
+
+# Whether a value gives no item to a loop. A number and a character always give one.
+function isempty₆(parts::T)::Bool where {T<:Union{NamedTuple,Tuple}}
+    return length(parts) == 0
+end
+
+function isempty₆(value::V)::Bool where {V<:Union{Char,Number}}
+    return false
+end
+
 # The first items of a collection. The loop takes no more items from the collection than it gives.
-struct Take₈₈₂₆{I}
+struct Take₈₈₂₆{I} <: ComputedItems
     xs₈₈₃₈::I
     n₈₈₃₉::Int
 end
@@ -56,7 +81,7 @@ function Base.iterate(items::Take{I}, state::S) where {I, S}
 end
 
 # The items of a collection behind the first ones.
-struct Drop₈₈₂₈{I}
+struct Drop₈₈₂₈{I} <: ComputedItems
     xs₈₈₄₀::I
     n₈₈₄₁::Int
 end
@@ -84,7 +109,7 @@ function Base.iterate(items::Drop{I}, state::S) where {I, S}
 end
 
 # The items of each collection in a collection, one after the other.
-struct Flatten₈₈₃₀{I}
+struct Flatten₈₈₃₀{I} <: ComputedItems
     it₈₈₄₂::I
 end
 
@@ -92,19 +117,26 @@ function flatten₈₈₃₁(collections::I)::Flatten{I} where {I}
     return Flatten{I}(collections)
 end
 
-function find_next_item₈₈₃₂(collections::I, outer::O) where {I, O}
-    while outer !== nothing
-        found = start_loop(outer[1])
+function find_next_item₈₈₃₂(collections::I, collection::C, outer::O) where {I, C, O}
+    while true
+        found = start_loop(collection)
         if found !== nothing
-            return (found[1], (outer[2], outer[1], found[2]))
+            return (found[1], (outer, collection, found[2]))
         end
-        outer = continue_loop(collections, outer[2])
+        next = continue_loop(collections, outer)
+        if next === nothing
+            return nothing
+        end
+        collection, outer = next
     end
-    return nothing
 end
 
 function Base.iterate(items::Flatten{I}) where {I}
-    return find_next_item(items.it, start_loop(items.it))
+    next = start_loop(items.it)
+    if next === nothing
+        return nothing
+    end
+    return find_next_item(items.it, next[1], next[2])
 end
 
 # The state has the state of the outer loop, the collection of the inner one and its state.
@@ -113,11 +145,15 @@ function Base.iterate(items::Flatten{I}, state::S) where {I, S}
     if found !== nothing
         return (found[1], (state[1], state[2], found[2]))
     end
-    return find_next_item(items.it, continue_loop(items.it, state[1]))
+    next = continue_loop(items.it, state[1])
+    if next === nothing
+        return nothing
+    end
+    return find_next_item(items.it, next[1], next[2])
 end
 
 # The whole numbers from a first one on, without an end.
-struct Count₈₈₃₃
+struct Count₈₈₃₃ <: ComputedItems
     start₈₈₄₃::Int
     step₈₈₄₄::Int
 end
@@ -143,7 +179,7 @@ function Base.iterate(numbers::Count, state::Int)::Tuple{Int,Int}
 end
 
 # The parts of a list with a number of items each. The last part can have fewer.
-struct PartitionIterator₈₈₃₅{T}
+struct PartitionIterator₈₈₃₅{T} <: ComputedItems
     c₈₈₄₅::T
     n₈₈₄₆::Int
 end
@@ -177,6 +213,46 @@ end
 
 function get_part₈₈₃₇(items::R, places::UnitRange{Int}) where {R<:AbstractRange}
     return items[places]
+end
+
+# The type of the items, by the type of the collection that they come from.
+function eltype₇₁₉₃(::Type{Take{I}})::Type where {I}
+    return eltype(I)
+end
+
+function eltype₇₁₉₃(::Type{Drop{I}})::Type where {I}
+    return eltype(I)
+end
+
+function eltype₇₁₉₃(::Type{Flatten{I}})::Type where {I}
+    return eltype(eltype(I))
+end
+
+function eltype₇₁₉₃(::Type{Count})::Type
+    return Int
+end
+
+function eltype₇₁₉₃(items::R)::Type where {R<:ComputedItems}
+    return eltype(R)
+end
+
+function has_item_type₉₄₅₁ end
+
+# Whether `eltype` knows the type of the items. As in Julia, a value of a rule and an item of an `Any` have no known type.
+function has_item_type₉₄₅₁(::Type{T})::Bool where {T}
+    return T !== Any
+end
+
+function has_item_type₉₄₅₁(::Type{Take{I}})::Bool where {I}
+    return has_item_type(I)
+end
+
+function has_item_type₉₄₅₁(::Type{Drop{I}})::Bool where {I}
+    return has_item_type(I)
+end
+
+function has_item_type₉₄₅₁(::Type{Flatten{I}})::Bool where {I}
+    return has_item_type(I) && has_item_type(eltype(I))
 end
 
 # ------------------------------------------------------------------------------------------------------------------------ the common items of two collections

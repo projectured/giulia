@@ -308,7 +308,7 @@ end
 
 # The words as the text of a command that `Cmd` and a shell read as the same words: `shell_escape("cat", "/a b")` is `cat '/a b'`. A word with a space or with one of
 # the signs `\`, `'`, `"` and `$` stands in quotes, and so does a word with a character of `special`.
-function shell_escape₉₅₄₁(words::Union{String,SubString{String}}...; special::String = "")::String
+function shell_escape₉₆₀₅(words::Union{String,SubString{String}}...; special::String = "")::String
     parts = String[]
     for word in words
         push!(parts, escape_word(String(word), string("\\'\"\$", special)))
@@ -317,7 +317,7 @@ function shell_escape₉₅₄₁(words::Union{String,SubString{String}}...; spe
 end
 
 # A word with quotes around it when it has a space or one of the signs.
-function escape_word₉₅₄₂(word::String, signs::String)::String
+function escape_word₉₆₁₃(word::String, signs::String)::String
     if word == ""
         return "''"
     elseif !any(letter -> isspace(letter) || occursin(letter, signs), word)

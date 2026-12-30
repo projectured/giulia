@@ -127,7 +127,7 @@ function compute_layout(program::Program, name::Int)
         return write_layout(program, layout)
     elseif has_type_parameters(tree)
         layout.is_abstract = true
-        put_unknown_types!(names, tree)
+        put_unknown_types!(program, tree)
         check_limits!(program, layout, tree)
     end
     check_supertype!(program, layout, tree, name)
@@ -332,8 +332,15 @@ function check_type_parts!(program::Program, layout::Layout, node::Node, type::I
     end
     message = ""
     has_types = true
-    for part in get_type_arguments(names, type)
-        if !is_type_value(names, part)
+    parts = get_type_arguments(names, type)
+    for index in 1:length(parts)
+        part = parts[index]
+        if is_type_value(names, part)
+            if !takes_value(names, type, index) && !is_symbol_part(get_text(names, part))
+                add_layout_error!(layout, node, describe_value_fault(names, part))
+                return false
+            end
+        else
             part_type = get_part_type(names, part)
             if !check_named_types!(program, layout, node, part_type)
                 # The numbers of the things give the order of the members of a union, so each member is checked.
@@ -363,6 +370,11 @@ function check_named_types!(program::Program, layout::Layout, node::Node, type::
     names = program.names
     if is_unknown_type(names, type) || is_plain_type(type) || is_language_name(type)
         return true
+    end
+    fault = describe_value_fault(names, type)
+    if fault != ""
+        add_layout_error!(layout, node, fault)
+        return false
     end
     name = get_type_name(names, type)
     if is_named_function_type(names, type)
