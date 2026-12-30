@@ -36,7 +36,7 @@ static bool is_concrete_type(char **table, int64_t type) {
     mark_type(table, type);
     if (part->kind == VALUE_OPEN || part->kind == VALUE_OPEN_TUPLE || part->kind == VALUE_VAL) return false;
     if (part->kind != VALUE_TUPLE) return true;
-    check_stack();
+    check_type_stack(table);
     for (int64_t index = 0; index < part->count; index++)
         if (!is_concrete_type(table, part->fields[2 * index + 1])) return false;
     return true;

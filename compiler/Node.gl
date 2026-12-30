@@ -105,6 +105,8 @@ const NODE_MACRO = 69                        # the last child of a macro, whose 
 const NODE_LIST_RULE = 70                    # `Item[f(x) for x in items if test]`: the type before the `[` or a `NODE_NONE`, and the outermost loop. The block of a loop holds the next loop, an `if`
                                              # or the `NODE_ADD`. In a checked function, `target` is the hidden variable that holds the list.
 const NODE_ADD = 71                          # a statement: a pass of such a list adds the value that is its child; `target` is the variable of the list
+const NODE_KEPT = 72                         # a value that a short form uses two times and that runs one time, such as the `f(x)` of `low <= f(x) < high`. The first use has the
+                                             # value as its child. The second one has the same `name` and no child, and it gives the value of the first one
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -278,6 +280,11 @@ end
 # Whether a node is a line `precompile(peek, (Cell{Int},))`, which has the tree of a method without a body.
 function is_precompile_line(node::Node)
     return node.kind == NODE_FUNCTION && node.name == NAME_PRECOMPILE
+end
+
+# Whether a node is a method that the text writes as one, with its name and its block.
+function is_written_function(node::Node)
+    return node.kind == NODE_FUNCTION && !is_maintained_condition(node) && !is_precompile_line(node)
 end
 
 # Whether a node is `typeof` of one name, as `typeof(increase)`. At the place of a type, the name is that of a function.
@@ -509,6 +516,25 @@ function is_value_method(node::Node)
     return node.kind == NODE_FUNCTION && node.name == NAME_DECLARE
 end
 
+# The place of the first child of a node that is code of the same function. The code of a `quote` is none, and the values of its `$` are.
+function get_first_own_child(node::Node)
+    if node.kind == NODE_QUOTE
+        return 2
+    end
+    return 1
+end
+
+# Whether an `end` that is an index is in the children of a node from the place `first` on, at any depth.
+function has_end_inside(node::Node, first::Int)::Bool
+    for index in first:length(node.children)
+        child = node.children[index]
+        if child.kind == NODE_LAST_INDEX || has_end_inside(child, get_first_own_child(child))
+            return true
+        end
+    end
+    return false
+end
+
 # Whether a node of a kind is in a node.
 function has_node_kind(node::Node, kind::Int)::Bool
     if node.kind == kind
@@ -558,6 +584,41 @@ end
 function has_break(node::Node)::Bool
     for child in node.children
         if child.kind == NODE_BREAK || child.kind != NODE_FOR && child.kind != NODE_WHILE && child.kind != NODE_CLOSURE && has_break(child)
+            return true
+        end
+    end
+    return false
+end
+
+# How many loops a `break` ends. In a loop with two variables or more, it ends the loop of each one, and the node has their count as its child.
+function count_ended_loops(node::Node)
+    if length(node.children) == 0
+        return 1
+    end
+    return node.children[1].name
+end
+
+# The first use of a value with a name in a tree: the node with the value. The node itself when the tree has none.
+function find_kept_value(node::Node, name::Int)::Node
+    if node.kind == NODE_KEPT && node.name == name && length(node.children) == 1
+        return node
+    end
+    for index in get_first_own_child(node):length(node.children)
+        found = find_kept_value(node.children[index], name)
+        if found.kind == NODE_KEPT && found.name == name && length(found.children) == 1
+            return found
+        end
+    end
+    return node
+end
+
+# Whether a part of a node is the second use of a value.
+function uses_kept_value(node::Node)::Bool
+    if node.kind == NODE_KEPT
+        return length(node.children) == 0
+    end
+    for index in get_first_own_child(node):length(node.children)
+        if uses_kept_value(node.children[index])
             return true
         end
     end

@@ -405,12 +405,12 @@ end
         ask("set"; input = "function get_limit()\n    return 2\nend")
         @test contains(ask("test", "--again"), "\"outcome\": \"failed\"")
         answer = ask("explain", "test_count")
-        @test contains(answer, "\"note\": \"the run for the explanation stopped before the end of the test, because the test makes a type that no text of the program names\"")
-        @test contains(answer, "\"reason\": \"a type that no text of the program names, in a run for an explanation, is not in the language yet\"")
+        @test contains(answer, "\"note\": \"the run for the explanation stopped before the end of the test, because the test makes a type that no code of its run names\"")
+        @test contains(answer, "\"reason\": \"a type that no code of this run names, in a run for an explanation, is not in the language yet\"")
         ask("start", "worker")
         evaluate(code) = last(send("evaluate", "worker", code))
         evaluate("counter = Counter(0)")
-        @test contains(evaluate("count_wraps(find_value(), counter)"), "\"reason\": \"a type that no text of the program names, in a run whose program can change, is not in the language yet\"")
+        @test contains(evaluate("count_wraps(find_value(), counter)"), "\"reason\": \"a type that no code of this run names, in a run whose program can change, is not in the language yet\"")
         @test contains(evaluate("counter.count"), "\"value\": \"0\"")
         # The text of this request names the type.
         @test contains(evaluate("wrap(2.5)"), "\"value\": \"Box{Float64}(2.5)\"")
@@ -1389,5 +1389,140 @@ end
         answer = ask("set"; input = "struct Box{T}\n    value::T\n    count::Int\nend")
         @test contains(answer, "\"message\": \"there is no Box{V}(Any); Box{V} exists as Box{V}(V, Int)\"")
         @test all(contains(answer, "{\"test\": \"$test()\", \"error_in\": \"make_box(Type, Any)\"}") for test in ("test_number", "test_stop", "test_text"))
+    end
+end
+
+# The check of the closure runs again when it finds that `copy_it(plan)` never comes back. The calls behind it then have no place in the list of the calls.
+@testset "a closure has calls and closures behind a call that never comes back, in both servers" begin
+    program = """
+        struct Plan
+            size::Int
+        end
+        function run(work)
+            return work()
+        end
+        function copy_inner(text::String)
+            return text
+        end
+        function copy_it(value::T) where {T}
+            return copy_inner(value)
+        end
+        function build(plan::Plan, count)
+            return plan.size > 0
+        end
+        function build_named(plan::Plan; source = nothing)
+            return plan.size > 0
+        end
+        function pick(first, second)
+            return second
+        end
+        function start(plan::Plan)
+            return true
+        end
+        function test_start()
+            return start(Plan(1)) == true
+        end
+        """
+    ends = Dict(
+        "a call" => "before = copy_it(plan)\nreturn build(plan, 1)",
+        "a call with a keyword" => "before = copy_it(plan)\nreturn build_named(plan; source = 1)",
+        "an argument" => "return pick(copy_it(plan), build(plan, 1))",
+        "a condition" => "if copy_it(plan)\nreturn build(plan, 1)\nend\nreturn build(plan, 2)",
+        "a closure as an argument" => "before = copy_it(plan)\nreturn run(() -> build(plan, 1))",
+        "the call of a closure" => "before = copy_it(plan)\ninner = () -> build(plan, 1)\nreturn inner()",
+        "a closure with an argument" => "before = copy_it(plan)\ninner = other -> build(other, 1)\nreturn inner(plan)",
+        "a loop" => "before = copy_it(plan)\nfor index in 1:3\nbuild(plan, index)\nend\nwhile build(plan, 1)\nbuild(plan, 2)\nend\nreturn true",
+        "a try" => "before = copy_it(plan)\ntry\nbuild(plan, 1)\ncatch fault\nbuild(plan, 2)\nend\nreturn true",
+        "a finally" => "try\nbefore = copy_it(plan)\nbuild(plan, 1)\nfinally\nbuild(plan, 2)\nend\nreturn true",
+        "a list from a rule" => "before = copy_it(plan)\nreturn length([build(plan, index) for index in 1:3]) == 3",
+        "an index" => "before = copy_it(plan)\nitems = [build(plan, 1), true]\nreturn items[length(items)]",
+        "one branch" => "if plan.size == 1\nbefore = copy_it(plan)\nbuild(plan, 1)\nend\nreturn build(plan, 2)")
+    with_both_servers() do ask
+        @test contains(ask("set"; input = program), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 1,")
+        for (name, text) in sort!(collect(ends); by = first)
+            @testset "$name" begin
+                answer = ask("set"; input = "function start(plan::Plan)\nreturn run() do\n$text\nend\nend")
+                @test contains(answer, r"\"errors\": \[\], \"blocked_count\": 0, \"warnings\": \[{\"slot\": \"start\(Plan\)\", \"line\": [234], \"message\": \"[^\"]*there is no copy_inner\(Plan\); [^\"]*so the run stops there\"}\]")
+                @test contains(answer, "\"outcome\": \"stopped\", \"exception\": \"MethodError\"")
+            end
+        end
+    end
+end
+
+@testset "a method whose braces do not fit gives its error, and its caller waits for it" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            code, answer = send("set", "main"; input = """
+                struct Row
+                    items::Vector{Int}
+                end
+
+                function get_item(row::Row{T}, place::Int)::Int where {T}
+                    return row.items[place]
+                end
+
+                function test_item()
+                    return get_item(Row([1, 2]), 2) == 2
+                end
+                """)
+            @test code == 0 && contains(answer, "\"errors\": [{\"slot\": \"get_item(Row, Int)\", \"line\": 1, \"message\": \"Row has no type parameters, so nothing stands in braces behind it\"}]")
+            @test contains(answer, "\"blocked\": [{\"test\": \"test_item()\"")
+            code, answer = send("set", "main"; input = "function get_item(row::Row, place::Int)::Int\n    return row.items[place]\nend")
+            @test code == 0 && contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 1")
+            # The type is a member of a union, and the body has an error of its own for each type.
+            for type in ("Union{Nothing,Row{T}}", "Union{Nothing,Tuple{Row{T},Int}}")
+                value = contains(type, "Tuple") ? "(Row([1]), 1)" : "Row([1])"
+                code, answer = send("set", "main"; input = """
+                    function find_item(row::$type, other::S)::Int where {T,S}
+                        return missing_function(other)
+                    end
+
+                    function test_find()
+                        return find_item($value, 1) == 1
+                    end
+                    """)
+                @test code == 0 && contains(answer, "Row has no type parameters, so nothing stands in braces behind it")
+                @test contains(answer, "\"blocked\": [{\"test\": \"test_find()\"")
+            end
+        end
+    end
+end
+
+# Such a method has no code of its body, because no call gives its type parameters their types.
+@testset "the facts of a method with keywords and type parameters that no call reaches are unknown" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            code, answer = send("set", "main"; input = """
+                struct Range
+                    low::Int
+                    high::Int
+                end
+
+                maintains(Range, range -> range.low <= range.high)
+
+                function move_range(range::Range, step::T; count::Int = 1) where {T}
+                    return Range(range.low + count, range.high)
+                end
+
+                function pick(value::T; other::T) where {T}
+                    return other
+                end
+                """)
+            @test code == 0 && contains(answer, "\"errors\": []")
+            for name in ("pick", "move_range")
+                code, answer = send("explain", "main", name, "--facts")
+                @test code == 0 && contains(answer, "\"step\": \"has type parameters, and no call gives them types\"") && !contains(answer, "can_break")
+            end
+            # The answer about the struct asks each method that uses it.
+            code, answer = send("explain", "main", "Range", "--facts")
+            @test code == 0 && startswith(answer, "{\"conditions\": [{\"condition\": \"maintains(Range)\", \"can_break\": []}]")
+            # The exact code of a call has its keywords in its slot.
+            send("set", "main"; input = "function test_move()\n    return move_range(Range(1, 3), 2).low == 2\nend")
+            step = "\"line\": 2, \"step\": \"makes a value of the type Range\"}"
+            code, answer = send("explain", "main", "Range", "--facts")
+            @test code == 0 && contains(answer, "\"can_break\": [{\"method\": \"move_range(Range, Any; count::Int) where {Int}\", $step, {\"method\": \"test_move()\", $step]")
+            code, answer = send("explain", "main", "move_range", "--facts")
+            @test code == 0 && contains(answer, "\"can_break\": [{\"condition\": \"maintains(Range)\", $step]")
+        end
     end
 end

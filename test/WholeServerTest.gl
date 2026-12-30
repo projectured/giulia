@@ -1,0 +1,13 @@
+# A whole server, as `start_test_server` makes it: a request gets its answer over the socket, a branch has a holder, and a wrong request ends alone.
+
+function test_requests_of_whole_server()
+    declares(outside_effect)
+    server = start_test_server()
+    answer = set_main(server, "function add(x::Int)\n    return x + 1\nend\n\nfunction test_add()\n    return add(1) == 2\nend")
+    shown = ask_server(server, ["show", "main", "add"])
+    refused = send_request(server, ["show", "other"], "")
+    edited = set_main(server, "function add(x::Int)\n    return x + 2\nend")
+    end_test_server(server)
+    return check_parts(answer, ["\"errors\": []", "\"passed\": 1"]) && check_parts(shown, ["return x + 1"]) && !refused.is_good &&
+        check_parts(refused.text, ["there is no branch other"]) && check_parts(edited, ["\"test_add()\"", "\"failed\""])
+end

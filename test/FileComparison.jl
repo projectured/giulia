@@ -278,3 +278,27 @@ function compare_files(random, count, action_count)
     end
     return (; actions, thrown, different)
 end
+
+"The cases of a program text whose results differ from those of stock Julia. Each call gets a folder of its own, and each side has the same path."
+function list_different_cases(program, julia_module, names)
+    different = []
+    for name in names
+        results = map((true, false)) do is_julia
+            folder = "/tmp/giulia-case-test-$(getpid())"
+            rm(folder; recursive = true, force = true)
+            mkdir(folder)
+            try
+                is_julia || return only(run_calls(program, [name => folder]; time_limit = 20.0)).text
+                return Base.invokelatest(() -> getglobal(julia_module, Symbol(name))(folder))
+            catch exception
+                return "the call threw " * sprint(showerror, exception)
+            finally
+                rm(folder; recursive = true, force = true)
+            end
+        end
+        lines = [split(result, r"[\n|]") for result in results]
+        lines[1] == lines[2] && continue
+        push!(different, (name, map(length, lines), first(filter(pair -> pair[1] != pair[2], collect(zip(lines...))), 6)))
+    end
+    return different
+end

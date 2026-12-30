@@ -106,6 +106,19 @@ find_program_number(send, branch) = match(r"^# program (\d+)", accept(send, "sho
         end
     end
 
+    # Without holders, each request opens the program from the store, so what the call defines comes into the memory while the call goes away.
+    @testset "a call goes away with what it defines in a server without holders" begin
+        withenv("GIULIA_HOLDERS" => "0") do
+            with_macro_store() do send, folder, call
+                accept(send, "branch", "edited", "main")
+                @test contains(last(send("delete", "main", "--from", "2", call)), "\"changes\": [{\"slot\": \"$call\", \"change\": \"removed\"}]")
+                @test !contains(show_branch(send, "main"), "function wrap end")
+                @test contains(last(send("set", "edited", "--from", "2"; input = "$call 100 function wrap end")), "\"changes\": [{\"slot\": \"$call\", \"change\": \"changed\"}]")
+                @test !contains(show_branch(send, "edited"), "LIMIT")
+            end
+        end
+    end
+
     @testset "a macro takes the uses of another macro only" begin
         with_macro_store() do send, folder, call
             change(send, "set", "main"; input = "macro wrap_two(limit, target)\n    return target\nend")

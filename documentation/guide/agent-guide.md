@@ -106,8 +106,9 @@ END
 
 The language is a subset of Julia, so some Julia code does not work. The error message tells you which form to use instead.
 
-- Write `function` … `end` with an explicit `return`. There is no `f(x) = …`, and without `return`, the last value is not returned. `if` has no value, and there is no `a ? b : c`.
-- Write `x = x + 1` instead of `x += 1`. Compare only two values at a time.
+- Write `area(box) = box.width * box.height`, or `function` … `end` with an explicit `return`: in the long form, the last value is not returned without it. `if` has no value, and there is no `a ? b : c`.
+- `x += 1`, `items[find(x)] += 1`, `low <= x < high`, `for i in 1:3, j in 1:2`, `2x` and `0x1f` work as in Julia. An assignment has no value, so there is no `a = b = 1`.
+- You can write a docstring above a function, a struct, a constant or a field, but it cannot contain `$name`. `@inline`, `@inbounds`, `@simd` and `@nospecialize` are allowed and have no effect: an index is always checked.
 - `x ÷ y` is `div(x, y)`, and `x % y` is `rem(x, y)`. The store shows the operator even if you wrote the name. Write `UInt8(x & 255)` instead of `x % UInt8`.
 - `!test`, `f ∘ g` and `x |> f` come from the library. Prefer `f(x)` to `x |> f` and `(f ∘ g)(x)`: it is faster, and the compiler knows its type.
 - `item in items`, `isempty`, `any`, `foreach`, `findfirst`, `filter!`, `argmax`, `first`, `last`, `append!`, `pushfirst!`, `reverse`, `resize!`, `empty!` and `sort!` for arrays come from the library, and so do `something` and `==(x)`. `for place in eachindex(items)` loops over the indices of an array.
@@ -127,22 +128,24 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - A struct can be callable, as in Julia: after `function (limit::AtLeast)(value::Int)` … `end`, `limit(5)` calls this method. In a command, its name is `"(::AtLeast)(Int)"`.
 - Structs and methods can have type parameters, as in Julia: `struct Box{T}` with a field `value::T`, and `function get_first(values::Vector{T}) where {T}` … `end`. If a value has the type `Any`,
   the method is selected when the program runs. The compiler refuses a few of these calls and says so.
-- There are no comprehensions, broadcasts or modules, and no `using`. A program can define macros and hold calls of them, but no macro runs yet, so a function that depends on one is blocked.
+- `[size * 2 for size in sizes if size > 1]` makes an array as in Julia, also with a type before the brackets, as in `Any[…]`. Keep the brackets: write `sum([size * 2 for size in sizes])`. There are no broadcasts, no matrices and no modules, and no `using`.
+  A program can define macros and hold calls of them, but no macro runs yet, so a function that depends on one is blocked.
 - Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`. With the library, `values[2:end]` makes a new array. The loops are `for value in values`,
   `for index in 1:length(values)`, `for (index, value) in enumerate(values)`, `for (value, other) in zip(values, others)` and `while`. There is no `map` for arrays.
-- Build texts with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`, not with `*`. `ncodeunits(text)` is the number of bytes, and `length(text)` the number of characters.
+- Build texts with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`. `*` joins texts and characters, as in Julia. `ncodeunits(text)` is the number of bytes, and `length(text)` the number of characters.
   `String(name)` for a symbol comes from the library.
 - To read a number from a text, use `parse(Int, text)`, which throws an exception if the text is wrong, or `tryparse(Int, text)`, which returns `nothing`. Both also accept the other number types, but no `base`.
-- `print` and `println` write every value as Julia does, including arrays, tuples and structs. To change how your struct is printed, define `function Base.show(io::IO, item::Item)` … `end`. A call to them must be a statement of its own, and there is no `println(stderr, …)`.
+- `print` and `println` write every value as Julia does, including arrays, tuples and structs. To change how your struct is printed, define `function Base.show(io::IO, item::Item)` … `end`. A call to them must be a statement of its own. `println(stderr, text)` writes to the error output.
   The answer of `set` does not show what a test prints. `explain` shows it for a test that does not pass, and `evaluate` for every call.
 - The library has `isempty`, `startswith`, `endswith`, `occursin`, `join`, `repeat`, `lowercase`, `uppercase`, `lpad` and `rpad` for texts, and `max`, `min`, `clamp`, `abs`, `sign`,
   `mod`, `floor` and `ceil` for numbers. If `store/giulia list agent-a` does not show the group `library/text.gl`, add the library with two commands, where `<giulia>` is the clone of Giulia that contains this guide:
   `store/giulia load <giulia>/library library`, and then `store/giulia merge library agent-a`. The first command can take one to two minutes, and prints a long list of old commits under `skipped`;
   ignore the list.
-- `split(text, ',')` splits at a character, `split(text, ", ")` at a text, and `split(text)` at spaces. The parts have the type `SubString{String}`. The functions for texts accept such a part too, as in `lowercase(part)`; only `parse` and `tryparse` need `String(part)`. There is no `*` for texts, so write
-  `string(text, part)`. `strip`, `replace` and `findfirst` work as in Julia.
-- `parse_code(text)` returns the code in a text as a value of the type `Code`, with the fields `head` and `args` of an `Expr`. Add it to a branch with `store/giulia merge giulia-parser agent-a --only parse_code --with-used`
-  ([the parser for a program](../package/parser/parser.md)).
+- `split(text, ',')` splits at a character, `split(text, ", ")` at a text, and `split(text)` at spaces. The parts have the type `SubString{String}`. The functions for texts accept such a part too, as in `lowercase(part)`; only `parse` and `tryparse` need `String(part)`.
+  `strip`, `replace` and `findfirst` work as in Julia.
+- `parse_code(text)` returns the code in a text as a value of the type `Code`, with the fields `head` and `args` of an `Expr`. For more than one statement or definition, the head is `:toplevel`. Add it to a branch with `store/giulia merge giulia-parser agent-a --only parse_code --with-used`
+- `parse_written_code(text)` returns the code as a person wrote it, for an editor: `total += 1` has the head `:+=`, and `parse_code` gives `total = total + 1`. The value always has the head `:toplevel`. It has the
+  comments of the text, and a statement that is not in the language is a part `Code(:error, Any[text, line, message])`, so the function throws no error. Add it with `--only parse_written_code` ([the parser for a program](../package/parser/parser.md)).
 - For a regular expression, write `Regex("[a-z]+", "i")`, because there is no `r"…"` yet. `match(pattern, text)`, `eachmatch(pattern, text)`, `occursin(pattern, text)`, and `replace`, `split`, `findall`, `startswith` and the others with a pattern work as in Julia. In the place of `s"\1"`, write `SubstitutionString("\\1")`. A group such as `found[1]` can be `nothing`, so write `String(found[1])` where a
   function needs a text, as in `parse(Int, String(found[1]))` ([regular expressions](../package/library/library.md#regular-expressions)).
 - Files work as in Julia, with the library: `read(path, String)`, `readlines(path)`, `write(path, text)`, `readdir(path)`, `isfile(path)`, `isdir(path)`, `mkpath(path)`, `cp`, `mv` and `rm`, and
@@ -166,4 +169,4 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - To call a C library, write `ccall((:strlen, LIBC), Csize_t, (Ptr{UInt8},), text)`, where `const LIBC = "libc.so.6"` names the library. `unsafe_load`, `unsafe_store!` and
   `unsafe_string` read and write C memory, and a wrong address stops the run. A test that writes there needs `declares(outside_effect)`.
   `Ref` comes from the library: pass `count = Ref{Cint}(0)` where C expects a `Ptr{Cint}` to write to, and read the value with `count[]`.
-- A comment above a definition is its documentation. A string above it is an error.
+- A comment above a definition belongs to it, and the store keeps it.

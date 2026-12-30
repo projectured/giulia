@@ -48,16 +48,20 @@
 #   binder     1,500 edits: each name keeps its thing
 #   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say
 #   loads      200 edits: the files for git give the same program again, whatever program was there before
-#   queries    100 edits: `uses`, `list` and `compare` give what a plain walk over the texts gives
+#   queries    100 edits: `uses`, `list` and `compare` give what a plain walk over the texts gives,
+#              and the open uses of a field have a method with a type parameter that an open call and an exact call reach
 #   texts      60 edits: the whole text of a program changes nothing, and a changed text gives the program of this text
 #   servers    300 commands: the server in the language gives the answers of the server in Julia
 #   store      300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one,
 #              also after small merges in the server in the language alone
 #   work-orders 30 commands, also builds of executables: a server that mixes the order in which it finds its answers has the same store and the same machine code as one that does not
+#   late-code  30 commands: a server that makes the machine code of a function only when a test calls it gives the answers and the store of one that makes all before the tests, also after signal 9
+#              and with a function that LLVM can not compile
 #   forms      300 commands as `store`, and the server starts often on computed tables of another version: it makes them again, equal to those before and to a
 #              slow reading of all programs
 #   field-renames a new name for each field of a program, by `rename` or by a new text of the struct, and the old name again after it, in both servers: each test that a new name
-#              breaks used a definition of the lists `open_uses` and `texts`, and a merge lists the open use and the text that its source brings
+#              breaks used a definition of the lists `open_uses` and `texts`, and a merge lists the open use and the text that its source brings. A method with a type
+#              parameter that also has an exact code is in `open_uses`, also when no test runs its use
 #   instances  15 requests to an instance, with edits, crashes and kills: the variables and the branch are both from before or both from after the request, the values are those of the Julia REPL, and an edit by code is `set`
 #   histories  100 edits of a method and of its struct by a text, a new name or a merge, in the server in the language: the branch gives the errors, the blocked functions and the
 #              outcomes of a new branch with the same text, each blocked test has an error that says why, and each other test passes when it passes in stock Julia
@@ -140,6 +144,7 @@ const COMPARISONS = Dict(
     "instances" => (; helper = "InstanceComparison", short = 8, night = 300, compare = random -> compare_instances(random, 15)),
     "store" => (; helper = "ServerComparison", short = 8, night = 300, night_jobs = 2, compare = random -> compare_servers(random, 300; check_store = true)),
     "work-orders" => (; helper = "WorkOrderComparison", short = 8, night = 300, least = "built" => 1, compare = random -> compare_work_orders(random, 30)),
+    "late-code" => (; helper = "LateCodeComparison", short = 8, night = 300, least = "uncalled" => 1, compare = random -> compare_late_code(random, 30)),
     "forms" => (; helper = "ServerComparison", short = 8, night = 300, night_jobs = 2, compare = random -> compare_servers(random, 300; check_store = true, spoils_tables = true)),
     "field-renames" => (; helper = "FieldRenameComparison", short = 24, night = 1200, least = "counted" => 8, compare = random -> compare_field_renames(random)),
     "histories" => (; helper = "HistoryComparison", short = 8, night = 600, least = "waiting" => 30, compare = random -> compare_histories(random, 100)),

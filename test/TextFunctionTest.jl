@@ -7,7 +7,7 @@ const TEXT_LISTS = ["""["", "abc", "a,b,,c,", "a é\\n\\xff \\xc3\\r\\n", "\\n",
                     """[SubString("xaé€😀,y", 2), SubString("a,b\\r\\nc\\r\\n", 3), SubString("abc", 2, 1)]"""]
 const SPLIT_CALLS = ["eachsplit(text, $separator$options)" for separator in ("','", "\",\"", "\"\"", "isspace", "\"\\r\\n\"") for options in ("", "; limit = 2", "; keepempty = false", "; limit = 1, keepempty = false")]
 const TEXT_CALLS = [["collect($call)" for call in SPLIT_CALLS];
-                    ["codeunits(text)", "length(codeunits(text))", "codeunits(text) == UInt8[97, 98, 99]", "UInt8[97, 98, 99] == codeunits(text)", "collect(codeunits(text))", "chomp(text)", "isvalid(text)", "sizeof(text)",
+                    ["codeunits(text)", "length(codeunits(text))", "codeunits(text) == UInt8[97, 98, 99]", "UInt8[97, 98, 99] == codeunits(text)", "collect(codeunits(text))", "sizeof(codeunits(text))", "chomp(text)", "isvalid(text)", "sizeof(text)",
                      "collect(eachsplit(text))", "first(eachsplit(text, '\\n'))", "any(part -> part == \"b\", eachsplit(text, ','))", "all(part -> ncodeunits(part) > 0, eachsplit(text, ','))"]]
 
 "A body that makes a call with each text of a list."
@@ -27,6 +27,10 @@ const PLACE_BODIES = ["""
 
 const BYTE_CALLS = ["codeunits(\"ab\")[3]", "codeunits(\"ab\")[0]", "codeunits(\"abcd\")[2:3]", "codeunits(\"abc\")[2:4]", "sort!(copy(codeunits(\"cab\")))", "last(codeunits(\"cab\"))", "2 in codeunits(\"cab\")",
                     "eltype(codeunits(\"a\"))", "codeunits(\"a\") === codeunits(\"a\")", "typeof(codeunits(\"a\"))"]
+const COUNT_BODIES = [["return string($(join(("repeat($text, $count), \"|\"" for count in ("true", "false", "UInt8(3)", "Int32(2)", "Int32(0)", "UInt64(2)", "open_count(Int16(3))", "open_count(2)")), ", ")))" for text in ("\"ab\"", "SubString(\"xé\", 2)", "'é'", "\"\"")];
+                      "return repeat(\"ab\", Int8(-1))"; "return repeat('a', open_count(-1))"]
+"The texts without the module of a type, and with one text for a wrong count of copies."
+forget_differences(text) = replace(text, "Base.CodeUnits" => "CodeUnits", r"can't repeat a .* -1 times|the number of copies of a text is negative" => "a wrong count")
 const CHARACTER_CALLS = [["isvalid(Char, $number)" for number in (-1, 0, 65, 55295, 55296, 57343, 57344, 1114111, 1114112)];
                          ["isvalid(Char, $type($number))" for type in ("UInt32", "Int32") for number in (0, 65, 55295, 55296, 57343, 57344, 1114111, 1114112)]; "isvalid(Char, UInt8(255))"; "isvalid(Char, UInt32(4294967295))"]
 
@@ -65,8 +69,8 @@ const INDEX_BODY = """
     return result"""
 
 @testset "the bytes, the lines and the parts of a text" begin
-    bodies = [[write_text_body(call, texts) for call in TEXT_CALLS for texts in TEXT_LISTS]; write_body.([BYTE_CALLS; CHARACTER_CALLS]); PLACE_BODIES]
-    @test compare_bodies(CALL_LIBRARY * read_groups("codeunits.gl", "eachsplit.gl"), "", bodies; forget = text -> replace(text, "Base.CodeUnits" => "CodeUnits")) == []
+    bodies = [[write_text_body(call, texts) for call in TEXT_CALLS for texts in TEXT_LISTS]; write_body.([BYTE_CALLS; CHARACTER_CALLS]); COUNT_BODIES; PLACE_BODIES]
+    @test compare_bodies(CALL_LIBRARY * read_groups("codeunits.gl", "eachsplit.gl"), "function open_count(count::Integer)::Integer\n    return count\nend\n", bodies; forget = forget_differences) == []
 end
 
 @testset "the search with a function that waits for its text, and the places of a text" begin

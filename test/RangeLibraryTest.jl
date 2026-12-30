@@ -309,11 +309,11 @@ const RANGE_BODIES = [
     "x = a:b", "x = a : b" => "x = a:b", "x = (a:b)" => "x = a:b", "x = a:b:a", "x = (a:b):a", "x = a:(b:a)", "x = a:b:a:b" => "x = (a:b:a):b", "x = -a:b" => "x = (-a):b", "x = a:-b" => "x = a:(-b)", "x = a + 1:b * 2" => "x = (a + 1):(b * 2)", "x = (a + 1):b",
     "x = a:b == a", "x = a == b:a", "x = (a == b):a", "x = a in 1:b", "x = (a in 1):b", "x = 1:b |> a", "x = (b |> a):1", "x = a:b isa Int", "x = a:b && b", "x = a[2:end]", "x = a[end:-1:1]", "x = a[1:2:end - 1]" => "x = a[1:2:(end - 1)]", "x = a[(1:2)]" => "x = a[1:2]",
     "x = f(a:b, 1)", "x = f(; b = 1:2)", "x = (1:b)[a]", "x = (a:b).stop", "x = [a:b, 1:2]", "x = (a:b, 1)", "x = y -> 1:y", "x = \"\$(a:b)\"", "x = 'a':'b'", "x = :a", "x = (:a):(:b)" => "x = :a:(:b)", "x = (a:b)::Int", "x = a::Int:b",
-    "x = !(a:b)", "x = -(a:b)", "x = (1:2) + (3:4)", "x = a:b ∘ a" => "x = a:(b ∘ a)", "x = eachindex(a)", "x = reverse(eachindex(a))", "x = a in eachindex(b)", "x = eachindex(a):3", "a[1:2] = b", "b && return 1:2", "for i in (1:b)\n end" => "for i in 1:b\n    end",
+    "x = !(a:b)", "x = -(a:b)", "x = (1:2) + (3:4)", "x = a:b ∘ a" => "x = a:(b ∘ a)", "x = eachindex(a)", "x = reverse(eachindex(a))", "x = a in eachindex(b)", "x = a:b in a in b", "x = eachindex(a):3", "a[1:2] = b", "b && return 1:2", "for i in (1:b)\n end" => "for i in 1:b\n    end",
     "for i in a:b:a\n end" => "for i in a:b:a\n    end", "for i in (a:b)[1:2]\n end" => "for i in (a:b)[1:2]\n    end", "for i in a:eachindex(b)\n end" => "for i in a:eachindex(b)\n    end"]
 
 "The bodies that both readers refuse."
-const WRONG_RANGE_BODIES = ["x = a:", "x = :", "x = a::b:", "x = a:<b", "(a:b) = 1", "x = a:b in a in b"]
+const WRONG_RANGE_BODIES = ["x = a:", "x = :", "x = a::b:", "x = a:<b", "(a:b) = 1"]
 
 "The text for stock Julia, where a method of a function of `Base` names the module, and where `OneTo` has the name of its module."
 write_for_julia(text) = replace(text, "function size(" => "function Base.size(", r"\bOneTo\b" => "Base.OneTo")

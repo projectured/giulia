@@ -1361,8 +1361,8 @@ loop, we should think about that". The points below are proposals of the assista
 - [x] The towers of Hanoi in the measures, against Julia and against C, ([section 23.7](#237-the-towers-of-hanoi-in-the-measures)).
 - [x] The read of a page in the `while` loops: not built. **The owner, 2026-12-24:** the count stays ([section 23.8](#238-a-fault-in-the-design-of-the-read-and-other-forms)).
 - [x] The probe of the notes about writes and reads ([section 23.9](#239-the-probe-of-the-notes-about-writes-and-reads)). It changed nothing in the product.
-- [ ] The notes in the product, now on the branch `write-notes-again` with two repairs ([section 23.11](#2311-the-notes-come-back)). **The owner, 2026-12-24:** "I agree". Built and tested; the new seed, the exact measures and
-  the land are open, and the land needs an own yes.
+- [x] An edit that joins cycles of calls solves the new cycle one time ([section 23.10](#2310-an-edit-that-joins-cycles-of-calls)). **The owner, 2026-12-25:** "Yes, land and push". On `main` since 2026-12-29 (8cba3b03f).
+- [x] The notes in the product, with two repairs ([section 23.11](#2311-the-notes-come-back)). **The owner, 2026-12-24:** "I agree", and later "Yes, I approve the land". On `main` (35abd24f, 45e9f445).
 
 **The owner, 2026-12-23,** after the results: "Yes to both". So `buffer-and-native` lands with new records for native code and with the three rows above 2 % of section 23.4, and the read of a page follows after this
 land.
@@ -1734,6 +1734,19 @@ keeps the address of the new array through the call of a recursion. Each frame o
   search falls into this recursion, and it needs 25 million.
 - **The next step, as an own land with its own yes:** a search writes the start of each value of such a page into the marks, one time for each page. The marks are free then, because the search clears them after it read the
   stack. The step also gets a test, and `write-notes` comes back with it.
+
+### 23.10 An edit that joins cycles of calls
+
+**The fault (98):** the methods of the compiler form a cycle of calls with 1,070 methods. An edit that takes `try_answer!(program, number)` out of `prepare_answer!` cuts it into many small cycles. The edit back
+joins them again. It did not end in the test, and the process passed 8,000 MB. The round 1001 of the comparison `reports` found it, because it went over its limit of 7,000 MB.
+
+- **The cause:** `ASK_CYCLE_FACTS` has the first method of a cycle as its name. After the edit back, each old small cycle still has its question. Each of these questions solved the whole large cycle, in about 2 s, and
+  gave an answer of 4.6 MB. Only `compute_summary` reads such an answer, and it always asks with the first method of the cycle.
+- **The repair:** `compute_cycle_facts` gives an empty answer for a method that is not the first one of its cycle. It does so before it reads the local facts, so a later edit of a method of the cycle does not reach
+  the old question.
+- **The result of a probe on 09d6da93:** the edit back ends in 0.2 s and adds 119 MB.
+- **The tests** are in `QuestionTest.gl`. In one, a method joins a cycle before the first one. In the other, an edit cuts a cycle of 16 methods into 8 pairs, and the edit back joins them: then one question has an answer
+  with facts, and not 8. Both fail without the repair. They count answers and no time.
 
 ### 23.11 The notes come back
 

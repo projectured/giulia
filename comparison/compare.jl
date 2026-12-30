@@ -20,6 +20,7 @@
 #   language   the tests of the language, which stock Julia runs too; and in each round, 20 random programs of the whole language and 20 programs of objects: each call
 #              gives the result of stock Julia, in an executable or in an instance; the compiler selects the method that `which` of stock Julia gives; and what the
 #              compiler says about a method holds in the run of stock Julia
+#   tests      the programs of the tests in Giulia, which `test/program-groups` names: stock Julia runs their tests, and each one ends as the test in Giulia says
 #   library    each character, and in each round 1,250 calls of each function of the folder `library` and 10 random programs that call them: Giulia, stock Julia with
 #              the same code, and the functions of stock Julia give the same results
 #   types      chosen programs, and in each round 4,000 random changes of a program: for each one that the compiler accepts, stock Julia finds the same types
@@ -27,6 +28,8 @@
 #              an executable and in an instance
 #   compiler   the source of the compiler, and in each round 20 random programs and 2,000 random changes of the compiler: the compiler as machine code and its source
 #              in stock Julia read, print and check them in the same way, and make the same text for LLVM
+#   commands   in each round 18 random functions that start programs, connect them, talk to them and stop them, and that talk to themselves through a port or a path: the words, the
+#              results, the ends and the exceptions of stock Julia
 #   julia-tests    the tests of Julia for the language: which share of the checks passes with the text that Julia has. It runs alone and only by its name, needs 7 to 9 minutes, and
 #              writes `report.md` and `record.tsv` into `build/julia-tests`, or into the folder behind `--folder`. `--only core:3153` shows one check of `core.jl`
 #
@@ -49,10 +52,12 @@ const COMPARISONS = (
     reader = (; file = "ReaderComparison", compare_chosen = () -> compare_chosen_readers(), rounds = 8, land = (14, 14), compare = random -> compare_random_texts(random, 1000)),
     printer = (; file = "PrinterComparison", compare_chosen = () -> compare_chosen_prints(), rounds = 2, land = (5, 6), compare = random -> compare_random_prints(random, 60)),
     language = (; file = "LanguageComparison", compare_chosen = () -> compare_chosen_programs(), rounds = 2, land = (1, 3), compare = random -> compare_language_programs(random, 20)),
+    tests = (; file = "TestsComparison", compare_chosen = () -> compare_program_tests(), rounds = 0, land = (0, 0), compare = nothing),
     library = (; file = "LibraryComparison", compare_chosen = () -> compare_chosen_calls(), rounds = 1, land = (6, 6), compare = random -> compare_library(random, 1250, 10)),
     types = (; file = "TypesComparison", compare_chosen = () -> compare_chosen_types(), rounds = 4, land = (38, 38), compare = random -> compare_random_types(random, 4000)),
     code = (; file = "CodeComparison", compare_chosen = () -> compare_chosen_code(), rounds = 2, land = (14, 14), compare = random -> compare_random_code(random, 20)),
     compiler = (; file = "CompilerComparison", compare_chosen = () -> compare_chosen_compilers(), rounds = 1, land = (7, 8), compare = random -> compare_compilers(random, 20)),
+    commands = (; file = "CommandsComparison", compare_chosen = () -> nothing, rounds = 2, land = (4, 4), compare = random -> compare_random_commands(random, 1)),
     var"julia-tests" = (; file = "JuliaTestsComparison", compare_chosen = () -> compare_julia_tests(TESTS_FOLDER, ONLY_TEST), rounds = 0, land = (0, 0), compare = nothing))
 const KINDS = map(string, keys(COMPARISONS))
 "The kinds that run when the arguments name none. The tests of Julia give a number and no yes or no."

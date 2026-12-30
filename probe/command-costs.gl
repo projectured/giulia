@@ -1,0 +1,85 @@
+# group command-costs.gl
+function make_open_pipe()::Pipe
+    pipe = Pipe()
+    link_pipe!(pipe)
+    return pipe
+end
+function run_nothing(count::Int)::Nothing
+    for step in 1:count
+        run(`true`)
+    end
+    return nothing
+end
+function read_texts(count::Int)::Nothing
+    for step in 1:count
+        read(`echo a`, String)
+    end
+    return nothing
+end
+# Give a byte to another task and take its answer. Each of the two streams is open for both directions, or the two are the pipes for one direction each.
+function exchange_bytes(count::Int, there_in::IO, there_out::IO, back_in::IO, back_out::IO)::Nothing
+    other = @async begin
+        for step in 1:count
+            write(back_in, read(there_out, UInt8))
+        end
+    end
+    for index in 1:count
+        write(there_in, UInt8(index % 200))
+        read(back_out, UInt8) == UInt8(index % 200) || error("another byte came back")
+    end
+    wait(other)
+    return nothing
+end
+function exchange_through_pipes(count::Int)::Nothing
+    there = make_open_pipe()
+    back = make_open_pipe()
+    exchange_bytes(count, there, there, back, back)
+    close(there)
+    close(back)
+    return nothing
+end
+function exchange_through_path(count::Int)::Nothing
+    path = tempname()
+    server = listen(path)
+    accepting = @async accept(server)
+    client = connect(path)
+    other = fetch(accepting)
+    exchange_bytes(count, client, other, other, client)
+    close(client)
+    close(other)
+    close(server)
+    return nothing
+end
+function exchange_through_port(count::Int)::Nothing
+    port, server = listenany(47310)
+    accepting = @async accept(server)
+    client = connect(Int(port))
+    other = fetch(accepting)
+    exchange_bytes(count, client, other, other, client)
+    close(client)
+    close(other)
+    close(server)
+    return nothing
+end
+# The median and the least time for one call of 9 rounds, in µs, after one round before them.
+function show_cost(name::String, action::Function, count::Int)::Nothing
+    action(count)
+    times = Float64[]
+    for step in 1:9
+        start = Int(time_ns())
+        action(count)
+        push!(times, (Int(time_ns()) - start) / count / 1000)
+    end
+    sort!(times)
+    println(rpad(name, 52), lpad(string(round(times[5]; digits = 1)), 9), lpad(string(round(times[1]; digits = 1)), 9))
+    return nothing
+end
+function show_command_costs(arguments::Vector{String})::Int
+    println(rpad("µs for each", 52), lpad("median", 9), lpad("least", 9))
+    show_cost("run a program that does nothing", run_nothing, 100)
+    show_cost("run a program and read its text", read_texts, 100)
+    show_cost("a byte to another task and back, through two pipes", exchange_through_pipes, 5000)
+    show_cost("the same through a connection of a path", exchange_through_path, 5000)
+    show_cost("the same through a connection of a port", exchange_through_port, 5000)
+    return 0
+end

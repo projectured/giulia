@@ -1,4 +1,5 @@
 #include "Runtime.h"
+#include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -92,6 +93,23 @@ void replace_code(Program *program, const char *code_path, int64_t slot_count) {
     forget_frames();
 }
 
+// Lets the table of a program have functions whose code is not there yet. The result is the start of `size` bytes without access for the entries of these functions
+// (`make_late_entries`). They lie in front of the code, so a walk over the calls that wait takes none of them for the start of a block. The second half of the range of
+// the code is for `late_file`, which gets the blocks of these functions. No entry can be in the table before this call.
+char *make_room_for_late_code(Program *program, size_t size, int late_file) {
+    size_t room = round_to_pages(size), half = CODE_SPACE / 2;
+    char *start = map_memory(room + CODE_SPACE, PROT_NONE, MAP_PRIVATE | MAP_NORESERVE), *code = start + room;
+    if (mmap(code, half, PROT_READ | PROT_EXEC, MAP_SHARED | MAP_FIXED, program->code_file, 0) == MAP_FAILED ||
+        mmap(code + half, half, PROT_READ | PROT_EXEC, MAP_SHARED | MAP_FIXED, late_file, 0) == MAP_FAILED)
+        fail("cannot map the late code");
+    munmap((void *)program->code, CODE_SPACE);
+    program->code = code;
+    return start;
+}
+
+// The block at a place of the file of the late code.
+const char *get_late_code(const Program *program, int64_t place) { return program->code + CODE_SPACE / 2 + place; }
+
 // The same code and the same names, with an empty table of its own.
 Program copy_program(const Program *program) {
     Program copy = *program;
@@ -137,19 +155,64 @@ void set_name(Program *program, int64_t place, Text *name) {
     names[slot] = name;
 }
 
-// Reads the names after the entries: their count, and the place and the text of each one. The text of a name ends with a zero byte.
+// Gives the bytes of a file in small parts from larger pieces, because a program has two small parts for each name, and an editor has 100,000 names.
+// A pipe can not take bytes back, so the reader takes no piece from it. A piece is small, because its pages on the stack stay in the process.
+typedef struct {
+    int file;
+    bool takes_pieces;
+    size_t place, end;                  // the bytes of the piece that the reader did not give yet
+    char bytes[1 << 13];
+} PieceReader;
+
+// Gives false when the file ends before.
+static bool take_bytes(PieceReader *reader, void *bytes, size_t size) {
+    if (!reader->takes_pieces) return read_bytes(reader->file, bytes, size);
+    while (size > 0) {
+        if (reader->place == reader->end) {
+            ssize_t count = read(reader->file, reader->bytes, sizeof reader->bytes);
+            if (count < 0 && errno == EINTR) continue;
+            if (count < 0) fail("cannot read");
+            if (count == 0) {
+                errno = 0;
+                return false;
+            }
+            reader->place = 0;
+            reader->end = count;
+        }
+        size_t part = reader->end - reader->place < size ? reader->end - reader->place : size;
+        memcpy(bytes, reader->bytes + reader->place, part);
+        reader->place += part;
+        bytes = (char *)bytes + part;
+        size -= part;
+    }
+    return true;
+}
+
+// Puts the place of the file behind the last byte that the reader gave.
+static void end_pieces(PieceReader *reader) {
+    if (reader->place < reader->end && lseek(reader->file, (off_t)reader->place - (off_t)reader->end, SEEK_CUR) < 0) fail("cannot go back in the file of the names");
+}
+
+// Reads the names after the entries: their count, and the place and the text of each one. The text of a name ends with a zero byte. The place of the
+// file is then behind the last name.
 void read_names(Program *program, int file) {
+    PieceReader reader;
+    reader.file = file;
+    reader.takes_pieces = lseek(file, 0, SEEK_CUR) >= 0;
+    if (!reader.takes_pieces) errno = 0;        // a pipe is no error of the system
+    reader.place = reader.end = 0;
     int64_t count;
-    if (!read_bytes(file, &count, sizeof count) || count < 0) fail("the request is not complete");
+    if (!take_bytes(&reader, &count, sizeof count) || count < 0) fail("the request is not complete");
     for (int64_t index = 0; index < count; index++) {
         int64_t words[2];
-        if (!read_bytes(file, words, sizeof words) || words[1] < 0) fail("the request is not complete");
+        if (!take_bytes(&reader, words, sizeof words) || words[1] < 0) fail("the request is not complete");
         if (!has_name_place(words[0], program->slot_count)) fail("a name is outside the table");
         Text *name = allocate(1, sizeof *name + words[1] + 1);
         name->count = words[1];
-        if (!read_bytes(file, name->bytes, words[1])) fail("the request is not complete");
+        if (!take_bytes(&reader, name->bytes, words[1])) fail("the request is not complete");
         set_name(program, words[0], name);
     }
+    end_pieces(&reader);
 }
 
 // Whether an address lies in the code of the program, and not in a C function.

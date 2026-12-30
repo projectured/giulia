@@ -116,17 +116,6 @@ struct SlotNeeds
     methods::Vector{SelectableMethod}
 end
 
-# Whether a step had each answer that it needs. When one was missing, the step must start again, and the program has this answer then.
-function has_each_answer!(program::Program)
-    needed = program.worker.needed
-    if needed == 0
-        return true
-    end
-    program.worker.needed = 0
-    find_answer!(program, needed)
-    return false
-end
-
 function add_kept!(lists::ExecutableLists, slot::Int)
     if find_value(lists.kept_reasons, slot) == 0
         set_value!(lists.kept_reasons, slot, lists.reason)

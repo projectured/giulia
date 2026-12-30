@@ -480,7 +480,7 @@ static bool has_julia_keywords(const char *type_name) {
 
 // The number at the start of a text, such as a variable of the environment, or 0 without one. It is not `atoll`: with `_GNU_SOURCE`, the headers of the C library 2.38
 // make it `__isoc23_strtoll`, and an executable then does not start with an older C library.
-static int64_t read_count(const char *text) {
+int64_t read_count(const char *text) {
     int64_t count = 0;
     for (; text != NULL && *text >= '0' && *text <= '9'; text++) count = 10 * count + (*text - '0');
     return count;
@@ -1033,6 +1033,15 @@ static void check_stack(void) {
     if ((const char *)__builtin_frame_address(0) < stack_limit) read_limit_page();
 }
 
+static void forget_unfinished_types(char **table);
+
+// The same in the work on the types that the run makes.
+static void check_type_stack(char **table) {
+    if ((const char *)__builtin_frame_address(0) >= stack_limit) return;
+    forget_unfinished_types(table);
+    read_limit_page();
+}
+
 // The texts of Julia 1.14 in its exceptions.
 static const char SQRT_MESSAGE[] = "sqrt was called with a negative real argument but will only return a complex result if called with a complex "
                                    "argument. Try sqrt(Complex(x)).";
@@ -1057,14 +1066,15 @@ static const char *find_typed_part(char **table, const char *tuple, int64_t inde
 // The number of the type that a `TypeError` expects. This field has the open type `Type`, so the address of the description lies in a box.
 static int64_t read_expected_type(const int64_t *fields) { return find_julia_part(*(const TypeDescription *const *)fields[2])->type; }
 
+static void read_failed_calls(WaitingCalls *calls, const Task *task);
+
 // Ends the run at an exception that no `catch` took. The type of the exception and its fields give the fault, so an exception that a `catch` throws
 // again has the reason of its first throw. An exception of a type of the program, or with a text of the program, has its print as the reason.
 _Noreturn static void stop_at_exception(char **table, char *exception) {
     // Of a task that failed, the reader looks for the exception inside of the task, and for the calls that waited there.
     while (has_type_name(table, exception, "TaskFailedException")) {
         const Task *task = *(const Task *const *)exception;
-        const Array *numbers = *(const Array *const *)task->backtrace;
-        read_call_numbers(&thrown_calls, (const int64_t *)numbers->elements);
+        read_failed_calls(&thrown_calls, task);
         exception = task->exception;
     }
     const int64_t *fields = (const int64_t *)exception;
@@ -1995,13 +2005,20 @@ static char *take_exception(char **table, const int64_t *types) {
     return machine->exception;
 }
 
-// Makes a struct with an array of the numbers of `get_call_numbers`.
-static char *make_call_list(char **table, const WaitingCalls *calls, int64_t type, int64_t array_type) {
-    int64_t numbers[WAITING_CALL_NUMBERS], count = get_call_numbers(calls, numbers);
+// Makes a struct with an array of the numbers of `get_call_numbers`. With `is_shown` the program can print them. Otherwise the array is an empty list for the program,
+// and the numbers are in the room behind it, for `read_failed_calls`.
+static char *make_call_list(char **table, const WaitingCalls *calls, bool is_shown, int64_t type, int64_t array_type) {
+    int64_t numbers[1 + WAITING_CALL_NUMBERS] = {0}, first = is_shown ? 0 : 1, room = first + get_call_numbers(calls, numbers + first);
     Array *array = (Array *)make_object(table, array_type, sizeof *array);
-    *array = (Array){make_elements(table, array_type, count, sizeof *numbers), count, count};
-    memcpy(array->elements, numbers, count * sizeof *numbers);
+    *array = (Array){make_elements(table, array_type, room, sizeof *numbers), is_shown ? room : 1, room};
+    memcpy(array->elements, numbers, room * sizeof *numbers);
     return make_word(table, type, (int64_t)array);
+}
+
+// Reads the calls that waited at the exception of a failed task.
+static void read_failed_calls(WaitingCalls *calls, const Task *task) {
+    const Array *numbers = *(const Array *const *)task->backtrace;
+    read_call_numbers(calls, (const int64_t *)numbers->elements + (numbers->room > numbers->count));
 }
 
 // Makes the value of `catch_backtrace()` from the list that its `catch` kept. It has no calls in an executable.
@@ -2009,7 +2026,7 @@ static char *make_backtrace(char **table, const WaitingCalls *calls, int64_t typ
     WaitingCalls all;
     continue_calls(&all, calls, NULL);
     if (calls->count == ONLY_FIRST_WORDS) all.count = 0;
-    return make_call_list(table, &all, type, array_type);
+    return make_call_list(table, &all, true, type, array_type);
 }
 
 // The values whose address C keeps, from `fix_address!` until `free_address!`. A value that the program fixes two times needs two frees.
@@ -2122,11 +2139,12 @@ Task *make_task_object(char **table, const int64_t *types) {
     return task;
 }
 
-// Keeps the last exception and the calls that waited at it as those of the task.
+// Keeps the last exception and the calls that waited at it as those of the task. In an executable, a call has no method but only its place in the code, for the line at the end
+// of the run. So the program prints none of them.
 void note_task_failure(char **table, Task *task) {
     const int64_t *types = get_machine(table)->tasks->types;
     task->result = task->exception = take_exception(table, types);
-    task->backtrace = make_call_list(table, &thrown_calls, types[BACKTRACE_TYPE], types[NUMBERS_TYPE]);
+    task->backtrace = make_call_list(table, &thrown_calls, !lists_each_fault, types[BACKTRACE_TYPE], types[NUMBERS_TYPE]);
 }
 
 // Writes the exception of a failed task to the standard error, in one line. Of a task that failed in a wait for another one, this is the first exception.
@@ -2472,7 +2490,7 @@ static bool is_inline_tuple_kind(int64_t kind) { return kind == VALUE_TUPLE || k
 
 // Whether no part of a tuple type leaves its type to the run.
 static bool has_exact_parts(char **table, const JuliaPart *part, TypeReads *reads) {
-    check_stack();
+    check_type_stack(table);
     for (int64_t index = 0; index < part->count; index++) {
         const TypeDescription *description = read_type(table, part->fields[2 * index + 1], reads);
         const JuliaPart *inner = find_julia_part(description);
@@ -2527,7 +2545,7 @@ static bool has_members(const TypeDescription *description) {
 static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *reads) {
     if (type == other) return true;
     if (is_part_value(other)) return false;
-    check_stack();
+    check_type_stack(table);
     const TypeDescription *other_description = read_type(table, other, reads);
     const int64_t *other_above = other_description->places + other_description->place_count;
     if (other_description->kind == DESCRIPTION_UNION && other_above[1] == 0) return true;

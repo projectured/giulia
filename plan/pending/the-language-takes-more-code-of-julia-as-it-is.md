@@ -814,9 +814,202 @@ named the limit of its type parameter and the types above it, and the error can 
 | `abstract type T{P<:Val{:f}} end` (286) | "the index 1 is outside, the number of elements is 0", and no edit went into the store: `Val{:f}` has no layout, so its text is empty |
 | `abstract type T <: Parent{B} end`, and the same with `Val{:f}` | the same two messages, for the type above |
 
-Now the description of a type with an error names only what has a description (`has_description` in [Description.gl](../../compiler/Description.gl)): another limit is `Any` there, and another type above is not in the list. Only a description that stopped the server before is different now. The description
+Now the description of a type with an error names only what has a description (`has_type_description` in [Description.gl](../../compiler/Description.gl)): another limit is `Any` there, and another type above is not in the list. Only a description that stopped the server before is different now. The description
 of a type without an error stays the same, byte by byte, for 30 types of all forms. A store that had the description of a struct once answers this question again after each edit, also when no definition names the struct any more. So one store kept fault 286 after its definitions were
 deleted, and a new store with the same text did not have it. `TypeParameterServerTest` has 15 wrong types in one program and an edit that makes a used limit wrong, in both servers.
+
+### A constructor hid a method with an error from the search for blocked tests
+
+**The server in the language compiled a program and stopped with "the machine code of … : the machine code has no function"** (fault 291), when a call selects the default constructor of a struct, and the struct has a method of the program beside it:
+
+```julia
+struct Entry
+    shade::Shade
+    size::Int
+end
+function Entry(value)
+    return Entry(value, 1)
+end
+```
+
+With an open `value`, the run selects `new Entry(Any, Any)`, which calls `convert(Shade, value)`. When an own method of `convert` has an error, each function that calls `Entry` must be blocked. The search goes from the method back to its callers, and it takes only a caller that read
+the methods of the called name. For the slot `new Entry(Any, Any)` it looked for the readers of the name `new Entry`, which no function has. So no caller was blocked, the server compiled all that the tests reach, and it blocked the tests only then. In the platform program of ProjecturEd, one test of 1,444 had this path:
+the other tests were blocked correctly, and the server compiled 123,876 slots for this one.
+
+`find_called_name` in [Query.gl](../../compiler/Query.gl) now gives the name `Entry` for this slot, as it does for `default f(Int)` and `language >(Color, Int)`. The server in Julia walks over all its checks and did not have the fault. `OperationServerTest` has eight ways to such a constructor, in both servers.
+
+The answers in the store of the platform program show that this was the only gap: a walk over them from the method back, with this name, finds each test that a walk forward over the machine code finds.
+
+### A constant whose value comes from a closure did not leave the program
+
+**The server in the language stopped an edit with "a fault in the server: the index 1 is outside, the number of elements is 0"** (fault 289), when the edit takes away a constant whose value gives a closure to a method with a type parameter:
+
+```julia
+function call_it(compute::F)::Int where {F}
+    return compute()
+end
+const TABLE::Int = call_it(() -> 1)
+```
+
+`giulia delete main TABLE` had the fault too, and nothing of the edit went into the store. The method has an exact code `call_it(Any) where {Closure {1, value TABLE()}}`. The store keeps the answer about this code when `TABLE` leaves the program, and the answer names `TABLE` as the
+definition that stops it. The search for the functions that can not run follows this name and asked for the errors of `TABLE`. The answer about a definition that does not exist is an empty text, and the reader of a layout can not read it. In the platform program of ProjecturEd, the converter took
+away such a constant after an error in it.
+
+`ask_errors` in [ShowAnswer.gl](../../server/ShowAnswer.gl) now gives no errors for a definition that the program does not have. A function in place of the constant had no fault, because the answer about a function that is gone can be read. The server in Julia deletes the constant correctly.
+`ComputedConstantServerTest` deletes such a constant and gives it again, with different closures and with an error.
+
+### A type with the first number of a slot was an `AbstractArray` for the run process
+
+**A type of a program became an abstract type of the arrays by chance** (fault 300). `fieldtype(get_part(make_open_couples(hide(Label(1))))::Type, :second)` gave "a value of AbstractArray{Label} has no field second" in place of the answer about `Couple{Label}`.
+
+A type in braces has a number for the name before the braces: the number of the slot of this name, or a number of its own for `Vector` and `AbstractArray`, which have no slot. These two were 0 and 1. But the first slot of a store has the number 1. The server in Julia gives the numbers in the order of a table by names,
+and the names of the things come from the chance, so the first slot can be a type. Then `Couple{Label}` and `AbstractArray{Label}` are the same type for the run process. It also ended with "a struct gets another count of values than it has fields". In the program of `NewServerTest` for the kept answers, 2 of 60 starts
+of the chance had the fault. The server in the language starts with the slot of a function, so nobody saw the fault there.
+
+The number of `AbstractArray` is now -3, which no slot can have ([Runtime.h](../../runtime/Runtime.h), [Description.gl](../../compiler/Description.gl)). `Type` and `Val` have -1 and -2. `TypeQuestionServerTest` gives the first number to each type of a program, one after the other.
+
+### A call behind code that never comes back had a place in an old list
+
+**An edit stopped with "a fault in the server: the index 2 is outside, the number of elements is 1"** (fault 296), in both servers. It needs a closure with a call that never comes back, and behind it another call or closure:
+
+```julia
+function start(plan::Plan)
+    return run() do
+        before = copy_it(plan)
+        return build(plan, 1)
+    end
+end
+```
+
+`copy_it(plan)` has an exact code that stops, because no `copy_inner` takes a `Plan`. The first check of `start` does not know this, and gives `build(plan, 1)` the place 2 in the list of the calls of the closure. Then the compiler puts the stop into the tree and checks again. Now `build(plan, 1)` never runs, so the new list
+has only one call, but the node kept the place 2. The code that never runs leaves the tree of a method after the check, but it stays in a closure, whose code comes from another tree. The search for the line of the warning goes through all nodes of the closure and read the place 2. A closure in the code that never runs kept its
+type in the same way.
+
+`skip_code!` in [Checker.gl](../../compiler/Checker.gl) now takes the place from each call and the type from each closure that never runs, so each reader of the tree sees no call there. The library hid the fault for `deepcopy` of a struct, because this call has a method now. `TypeParameterServerTest` has 13 forms, in both servers.
+
+### A call beside an own method put its values into the fields without a change
+
+**A field `Vector{Any}` kept a `Vector{Int}`** (fault 298), so the machine code read numbers as addresses. It needs a struct with an own method, and a call that goes to the default constructor with a value of another type:
+
+```julia
+struct Two
+    places::Vector{Any}
+end
+function Two()
+    return Two([1, 2])
+end
+```
+
+A struct without an own method has a check that places each value into its field, with a call of `convert` around it. For a struct with an own method, the selection gives the default constructor, and the check then only gave the call its type. The code changes numbers itself, so only a value that needs a method of `convert` was wrong. When
+the value has an open type, the run changes it, and the result was right.
+
+`find_called_type!` in [Checker.gl](../../compiler/Checker.gl) now calls the same check of the fields, `find_struct_type!`. `ConstructorConvertTest` compares 20 calls of five structs with stock Julia.
+
+### The default constructor that changes its values wins against a method with a rest
+
+**`Compound(Move[Move(1), Move(2)])` made another value than in stock Julia** (fault 297), without a message:
+
+```julia
+struct Compound
+    operations::Vector{Any}
+end
+function Compound(operations...)
+    return Compound(Any[operations...])
+end
+```
+
+Julia has two default constructors here: `Compound(operations::Vector{Any})`, and `Compound(operations)`, which changes the value. The second one is a method as each other one, so it wins against `Compound(operations...)`, and the value has two operations. The language took the second one only when no own method fits, so the value had one
+operation, the array.
+
+**The owner approved the rule of Julia on 2026-12-29.** The second default constructor `new Compound(Any)` now takes part in the selection:
+
+- **For known types,** `list_best_methods` in [Selection.gl](../../compiler/Selection.gl) adds it when only methods with a rest fit the call. Each other method accepts fewer types than it. The check then places each value into its field, as for the first default constructor.
+- **For a value of an open type,** `find_general_constructor` adds it to the methods that the run selects from. It did this before only when no method takes each value.
+- **It also wins when it can not change the value.** `Compound(Move(1))` is an error now, "field operations needs Vector{Any}, Move(1) gives Move". Stock Julia throws the `MethodError` of `convert`. A program that needs this call has a method `Compound(operation::Move)`.
+- **An own method that takes the same values** takes its place, as `Compound(operations)`, `Compound(operations::T) where {T}` and `Compound(operations, count = 1)`.
+
+**The order of two methods knows one more rule of Julia.** `Parts(items::Vector{T}...) where {T}` wins against the second default constructor in stock Julia, but `wins_against` in [TypeMatch.gl](../../compiler/TypeMatch.gl) found no order, because a type parameter stands in the types. Against a method with `Any` at each place, the
+method with a rest wins when a type there does not take each value, or when a type parameter stands in two arguments. Else it loses, as `Pairs(values::T...) where {T}` beside a struct with two fields. This order holds for each function, so `f(items::Vector{T}...) where {T}` beside `f(item)` is no error now.
+
+**A method with a rest does not take the place of the default constructor.** For the struct `Open` with one field of the type `Any` and the method `Open(items...)`, the call `Open(value)` with an open value was blocked, and the answer named an error that did not exist. The check of the made method `rest Open(Vararg{Any,1})` found the types of the
+fields in it.
+
+**The programs that get another result** have a struct without an inner method, a method with a rest, and a call with as many values as the struct has fields, of which one does not have the type of its field. The library, the compiler and the server have no such struct. ProjecturEd has one,
+`CompoundOperation(operations...)`: a call with an array of another type than `Vector{Any}` gave one operation, and gives the operations of the array now. Its method `CompoundOperation(operation::Operation)` wins as before.
+
+`ConstructorConvertTest` compares 25 structs with stock Julia, with seven values at each field, for known and for open types.
+
+### The uses of a method left out a call behind an error
+
+**`uses wrap(Int)` did not name `count_first`** (fault 301), although the guide says that a call with an error counts for each method:
+
+```julia
+function count_first(count::P) where {P}
+    first = find_nothing()          # no function has this name
+    return wrap(first)
+end
+function count_two()
+    return count_first(1)
+end
+```
+
+Without `count_two`, the answer had the call. `count_two` gives `count_first` an exact code for `Int`. This code stops at the error of the method and has no error of its own, and `find_definition_calls` in [Query.gl](../../compiler/Query.gl) took it as the whole truth. Now the error of the method itself counts too. A call whose
+method one of the codes knows is still a use of this method only.
+
+`compare_error_uses` in [QueryComparison.jl](../../test/QueryComparison.jl) writes a random method with an error between its calls, once with a type and twice with a type parameter. Before the repair, 106 of 240 programs had a difference, and none has one now. `GeneralAnswerServerTest` has four forms, in both servers.
+
+### The facts of a method left out its general code
+
+**`explain pass --facts` said that no exception leaves `pass`, and a run got a `MethodError` out of it** (fault 302):
+
+```julia
+function pass(value::P) where {P}
+    return wrap(value)              # `wrap` has a method for `Int` and one for `String`
+end
+```
+
+The call `pass("a")` gives `pass` an exact code for `String`, and `pass(value)` with an open value selects it in the run, which then runs its general code. The answer had only `pass(Any) where {String}`, with a yes for each fact. When only the run selected the method, each fact was "unknown", because "no call gives them types".
+
+`list_fact_slots` in [FactsAnswer.gl](../../server/FactsAnswer.gl) now takes the general code too when a run can come to it, as the search for the open uses of a field does. Its entry is `pass(Any) where {*}`. The steps that can break the condition of a struct come from the same list, so they name the general code too. The
+server in Julia has no `--facts`. `GeneralAnswerServerTest` checks the answer with both codes, with each one alone and with none.
+
+### A closure in a pair had no place in an array of pairs
+
+**`Pair{String,Function}["a" => (() -> 1)]` was an error** (fault 299): "use() gives a closure of its own to convert(Type{Pair{String,Function}}, Pair{String,Closure {1, use()}}), which needs a written result type". The `convert` of the library has one.
+
+The pair has the type `Pair{String,Closure {1, use()}}`, and its place needs another type, so the check puts the call `%placed` around the value ([PlacedValue.gl](../../compiler/PlacedValue.gl)). This made method had no written result type. Its result came from the check of its body, which needs the variables of the closure, and
+these come from the check of `use()`, which waited for the result. So the circle came from code that the compiler made, and no change of the program could end it.
+
+`make_language_result` in [LanguageMethod.gl](../../compiler/LanguageMethod.gl) gives a method of the language its written result type, as `map` over the parts of a tuple has one for the same reason. It now gives `%placed`, `%converted` and `convert` the type of the place when the type of the value names a closure. Each other call keeps
+the type from its body, which can have fewer values than the place.
+
+The rule of the language stays: an own method that takes a closure of its caller needs a written result type. `Dict{String,Function}("a" => (() -> 1))` is still an error for this reason, because this method of the library has none. `ConvertPlaceTest` compares 13 calls with stock Julia: arrays, `push!`, fields, unions, local functions, and an
+own `convert` that takes a function.
+
+### The run took a method for a tuple with names whose parts have other types
+
+**A call that selects its method in the run took a wrong method, without a message** (fault 316):
+
+```julia
+function find_kind(y::Int, x::@NamedTuple{a::Any, b::T}) where {T}
+    return "own method"
+end
+function find_kind(y, x)
+    return "other method"
+end
+find_kind(hide(1), (a = 1, b = 2))      # `hide(value)::Any` gives a value of an open type
+```
+
+Stock Julia gives "other method", because `(a = 1, b = 2)` is no `@NamedTuple{a::Any, b::Int}`. Giulia gave "own method". Without the second method, stock Julia throws a `MethodError`, and Giulia ran the method.
+
+`@NamedTuple{a::Int}` is `NamedTuple{(:a,),Tuple{Int}}`, so its parts stand in braces and are equal types. The parts of a plain tuple are only below the written types. The compiler has both rules. `fit_type` in [TypeMatch.h](../../runtime/TypeMatch.h) used the second rule for a tuple with names too, and it uses the first one now. The
+fault needed a type parameter in the type of the tuple, and another argument of an open type. The tuple could stand alone, in a plain tuple, in a union, in `x::T...`, or behind a `<:`, as in `Vector{<:@NamedTuple{a::Holder{T}}}`.
+
+`NamedTupleSelectionTest` compares 26 types of an argument with stock Julia, with a known and with an open type of the other argument. `compare_tuple_selections` in [TypeParameterComparison.jl](../../test/TypeParameterComparison.jl) writes random methods with such types, and the comparison `type-parameters` uses it: 212 of 1,010
+calls of the seeds 1 to 3 had a difference before the repair, and none of 4,085 calls of the seeds 1 to 12 has one now. The match runs only when a call meets new types, because the run keeps the answer of a selection.
+
+**Fault 320 of the same calls is open.** For a value whose type has an open part, as the result of a function with the type `@NamedTuple{a::Any, b::Int}`, the call above takes "other method", and stock Julia takes "own method". `can_named_tuples_meet` in [NamedTuple.gl](../../compiler/NamedTuple.gl) says that such a value fits no
+method with a type parameter in the tuple, so the method is not in the list of the run.
 
 ## 8. What the converter no longer needs
 
@@ -983,7 +1176,7 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - [ ] The message about the results of a method names the form `::Any` behind the arguments.
 - [ ] **Step 8: local functions with more methods, and with keywords** (P10). *Done when* random local functions with 1 to 4 methods select as stock Julia does. *Needs* step 7.
 - [ ] **Step 9: the proof.** The converter drops the code of section 8, which is a land of its own in the repository of the editor. *Done when* the lines of section 8 are gone, and the table of section 11 has its numbers after the change.
-- [ ] **Step 10: keywords in the call of a function value, and in a closure.** The number says when it was added, not its place: it needs no other step, and step 8 uses its second part. The owner approved the build on a branch on 2026-12-28 ("Yes to both"), without a land.
+- [x] **Step 10: keywords in the call of a function value, and in a closure.** The number says when it was added, not its place: it needs no other step, and step 8 uses its second part. The owner approved the build on a branch on 2026-12-28 ("Yes to both"), without a land.
   - *Why:* 25 methods of the editor have such a call, and 18 of them stop only for it. An example is `apply(; text = …, regex = …)` in the widget of the filter bar. No limit of the machine forbids it: [decision 142](../../documentation/design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)
     left it out. The other way was a form of the converter for each such function, which changes the text of the program.
   - [x] *Part 1, the call.* When the compiler knows the function, `f(x; size = 1)` is the call by the name, with the same code and the same time. When only the run knows it, the call makes one tuple with names of its keywords. The description of the type has one more entry for a function with a keyword,
@@ -1037,7 +1230,8 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     and Julia says `pair(::Int64, ::Int64; other::Int64)`. The type of the exception is right in both cases.
   - *What the converter of ProjecturEd does not need after a land:* the keyword half of `LocalSignature.jl` (`items...` of a local function stays, and `NoKeyword()` goes away), the reason "a keyword" in `ClosureText.jl`, and the reason `:call_of_value` in `ValueText.jl` and `LanguageTable.jl`. This work did not change the converter.
   - *Done when* a missing keyword, an unknown keyword, a default value, `f(; options...)` and a closure with keywords that keeps a variable give what stock Julia gives, with a known function and with one that only the run knows, and this plan has the time of a call that only the run knows, the time of a call without keywords, and the size of an executable.
-- [ ] **Step 11: six gaps that the test sets of ProjecturEd found.** The number says when it was added, not its place: it needs no other step. The owner approved the build on a branch on 2026-12-28 ("Yes to both"), without a land. The six parts are fixed.
+  - *The land:* on `main` since 2026-12-28 as f2cd57246.
+- [x] **Step 11: six gaps that the test sets of ProjecturEd found.** The number says when it was added, not its place: it needs no other step. The owner approved the build on a branch on 2026-12-28 ("Yes to both"), without a land. The six parts are fixed.
   - *Why:* the converter of ProjecturEd translates the test sets of the editor. 12 sets stop only for one of these gaps. Each part compares its runs with stock Julia, and the converter does not change.
   - [x] *Part 1, `atexit(action)` and `exit(code)`* (6 sets). The editor ends the programs of its terminals and removes its folder with `atexit`. Its rules are those of Julia:
     - The action of the last call runs first. The exception of an action goes to the standard error, and the others still run.
@@ -1092,7 +1286,7 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     One program with 5,500 functions needs more memory in its first `set`: 808 to 817 MB, and 690 to 696 MB on `main`. The user approved the repair ("Land: yes") and this loss ("I accept the loss in that one program, land it") on 2026-12-29.
   - *The land also holds two corrections of the reader comparison* (`reader-texts`): two texts that Giulia and Julia each read by their rules are no difference. The user approved them on 2026-12-29 ("I approve the 8 points above").
   - *The first land stopped before `main` moved.* All 55 random comparisons were green. Two test files had old expectations: `UnionValueTest` for `supertype(Union)`, and the program `CheckerTest.gl` for an `invoke` with a written `Val`. Both now expect what the parts 3 and 6 give.
-  - *What is still open before the land:* all tests and the random comparisons at GitHub.
+  - *The land:* on `main` since 2026-12-29 as 944808ff0. All tests and the 55 random comparisons at GitHub passed.
   - *What can go away in the converter.* It does not change with this step.
 
     | Part | What the converter has for it today |

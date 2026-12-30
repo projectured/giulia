@@ -19,10 +19,10 @@
 <!-- E4 -->
 <g id="node9" class="node">
 <title>E4</title>
-<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M342.27,-643.14C342.27,-643.14 257.38,-643.14 257.38,-643.14 251.38,-643.14 245.38,-637.14 245.38,-631.14 245.38,-631.14 245.38,-606 245.38,-606 245.38,-600 251.38,-594 257.38,-594 257.38,-594 342.27,-594 342.27,-594 348.27,-594 354.27,-600 354.27,-606 354.27,-606 354.27,-631.14 354.27,-631.14 354.27,-637.14 348.27,-643.14 342.27,-643.14"/>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M341.9,-643.14C341.9,-643.14 257.75,-643.14 257.75,-643.14 251.75,-643.14 245.75,-637.14 245.75,-631.14 245.75,-631.14 245.75,-606 245.75,-606 245.75,-600 251.75,-594 257.75,-594 257.75,-594 341.9,-594 341.9,-594 347.9,-594 353.9,-600 353.9,-606 353.9,-606 353.9,-631.14 353.9,-631.14 353.9,-637.14 347.9,-643.14 341.9,-643.14"/>
 <text xml:space="preserve" text-anchor="middle" x="299.82" y="-628.37" font-family="Helvetica,sans-Serif" font-size="11.00">E4 · processes,</text>
 <text xml:space="preserve" text-anchor="middle" x="299.82" y="-614.87" font-family="Helvetica,sans-Serif" font-size="11.00">sockets, files</text>
-<text xml:space="preserve" text-anchor="middle" x="299.82" y="-601.37" font-family="Helvetica,sans-Serif" font-size="11.00">(sockets in work)</text>
+<text xml:space="preserve" text-anchor="middle" x="299.82" y="-601.37" font-family="Helvetica,sans-Serif" font-size="11.00">(two limits open)</text>
 </g>
 <!-- E3&#45;&gt;E4 -->
 <g id="edge3" class="edge">
