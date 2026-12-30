@@ -11,6 +11,9 @@
 # **The tables.** The version of now has the table of the process, which keeps its address. A version that the process leaves gets a copy when a closure or a function that a value can name
 # is gone in the next one. The old closure and all that it calls run with this copy. Each table has all types of the process, and the entry `called f(Any)` of a function that a version does
 # not have is a jump into a table that has it.
+#
+# **The constants.** The list behind the entries of a table has the values of the constants, so each version reads its own ones. A constant whose computation can reach another code is another
+# one. Its entry before the first use is the number of its state, and the first use gives the value to each table with the same number.
 
 # A version of the program, with the lists that the server kept about its build.
 mutable struct ProgramVersion
@@ -22,6 +25,9 @@ mutable struct ProgramVersion
     has::NumberMap                           # for the number of a slot in this process 1 more than the place of its code
     table::Int                               # the address of the table that the version left behind, or 0
     table_places::NumberMap                  # what this table has, as `has`, with the jumps
+    constants::Vector{Int}                   # the slots `value WHITE()`
+    constant_states::NumberMap               # the state of each constant whose computation is not that of the first version with it
+    table_constants::NumberMap               # the states of the constants in the table that the version left behind
 end
 
 # What a change needs, beside what is in the table.
@@ -49,6 +55,12 @@ mutable struct ProgramChanger
     closure_types::Vector{Int}               # the number of the slot of each type
     first_states::Vector{Vector{Int}}        # the slots of each closure and the numbers of their codes in the first version that has it
     closure_states::TextTable                # each other state of a closure, with those of the closures that its type names
+    # The constants.
+    first_keys::NumberMap                    # the number of the code of each slot in the first version that has it
+    states_of_constants::TextTable           # each other state of a constant: the slots that the computation can reach, with their codes
+    constants_now::NumberMap                 # the states of the constants in the table of now
+    kept_constants::TextTable                # the slot and the state of each constant whose value a table of now had
+    kept_entries::Vector{Int}
     # The last change.
     times::Vector{Int}                       # in nanoseconds: the read of the lists, the comparison, the load of the code, and the time in which the program stands still
     changed_count::Int                       # how many entries it gave other code
@@ -64,6 +76,7 @@ const CHANGE_TIME_STILL = 4
 const SLOT_IS_TYPE = 1
 const SLOT_IS_FUNCTION_TYPE = 2              # the type of a closure or of a function as a value
 const SLOT_IS_CALLED = 4                     # the entry `called f(Any)`, which a call finds through the description of the type of its function
+const SLOT_IS_CONSTANT = 8                   # the computation `value WHITE()`
 
 const WAITING_NUMBER_COUNT = 4               # for each function that waits: the task, the slot, the address of its code, and whether it waits for sure
 
@@ -89,7 +102,7 @@ function open_program_changer()
     version = read_program_version(new_code, new_code.own.program)
     changer = ProgramChanger(new_code, [version], version, version.has, make_text_table(), Int[], Int[], make_number_map(), make_number_map(), make_number_map(),
                              make_number_map(), make_number_map(), Vector{Int}[], make_number_map(), make_number_map(), Vector{Int}[], make_text_table(), Int[], Vector{Int}[],
-                             make_text_table(), [0, 0, 0, 0], 0, 0)
+                             make_text_table(), make_number_map(), make_text_table(), make_number_map(), make_text_table(), Int[], [0, 0, 0, 0], 0, 0)
     for index in 1:length(version.slots)
         add_known_code!(changer, make_number_text(get_entry_key(version, index)), get_process_entry(get_entry_number(version, index)), 0)
     end
@@ -126,7 +139,7 @@ function read_program_version(new_code::NewCode, number::Int)
     end
     kept = split_build_parts(read_number_column(statement, 1), read_numbers_column(statement, 2), read_bytes_column(statement, 3))
     ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
-    return ProgramVersion(number, kept.entries, kept.slots, Int[], Int[], make_number_map(), 0, make_number_map())
+    return ProgramVersion(number, kept.entries, kept.slots, Int[], Int[], make_number_map(), 0, make_number_map(), Int[], make_number_map(), make_number_map())
 end
 
 # The version with the number of a program of the store.
@@ -207,6 +220,7 @@ function prepare_version!(changer::ProgramChanger, open::OpenVersions, version::
         add_slot_facts!(changer, program, get_entry_number(version, index), version.slots[index])
     end
     moved = find_moved_slots!(changer, program, version)
+    find_constant_states!(changer, program, version)
     numbers = Int[]
     places = Int[]
     for index in 1:length(version.slots)
@@ -245,6 +259,8 @@ function add_slot_facts!(changer::ProgramChanger, program::Program, slot::Int, n
         end
     elseif has_slot_start(names, place, CALLED_SLOT_START)
         kind = SLOT_IS_CALLED
+    elseif has_slot_start(names, place, CONSTANT_SLOT_START)
+        kind = SLOT_IS_CONSTANT
     end
     set_value!(changer.slot_kinds, slot, 1 + kind)
     set_value!(changer.slot_names, slot, name)
@@ -264,7 +280,7 @@ function add_slot_facts!(changer::ProgramChanger, program::Program, slot::Int, n
             end
             if is_slot_of_closure(text, first, last)
                 set_value!(changer.slot_owners, slot, closure)
-                if kind != 0 && kind != SLOT_IS_CALLED
+                if kind & SLOT_IS_TYPE != 0
                     changer.closure_types[closure] = slot
                 end
             end
@@ -475,6 +491,84 @@ function get_closure_state!(changer::ProgramChanger, closure::Int, states::Vecto
         push!(texts, ";")
     end
     return get_number!(changer.closure_states, join_texts(texts, " "))
+end
+
+# Find the constants of a version whose computation is not that of the first version with the constant: it can reach a slot with another code. The process does not know which of these functions
+# the computation runs, so a constant can be another one that has the same value.
+function find_constant_states!(changer::ProgramChanger, program::Program, version::ProgramVersion)
+    keys = make_number_map()
+    has_other = false
+    for index in 1:length(version.slots)
+        slot = get_entry_number(version, index)
+        key = get_entry_key(version, index)
+        set_value!(keys, slot, key)
+        if find_value(changer.first_keys, slot) == 0
+            set_value!(changer.first_keys, slot, key)
+        elseif find_value(changer.first_keys, slot) != key
+            has_other = true
+        end
+        if has_slot_kind(changer, slot, SLOT_IS_CONSTANT)
+            push!(version.constants, slot)
+        end
+    end
+    if !has_other
+        return
+    end
+    reached = list_reached_slots!(changer, program, keys, version.constants)
+    is_other = make_number_map()
+    for slot in reached
+        if find_value(keys, slot) != find_value(changer.first_keys, slot)
+            set_value!(is_other, slot, 1)
+        end
+    end
+    is_complete = is_other.count == 0
+    while !is_complete
+        is_complete = true
+        for slot in reached
+            if find_value(is_other, slot) == 0 && uses_marked_slot!(changer, program, find_value(keys, slot), is_other)
+                set_value!(is_other, slot, 1)
+                is_complete = false
+            end
+        end
+    end
+    for constant in version.constants
+        if find_value(is_other, constant) != 0
+            texts = String[]
+            for slot in list_reached_slots!(changer, program, keys, [constant])
+                push!(texts, make_number_text(slot))
+                push!(texts, make_number_text(find_value(keys, slot)))
+            end
+            set_value!(version.constant_states, constant, get_number!(changer.states_of_constants, join_texts(texts, " ")))
+        end
+    end
+end
+
+# The slots of a version that the code of some slots can reach, with these slots. `keys` has the number of the code of each one.
+function list_reached_slots!(changer::ProgramChanger, program::Program, keys::NumberMap, starts::Vector{Int})
+    reached = Int[]
+    known = make_number_map()
+    for slot in starts
+        add_unknown_number!(reached, known, slot)
+    end
+    next = 1
+    while next <= length(reached)
+        for used in get_used_slots!(changer, program, find_value(keys, reached[next]))
+            if find_value(keys, used) != 0
+                add_unknown_number!(reached, known, used)
+            end
+        end
+        next = next + 1
+    end
+    return reached
+end
+
+function uses_marked_slot!(changer::ProgramChanger, program::Program, key::Int, marked::NumberMap)
+    for used in get_used_slots!(changer, program, key)
+        if find_value(marked, used) != 0
+            return true
+        end
+    end
+    return false
 end
 
 # The number of a slot that only this process has.
@@ -707,11 +801,10 @@ function prepare_and_change!(changer::ProgramChanger, open::OpenVersions, versio
         push!(others, added)
     end
     shown = make_shown_names(get_version_program!(open, version.program), named_slots, change.numbers)
-    constants = list_changed_constants(changer, open, version)
     still = note_change_time!(changer, CHANGE_TIME_LOAD, start)
     reason = find_waiting_function(changer, open, version)
     if reason == ""
-        disable_sigint(() -> change_tables!(changer, version, change, others, shown, constants))
+        disable_sigint(() -> change_tables!(changer, version, change, others, shown))
     end
     note_change_time!(changer, CHANGE_TIME_STILL, still)
     return reason
@@ -722,6 +815,7 @@ function copy_version_table!(changer::ProgramChanger, new_table::Int)
     current = changer.current
     current.table = ccall((:copy_program_table, RUNTIME), Int, ())
     current.table_places = copy_number_map(changer.table)
+    current.table_constants = copy_number_map(changer.constants_now)
     change = TableChange(Int[], Int[])
     for index in 1:length(changer.table.keys)
         number = changer.table.keys[index]
@@ -748,7 +842,7 @@ function write_table_change!(changer::ProgramChanger, table::Int, known::NumberM
     ccall((:change_entries, RUNTIME), Cvoid, (Int, Ptr{UInt8}, Ptr{UInt8}, Int), table, change.numbers, addresses, length(addresses))
 end
 
-function change_tables!(changer::ProgramChanger, version::ProgramVersion, change::TableChange, others::Vector{TableChange}, shown::SlotNames, constants::Vector{Int})
+function change_tables!(changer::ProgramChanger, version::ProgramVersion, change::TableChange, others::Vector{TableChange}, shown::SlotNames)
     for index in 1:length(change.numbers)
         if change.places[index] != 0 && find_value(changer.table, change.numbers[index]) == 0
             ccall((:set_new_entry, RUNTIME), Cvoid, (Int, Int), change.numbers[index], changer.code_addresses[change.places[index]])
@@ -764,13 +858,54 @@ function change_tables!(changer::ProgramChanger, version::ProgramVersion, change
     for index in 1:length(shown.numbers)
         ccall((:set_new_name, RUNTIME), Cvoid, (Int, Ptr{UInt8}, Int), shown.numbers[index], shown.texts[index], ncodeunits(shown.texts[index]))
     end
-    for constant in constants
-        ccall((:forget_constant_value, RUNTIME), Cvoid, (Int,), constant)
-    end
+    change_constants!(changer, version)
     ccall((:forget_old_program, RUNTIME), Cvoid, ())
     changer.current = version
     changer.changed_count = length(change.numbers)
     return
+end
+
+# Give the table of now the constants of a version. A constant that it had before in the same state keeps its value.
+function change_constants!(changer::ProgramChanger, version::ProgramVersion)
+    table = ccall((:get_program_table, RUNTIME), Int, ())
+    for constant in version.constants
+        state = find_value(version.constant_states, constant)
+        old_state = find_value(changer.constants_now, constant)
+        if state != old_state
+            entry = find_constant_entry(changer, constant, state)
+            old_entry = get_constant_entry(table, constant)
+            if old_entry >= CONSTANT_VERSION_LIMIT
+                place = get_number!(changer.kept_constants, make_constant_name(constant, old_state))
+                if place > length(changer.kept_entries)
+                    push!(changer.kept_entries, old_entry)
+                end
+            end
+            ccall((:set_constant_entry, RUNTIME), Cvoid, (Int, Int, Int), table, constant, entry)
+            set_value!(changer.constants_now, constant, state)
+        end
+    end
+end
+
+# The entry of a constant in one of its states: its value when a table has it or had it, or else the number of the state.
+function find_constant_entry(changer::ProgramChanger, constant::Int, state::Int)
+    for version in changer.versions
+        if version.table != 0 && find_value(version.has, constant) != 0 && find_value(version.table_constants, constant) == state
+            return get_constant_entry(version.table, constant)
+        end
+    end
+    place = find_number(changer.kept_constants, make_constant_name(constant, state))
+    if place != 0
+        return changer.kept_entries[place]
+    end
+    return state
+end
+
+function make_constant_name(constant::Int, state::Int)
+    return combine_texts([make_number_text(constant), " ", make_number_text(state)])
+end
+
+function get_constant_entry(table::Int, constant::Int)
+    return ccall((:get_constant_entry, RUNTIME), Int, (Int, Int), table, constant)
 end
 
 # ----------------------------------------------------------------------------------------------------------------------- what stops a change
@@ -874,21 +1009,4 @@ function copy_first_numbers(numbers::Vector{Int}, count::Int)
         push!(copied, numbers[index])
     end
     return copied
-end
-
-# The numbers of the computed constants that have a value which another version computes with other code.
-function list_changed_constants(changer::ProgramChanger, open::OpenVersions, version::ProgramVersion)
-    old_bound = get_version_program!(open, changer.current.program)
-    found = InstanceTypes(Int[], Int[], Int[], Int[], Int[])
-    for index in 1:length(changer.current.slots)
-        number = get_entry_number(changer.current, index)
-        if ccall((:has_process_constant, RUNTIME), Int, (Int,), number) != 0
-            push!(found.constants, load_name!(old_bound.program, changer.current.slots[index]))
-            push!(found.constant_numbers, number)
-        end
-    end
-    if length(found.constants) == 0
-        return Int[]
-    end
-    return list_old_constants(old_bound.program, get_version_program!(open, version.program).program, found)
 end

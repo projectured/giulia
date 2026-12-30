@@ -39,10 +39,10 @@ void *map_memory(size_t size, int protection, int flags) {
     return memory;
 }
 
-// The table gets the machine one time.
+// The table gets the machine one time. `map_table` of `Compiler.jl` gives the memory, with the list of the constants behind the entries.
 void prepare_table(char **table) {
     prepare_memory(0x1000, leave_call);
-    map_constants(&machine, SLOT_LIMIT);
+    map_constants(&machine, table, 0);
     prepare_constants(MEMORY_LIMIT, map_memory(MEMORY_LIMIT / 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE));
     table[0] = (char *)&machine;
 }

@@ -30,6 +30,8 @@ typedef void AddWaitingCalls(struct WaitingCalls *list, const char *instruction,
 
 enum { SLOT_LIMIT = 1 << 24 };         // the most slots of a program
 enum { MADE_TYPE_LIMIT = 1 << 16 };    // the most types that one run can make; their numbers are above those of the slots
+enum { PLACE_COUNT = SLOT_LIMIT + MADE_TYPE_LIMIT + 1 };     // the entries of a program table, before the list with the values of the constants; `compiler/ComputedConstant.gl` has the same number
+enum { CONSTANT_VERSION_LIMIT = 1 << 16 };                   // the system maps no memory below this address
 enum { MADE_NAME_LIMIT = 1 << 24 };    // the most bytes of the names of these types together
 
 typedef struct {
@@ -417,11 +419,11 @@ typedef struct {
     char *end;
 } ConstantEntry;
 
-// The computed constants of a run. The code reads the list `values`, with an address for each slot: that of the value of a constant in the form of a value of an open type, and
-// NULL before the first use. `ConstantValue.h` describes the memory.
+// The computed constants of a run. Each program table has a list of their values behind its entries, with an address for each slot: that of the value of a constant in the form of a value
+// of an open type. Before the first use, it is a number below `CONSTANT_VERSION_LIMIT`: two tables with the same number have the same constant, so the first use gives its value to both.
+// `ConstantValue.h` describes the memory.
 typedef struct {
-    char **values;
-    int64_t slot_room;                  // of the list
+    char **tables[2];                   // those of the run: both of a side of a traced run, or the one of now, beside `version_tables`
     char *memory, *end, *next;          // NULL before the first value; the entries lie before `end`, and the copies that the run makes now before `next`
     size_t size, place_size;            // of the memory, and of the places in bytes
     uint32_t *places;                   // of the copies in units of 8 bytes, one for each 8 bytes of the regions; empty but for the time of a copy
@@ -973,6 +975,8 @@ Program open_program(const char *code_path, int64_t slot_count);
 Program open_program_part(int file, int64_t place, int64_t size, int64_t slot_count);
 Program copy_program(const Program *program);
 char **copy_table(const Program *program, int64_t made_count);
+static inline char **get_constant_list(char **table) { return table + PLACE_COUNT; }
+static inline bool is_constant_value(const char *entry) { return (uintptr_t)entry >= CONSTANT_VERSION_LIMIT; }
 void replace_code(Program *program, const char *code_path, int64_t slot_count);
 void grow_table(Program *program, int64_t slot_count);
 void read_entries(Program *program, int file, int64_t entry_count);
@@ -1023,7 +1027,7 @@ Machine make_machine(size_t size, void (*leave)(void));
 void set_c_address_bit(char *value);
 void leave_scopes(ScopedValues *scoped, const Handler *handler);
 void clear_touched_values(TouchedValues *touched);
-void map_constants(Machine *machine, int64_t slot_count);
+void map_constants(Machine *machine, char **table, int index);
 void clear_constants(ConstantValues *constants);
 void close_constants(ConstantValues *constants);
 int64_t find_constant_slot(const ConstantValues *constants, const char *address);

@@ -18,6 +18,10 @@ mutable struct Cell
     name::String
 end
 
+mutable struct Board
+    shape::Shape
+end
+
 # ----------------------------------------------------------------------------------------------------------------------- the part that versions change
 
 const COLORS = make_colors()
@@ -48,6 +52,10 @@ function describe_shape(square::Square)
     return string("square ", square.side)
 end
 
+@noinline function describe_any(shape::Shape)
+    return describe_shape(shape)
+end
+
 function draw_shape(shape::Shape)
     return string("[", describe_shape(shape), "]")
 end
@@ -59,6 +67,16 @@ end
 # A cell whose closure gives the value of a constant.
 @noinline function make_mark_cell()
     return Cell(() -> MARKS, "marks")
+end
+
+# A cell whose closure calls the closure of another cell, which can be one of another version.
+@noinline function make_outer_cell(cell::Cell)
+    return Cell(() -> string("(", cell.compute(), ")"), "outer")
+end
+
+# A cell whose closure describes the shape of the board, which can be of a struct that the version of the closure does not have.
+@noinline function make_board_cell(board::Board)
+    return Cell(() -> string("board ", describe_any(board.shape)), "board")
 end
 
 # A task that starts later.
@@ -113,8 +131,27 @@ function call_cell(cell::Cell)
     return string(cell.compute())
 end
 
+# The value of the closure of a cell. The code of its version can have no method for a value of a newer struct.
+function try_cell(cell::Cell)
+    try
+        return call_cell(cell)
+    catch exception
+        if exception isa MethodError
+            return "no method"
+        end
+        return "another exception"
+    end
+end
+
+# Put a shape of the version of now on the board.
+@noinline function show_shape(board::Board, index::Int)
+    board.shape = make_shapes()[index]::Shape
+    return
+end
+
 mutable struct ProbeState
     cells::Vector{Cell}
+    board::Board
     works::Vector{Task}
     count::Int
     ticks::Channel
@@ -161,8 +198,14 @@ function answer_command(state::ProbeState, words::Vector{String})
         push!(state.cells, make_label(words[2], parse(Int, words[3])))
     elseif words[1] == "marks"
         push!(state.cells, make_mark_cell())
+    elseif words[1] == "outer"
+        push!(state.cells, make_outer_cell(state.cells[parse(Int, words[2])]))
+    elseif words[1] == "board"
+        push!(state.cells, make_board_cell(state.board))
+    elseif words[1] == "show"
+        show_shape(state.board, parse(Int, words[2]))
     elseif words[1] == "call"
-        println(call_cell(state.cells[parse(Int, words[2])]))
+        println(try_cell(state.cells[parse(Int, words[2])]))
     elseif words[1] == "same"
         println(state.cells[parse(Int, words[2])].compute() === state.cells[parse(Int, words[3])].compute())
     elseif words[1] == "later"
@@ -192,7 +235,7 @@ function answer_command(state::ProbeState, words::Vector{String})
 end
 
 function run_probe()
-    state = ProbeState(Cell[], Task[], 0, Channel(10), Channel(10), compiler_open_program_changer())
+    state = ProbeState(Cell[], Board(Circle(1)), Task[], 0, Channel(10), Channel(10), compiler_open_program_changer())
     @async work_in_task(state)
     yield()
     for line in eachline(stdin)

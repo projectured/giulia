@@ -35,7 +35,7 @@ flush(stdout)
 with_new_server(STORE) do send
     program = read(joinpath(@__DIR__, "program.gl"), String)
     branches = last(send("branches"))
-    versions = [VERSIONS; REFUSED_VERSIONS; [version.name => version.edit for version in RANDOM_VERSIONS[2:end]]]
+    versions = [[(name, "main", edit) for (name, edit) in [VERSIONS; REFUSED_VERSIONS]]; [(version.name, version.base, version.edit) for version in RANDOM_VERSIONS[2:end]]]
     for name in first.(versions)
         contains(branches, "\"$name\"") && show_step("delete $name", () -> send("delete-branch", name))
     end
@@ -47,8 +47,8 @@ with_new_server(STORE) do send
     end
     show_step("merge", () -> send("merge", "giulia-compiler", "main", "--only", "compiler_change_program!", "compiler_open_program_changer", "run_code", "showerror", "--with-used"; limit = 120)) == "" && error("the last step failed")
     open(joinpath(FOLDER, "programs"), "w") do file
-        for (name, edit) in versions
-            show_step("branch $name", () -> send("branch", name, "main")) == "" && error("the last step failed")
+        for (name, base, edit) in versions
+            show_step("branch $name", () -> send("branch", name, base)) == "" && error("the last step failed")
             isempty(edit) || show_step("set $name", () -> send("set", name; input = edit, limit = 120)) == "" && error("the last step failed")
             answer = show_step("build $name", () -> send("build", name, "run_probe()", joinpath(FOLDER, name); limit = 280))
             isempty(answer) && error("the last step failed")

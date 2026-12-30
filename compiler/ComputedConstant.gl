@@ -5,8 +5,9 @@
 # stands in the code of each definition that uses it.
 #
 # The value is the result of the slot `value WHITE()`, a method that the compiler makes from the definition. So the type of the constant is the result type
-# of this method, a first use marks its slot, and an edit of the definition reaches the uses as an edit of a method does. The run process has one pointer for
-# each computed constant, in the form of a value of an open type, at the number of this slot. It is null before the first use.
+# of this method, a first use marks its slot, and an edit of the definition reaches the uses as an edit of a method does. Behind the entries of the program table
+# lies one pointer for each computed constant, in the form of a value of an open type, at the number of this slot. Before the first use, it is a small number. So the version of a program that
+# has the table also has the values of the constants.
 #
 # The definition has the form of a method without arguments: its children are an empty list, the written type or a `NODE_NONE`, and a block that returns the
 # value. So a node has the same number in the definition and in the method.
@@ -15,6 +16,11 @@
 # read-only, so no write can change the value.
 
 const CONSTANT_SLOT_START = "value "
+
+# The entry of the program table where the list with the values of the constants starts, and the number below which an entry of this list is no value: `PLACE_COUNT` and
+# `CONSTANT_VERSION_LIMIT` of `runtime/Runtime.h`.
+const CONSTANT_LIST_PLACE = 16842753
+const CONSTANT_VERSION_LIMIT = 65536
 
 function is_computed_constant(tree::Node)
     return tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_LIST
@@ -255,14 +261,14 @@ end
 # The record of a computation that did not end, which lies in the frame of the method. `ConstantRecord` of `runtime/Runtime.h` has the same form.
 const CONSTANT_RECORD_TYPE = "{ i64, ptr, ptr }"
 
-# `WHITE`: the value in the list of the run process, or the result of the method, which computes the value and puts it into the list. The use marks the slot of the
+# `WHITE`: the value in the list behind the program table, or the result of the method, which computes the value and puts it into the list. The use marks the slot of the
 # method, so what a run or another constant needs is known also after the first use.
 function write_constant_read!(writer::LlvmWriter, node::Node)
     write_run_mark!(writer, get_scoped_number(node))
-    values = add_value!(writer, ["load ptr, ptr ", get_machine_entry!(writer, CONSTANT_VALUES_PLACE)])
+    values = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", make_number_text(CONSTANT_LIST_PLACE)])
     address = add_value!(writer, ["getelementptr ptr, ptr ", values, ", i64 ", get_scoped_number(node)])
     value = add_value!(writer, ["load ptr, ptr ", address])
-    is_missing = add_value!(writer, ["icmp eq ptr ", value, ", null"])
+    is_missing = add_value!(writer, ["icmp ult ptr ", value, ", inttoptr (i64 ", make_number_text(CONSTANT_VERSION_LIMIT), " to ptr)"])
     number = make_label_number!(writer)
     add_line!(writer, ["br i1 ", is_missing, ", label %compute", number, ", label %known", number])
     add_label!(writer, "compute", number)

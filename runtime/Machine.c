@@ -6546,7 +6546,7 @@ void start_run(Program *program, const CallStack *stack) {
     clear_run_words();
     start_tasks(&machine, stack);
     clear_fault();
-    map_constants(&machine, program->slot_count);
+    map_constants(&machine, program->table, 0);
     close_constants(machine.constant_values);
     if (is_region_kept && has_kept_run) return;
     has_kept_run = is_region_kept;

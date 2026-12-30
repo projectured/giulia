@@ -343,4 +343,7 @@ void forget_old_program(void) {
     forget_frames();
 }
 
-int64_t has_process_constant(int64_t slot) { return has_constant_value(slot); }
+// The value of a constant in a table, or the number of its version before the first use.
+int64_t get_constant_entry(int64_t table, int64_t slot) { return (int64_t)get_constant_list((char **)table)[slot]; }
+
+void set_constant_entry(int64_t table, int64_t slot, int64_t entry) { get_constant_list((char **)table)[slot] = (char *)entry; }

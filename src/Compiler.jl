@@ -40,7 +40,7 @@ struct LoadedCode
     free::Region                             # for the calls whose arguments and whose result are numbers and texts
 end
 
-const READ_WRITE, READ_EXECUTE, PRIVATE_MEMORY = 3, 5, 0x22
+const READ_WRITE, READ_EXECUTE, PRIVATE_MEMORY, NO_RESERVE = 3, 5, 0x22, 0x4000
 
 "Put blocks of code into the memory of this process. Return the address of each block."
 function map_code(blocks::Vector{Vector{UInt8}})
@@ -53,6 +53,17 @@ function map_code(blocks::Vector{Vector{UInt8}})
     return start .+ offsets[1:end-1]
 end
 
+# The entries of a program table and the most slots of a program: `PLACE_COUNT` and `SLOT_LIMIT` of `runtime/Runtime.h`.
+const PLACE_COUNT, SLOT_LIMIT = 16842753, 1 << 24
+
+"The marks, the machine and the entries of a program table. Behind them lies the list with the values of the constants. Only the pages that a program writes use memory."
+function map_table(mark_entries::Int, count::Int)
+    size = (mark_entries + PLACE_COUNT + SLOT_LIMIT + 1) * sizeof(Ptr{UInt8})
+    start = @ccall mmap(C_NULL::Ptr{Cvoid}, size::Csize_t, READ_WRITE::Cint, (PRIVATE_MEMORY | NO_RESERVE)::Cint, -1::Cint, 0::Int)::Ptr{Ptr{UInt8}}
+    start == Ptr{Ptr{UInt8}}(-1) && throw(OutOfMemoryError())
+    return unsafe_wrap(Array, start, mark_entries + 1 + count)
+end
+
 const get_loaded_code = OncePerProcess{LoadedCode}() do
     library = mktemp() do path, file
         write(file, MACHINE_LIBRARY)
@@ -61,7 +72,7 @@ const get_loaded_code = OncePerProcess{LoadedCode}() do
     end
     count = length(PART_NAMES)
     mark_entries = cld(count + 1, 8)
-    table = fill(C_NULL, mark_entries + 1 + count)
+    table = map_table(mark_entries, count)
     @ccall $(Libdl.dlsym(library, :prepare_table))(pointer(table, mark_entries + 1)::Ptr{Cvoid})::Cvoid
     table[mark_entries+1+count:-1:mark_entries+2] = map_code(CODE.blocks)
     signatures = collect(keys(CODE.callers))

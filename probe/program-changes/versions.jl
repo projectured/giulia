@@ -1,6 +1,21 @@
 # The versions of the small program: for each one, its name and the edit that makes it from the first version.
 using Random: Xoshiro
 
+const TRIANGLE = """
+    struct Triangle <: Shape
+        sides::Vector{Int}
+    end
+
+    function describe_shape(triangle::Triangle)
+        return string("triangle ", length(triangle.sides), " ", sum(triangle.sides))
+    end
+
+    function make_shapes()
+        shapes = Any[Circle(3), Square(4), Triangle([3, 4, 5])]
+        return shapes
+    end
+    """
+
 const VERSIONS = [
     "first" => "",
     # The body of a function.
@@ -22,24 +37,24 @@ const VERSIONS = [
         end
         """,
     # A new struct, a new method, and a function that makes a value of it.
-    "struct" => """
-        struct Triangle <: Shape
-            sides::Vector{Int}
-        end
-
-        function describe_shape(triangle::Triangle)
-            return string("triangle ", length(triangle.sides), " ", sum(triangle.sides))
-        end
-
-        function make_shapes()
-            shapes = Any[Circle(3), Square(4), Triangle([3, 4, 5])]
-            return shapes
-        end
-        """,
+    "struct" => TRIANGLE,
+    # The same text on a branch of its own: the store has two structs with one name.
+    "again" => TRIANGLE,
     # A constant whose computation changed.
     "constant" => """
         function make_colors()
             return ["black", "white", "grey"]
+        end
+        """,
+    # A constant with another value, and a closure with other code that reads it.
+    "numbers" => """
+        function make_marks()
+            return [5, 6]
+        end
+
+        @noinline function make_mark_cell()
+            name = string("mar", "ks")
+            return Cell(() -> name == "" ? nothing : MARKS, name)
         end
         """,
     # The functions that wait on a stack in some commands.
@@ -113,6 +128,12 @@ const PARTS = [
             return $value
         end
         """ for value in ("[\"mark\"]", "[\"other\", \"marks\"]", "[5, 6]")],
+    :mark_cell => ["", """
+        @noinline function make_mark_cell()
+            name = string("mar", "ks")
+            return Cell(() -> name == "" ? nothing : MARKS, name)
+        end
+        """],
     :scale => ["""
         function get_scale()
             return $value
@@ -134,39 +155,36 @@ const PARTS = [
         end
         """ for text in ("return Cell(() -> string(title, \" \", get_size(title) + count), title)", "return Cell(() -> string(title, \"+\", count), title)",
                          "mark = string(count, \"!\")\n    return Cell(() -> string(title, \" \", get_size(title), \" \", mark), title)")],
+    :outer => ["""
+        @noinline function make_outer_cell(cell::Cell)
+            return Cell(() -> string("$first", cell.compute(), "$last"), "outer")
+        end
+        """ for (first, last) in (("(", ")"), ("<", ">"))],
+    :board => ["""
+        @noinline function make_board_cell(board::Board)
+            return Cell(() -> string("$word", describe_any(board.shape)), "board")
+        end
+        """ for word in ("board ", "BOARD with ")],
     :work => ["""
         @noinline function work_once(count::Int)
             return count + $value
         end
         """ for value in (1, 100)],
-    :shapes => ["", """
-        struct Triangle <: Shape
-            sides::Vector{Int}
-        end
-
-        function describe_shape(triangle::Triangle)
-            return string("triangle ", length(triangle.sides), " ", sum(triangle.sides))
-        end
-
-        function make_shapes()
-            shapes = Any[Circle(3), Square(4), Triangle([3, 4, 5])]
-            return shapes
-        end
-        """],
+    :shapes => ["", ""],                                # the second one starts from the version `struct`
 ]
 
 """
-Random versions: for each one its name, its edit and its choices. The first one has the first choice of each part, as the small program.
+Random versions: for each one its name, the version that it changes, its edit and its choices. The first one has the first choice of each part, as the small program.
 """
 function make_random_versions(count, seed)
     random = Xoshiro(seed)
-    versions = [(name = "first", edit = "", choices = Dict(name => 1 for (name, _) in PARTS))]
+    versions = [(name = "first", base = "main", edit = "", choices = Dict(name => 1 for (name, _) in PARTS))]
     while length(versions) < count
         choices = Dict(name => rand(random, 1:length(texts)) for (name, texts) in PARTS)
         any(version -> version.choices == choices, versions) && continue
-        push!(versions, (name = "random$(length(versions))", edit = join((texts[choices[name]] for (name, texts) in PARTS if choices[name] != 1), "\n"), choices = choices))
+        push!(versions, (name = "random$(length(versions))", base = choices[:shapes] == 2 ? "struct" : "main", edit = join((texts[choices[name]] for (name, texts) in PARTS if choices[name] != 1), "\n"), choices = choices))
     end
     return versions
 end
 
-const RANDOM_VERSIONS = make_random_versions(17, 1)
+const RANDOM_VERSIONS = make_random_versions(24, 1)

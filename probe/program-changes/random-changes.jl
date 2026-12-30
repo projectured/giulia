@@ -7,76 +7,134 @@ include("versions.jl")
 include("Harness.jl")
 read_programs()
 const TITLES = [("a", 1), ("title", 20), ("", 3)]
+const SHAPE_COUNT = 3                                    # the third shape is of the struct `Triangle`, which some versions do not have
 const CHANGE_COUNT = parse(Int, ARGS[2])
 const RANDOM = Xoshiro(parse(Int, ARGS[3]))
+const CHOICES = [version.choices for version in RANDOM_VERSIONS]
 
-ask_all(probe) = (picture = ask_line(probe, "draw"), labels = [ask_line(probe, "label $(isempty(title) ? "-" : title) $count") for (title, count) in TITLES],
-                  works = [begin ask(probe, "later $(isempty(title) ? "-" : title) $count"); ask_line(probe, "start $index") end for (index, (title, count)) in enumerate(TITLES)])
-const EXPECTED = map(RANDOM_VERSIONS) do version
+get_given(title) = (isempty(TITLES[title][1]) ? "-" : TITLES[title][1]) * " " * string(TITLES[title][2])
+has_shape(version, shape) = shape < SHAPE_COUNT || CHOICES[version][:shapes] == 2
+ask_all(probe, version) = (
+    picture = ask_line(probe, "draw"),
+    marks = (ask(probe, "marks"); ask_line(probe, "call 1")),
+    boards = (ask(probe, "board"); [has_shape(version, shape) ? (ask(probe, "show $shape"); ask_line(probe, "call 2")) : "no method" for shape in 1:SHAPE_COUNT]),
+    labels = [ask_line(probe, "label $(get_given(title))") for title in eachindex(TITLES)],
+    works = [(ask(probe, "later $(get_given(title))"); ask_line(probe, "start $title")) for title in eachindex(TITLES)])
+const EXPECTED = map(enumerate(RANDOM_VERSIONS)) do (index, version)
     probe = start_process(version.name)
-    answers = ask_all(probe)
+    answers = ask_all(probe, index)
     check("the end of $(version.name)", stop_process(probe), 0)
     answers
 end
 
-# The code of a closure: `get_size` is small, so the closure has a copy of it.
-get_label_code(choices) = choices[:label] == 2 ? (2, 0) : (choices[:label], choices[:size])
-get_work_code(choices) = choices[:size]
+# What the code of a closure depends on: `get_size` is small, so a closure that uses it has a copy of it. The code of `() -> MARKS` holds neither the type nor the value of the constant.
+get_code(kind, choices) =
+    kind == :label ? (choices[:label] == 2 ? (2, 0) : (choices[:label], choices[:size])) :
+    kind == :marks ? choices[:mark_cell] :
+    kind == :work ? choices[:size] : choices[kind]
 
-mutable struct Closure
+# A closure that the program keeps. `given` is the number of its title, or the number of the cell that it calls.
+struct Closure
+    kind::Symbol
     code::Any
-    title::Int
+    given::Int
 end
 
-const last_with_label, last_with_work = Dict{Any,Int}(), Dict{Any,Int}()
-global now, count, steps = 1, 0, 0
-note_version() = (last_with_label[get_label_code(RANDOM_VERSIONS[now].choices)] = now; last_with_work[get_work_code(RANDOM_VERSIONS[now].choices)] = now)
-note_version()
+# The last version that had a code: a closure whose code the version of now does not have stays in it.
+const LAST_WITH_CODE = Dict{Any,Int}()
+note_version(version) = for kind in (:label, :marks, :outer, :board, :work)
+    LAST_WITH_CODE[(kind, get_code(kind, CHOICES[version]))] = version
+end
+find_version(closure) = LAST_WITH_CODE[(closure.kind, closure.code)]
+
+# A call stays in the version of its caller when this version has the code of the closure. Else it goes to the version of now, or to the last version that had the code.
+function find_value(cells, index, shape, caller)
+    cell = cells[index]
+    version = cell.code == get_code(cell.kind, CHOICES[caller]) ? caller : find_version(cell)
+    cell.kind == :label && return EXPECTED[version].labels[cell.given]
+    cell.kind == :marks && return EXPECTED[version].marks
+    cell.kind == :board && return EXPECTED[version].boards[shape]
+    inner = find_value(cells, cell.given, shape, version)
+    return inner == "no method" ? inner : CHOICES[version][:outer] == 1 ? "($inner)" : "<$inner>"
+end
+read_memory(probe) = parse(Int, split(read("/proc/$(getpid(probe.process))/statm", String))[2]) * 4096 / 1e6
+
+global now, count, steps, shape = 1, 0, 0, 1
+note_version(now)
 probe = start_process("first")
+ask(probe, "show 1")
 cells, works = Closure[], Closure[]
-times, counts = Vector{Int}[], Int[]
-get_given(title) = (isempty(TITLES[title][1]) ? "-" : TITLES[title][1]) * " " * string(TITLES[title][2])
+is_started = Bool[]
+times, entries, memory = Vector{Int}[], Int[], Pair{Int,Any}[]
+kinds = Dict{Any,Int}()                                  # the calls of old and new closures, for each kind
 started = time()
 for step in 1:CHANGE_COUNT
-    global now, count, steps = rand(RANDOM, 1:length(RANDOM_VERSIONS)), count, step
-    answer = ask_line(probe, "change $(PROGRAMS[RANDOM_VERSIONS[now].name])")
-    startswith(answer, "changed to") || check("the change $step to $(RANDOM_VERSIONS[now].name)", answer, "changed to")
-    note_version()
+    global now, steps = rand(RANDOM, 1:length(RANDOM_VERSIONS)), step
+    global count, shape
+    choices, name = CHOICES[now], RANDOM_VERSIONS[now].name
+    answer = ask_line(probe, "change $(PROGRAMS[name])")
+    startswith(answer, "changed to") || (check("the change $step to $name", answer, "changed to"); break)
+    note_version(now)
     push!(times, parse.(Int, split(ask_line(probe, "times"))[2:end]))
-    expected = EXPECTED[now]
-    check("the picture after the change $step to $(RANDOM_VERSIONS[now].name)", ask_line(probe, "draw"), expected.picture)
-    count += RANDOM_VERSIONS[now].choices[:work] == 1 ? 1 : 100
+    push!(entries, parse(Int, last(split(answer))))
+    check("the picture after the change $step to $name", ask_line(probe, "draw"), EXPECTED[now].picture)
+    count += choices[:work] == 1 ? 1 : 100
     check("the tick after the change $step", ask_line(probe, "tick"), "count $count")
-    if length(cells) < 60 && rand(RANDOM) < 0.3
-        title = rand(RANDOM, 1:length(TITLES))
-        ask(probe, "keep $(get_given(title))")
-        push!(cells, Closure(get_label_code(RANDOM_VERSIONS[now].choices), title))
+    if rand(RANDOM) < 0.3
+        shape = rand(RANDOM, filter(index -> has_shape(now, index), 1:SHAPE_COUNT))
+        ask(probe, "show $shape")
+    end
+    if length(cells) < 100 && rand(RANDOM) < 0.4
+        kind = rand(RANDOM, isempty(cells) ? [:label, :marks, :board] : [:label, :marks, :board, :outer, :outer])
+        given = kind == :label ? rand(RANDOM, 1:length(TITLES)) : kind == :outer ? rand(RANDOM, 1:length(cells)) : 0
+        ask(probe, kind == :label ? "keep $(get_given(given))" : kind == :outer ? "outer $given" : string(kind))
+        push!(cells, Closure(kind, get_code(kind, choices), given))
     end
     if rand(RANDOM) < 0.3
-        title = rand(RANDOM, 1:length(TITLES))
-        ask(probe, "later $(get_given(title))")
-        push!(works, Closure(get_work_code(RANDOM_VERSIONS[now].choices), title))
+        given = rand(RANDOM, 1:length(TITLES))
+        ask(probe, "later $(get_given(given))")
+        push!(works, Closure(:work, get_code(:work, choices), given))
+        push!(is_started, false)
     end
-    for index in rand(RANDOM, 1:max(1, length(cells)), 3)
-        index > length(cells) && continue
-        version = last_with_label[cells[index].code]
-        check("the cell $index after the change $step, from $(RANDOM_VERSIONS[version].name)", ask_line(probe, "call $index"), EXPECTED[version].labels[cells[index].title])
+    for index in (isempty(cells) ? Int[] : rand(RANDOM, 1:length(cells), 4))
+        expected = find_value(cells, index, shape, now)
+        is_old = cells[index].code != get_code(cells[index].kind, choices)
+        key = (cells[index].kind, is_old ? "old" : "new", expected == "no method" ? "no method" : "value")
+        kinds[key] = get(kinds, key, 0) + 1
+        check("the $(cells[index].kind) $index after the change $step, from $(RANDOM_VERSIONS[find_version(cells[index])].name)", ask_line(probe, "call $index"), expected)
     end
-    waiting = findall(work -> work.title != 0, works)
+    marks = findall(cell -> cell.kind == :marks, cells)
+    if !isempty(marks)
+        # Two closures give one object when their versions have the same constant.
+        first_place, second_place = rand(RANDOM, marks, 2)
+        get_choice(place) = CHOICES[find_version(cells[place])][:marks]
+        check("the constants of the cells $first_place and $second_place after the change $step", ask_line(probe, "same $first_place $second_place"), string(get_choice(first_place) == get_choice(second_place)))
+    end
+    waiting = findall(!, is_started)
     if !isempty(waiting) && rand(RANDOM) < 0.3
         index = rand(RANDOM, waiting)
-        version = last_with_work[works[index].code]
-        check("the task $index after the change $step, from $(RANDOM_VERSIONS[version].name)", ask_line(probe, "start $index"), EXPECTED[version].works[works[index].title])
-        works[index].title = 0
+        version = find_version(works[index])
+        key = (:work, works[index].code != get_code(:work, choices) ? "old" : "new", "value")
+        kinds[key] = get(kinds, key, 0) + 1
+        check("the task $index after the change $step, from $(RANDOM_VERSIONS[version].name)", ask_line(probe, "start $index"), EXPECTED[version].works[works[index].given])
+        is_started[index] = true
     end
+    step in (CHANGE_COUNT ÷ 10, CHANGE_COUNT ÷ 2, CHANGE_COUNT) && push!(memory, step => (ask_line(probe, "memory"), round(read_memory(probe); digits = 1)))
     isempty(FAULTS) || break
 end
 println(steps, " changes between ", length(RANDOM_VERSIONS), " versions in ", round(time() - started; digits = 1), " s, ", length(cells), " kept cells, ", length(works), " tasks")
-for (index, name) in enumerate(["the read of the lists", "the comparison of the structs", "the code and the lists", "the program stands still"])
-    values = sort!([change[index] for change in times]) ./ 1e6
-    println(name, ": median ", round(values[(end + 1) ÷ 2]; digits = 3), " ms, largest ", round(values[end]; digits = 3), " ms")
+for (key, number) in sort!(collect(kinds); by = string)
+    println("  calls of ", join(key, ", "), ": ", number)
 end
-println(ask_line(probe, "memory"))
+get_middle(values) = sort(values)[(end + 1) ÷ 2]
+for (index, name) in enumerate(["the read of the lists", "the comparison of the structs", "the code and the lists", "the program stands still"])
+    values = [change[index] / 1e6 for change in times]
+    println(name, ": median ", round(get_middle(values); digits = 3), " ms, largest ", round(maximum(values); digits = 3), " ms")
+end
+println("the changed entries of the table: median ", get_middle(entries), ", largest ", maximum(entries))
+for (step, (text, size)) in memory
+    println("after ", step, " changes: ", text, ", memory of the process ", size, " MB")
+end
 println("the end: ", stop_process(probe))
 println(isempty(FAULTS) ? "no fault" : "$(length(FAULTS)) faults")
 exit(isempty(FAULTS) ? 0 : 1)
