@@ -10,10 +10,9 @@ const TEST_FILES = ["CloneTest", "LanguageTest", "TestProgramTest", "ServerProgr
                     "HolderTest", "TestRunTest", "LateCodeTest", "ServerTest", "WholeTextTest", "QueryTest", "SmallMergeTest", "SavedOriginsTest", "RequestEndTest", "CollectBesideRunTest", "StoreFormTest", "MacroServerTest", "ParseCodeTest", "WrittenCodeTest", "ScopedValueTest", "ComputedConstantTest", "StoreTest", "CheckerTest", "SeedTest",
                     "CompareTest", "TypeParameterReachTest", "CallableStructMergeTest", "SaveTest", "CloneErrorTest", "OperationServerTest", "ShortFormServerTest", "PlaceOrderTest", "FunctionTypeServerTest", "ScopedValueServerTest", "ComputedConstantServerTest", "NumberTextTest", "PowerTest", "LogTest", "AngleFunctionTest", "LanguageMeaningTest", "FunctionTypeTest", "NumberKeywordTest", "LibraryTest", "GuideTest", "CollectionFunctionTest", "MemoryKindTest", "LibraryFunctionTest", "TypeFieldTest", "FieldPlaceTest", "StructFunctionTest", "ShortFormTest", "ValueTypeTest", "SignTest", "ArrayLibraryTest", "CollectionLibraryTest", "ConversionTest", "ByteTextTest", "ByteBufferTest", "ConvertTest", "ConvertLibraryTest", "ConstructorConvertTest", "ConvertPlaceTest", "SmallFunctionTest", "OrderFunctionTest", "TypeFunctionTest", "TextPartTest", "TextFunctionTest", "ListPartTest", "FlagListTest", "IteratorFunctionTest", "AddedItemsTest", "FloatRangeTest", "DeepCopyTest", "EncodingFunctionTest", "OperatorFunctionTest", "OwnCollectionTest", "OwnEntryTest", "RangeFormTest", "ClockTest", "PartFunctionTest", "ListLibraryTest", "RangeLibraryTest", "ListRuleTest", "SetLibraryTest", "DictionaryTest", "DictionaryUseTest", "PairTest", "ExecutableSlotsTest", "WaitingCallsTest", "KeeperTest", "WindowTest", "QueueTest", "MeasureTableTest", "LandTest", "RequestTest", "DocumentationTest", "ReaderTest", "NamesTest"]
 
-# These tests say which functions an edit compiles. They hold when no function is copied into another. The two files with the tests of the compiler in Giulia compile most of
-# the compiler as a program under test. Without copies, LLVM needs fewer instructions for it, and what the tests check does not change.
+# These tests say which functions an edit compiles. They hold when no function is copied into another.
 const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest", "CodeTest", "CollectTest", "ManyAgentsTest", "MergeTest",
-                              "ProgramRunTest", "ProofTest", "ServerTest", "StoreTest", "TestRunTest", "TestProgramTest", "ReaderProgramTest"]
+                              "ProgramRunTest", "ProofTest", "ServerTest", "StoreTest", "TestRunTest"]
 
 # A run without a name and without a part leaves these files to GitHub, which runs all files at each land. They cost much, and most of them test a part
 # that few branches change. The testing guide says which branch runs one of them by its name before its land.
@@ -31,7 +30,9 @@ issetequal(TEST_FILES, chopsuffix.(filter(endswith("Test.jl"), readdir(@__DIR__)
 # The instructions in user mode that one test file can use, and the larger limit of some files. Only the owner changes these numbers. They hold for the processor
 # and the versions of Julia and of LLVM of the machine that measured them, an AMD Ryzen AI Max+ 395, and a change of one of them measures them again.
 const INSTRUCTION_LIMIT = 429 * 10^9
-const INSTRUCTIONS_OF_FILES = Dict("CloneTest" => 490 * 10^9, "TestProgramTest" => 490 * 10^9, "ServerProgramTest" => 1200 * 10^9)
+const INSTRUCTIONS_OF_FILES = Dict("CloneTest" => 490 * 10^9)
+# The instructions that the prepared store can cost, which belong to no test file. Only the owner changes this number too.
+const STORE_INSTRUCTION_LIMIT = 600 * 10^9
 
 format_number(number) = replace(string(number), r"(?<=\d)(?=(\d{3})+$)" => ",")
 format_instructions(instructions) = "$(format_number(round(Int, instructions / 10^9))) G instructions"
@@ -54,12 +55,18 @@ end
 
 """
 The files that the test command runs: the named files, or all of them, and of these the ones of the part. Without a name and a part, it is `LOCAL_FILES`,
-because an agent waits for this run.
+because an agent waits for this run. The files that copy the prepared store are in one part, because each machine makes a store of its own.
 """
 function choose_files(names, part)
     isempty(part) && return isempty(names) ? LOCAL_FILES : names
-    return select_part(isempty(names) ? TEST_FILES : names, part)
+    files = isempty(names) ? TEST_FILES : names
+    store_files = filter(uses_prepared_store, files)
+    chosen = select_part(filter(name -> !(name in store_files[2:end]), files), part)
+    return reduce(vcat, (name in store_files ? store_files : [name] for name in chosen))
 end
+
+"Whether a test file copies the prepared store."
+uses_prepared_store(name) = loads_helper(get_test_path(name), "PreparedStore")
 
 "The path of a test file, or of a file that is not a part of the tests."
 get_test_path(name, folder = @__DIR__) = name in TEST_FILES ? joinpath(folder, "$name.jl") : name
@@ -88,6 +95,25 @@ function build_test_server()
     isempty(fault) && return joinpath(folder, "giulia")
     show_output(output)
     return nothing
+end
+
+"""
+Make the prepared store in a process of its own, when it is not there for the files of now, and show its cost, which belongs to no test file. Return whether the store is within its limit. The
+folder of the store keeps the count of the run that made it, so the limit also holds for a later run. When this process fails, the first test file that needs the store makes it and shows
+the error.
+"""
+function prepare_test_store(server; time_limit)
+    script, count_path = joinpath(@__DIR__, "prepare-store.jl"), joinpath(dirname(@__DIR__), "build", "store", "instructions")
+    (; fault, output, time, instructions) =
+        run_job(Job("the store", addenv(`$(make_julia_command()) $script`, "GIULIA_SETTINGS" => nothing, "GIULIA_TEST_SERVER" => server)); time_limit, memory_limit = 3500 * 2^20)
+    # The script removes the count of an older store.
+    isfile(count_path) || !isempty(fault) || instructions === nothing || write(count_path, string(instructions))
+    count = isfile(count_path) ? parse(Int, read(count_path, String)) : nothing
+    is_over = count !== nothing && count > STORE_INSTRUCTION_LIMIT
+    println("the store with the server: ", isempty(fault) ? "" : "$fault, ", round(time; digits = 1), " s",
+            count === nothing ? "" : ", made with $(format_instructions(count)), $(round(Int, 100 * count / STORE_INSTRUCTION_LIMIT)) % of the limit")
+    isempty(fault) || show_output(output)
+    return !is_over
 end
 
 """
