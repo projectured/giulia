@@ -3576,10 +3576,11 @@ static const Selection *select_row(char **table, int64_t select_slot, int64_t me
     int64_t found[count + 1];
     read_type_values(table, methods, types, count, found);
     selection_reads.count = 0;
+    // The search can end the run, and the result of the test depends on the methods then too.
+    if (selection_record && !known) add_to_record(table, select_slot, found, count);
     int64_t place = find_winner(table, methods_slot, found, count, &entry, &winner);
     if (place == -2) entry = NO_WINNER;       // each such call needs the text of its reason
     if (known) return known;
-    if (selection_record) add_to_record(table, select_slot, found, count);
     if (keeps_types && winner && methods[0] & FORMS_MARK && winner[0] > 0) selected = keep_selected_types(table, winner, found, count);
     if (selected && methods[0] & EXACT_CODES_MARK) entry = find_exact_entry(methods, place, selected, entry);
     return add_selection_row(methods, count, entry, selected, &selection_reads);

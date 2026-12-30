@@ -206,3 +206,33 @@ const OBJECT_PROGRAM = """
         @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 1, \"problems\": []")
     end
 end
+
+# A program whose test calls `count_parts` with a `Vector{Box{Float64}}`, whose type only the run knows, and a method of `count_parts`.
+const COUNTED_PROGRAM = """
+    struct Box{T}
+        value::T
+    end
+    function hide(value)::Any
+        return value
+    end
+    function wrap(value::T) where {T}
+        return Box{T}(value)
+    end
+    function count_parts(parts)
+        return 1
+    end
+    function test_count()
+        parts::Any = [wrap(hide(2.5))]
+        return count_parts(parts) == 1
+    end
+    """
+make_count_method(type, count) = "function count_parts(parts::$type)\n    return $count\nend\n"
+
+@testset "a test that ended at a call with two methods runs again when the function gets a method that wins" begin
+    with_both_servers() do ask
+        ask("set"; input = COUNTED_PROGRAM)
+        ask("set"; input = make_count_method("AbstractVector{Box{Float64}}", 1))
+        @test contains(ask("set"; input = make_count_method("Vector", 2)), "Julia can prefer one of them")
+        @test contains(ask("set"; input = make_count_method("Vector{Box{Float64}}", 1)), "\"passed\": 1, \"problems\": []")
+    end
+end
