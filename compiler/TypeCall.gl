@@ -56,6 +56,9 @@ function has_constructor_calls(program::Program, type::Int)
     kind = get_definition_kind(program, type)
     if type <= LAST_SIGN
         return (kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT) && describe_missing_constructor(type) == ""
+    elseif has_braces(names, type) && !has_type(program, type)
+        # A running instance can hold `Held{Label}` after an edit removed `Label`.
+        return false
     end
     return kind != NODE_NONE
 end

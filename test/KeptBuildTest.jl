@@ -196,7 +196,7 @@ load_helpers("NewServerUse")
             # A code that has a type as a value names the constructors of the type. They come into the file only with a call of a value that can be a type.
             "types as values" => (write_function("count_types(size::Int)::Int", "length(Any[Circle, Square]) + size") * write_start("$last_calls + count_types($size)"), false, nothing),
             "a body after the types" => (write_function("count_types(size::Int)::Int", "length(Any[Circle, Square]) + size + 1"), true, 0),
-            "one more type as a value" => (write_function("count_types(size::Int)::Int", "length(Any[Circle, Square, Point]) + size"), false, 0),
+            "one more type as a value" => (write_function("count_types(size::Int)::Int", "length(Any[Circle, Square, Point]) + size"), false, nothing),
             "a call of a value that can be a type" => (write_function("count_types(size::Int)::Int", "length(Any[Circle, Square][size + 1](size))") *
                                                        "function Base.length(shape::Shape)\n    return 1\nend\n", false, nothing),
             "a body after the call of a type" => (write_function("count_types(size::Int)::Int", "length(Any[Circle, Square][size + 1](size)) + 1"), true, 0),

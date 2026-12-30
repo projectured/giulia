@@ -510,8 +510,8 @@ function make_language_tree(program::Program, slot::Int)
     name = find_function_name(program, call)
     source = find_language_definition(names, name, call)
     types = get_slot_types(names, call)
-    # A name of the program is that of a type here, also when an edit removed the type.
-    if source == "" && (name > LAST_SIGN || calls_type(program, call))
+    # Each name of the program but `map` is that of a type here, also when an edit removed the type.
+    if source == "" && (calls_type(program, call) || !is_language_name(name) && !has_map_name(program, call))
         return make_type_call_tree(program, call)
     end
     if reads_own_lists(names, slot) && !has_printed_list(program, NAME_ABSTRACT_ARRAY, has_slot_start(names, slot, "language %read_item("))
