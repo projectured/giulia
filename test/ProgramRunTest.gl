@@ -298,7 +298,9 @@ function test_what_run_takes_and_refuses()
                  RunEdit("return 0", "return false", "\"refused\": \"advance(State) can not run, because wrap(Int) has an error\""),
                  RunEdit("function advance(state::State)", "function advance(state::State)\n    if true\n        return 1\n    end", "\"refused\": \"advance(State) has an error\""),
                  RunEdit("return State(wrap(state.position + state.speed), state.speed)", "return state.speed", "\"refused\": \"advance(State) gives Int and not State\""),
-                 RunEdit("make_state()\n    return State(0, 2)", "make_state()\n    return 0", "\"changed\": []")]
+                 RunEdit("make_state()\n    return State(0, 2)", "make_state()\n    return 0", "\"changed\": []"),
+                 RunEdit("advance(state::State)\n    return State(wrap(state.position + state.speed), state.speed)", "advance(state::State)\n    return Any[state][1]",
+                         "\"refused\": \"advance(State) gives Any and not State; write `::State` behind its arguments\"")]
         text = replace_text(RUN_PROGRAM, edit.old, edit.new)
         if text == RUN_PROGRAM
             error(combine_texts(["the program does not have ", edit.old]))
@@ -306,6 +308,9 @@ function test_what_run_takes_and_refuses()
         set_main(server, text)
         check_text(read_edit_report(run), edit.report)
     end
+    # The written type that the last refusal asks for.
+    set_main(server, replace_text(RUN_PROGRAM, "advance(state::State)\n    return State(wrap(state.position + state.speed), state.speed)", "advance(state::State)::State\n    return Any[state][1]"))
+    check_parts(read_edit_report(run), ["\"changed\": [\"advance(State)\""])
     change_main(server, "delete", ["advance(State)"], "")
     check_text(read_edit_report(run), "\"refused\": \"the program has no advance(State)\"")
     stop_command(run)
@@ -600,6 +605,16 @@ function test_refused_starts_of_run()
         end
         check_parts(answer.text, ["a state holds only numbers, Bool values, addresses of C and structs of them that can not change, so it can not hold "])
     end
+    # A state of an open type needs a written type, as the refusal says.
+    changed = replace_text(RUN_PROGRAM, "return State(0, 2)", "return Any[State(0, 2)][1]")
+    set_main(server, changed)
+    check_refusal(send_request(server, ["run", "main"], ""), combine_texts(["a state holds only numbers, Bool values, addresses of C and structs of them that can not change, ",
+                                                                             "so it can not hold Any; write the type of the state behind the arguments of `make_state()`"]))
+    set_main(server, replace_text(changed, "make_state()", "make_state()::State"))
+    run = start_run(server, "main", "1")
+    check_parts(read_line_bytes(run.output), ["\"make_state()\""])
+    check_text(read_line_bytes(run.output), "{\"step\": 0, \"state\": {\"position\": 0, \"speed\": 2}}")
+    stop_command(run)
     end_test_server(server)
     return true
 end

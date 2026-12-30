@@ -244,7 +244,7 @@ function test_checker_finds_the_errors_inside_closures_of_a_method()
         make_body_error_case("Int", "g = x -> none(x)\nreturn g(1)", 2, "there is no function or struct none"),
         make_body_valid_case("Function", "return k(1) + 1"),
         make_body_valid_case("Function", "if k(1)\n return 1\nend\nreturn 2"),
-        make_body_error_case("Function", "return Ptr{UInt8}(k(1))", 2, make_open_value_message("Ptr{UInt8}", "the value"))]) == ""
+        make_body_error_case("Function", "return Ptr{UInt8}(k(1))", 2, "Ptr{UInt8} needs a value of an exact type, the value gives Any; write its type behind it with `::`")]) == ""
 end
 
 # A name behind the block of its variable means a thing of the program. When the program has none, the error says that the variable has no value there.
@@ -1381,7 +1381,7 @@ function test_checker_finds_the_errors_of_a_selected_call()
         make_error_case(combine_texts([shapes, "function g(a::Box)\n return 1\nend\nfunction h(s::Round)\n return g(s)\nend"]), "h(Round)", 2,
                         "there is no g(Round); g exists as g(Box)"),
         make_error_case(combine_texts([shapes, "function g(a::Box)\n return 1\nend\nfunction g(a::Circle)\n return \"one\"\nend\nfunction h(s::Shape)\n return Ptr{UInt8}(g(s))\nend"]),
-                        "h(Shape)", 2, "Ptr{UInt8} needs a value of an exact type, g(Shape) gives Any; test it with `isa` first")]) == ""
+                        "h(Shape)", 2, "Ptr{UInt8} needs a value of an exact type, g(Shape) gives Any; write its type behind it with `::`")]) == ""
 end
 
 function test_checker_refuses_an_open_value_without_a_test_with_isa()
@@ -3125,7 +3125,7 @@ function test_checker_takes_no_word_from_the_call_of_a_value_of_an_open_type()
     methods = make_test_methods_text("", make_plain_test_body())
     return find_first_wrong_case([
         make_error_case(combine_texts([methods, make_test_use_text("Test", "reads_only")]), "f(Test, Int)", 3,
-                        "`f(Test, Int)` keeps `reads_only`, and the compiler can not say what this call changes: it selects its method when the program runs; test each value of an open type with `isa` first"),
+                        "`f(Test, Int)` keeps `reads_only`, and the compiler can not say what this call changes: it selects its method when the program runs; test each value of an open type with `isa` first, or write its type behind it"),
         make_error_case(combine_texts([methods, make_test_use_text("Any", "reads_only")]), "f(Any, Int)", 3,
                         "`f(Any, Int)` keeps `reads_only`, and the compiler can not say what this call changes: it is the call of a value, whose code the run finds")]) == ""
 end
@@ -3969,7 +3969,7 @@ function test_checker_refuses_a_condition_with_a_call_of_an_open_value()
         make_changes_error_case(String[], ["requires(describe(shapes[1]) > 0)"], "", 2,
                                 make_requires_message("reads_only", combine_texts([unknown, make_keep_advice("describe", "reads_only")]))),
         make_message_error_case(ordered, "f(Shape, Shape)", 2,
-                                make_requires_message("reads_only", combine_texts([unknown, "; test each value of an open type with `isa` first"]))),
+                                make_requires_message("reads_only", combine_texts([unknown, "; test each value of an open type with `isa` first, or write its type behind it"]))),
         make_silent_case(combine_texts([make_shapes_text(), "function f(shape::Shape)\n requires(shape isa Box && describe(shape) > 0)\n return 1\nend"]), "f(Shape)")]) == ""
 end
 
@@ -5166,7 +5166,8 @@ function test_checker_takes_a_reference_of_a_type_parameter()
         make_silent_case(combine_texts([start, "function f()\n give(Ref{Cint}(1))\nend\n"]), "give(Ref) where {Int32}"),
         make_message_warning_case(combine_texts([start, "function f()\n give(Ref(\"a\"))\nend\n"]), "give(Ref) where {String}", 2,
                                 combine_texts(["C needs Ptr{Nothing}, item gives Ref{String}", memory, ", so the run stops there"])),
-        make_message_error_case(combine_texts([start, "function f(item::Ref)\n ", call, "\nend\n"]), "f(Ref)", 2, "C needs Ptr{Nothing}, item gives Ref")]) == ""
+        make_message_error_case(combine_texts([start, "function f(item::Ref)\n ", call, "\nend\n"]), "f(Ref)", 2, "C needs Ptr{Nothing}, item gives Ref; test it with `isa` first"),
+        make_silent_case(combine_texts([start, "function f(item::Ref)\n if item isa Ref{Cint}\n  ", call, "\n end\nend\n"]), "f(Ref)")]) == ""
 end
 
 # A struct that differs from the `Ref` of the library in one thing does not go to C.

@@ -7539,9 +7539,12 @@ get_size((size = "text",))     # "text". With the type `Int` for the use, the ru
   `item::Item` 2.2 ns, as before. A part of a tuple needs a box, so the read can take memory, and a method with `declares(makes_nothing)` needs `item::Item` too.
 - **A condition with a calculation is refused,** such as `requires(item.size * 2 < 10)` with an open `item`, and so is such a calculation in a method with `keeps(reads_only)`. The type of the fields was no proof there: the value can be a tuple whose part has an own
   `*` that changes something. `item::Item`, `item.size::Int` and `item isa Item &&` are the ways out. No condition of the compiler, of the server or of the library needed a change.
+- **A place that needs a type that the compiler knows is refused too,** such as `Vector{Int}(undef, item.size)`, `parse(Int, item.name)`, the default value `count::Int = item.size`, and a test or a start function that gives such a field. A method such as
+  `Base.length(a::Own)` with `length(a.part.items)` needs a written result type, because the run can select this method for the open part. **The owner** accepted these refusals on 2026-12-30. With the type of the fields, such a program was right only until some struct got a field
+  `size` of another type. Each error names what to write, and a test takes this way out for each of these texts.
 - **Rejected: the type of the fields, as [decision 164](#164-a-tuple-with-names-has-the-type-of-julia) had it,** "because a tuple is rare there and a field of a struct is not". The run then ends for a tuple with a part of another type, where Julia gives a value.
 - **Shown by:** "a use takes a part of each type, also when all fields with the name have one type" and "a read gives `Any` when a tuple with names can be the value, and else the type of the fields" and
-  "a write into a value of the type `Any` has the type of the fields" in [OpenPartTest.jl](../../test/OpenPartTest.jl).
+  "a write into a value of the type `Any` has the type of the fields" and "the error of a value of an open type names a way out that works" in [OpenPartTest.jl](../../test/OpenPartTest.jl).
 
 ## 340. A field that no struct has gets a warning when a tuple can have it
 
