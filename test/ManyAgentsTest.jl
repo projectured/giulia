@@ -45,6 +45,13 @@ make_long_program(function_count) = string("function f0(x::Int)\n return x\nend\
         end
     end
 
+    @testset "the answers of two stores name the same methods in one order" begin
+        make_answer(first, second) = "{\"used\": [\"language show(IO, Bool)\", \"language show(IO, Union{$first})\", \"language show(IO, Union{$second})\", \"test_a()\"]}"
+        @test remove_order(make_answer("S1,S4", "S2,S3")) == remove_order(make_answer("S2,S3", "S4,S1"))
+        @test remove_order(make_answer("S1,S4", "S2,S3")) != remove_order(make_answer("S2,S3", "S4,S5"))
+        @test remove_order("{\"used\": []}") == "{\"used\": []}"
+    end
+
     @testset "16 agents at the same time get the answers that each one gets alone" begin
         @test compare_agents(MersenneTwister(40), 16, 5) == (different = 0, faults = 0, taken_back = 0)
     end
