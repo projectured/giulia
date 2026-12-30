@@ -343,8 +343,28 @@ function show_short(io, x::Int)
 end
 ```
 
-With `io::IO` the function compiles, and in Julia both work. `sprint(io -> show(IOContext(io, :limit => true), x))` has the same fault. The code of the editor has the form at four places. The repair waits for a word of the owner. The tests of this step use
-`repr(x; context = IOContext(IOBuffer(), :limit => true))`.
+With `io::IO` the function compiles, and in Julia both work. `sprint(io -> show(IOContext(io, :limit => true), x))` has the same fault. The code of the editor has the form at four places. The repair is on the branch `context-of-open-output`. The tests of this
+step use `repr(x; context = IOContext(IOBuffer(), :limit => true))`.
+
+**The speed of step 2, on 2026-12-30.** Each number is the time for one item in ns, in a loop over 200,000 items. The computer had other work, so a number can change by a third. Stock Julia ran in a process of its own, because the process of the tests has no optimization.
+
+| Loop | Copy limit 20 | With a copy | Stock Julia |
+| --- | --- | --- | --- |
+| the sum of a `Matrix{Float64}` | 4.4 | 0.5 to 1.0 | 0.41 |
+| the write into a `Matrix{Float64}` | 5.1 | 0.4 to 1.1 | 0.07 |
+| the sum of a `Matrix{Int}` | 1.6 to 4 | 0.7 to 1.3 | 0.06 |
+| `for item in matrix`, `for place in eachindex(matrix)` | 10 to 17 | the same | 0.43 |
+| for comparison: the sum of a `Vector{Float64}` | 0.45 | the same | 0.41 |
+| for comparison: the sum of a `Vector{Int}` | 0.2 to 0.4 | the same | 0.05 |
+
+- **The call is the cost, not the matrix.** `getindex` of a matrix has 51 nodes with its test of the place, and the compiler copies a function into its callers only up to 20 nodes. With the copy, the loop is near the same loop over a list.
+- **`setindex!` has two methods for this:** one takes an item of the type `T`, and the other one converts the item and calls the first. A copy with a call in it counts down for each item, which costs 1 ns more.
+- **The second check gives little.** The machine code without it has no other instructions for many items at once, so the read without a check, the first addition of section 5, is not built.
+- **The limit of 10 % is not reached.** For `Int`, Julia adds many items with one instruction, and Giulia does this for no list. The question to the owner is open: a copy limit of 64 nodes for a `getindex` or a `setindex!` of an array with an `Int` for each dimension.
+  Its price against `main`: 448 bytes more in the file of the compiler, and 0.04 % more instructions in a round of the compiler.
+
+**A read of a value whose type only the run knows** costs 54 to 88 ns in Giulia: 57 for a `Vector`, 54 for an own struct, 77 to 84 with type parameters, 84 to 88 below `AbstractArray{T,N}`. Stock Julia needs 12 to 13 ns for the read alone, and 19 to 20 ns with the
+sum of an open value. But Julia compiles such a loop for the type of its argument, and then a read needs 0.4 ns.
 
 ### A computed number in a type
 
