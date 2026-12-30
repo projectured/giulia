@@ -117,7 +117,7 @@ function test_stored_program_with_field_in_two_structs()
     server = start_with_other_settings(server)
     check_parts(change_branch(server, "again", "set", String[], "function other()\n    return 1\nend\n").text, [SHARED_FIELD_ERRORS])
     repaired = change_branch(server, "again", "set", String[], "struct Bag\n    size::String\nend\n").text
-    check_text(repaired, "{\"program\": 5, \"changes\": [{\"slot\": \"Bag\", \"change\": \"changed\"}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 1, \"problems\": [], \"blocked\": [], \"compiled_count\": 1, \"ran_count\": 1}}\n")
+    check_text(repaired, "{\"program\": 5, \"changes\": [{\"slot\": \"Bag\", \"change\": \"changed\", \"version\": {\"old\": 2, \"new\": 3}}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 1, \"problems\": [], \"blocked\": [], \"compiled_count\": 1, \"ran_count\": 1}}\n")
     check_parts(ask_server(server, ["show", "again"]), ["struct Bag\n    size::String\nend"])
     end_test_server(server)
     return true
