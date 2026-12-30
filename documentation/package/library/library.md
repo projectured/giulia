@@ -415,7 +415,7 @@ A program writes the names of the package `Dates` without the module, as `Date("
 count of days from the last day before the year 1, and a `DateTime` is the count of milliseconds from the same start.
 
 - **A period that ends on a day that does not exist** ends on the last day of the month: `Date(2026, 1, 31) + Month(1)` is `Date("2026-02-28")`.
-- **`format` and the read of a text have nine codes.** The codes `U`, `e`, `E`, `I`, `p` and `n` of Julia are an error that names the codes that are there. So no such letter goes into a text as it is. The names of the months are English.
+- **`format` and the read of a text have nine codes.** The codes `U`, `e`, `E`, `I`, `p` and `n` of Julia are an error that names the codes that are there. So no such letter goes into a text as it is. The names of the months are English. The code `y` writes only the last digits of the year, and it keeps the sign of a negative one: the year -4 is `-0004` with `yyyy`, as in Julia since 1.14.0-rc2.
 - **A `Date` with the code of an hour** is an `ArgumentError`. Julia throws a `MethodError` there.
 - **Two periods with different units compare as counts,** as in Julia: `Week(1) == Day(7)` is `true`. A count of years or months and one of days have no order, so `Month(1) < Day(31)` is an `ArgumentError`, and `==` gives `true` for them only when both counts are 0. Julia throws a `MethodError` for the order.
 - **A period that is too long for a comparison** is an `OverflowError`, as `Week(typemax(Int)) == Day(1)`. Julia throws an `InexactError`.
@@ -787,6 +787,8 @@ width[] + height[]                           # what C wrote
   So a rename of `Ref` gives an error at each call of C that takes one.
 - **`Ref{T}()` starts with zeros** when `T` is a type of numbers, an address, or a struct with only such fields. In Julia its bytes can be of any value. For another type, such as `String`,
   the call throws an `UndefRefError`. Julia throws it at the first read. The library does not use [a field without a value](../compiler/language.md#a-field-without-a-value) yet.
+- **A place can take a function of the method**, as in `later[] = () -> length(text)` with `later = Ref{Any}(nothing)`. The method `setindex!` of `Ref` says its result, the `Ref` itself, so the
+  compiler knows the result for such a function too.
 - **What is missing:** `Ref(values, 2)`, the `Ref` of an element of an array, `isassigned`, and `Ref` as an abstract type with structs of the program below it.
 
 ## The tasks

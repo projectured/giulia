@@ -480,8 +480,11 @@ function write_time_part₉₅₃₁(io::IO, part::FormatPart, time::T)::Nothing
     if code == ' '
         print(io, part.text)
     elseif code == 'y'
-        # only the last digits of the year
-        digits = string(year(time); pad = part.width)
+        # only the last digits of the year, behind the sign of a negative one
+        digits = string(abs(year(time)); pad = part.width)
+        if year(time) < 0
+            print(io, '-')
+        end
         print(io, digits[(length(digits) - part.width + 1):end])
     elseif code == 'Y'
         print(io, string(year(time); pad = part.width))
