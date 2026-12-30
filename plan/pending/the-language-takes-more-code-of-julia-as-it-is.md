@@ -1144,6 +1144,10 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     - A function that changes the length of the list gets an `ArgumentError` in the place of the `DimensionMismatch` of Julia, which the library does not have. The random test found this case.
     - `count_processors()` is the `Sys.CPU_THREADS` of Julia, which the converter must write so. It is a function and no constant, because the number differs between two computers. It calls C, so a test needs `declares(outside_effect)` for it, and no kept result holds the number.
     - The nearest type of the results comes from the run, as for a list from a rule. So the known limit of an instance holds here too: it makes no type that no text of the program names.
+  - [x] *Five functions for a server that answers through HTTP* (2026-12-30, branch `semaphore-and-flush`): `Semaphore`, `acquire`, `release`, `flush` for each `IO`, and `bytesavailable` of an `IOBuffer`. They are two of the 19 causes in the list of the HTTP package, which the owner approved as the limit of this work.
+    - `Semaphore` stands on `LockedCondition`, as in Julia on `Threads.Condition`, so a waiting task gets its permit in the order of Julia. The random comparison `tasks` has it as one more kind of statement.
+    - `flush` of an `IOContext` throws an exception. The library can not read the output inside, and a call that does nothing leaves a text for `stdout` in its buffer. A method in the compiler could reach it. That needs a new seed, and no program needs it yet.
+    - A range of two bytes, such as `UInt8('A'):UInt8('Z')`, is the third cause for the library. It gets a branch of its own, because another branch changes the same file.
   - *What the tests of the platform and the whole editor name as missing* (2026-12-27, two counts of the converter). The owner did not decide yet which of them the library gets:
 
     | Function | Tests of the platform that stop because of it, of 1,474 |
