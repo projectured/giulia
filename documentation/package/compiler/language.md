@@ -2734,7 +2734,9 @@ end
 - **A `quote` stands in no other `quote`,** and the code in a text of a `quote` holds no `$` with a value of the macro.
 - **Code for a macro has the short forms of Julia too,** such as `a < b < c`, `total += 1`, `2x` and `for i in a, j in b`. The macro gets the long form. A value that this form uses two times runs one time, also when it is the value of
   a `$`. Two forms are errors, because only the macro knows what they do: an update whose place is a `$`, as `$name += 1`, and a `$` or a macro call as a statement in a loop with more than one variable.
-- **`f(x) = x` in code for a macro is a function in another one,** as it is in the code of a function. Write a definition as `function f(x) … end`. In a struct, a method can have both forms.
+- **A definition stands directly in the code for a macro,** as a part of a call, in the `begin` block that is a part, or in the code of a `quote`. In each block in this code, such as the one of
+  `y = begin … end`, `function f(x) … end` is a function in another one, as in the code of a function, and a `struct` or a `const` is an error.
+- **`f(x) = x` in code for a macro is a function in another one,** also directly in the code. Write a definition as `function f(x) … end`. In a struct, a method can have both forms.
 - **A program can read code from a text** with [`parse_code`](../parser/parser.md), which gives the tree of the code as a value.
 
 ## What the compiler says about a text that it rejects

@@ -773,7 +773,7 @@ function describe_statement(statement)
         place = args[1] isa Symbol && is_unused_name(args[1]) ? string(args[1]) : describe_place(args[1])
         return join_parts("=", place, describe_value(args[2]))
     elseif head === :block
-        return IS_IN_CODE[] ? describe_code_part(statement) : describe_block(statement)
+        return describe_block(statement)
     elseif head in (:if, :elseif)
         return describe_if(statement)
     elseif head === :while
@@ -1018,10 +1018,6 @@ function describe_value(value)
         return join_parts(args[1], map(describe_value, args[2:end])...)
     elseif head === :string
         return describe_text(args)
-    elseif head === :block && IS_IN_CODE[]
-        parts = get_parts(value)
-        return join_parts("block", (index == length(parts) && !is_definition(part) ? describe_last_statement(part) : describe_code_statement(part; is_in_block = true) for
-                                    (index, part) in enumerate(parts))...)
     elseif head === :enclosed
         return describe_last_statement(only(args))
     elseif head in (:block, :if, :try, :let, :(=)) || is_named_function(value)

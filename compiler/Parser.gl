@@ -2586,16 +2586,10 @@ function parse_construct!(parser::Parser)::Node
         return parse_while!(parser)
     elseif start.name == NAME_TRY
         return parse_try!(parser)
-    elseif start.name == NAME_BEGIN && parser.is_in_code && !is_behind_arrow(parser)
-        return parse_code_block!(parser)
     elseif start.name == NAME_BEGIN
         take_token!(parser)
         block = parse_block!(parser)
         take_end!(parser, start)
-        next = get_token(parser)
-        if parser.is_in_code && next.kind == TOKEN_SIGN && get_rank(next.name) > 0
-            return finish_other(parser, start, NOT_IN_LANGUAGE)
-        end
         # An error about the block is in the line of its `begin`.
         block.first = start.first
         block.line = start.line

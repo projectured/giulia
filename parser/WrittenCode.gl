@@ -171,7 +171,7 @@ function parse_written_statement!(parser::Parser)::Node
     elseif is_definition
         return parse_definition!(parser)
     end
-    return parse_statement!(parser)
+    return parse_code_statement!(parser)
 end
 
 # Whether the next token is a text that describes the statement behind it. As in Julia, this can be each statement in the same line or in the next one.
