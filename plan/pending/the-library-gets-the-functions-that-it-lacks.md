@@ -285,6 +285,51 @@ known type keeps its size in each fold: it gets at most 0.8 % larger. An open va
 The first three rows have the print of an exception of an unknown type, 107 KB, which each executable has one time. A `for` over an open value brings it too, because the loop of a `Channel` can throw such an exception. So
 these rows cost 1 to 3.4 % in a program that has such a loop already.
 
+## Eight functions that packages call
+
+On the local branch `small-julia-functions` above `main` 92c80243e: 266 new lines of the library, no change of the compiler and no seed. The user said yes to the branch on 2026-12-30. The land needs a new word.
+The converted packages and the tests of Giulia call these functions.
+
+- [x] **`mktemp`**, alone, with a folder, and with a function. The system makes the file only when no other one has the name, with the permission `0o600`.
+- [x] **`digits`**, also with a type before the number, with `base` and `pad`.
+- [x] **`nextfloat`** and **`prevfloat`** of a `Float64` and of a `Float32`, also with a count of steps.
+- [x] **`circshift`** of each list, and **`isdisjoint`** of two collections.
+- [x] **`signed`** of a number and of a type, and **`isprimitivetype`**, which is a question that the library can answer with two others.
+- [ ] **`Iterators.product`** waits for the matrices, because `collect(Iterators.product(a, b))` and `[f(x, y) for (x, y) in Iterators.product(a, b)]` are matrices in Julia. A plain list there would be a wrong value without an error.
+- [x] **The comparison with stock Julia:** [NumberFunctionTest.jl](../../test/NumberFunctionTest.jl) runs 184 small programs with known and with open values: numbers at the limits of each type, wrong bases, `NaN`, `-0.0` and `Inf`, counts below 0 and
+  at the limits of an `Int`, and pairs of collections. The random comparison `library` has `nextfloat` too. [StreamTest.jl](../../test/StreamTest.jl) has `mktemp` with a function that throws, with a folder that does not exist, and in a test.
+
+**What is not there:**
+
+- **`digits(T, number)` with a type `T` that only the run knows.** The run stops there, because the general code of a method can not make a list of such a type yet.
+- **The end of the program does not delete the file of `mktemp()`,** as with the folder of `mktempdir()`. With a function, the file goes away after the call.
+- **`isdisjoint("ab", [1])`,** because the library has no `in` of a number in a text. Julia gives `true`.
+- **`ldexp` and `exp2`** are not in this job.
+
+**The cost:** the load of the whole library into a new store needs 17,715 million instructions, where `main` needs 17,584 million: 0.75 % more. Each of twelve small executables without these functions keeps its size. The table has a small
+executable with one call, beside the one that prints a number.
+
+| Program | Bytes | |
+| --- | --- | --- |
+| `println(length(arguments))` | 344,545 | |
+| `signed(x)`, `nextfloat(x)`, `isprimitivetype(T)` | 344,737 to 346,337 | up to +0.5 % |
+| `isdisjoint(list, list)`, `isdisjoint(set, list)` | 363,361 | +5.5 % |
+| `circshift(list, 1)` | 368,417 | +6.9 % |
+| `digits(x)` | 434,913 | +26.2 %. An own function with a `throw` of a `DomainError` has 431,841: the print of this exception shows a value of an open type. |
+| `mktemp(f)` | 465,121 | +35.0 %; `mktempdir(f)` has 450,209 |
+| `digits`, `circshift` and `isdisjoint` with a value of an open type | 438,049, 541,153 and 664,545 | up to +92.9 % |
+
+The best time of 12 rounds:
+
+| Loop | Giulia | Julia |
+| --- | --- | --- |
+| `digits` of 2,000,000 numbers | 36 ms | 40 ms |
+| 100,000,000 steps of `nextfloat` | 436 ms | 205 ms |
+| 50 times `circshift` of 1,000,000 items | 44 ms | 38 ms |
+| 20,000 times `isdisjoint` of two lists with 60 items | 14 ms | 15 ms |
+| 10 times `isdisjoint` of two lists with 100,000 items, which makes a set of one | 51 ms | 20 ms |
+| 5,000 files of `mktemp` | 27 ms | 34 ms |
+
 ## Outside of this list
 
 - **Packages of Julia:** `Dates`, `TOML`, `Serialization`, the logs, and the reader JuliaSyntax. Each one is a question of its own.

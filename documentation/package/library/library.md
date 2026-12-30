@@ -63,6 +63,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `isapprox` | two values of the type `Float64`, `Int` or `Float32`, of which at least one is a `Float64` or both are an `Int`, with the keyword `atol`, and with a float also `rtol` and `nans` |
 | | `signbit`, `iszero`, `copysign`, `eps` | an `Int` or a `Float64`, `copysign` two floats, and `eps` a `Float64` |
 | | `abs2`, `mul_with_overflow` | a number, and two values of the type `Int`: their product, and whether it is too large for an `Int` |
+| | `digits` | a whole number, alone or [with a type before it](#the-digits-and-the-next-float), with the keywords `base` and `pad` |
+| | `nextfloat`, `prevfloat` | a `Float64` or a `Float32`, alone or [with a count of steps](#the-digits-and-the-next-float) |
 | [library/power.gl](../../../library/library/power.gl) | `x ^ y` with a float as the exponent | [two values of the type `Float64`](#the-power-of-two-floats), or one of them and an `Int` or a `Float32` |
 | | `log`, `log2`, `log10`, `exp10`, `cbrt` | [a `Float64` or an `Int`](#the-logarithms-and-the-power-of-10) |
 | | `fma` | three values of the type `Float64` |
@@ -76,6 +78,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `eltype` | a type, or a value. A tuple and a pair are an error. A `take`, a `drop`, a `flatten` and a rule with an `if` give the type of the items that they take from another collection. |
 | | `eps`, `floatmin`, `floatmax` | the type `Float64`, for `eps` also nothing |
 | | `isvalid(Char, number)` | an `Int`, an `Int32`, a `UInt32` or a `UInt8` |
+| | `isprimitivetype` | a type: whether Julia defines it as a number of bits, such as `Int`, `Char` and `Ptr{Int}`. A value that is no type gives `false`. |
 | | `keytype`, `valtype` | a dictionary or a list, or the type of one. The keys of a list are its places, so `keytype` gives `Int`. |
 | | `ndims` | a list, a matrix, a number or a `Char`, or the type of one |
 | | `sizeof(type)`, `sizeof(items)` | `Bool`, `Char`, and each type of a number: the count of its bytes; also for a `Vector` of such values |
@@ -101,6 +104,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/array.gl](../../../library/library/array.gl) | `isempty` | each list |
 | | `item in items` | a value, and each list or a tuple, also one with names; also a `Char`, and a text or another `Char` |
 | | `resize!`, `empty!`, `pushfirst!`, `insert!`, `popat!`, `reverse!`, `fill!`, `isassigned` | a `Vector`; `popat!` also with the value for a place that is not there. `resize!` makes an array longer only when its items are bits, such as numbers. |
+| | `circshift` | each list, with a count of places. It gives a new `Vector`. |
 | | `deleteat!` | a `Vector`, with a place, a range, a list of places, or a list of the type `Bool` |
 | | `vcat` | [two to four lists and items](#one-list-from-many-values) |
 | | `only` | a list or a tuple with one item, or a text with one character |
@@ -143,6 +147,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/conversion.gl](../../../library/library/conversion.gl) | `String` | a symbol, or a `Vector{Char}`. The `String` of a text and of `copy(bytes)` is a part of the language. |
 | | `oftype` | two values: the second one in the type of the first one |
 | | `unsigned` | a whole number, or a type of whole numbers: the same bits in the type without a sign |
+| | `signed` | the same, in the type with a sign. A `Bool` gives an `Int`. |
 | [library/some.gl](../../../library/library/some.gl) | `something`, `Some` with `==`, `isequal` and `hash` | one to four values, of which `something` gives the first one that is not `nothing` |
 | | `Some(value)` | a value that is there also when it is `nothing` |
 | [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `first(pair)`, `last(pair)`, the loop with `iterate`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
@@ -153,6 +158,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/set.gl](../../../library/library/set.gl) | `Set{T}()`, `Set(items)`, `IdSet{T}()`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `key in set`, `==`, `copy`, `collect` | [a set](#the-sets) |
 | | `unique`, `unique!` | a list, for `unique!` a `Vector`; `unique` also with a function before the list |
 | | `allunique`, `issubset` | one value with a loop, for `issubset` two of them |
+| | `isdisjoint` | [two collections](#the-sets) with a `length`: whether they have no common item |
 | | `union`, `union!`, `setdiff`, `setdiff!`, `symdiff`, `intersect`, `intersect!`, `filter`, `filter!` | one set and another one; `union!`, `union`, `setdiff!`, `setdiff` and `symdiff` also take an array |
 | | `in!`, `sizehint!` | a key and a set, and a set with a count of keys |
 | [library/dictionary.gl](../../../library/library/dictionary.gl) | `Dict{K,V}()`, `Dict(pairs)`, `Dict(a => b, c => d)`, `IdDict{K,V}()`, `dictionary[key]`, `dictionary[key] = value`, `haskey` and `keys` also of a tuple with names, `get`, `getkey` of a `Dict`, `get!`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `==`, `copy`, `collect` | [a dictionary](#the-dictionaries) |
@@ -196,6 +202,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `write` of a text, a byte or bytes, `print(file, …)`, `println(file, …)` | what goes into it |
 | | `flush` | each `IO`, also an own type of the program, but no `IOContext` ([below](#the-writes-of-other-values)) |
 | | `position`, `seek`, `seekstart`, `seekend`, `skip`, `mark`, `reset`, `unmark`, `ismarked`, `filesize`, `truncate` | its position and its size |
+| | `mktemp` | nothing or a folder: the name of [a new file](#a-new-file-that-nobody-needs-later) and its stream; also with a function first |
 | | `eof`, `peek`, each `read`, `readline`, `readlines`, `eachline`, `readuntil`, `position`, `seek`, `seekstart`, `seekend`, `skip`, `isreadable`, `iswritable`, `bytesavailable` | an `IOBuffer` ([below](#the-reads-of-a-buffer)) |
 | [library/write.gl](../../../library/library/write.gl) | `write(stream, 'c')`, `write(stream, first, second, others...)` | a character, and several values in one call, for each `IO`: a file, a process, `stdout`, `stderr`, `devnull`, an `IOBuffer`, an `IOContext` and an own type |
 | | `write(stream, number)`, `write(stream, :name)`, `write(stream, numbers)` | a number, a `Bool`, a symbol, and a `Vector` of numbers ([below](#the-writes-of-other-values)) |
@@ -463,6 +470,22 @@ exponent from -4,096 to 24,576 it multiplies, and for each other one it computes
 - **`log`** and `log10` are one function with another factor, as in Julia, so they share the table and the code for a number near 1.
 - **What is missing:** `exp` and `exp2`, and each of these functions for a `Float32`.
 
+## The digits and the next float
+
+```julia
+digits(123)                       # [3, 2, 1]
+digits(5; base = 2, pad = 4)      # [1, 0, 1, 0]
+digits(UInt8, 255; base = 16)     # UInt8[0x0f, 0x0f]
+nextfloat(1.0)                    # 1.0000000000000002
+prevfloat(1.0f0, 2)               # 0.9999999f0
+```
+
+- **The last digit stands first,** and zeros follow up to `pad` digits. The digits of a negative number are 0 or negative. With a base below 0 no digit is negative.
+- **`base` and `pad` are of the type `Int`.** A base from -1 to 1 throws the `DomainError` of Julia, and a base whose digits are too large for the wanted type throws its `ArgumentError`.
+- **The type before the number must be known at the edit,** as in `digits(UInt8, number)`. The run stops at a type that only the run knows. The number itself can have an open type.
+- **`nextfloat(x, count)`** goes `count` floats up, and down for a count below 0. It ends at `Inf` and at `-Inf`, and a `NaN` stays a `NaN`.
+- **What is missing:** `digits!`, and `nextfloat` of a `Float16`.
+
 ## The functions for arrays
 
 The groups `library/array.gl`, `library/function.gl` and `library/order.gl` have the functions for arrays that the cells of the editor call:
@@ -484,6 +507,7 @@ end
 - **An argument with a type makes a closure faster:** `any((entry::Entry) -> entry.place > 3, entries)` takes no measurable time beside the loop. Without the type, each item gets a box.
 - **`resize!` to a longer array gives each new place the value 0,** where Julia gives any bits: `resize!([7], 3)` is `[7, 0, 0]`. For a `Bool` this is `false`, and for a `Char` it is the character 0. The items must be bits, such as numbers.
 - **`resize!` to a shorter array also removes places without an item,** as in Julia, such as the end of `Vector{Any}(undef, 16)`.
+- **`circshift(items, count)`** moves each item `count` places to the end, and the items that pass it start again at the first place: `circshift([1, 2, 3], 1)` is `[3, 1, 2]`. A count below 0 moves them to the start.
 - **What is missing:** `resize!` to a longer array of texts, structs or open values, which is an `ErrorException`; `resize!` of an array that has no item at all and whose type has no `nothing`, such as `Vector{String}(undef, 3)`, which is an `UndefRefError`; `in(items)`, which the compiler refuses; `checkbounds` with two places or with a list of the type `Bool`; and `findfirst` for a tuple, a set or a dictionary.
 
 ## The functions for each list
@@ -776,6 +800,7 @@ end
 - **`in!(key, set)`** says whether the set has the key, and puts it in when it does not. A `Set` changes a number into its type and does not compare it with the old one, as in Julia: `in!(0.1, Set{Float32}())` puts `0.1f0` in.
 - **`union` of lists** is a `Vector` with each item one time, in the order of the lists. Its items have the type that `vcat` gives, so `union([1], [2.5])` has no method yet. `union` of two `Base.OneTo` is a `Vector`, where Julia gives a `Base.OneTo`.
 - **`sizehint!(set, count)`** gives the set back and changes nothing, because its lists grow by two times when they are full. For an `IdSet` it gives `nothing`, as in Julia.
+- **`isdisjoint(first, second)`** takes each collection with a `length` and an `in`. The `in` of each collection must take the items of the other one: the number in `isdisjoint("ab", [1])` is [a form that Giulia does not have yet](../compiler/language.md#a-form-that-giulia-does-not-have-yet), and Julia gives `true` there.
 - **What is missing:** `union` of three values with a set among them, `first(set)`, and `map` over a set.
 
 ## The dictionaries
@@ -937,7 +962,7 @@ end
 - **`read(path, String)`** takes no other type than `String`. `read(path, Int)` is an error of the edit.
 - **`tempname(; cleanup = true)`** takes the keyword and removes nothing at the end of the program.
 - **`mktempdir()` without a `do` leaves its folder,** where Julia deletes it at the end of the program. In a test, nothing stays.
-- **What is missing:** `cd`, `mktemp`, `chown`, `hardlink`, `diskstat`, the keyword `onerror` of `walkdir`, the keyword `cleanup` of `mktempdir`, and the forms of `stat` and of its
+- **What is missing:** `cd`, `chown`, `hardlink`, `diskstat`, the keyword `onerror` of `walkdir`, the keyword `cleanup` of `mktempdir`, and the forms of `stat` and of its
   questions with more than one name.
 
 ### A file that stays open
@@ -972,6 +997,25 @@ end
 - **Where stock Julia is wrong, Giulia gives the right bytes.** After a read, `truncate` of Julia to a size before the position leaves a wrong size of its buffer, so later reads give other bytes or end Julia. And `readuntil(file, byte)`
   keeps a byte from 128 on when the buffer did not have it yet. The random comparison leaves out both cases, and [StreamTest.jl](../../../test/StreamTest.jl) has them with fixed values.
 - **What is missing:** `readbytes!`, `read!`, `readavailable`, `bytesavailable`, `countlines`, `fd`, the other types of numbers and `Char` in `read(file, Type)`, and the keyword `lock` of `open`.
+
+### A new file that nobody needs later
+
+`mktemp` makes a file with a name that no other file has, and opens it for reads and writes:
+
+```julia
+function count_bytes(lines::Vector{String})::Int
+    return mktemp() do path, file
+        for line in lines
+            println(file, line)
+        end
+        return filesize(path)
+    end
+end
+```
+
+- **With a function,** `mktemp` closes and deletes the file after the call, also when the function throws.
+- **`path, file = mktemp()`** gives both, and the program closes and deletes the file. Without this, the file stays after the end of the program, also with `cleanup = true`, as [the folder of `mktempdir`](#files). Julia deletes it there. In a test, nothing stays.
+- **Only the user of the process can read and write the file.** A folder before it, as in `mktemp(folder)`, is the place of the file. A folder that does not exist throws the `SystemError` of Julia.
 
 ### The reads of a buffer
 
@@ -1356,7 +1400,8 @@ function, and with the variable `GIULIA_SMALL_FUNCTION_TEXTS` set to 100 it has 
 [CollectionFunctionTest.jl](../../../test/CollectionFunctionTest.jl) calls the functions that take values of many types: `join`, `split`, `lpad`, `summary`, `issubset`, `allunique`, `checkbounds`, `isapprox`, `isinteger` and `Dict` with pairs. It also compares
 `isidentifier` of each character, at the start of a name and behind it, with stock Julia. [SmallFunctionUse.jl](../../../test/SmallFunctionUse.jl) has what the four tests use. [PowerTest.jl](../../../test/PowerTest.jl) compares the bits of `x ^ y`, `log10` and `exp10`.
 
-Fourteen tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [TextFunctionTest.jl](../../../test/TextFunctionTest.jl) for the bytes, the lines and the parts of a text,
+Fifteen tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [NumberFunctionTest.jl](../../../test/NumberFunctionTest.jl) for `digits`, `nextfloat`, `signed`, `isprimitivetype`, `circshift` and `isdisjoint`,
+[TextFunctionTest.jl](../../../test/TextFunctionTest.jl) for the bytes, the lines and the parts of a text,
 [ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [IteratorFunctionTest.jl](../../../test/IteratorFunctionTest.jl) for the loops over another collection,
 [AddedItemsTest.jl](../../../test/AddedItemsTest.jl) and [PrependedItemsTest.jl](../../../test/PrependedItemsTest.jl) for the items of each collection that `append!` and `prepend!` add,
 [SeveralAddedItemsTest.jl](../../../test/SeveralAddedItemsTest.jl) for several collections and items in one call of `append!`, `prepend!` and `pushfirst!`,

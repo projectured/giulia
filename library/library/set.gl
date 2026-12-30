@@ -610,6 +610,30 @@ function issubset₇₁₂₂(items::I, others::J)::Bool where {I, J}
     return true
 end
 
+# Whether two collections have no common item. The shorter one gives the items, as in Julia, and a long list becomes a set.
+function isdisjoint₉₆₈₉(first::I, second::J)::Bool where {I, J}
+    if length(second) < length(first)
+        return has_no_item_of(first, second)
+    end
+    return has_no_item_of(second, first)
+end
+
+function has_no_item_of₉₆₉₀(others::J, items::I)::Bool where {I, J}
+    if searches_items(others)
+        if !searches_items(items)
+            return has_no_item_of(items, others)
+        elseif length(others) >= 70
+            return has_no_item_of(Set(others), items)
+        end
+    end
+    for item in items
+        if item in others
+            return false
+        end
+    end
+    return true
+end
+
 # Whether no two items of a list, of a tuple or of a set are equal.
 function allunique₈₃₃₇(items::I)::Bool where {I}
     found = Set{Any}()
