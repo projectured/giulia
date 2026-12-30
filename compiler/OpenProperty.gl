@@ -2,8 +2,8 @@
 # `getproperty`, and `sheet.size = value` when the type of `value` selects the own `setproperty!`.
 #
 # Such a use is a call that selects its method. Its slot has the name of the use: `select getproperty(Item, Symbol) where {.size}`. A name that is a value has no such part:
-# `select getproperty(Item, Symbol)`. The code of the slot asks the run process, which looks one time for the struct and for the name. A plain struct gives its field. For a struct with an own
-# method, the run process gives the entry of one of two codes:
+# `select getproperty(Item, Symbol)`. A name of an open type can also be a number, as in `select getproperty(Any, Union{Int,Symbol})`. The code of the slot asks the run process, which
+# looks one time for the struct and for the name. A plain struct gives its field. For a struct with an own method, the run process gives the entry of one of two codes:
 #   - the code of the method for this name and this struct, as a use of a known struct calls it (`OwnProperty.gl`). The block `properties …` lists these codes.
 #   - the ordinary code of the method, which gets the name as a value. It runs for a name that is a value, for a name that the struct does not have, for a struct with type
 #     parameters, and for a new value whose type selects the method. The block `methods getproperty(Item, Symbol)` lists these codes, as for each other call.
@@ -145,6 +145,7 @@ function find_open_property_type!(checker::FunctionChecker, node::Node, type::In
     program = checker.program
     names = program.names
     name = node.children[2]
+    name_type = NAME_SYMBOL
     field = 0
     if name.kind == NODE_FIELD_NAME
         field = name.name
@@ -155,9 +156,10 @@ function find_open_property_type!(checker::FunctionChecker, node::Node, type::In
         end
         checker.uses_condition = checker.uses_condition || length(ask_field_conditions(program, field, type)) > 0
     else
+        name_type = name.type
         checker.uses_condition = checker.uses_condition || length(list_conditioned_structs(program, type)) > 0
     end
-    types = [type, NAME_SYMBOL]
+    types = [type, name_type]
     if node.name == NAME_SETPROPERTY
         push!(types, value_type)
     end

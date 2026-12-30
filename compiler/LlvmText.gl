@@ -2128,8 +2128,6 @@ function write_for!(writer::LlvmWriter, node::Node)
         write_range_loop!(writer, node)
     elseif values.type == NAME_STRING
         write_text_loop!(writer, node)
-    elseif lists_open_names(values)
-        write_names_loop!(writer, node)
     elseif holds_tuples(writer.checker.program.names, values.type)
         write_tuple_loop!(writer, node)
     elseif is_open_type(writer.checker.program, values.type) && !is_array_type(writer.checker.program.names, values.type)

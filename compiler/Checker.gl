@@ -2553,7 +2553,7 @@ function check_walk!(checker::FunctionChecker, node::Node, shown::Node)
     end
     if !is_counted(values)
         found = get_checked_type(checker, values, found)
-        if calls_iterate(checker.program, found) && !lists_open_names(values)
+        if calls_iterate(checker.program, found)
             check_iteration!(checker, node, found)
             return
         elseif is_empty_tuple_type(checker.program.names, found)

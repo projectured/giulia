@@ -3432,9 +3432,9 @@ In 12 of them it is `walk_document` of the editor, and in one it is a loop over 
 - [x] `fieldnames(Tuple{Int,Int})`, `fieldnames(typeof(item))`, `propertynames((1, 2))` and `propertynames(item)` give the numbers of the parts, `(1, 2)`, also when only the run knows the tuple.
 - [x] `isdefined(item, name)` takes a name of an open type, a symbol or a number, as `getfield` does. Each other value throws the `TypeError` of Julia.
 - [x] `isdefined(item, :a)` and `hasproperty(item, :a)` are `false` for a tuple that only the run knows. They ended the run before.
-- [ ] A loop over the call itself, `for name in fieldnames(typeof(item))`. This is the open question below. Until then, the run ends for a tuple with a part, with a text that names the other way to write it.
+- [x] A loop over the call itself, `for name in fieldnames(typeof(item))`. It is way B below. The branch is `open-field-names`, from `main` 008e6057b.
 
-**An open question to the owner: the type of `name` in a loop over the call itself.**
+**The type of `name` in a loop over the call itself. The owner chose way B on 2026-12-30** ([decision 341](../../documentation/design/architecture-decisions.md#341-a-name-of-a-field-in-a-loop-is-a-symbol-or-a-number)).
 
 ```julia
 for name in fieldnames(typeof(item))      # item::Any
@@ -3442,9 +3442,9 @@ for name in fieldnames(typeof(item))      # item::Any
 end
 ```
 
-The rule of today gives `name` the type `Symbol`. It is a part of an answer of the owner of 2026-12-23. In Julia, `name` has the type `Union{Int,Symbol}`.
+The rule of 2026-12-23 gave `name` the type `Symbol`. It was a part of an answer of the owner. In Julia, `name` has the type `Union{Int,Symbol}`.
 
-| | A: the rule stays (built now) | B: `name` has an open type |
+| | A: the rule of 2026-12-23 | B: `name` has an open type (chosen) |
 |---|---|---|
 | A tuple in `item` | the run ends, and no `catch` takes the end | the loop gets the numbers, as in Julia |
 | The 59 such loops of the converted editor | compile as today | the name goes to `setproperty!`, `getproperty`, `fieldtype` or `hasfield` in at least 12 of them. These functions refuse a name of an open type today |
@@ -3452,15 +3452,23 @@ The rule of today gives `name` the type `Symbol`. It is a part of an answer of t
 
 Stock Julia 1.12.7 takes 70 to 140 ns when it knows the struct, and 400 ns when it knows neither the struct nor the names. The times are from 2026-12-28, while other programs ran on the computer.
 
-**The proposal of the assistant:** B, together with the exact code for each method. There the compiler knows the type of `item`, so `name` is a `Symbol` or an `Int` again, and the time of A stays. Then `setproperty!`, `getproperty` and `fieldtype`
-take a name of an open type too.
+Where the compiler knows the type of `item`, as in the exact code of a method, `name` is a `Symbol` or an `Int` again, and the time of A stays.
+
+What the step has, with choices of the assistant:
+
+- *The call `fieldnames(typeof(item))` has the type `Tuple{Vararg{Union{Int,Symbol}}}`.* It had the type `Any`. The loop is then a loop over an open tuple, and `write_names_loop!` is gone.
+- *Each function that finds a field or a property takes a name of an open type.* A function with a `T` that only the run knows has the methods `hasfield(value::Any, name::Any)` and `fieldtype(value::Any, name::Any)` of the language.
+- *`hasfield`, `hasproperty`, `getproperty` and `setproperty!` throw a `MethodError` for a value that is no symbol,* as Julia does. The question to the owner named the `TypeError` for all functions. Only `getfield`, `setfield!`, `isdefined` and
+  `fieldtype` throw it in Julia.
+- *`getproperty(pair, 1)` is `pair[1]`,* and `fieldtype(T, 1)` is the type of the first field.
+- *42 loops of the converted editor can lose a form of the converter:* it writes `names = fieldnames(typeof(value))` before the loop. The converter is the work of another session.
 
 **A type parameter that only the run knows.** `fieldcount(T)`, `fieldnames(T)`, `hasfield(T, name)` and `fieldtype(T, name)` with `value::T` ended the run when only the run knew `T`, also for a plain struct: "the type T in a call that selects its method in
 the run is not in the language yet". `return T` and `isabstracttype(T)` worked there. The converted editor has such a call at 14 places. The session that coordinates the work agreed to this step on 2026-12-28.
 
 - [x] The general code asks the run process for `T`, as it does for `isabstracttype(T)` (`names_run_type`, `get_asked_type`).
 - *Stays a stop:* `fieldtype(Box{T}, :value)` and `hasfield(Box{T}, :value)` with a symbol in the text. This symbol holds the number of the field of `Box`, and the run process finds a field only by its name. `fieldtype(Box{T}, name)` works.
-- *Stays a stop:* `fieldtype(T, fieldnames(T)[1])`. The name has an open type there, and `fieldtype` and `hasfield` take only a `Symbol`. `fieldtype(T, fieldnames(T)[1]::Symbol)` works. Way B needs the open name too.
+- [x] `fieldtype(T, fieldnames(T)[1])`, whose name has an open type. It works since way B above.
 - *Stays a stop:* `compute(T, name)` with a function value `compute` and a `T` that only the run knows. `is_field(T, name)` with the name of a function works.
 - *Two small differences to Julia, also with `type::Type` in place of `T`:* `fieldnames(Union{Int,Label})` of a type that only the run knows gives an `ArgumentError`, and in Julia a `MethodError`. The `FieldError` of `fieldtype(Pack, :size)` holds the type `Pack`, and
   in Julia `Pack{T}`, the struct without its `where`.
