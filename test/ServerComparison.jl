@@ -32,7 +32,7 @@ function compare_servers(random, command_count; check_store = false, spoils_tabl
                 server.store.last_number[] = find_last_stored_number(server.store)
                 time = @elapsed expected = answer_request!(server, arguments, input)
                 time += @elapsed code, text = send_request(folder, new_arguments, input)
-                text = replace(text, new_files => old_files)
+                text = remove_versions(replace(text, new_files => old_files))
                 # The search for a program where the test passed has a limit of time, so a slow search can find another program in each server.
                 arguments[1] == "explain" && time > 2 && (counts[:slow_explain] = get(counts, :slow_explain, 0) + 1)
                 # With other settings, the compiler makes other code, so the counts and the calls of an answer can differ.

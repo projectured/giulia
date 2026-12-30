@@ -65,15 +65,18 @@ end
 
 """
 The parts that things got with a program: the long number of the thing, the part, and its version, or `nothing` when the thing lost it. The first program of a line can
-also have rows with the versions of its parent, which are not here.
+also have rows with the versions of its parent, which are not here. The number of the version of a definition is no part of its text, and `VersionModel.jl` reads it.
 """
 read_new_parts(folder, number) = Set(run_store_query(folder, """
     WITH RECURSIVE pieces (line, last) AS (SELECT parents.line, parents.number FROM programs JOIN programs AS parents ON parents.number = programs.parent WHERE programs.number = ?1
         UNION ALL SELECT start_line, start FROM pieces JOIN lines USING (line) WHERE start != 0)
     SELECT (SELECT text FROM texts WHERE number = thing), part,
            CASE WHEN version = 0 THEN NULL WHEN part = ?2 THEN CAST(version AS TEXT) ELSE (SELECT text FROM texts WHERE number = version) END
-    FROM changes AS own WHERE program = ?1 AND (line != program OR version IS NOT (SELECT version FROM changes AS old JOIN pieces ON old.line = pieces.line AND old.program <= last
-        WHERE old.thing = own.thing AND old.part = own.part ORDER BY old.program DESC LIMIT 1))""", number, Giulia.PART_SHORT_NUMBER))
+    FROM changes AS own WHERE program = ?1 AND part <= ?3 AND (line != program OR version IS NOT (SELECT version FROM changes AS old JOIN pieces ON old.line = pieces.line AND old.program <= last
+        WHERE old.thing = own.thing AND old.part = own.part ORDER BY old.program DESC LIMIT 1))""", number, Giulia.PART_SHORT_NUMBER, Giulia.PART_KEEPS))
+
+"An answer without the versions of the definitions, which the server in Julia does not number, and which can differ in two stores."
+remove_versions(text) = replace(text, r", \"(?:function_|type_)?version\": (?:\d+|\{[^}]*\})" => "")
 
 "The number of a question in the store of the server in the language is that of its name, times this, and its kind, as `server/StoredQuestion.gl` says."
 const KIND_ROOM = 64
@@ -175,13 +178,17 @@ function kill_first_writer(folder, depth, server, request)
     return nothing
 end
 
-"Call a function with a function that sends a command for the branch `main` to both servers, checks that the answers are equal, and returns the answer."
+"""
+Call a function with a function that sends a command for the branch `main` to both servers, checks that the answers are equal but for the versions, and returns the
+answer without them.
+"""
 function with_both_servers(action)
     with_server(; draw_seed = () -> UInt64(7)) do server
         with_new_server(mktempdir(); seed = 7) do send
             function ask(command, arguments...; input = "")
                 expected = ask_server(server, command, "main", arguments...; input)
-                code, text = send(command, "main", arguments...; input)
+                code, answer = send(command, "main", arguments...; input)
+                text = remove_versions(answer)
                 @test (code == 0, hide_numbers(text)) == (expected.is_good, hide_numbers(expected.text))
                 return text
             end

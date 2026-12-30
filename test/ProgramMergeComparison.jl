@@ -1,10 +1,11 @@
 # The random comparison of small and full merges of programs with all kinds of definitions, in the server in the language. After each merge, the second
 # description of the rules in `MergeComparison.jl` says which versions each part of each thing can have, with the programs from which the merge of this thing
-# starts. A slow search through the whole history finds these programs, also those that a `collect` deleted from the store.
+# starts. A slow search through the whole history finds these programs, also those that a `collect` deleted from the store. `VersionModel.jl` checks the versions of the
+# definitions in each program, and the answers about them.
 
 using Giulia: CheckedProgram, PartChange, apply_changes, make_content
 
-load_helpers("InstanceUse", "MergeComparison", "NewServerUse")
+load_helpers("InstanceUse", "MergeComparison", "NewServerUse", "VersionModel")
 
 """
 A program of the store, and the programs that it was made from. The name `:all` in an origin stands for all things, and the number of a thing for this thing
@@ -13,18 +14,6 @@ alone.
 struct StoredProgram
     checked::CheckedProgram
     origins::Vector{Tuple{Int,Symbol}}
-end
-
-"The programs behind a program in the graph of a thing, with the program itself."
-function find_graph_ancestors(programs, number, thing)
-    found, waiting = Set{Int}(), [number]
-    while !isempty(waiting)
-        next = pop!(waiting)
-        next in found && continue
-        push!(found, next)
-        append!(waiting, (origin for (origin, name) in programs[next].origins if name in (:all, thing)))
-    end
-    return found
 end
 
 """
@@ -36,8 +25,8 @@ function find_thing_starts(programs, source, target, thing)
     return sort!(collect(setdiff(shared, (origin for number in shared for (origin, name) in programs[number].origins if name in (:all, thing)))))
 end
 
-"Read the programs that the store got after the known ones."
-function read_new_programs!(programs, folder)
+"Read the programs that the store got after the known ones, and check the versions of their definitions."
+function read_new_programs!(programs, history, folder)
     last_number = maximum(keys(programs); init = 0)
     for (number, parent) in run_store_query(folder, "SELECT number, parent FROM programs WHERE number > ? ORDER BY number", last_number)
         known = parent == 0 ? Giulia.EMPTY_PROGRAM : programs[parent].checked
@@ -47,6 +36,7 @@ function read_new_programs!(programs, folder)
                    run_store_query(folder, "SELECT origin, (SELECT text FROM texts WHERE number = definition) FROM origins WHERE program = ?", number)]
         check_field_structs(program)
         programs[number] = StoredProgram(make_checked_program(program, known), origins)
+        add_versioned_program!(history, folder, number, parent, origins, program)
     end
 end
 
@@ -69,24 +59,25 @@ end
 Make random edits, small merges, full merges and collects in three branches of a server, and check each merge. Return how many steps of each kind there were.
 """
 function compare_program_merges(random, step_count)
-    counts = Dict(name => 0 for name in (:different, :edits, :refused, :small, :known, :used, :replaced, :full, :unchanged, :conflicts, :field_conflicts, :decisions, :unclear, :same_types, :rules, :collects))
+    counts = Dict(name => 0 for name in (:different, :edits, :refused, :small, :known, :used, :replaced, :full, :unchanged, :conflicts, :field_conflicts, :decisions, :unclear, :same_types, :rules, :collects, :versions, :shown, :returned))
     mktempdir() do folder
         with_new_server(folder; seed = rand(random, 1:1_000_000)) do send
-            programs, branches = Dict{Int,StoredProgram}(), Dict{String,Int}()
-            read_new_programs!(programs, folder)
+            programs, branches, history = Dict{Int,StoredProgram}(), Dict{String,Int}(), VersionHistory()
+            read_new_programs!(programs, history, folder)
             for branch in ("main", "a", "b")
                 branch == "main" || send("branch", branch, "main")
                 branches[branch] = maximum(keys(programs))
             end
             for _ in 1:step_count
-                run_random_step!(counts, random, programs, branches, folder, send)
+                run_random_step!(counts, random, programs, history, branches, folder, send)
+                rand(random) < 0.2 && ask_versions!(counts, random, programs, history, branches, folder, send)
             end
         end
     end
     return counts
 end
 
-function run_random_step!(counts, random, programs, branches, folder, send)
+function run_random_step!(counts, random, programs, history, branches, folder, send)
     target, source = first(shuffle(random, sort!(collect(keys(branches)))), 2)
     choice = rand(random)
     if choice < 0.5
@@ -94,7 +85,7 @@ function run_random_step!(counts, random, programs, branches, folder, send)
         arguments, input = choose_random_edit(random, checked)
         code, answer = send(arguments[1], target, arguments[2:end]...; input)
         counts[code == 0 ? :edits : :refused] += 1
-        code == 0 && take_program!(programs, branches, folder, target, answer)
+        code == 0 && take_program!(programs, history, branches, folder, target, answer)
     elseif choice < 0.55
         counts[:collects] += 1
         code, answer = send("collect")
@@ -105,22 +96,67 @@ function run_random_step!(counts, random, programs, branches, folder, send)
         options = [option for (option, share) in ("--with-used" => 0.3, "--replace" => 0.3) if rand(random) < share]
         counts[:used] += "--with-used" in options
         counts[:replaced] += "--replace" in options
-        isempty(named) || merge_and_check!(counts, random, programs, branches, folder, send, source, target, named, options)
+        isempty(named) || merge_and_check!(counts, random, programs, history, branches, folder, send, source, target, named, options)
     elseif choice < 0.85
         counts[:known] += 1
-        merge_and_check!(counts, random, programs, branches, folder, send, source, target, nothing, rand(random) < 0.3 ? ["--known", "--with-used"] : ["--known"])
+        merge_and_check!(counts, random, programs, history, branches, folder, send, source, target, nothing, rand(random) < 0.3 ? ["--known", "--with-used"] : ["--known"])
     elseif choice < 0.95
         counts[:full] += 1
-        merge_and_check!(counts, random, programs, branches, folder, send, source, target, nothing, String[])
+        merge_and_check!(counts, random, programs, history, branches, folder, send, source, target, nothing, String[])
     else
         counts[:rules] += 1
-        check_order!(counts, random, programs, branches, folder, send, source, target)
+        check_order!(counts, random, programs, history, branches, folder, send, source, target)
     end
 end
 
+"""
+Ask for the versions of a definition of a branch, and check the answer. Then show one of them, and put its text into a new branch: the definition says there what the version says, when the program
+still has all that the version uses.
+"""
+function ask_versions!(counts, random, programs, history, branches, folder, send)
+    branch = rand(random, sort!(collect(keys(branches))))
+    number = branches[branch]
+    (; checked) = programs[number]
+    things = sort!(collect(keys(history.programs[number].states)))
+    isempty(things) && return
+    thing = rand(random, things)
+    reference = show_reference(checked, thing)
+    code, answer = send("versions", branch, reference, "--all")
+    if code != 0
+        # A type without a definition has no number, so no command can name one of two methods such as `isless(C, C)`.
+        contains(answer, "more than one thing has the name") || error("the versions of $reference give $answer")
+        return
+    end
+    counts[:versions] += 1
+    versions = check_versions_answer(history, answer, number, thing, counts[:collects] > 0)
+    version = rand(random, versions)
+    code, answer = send("show", branch, reference, "--version", string(version))
+    if code != 0
+        contains(answer, "does not fit into the program") || error("the version $version of $reference gives $answer")
+        return
+    end
+    counts[:shown] += 1
+    text, (old_text, sides, fields, methods) = first(read_json_value(answer))["text"], history.states[(thing, version)]
+    (; contents, names) = checked.program
+    # Only a single method can come back without the other methods of the function.
+    haskey(contents, thing) && contents[thing].definition isa FunctionDefinition || return
+    used_things = [used.match for part in [old_text; filter(!isnothing, sides)] for used in eachmatch(r"~\w+", part)]
+    all(used -> haskey(contents, used) || haskey(names, used), used_things) || return
+    send("branch", "x", branch)
+    code, answer = send("set", "x", "main.gl"; input = text)
+    if code == 0
+        branches["x"] = number
+        taken = take_program!(programs, history, branches, folder, "x", answer)
+        states = history.programs[taken].states
+        counts[:returned] += haskey(states, thing) && isequal(states[thing][1:2], (old_text, sides))
+        delete!(branches, "x")
+    end
+    send("delete-branch", "x")
+end
+
 "Read the program that a command gave a branch, and return its number."
-function take_program!(programs, branches, folder, branch, answer)
-    read_new_programs!(programs, folder)
+function take_program!(programs, history, branches, folder, branch, answer)
+    read_new_programs!(programs, history, folder)
     return branches[branch] = parse(Int, match(r"^\{\"program\": (\d+)", answer)[1])
 end
 
@@ -134,7 +170,7 @@ end
 Merge a branch into another one, and check the program. `named` are the things that a small merge names. When the merge has conflicts, an agent sometimes decides
 them. Return whether the target has the merged program.
 """
-function merge_and_check!(counts, random, programs, branches, folder, send, source, target, named, options; can_decide = true)
+function merge_and_check!(counts, random, programs, history, branches, folder, send, source, target, named, options; can_decide = true)
     from, into = branches[source], branches[target]
     is_small = named !== nothing || !isempty(options)
     references = named === nothing ? String[] : map(named) do thing
@@ -165,7 +201,7 @@ function merge_and_check!(counts, random, programs, branches, folder, send, sour
         counts[:same_types] += 1
         return false
     end
-    number = take_program!(programs, branches, folder, target, answer)
+    number = take_program!(programs, history, branches, folder, target, answer)
     if !is_small && from in find_graph_ancestors(programs, into, :all) || !is_small && into in find_graph_ancestors(programs, from, :all)
         expected = from in find_graph_ancestors(programs, into, :all) ? into : from
         number == expected || error("$command gives the program $number, and not $expected")
@@ -239,16 +275,16 @@ end
 """
 Check that small merges without a conflict and then a full merge give the same program as one full merge. The two merges can also have the same conflicts.
 """
-function check_order!(counts, random, programs, branches, folder, send, source, target)
+function check_order!(counts, random, programs, history, branches, folder, send, source, target)
     for branch in ("x", "y")
         send("branch", branch, target)
         branches[branch] = branches[target]
     end
     for _ in 1:rand(random, 1:3)
         named = choose_things(random, programs[branches[source]].checked.program, programs[branches[source]].checked.program)
-        isempty(named) || merge_and_check!(counts, random, programs, branches, folder, send, source, "x", named, String[]; can_decide = false)
+        isempty(named) || merge_and_check!(counts, random, programs, history, branches, folder, send, source, "x", named, String[]; can_decide = false)
     end
-    results = [merge_and_check!(counts, random, programs, branches, folder, send, source, branch, nothing, String[]; can_decide = false) for branch in ("x", "y")]
+    results = [merge_and_check!(counts, random, programs, history, branches, folder, send, source, branch, nothing, String[]; can_decide = false) for branch in ("x", "y")]
     if !allequal(results)
         branch = first(results) ? "y" : "x"
         conflicts = first(read_json_value(last(send("merge", source, branch))))["conflicts"]

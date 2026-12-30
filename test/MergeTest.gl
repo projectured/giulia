@@ -1610,7 +1610,7 @@ function test_merge_of_late_text_with_new_names()
     set_merge_main(server, make_merge_wrap("50"))
     edit_merge_main(server, "rename", ["State.speed", "velocity"])
     answer = ask_merge_late(server, number, ["set"], "function slow(state::State)\n    return wrap(state.speed)\nend")
-    check_text(trim_merge_answer(answer.text), "{\"changes\": [{\"slot\": \"slow(State)\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": \"Int\"}, \"callers\": []}], \"errors\": [], \"blocked_count\": 0}")
+    check_text(trim_merge_answer(answer.text), "{\"changes\": [{\"slot\": \"slow(State)\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": \"Int\"}, \"callers\": []}], \"errors\": [], \"blocked_count\": 0}")
     check_parts(show_merge_main(server), ["return turn(state.velocity)"])
     end_test_server(server)
     return true
@@ -1625,7 +1625,7 @@ function test_merge_of_late_rename_after_new_names()
     edit_merge_main(server, "rename", ["advance", "move"])
     set_merge_main(server, "function advance()\n    return 1\nend")
     answer = ask_merge_late(server, number, ["rename", "State.speed", "velocity"], "")
-    check_text(trim_merge_answer(answer.text), "{\"changes\": [{\"slot\": \"Body.velocity\", \"change\": \"renamed\", \"old_name\": \"speed\"}], \"errors\": [], \"blocked_count\": 0}")
+    check_text(trim_merge_answer(answer.text), "{\"changes\": [{\"slot\": \"Body.velocity\", \"change\": \"renamed\", \"type_version\": {\"old\": 1, \"new\": 2}, \"old_name\": \"speed\"}], \"errors\": [], \"blocked_count\": 0}")
     end_test_server(server)
     return true
 end

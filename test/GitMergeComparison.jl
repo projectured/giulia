@@ -21,7 +21,7 @@ make_mark(branch, step) = "const $(uppercase(branch.name)) = $step"
 An answer without the numbers, which come from chance. Two stores can give one small number to two things, and then the load gives one of them another number.
 """
 function make_plain(answer)
-    text = replace(sort_results(replace(remove_small_numbers(answer), r"\"program\": \d+" => "", r"\"(compiled|ran)_count\": \d+" => "", r"^# program \d+" => "")),
+    text = replace(sort_results(replace(remove_versions(remove_small_numbers(answer)), r"\"program\": \d+" => "", r"\"(compiled|ran)_count\": \d+" => "", r"^# program \d+" => "")),
                    r"(, )?\{\"slot\": \"[^\"]*\", \"change\": \"renumbered\"[^{}]*\}" => "")
     return replace(text, "[, " => "[")
 end

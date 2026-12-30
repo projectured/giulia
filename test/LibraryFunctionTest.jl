@@ -485,7 +485,7 @@ const KEEPER_SOURCE = """
                     # A range of whole numbers brings no function of the ranges with items of the type `Float64` into the file.
                     answer = ask("set", "main"; input = PRINTED_RANGES * "\n" * OPEN_COUNTS)
                     @test contains(answer, "\"errors\": []")
-                    @test contains(answer, "{\"slot\": \"pick_row(Vector{CountedRow}, Any)\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": \"CountedRow\"}")
+                    @test contains(answer, "{\"slot\": \"pick_row(Vector{CountedRow}, Any)\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": \"CountedRow\"}")
                     @testset "the file of $name" for (name, text, has_floats) in (("print_places", "2:3\n", false), ("print_rows", "1\n2\n", false), ("print_halves", "0.5:0.5:1.5\n", true))
                         path = joinpath(folder, name)
                         @test first(send("build", "main", "$name()", path)) == 0
