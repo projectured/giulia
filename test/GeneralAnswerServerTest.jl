@@ -232,7 +232,7 @@ make_count_method(type, count) = "function count_parts(parts::$type)\n    return
     with_both_servers() do ask
         ask("set"; input = COUNTED_PROGRAM)
         ask("set"; input = make_count_method("AbstractVector{Box{Float64}}", 1))
-        @test contains(ask("set"; input = make_count_method("Vector", 2)), "Julia can prefer one of them")
+        @test contains(ask("set"; input = make_count_method("Vector", 2)), "the language does not know which method Julia takes")
         @test contains(ask("set"; input = make_count_method("Vector{Box{Float64}}", 1)), "\"passed\": 1, \"problems\": []")
     end
 end

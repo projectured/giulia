@@ -1999,7 +1999,7 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
 - **The problem:** Julia has an order for some pairs of methods where none accepts fewer types, such as `f(::Union{Int,Nothing})` beside `f(::Integer)`. `f(1)` runs the first one there. A
   `MethodError` in its place goes into a `catch`, and the program runs on with another result than in Julia.
 - **The rule:** the run throws the `MethodError` only when it is sure that Julia has no winner either. Each method that fits must lose against another one that fits: this one accepts fewer
-  types, or the first one surely does not win against it. Else the run ends with "…; Julia can prefer one of them, and the language does not know which one", and no `catch` takes this end.
+  types, or the first one surely does not win against it. Else the run ends with "the language does not know which method Julia takes: …", and no `catch` takes this end.
 - **A method surely does not win against another one** when one place decides (`loses_surely` of [TypeMatch.gl](../../compiler/TypeMatch.gl)). A place decides in two cases:
   - The type of the first method is above that of the other one, and none of the two names a type parameter.
   - Both types have one name: none is a union, a type parameter or a `Type{T}`. One of them has nothing in braces. The type of the first method is not below that of the other one.
