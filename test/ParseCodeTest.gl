@@ -62,6 +62,26 @@ function test_code_of_a_closure()
            is_code("x -> begin\n    x\nend", "Code(:->, Any[Code(:tuple, Any[:x]), Code(:block, Any[:x])])") && is_code("f(x) = x", repr(parse_code("function f(x)\n    return x\nend")))
 end
 
+function test_code_of_a_function_in_a_block_has_two_forms()
+    for texts in [make_places_of_a_local_function(), make_statements_with_a_local_function()]
+        for text in texts
+            for form in ["function h(y)\n return y\n end", "h(y) = y"]
+                if !has_text_part(repr(parse_code(replace_text(text, "FUNCTION", form))), "Code(:function, Any[Code(:call, Any[:h, :y]), Code(:block, Any[")
+                    return false
+                end
+            end
+        end
+    end
+    return true
+end
+
+# A `begin` block that is a whole statement of the text can hold definitions, as the text can.
+function test_code_of_a_block_with_a_definition()
+    return is_code("begin\n    struct Point\n        x::Int\n    end\n\n    const LIMIT = 1\nend",
+        "Code(:block, Any[Code(:struct, Any[false, :Point, Code(:block, Any[Code(:(::), Any[:x, :Int])])]), Code(:const, Any[Code(:(=), Any[:LIMIT, 1])])])") &&
+           is_code("begin\n    a\nend + 1", "Code(:call, Any[:+, Code(:block, Any[:a]), 1])")
+end
+
 # A value that runs one time has a number, and its second use has only this number.
 function test_code_of_a_kept_value()
     return is_code("1 < f(x) < 3",

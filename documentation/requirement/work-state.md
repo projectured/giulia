@@ -41,10 +41,10 @@ The places 1 to 12 landed on 2026-12-28 and 2026-12-29. After them came `cheaper
 | --- | --- | --- |
 | `open-arenas` | the smallest executable, the same with `--small`, the machine code of the compiler, and the compiler as a file | 6.2 %, 5.7 %, 2.6 % and 2.1 % |
 | `memory-joined` | the file `giulia`, the small run process that it carries, the seed, and the load of one more commit | 7.0 %, 5.9 %, 2.3 % and 3.4 % |
-| `values-of-a-try`, a part of `language-repairs` | the memory of a round of the compiler, and one of 16 small programs | 2.6 %, and 20 kB |
 | `merge-brings-reached-methods` | some merges in a program of 10,000 functions | up to 0.4 s |
 | `open-field-is-any`, a part of `language-repairs` | the read of a field of an open type in a loop | 13 ns in place of 2 ns. Julia needs 35 ns. |
 | `language-repairs` | the read of a field of an open type through a function with `@noinline` | 2.9 % more instructions |
+| `language-repairs` | the report of a failed test with 100 reads of a field of an open type | 9.6 % more instructions |
 | `open-field-names` | a loop over the names of the fields, and a small executable with such a loop | 33 % more instructions, and 1.2 % |
 
 ## The branches in work
@@ -69,7 +69,6 @@ The owner approved the work on these branches. Each land still needs its own wor
 | `program-changes-edit` | Giulia live program copy | step 2 of [a program changes itself](../../plan/pending/a-program-changes-itself.md): a program writes an edit into its store and changes to it | in work since 2026-12-30 with the word of the owner. It stands on `program-changes-probe`, whose code does not land. Its own land needs a new word. |
 | `matrix-of-the-library` | Giulia text and number | step 2 of [the matrices](../../plan/pending/a-matrix-is-a-type-of-the-library.md) | built. The owner chose the limit of 64 nodes for a read or a write that stands in its caller. Its land needs a word of the owner. |
 | `order-values` | Giulia ranges and lists | the order values of Julia, such as `Base.Order.Reverse` | in work: a sort is faster now, but an executable with a sort grows by about 175 kB. |
-| `caught-name-is-assigned` | Giulia adversarial | the repair of fault 405 | built: 3,200 random programs give the result of Julia, and 100 of them did not before. It stands on `language-repairs`, and its land needs a word of the owner. |
 | `short-unions` | Giulia server faults | a union with a type and a type below it means the shorter union, as in Julia. It repairs fault 342. | step 2 of 5 is built, but the load of the whole ProjecturEd needs too much memory, and the cause is not known yet. The owner approved the steps 2 to 5 on a branch. |
 | `choice-in-a-default` | Giulia team | the repair of fault 399 | built. Its land needs a word of the owner. |
 | `converted-tests` | Giulia bootstrap | the first land of the recorded programs | its programs are recorded again with the `main` of today. It is place 25. |
@@ -111,6 +110,7 @@ The owner wants a more complete executable of ProjecturEd first, with the assist
 ## Proposals that wait for the owner
 
 - **The repairs of the other open faults** below. None starts without a word.
+- **A near name for each missing name** in a message: a function, a struct or a field, such as `width` for `widht`. No message has one today, and the store has no list of all names.
 - **56 test sets of ProjecturEd** ask Julia how many bytes a call takes, how large a value is, or which methods a function has. Giulia has no answer for these questions yet. The proposal starts with the count of the bytes.
 - **The limits of the tests that hold the whole compiler.** With the search for free memory of today, the four files need 2,766 to 2,938 MB. So their limits of 5,000 and 4,500 MB can go back to the common 3,500 MB, when a run with the `main` of today gives the same numbers.
 - **The speedup for real commits:** row 5 of [the numbers in the roadmap](../../plan/pending/the-roadmap.md#72-the-numbers-come-next). It starts when the whole program and its tests run in Giulia.
@@ -127,12 +127,10 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | --- | --- | --- |
 | 325 | `new-code-in-a-program` | place 26 |
 | 340 | `merge-brings-reached-methods` | place 22 |
-| 252, 271, 327, 346, 354, 383, 385, 389, 391 | `language-repairs` | place 23 |
 | 384, 394 (which is also 124), 395, 406, 407 | `joined-language-2` | place 24 |
 | 265, 358 | in work by "Giulia ranges and lists" | its land |
 | 399 | `choice-in-a-default` | its land |
 | 401 | in work by "Giulia compatibility" | its land |
-| 405 | `caught-name-is-assigned` | its land |
 | 266, 388 | `abstract-vector-value` | its land |
 | 323 | `compiler-says-what-it-needs` | its land |
 | 107 | no branch | no land brings it: the repair changes only the server in Julia, so the fault stays open until that server is gone |
@@ -143,7 +141,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | Fault | What goes wrong | What shows it |
 | --- | --- | --- |
 | 342 | with `Round <: Shape`, `pick(::Union{Type{<:Shape},Type{Round}})` wins against `pick(::Type{<:Union{Round,String}})` for `pick(Circle)`, and Julia takes the other one. The cause: Julia leaves out a member of a union that is below another member. The owner chose the rule of Julia on 2026-12-30, and the repair is in work on `short-unions`. | a program from "Giulia server faults" |
-| 405 | `catch failure` in a loop or in another `try`, where `failure` has a value before it: a later read gives the old value, or an address of the memory as a number. ProjecturEd has no such place. | `VariableOfCatch.jl` |
+| 405 | `[(k = i; try; error("three"); catch i; end; k) for j in 1:2]`, where `i` has the type `Int` before: the second element is an address of the memory as a number. The other forms of a `catch` with the name of a variable that the tests have are right. The repair comes on `first-value-from-a-closure`. | programs from "Giulia text and number" |
 | 407 | a test whose process a function of C ends has a wrong outcome: `ccall(:exit, …)` with the number 0 counts as passed | a program from "Giulia server faults" |
 | 401 | `Some([1]) == Some([1])` is `false`, and Julia gives `true`: the library has no `==`, `isequal` and `hash` for `Some` | a call of one line from "Giulia compatibility" |
 | 380 | `Vector{<:Any} === Vector` is true, and Julia gives false. `==` is right. | a program from "Giulia memory profiler" |
@@ -161,7 +159,6 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | --- | --- | --- |
 | 124 | `IOContext(io, :compact => true)` with an `io` without a type ends in the server, and the edit is lost | `ContextOfOpenOutput.jl` |
 | 341 | `f(x; ()...)` with an empty tuple ends the run. Julia takes it. | a call of one line |
-| 391 | `pick(1)` fills in a default value, and the call then selects a method that gives no value: the run ends with signal 11 in place of an error of the edit | a program of 8 lines from "Giulia server faults" |
 | 399 | a local function whose default value has a choice, such as `add(value, step = size > 1 ? size : 2)`, ends the edit with a fault in the server | `ChoiceInDefaultOfLocalFunction.jl` |
 | 402 | `giulia explain` ends with a segmentation fault when its run calls a function without code that gives a struct with more than two numbers. The owner approved a repair on a branch. | a program from "Giulia memory profiler" |
 | 183 | two abstract types that are each other's supertype can use the whole stack of the compiler | |
@@ -169,7 +166,6 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 201 | the loop `1:fieldcount(typeof(value))` for a value without fields ends in the server | |
 | 295 | the server in Julia stops with `KeyError: key "Closure " not found` when a closure with an error goes to a method with a type parameter. The server in Giulia gives the correct answer. | `const TABLE::Int = call_it(() -> missing_size)`, where `call_it(compute::F)::Int where {F}` calls `compute()` |
 | 261 | a dictionary that gets a value of a wrong type can end the run, and no `catch` sees it. A `Vector{Int}` in a place of a `Vector{Function}` ends the run too, and Julia throws a `MethodError`. | `DictionaryValueWithOtherType.jl` |
-| 271 | `NamedTuple{(:a, :b)}((1, 2))` whose result nobody uses stops the compiler | |
 
 **A program that Julia takes, and Giulia refuses.**
 
@@ -183,7 +179,6 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 218 | an own method such as `Base.Float64(::S)` makes `isapprox` of the library report an error | |
 | 219 | Giulia and Julia do not agree about three unusual texts | the random comparison `reader` |
 | 236 | `giulia build` refuses a start function that ends with `return nothing` | |
-| 252 | the result of a call can not be used when each method that fits always throws | |
 | 263 | `Box{T}(value)` with a `T` that only the run knows, when a second method with one argument exists | |
 | 266 | an open value for a field `AbstractVector`, when the program has its own `convert` for such types | `ConvertOfTheEditor.jl` |
 | 273 | a constructor with a default value does not take the place of the shorter one | |
@@ -225,9 +220,8 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 408 | `Any[part for part in parts]` calls `iterate` before `length`, and Julia calls `length` first. Only an own `length` that throws or prints shows it. | a program from "Giulia macro" |
 | 409 | the refusal of the name of a function, such as `a function can not have the name IteratorSize, because Julia uses it`, names no line | the converted packages of "Giulia converter" |
 | 393 | a call that fills in a default value for a method that only throws is refused | a program from "Giulia adversarial" |
-| 390 | code for a macro prints in another form with the same meaning, such as `f(x)` for `f(x::Any)`, so a macro of Julia gets another tree. No macro runs yet. | random texts of "Giulia macro" |
 | 323 | a default value with a list and a loop, such as `squares = [x * x for x in items]`, takes a hint out of a later error message of the method. The repair is on `compiler-says-what-it-needs`. | a program of 5 lines from "Giulia facts" |
-| 327 | in code for a macro, `g(x) = begin` with lines prints as `function g(x)`, which means something else there. A `let` and a block with a mark such as `@inbounds` do the same. No macro runs yet, so no program gets a wrong result. The repair belongs before step 3 of the macros. | one of 21,000 random texts of "Giulia compatibility" |
+| 390 | in code for a macro, some forms print in another form with the same meaning, for example `f(x::Any)` as `f(x)` and `f(a, k = 1)` as `f(a; k = 1)`. Julia gives a macro another tree for them. No macro runs in Giulia yet. [The rules of the macros](../package/compiler/language.md#macros) have the list. | 334 of 11,504 random texts with macros |
 | 329 | an own function with the name and the types of a function of the library replaces the one of the library, when the library was there first. So an own `isspace` changes the result of `strip`, without a message. In the other order, both stand beside each other, as [decision 56](../design/architecture-decisions.md#56-the-library-is-our-own-code-and-only-its-hard-parts-are-copies) says. The owner decided on 2026-12-29 that the library gets no special rule. Step 3 of [the names and versions](../../plan/pending/a-name-belongs-to-a-namespace.md) closes this fault. | `OwnNameOfLibrary.jl` |
 
 **A cost, a test or a tool.**
@@ -247,7 +241,7 @@ number of parameters), 169 (a method that calls itself with deeper and deeper ty
 
 ## The next free numbers
 
-A branch can hold a number that `main` does not have yet. So ask the coordinator for a number, and do not take one from `main`. The number 290 is used: it was an operator as the name of a field, and Giulia refuses that on purpose. The number 305 is kept for a red `NewServerTest` at GitHub, if its cause is not fault 300. The number 307 is used: it was a false alarm of the comparison `own-errors` with the seed 202612290529, and no fault of the compiler.
+A branch can hold a number that `main` does not have yet. So ask the coordinator for a number, and do not take one from `main`. The number 290 is used: it was an operator as the name of a field, and Giulia refuses that on purpose. The number 305 is kept for a red `NewServerTest` at GitHub, if its cause is not fault 300. The number 307 is used: it was a false alarm of the comparison `own-errors` with the seed 202612290529, and no fault of the compiler. The number 389 is used: Julia takes `if found &&:!g(found)`, because it ends the condition behind the quoted operator, and Giulia refuses this text. The owner decided on 2026-12-30 that the parser stays as it is, and the comparison `reader` knows the difference.
 
 | Kind | Next free |
 | --- | --- |

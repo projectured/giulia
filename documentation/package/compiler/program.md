@@ -38,6 +38,9 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   [decision 121](../../design/architecture-decisions.md#121-a-method-declares-a-fact-with-a-statement-and-its-declarations-are-a-third-side-part-of-its-thing),
   [decision 154](../../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)).
   So the checker and the uses see one definition, and a merge takes a new body, a new condition and a new declaration together.
+- **The text that the store keeps means the same as the text that came in.** The binder prints the tree of each new definition and reads the printed text again. When the two trees differ, the printer or the reader of Giulia
+  has a fault, and the edit is refused with the line. The comparison covers the kind and the name of each node, and the count of its children
+  ([decision 326](../../design/architecture-decisions.md#326-an-edit-is-refused-when-its-kept-text-gives-another-tree)).
 - **The line of a function is a definition with two parts:** the content `function area end`, and the side part `keeps` with the set of the function. An agent reads and writes the two as
   `keeps(area, Algorithm)`. The compiler has the line in a slot of its own, `keeps area`, so a caller that only reads the name `area` does not read the set.
 - **The field of a use** depends on the type of its object. So the compiler checks the function first, and then the binder writes the number of

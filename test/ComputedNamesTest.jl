@@ -209,6 +209,13 @@ end
           ["a part of a tuple with the name `a,b` is not in the language yet, because the name has a comma"]
 end
 
+@testset "a statement can make a tuple that nobody uses" begin
+    forms = ["NamedTuple{(:a, :b)}((1, 2))", "NamedTuple{names}(values)", "NamedTuple()", "Tuple(values)", "Tuple([1, 2])"]
+    definitions = join("function make_$index(names, values)\n $form\n return $index\nend\n" for (index, form) in enumerate(forms))
+    calls = ["string(make_$index(hide($names), hide($values)))" for index in eachindex(forms) for (names, values) in (("(:a, :b)", "(1, 2)"), ("(:a, :a)", "(1, 2)"), ("(:a, :b)", "(1,)"))]
+    @test find_call_differences(COMPUTED_NAMES * definitions, calls) == []
+end
+
 @testset "a wrong form of the names is an error" begin
     messages(line, arguments = "names, values") = unique(last.(find_errors(ask_about("function run($arguments)\n return $line\nend"))))
     read_messages(line) = [last(split(text, "`: "; limit = 2)) for text in unique(CompilerInJulia.read_definitions("function run(names, values)\n return $line\nend", CompilerInJulia.make_names()).error_messages)]

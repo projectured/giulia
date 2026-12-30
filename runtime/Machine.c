@@ -135,6 +135,7 @@ static struct {
     char **table;                       // that of the code which gives the values to `throw_refused_call`
     bool has_called;                    // whether the first value that the code gives is the called one
     const int64_t *range_types;         // the types of the language when the call is `first:last`, where the values say what Julia does, or NULL
+    bool has_pairs;                     // whether each two values behind the first one are a pair in Julia: a key of an `IOContext` and its value
 } refused_call;
 
 // The call of a function with `...` that is a value, with a count of values that has no entry of its own: the entry for each other count, and the count.
@@ -152,6 +153,7 @@ static void note_refused_call(int64_t type, int64_t count) {
     refused_call.type = type;
     refused_call.count = count;
     refused_call.range_types = NULL;
+    refused_call.has_pairs = false;
 }
 
 // Whether the frame of a call is below the stack pointer of a handler, so that an exception which the handler takes leaves the call. Without a
@@ -615,7 +617,15 @@ static bool needs_keywords(void) { return method_text.size > 0 && method_text.by
 // Ends such a text with the types of the values of the refused call. Each other text stays as it is.
 static RARE void finish_method_text(char **table) {
     if (method_text.size == 0 || method_text.bytes[method_text.size - 1] != '(') return;
-    for (int64_t index = 0; index < refused_call.count; index++) add_value_argument(table, refused_call.values[index]);
+    int64_t single_count = refused_call.has_pairs ? 1 : refused_call.count;
+    for (int64_t index = 0; index < single_count; index++) add_value_argument(table, refused_call.values[index]);
+    for (int64_t index = single_count; index < refused_call.count; index += 2) {
+        add_method_text(&method_text, ", ::Pair{");
+        add_value_type(table, refused_call.values[index]);
+        add_method_text(&method_text, ", ");
+        add_value_type(table, refused_call.values[index + 1]);
+        add_method_text(&method_text, "}");
+    }
     add_method_text(&method_text, ")");
 }
 
@@ -2722,6 +2732,9 @@ static RARE void refuse_open_map(char **table, int64_t methods_slot, bool has_ma
     stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
 }
 
+// The start of the text for two methods without a winner when Julia can have one. `make_winner_stop` of the compiler has the same text.
+static const char NO_WINNER_FACT[] = "the language does not know which method Julia takes: ";
+
 // Writes the reason of a `MethodError`: no method fits the types, or two fit and none of them accepts fewer types than the other. The names are those
 // of the block, or those that the process keeps beside its table for the slot of the block, which the program shows: the block has the long
 // numbers of the things.
@@ -2874,6 +2887,13 @@ _Noreturn static RARE void refuse_keywords(char **table, const char *const *valu
     refuse_values(table, 0, count - 1, values + 1);
 }
 
+// Whether each value of the call of a block has the type `Any` there, as in `nameof(Any)`. Such a call stands in a text of the language, and Julia names the types of its values.
+static RARE bool has_open_values(const char *call) {
+    call = strchr(call, '(') + 1;
+    while (strncmp(call, "Any, ", 5) == 0) call += 5;
+    return strncmp(call, "Any)", 4) == 0;
+}
+
 // The same for the code, with the reason: the value `first` takes no such values, `first` is the text, or `first` is the slot of the block of a call.
 static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t count, int64_t called) {
     if (kind == CALL_WITH_KEYWORDS || kind == REFUSED_KEYWORDS) {
@@ -2889,8 +2909,12 @@ static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t coun
     if (kind == REFUSED_TEXT || kind == REFUSED_CONVERSION) copy_reason((const Text *)first);
     if (kind == REFUSED_TEXT) start_refused_text(called);
     if (kind == REFUSED_SELECTION) {
+        const char *call = (const char *)table[first] + ((const int64_t *)table[first])[2];
         write_selection_reason(table, first, NULL, 0, -1, -1);
-        return take_refused_selection(table, first, count);
+        if (has_open_values(call)) start_refused_text(first);
+        char *thrower = take_refused_selection(table, first, count);
+        refused_call.has_pairs = count > 2 && strncmp(call, "IOContext(", 10) == 0;
+        return thrower;
     }
     if (kind == REFUSED_LIST) refuse_list(table, first, (const Tuple *)called, NULL, count == 1);
     if (kind == REFUSED_LIST_WITH_NAMES) refuse_list(table, first, (const Tuple *)called, (const Tuple *)count, false);
@@ -3037,8 +3061,11 @@ static int64_t choose_winner(char **table, int64_t methods_slot, const int64_t *
         if (method != first && compared[method].fits && !has_method_bit(rows, row_size, first, method)) second = method;
     write_selection_reason(table, methods_slot, types, count, first, second);
     if (methods[0] & HIDDEN_WINNER_MARK && !lacks_winner(rows, method_count, row_size, compared)) {
-        size_t size = strlen(fault_text);
-        snprintf(fault_text + size, sizeof fault_text - size, "; Julia can prefer one of them, and the language does not know which one");
+        // Two long names can fill the whole text, so the fact stands before them.
+        size_t size = sizeof NO_WINNER_FACT - 1;
+        memmove(fault_text + size, fault_text, sizeof fault_text - size - 1);
+        memcpy(fault_text, NO_WINNER_FACT, size);
+        fault_text[sizeof fault_text - 1] = 0;
         stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
     }
     return TWO_FIT;
@@ -3788,9 +3815,9 @@ static int64_t refuse_variable(const TypeDescription *description, int64_t entry
 // Ends the run for a value in which the search found no field that the program can use.
 _Noreturn static RARE void stop_search(char **table, const char *value, int64_t entry, const Text *name) {
     int64_t type = get_type(value);
-    // The code of a use has the type of the fields of the structs, and a part of a tuple with names can have each type.
+    // A read gives the part of a tuple with names, so this is a write.
     bool has_part = entry == NO_FIELD && is_named_tuple(table, value) && find_named_part(table, (const Tuple *)value, name);
-    if (has_part) stop_field(table, "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part %s", name->bytes);
+    if (has_part) stop_field(table, "the value is a tuple with names, and its part %s can not change", name->bytes);
     if (entry == NO_FIELD && is_tuple(table, value)) throw_part_error(table, (const Tuple *)value, name);
     if (entry == NO_FIELD && is_tuple(table, value)) stop_field(table, "a value of %s has no field %s", get_type_name(table, (int64_t)value), name->bytes);
     if (entry == NO_FIELD) stop(table, FAULT_FIELD, type, (int64_t)find_symbol(table, name));
@@ -3898,10 +3925,10 @@ static void check_field_value(char **table, const char *value, const int64_t *fi
     stop(table, FAULT_UNDEFINED, UNDEFINED_FIELD, 0);
 }
 
-static char *read_field(char **table, int64_t slot, char *value, int64_t takes_part) {
+static char *read_field(char **table, int64_t slot, char *value) {
     const Text *name = get_machine(table)->names[slot];
     int64_t entry = find_used_entry(table, slot, value);
-    if (entry == NO_FIELD && takes_part && is_named_tuple(table, value)) return take_named_part(table, (const Tuple *)value, name);
+    if (entry == NO_FIELD && is_named_tuple(table, value)) return take_named_part(table, (const Tuple *)value, name);
     if (entry <= MORE_FIELDS) stop_search(table, value, entry, name);
     const int64_t *field = (const int64_t *)entry;
     if (((const TypeDescription *)table[get_type(value)])->kind == DESCRIPTION_WEAK) check_same_result(table, "getproperty(WeakRef, :value)");
@@ -4105,10 +4132,10 @@ static const int64_t *find_called_part(char **table, int64_t slot, const char *v
 }
 
 // The numbers of `compiler/FieldName.gl`.
-enum CalledField { CALLED_FIELD_VALUE, CALLED_FIELD_ADDRESS, CALLED_FIELD_PART };
+enum CalledField { CALLED_FIELD_VALUE, CALLED_FIELD_ADDRESS };
 
 static char *take_called_field(char **table, int64_t slot, char *value, const Text *symbol, int64_t form) {
-    if (form == CALLED_FIELD_PART && is_named_tuple(table, value))
+    if (form == CALLED_FIELD_VALUE && is_named_tuple(table, value))
         return take_named_part(table, (const Tuple *)value, symbol ? symbol : get_machine(table)->names[slot]);
     const int64_t *field = find_called_part(table, slot, value, symbol);
     if (((const TypeDescription *)table[get_type(value)])->kind == DESCRIPTION_WEAK) check_same_result(table, "getfield(WeakRef, :value)");

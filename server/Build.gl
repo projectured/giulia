@@ -142,9 +142,14 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
         return refuse_executable(describe_faults(bound, combine_texts([shown, " reaches errors"]), faults))
     end
     arguments = get_argument_types(shown)
-    result = get_text(names, ask_function_answer(bound, start).result_type)
+    result_type = ask_function_answer(bound, start).result_type
+    result = get_text(names, result_type)
     if (arguments != "" && arguments != "Vector{String}") || (result != "Int" && result != "nothing")
-        return refuse_executable(combine_texts([shown, " gives ", result, ", but ", EXECUTABLE_FORMS]))
+        advice = ""
+        if is_open_type(program, result_type)
+            advice = "; write `::Int` behind its arguments"
+        end
+        return refuse_executable(combine_texts([shown, " gives ", result, ", but ", EXECUTABLE_FORMS, advice]))
     end
     form = 0
     signature = result

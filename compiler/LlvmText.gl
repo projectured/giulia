@@ -2624,7 +2624,7 @@ function write_open_field!(writer::LlvmWriter, node::Node, object::String)
         end
         return value
     elseif !is_exact_type(program, node.type)
-        return write_converted!(writer, write_field_read!(writer, node, object, node.type == NAME_ANY), NAME_ANY, node.type)
+        return write_converted!(writer, write_field_read!(writer, node, object), NAME_ANY, node.type)
     end
     address = write_field_search!(writer, HELPER_FIND_FIELD, node, object)
     value = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address, FIELD_KIND])
@@ -2641,7 +2641,7 @@ function write_open_field_check!(writer::LlvmWriter, node::Node, object::String,
     number = make_label_number!(writer)
     add_line!(writer, ["br i1 ", is_full, ", label %full", number, ", label %empty", number])
     add_label!(writer, "empty", number)
-    write_field_read!(writer, node, object, false)
+    write_field_read!(writer, node, object)
     add_line!(writer, ["unreachable"])
     add_label!(writer, "full", number)
 end
@@ -2666,15 +2666,9 @@ function write_field_search!(writer::LlvmWriter, helper::Int, node::Node, object
     return add_value!(writer, ["call ptr ", use_helper!(writer, helper), "(ptr %table, i64 ", get_field_slot_number!(writer, node), ", ptr ", object, ")"])
 end
 
-# The value of the field that the run process finds, as a value of an open type. With `takes_part`, a tuple with names gives its part with this name, which can have each type.
-function write_field_read!(writer::LlvmWriter, node::Node, object::String, takes_part::Bool)
-    mark = "0"
-    if takes_part
-        mark = "1"
-    end
-    note_node!(writer, node)
-    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_READ_FIELD), "(ptr %table, i64 ", get_field_slot_number!(writer, node), ", ptr ", object, ", i64 ",
-        mark, ")"])
+# The value of the field that the run process finds, or the part of a tuple with names, as a value of an open type.
+function write_field_read!(writer::LlvmWriter, node::Node, object::String)
+    return write_field_search!(writer, HELPER_READ_FIELD, node, object)
 end
 
 # The number in the text of the slot that holds the name of a field.

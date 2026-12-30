@@ -549,9 +549,9 @@ make_field_use_edits(count) = [
         (3count + 2, 2count),
     (["set", "main"], "struct Item\n    depth::Int\n    size::Int\n    weight::Int\n    height::Int\nend\nfunction make_item(size::Int)\n    return Item(0, size, 0, 0)\nend\n") =>
         (3count + 2, 2count),
-    # A new struct with such a field does nothing. When its field has another type, each `item.size` of an open type has the type `Any`.
+    # A new struct with such a field does nothing, also when its field has another type: `item.size` with `item::Any` has the type `Any` before and after it.
     (["set", "main"], "struct Same\n    size::Int\nend\n") => (0, 0),
-    (["set", "main"], "struct Wide\n    size::String\nend\n") => (2count, count),
+    (["set", "main"], "struct Wide\n    size::String\nend\n") => (0, 0),
     # A use that gets a known struct.
     (["set", "main"], "function find_1(item::Item)\n    return item.size === 1\nend\n") => (2, 1)]
 

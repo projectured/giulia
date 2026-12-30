@@ -210,6 +210,8 @@ value of each keyword, and its expressions are those of the definition.
 - A throw that a `catch` takes leaves each traced call between the throw and the `catch` without a comparison at its end. So the report can name the call with the `catch` in place of the one that threw. The machine for the changed functions has handlers of its own, so a throw in a changed function does not
   find the `try` of a function that did not change, and the traced run then ends with this exception. Part 5 of step 3 of [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md)
   ends each call that a throw leaves.
+- **A test that ends its own process** with a C function such as `exit`, or with a signal such as `SIGKILL`, also ends the process of the traced run. A process that waits for it then writes a report without a call, and the
+  answer has the outcome with its reason or its signal. With a program where the test passed, `first_difference` is `null`, and the `note` says that the process ended.
 - A new name of a type or of a function changes no function. When a test wrote the name into a text and compares it, `first_difference` is `null` and the `note` says which name changed, such as `Point is now Label`.
 - The two runs of a test have a clock each, which starts at the same time and moves with each read. The clock is no part of the comparison: the report names the first call that gives another value because of it.
 - Two times of a `sleep` are no difference for the comparison. When an edit changes the time of a `sleep` and so the order of the tasks, the report can say only that the two runs differ.

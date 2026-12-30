@@ -542,7 +542,10 @@ function scan_node!(scan::ClosureScan, node::Node)
         scan_node!(scan, make_let_block(scan.names, node))
         return
     elseif node.kind == NODE_LOCAL && node.name == 0
-        scan_node!(scan, make_local_block(scan.names, node))
+        block = make_local_block(scan.names, node)
+        # The block is no scope, so its hidden variables are not among the names of the scope around it.
+        open_scan_scope!(scan, block)
+        scan_node!(scan, block)
         return
     elseif node.kind == NODE_LOCAL
         # The new variable hides an older one with its name up to the end of the scope.

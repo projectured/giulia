@@ -33,7 +33,6 @@ const REST_FORM = "write a list in a tuple with a `,`, as in `(steps..., step)` 
 # Julia reads `a == b...` as `a == (b...)`.
 const LIST_RANK_FORM = "write the value before `...` in parentheses, as `(a == b)...`; without them, Julia puts the elements of `b` behind the operator"
 const LIST_VALUE_FORM = "no operator takes a list with `...` as its value, as in `a... && b`; a list stands in a call, an array or a tuple"
-const OPERATOR_LIST_FORM = "the call of an operator with a list has the operator in parentheses, as in `(+)(pair...)`; for the elements of an array, write `reduce(+, numbers)`"
 const NAMED_TUPLE_FORM = "each part of a tuple with names has a name, as in `(width = 3, height = 4)`, or is a variable, as in `(; width, height)`"
 const NAME_FROM_VALUE_FORM = "`=>` in a tuple with names is not in the language yet; write each part, as in `(width = 3, height = 4)`"
 const LIST_OF_NAMES_FORM = "write a list of names behind a `;`, as in `(; width = 3, options...)`"
@@ -217,6 +216,22 @@ function finish_node(parser::Parser, start::Token, kind::Int, name::Int, childre
         last = parser.tokens[parser.place - 1].last
     end
     return Node(kind, name, children, start.first, last, start.line, 0, 0, 0)
+end
+
+# The message about a function of the language that takes no list.
+function describe_refused_list(names::TextTable, name::Int)
+    return combine_texts(["the call of `", get_text(names, name), "` with a list is not in the language yet; give it each value"])
+end
+
+# The call `+(a, b)` or `+(pair...)` of the operator that `start` is. An operator such as `===` is no function, so it takes no list.
+function finish_operator_call(parser::Parser, start::Token, arguments::Vector{Node})
+    if has_kind(arguments, NODE_SPLAT)
+        if !is_method_operator(start.name)
+            return finish_other(parser, start, describe_refused_list(parser.names, start.name))
+        end
+        return finish_node(parser, start, NODE_LIST_CALL, start.name, arguments)
+    end
+    return finish_node(parser, start, NODE_CALL, start.name, arguments)
 end
 
 function finish_other(parser::Parser, start::Token, message::String)
@@ -659,6 +674,9 @@ function parse_marked_value!(parser::Parser)::Node
     if is_enclosed_assignment(value)
         # Without its parentheses, the assignment is a statement, and it keeps the mark.
         value.children[1].first = start.first
+    elseif value.kind == NODE_BLOCK && value.name == 0
+        # The parser ends a `begin` block before its `end`, as the block of a function. With a mark, it is a value in such a block.
+        value.last = parser.tokens[parser.place - 1].last
     end
     return value
 end
@@ -1708,13 +1726,11 @@ function parse_prefix!(parser::Parser)::Node
         arguments = parse_arguments!(parser)
         if is_closure && !parser.has_fault && is_prefix_operator(start.name) && has_kind(arguments, NODE_KEYWORD)
             return fail!(parser, "write a closure after an operator in parentheses, as in `!(() -> x)`")
-        elseif has_kind(arguments, NODE_SPLAT)
-            return parse_value_rest!(parser, start, finish_other(parser, start, OPERATOR_LIST_FORM))
         elseif !is_prefix_operator(start.name)
-            return parse_value_rest!(parser, start, finish_node(parser, start, NODE_CALL, start.name, add_do_block!(parser, arguments)))
-        elseif length(arguments) != 1 || arguments[1].kind == NODE_OTHER || arguments[1].kind == NODE_KEYWORD || has_last_comma(parser)
+            return parse_value_rest!(parser, start, finish_operator_call(parser, start, add_do_block!(parser, arguments)))
+        elseif length(arguments) != 1 || arguments[1].kind == NODE_OTHER || arguments[1].kind == NODE_KEYWORD || arguments[1].kind == NODE_SPLAT || has_last_comma(parser)
             # As in Julia, no `do` stands after the call of an operator that can also stand before one value, such as `-(a, b)`.
-            return parse_value_rest!(parser, start, finish_node(parser, start, NODE_CALL, start.name, arguments))
+            return parse_value_rest!(parser, start, finish_operator_call(parser, start, arguments))
         end
         if !parser.has_fault
             go_back!(parser, place, kept_count)
@@ -2586,16 +2602,10 @@ function parse_construct!(parser::Parser)::Node
         return parse_while!(parser)
     elseif start.name == NAME_TRY
         return parse_try!(parser)
-    elseif start.name == NAME_BEGIN && parser.is_in_code && !is_behind_arrow(parser)
-        return parse_code_block!(parser)
     elseif start.name == NAME_BEGIN
         take_token!(parser)
         block = parse_block!(parser)
         take_end!(parser, start)
-        next = get_token(parser)
-        if parser.is_in_code && next.kind == TOKEN_SIGN && get_rank(next.name) > 0
-            return finish_other(parser, start, NOT_IN_LANGUAGE)
-        end
         # An error about the block is in the line of its `begin`.
         block.first = start.first
         block.line = start.line

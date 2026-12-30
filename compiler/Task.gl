@@ -77,8 +77,12 @@ function find_task_call_type!(checker::FunctionChecker, node::Node)::Int
         return NAME_UINT64
     elseif node.name == NAME_SLEEP
         if types[1] != 0 && !is_number_type(types[1])
+            advice = ""
+            if is_open_type(checker.program, types[1])
+                advice = describe_type_advice(checker, node.children[1], types[1], 0)
+            end
             add_check_error!(checker, node, combine_texts(["sleep needs a number of seconds, ", describe_value(checker, node.children[1]), " gives ",
-                get_text(checker.program.names, types[1])]))
+                get_text(checker.program.names, types[1]), advice]))
         end
         return NAME_NOTHING_TYPE
     elseif node.name == NAME_IS_EMPTY
@@ -191,7 +195,11 @@ function find_wait_type!(checker::FunctionChecker, node::Node, types::Vector{Int
             get_text(checker.program.names, types[1])]))
         return 0
     end
-    check_found_type!(checker, first, types[1], NAME_TASK, name)
+    if node.name == NAME_WAIT && types[1] != 0 && is_open_type(checker.program, types[1])
+        add_open_value_error!(checker, first, types[1], 0, name)
+    else
+        check_found_type!(checker, first, types[1], NAME_TASK, name)
+    end
     if types[1] != NAME_TASK
         return 0
     elseif node.name == NAME_FETCH

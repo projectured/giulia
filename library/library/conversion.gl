@@ -86,3 +86,53 @@ end
 function unsigned₉₄₄₄(::Type{N}) where {N<:Unsigned}
     return N
 end
+
+# A whole number with the same bits in the type with a sign. A `Bool` gives an `Int`, as in Julia.
+function signed₉₆₇₈(number::UInt64)::Int
+    return reinterpret(Int, number)
+end
+
+function signed₉₆₇₈(number::UInt32)::Int32
+    return reinterpret(Int32, number)
+end
+
+function signed₉₆₇₈(number::UInt16)::Int16
+    return reinterpret(Int16, number)
+end
+
+function signed₉₆₇₈(number::UInt8)::Int8
+    return reinterpret(Int8, number)
+end
+
+function signed₉₆₇₈(number::Bool)::Int
+    return Int(number)
+end
+
+function signed₉₆₇₈(number::N)::N where {N<:Signed}
+    return number
+end
+
+# The type with a sign of each type of whole numbers.
+function signed₉₆₇₈(::Type{UInt64})
+    return Int
+end
+
+function signed₉₆₇₈(::Type{UInt32})
+    return Int32
+end
+
+function signed₉₆₇₈(::Type{UInt16})
+    return Int16
+end
+
+function signed₉₆₇₈(::Type{UInt8})
+    return Int8
+end
+
+function signed₉₆₇₈(::Type{Bool})
+    return Int
+end
+
+function signed₉₆₇₈(::Type{N}) where {N<:Signed}
+    return N
+end

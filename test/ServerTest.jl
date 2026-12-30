@@ -437,6 +437,7 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
             for _ in 1:2
                 answer = test(FULL_STACK_TESTS).text
                 @test startswith(answer, """{"passed": 1, "problems": [{"test": "test_parser()", "outcome": "stack_full", "signal": 0, """)
+                @test contains(answer, """"blocked": [], "runs_again": [{"test": "test_caught()", "reason": "its calls filled the whole stack"}], "compiled": [""")
                 @test endswith(answer, "\"ran\": [\"test_caught()\", \"test_parser()\"]}\n")
             end
         end

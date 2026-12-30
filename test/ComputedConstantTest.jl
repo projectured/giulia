@@ -226,6 +226,9 @@ end
             return [1, 2]
         end
         function leave()
+            return
+        end
+        function fail()
             error("no")
         end
         """
@@ -245,6 +248,9 @@ end
         "const A = Task(make_list)" => "`Task` can give another result each time" * same,
         "const A::Vector{Any} = make_list()" => "the type of the constant A is Vector{Any}, make_list() gives Vector{Int}",
         "const A = leave()" => "leave() gives no value; a block of lines gives a value only with `return`",
+        "const A = fail()" => "the computation of the constant A never comes back, so the constant has no value",
+        "const A::Int = fail()" => "the computation of the constant A never comes back, so the constant has no value",
+        "const A = 1 + fail()" => "the computation of the constant A never comes back, so the constant has no value",
         "const A = other()" => "there is no function or struct other",
         "const A = make_list" => "make_list is a function, and a constant is no second name of one; write a closure, such as `const A = value -> make_list(value)`",
         "const A = 1 + \"a\"" => "`+` needs two numbers, it gets Int and String",
