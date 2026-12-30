@@ -601,3 +601,18 @@ const WRONG_KEY_BODIES = ["""
 @testset "a key that a collection can not take throws the exception of stock Julia" begin
     @test compare_bodies(CALL_LIBRARY, "", WRONG_KEY_BODIES; julia_head = "using Base: IdSet\n") == []
 end
+
+const UNION_CALLS = ["union([\"a\", \"b\"], [\"b\", \"c\"])", "union([2, 1, 2], [1, 3, 3])", "union(Int[], Int[])", "union(Int[], [1, 1])", "union([1, 1], Int[])", "union([1, 1])", "union(3:5)", "union([4], 2:5)", "union(1:2, 2:4)",
+                     "union([1, 2], [2], [3, 1], [5])", "union(String[], [\"a\"], [\"a\", \"b\"])", "union(Any[1, \"a\"], [1, 2])", "union([1, 2], Any[1.0, \"a\"])", "union(Any[], [1])", "union([0.0, NaN], [-0.0, NaN])",
+                     "union([1, 2], Set([2]))", "union(Set([1]), [1], [1])", "union(Real[1, 2.5], [2, 3])", "union([:a], [:b, :a])", "union([(1, 2)], [(1, 2), (2, 3)])", "union(['a'], ['a', 'b'])",
+                     "union(Any[[1, 2]][1], Any[[2, 3]][1])", "union(Any[Set([1])][1], [1], Any[[1]][1])", "union([1], Any[[2]][1], 3:4, Set([4]))", "union(Any[[1.5, 1.5]][1])"]
+const KEPT_KEY_CALLS = [
+    ["items = $items\nfirst = in!($key, items)\nsecond = in!($key, items)\nreturn string(first, second, length(items), typeof(items), $key in items)" for (items, key) in
+        (("Set{Int}()", "3"), ("Set([3])", "3"), ("Set{Any}([1])", "1.0"), ("Set{Any}()", "\"a\""), ("Set{Float32}()", "0.1"), ("Set{Float64}([1.0])", "1"), ("Set{String}()", "SubString(\"abc\", 2)"), ("IdSet{Any}([1])", "1.0"),
+         ("IdSet{Any}([1])", "1"), ("Set{Int}()", "2.0"), ("Set{Int}()", "2.5"), ("Set{Union{Nothing,Int}}()", "nothing"), ("Set{Int}()", "Any[4][1]"))];
+    "items = Set{Int}()\nadded = 0\nfor number in 1:500\n    if !in!(number % 100, items)\n        added = added + 1\n    end\nend\nreturn string(added, length(items))";
+    "items = Set([1])\nreturn string(sizehint!(items, 100) === items, length(items), sizehint!(Set{String}(), 0), sizehint!(IdSet{Int}(), 5) === nothing)"]
+
+@testset "the union of lists, and a key that a set gets when it does not have it" begin
+    @test compare_bodies(CALL_LIBRARY * read_groups("iterator.gl"), "", [["result = $call\nreturn string(result, typeof(result))" for call in UNION_CALLS]; KEPT_KEY_CALLS]; julia_head = "using Base: IdSet\n") == []
+end

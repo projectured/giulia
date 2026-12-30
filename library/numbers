@@ -789,6 +789,7 @@ write(String, Vector{UInt8}) bppop5584i
 6810(AbstractString) eqm2p9p5bg
 6810(AbstractString, AbstractString) tlbmeahmxj
 6811 nr7jb0vwnu
+6811(AbstractString, AbstractString) z234qbs162
 6811(String, String) hvmtl9xgwq
 6812 wyzoptlzjr
 6812() zxpnssw4o5
@@ -1180,6 +1181,10 @@ write(String, Vector{UInt8}) bppop5584i
 7117 jufr889spn
 7117(7070, Any) umxvm96t67
 7117(7089, Any) kr842lkmdz
+7117(AbstractVector) ji5ui28gwi
+7117(AbstractVector, 7070) w3jsh9ffz9
+7117(AbstractVector, AbstractVector) j5jo4i49r6
+7117(Any, Any, Any, Vararg{Any}) c2znpsdylb
 7118 epysrstr99
 7118(7090, 7089) e32r6l9g0o
 7118(7090, Any) olofuphlcc
@@ -1325,6 +1330,8 @@ write(String, Vector{UInt8}) bppop5584i
 7166 usu1y6kirx
 7167 ujinap6fk3
 7168 j8rhvzyshz
+7168(7070, Int) ho5k3fr4k9
+7168(7077, Int) kpqpqeimxz
 7168(7139, Int) ips1v2y245
 7169 yvqsn83shr
 7169(Char) gsdeeo4qsy
@@ -3726,3 +3733,6 @@ write(String, Vector{UInt8}) bppop5584i
 9649 vtwey5v8ne
 9649() gv0zogzooj
 9649(IO) m0dj7yc27l
+9650 kbov7eggux
+9650(Any, 7070) tnpe8jttq2
+9650(Any, 7107) l7jqr45rlb

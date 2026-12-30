@@ -280,6 +280,19 @@ function make_list_like₉₀₆₂(first::X, items::U)::Vector{X} where {X, U<:
     return X[]
 end
 
+# The items of lists without the ones that are equal to an item before them, in a new array. The array has the type that `vcat` gives.
+function union₇₁₁₇(items::A) where {A<:AbstractVector}
+    return unique(collect(items))
+end
+
+function union₇₁₁₇(items::A, others::B) where {A<:AbstractVector, B<:AbstractVector}
+    return unique(vcat(items, others))
+end
+
+function union₇₁₁₇(items::A, others::U) where {A<:AbstractVector, U<:AbstractSet}
+    return unique(vcat(items, collect(others)))
+end
+
 # The items of a list or a tuple that stand in the other collection too, each one time and in the order of the first collection. The type of the items of the one contains the
 # type of the items of the other, as for `vcat`.
 function intersect₇₁₂₁(items::A, others::B) where {A<:Union{AbstractVector,Tuple},

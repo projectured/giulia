@@ -391,6 +391,35 @@ function Base.push!(set::Set{T}, key::S)::Set{T} where {S, T}
     return set
 end
 
+# Whether a set has a key. A key that it does not have goes into it, and the set is searched one time for both.
+function in!₉₆₅₀(key::S, set::Set{T})::Bool where {S, T}
+    new_key = make_item(set.keys, key)
+    key_hash = make_key_hash(hash(new_key))
+    if find_equal_key(set.keys, set.index, new_key, key_hash) != 0
+        return true
+    end
+    add_key!(set, new_key, key_hash)
+    return false
+end
+
+function in!₉₆₅₀(key::S, set::U)::Bool where {S, U<:AbstractSet}
+    if key in set
+        return true
+    end
+    push!(set, key)
+    return false
+end
+
+# The program expects `count` keys. Each list of a set grows by two times when it is full, so the hint changes nothing.
+function sizehint!₇₁₆₈(set::U, count::Int)::U where {U<:AbstractSet}
+    return set
+end
+
+# In Julia, the hint of an `IdSet` has no value.
+function sizehint!₇₁₆₈(set::IdSet{T}, count::Int)::Nothing where {T}
+    return nothing
+end
+
 # Take the key with a number out of a set.
 function remove_key!₇₁₁₃(set::U, number::Int) where {U<:StoredSet}
     remove_key_hash!(set.index, number)
@@ -506,12 +535,23 @@ function copy_keys₇₁₁₆(set::U)::Set{T} where {T, U<:IndexedSet{T}}
     return Set(collect(set))
 end
 
+function union₇₁₁₇ end
+
 function union₇₁₁₇(first::U, items::I) where {U<:IndexedSet, I}
     return union!(copy_keys(first), items)
 end
 
 function union₇₁₁₇(first::U, items::I) where {U<:AbstractSet, I}
     return union!(Set(first), items)
+end
+
+# Three lists or sets, or more of them, from the first one to the last one.
+function union₇₁₁₇(first, second, third, others...)::Any
+    joined = union(union(first, second), third)
+    for other in others
+        joined = union(joined, other)
+    end
+    return joined
 end
 
 function setdiff!₇₁₁₈(set::U, items::I)::U where {U<:StoredSet, I}
