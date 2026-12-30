@@ -62,6 +62,7 @@ No candidate is in one of the three language lists, and none is a package of Ubu
 | Name | For it | Against it |
 |---|---|---|
 | **Romeo** (from the owner) | Everybody can say and write it. It says at once that the language belongs beside Julia. The largest project with this name on GitHub is a keyboard with 148 stars. | A search for "Romeo and Julia" finds the play. The name depends on Julia: without Julia, the joke is gone. An old project for a language Juliet had an intermediate language Romeo, and a model checker is named Romeo. PyPI, npm and crates.io each have a small package. |
+| **Leia** (from the owner) | Four letters, and it does not sound like "Julia". Everybody knows it from Star Wars. In Portuguese it means "read!". GitHub has only small projects with the name (155 and 33 stars). | An embedded scripting language for Go has the name (version 0.1.0; its page on GitHub was gone on 2026-12-30, and the module is still in the index of Go). Some people say "Lay-a" and others "Lee-a", and people write it Lea, Leah or Leia. A maker of displays, Leia Inc., has trademarks for software, and the owner of Star Wars has trademarks for "Princess Leia". PyPI and npm have it. |
 | **Renata** | It means "born again": the system compiles itself, and a program changes itself while it runs. Nothing of note has the name (11 stars), and it is free on PyPI, npm and crates.io. Six letters. | It has three syllables, and nobody knows the meaning without a sentence. |
 | **Petra** | It means "rock": a definition never changes. Short and easy to say. | npm and crates.io have it. A C++ library has 112 stars. |
 | **Lia** | The end of "Giulia". Very short. | A small language that compiles to Rust has the name (342 stars, a post in the forum of Rust calls it abandoned), and an image tool (652 stars). In a sentence it is easy to miss. |
@@ -77,7 +78,7 @@ No candidate is in one of the three language lists, and none is a package of Ubu
 **My recommendation is Romeo.** It passes the six rules, a person remembers it after one time, and it says what the project is: the partner of Julia, and not a copy.
 Renata is the second choice, if the name must stand without Julia.
 
-Before the name is final, the owner says it to some people, and one check of trademarks for software is made. This plan did not check trademarks.
+Before the name is final, the owner says it to some people, and one check of trademarks for software is made. This plan did not check trademarks: what it says about Leia is only from a web search. Leia needs this check most.
 
 ### 3.3 The question after the name: the file ending
 
