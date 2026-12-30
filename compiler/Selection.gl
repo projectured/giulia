@@ -937,6 +937,36 @@ function compute_possible_methods(program::Program, call::Int)
     return join_texts(texts, "\n")
 end
 
+# The type of an argument for the widest types of a method (`find_widest_types`). A method with a type parameter in the type of a tuple with names has a limit there, which also stands for the
+# written types with an open part. So `@NamedTuple{a::Any}` gets a limit here too.
+function open_written_tuples(program::Program, type::Int)::Int
+    names = program.names
+    if type == NAME_TUPLE || !is_named_tuple_type(names, type) && !is_union_type(names, type) && !holds_tuples(names, type)
+        return type
+    elseif is_union_type(names, type)
+        members = Int[]
+        for member in get_member_types(names, type)
+            push!(members, open_written_tuples(program, member))
+        end
+        return make_union_type(names, members)
+    end
+    parts = Int[]
+    if is_named_tuple_type(names, type)
+        for part in get_part_types(names, type)
+            push!(parts, open_written_tuples(program, part))
+        end
+        return make_type_of_values(program, get_part_names(names, type), parts)
+    end
+    found = read_tuple_parts(names, type)
+    for part in found.types
+        push!(parts, open_written_tuples(program, part))
+    end
+    if found.repeated != 0
+        push!(parts, make_repeated_part(names, open_written_tuples(program, found.repeated)))
+    end
+    return make_tuple_type(names, parts)
+end
+
 function list_possible_methods(program::Program, call::Int)::Vector{Int}
     names = program.names
     if has_keyword_part(names, call)
@@ -947,17 +977,23 @@ function list_possible_methods(program::Program, call::Int)::Vector{Int}
         return slots
     end
     types = get_slot_types(names, call)
+    opened = Int[]
+    for type in types
+        push!(opened, open_written_tuples(program, type))
+    end
     written = list_written_places(names, call)
     possible = Int[]
     name = find_function_name(program, call)
     for method in list_reachable_methods(program, name, types)
         method_types = find_widest_types(program, method)
+        written_types = get_method_types(program, method)
         can_fit = length(method_types) == length(types) && fits_called_type(program, name, method)
         for index in 1:length(types)
             if can_fit && has_number(written, index)
-                can_fit = is_subtype(program, types[index], method_types[index])
-            else
-                can_fit = can_fit && can_meet(program, types[index], method_types[index])
+                can_fit = is_subtype(program, types[index], method_types[index]) ||
+                          written_types[index] != method_types[index] && is_subtype(program, opened[index], open_written_tuples(program, method_types[index]))
+            elseif can_fit && !can_meet(program, types[index], method_types[index])
+                can_fit = written_types[index] != method_types[index] && can_meet(program, opened[index], open_written_tuples(program, method_types[index]))
             end
         end
         if can_fit || has_unchecked_type(program, method)

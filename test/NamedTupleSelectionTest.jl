@@ -15,6 +15,9 @@ const TUPLE_VALUES = """
     function open_holder(box::Box{Int})::@NamedTuple{a::Holder{Int}}
         return (a = box,)
     end
+    function open_real(first::Int)::@NamedTuple{a::Real, b::Int}
+        return (a = first, b = 2)
+    end
     function open_union(value::Int)::@NamedTuple{a::Union{Nothing,Int}}
         return (a = value,)
     end
@@ -25,7 +28,7 @@ const HOLDER = "@NamedTuple{a::Holder{T}}"
 const FORMS = [
     (HOLDER, "T", ["(a = Box(1),)", "open_holder(Box(1))", "(b = Box(1),)", "(a = 1,)"]),
     ("@NamedTuple{a::Any, b::T}", "T", ["(a = 1, b = 2)", "open_first(1)", "(b = 2, a = 1)"]),
-    ("@NamedTuple{a::Real, b::T}", "T", ["(a = 1, b = 2)"]),
+    ("@NamedTuple{a::Real, b::T}", "T", ["(a = 1, b = 2)", "open_real(1)", "open_first(1)"]),
     ("@NamedTuple{a::Holder, b::T}", "T", ["(a = Box(1), b = 2)"]),
     ("@NamedTuple{a::Holder{Int}, b::T}", "T", ["(a = Box(1), b = 2)"]),
     ("@NamedTuple{a::T, b::T}", "T", ["(a = 1, b = 2)", "(a = 1, b = \"x\")"]),
@@ -57,8 +60,7 @@ const FORMS = [
     for (number, (type, parameters, values)) in enumerate(FORMS)
         definitions *= "function find_$number(y::Int, x::$type) where {$parameters}\n return \"own\"\nend\nfunction find_$number(y, x)\n return \"each\"\nend\n"
         append!(calls, ["find_$number(1, $value)" for value in values])
-        # For a value whose tuple with names has an open part, the run does not select the method that fits yet.
-        append!(calls, ["find_$number($first, $value)" for first in ("hide(1)", "hide(\"x\")") for value in values if !contains(value, r"^\(?open_")])
+        append!(calls, ["find_$number($first, $value)" for first in ("hide(1)", "hide(\"x\")") for value in values])
     end
     @test find_call_differences(definitions, calls) == []
 end
