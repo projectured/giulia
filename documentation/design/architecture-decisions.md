@@ -6350,7 +6350,8 @@ const NAMES::Vector{String} = String[]
   Julia, and the machine code needs no memory for the value.
 - **Rejected: a hidden variable for this value.** A `provides` has a table of variables of its own, the default value of an argument has none, and a hidden assignment in a call has the form of a keyword.
 - **Rejected: no calls in the middle of a chain.** In the packages, almost half of the chains have a call there.
-- **A `break` in a loop with more variables ends each loop of the head,** so its node has the count of the loops. The variable of an outer loop can get no new value: Julia gives it its value again in each pass, and a loop in a loop does not.
+- **A `break` in a loop with more variables ends each loop of the head,** so its node has the count of the loops. The variable of an outer loop can get no new value: Julia gives it its value again in each pass, and a loop in a loop does not. A list
+  has the same rule ([decision 350](#350-only-the-element-changes-a-variable-of-a-list-and-only-the-last-one)).
 - **A mark changes nothing.** The compiler finds itself which method it copies into a caller. An index without a check can crash the run. `@noinline` stays the one mark that the compiler obeys.
 - **Both forms are right, and the guide of the agent prefers none.** `show` and the files in git have the written form. **Rejected:** only the long form in the store, so that an author gets another text back than the one they wrote.
 - **A side part of a method keeps its form too.** The store has a `requires` as a text with a mark for each argument, and the compiler finds the marks with its own lexer. `2x` is `2(e1)` for the name `e1`, so the printer writes such a definition
@@ -7619,3 +7620,26 @@ the result still holds. For this test, the first edit needed 52 s, and each late
 - **Rejected: the store keeps each description.** The first edit then still needs 52 s, and the store grows by some hundred MB.
 - **Rejected: a lower limit for the names of one run.** Giulia then stops programs that run today, and some seconds for each request stay.
 - **Shown by:** "a result stays when its run makes types whose names have 256 KB, and with longer names the test runs again" in [GeneralAnswerServerTest.jl](../../test/GeneralAnswerServerTest.jl), in both servers, with names of 261,969 and 278,338 bytes.
+
+## 350. Only the element changes a variable of a list, and only the last one
+
+**Built** in `refuse_changed_items!` of [Parser.gl](../../compiler/Parser.gl) by the repair of fault 423 in the plan
+[a-closure-gives-a-variable-its-first-value.md](../../plan/pending/a-closure-gives-a-variable-its-first-value.md). **The owner** said "Agreed" on 2026-12-30, to the question whether the edit refuses such a list with a clear message.
+
+```julia
+[(k = i; i = 9; k) for i in 1:2 for j in 1:2]     # Julia: 1 1 2 2. Refused: `i` is not the last variable.
+[i for i in 1:2 if (i = i + 5; true)]             # Julia: 1 2. Refused: a test changes `i`.
+[(i = i + 1; i) for i in 1:2]                     # 2 3, as in Julia
+```
+
+- **The rule holds for each list:** `[…]`, `Int[…]`, and a rule without brackets as in `sum(… for …)` and `Dict(… for …)`. It also holds for a new value that a closure in the element or in a test gives, and for `catch i`.
+- **The message names the variable and the way out:** `give the new value of i another name`, as in `(next = i + 1; next + j)`.
+- **Why:** Julia gives each variable of a list its value again for the next element, and a test there is a function of its own. The compiler makes loops of a list, and there a changed variable keeps its new value. The first two lists gave `1 9 2 9` and
+  `6 7`, with no message.
+- **The values of a later loop can change a variable of an earlier one,** as in `[i + j for i in 1:2 for j in (i = i + 5; 1:2)]`. Julia computes them one time for each value of `i`, and so does the loop.
+- **Price:** the rule also refuses three forms that gave the right value: a test behind the last loop that changes a variable of an earlier one, and a test of a rule without brackets that changes its variable, in a call and in a `Dict`. With one rule for
+  all lists, a program keeps its meaning when its brackets come or go.
+- **Nobody needs these forms.** No list of the packages (15,623), of ProjecturEd (1,938), of two other programs (97), and of the library of Julia (1,143) changes one of its variables. Of 774 lists in the tests of Julia, four do.
+- **Rejected: the result of Julia.** The compiler then makes a copy of each changed variable, for the element and for each test. The estimate is 60 to 100 lines, for forms that no program has.
+- **Shown by:** `test_reader_refuses_a_new_value_for_a_variable_of_a_list_in_another_place` and the test before it in [ReaderTest.gl](../../test/ReaderTest.gl), and beside stock Julia `run_changes` in [ListRuleTest.jl](../../test/ListRuleTest.jl) and six
+  calls in [GeneratorUse.jl](../../test/GeneratorUse.jl).

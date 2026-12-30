@@ -256,6 +256,24 @@ const RULE_PROGRAM = """
         push!(parts, string(adds[1](10), adds[2](10)))
         return join_texts(parts, "; ")
     end
+    # The element gives the last variable a new value, and a part of a list has a variable of its own with the name of an outer one.
+    function run_changes(text::String)
+        numbers = read_numbers(text)
+        parts = String[show_list([(x = x + 1; x) for x in numbers]), show_list([(before = y; y = 9; before + x) for x in numbers for y in 1:2])]
+        append!(parts, [show_list([(add = () -> (x = x + 9; 1); add(); x) for x in numbers]), show_list([(before = x; x = 9; before) for x in numbers for x in 3:4])])
+        append!(parts, [show_list([x + y for x in numbers for y in (x = x + 5; 1:2)]), show_list([(before = x; let x = 7; x = x + 1; before = before + x; end; before + x) for x in numbers for y in 1:2])])
+        append!(parts, [show_list([sum_all([(y = y + 1; x + y) for y in 1:x]) for x in numbers for z in 1:2]), show_list([x for x in numbers if x > 1 for x in 5:6 if (y = x; y > 5)])])
+        append!(parts, [show_list([describe_failure(() -> error(string(x)), x) for x in numbers for y in 1:2]), show_list([try; x > 2 ? x : error("small"); catch x; x isa ErrorException ? 0 : 1; end for x in numbers])])
+        return join_texts(parts, "; ")
+    end
+    function describe_failure(call::F, x::Int)::String where {F}
+        try
+            call()
+        catch x
+            return string(x isa ErrorException)
+        end
+        return string(x)
+    end
     function keep_large(x::Int)
         if x > 2
             return x
@@ -371,9 +389,9 @@ const RULE_PROGRAM = """
 const RULE_TEXTS = ["1 2 3 4 5", "3", "", "9 1 4 2"]
 
 @testset "a list from a rule has the elements and the type of stock Julia" begin
-    calls = [name => text for name in ("run_exact", "run_nested", "run_typed", "run_empty", "run_order", "run_errors", "run_scopes", "run_open", "run_sources", "run_many") for text in RULE_TEXTS]
-    # Without a number, some lists are empty and have an open type. The test of `EMPTY_LISTS` has this case.
-    filter!(call -> !(call in ("run_open" => "", "run_sources" => "")), calls)
+    calls = [name => text for name in ("run_exact", "run_nested", "run_typed", "run_empty", "run_order", "run_errors", "run_scopes", "run_changes", "run_open", "run_sources", "run_many") for text in RULE_TEXTS]
+    # Without a number, some lists are empty and have an open type. The test of `EMPTY_LISTS` has this case. Stock Julia also knows no type for a variable that a closure changes.
+    filter!(call -> !(call in ("run_open" => "", "run_sources" => "", "run_changes" => "")), calls)
     append!(calls, ["run_joined" => string(index) for index in eachindex(JOINED_LISTS)])
     for is_direct in (false, true)
         program = compile_program(string(RULE_LIBRARY, "\n", TEXT_FUNCTIONS, RULE_PROGRAM); is_direct)
@@ -384,6 +402,7 @@ const RULE_TEXTS = ["1 2 3 4 5", "3", "", "9 1 4 2"]
 end
 
 const MATRIX_RULE = "a `,` between two loops of a list makes a matrix, which is not in the language yet; write a second `for`, which makes one list"
+const CHANGED_VARIABLE = "only the element of a list can change a variable of the list, and only the last one; give the new value of `x` another name"
 const TYPE_OF_RULE = "only a type can stand before the `[` of a list from a rule, as in `Int[x + 1 for x in items]`"
 
 @testset "a list from a rule that the language refuses" begin
@@ -394,10 +413,14 @@ const TYPE_OF_RULE = "only a type can stand before the `[` of a list from a rule
                              "Int[\"a\" for x in items]" => "this list needs Int, the value gives String",
                              "length(items)[x for x in items]" => TYPE_OF_RULE,
                              "[error(\"no\") for x in items]" => "`error(\"no\")`: this call gives no value",
+                             "[(y = x; x = 9; y) for x in items for z in items]" => CHANGED_VARIABLE,
+                             "Int[x for x in items if (x = x + 5; true)]" => CHANGED_VARIABLE,
                              "[x for x in ()]" => "no pass of this list gives an element; write the type of the elements before the `[`, as in `Int[x + 1 for x in items]`")
         text = head * "function use(items::Vector{Int})\n return $value\nend\n"
         if message == MATRIX_RULE || message == TYPE_OF_RULE
             @test_throws "line 8: `$value`: $message" ask_about(text)
+        elseif message == CHANGED_VARIABLE
+            @test_throws message ask_about(text)
         elseif endswith(message, "is a variable here") || startswith(message, "`error")
             @test_throws "line 8: $message" ask_about(text)
         else

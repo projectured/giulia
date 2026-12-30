@@ -1297,32 +1297,77 @@ end
 # `j`, and a loop in a loop does not.
 function refuse_changed_variables!(parser::Parser, loops::Vector{Node}, block::Node)
     for index in 1:(length(loops) - 1)
-        if loops[index].name != 0
-            refuse_assignments!(parser, loops[index].name, block)
-        else
-            for variable in loops[index].children[3].children
-                refuse_assignments!(parser, variable.name, block)
-            end
+        for name in get_loop_names(loops[index])
+            refuse_assignments!(parser, name, block, false)
         end
     end
 end
 
-function refuse_assignments!(parser::Parser, variable::Int, node::Node)
-    if is_unused_name(parser.names, variable) || has_own_variable(parser.names, node, variable) || node.kind == NODE_QUOTE
+# Refuse each part of a list that gives a variable of the list a new value, except the last variable in the element. Julia gives each variable its value again for the next element and for
+# the next test, and one variable in a loop does not. The result is the element.
+function refuse_changed_items!(parser::Parser, loops::Vector{Node}, element::Node)::Node
+    whole = make_inner_statement(element, NODE_LIST, [element])
+    for index in 1:length(loops)
+        for name in get_loop_names(loops[index])
+            place = index
+            while place <= length(loops) && (place == index || !has_own_variable(parser.names, loops[place], name))
+                test = make_inner_statement(loops[place], NODE_LIST, [loops[place].children[2]])
+                refuse_assignments!(parser, name, test, true)
+                loops[place].children[2] = test.children[1]
+                place = place + 1
+            end
+            if place > length(loops) && index < length(loops)
+                refuse_assignments!(parser, name, whole, true)
+            end
+        end
+    end
+    return whole.children[1]
+end
+
+# The names of the variables of a loop.
+function get_loop_names(loop::Node)::Vector{Int}
+    if loop.name != 0
+        return [loop.name]
+    end
+    names = Int[]
+    for variable in loop.children[3].children
+        push!(names, variable.name)
+    end
+    return names
+end
+
+# Refuse each assignment and each `catch` below a node that gives a value to a variable of a list, or else of a loop with more than one variable.
+function refuse_assignments!(parser::Parser, variable::Int, node::Node, is_list::Bool)
+    if is_unused_name(parser.names, variable) || node.kind == NODE_QUOTE
         return
     end
-    for child in node.children
+    count = length(node.children)
+    if has_own_variable(parser.names, node, variable)
+        # The items of a loop come before its variable.
+        count = 0
+        if node.kind == NODE_FOR
+            count = 1
+        end
+    end
+    for index in 1:count
+        child = node.children[index]
         # In a call, `name = value` gives a name to a value.
         is_assignment = (node.kind == NODE_BLOCK || node.kind == NODE_ASSIGNMENT || node.kind == NODE_RETURN) && child.kind == NODE_ASSIGNMENT
         if is_assignment && changes_variable(child, variable) || child.kind == NODE_TRY && child.name == variable
-            name = get_text(parser.names, variable)
             child.kind = NODE_OTHER
-            child.name = get_number!(parser.names, combine_texts(["a loop with more than one variable gives `", name, "` its value again in each pass; write a loop in a loop to change it"]))
+            child.name = get_number!(parser.names, make_change_form(get_text(parser.names, variable), is_list))
             child.children = Node[]
         else
-            refuse_assignments!(parser, variable, child)
+            refuse_assignments!(parser, variable, child, is_list)
         end
     end
+end
+
+function make_change_form(name::String, is_list::Bool)::String
+    if is_list
+        return combine_texts(["only the element of a list can change a variable of the list, and only the last one; give the new value of `", name, "` another name"])
+    end
+    return combine_texts(["a loop with more than one variable gives `", name, "` its value again in each pass; write a loop in a loop to change it"])
 end
 
 # Whether an assignment gives a value to a variable, also as one of two or more.
@@ -2156,11 +2201,12 @@ end
 # The loops of a list in brackets, which start here. The result is the outermost loop, and its innermost block adds the element, whose text stands before the loops.
 function parse_rule!(parser::Parser, element::Node)::Node
     loops = parse_rule_loops!(parser, element)
-    inner = make_inner_statement(element, NODE_ADD, [element])
     index = length(loops)
     if loops[index].kind != NODE_FOR
         return loops[index]
     end
+    added = refuse_changed_items!(parser, loops, element)
+    inner = make_inner_statement(added, NODE_ADD, [added])
     while index > 0
         loop = loops[index]
         condition = loop.children[2]
@@ -2183,7 +2229,7 @@ function parse_generator!(parser::Parser, start::Token, element::Node)::Node
     if loops[index].kind != NODE_FOR
         return loops[index]
     end
-    value = element
+    value = refuse_changed_items!(parser, loops, element)
     while index > 0
         loop = loops[index]
         values = loop.children[1]

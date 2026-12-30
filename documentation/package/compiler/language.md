@@ -723,6 +723,9 @@ Any[x for x in items if x !== nothing]          # the written type of the elemen
 - **Each loop is a `for`** with each form of values that a `for` takes, and with `(a, b)` for the parts of an element. Behind each one can stand an `if`. A `,` between two loops makes a matrix in Julia, and the language refuses it.
 - **The variables of the loops are new ones.** A variable around the list with the same name keeps its value. The values of the first loop see the variables around the list, so `[x + 1 for x in x]` reads the outer `x`, and the values of
   each other loop see the variables of the loops before it.
+- **Only the element can change a variable of the list, and only the last one** ([decision 350](../../design/architecture-decisions.md#350-only-the-element-changes-a-variable-of-a-list-and-only-the-last-one)).
+  `[(x = x + 1; x) for x in items]` is right. The language refuses `x = 9` in the element of `[… for x in items for y in others]` and in the test behind each `if`, also in a closure and by `catch x`. Julia gives each variable its value
+  again for each element. Write a new variable, as in `[(next = x + 1; next + y) for x in items for y in others]`. The values of a later loop can change a variable of an earlier one, as in Julia.
 - **No statement leaves the list.** A block in the list holds no `return`, and no `break` and no `continue` of a loop around the list, as in Julia. To leave a function or a loop there, write a loop with `push!`.
 - **Before the `[` stands a type or nothing.** With a type, each element changes into it, as in `T[a, b]`. Without one, the list has the exact type of the element when the compiler knows it.
 - **For an element of an open type, such as `Any`, the run finds the type of the list from its elements, as Julia does.** It is the nearest type above them all:
@@ -766,7 +769,8 @@ join((string(x) for x in items if x > 1), ", ")
 
 - **It is a call of a method,** as in Julia: `Base.Generator(x -> x * x, items)`, with `Base.Filter(x -> x > 1, items)` around `items` for an `if`, and with `Base.Flatten` for a second `for`. The structs and their functions stand in
   [the library](../library/library.md#the-rules-without-brackets), so a program with such a rule needs the group `library/generator.gl`. `(x for x in items)` calls no function for its elements.
-- **The forms are those of [a list from a rule](#a-list-from-a-rule):** more than one `for`, an `if` behind each one, and `(a, b)` for the parts of an element. The language refuses a `,` between two loops here too, and a `return`, a `break` or a `continue` that leaves the rule.
+- **The forms are those of [a list from a rule](#a-list-from-a-rule):** more than one `for`, an `if` behind each one, and `(a, b)` for the parts of an element. The language refuses a `,` between two loops here too, a `return`, a `break` or a `continue` that leaves the rule, and a new
+  value for a variable of the rule at each place but one: the element can change the last variable.
 - **`f(x) for x in items` stands in parentheses, or as an argument of a call.** `f(a, x for x in items)` has a rule as its second argument, and `f(x for x in items; key = 1)` a keyword behind it. `[a, x for x in items]` is an array
   with two elements, of which the second one is a rule.
 - **The variable of the loop has the type of the items.** The functions of a rule are closures. The argument of another closure without a written type is `Any`, but here the compiler knows the list that gives the argument.
@@ -3144,6 +3148,7 @@ end
 | `` `getfield` needs a value whose fields have names, …`` | `getfield((1, 2), name)`, `setfield!((1, 2), :a, 3)` |
 | `` `getproperty` finds a field by its name; …`` | a number in a function that finds a field or a property, but for `getfield` and `isdefined`: `getproperty(label, 1)`, `setfield!(counter, 1, 5)` |
 | `` `getfield` takes no Task, because Julia has other fields there than the language; …`` | `getfield(task, :state)`, `fieldnames(Base.Condition)` |
+| ``limit is Int, the value gives String; write `limit::Any = …` at its first value``, ``item is Int, text gives String; give the new value another name`` | a second value of [a variable](#the-type-of-a-variable) whose type has no common one with the type of the variable. An argument and the variable of a loop get the second message. The type of a loop variable is that of all items, also of those that the loop gets later in the function |
 | ``the field total is Int, the value gives Float64; `setfield!` changes no value into the type of the field`` | `setfield!(counter, :total, 1.0)` |
 | `` `hasfield` needs a type, label gives Label`` | a value in the place of a type; `typeof(label)` gives its type |
 | ``Label has no field depth`` | `getfield(label, :depth)`, `fieldtype(Label, :depth)`, and each symbol that held the number of a field which is gone |
@@ -3156,6 +3161,7 @@ end
 | `` `...` can not stand behind the element of a list from a rule; …`` | `[x... for x in lists]` |
 | ``a space must stand before the `for` of a list from a rule`` | `[1for x in items]` |
 | ``no value can stand behind a list from a rule; …`` | `f(x for x in items if x > 1, y)` |
+| ``only the element of a list can change a variable of the list, and only the last one; …`` | `x = 9` or `catch x` in the element of `[… for x in items for y in others]`, and in a test, as in `[x for x in items if (x = x + 5; true)]`; the same without brackets |
 | ``only a type can stand before the `[` of a list from a rule, …`` | `items.values[x for x in others]` |
 | ``no pass of this list gives an element; …`` | `[x for x in ()]` without a type before the `[` |
 | ``each part of a tuple goes to a variable, a field or an element, …`` | another form on the left side, such as `a, (b, c) = value` |

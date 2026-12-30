@@ -1,6 +1,6 @@
-# A closure gives a variable its first value, and three more faults of variables
+# A closure gives a variable its first value, and four more faults of variables
 
-> **Status (2026-12-31):** the repairs of the faults 421, 422, 424 and 425 stand on the branch `first-value-from-a-closure`. The user approved each repair on this branch: 421 on 2026-12-30 at 22:13 UTC, 422 at
+> **Status (2026-12-31):** the repairs of the faults 421 to 425 stand on the branch `first-value-from-a-closure`. The user approved each repair on this branch: 421 on 2026-12-30 at 22:13 UTC, 422 at
 > 22:17, 424 at 22:58 and 425 at 23:11. At 23:13, the user agreed with way A for fault 423, which is decision 350. The land needs a word of its own.
 
 ## 1. The faults
@@ -51,6 +51,8 @@ end
 The same happens with a pair `(number, name)`, with the variable of a list from a rule, with an array of a struct, and when the element of a list changes its own variable, also by `catch item`. The last form came
 first as a part of fault 405.
 
+**Fault 423: a list keeps the new value of its variable.** `[(k = i; i = 9; k) for i in 1:2 for j in 1:2]` is `1 1 2 2` in Julia and `1 9 2 9` on `main`. A test that changes a variable has the same fault.
+
 **Fault 424: an exponent that is the first variable of a function counts as a written number.** Julia has rules of its own for `x ^ 2` with a number in the text (`literal_pow`), and the checker marks such an exponent
 with the number 1. The first variable of a function has this number too:
 
@@ -72,7 +74,7 @@ raise_second(x, y) = Angle(3) ^ y             # main takes it, because `y` is th
 | `local i` or `let i` in the block of such a loop, and then `i = 3` or `catch i` | An error with no reason. | The code runs. The block has a variable of its own. |
 | `_ = value` in `for _ in items, j in 1:2` | An error with no reason. | The code runs. No program can read `_`. |
 | The items of a loop or of a list get another type later in the function. | A wrong value, or the end of the process. | The value of Julia. |
-| Such a loop variable also gets a value whose type has no common type with the items. | A wrong type. | The error `m is Union{Float64,Int}, pick(Any) gives Union{Int,String}; give the new value another name`, as for each variable. |
+| Such a loop variable also gets a value whose type has no common type with the items. | A wrong type. | **The edit refuses it, and Julia runs it.** The error is `item is Union{Float64,Int}, the value gives Union{Int,String}; give the new value another name`, as for each variable. |
 
 **The function `download` of HTTP stays refused.** It writes `local file`, gives `file` a value in a `do` block, and returns `file` behind the block. This is the fourth row. The installed packages have one
 place of this form in 31 packages, and ProjecturEd has none. The question whether a program can read such a variable is open, and nothing waits for it.
@@ -97,13 +99,21 @@ place of this form in 31 packages, and ProjecturEd has none. The question whethe
 - `is_written_exponent` asks for the kind of the node first, and then for the mark. Each of the four places that read the mark asks this function, also the writer of the machine code.
 - The other marks in the `target` of a node (`STOP_…`) stand on nodes of the kind `NODE_STOP` alone, and each place that reads them tests the kind. The printer and the server read no mark there.
 
-## 6. The steps
+## 6. How the refusal of 423 works
+
+[Decision 350](../../documentation/design/architecture-decisions.md#350-only-the-element-changes-a-variable-of-a-list-and-only-the-last-one) has the rule, its reason and its price.
+
+- `parse_rule!` and `parse_generator!` know the element and all loops of a list. Both call `refuse_changed_items!`, which uses `refuse_assignments!`, the function of the rule for `for i in 1:2, j in 1:2`.
+- A loop, a closure, a `let` or a list inside with a variable of the same name hides the outer one. The items of such a loop come before its variable, so `for i in (i = 9; 1:2)` counts as a change of the outer `i`. The rule for loops missed this place too.
+- The code that a macro gives is not checked, because no macro runs yet. The step that runs them must check it.
+
+## 7. The steps
 
 - [x] The repair of 421 with its tests: `CheckerTest.gl` (the types and the errors), `ClosureTest.jl` (ten functions with the values of Julia, in both forms of the machine code).
 - [x] The repair of 422 with its tests: `ReaderTest.gl` (the refused and the accepted forms), `SimpleFormTest.jl` (the values of Julia).
 - [x] The repair of 425 with its tests: `VariableTypeTest.jl` (seven forms with eight pairs of types each, and arrays of a struct, in both forms of the machine code; the error of two types with nothing in common).
 - [x] The repair of 424 with its tests: `PowerTest.jl` (the exponent as the first and as the second variable, as a field, as a given value and as a written number, with own methods, in both forms of the machine code).
-- [ ] The refusal of 423 (decision 350).
+- [x] The refusal of 423 (decision 350) with its tests: `ReaderTest.gl` (the refused and the accepted forms), `ListRuleTest.jl` and `GeneratorUse.jl` (the values of Julia). The comparison of the readers counts the refusal as stricter, by its message.
 - [ ] The near tests, and random functions beside Julia.
 - [ ] Raise the branch to `main` after the land of `language-repairs`, which changes the same part of the check. Then the seed and the exact run, at the word of the coordinator.
 - [ ] The land, after a word of the user.
