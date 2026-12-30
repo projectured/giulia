@@ -30,12 +30,13 @@ end
 
 const NAME_WIDTH = maximum(textwidth ∘ basename, CHOSEN_FILES) + 2
 
-"Print one line for a file that passed, and the tests that it skipped. For each other one, print also what it printed."
-function show_result((; job, fault, places, output, time, instructions))
+"Print one line for a file that passed, why it ran more than one time, and the tests that it skipped. For each other one, print also what it printed."
+function show_result((; job, fault, places, output, time, instructions, old_faults))
     checks, test = read_report(job.name)
     text = isempty(fault) ? "$(lpad(format_number(checks), 7)) checks" : fault
     share = instructions === nothing ? "" : lpad(format_share(job.name, instructions), 20)
     println(rpad(basename(job.name), NAME_WIDTH), rpad(text, 20), lpad(round(time; digits = 1), 6), " s", share)
+    foreach(((number, old_fault),) -> println("  the file ran again, because the try $number $old_fault"), enumerate(old_faults))
     isempty(fault) && return foreach(println, filter(startswith(SKIP_MARK), split(output, '\n')))
     checks === nothing && println("  in the test: $test")
     isempty(places) || println("  at: ", join(places, ", "))
