@@ -1,7 +1,7 @@
 # The call of a type that only the run knows, such as `type(value)`, in the store: which tests an edit of a constructor runs again, what an error in a constructor blocks, and what a running
 # instance does before and after the edit. Both servers give the same answers.
 
-load_helpers("InstanceUse", "NamedProgram", "NewServerUse", "ServerUse")
+load_helpers("CaseComparison", "InstanceUse", "NamedProgram", "NewServerUse", "ServerUse")
 
 const TYPE_PROGRAM = """
     abstract type Item end
@@ -192,4 +192,43 @@ end
         answer = set("function copy_item(item)\n    return typeof(item)(item.text)\nend\nfunction test_copy()\n    return copy_item(Label(\"a\")) == Label(\"a\")\nend\n")
         @test contains(answer, "\"passed\": 2") && length(list_blocks()) > 1
     end
+end
+
+const LIBRARY_TYPES = """
+    function open_value(value)::Any
+        return value
+    end
+
+    struct Label
+        text::String
+    end
+
+    struct Size
+        count::Int
+    end
+
+    struct Empty
+    end
+
+    struct Two{A,B}
+        first::A
+        second::B
+    end
+
+    function show_count(value)::String
+        return string(value)
+    end
+    """
+const LIBRARY_TYPE_CALLS = [
+    "map(Label, (\"a\", \"b\"))", "map(open_value(Label), (\"a\", \"b\"))", "foreach(Size, [1, 2])", "foreach(open_value(Size), [1, 2])", "foldl(Pair, [1, 2, 3])", "foldl(open_value(Pair), [1, 2, 3])", "foldl(Two, [1, 2, 3])",
+    "foldr(Pair, [1, 2, 3])", "foldr(open_value(Two), [1, 2, 3])", "foldr(Two, [1, 2]; init = nothing)", "reduce(Two, [1, 2, 3])", "reduce(open_value(Two), [1, 2, 3])", "mapreduce(Size, Two, [1, 2])",
+    "mapreduce(open_value(Size), open_value(Two), [1, 2])", "mapreduce(Float64, +, [1, 2])", "sum(Float64, [1, 2])", "sum(open_value(Float64), [1, 2])", "sum(Int, [1.0, 2.0])", "sum(Float64, (item for item in [1, 2]))",
+    "maximum(Float64, [1, 2])", "minimum(open_value(Float64), [1, 2])", "extrema(Float64, [1, 2])", "argmax(Float64, [1, 3, 2])", "ntuple(Size, 3)", "ntuple(open_value(Size), 3)", "unique(Float64, [1, 1, 2])",
+    "\"a\" |> Label", "\"a\" |> open_value(Label)", "(Label ∘ show_count)(1)", "(show_count ∘ Size)(1)", "(open_value(Label) ∘ show_count)(1)", "(Label ∘ show_count) isa Function", "sort([3, 1, 2]; by = Float64)",
+    "sort([3, 1, 2]; by = open_value(Float64))", "sortperm([3, 1, 2]; by = Float64)", "issorted([3, 1, 2]; by = Float64)", "searchsortedfirst([1, 2, 3], 2; by = Float64)", "get(Empty, Dict(\"a\" => 1), \"b\")",
+    "get(open_value(Empty), Dict(\"a\" => 1), \"b\")", "get(Empty, Dict(\"a\" => 1), \"a\")", "get!(Empty, Dict{String,Empty}(), \"b\")", "get!(open_value(Empty), Dict{String,Any}(), \"b\")", "asyncmap(Float64, [1, 2])"]
+
+@testset "a function of the library takes a type where it takes a function" begin
+    result = with_library_case((send, _) -> compare_case(send, LIBRARY_TYPES * make_text_functions(["repr($call)" for call in LIBRARY_TYPE_CALLS]), ["run_$index" for index in eachindex(LIBRARY_TYPE_CALLS)]), "TypeInLibrary")
+    @test result.differences == []
 end

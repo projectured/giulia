@@ -1594,7 +1594,7 @@ function make_item(type::Type{<:Item}, value)::Item
 end
 make_item(Label, "a")                               # Label("a")
 make_item(Size, 3.0)                                # Size(3)
-map(Label, ["a", "b"])                              # [Label("a"), Label("b")]
+map(Label, ("a", "b"))                              # (Label("a"), Label("b")), with the library
 
 function wrap(kind, value)
     return kind{typeof(value)}(value)

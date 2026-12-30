@@ -3561,13 +3561,16 @@ The build is on the branch `type-as-a-function`, since 2026-12-30. The points ar
 - **A list, `type(values...)` or `action(values...)`,** has a branch for each count up to 12. A longer list ends the run with a clear text.
 - **`kind{V}` is a value.** The check makes the call `%braces(kind, Any[V])` of it, and the run process answers it as each other question about a type. So `value isa kind{V}` works too, and each part in the braces can be an expression, as in `kind{typeof(value)}(value)`.
   The block `calls Box` ends with the slot of the block `forms Box`, which comes into a file only with such a type.
-- **A running instance keeps the numbers of the blocks** of the types that its variables can hold. So `types[1](2)` calls the constructors of the program of now, also after an update that adds the first constructor with this count.
+- **A running instance keeps the numbers of the blocks** of the types that its variables can hold. So a request that calls `type(2)` for a type of the list `types` calls the constructors of the program of now, also after an update that adds the first constructor with this count.
 - **The prints of the language do not count as code that takes the type of a value.** They take it only to show it. Without this rule, a program that writes the text of an `ArgumentError` had the constructors of each type with a description, 28 kB for one document.
 - **An error in a constructor counts for a type as a value only when the program calls a type that only the run knows.** `is_label(type) = type === Label` runs when `Label(value::Int)` has an error. With a call `type(value)` in the program, a test that has `Label` as a value does not
   run, and the answer names the constructor. Each walk of the two servers over the slots of a program has the same rule: a block `calls Label` waits until the walk finds the mark of such a call.
 - **The store has no answer about a block that waits.** A first form asked for the constructors of each type with a description after each edit: 470 answers for a program of 12 lines, and 145 with the rule. The store keeps the questions whose answer had a mark in three lists (`LIST_TYPE_MARKS`).
   An edit that brings the first call walks one time over the whole program.
 - **A type with an error has no block.** No value of such a type exists.
+- **The library takes a type where Julia takes one,** in 43 calls of 21 functions that the test compares, such as `foldl(Pair, items)`, `sum(Float64, items)`, `get(Empty, entries, key)` and `Label ∘ show_count`. Only the two methods of `get` with a function needed another
+  written type. `withenv`, `lock`, `acquire`, `timedwait` and `accept` keep `::Function`, which is a choice of the assistant: a call of them with a type only makes a value. The library has `map` for tuples and not for arrays,
+  so `map(Label, texts)` with an array needs a `map` of the program, also for a function.
 
 **The size of an executable after the build,** measured on 2026-12-30 with the programs of [the table above](#the-size-of-an-executable), on `main` 1ed322adf and on the branch. The column *call* has one call `type(value)`, and the column *branches* a function with one branch for each type, as the
 converter writes it today. A program without a call of a type has the same bytes as on `main` in each row, to 64 bytes.
