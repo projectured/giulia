@@ -3057,6 +3057,8 @@ What the language has for open values then does the work: a field by its name, a
   - *The same for a value of a struct with a call (fault 100),* as in `chosen = open_it(Taker(2))` and `chosen(row)`. The repair of fault 177 covers it, except for a closure that makes the value, as in `chosen = () -> open_it(Taker(2))`. The
     search for the functions that reach an error stopped at the code of the closure, so the answer to the edit counted no blocked function, and the test ended with "a fault in the server". The code of a closure is a part of its function, so the
     search in the server (`list_made_callers`) goes on through it.
+  - *Open: the name in `error_in` (fault 57).* The tests of the faults 97 and 119 have two checks that fail, because the server in Giulia names a code that the compiler makes, as in `"error_in": "default get_item(Row) where {_}"`. The errors
+    themselves are right, and the same in a new program and after edits.
   - *The source of the compiler calls no function that the compiler makes,* such as `==` of two arrays, because its own build knows only the slots of definitions. The build names such a call now.
   - *What the merge with the branch `tuples-of-each-length` must do,* from its session on 2026-12-24: `select_method` gives a function that throws the `MethodError` when no method fits, so `find_winner` gives -2 for
     two methods without a winner, and `stop_selection` is `write_selection_reason`. The number of the methods in a block is `methods[0] & (LANGUAGE_MARK - 1)`, and the bit 34 is `CALLED_MARK`. `Tuple` is an abstract

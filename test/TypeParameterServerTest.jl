@@ -1334,6 +1334,52 @@ end
     end
 end
 
+# Only the run selects a method of a function that is a value, so the check itself asks for the general codes behind the value.
+@testset "an error in a general code that only a function as a value reaches stands in the method, in both servers" begin
+    start = """
+        struct Row{T}
+            items::Vector{T}
+        end
+        function open_it(value)::Any
+            return value
+        end
+        """
+    plain = "function get_item(row::Row{T}, place::Int = 1)::Int where {T}\n    return row.items[place]\nend\n"
+    number = "function get_item(number::Int, place::Int)\n    return number\nend\n"
+    line = "keeps(get_item, no_outside_effect)\n"
+    found = "for a call that selects in the run: "
+    is_blocked(answer) = contains(answer, "\"blocked\": [{\"test\": \"test_open()\", ") && !contains(answer, "fault in the server")
+    for call in ("chosen(Row([1, 2]), 2) == 2", "chosen(Row([1, 2])) == 1")
+        with_both_servers() do ask
+            answer = ask("set"; input = start * plain * line * "function test_open()\n    chosen = open_it(get_item)\n    return $call\nend\n")
+            @test (call, contains(answer, found), contains(answer, "\"blocked_count\": 1, ")) == (call, true, true)
+            @test (call, is_blocked(ask("test"))) == (call, true)
+        end
+    end
+    # The method with type parameters comes after the function that has the value, and goes again.
+    with_both_servers() do ask
+        answer = ask("set"; input = start * number * line * "function test_open()\n    chosen = open_it(get_item)\n    return chosen(7, 2) == 7\nend\n")
+        @test contains(answer, "\"errors\": [], \"blocked_count\": 0, ") && contains(answer, "\"passed\": 1, ")
+        answer = ask("set"; input = plain)
+        @test contains(answer, found) && contains(answer, "\"blocked_count\": 1, ")
+        @test is_blocked(ask("test"))
+        # With an error in the method itself, the answer shows only this one. The error of the general code comes back with the repair of the method.
+        answer = ask("set"; input = "function get_item(row::Row{T}, place::Int = 1)::Int where {T}\n    return find_nothing(row)\nend\n")
+        @test contains(answer, "there is no function or struct find_nothing") && !contains(answer, found)
+        @test contains(ask("set"; input = plain), found)
+        answer = ask("delete", "get_item(Row, Int)")
+        @test contains(answer, "\"errors\": [], \"blocked_count\": 0, ") && contains(ask("test"), "\"passed\": 1, ")
+    end
+    # After the edit of the struct, the method has an error. The general code for the struct before can still stand in the store, and the answer about the test names the method.
+    with_new_server(mktempdir()) do send
+        limited = "function get_item(row::Row{T}, place::Int = 1) where {T<:AbstractString}\n    return row.items[place]\nend\n"
+        send("set", "main"; input = start * limited * "function test_open()\n    chosen = open_it(get_item)\n    return chosen(Row([1, 2]), 2) == 2\nend\n")
+        answer = last(send("set", "main"; input = "struct Row\n    items::Vector{Int}\nend\n"))
+        @test contains(answer, "Row has no type parameters") && !contains(answer, found)
+        @test contains(last(send("test", "main")), "\"blocked\": [{\"test\": \"test_open()\", \"error_in\": \"get_item(Row{<:AbstractString}, Int)\"}]")
+    end
+end
+
 # No answer about a function says where it puts a value of a struct into the place of an open type, so the check walks through the descriptions of the types that the code names.
 @testset "an error in a general code that only the call of a struct reaches stands in the method, in both servers" begin
     start = """
@@ -1378,6 +1424,34 @@ end
         @test contains(answer, found) && contains(answer, "\"blocked_count\": 1, ")
         @test is_blocked(ask("test"))
         @test is_good(ask("delete", "(::Taker)(Row)"))
+    end
+end
+
+# The test needs `find_number`, which has an error, so the code of its closure is made for no run, and the check must ask for the slots that the closure calls. The method has an error too, and the
+# call without `place` is a small code with an error of its own.
+@testset "the errors behind the closure of a blocked function are the same in a new program and after edits, in both servers" begin
+    start = """
+        struct Row
+            items::Vector{Int}
+        end
+        function get_item(row::Row{T}, place::Int = 1) where {T}
+            return row.items[place]
+        end
+        function apply_to(number, by)
+            return by(Row([1, 2]))
+        end
+        function test_open()
+            return apply_to(find_number(), (row::Row) -> get_item(row)) == 1
+        end
+        """
+    wrong = "function find_number()\n    return lost\nend\n"
+    list_all_errors(answer) = match(r"\"errors\": \[.*?\], \"blocked_count\": \d+"s, answer).match
+    # Each answer is the same in both servers.
+    with_both_servers() do ask
+        errors = list_all_errors(ask("set"; input = start * wrong))
+        @test contains(errors, "there is no variable or constant lost") && contains(errors, "Row has no type parameters")
+        ask("set"; input = "function find_number()\n    return 1\nend\n")
+        @test list_all_errors(ask("set"; input = wrong)) == errors
     end
 end
 
