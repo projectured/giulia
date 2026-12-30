@@ -450,6 +450,11 @@ function list_new_names(names::TextTable, variable::Node)
     return [variable.name]
 end
 
+# Whether a part of a node is a scope of its own: the block of a loop, and each block of a `try`.
+function is_scope_part(node::Node, index::Int)
+    return node.kind == NODE_TRY || index == 2 && (node.kind == NODE_FOR || node.kind == NODE_WHILE)
+end
+
 # Add the new variables of a `local`. For the check, it has only one.
 function collect_local_names!(found::Vector{Int}, names::TextTable, node::Node)
     if node.name != 0

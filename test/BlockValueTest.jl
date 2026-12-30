@@ -445,6 +445,59 @@ const BLOCK_PROGRAM = """
         return join_texts(parts, "; ")
     end
 
+    # A `local` hides a constant or a function with its name up to the end of its scope, also when the variable gets a second value.
+    const own_limit = 7
+    function own_size(count::Int)
+        return count + 40
+    end
+    function run_hidden(text::String)
+        count = ncodeunits(text)
+        parts = String[string(own_limit)]
+        for index in 1:3
+            local own_limit = index * count
+            if own_limit > 5
+                own_limit = 5
+            end
+            own_limit += 1
+            let own_limit = own_limit
+                own_limit += 10
+                push!(parts, string(own_limit))
+            end
+            for step in 1:index
+                own_limit -= step
+            end
+            push!(parts, string(own_limit))
+        end
+        while count < 9
+            local own_size
+            own_size = count + own_limit
+            own_size += 1
+            count = own_size
+        end
+        try
+            local own_limit = count
+            own_limit += 1
+            push!(parts, string(own_limit))
+            push!(parts, parts[100])
+        catch
+            local own_size = own_limit
+            own_size += 1
+            push!(parts, string(own_size))
+        finally
+            local (own_limit, own_size) = (count, 2)
+            own_limit += own_size
+            push!(parts, string(own_limit))
+        end
+        for index in 1:2
+            local own_size = index
+            change = () -> (own_size += own_limit; own_size)
+            push!(parts, string(change(), own_size))
+        end
+        add = value -> own_size(value) + own_limit
+        push!(parts, string(add(count), own_limit, own_size(1)))
+        return join_texts(parts, "; ")
+    end
+
     # The search for free memory runs while the values of a call wait for a block.
     function make_row(count::Int)
         row = String[]
@@ -484,7 +537,7 @@ const BLOCK_PROGRAM = """
 const BLOCK_TEXTS = ["", "a", "12", "1234", "hello world"]
 
 @testset "a block, an `if`, a `try` and an assignment give the values of stock Julia" begin
-    calls = [name => text for name in ("run_paths", "run_types", "run_assignments", "run_order", "run_try", "run_closures", "run_let", "run_local", "run_definitions") for text in BLOCK_TEXTS]
+    calls = [name => text for name in ("run_paths", "run_types", "run_assignments", "run_order", "run_try", "run_closures", "run_let", "run_local", "run_hidden", "run_definitions") for text in BLOCK_TEXTS]
     push!(calls, "run_memory" => "")
     for is_direct in (false, true)
         program = compile_program(string(CALL_LIBRARY, "\n", TEXT_FUNCTIONS, BLOCK_PROGRAM); is_direct)
