@@ -190,6 +190,20 @@ show_old(ask, branch, thing, version) = read_json_value(ask("show", branch, thin
             ask("collect")
             @test list_versions(ask("versions", "main", "wrap(Int)")) == [9 => []]
         end
+        # One branch has the first version, and the other one a later version with the same text. After the `collect`, the program with the first one comes from the program with the later one.
+        with_versions() do ask, refuse, edit
+            ask("set", "main", "--whole"; input = VERSIONED_PROGRAM), ask("branch", "one", "main"), ask("set", "one"; input = "const EXTRA = 1")
+            ask("set", "main"; input = make_wrap("Int", "x + 2")), ask("set", "main"; input = make_wrap("Int", "x + LIMIT"))
+            ask("merge", "main", "one"), ask("collect")
+            for thing in ("wrap(Int)", "wrap", "Row")
+                answer = ask("versions", "one", thing)
+                @test (thing, list_versions(answer)) == (thing, [1 => []])
+                @test (thing, contains(answer, "\"program\": 0")) == (thing, false)
+                @test (thing, contains(ask("show", "one", thing, "--version", "1"), "\"text\"")) == (thing, true)
+            end
+            @test list_versions(ask("versions", "main", "wrap")) == [3 => []] && contains(ask("show", "main", "wrap(Int)", "--version", "1"), "\"text\"")
+            @test edit("set", "one"; input = make_wrap("Int", "x + 5")) == ["wrap(Int) changed 1-4 function 1-4"]
+        end
     end
 
     @testset "a load numbers what the files changed, and a merge commit takes the versions of its parents" begin

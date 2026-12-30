@@ -8,10 +8,13 @@ using Giulia: FunctionDefinition, StructDefinition
 # The part of a thing with the number of its version, as in `server/Version.gl`.
 const PART_VERSION = 10
 
-"The versions of the definitions of a program, from those of its parent and its own rows. A definition without a row has version 1, and it is not here."
+"""
+The versions of the definitions of a program, from those of its parent and its own rows. A definition without a row has version 1, and it is not here. A `collect` that gives a program another parent
+writes the version 0 for a definition that has a row in the parent and none in the program.
+"""
 function read_versions(folder, number, parent_versions)
     rows = run_store_query(folder, "SELECT texts.text, version FROM changes JOIN texts ON texts.number = thing WHERE program = ? AND part = ?", number, PART_VERSION)
-    return merge(parent_versions, Dict{String,Int}(thing => version for (thing, version) in rows))
+    return merge(parent_versions, Dict{String,Int}(thing => max(version, 1) for (thing, version) in rows))
 end
 
 "The number of the function or the type of a method, or `nothing` for a function of the language and for each other definition."

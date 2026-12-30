@@ -415,6 +415,16 @@ function count₈₃₀₄(test::F, text::S)::Int where {F<:Function, S<:Union{S
     return total
 end
 
+# How often a character or a text stands in another text. With `overlap`, the next place can start inside of the one before.
+function count₈₃₀₄(pattern::P, text::S;
+                   overlap::Bool = false)::Int where {P<:Union{Char,String,SubString{String}},
+        S<:Union{String,SubString{String}}}
+    if pattern isa Char
+        return count(==(pattern), text)
+    end
+    return length(findall(pattern, text; overlap))
+end
+
 # The parts of a text between the places of another text.
 function split₇₁₉₇(text::S, separator::T; limit::Int = 0,
                    keepempty::Bool = true)::Vector{SubString{String}} where {S<:AbstractString,

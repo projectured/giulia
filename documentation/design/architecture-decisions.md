@@ -5150,8 +5150,9 @@ on 2026-12-24. The points below are proposals of the assistant. [language.md](..
 - **`resize!` makes an array longer when its items are only bits,** and each new place has the value 0. The owner approved this on 2026-12-29, because the package JSON makes its list of bytes longer with it. Julia gives any bits there, so no
   right program can see a difference. An array of texts, structs or open values can not become longer: the language has no step that adds a place without a value to an array, and `push!` needs an item.
 - **`resize!` to a shorter array first gives a place without an item some value of the array,** because `pop!` reads the item that it removes.
-- **The keywords `lt` and `by` of `sort!` are open values,** because the value of a keyword gives a type parameter no type. So each comparison puts its items into boxes. 200,000 items take 75 ms, where Julia takes 4 to 6 ms, and 150 ms with
-  `by`, where Julia takes 15 ms. The cells sort a few dependencies at a time. The type parameters of keywords make this better, and not a second sort.
+- **The keywords `lt` and `by` of `sort!` are open values,** because the value of a keyword gives a type parameter no type. So each comparison with `by` or `lt` puts its items into boxes. A sort of 200,000 items with
+  `by` takes 150 ms, where Julia takes 15 ms. The cells sort a few dependencies at a time. The type parameters of keywords make this better, and not a second sort. Without `by` and `lt`, the same sort gets the exact value `Forward` or `Reverse`
+  ([decision 329](#329-an-order-is-a-value-with-a-plain-name)), and its code has no box.
 - **Rejected:** `eachindex(items)` as an array of the places. It makes an array for each loop, and `eachindex(items) == 1:length(items)` is `true` in Julia. Also rejected: `in` as a function of the language with a rule for arrays, because then a program can
   not add a method for its own set without one more rule.
 - **Cost:** the numbers of the names behind `isbits` moved by one.
@@ -7493,6 +7494,20 @@ proposal of the assistant.
 - **Rejected: the text of the call as the person wrote it.** A rename changes names in the call, and a merge joins two versions of it. Both work on the tree.
 - **Shown by:** "a macro gets the tree of Julia for each form of a function, also from the printed text" in [WrittenCodeTest.jl](../../test/WrittenCodeTest.jl), `test_function_without_a_name_in_code_for_a_macro_keeps_its_form` in [MacroTest.gl](../../test/MacroTest.gl),
   `test_shown_forms_of_functions_change_nothing` in [MacroServerTest.gl](../../test/MacroServerTest.gl), and the comparison `printer`, which compares the form of each function in random texts with macros.
+
+## 329. An order is a value with a plain name
+
+**The owner** agreed on 2026-12-30 ("yes, Way 1"). [The plan](../../plan/done/an-order-is-a-value.md) has the steps.
+
+- **What it says:** the library has the values of `Base.Order` of Julia: `Forward`, `Reverse`, `By`, `Lt`, `Perm` and the functions `lt`, `ord` and `ordtype`. The functions that sort and search take one as their keyword `order`. They compare two items only with
+  `lt(order, a, b)`, so a program gives an order of its own with a type below `Ordering` and a method of `lt`.
+- **The names are plain** until Giulia has [namespaces](#322-a-name-belongs-to-a-namespace-and-each-definition-has-versions). Then they move to `Base.Order`. Until then, a program with the library can not use them for its own things.
+- **Why now:** 219 methods of DataFrames and the 17 packages below it need only these names, and 214 of them get a text in Giulia with them. No Julia source of the owner has an own `By`, `Lt`, `Perm`, `Forward`, `Reverse`, `ord` or `lt`.
+- **The keywords of a sort go into one struct,** `KeywordOrder`, because the body of a method with keywords knows no exact type of their values. So only the calls of `by`, `lt` and an order of the program are open. A sort without `by`, `lt` and `order` gets the exact value `Forward` or
+  `Reverse`. **Rejected:** the combined order as an open value. A sort then needs 3.8 times the instructions, and an executable with a sort is 174 kB larger.
+- **Cost:** an executable with a sort or a search is 13 kB larger (3.3 %), because an order of the program can be each order. One with `sortperm` of a list of an open type is 4.5 % larger. The owner accepted both. The load of the library needs 1.8 % more, with the five small functions of the same branch (2026-12-30).
+- **Rejected: wait for the namespaces.** The 219 methods would wait too, and the move of a name is a small step then.
+- **Shown by:** [OrderValueTest.jl](../../test/OrderValueTest.jl).
 
 ## 330. A call that never comes back can stand in the place of a value
 

@@ -56,7 +56,9 @@ const TEXT_PROGRAM = """
         results = Any[findfirst(other, text), findfirst(wanted, part), findfirst(character, text), findfirst(character, part), findfirst(is_mark, text), findfirst(is_mark, part), findlast(other, text),
                       findlast(wanted, part), findlast(character, text), findlast(character, part), findlast(is_mark, text), findlast(is_mark, part), findall(is_mark, text), findall(==(character), part),
                       findall(other, text), findall(wanted, part), findall(other, text; overlap = true), findfirst(open_value(other), open_value(text)), findlast(open_value(character), open_value(part)),
-                      findall(open_value(is_mark), open_value(text)), findall(open_value(other), open_value(part); overlap = true)]
+                      findall(open_value(is_mark), open_value(text)), findall(open_value(other), open_value(part); overlap = true),
+                      (count(other, text), count(wanted, part), count(other, part; overlap = true), count(character, text), count(character, part; overlap = true)),
+                      (count("", text), count(other, ""), count("", ""; overlap = true), count(open_value(other), open_value(part)), count(open_value(character), open_value(text); overlap = true))]
         texts = String[]
         for result in results
             push!(texts, string(result))
