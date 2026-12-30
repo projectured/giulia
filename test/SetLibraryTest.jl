@@ -609,8 +609,12 @@ const KEPT_KEY_CALLS = [
     "items = Set{Int}()\nadded = 0\nfor number in 1:500\n    if !in!(number % 100, items)\n        added = added + 1\n    end\nend\nreturn string(added, length(items))";
     "items = Set([1])\nreturn string(sizehint!(items, 100) === items, length(items), sizehint!(Set{String}(), 0), sizehint!(IdSet{Int}(), 5) === nothing)"]
 
+# The key of a dictionary is the object that `getkey` gives, also for an equal key of another type.
+const GET_KEY_CALLS = ["getkey(Dict(\"a\" => 1), \"a\", nothing)", "getkey(Dict(\"a\" => 1), \"b\", nothing)", "getkey(Dict(\"a\" => 1), SubString(\"xa\", 2), 0)", "typeof(getkey(Dict(\"a\" => 1), SubString(\"xa\", 2), 0))", "getkey(Dict(1 => 2), 1.0, \"none\")",
+                       "getkey(Dict{Any,Any}(1.0 => 2), 1, \"none\")", "getkey(Dict{String,Int}(), \"a\", 'd')"]
+
 # One program for all of them, because each program with the library costs much.
-@testset "the union of lists, a key that a set gets when it does not have it, and a key that a collection can not take" begin
-    bodies = [["result = $call\nreturn string(result, typeof(result))" for call in UNION_CALLS]; KEPT_KEY_CALLS; WRONG_KEY_BODIES]
+@testset "the union of lists, a key that a set gets when it does not have it, the key of a dictionary, and a key that a collection can not take" begin
+    bodies = [["result = $call\nreturn string(result, typeof(result))" for call in UNION_CALLS]; KEPT_KEY_CALLS; write_body.(GET_KEY_CALLS); WRONG_KEY_BODIES]
     @test compare_bodies(CALL_LIBRARY * read_groups("iterator.gl"), "", bodies; julia_head = "using Base: IdSet\n") == []
 end

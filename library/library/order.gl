@@ -136,8 +136,8 @@ function ordtype₉₆₆₅(order::By{T,O}, items::A)::Type where {T, O, A<:Abs
     end
 end
 
-function ordtype₉₆₆₅(order::O, items::A)::Type where {O<:Ordering, A<:AbstractVector}
-    return eltype(items)
+function ordtype₉₆₆₅(order::O, items::A)::Type where {O<:Ordering, T, A<:AbstractVector{T}}
+    return T
 end
 
 # The order that the keywords of a sort describe. The body of a method with keywords knows only their written types, so the functions and the order are open values here. Everything around

@@ -27,8 +27,9 @@ Packages of Julia name such a value in their types and in their methods, for exa
   - *Three sorts of 20,000 numbers* in an executable need 48 M instructions in place of 283 M, and `sortperm` 87 M in place of 658 M. With `by` or `lt` the number stays (3 % less and 2.5 % more).
   - *An executable with a sort or a search is 13 kB larger* (404,513 to 417,825 bytes, 3.3 %), because an order of the keyword `order` can be each order, so each method of `lt` stands in it. With `sortperm` of a known list it is 125 kB smaller.
   - A sort of a known list is not larger only when the value of a keyword gives a type parameter its type. That is a change of the compiler.
-- [ ] **5. The count:** how many of the methods work. A new count of the converter on 2026-12-30, with DataFrames and the 17 packages below it, found 219 methods that need only these names. With this library, 214 of them get a text in Giulia: 4 of the others name the
-  type `Reverse` of `Base.Iterators`, and 1 adds a method to `Perm`. How many of the texts Giulia accepts is not measured yet.
+- [x] **5. The count:** how many of the methods work. A new count of the converter on 2026-12-30, with DataFrames and the 17 packages below it, found 219 methods that need only these names. With this library, 214 of them get a text in Giulia: 4 of the others name the
+  type `Reverse` of `Base.Iterators`, and 1 adds a method to `Perm`. The edit accepts 84 of the 214 texts, and no error is about the order values. 96 texts have no error of their own, but call something that is refused or missing. 30 name something of the package that has no text yet, 3 are refused for
+  another cause, and 1 was not sent. No method ran.
 
 ## Facts of the implementation
 
