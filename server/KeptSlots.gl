@@ -1,0 +1,198 @@
+# The slots of an executable after a small change. The lists of the last build stay when only bodies of functions changed, when functions of new names came, and when each changed function still gives a
+# value of the same type and its code still names what it brought into the lists. The new code can then only add functions that it calls. In each other case the build searches again (`find_executable_slots`). Both ways give the same slots, so a rule
+# here that is too careful costs time and never gives a wrong file.
+
+function make_no_slots()
+    return ExecutableSlots(Int[], Int[], Int[], 0, make_number_map(), make_number_map(), Int[], make_number_map(), make_number_map(), false)
+end
+
+# The slots of a kept build with what the changes since then add, or no slots when the build must search again. `starts` has the slots that the run starts with, which are the same in both builds.
+function find_kept_slots!(bound::BoundProgram, kept::KeptBuild, changes::ProgramChanges, starts::Vector{Int})
+    if !changes.keeps_slots || !kept.can_stay
+        return make_no_slots()
+    end
+    program = bound.program
+    listed = load_names!(program, kept.slots)
+    changed = Int[]
+    if changes.has_changes
+        for index in 1:length(listed)
+            slot = listed[index]
+            if find_question_answer!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot) != kept.entries[KEPT_ENTRY_SIZE * (index - 1) + 2]
+                if !is_plain_slot(program.names, slot) && !is_open_call(program, slot) || !has_same_result(changes.old_bound.program, kept.slots[index], program, slot)
+                    return make_no_slots()
+                end
+                push!(changed, slot)
+            end
+        end
+    end
+    slots = read_kept_slots!(program, kept, listed, starts)
+    if !add_changed_slots!(program, slots, changed) || !has_same_left_out(changes.old_bound, bound, slots, changed)
+        return make_no_slots()
+    end
+    return slots
+end
+
+# Whether a slot needs only what its code names (`read_code!`). Each other slot has a rule of its own, which can need more: the code of an open call needs methods for the types that the program makes.
+function is_plain_slot(names::TextTable, slot::Int)
+    return !has_slot_start(names, slot, SELECT_SLOT_START) && !has_slot_start(names, slot, METHODS_SLOT_START) && !has_slot_start(names, slot, PROPERTIES_SLOT_START) &&
+           !has_slot_start(names, slot, HAS_SLOT_START) && !has_slot_start(names, slot, FORMS_SLOT_START) && !has_slot_start(names, slot, ENDED_SLOT_START) &&
+           !is_type_slot(names, slot) && !is_type_list_slot(names, slot)
+end
+
+# Whether a slot has the code of an open call. This code has a copy of each small method, so another body of such a method changes it. The methods of the call stay as long as no method comes or goes.
+function is_open_call(program::Program, slot::Int)
+    return has_slot_start(program.names, slot, SELECT_SLOT_START) && !is_property_call(program, get_inner_slot(program.names, slot))
+end
+
+# Whether the function in a slot gives a value of the same type as in the program of the kept build, where the name of the slot is loaded by its number. An open call counts the type of the result of
+# each method as made, and its own code does not show each change of an open type.
+function has_same_result(old_program::Program, number::Int, program::Program, slot::Int)
+    return find_question_text!(old_program, ASK_RESULT_TYPE, load_name!(old_program, number)) == find_question_text!(program, ASK_RESULT_TYPE, slot)
+end
+
+# The slots of a kept build. `listed` has its slots in the order of its entries.
+function read_kept_slots!(program::Program, kept::KeptBuild, listed::Vector{Int}, starts::Vector{Int})
+    slots = ExecutableSlots(copy(starts), load_names!(program, kept.ended), Int[], kept.table_count, make_number_map(), make_number_map(), Int[], make_number_map(), make_number_map(), true)
+    for index in 1:length(listed)
+        if !has_number(starts, listed[index])
+            push!(slots.reached, listed[index])
+        end
+        load_reason!(program, slots.kept, listed[index], kept.reasons[2 * index - 1])
+        load_reason!(program, slots.named, listed[index], kept.reasons[2 * index])
+    end
+    for index in 1:div(length(kept.types), KEPT_TYPE_SIZE)
+        place = KEPT_TYPE_SIZE * (index - 1)
+        type = load_name!(program, kept.types[place + 1])
+        push!(slots.types, type)
+        load_reason!(program, slots.made, type, kept.types[place + 2])
+        load_reason!(program, slots.outer, type, kept.types[place + 3])
+    end
+    return slots
+end
+
+function load_reason!(program::Program, reasons::NumberMap, name::Int, number::Int)
+    if number > 0
+        set_value!(reasons, name, load_name!(program, number))
+    elseif number == KEPT_REASON_OTHER
+        set_value!(reasons, name, REASON_OTHER)
+    end
+    return
+end
+
+# Add the slots that some changed codes need, and those that the new slots need. Return false when a code needs more than new functions, or when one does not need any more what it brought.
+function add_changed_slots!(program::Program, slots::ExecutableSlots, changed::Vector{Int})
+    needs = SlotNeeds[]
+    waiting = copy(changed)
+    index = 0
+    while index < length(waiting)
+        index = index + 1
+        slot = waiting[index]
+        if index > length(changed) && !is_plain_slot(program.names, slot)
+            return false
+        end
+        code = find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)
+        if code == ""
+            return false
+        end
+        direct = read_code_slots(program, code)
+        needed = find_slot_needs(program, slot, direct)
+        while !has_each_answer!(program)
+            needed = find_slot_needs(program, slot, direct)
+        end
+        if !has_needed_types(program, slots, needed)
+            return false
+        end
+        for kept in needed.kept
+            if find_value(slots.kept, kept) == 0
+                set_value!(slots.kept, kept, slot)
+                push!(slots.reached, kept)
+                push!(waiting, kept)
+            end
+        end
+        push!(needs, needed)
+    end
+    return keeps_reasons(slots, changed, needs)
+end
+
+# Whether the lists have each type that a code needs. With a new type, each open call can need more methods.
+function has_needed_types(program::Program, slots::ExecutableSlots, needs::SlotNeeds)
+    for slot in needs.named
+        if find_value(slots.named, slot) == 0
+            return false
+        end
+    end
+    for type in needs.made
+        if is_type_of_values(program, type) && find_value(slots.made, type) == 0 || find_value(slots.outer, type) == 0
+            return false
+        end
+    end
+    for name in needs.made_names
+        if find_value(slots.made, name) == 0
+            return false
+        end
+    end
+    return true
+end
+
+# Whether each changed code still needs what it brought into the lists. `needs` has the needs of the slots of `changed` in front. The reason of another entry is a code that did not change.
+function keeps_reasons(slots::ExecutableSlots, changed::Vector{Int}, needs::Vector{SlotNeeds})
+    if length(changed) == 0
+        return true
+    end
+    places = make_number_map()
+    for index in 1:length(changed)
+        set_value!(places, changed[index], index)
+    end
+    for slot in slots.reached
+        kept = find_value(slots.kept, slot)
+        if kept != 0 && find_value(places, kept) != 0 && !has_number(needs[find_value(places, kept)].kept, slot)
+            return false
+        end
+        named = find_value(slots.named, slot)
+        if named != 0 && find_value(places, named) != 0 && !has_number(needs[find_value(places, named)].named, slot)
+            return false
+        end
+    end
+    for type in slots.types
+        made = find_value(slots.made, type)
+        if made != 0 && find_value(places, made) != 0 && !has_needed_type(needs[find_value(places, made)], type)
+            return false
+        end
+        outer = find_value(slots.outer, type)
+        if find_value(places, outer) != 0 && !has_needed_type(needs[find_value(places, outer)], type)
+            return false
+        end
+    end
+    return true
+end
+
+function has_needed_type(needs::SlotNeeds, type::Int)
+    return has_number(needs.made, type) || has_number(needs.made_names, type)
+end
+
+# Whether the changed codes of open calls name the same slots as before that the file does not hold, such as those of a method for a type that the program never makes. The table of the file has a
+# place for each of them.
+function has_same_left_out(old_bound::BoundProgram, bound::BoundProgram, slots::ExecutableSlots, changed::Vector{Int})
+    for slot in changed
+        if is_open_call(bound.program, slot)
+            old = list_left_out(old_bound, move_name(bound, old_bound, slot), bound, slots)
+            new = list_left_out(bound, slot, bound, slots)
+            if !has_same_numbers(sort_numbers(old), sort_numbers(new))
+                return false
+            end
+        end
+    end
+    return true
+end
+
+# The slots that the code of an open call names in a program and that the lists do not have, with their names in the program of the lists.
+function list_left_out(call_bound::BoundProgram, call::Int, bound::BoundProgram, slots::ExecutableSlots)
+    left_out = Int[]
+    for named in read_code_slots(call_bound.program, find_question_text!(call_bound.program, ASK_DIRECT_CODE, call))
+        slot = move_name(call_bound, bound, named)
+        if find_value(slots.kept, slot) == 0 && find_value(slots.named, slot) == 0 && !has_number(left_out, slot)
+            push!(left_out, slot)
+        end
+    end
+    return left_out
+end

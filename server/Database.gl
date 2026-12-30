@@ -130,6 +130,17 @@ function read_numbers_column(statement::Int, column::Int)
     return numbers
 end
 
+function bind_bytes!(statement::Int, place::Int, bytes::Vector{UInt8})
+    ccall((:sqlite3_bind_blob, SQLITE), Int32, (Int, Int32, Ptr{UInt8}, Int32, Int), statement, Int32(place), bytes, Int32(length(bytes)), -1)
+end
+
+function read_bytes_column(statement::Int, column::Int)
+    count = Int(ccall((:sqlite3_column_bytes, SQLITE), Int32, (Int, Int32), statement, Int32(column - 1)))
+    bytes = Vector{UInt8}(undef, count)
+    ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Int, Int), bytes, ccall((:sqlite3_column_blob, SQLITE), Int, (Int, Int32), statement, Int32(column - 1)), count)
+    return bytes
+end
+
 # The same list with its own 4 bytes for each number, for the long lists of the runs of the tests.
 function read_words_column(statement::Int, column::Int)
     count = div(Int(ccall((:sqlite3_column_bytes, SQLITE), Int32, (Int, Int32), statement, Int32(column - 1))), 4)
