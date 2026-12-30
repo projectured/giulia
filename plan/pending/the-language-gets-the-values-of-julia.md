@@ -1078,6 +1078,19 @@ question of the session "Giulia operation functions" whether it can build this o
   - **361:** `find_place((value, 1), hide([(1, 1)]))` ran the wrong method for `find_place(pair::T, list::Vector{S}) where {S, T<:S}`, and `S[first]` in such a method made an array of the type `Union{Int64, Tuple{Any, Int64}}`.
   - **The common cause of 347, 348, 349 and 361:** a place selected its method in the edit with the type `Tuple{Any,Int}`, and did not see that the value can have a narrower type. A comparison of 50 places with stock Julia found them. Each place now opens the tuple with one function (`open_tuple_types`), or refuses it.
 
+**The checks of 224027fa2,** on 2026-12-30, beside `main` at 4c5b16871:
+
+- **Near tests:** 37 files with 4,949 checks pass. The repair of 344 alone on `main` passes `TypeSelectionTest` and `StructFunctionTest`, and without it the new test ends with signal 11.
+- **Machine code:** 58,812 codes of 118 forms of programs. The compiler, with 4,335 codes, has no difference, and so has a program with an own `getindex` and `setindex!` for `Tuple{Int,Int}`. 18 codes differ, each in the traced and in the `direct` form: 13 selections of the library
+  and 5 of random programs. Each of them can meet a tuple, or a type parameter that ties one.
+- **The source of the compiler:** 75,702 → 75,870 lines, and 3,579,754 → 3,588,046 bytes as one text (+0.23 %).
+- **The compiler compiles its own source,** with one search thread and fixed addresses. For the source of `main`, both compilers search 11 times for free memory, and the instructions go from 18,196 to 18,203 million (+0.04 %). The source of the branch needs 12 searches with both
+  compilers, and 19,094 and 19,100 million instructions. So the row of the record gets about 5.0 % more, from one more search for a source that is 0.23 % longer. For the source of 2bb1785, both compilers search 2 times, and the instructions grow by 0.04 %.
+- **Random comparisons:** `type-parameters` with the seeds 53002, 53003, 54000, 54002 and 55000 to 55004, and `list-arguments`, `keyword-lists`, `properties`, `programs` and `numbers` with 4 rounds each from the seed 56000, have no difference. Two more seeds do not pass:
+  - **54001,** and 52003 before the last change, find only fault 324, which is on `main` too. Its smallest program has the methods `pick(value::Union{Nothing,Type{<:Item}})` and `pick(value::Type{<:Union{Item,String}})`, with `struct Label <: Item end`. `pick(Label)` has no winner in Julia,
+    and Giulia runs the first method. The branch `fault-328` refuses it.
+  - **55005** ends with a fault of the generator of `compare_tuple_selections`: it writes the limit `<:Union{Nothing,S}`, which the language refuses on purpose. This is open.
+
 #### How step 2 of part 6.2b is built
 
 **The owner, 2026-12-27, 20:39:** "Yes", to the question "Can "Giulia executable" build the exact type of a tuple now, both halves, on a branch of Giulia with one new seed?" The two halves are `typeof` of a tuple that only the run

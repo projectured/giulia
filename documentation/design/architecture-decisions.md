@@ -7096,6 +7096,6 @@ A tuple in the place of an open type has the type number of `Tuple` or of `Named
 - **Rejected: the number of the exact type of the tuple as the key.** Each list of types would then make a type and leave a row.
 - **Rejected: a stop of the run without a comparison.** A program that the edit takes would then end at a call that Julia can do.
 - **What it costs.** A call that can not meet such a tuple has the same machine code as without this decision. So has the whole compiler, with 4,335 codes, and a grid with an exact index `(row, column)`. In the library, 13 of 3,867 codes differ: the
-  selections of `convert` and of `StepRange` for values of open types. A call that can meet a tuple also stores the addresses of its values, which costs 1.8 ns for a value that is no tuple. A call that compares the parts needs 250 ns for 3 methods, and 400 ns
-  for `same(first::T, second::T)` with two tuples (2026-12-30, 10,000,000 calls each).
+  selections of `convert` and of `StepRange` for values of open types. A call that can meet a tuple also stores the addresses of its values. For a value that is no tuple, 30,000,000 calls of `same(first::T, second::T)` need 171 to 177 ms, and 169 to 176 ms without this
+  decision, so this has no cost that can be measured. A call that compares the parts needs 240 to 260 ns for 3 methods, and 440 ns for `same(first::T, second::T)` with two tuples (2026-12-30, 10,000,000 calls each).
 - **Shown by:** [TupleSelectionTest.jl](../../test/TupleSelectionTest.jl): each form of a call beside stock Julia, random methods with random tuples, 10,000 lists of types, and the kept results of tests in both servers; and the random comparison `type-parameters`.
