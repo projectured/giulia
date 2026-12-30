@@ -514,7 +514,8 @@ By default, all changes are merged. To merge only some of them:
                           not an option is such a name
   --known                 merge only definitions that both branches have
   --with-used             also bring what the merged definitions use and <into>
-                          does not have
+                          does not have, and the methods that they reach through
+                          functions that both branches have
   --replace               with --only, take the version of <from> even if <into>
                           changed the definition too
 
