@@ -60,9 +60,10 @@ The rule needs the branch `variables-of-blocks` (decision 324, fault 346). Witho
 - [x] **The word for the land:** "Lands: I approve" (2026-12-30, 14:09 UTC). The question named the memory of a compiler round (+2.6 %) and the memory of one of 16 programs (+20 kB, 12 %).
 - [ ] **The land** is a part of `language-repairs`, with `later-repairs`, `macro-prints` and `open-field-is-any`. That branch makes the one seed and the one exact run.
 
-## 6. Fault 420: a variable that gets the exception of a `catch` keeps its older type
+## 6. Fault 405: a variable that gets the exception of a `catch` keeps its older type
 
-The fault is older than this branch. The random programs of the adversarial tests found it on 2026-12-30.
+The fault is older than this branch. The random programs of the adversarial tests found it, and those of nested scopes found it again. The commit 8e12ef870 names it 420, and it is the same fault.
+The branch `caught-name-is-assigned` repaired it in the same three functions. Its test and its sentence in decision 102 are in this branch, so it needs no land of its own.
 
 ```julia
 b = 5
@@ -78,5 +79,5 @@ measure(b)              # Julia: the exception. The compiler: the address of the
 - **The cause:** after a loop and after each part of a `try`, the check gives each variable its type from before, and then its whole type to each variable that the block gives a value (`forget_assigned_types!`). This walk
   looked only at assignments, and not at the name of a `catch`. The same gap was in `assigns_variable` and `return_assigned_types!`, which the check of `b isa Int && (try … catch b … end)` uses.
 - **The repair:** `gives_variable` and `list_given_names` in `compiler/Node.gl` say which variables a node gives a value: an assignment, a `try` with a name, and a local function. The three walks use them.
-- **The word of the owner:** "Yes" (2026-12-30, 22:03 UTC) to a repair inside `language-repairs` that lands with that branch.
-- **The tests:** `BlockValueTest` runs 27 forms beside stock Julia, and `CheckerTest` looks at the type behind each kind of block.
+- **The word of the owner:** two times "Yes" on 2026-12-30: at 18:33 UTC to the repair of fault 405 with its land behind `language-repairs`, and at 22:03 UTC to a repair inside `language-repairs` that lands with that branch.
+- **The tests:** `BlockValueTest` runs 27 forms and 144 small functions beside stock Julia, and `CheckerTest` looks at the type behind each kind of block.
