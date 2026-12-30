@@ -2,7 +2,7 @@
 
 > **Status (2026-12-30):** approved by the owner, with the start of step 1. The owner and the assistant discussed the design on this day, and [section 2](#2-what-is-decided) has the decisions of the owner. All other
 > points are proposals of the assistant, which the owner approved with the plan. The session "Giulia live program copy" has the plan. The start of each later step and each land of code need a word of the owner.
-> **Step 1 has its results** on the branch `program-changes-probe` ([section 6.1](#61-the-results-of-step-1)). Nothing of its code is on `main`.
+> **Step 1 has its results** ([section 6.1](#61-the-results-of-step-1)). Its code is a probe on the local branch `program-changes-probe`, and nothing of it is on `main`. Step 2 waits for a word of the owner.
 
 ## 1. The goal
 
@@ -190,8 +190,8 @@ const COLORS = make_colors()        # 412: [1, 2]      413: ["red", "blue"]
 
 So each table has a list with one entry for each constant. An entry is the value, or a small number before the first use. This number names the version of the constant: both tables have the same number for a constant
 that did not change, and the new table gets another one for a constant that did. A first use gives the value to each table that has the same number, so an unchanged constant always is one object, also when its first
-use comes after the change. The code reads this list with one load, and with three before this plan. One function writes the first value into the tables: `change_constant_entries` of
-[ConstantValue.h](../../runtime/ConstantValue.h), which `keep_constant` calls at the end of the computation. An exception in the computation writes nothing.
+use comes after the change. The code reads this list with one load, and with three before this plan. One function writes the first value into the tables: `change_constant_entries` in
+`runtime/ConstantValue.h` of the probe, which `keep_constant` calls at the end of the computation. An exception in the computation writes nothing.
 
 ### 4.5 The calls that select their method in the run
 
@@ -232,7 +232,15 @@ Each step needs a word of the owner. Step 1 has it.
   that the program stands still. *Needs* the branch with `run_code`.
 - [ ] **Step 2: an edit from inside of the executable.** `edit_program` checks the edit, writes the version, and gives the list of the modified functions. *Done when* the version is equal to that of `giulia set`
   with the same text for 1,000 random edits, another agent edits the same store at the same time without a loss, and the plan has the time and the memory for an edit in the complete editor. *Needs* step 1, and steps 1
-  to 3 of the plan for eval on `main`.
+  to 3 of the plan for eval on `main`. The probe of step 1 showed what this step must also do:
+  - **The edit compiles all code that the change needs,** also each function that holds the number of a changed closure. The change itself compiles nothing. In the probe, the first change compiled them, and 1,000
+    changed closures held the program for 6.5 s.
+  - **The lists of a version do not stay in memory.** The process reads them from the store when a change needs them. In the complete editor, they would need up to 54 MB for each version (computed).
+  - **A list of the users of each slot** gives the functions that hold the number of a changed closure. The probe reads the text of each function of the version for it, which is too slow for the complete editor.
+  - **The new number of a changed closure holds for `run_code` too,** so an expression that comes after a change finds the closure of the version of now.
+  - **An old closure reads the first value of a scoped value of its own version,** as it does with a constant.
+  - **A function as a value has one type after a change,** so `typeof(f) === typeof(f)` holds between two versions.
+  - **Two closures of one place with other code are not equal with `===`,** also when the function that makes them has more than one code.
 - [ ] **Step 3: ProjecturEd changes a function that draws.** The window computes its picture again. *Done when* a changed color in the function that draws a circle is in the picture after the change and gone after the
   change back, and a document with edits that are not saved is the same before and after. *Needs* step 2.
 - [ ] **Step 4: the tools of the agent:** read a definition, find its callers, write an edit, and change to a version. *Done when* a test agent that follows a fixed script makes the edit of step 3 through the tools.
@@ -246,7 +254,7 @@ owner decides about a limit that does not hold.
 
 ### 6.1 The results of step 1
 
-The probe lies in `probe/program-changes/` of the branch, and the change of a version in `parser/ProgramChange.gl` and `runtime/NewCode.h`. The small program has about 4,800 functions, because it holds the
+The probe lies in `probe/program-changes/` of the local branch `program-changes-probe`, and the change of a version in `parser/ProgramChange.gl` and `runtime/NewCode.h` there. The small program has about 4,800 functions, because it holds the
 compiler. All times are from 2026-12-30, on a computer with other work.
 
 | *Done when* | Result |
@@ -283,7 +291,7 @@ compiler. All times are from 2026-12-30, on a computer with other work.
 - **So the change must start in the loop, between two frames.** When it starts in an operation, such as a call of a tool that runs in the frame, all functions of the frame wait, with their copies.
 - **A task that waits long keeps its functions.** The turn of the assistant is one: an agent in the window can not change the functions of its own turn before the turn ends.
 
-**What the probe does not solve:**
+**What the probe does not solve.** Step 2 has a point for each of them:
 
 - The search for the functions that hold the number of a closure reads the text of each function of the version. The complete editor needs a list of the users of a slot for it.
 - A closure of `run_code` that comes after a change does not know the new number of a changed closure.
