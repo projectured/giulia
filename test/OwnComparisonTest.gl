@@ -297,9 +297,9 @@ function check_forms_after_changed_method(name::String, half::Int)::Bool
 end
 
 # An error in the own method stands only there. It blocks the tests that can reach the method. A written result type hides the error from the types of the callers.
-function check_errors_in_own_method(name::String, ending::String)::Bool
+function check_errors_in_own_method(name::String, ending::String, half::Int)::Bool
     server = make_test_server()
-    table = make_own_table(name)
+    table = take_half(make_own_table(name), half)
     base = make_own_base(name)
     blocked = show_outcomes("", "", list_form_names(table, list_reaching_kinds(name)))
     slot = combine_texts([name, "(Label, Label): "])
@@ -380,34 +380,64 @@ function test_other_forms_after_changed_hash()
     return check_forms_after_changed_method("hash", 2)
 end
 
-function test_errors_in_own_equality()
+function test_first_errors_in_own_equality()
     declares(outside_effect)
-    return check_errors_in_own_method("==", "")
+    return check_errors_in_own_method("==", "", 1)
 end
 
-function test_errors_in_own_equality_with_result_type()
+function test_other_errors_in_own_equality()
     declares(outside_effect)
-    return check_errors_in_own_method("==", get_result_ending("=="))
+    return check_errors_in_own_method("==", "", 2)
 end
 
-function test_errors_in_own_isequal()
+function test_first_errors_in_own_equality_with_result_type()
     declares(outside_effect)
-    return check_errors_in_own_method("isequal", "")
+    return check_errors_in_own_method("==", get_result_ending("=="), 1)
 end
 
-function test_errors_in_own_isequal_with_result_type()
+function test_other_errors_in_own_equality_with_result_type()
     declares(outside_effect)
-    return check_errors_in_own_method("isequal", get_result_ending("isequal"))
+    return check_errors_in_own_method("==", get_result_ending("=="), 2)
 end
 
-function test_errors_in_own_hash()
+function test_first_errors_in_own_isequal()
     declares(outside_effect)
-    return check_errors_in_own_method("hash", "")
+    return check_errors_in_own_method("isequal", "", 1)
 end
 
-function test_errors_in_own_hash_with_result_type()
+function test_other_errors_in_own_isequal()
     declares(outside_effect)
-    return check_errors_in_own_method("hash", get_result_ending("hash"))
+    return check_errors_in_own_method("isequal", "", 2)
+end
+
+function test_first_errors_in_own_isequal_with_result_type()
+    declares(outside_effect)
+    return check_errors_in_own_method("isequal", get_result_ending("isequal"), 1)
+end
+
+function test_other_errors_in_own_isequal_with_result_type()
+    declares(outside_effect)
+    return check_errors_in_own_method("isequal", get_result_ending("isequal"), 2)
+end
+
+function test_first_errors_in_own_hash()
+    declares(outside_effect)
+    return check_errors_in_own_method("hash", "", 1)
+end
+
+function test_other_errors_in_own_hash()
+    declares(outside_effect)
+    return check_errors_in_own_method("hash", "", 2)
+end
+
+function test_first_errors_in_own_hash_with_result_type()
+    declares(outside_effect)
+    return check_errors_in_own_method("hash", get_result_ending("hash"), 1)
+end
+
+function test_other_errors_in_own_hash_with_result_type()
+    declares(outside_effect)
+    return check_errors_in_own_method("hash", get_result_ending("hash"), 2)
 end
 
 # The run process also selects a method with a type parameter for an open value. A type with an own equality needs its own `hash`.

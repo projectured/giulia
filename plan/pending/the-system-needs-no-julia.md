@@ -1195,7 +1195,7 @@ The number of parts is fixed. Each part ends with its tests green, the documents
     of the store and the edits of all helpers, so it comes after this land.
   - **The first try of the land was red** (2026-12-30, run 52653850626 of GitHub, part 3 of 4), and `main` did not change. Four test files had one test each that did not pass. No check was wrong. Two causes:
     - *A test has 1 s of processor time, and GitHub needs up to four times as long.* A run of all seven parts on the computer of the owner with a limit of 0.3 s in place of 1 s found the tests that come near it. These tests are now
-      two or more: the forms of an own comparison in `OwnComparisonTest.gl` (12 tests in place of 6), the values without a function of the language in `ExecutableValueTest.gl`, and the 200,000 calls of `TestFolderTest.gl`, which are four
+      two or more: the forms of an own comparison in `OwnComparisonTest.gl` (a table of forms is in two halves, so each test about it is two tests), the values without a function of the language in `ExecutableValueTest.gl`, and the 200,000 calls of `TestFolderTest.gl`, which are four
       requests. Each check stays. `test_profile_that_ends_in_last_run` counts the time of the clock, so its run is five times shorter. The limit stays.
     - *All files with the prepared store are in one of the four jobs of GitHub.* This job had 4,047 s of work and the smallest one 1,862 s, and four servers ran beside each other in it. `choose_files` now gives this job
       half as many of the other files, and `put_apart` puts three other files behind each of them. The computed work of the four jobs is 2,138, 1,997, 1,584 and 2,358 s.
@@ -1204,9 +1204,16 @@ The number of parts is fixed. Each part ends with its tests green, the documents
     - *The profile of a very short function gave fewer samples than the test wanted.* Each run is a new process, so 2,477 runs used the 10 s of the profile with 794 samples. The test with 1,000 samples now has a function that needs 6 ms, and
       a second test asks that a function shorter than the step of the samples has samples too.
     - *The runner hid the causes:* `explain` got no answer in 30 s, and the test file ended with this error. Now the outcome of each test that does not pass comes first (`explain_test`).
+  - **The second try was red too** (2026-12-30, run 52667549552, part 3 of 4): 36 of the 38 files of this part passed in 11 minutes, and `main` did not change. Two tests did not pass:
+    - *`test_forms_after_changed_equality` reached the 1 s.* The run with 0.3 s had named it and three others, and the assistant left them as they were. Now a run with 0.2 s, a fifth of the limit, gives the list, and each test
+      of this list is smaller: the errors in an own comparison are in two halves too, `test_agent_that_does_not_read` is two tests, and `test_old_reader_beside_edits` waits in longer steps.
+    - *`test_end_of_process_that_writes_results` looked at a wrong process.* It ends the process that writes the results of the tests, and it took the first process that holds the lock of the store. The process of the request
+      also holds this lock, for the short time in which it writes the edit. On a slow computer the test saw this one. The server was right. A trigger that makes the write of the edit slow gives the same error on the computer of the owner.
+      The test now takes a process that used 0.5 s of processor time while it held the lock (`wait_for_slow_writer`). All processes of such a small edit use at most 0.04 s together (40 edits), and the slow write of the test needs minutes.
+      So neither a slow computer nor a load changes which process the test finds, because both numbers are processor time.
   - **Six more files have tests in Giulia:** what an update of an instance keeps and refuses (`InstanceUpdateTest`, 59 tests, from the second half of `InstanceCommandTest.jl`), the uses of a field that only the run finds (`FieldUseTest`, 70,
     from the first half of `FieldNameServerTest.jl`), own operations (`OwnOperationTest`, 13, `OperationErrorTest`, 13, and `CallMethodTest`, 13, from `OperationServerTest.jl`), and the short forms (`ShortFormServerTest`, 2). A constant that
-    holds a struct is in `ComputedConstantServerTest.gl`, and a struct that becomes mutable is in `TypeQuestionServerTest.gl`. `server-tests` has 1,134 tests.
+    holds a struct is in `ComputedConstantServerTest.gl`, and a struct that becomes mutable is in `TypeQuestionServerTest.gl`. `server-tests` has 1,191 tests.
   - **The compiler and the checker, each apart.** A test can name the functions that the compiler checked again since a record of the store (`list_checked_since` in `CallMethodTest.gl`), and those whose machine code is new (`set_and_list` in
     `LanguageServerTest.gl`), as `measure_edit` of `EditCost.jl` does it.
   - **What did not move from these files.** To part 3: the two sets of `OwnPrintTest.jl` that ask stock Julia, and the towers of Hanoi of `NumberTextTest.jl`.

@@ -578,9 +578,8 @@ function send_words(server::TestServer, words::Vector{String})::Int
     return connection
 end
 
-# The answer is longer than what a connection holds. An agent that does not read it, or that leaves, stops no other request.
-function test_agent_that_does_not_read()
-    declares(outside_effect)
+# A server whose program has a text of a megabyte. The answer of `show` is longer than what a connection holds.
+function start_server_with_long_text()::TestServer
     server = start_test_server()
     set_main(server, make_example_text())
     text = "long long long long "
@@ -588,9 +587,15 @@ function test_agent_that_does_not_read()
         text = combine_texts([text, text])
     end
     change_good(server, "main", "set", String[], combine_texts(["const LONG = \"", text, "\"\n"]))
+    return server
+end
+
+# An agent that does not read its answer stops no other request.
+function test_agent_that_does_not_read()
+    declares(outside_effect)
+    server = start_server_with_long_text()
     shown = ask_good(server, ["show", "main"], "")
     holders = wait_for_holders(server, 1)
-    count = find_file_count(server)
     slow = send_words(server, ["show", "main"])
     check_parts(ask_server(server, ["show", "main", "wrap"]), ["function wrap"])
     # The copy of the holder that waits for the slow agent has the name `request`.
@@ -607,6 +612,17 @@ function test_agent_that_does_not_read()
         error("the slow agent got another answer")
     end
     close_file(slow)
+    end_test_server(server)
+    return true
+end
+
+# An agent that leaves before it has its answer stops no other request.
+function test_agent_that_leaves()
+    declares(outside_effect)
+    server = start_server_with_long_text()
+    shown = ask_good(server, ["show", "main"], "")
+    wait_for_holders(server, 1)
+    count = find_file_count(server)
     for words in [["show", "main"], ["list", "main"], ["show", "main", "wrap"]]
         for pause in [0, 1, 3]
             leaving = send_words(server, words)
