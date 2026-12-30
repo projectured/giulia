@@ -16,7 +16,7 @@ the first edit with its tests, the example	ms	time		10 %
 functions that the edit compiles, the example	count	exact		0 %	3	
 tests that the edit runs, the example	count	exact		0 %	3	
 from the edit to its results, 10000 functions, `advance` reaches all	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from the edit to its results, 10000 functions, `advance` reaches all, instructions	instructions	exact		1 %	265_281_385	the server has one processor since 2026-12-30, so that one commit gives one value; the record with 4 processors was 275_149_773
+from the edit to its results, 10000 functions, `advance` reaches all, instructions	instructions	exact		1 %	267_075_680	the server has one processor since 2026-12-30, so that one commit gives one value; the record with 4 processors was 275_149_773
 the first edit with its tests, 10000 functions, `advance` reaches all	ms	time		10 %		
 functions that the edit compiles, 10000 functions, `advance` reaches all	count	exact		0 %	3	
 tests that the edit runs, 10000 functions, `advance` reaches all	count	exact		0 %	3	
