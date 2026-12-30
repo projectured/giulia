@@ -110,15 +110,26 @@ function find_wrong_answer(send, branch, program)
     return code == 0 && found !== nothing && parse(Int, found[1]) == count_giulia_tests(program) ? nothing : answer
 end
 
-"Give a program of tests to its branch, and run its tests. Return what is wrong as texts, with the reasons of the first tests that do not pass."
+"Why a test does not pass, as the command `explain` says it. On a busy machine this command can need more than its time, and then the text says so."
+function explain_test(send, branch, test)
+    try
+        return last(send("explain", branch, test))
+    catch exception
+        exception isa ErrorException || rethrow()
+        return exception.msg
+    end
+end
+
+"Give a program of tests to its branch, and run its tests. Return what is wrong as texts, with the outcomes and the reasons of the first tests that do not pass."
 function find_branch_problems(send, program; options...)
     problems = give_files(send, program.branch, program.files; helpers = list_helper_files(program), options...)
     answer = find_wrong_answer(send, program.branch, program)
     answer === nothing && return problems
     push!(problems, "the program has $(count_giulia_tests(program)) tests, and the answer is $answer")
-    for found in Iterators.take(eachmatch(r"\{\"test\": \"([^\"]+)\"", answer), 5)
-        push!(problems, "why $(found[1]) does not pass: $(last(send("explain", program.branch, found[1])))")
-    end
+    wrong_tests = collect(Iterators.take(eachmatch(r"\{\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"", answer), 5))
+    # The runner shows only the start of a long line, so each outcome has a line of its own.
+    foreach(found -> push!(problems, "$(found[1]): $(found[2])"), wrong_tests)
+    foreach(found -> push!(problems, "why $(found[1]) does not pass: $(explain_test(send, program.branch, found[1]))"), wrong_tests)
     return problems
 end
 
