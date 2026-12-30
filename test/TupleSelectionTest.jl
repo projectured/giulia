@@ -455,6 +455,114 @@ end
     @test reads("name_kind(Any, Any)") && !reads("name_kind(Any, Int)") && !reads("count_items(Any, Any)") && reads("find_place(Any, Any)") && reads("find_place(Any, Vector{Int})")
 end
 
+# The code tests each value before the call. So a value has the written type when this one is exact, and it can stand in the place of an open tuple type.
+@testset "an `invoke` with a tuple whose types only the run knows" begin
+    program = """
+        function name_type(type)
+            return string(type)
+        end
+        function hide(value)::Any
+            return value
+        end
+        function count_all(rest::Tuple{Vararg{Int}})
+            return string("count ", length(rest), rest)
+        end
+        function count_all(rest)
+            return "other"
+        end
+        function find_union(pair::Union{Nothing,Tuple{Vararg{Int}}})
+            return string("union ", pair)
+        end
+        function find_pair(pair::Union{Nothing,Tuple{Int,Int}})
+            return string("pair ", pair)
+        end
+        function find_either(pair::Union{Tuple{Int,Int},Tuple{String,Int}})
+            return string("either ", pair)
+        end
+        function name_first(pair::Tuple{T,Int}) where {T}
+            return name_type(T)
+        end
+        function name_same(pair::Tuple{T,T}) where {T}
+            return name_type(T)
+        end
+        function name_limit(pair::T) where {T<:Tuple{Int,Int}}
+            return name_type(T)
+        end
+        function name_whole(pair::T) where {T}
+            return name_type(T)
+        end
+        function name_second(pair::Tuple{Vararg{Int}}, second::T) where {T}
+            return name_type(T)
+        end
+        function keep_whole(pair::T) where {T}
+            return string("whole ", pair)
+        end
+        function name_named(pair::T) where {T}
+            return name_type(T)
+        end
+        function ask_vararg(value)
+            return string(invoke(count_all, Tuple{Tuple{Vararg{Int}}}, (value, 2)), invoke(count_all, Tuple{Tuple{Vararg{Int}}}, hide((value, 2))))
+        end
+        function ask_vararg_exact(value)
+            return invoke(count_all, Tuple{Tuple{Int,Int}}, (value, 2))
+        end
+        function ask_whole(value)
+            return string(invoke(count_all, Tuple{Any}, (value, 2)), invoke(keep_whole, Tuple{Any}, (value, 2)), invoke(keep_whole, Tuple{Tuple}, (value, 2)))
+        end
+        function ask_union(value)
+            return invoke(find_union, Tuple{Union{Nothing,Tuple{Vararg{Int}}}}, (value, 2))
+        end
+        function ask_pair(value)
+            return invoke(find_pair, Tuple{Union{Nothing,Tuple{Int,Int}}}, (value, 2))
+        end
+        function ask_either(value)
+            return invoke(find_either, Tuple{Union{Tuple{Int,Int},Tuple{String,Int}}}, (value, 2))
+        end
+        function ask_first(value)
+            return invoke(name_first, Tuple{Tuple{Int,Int}}, (value, 2))
+        end
+        function ask_same(value)
+            return invoke(name_same, Tuple{Tuple{Int,Int}}, (value, 2))
+        end
+        function ask_limit(value)
+            return invoke(name_limit, Tuple{Tuple{Int,Int}}, (value, 2))
+        end
+        function ask_exact(value)
+            return string(invoke(name_whole, Tuple{Tuple{Int,Int}}, (value, 2)), invoke(name_whole, Tuple{Tuple{Int,Int}}, hide((value, 2))))
+        end
+        function ask_number(value)
+            return invoke(name_whole, Tuple{Int}, value)
+        end
+        function ask_second(value)
+            return invoke(name_second, Tuple{Tuple{Int,Int},Int}, (value, 2), value)
+        end
+        function ask_named(value)
+            return invoke(name_named, Tuple{@NamedTuple{a::Int}}, (a = value,))
+        end
+        function ask_nested(value)
+            return invoke(name_whole, Tuple{Tuple{Tuple{Int,Int},String}}, ((value, 2), "a"))
+        end
+        function ask_way_out(value)
+            return string(invoke(name_whole, Tuple{Any}, (value::Int, 2)), invoke(name_first, Tuple{Tuple{Any,Int}}, (value::Int, 2)))
+        end
+        function ask_place(value)
+            pair = (value, 2)::Tuple{Vararg{Int}}
+            return count_all(pair)
+        end
+        """
+    names = ("vararg", "vararg_exact", "whole", "union", "pair", "either", "first", "same", "limit", "exact", "number", "second", "named", "nested", "way_out", "place")
+    text, runs = make_call_program(program, ["ask_$name($value)" for name in names for value in ("1", "\"a\"", "nothing", "(1, 2)")])
+    @test find_errors(ask_about(text)) == []
+    @test find_differences(text, runs) == []
+    # Only the run knows the type parameter here, and an `invoke` selects no general code yet.
+    for (name, written) in (("name_whole", "Any"), ("name_whole", "Tuple"), ("name_whole", "Tuple{Any,Int}"), ("name_first", "Tuple{Any,Int}"))
+        ask(value) = find_errors(ask_about(program * "function ask(value)\n    return invoke($name, Tuple{$written}, ($value, 2))\nend\n"))
+        (_, line, message) = only(ask("value"))
+        @test line == 2 && contains(message, "the `invoke` of $name(") && endswith(message, "; write a type that the compiler knows, as in `value::Int` or `(value::Int, 2)`")
+        @test ask("value::Int") == []
+    end
+end
+
 # The code of an index gives each value the type of the slot that the run selects from, so the tuple needs no value of its own in the tree.
 @testset "a tuple with a part of an open type as an index" begin
     program = """

@@ -5644,7 +5644,11 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
     end
     value_types = Int[]
     for index in 1:length(written_types)
-        push!(value_types, types[index])
+        if !is_exact_type(program, types[index]) && is_exact_type(program, written_types[index])
+            push!(value_types, written_types[index])             # the test of the code lets no other type through
+        else
+            push!(value_types, types[index])
+        end
     end
     value_types = list_selecting_types(program, call.name, call.children, value_types)
     for index in 1:length(written_types)
@@ -5657,7 +5661,7 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
         return keep_call_type!(call, find_called_type!(checker, call, slot))
     elseif leaves_parameter_open(program, invoked, value_types)
         add_check_error!(checker, node, combine_texts(["the `invoke` of ", get_text(names, get_shown_method(names, get_general_slot(names, invoked))), " with a value of an open type",
-            NOT_IN_RUN_YET]))
+            NOT_IN_RUN_YET, "; write a type that the compiler knows, as in `value::Int` or `(value::Int, 2)`"]))
         return 0
     end
     return keep_call_type!(call, find_method_result_type!(checker, call, invoked))
@@ -5706,9 +5710,11 @@ function check_invoked_values!(checker::FunctionChecker, node::Node, types::Vect
     return true
 end
 
-# Whether only the run knows the type parameters of a method for values of some types: one has an open type, or it is a type that only the run knows and the method has a `Type{T}`.
+# Whether only the run knows the type parameters of a method for values of some types: one has an open type, it is a type that only the run knows and the method has a `Type{T}`, or it is a
+# tuple with a part of an open type and the method needs its whole type.
 function leaves_parameter_open(program::Program, method::Int, types::Vector{Int})
-    return has_open_type(program, types) || has_selecting_value(types) && selects_by_types(program, [method])
+    return has_open_type(program, types) || has_selecting_value(types) && selects_by_types(program, [method]) ||
+           has_opened_tuple(program, [get_general_slot(program.names, method)], types)
 end
 
 # The exact code that an `invoke` calls, or 0 when its method has no type parameters. The written types select the method, and the values give the type of each type

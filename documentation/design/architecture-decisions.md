@@ -3460,6 +3460,8 @@ Julia. When none of them has it, the edit is refused. The rest is **a proposal**
   all types and all values, so a program can not read them.
 - **A written tuple type** such as `Tuple{Any,Int}` selects itself, as a written `Any` does. A tuple as the value of `typeof(x)` follows
   [decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts).
+- **A type parameter gets its type from the value,** as in Julia. An exact written type is the type of each value that passes the test. So `invoke(f, Tuple{Tuple{Int,Int}}, (value, 2))` and `invoke(f, Tuple{Int}, value)` run `f(x::T) where {T}` with the right `T`. For another written type, as in
+  `invoke(f, Tuple{Any}, (value, 2))`, only the run knows `T`, and an `invoke` selects no general code yet. So the edit refuses it when the method needs `T`, and names a way out: `(value::Int, 2)`.
 - **A keyword** selects nothing, and goes to the method that the types select, as [decision 144](#144-a-call-with-keywords-selects-its-method-when-the-program-runs) says.
 - **Rejected:** the last argument types of `select` in memory, as for `hasmethod`. The slot of a call has the values already, so a second way for the types gives
   nothing more.

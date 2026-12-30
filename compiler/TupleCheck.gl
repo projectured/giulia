@@ -636,10 +636,11 @@ end
 # Whether the run selects the method of a call because a value is a tuple with a part of an open type, as `open_run_tuples!` then lets it do. The compiler knows no winner for such a call.
 function opens_run_tuple(program::Program, call::Int)
     types = get_selecting_types(program.names, call)
-    if !has_run_tuple(program, types)
-        return false
-    end
-    methods = find_possible_methods(program, call)
+    return has_run_tuple(program, types) && has_opened_tuple(program, find_possible_methods(program, call), types)
+end
+
+# Whether one of the values of some types is a tuple that gets an open type for some methods, because only the run knows its whole type (`find_open_tuple_type`).
+function has_opened_tuple(program::Program, methods::Vector{Int}, types::Vector{Int})
     for place in 1:length(types)
         if is_run_tuple(program, types[place]) && find_open_tuple_type(program, methods, place, types[place]) != 0
             return true
