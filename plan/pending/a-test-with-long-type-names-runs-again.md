@@ -36,7 +36,9 @@ A kept result just under the limit still needs about 0.8 s at each request for t
 - [x] The run process gives the reason in the place of "only for this run": a full stack, long names, or something that the record can not name.
 - [x] Both servers write the field after `blocked`, only when it has a test. It shares the 10,000 characters of an answer with the other lists, and `left_out` counts the rest.
 - [x] The guides and decision 344.
-- [ ] The near test files, the seed and the exact run, together with section 6.
+- [x] The near test files, together with section 6: `GeneralAnswerServerTest`, `ServerTest`, `NewServerTest`, `ProfileTest`, `ExplanationTest`, `EndTest`, `TestFolderTest`, `LateCodeTest`, `LanguageServerTest`, `DocumentationTest` and
+  five of the seven parts of the server tests pass.
+- [ ] The seed and the exact run, together with section 6.
 
 Decisions of the assistant:
 
