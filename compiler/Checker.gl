@@ -908,9 +908,13 @@ function check_open_places!(checker::FunctionChecker, tree::Node)
             if supertype == 0
                 supertype = NAME_ABSTRACT_ARRAY
             end
+            shown_name = make_number_text(index)     # an argument such as `::Any` has no name
+            if get_argument(argument).name != 0
+                shown_name = get_text(names, get_argument(argument).name)
+            end
             add_check_error!(checker, argument, combine_texts(["Julia has methods of `", get_method_name(names, tree.name), "` for the types below ",
                 get_text(names, supertype), ", and ", get_text(names, below), " is one, so the argument ",
-                get_text(names, get_argument(argument).name), " needs an exact type or an abstract type of the program, it has ", get_text(names, type)]))
+                shown_name, " needs an exact type or an abstract type of the program, it has ", get_text(names, type)]))
         end
     end
 end
@@ -2576,7 +2580,9 @@ function place_variable_value!(checker::FunctionChecker, node::Node, name::Int, 
         # As in `check_new_value!`, the code of the place calls the method.
         return 0
     end
-    if !fits_place(program, found, type)
+    if found == 0
+        return 0                             # the result type of the call of `convert` is not known yet
+    elseif !fits_place(program, found, type)
         add_new_value_error!(checker, node, get_text(program.names, name), type, found, part)
         return 0
     elseif find_placed_type(program, found, type) != 0
@@ -2606,7 +2612,7 @@ end
 # Give a field or an element a value. The part `part` of the value of the assignment has the type `type`. The part 0 is the whole value, whose type the checker finds
 # after the types of the place.
 function check_place_value!(checker::FunctionChecker, node::Node, place::Node, type::Int, part::Int)
-    if place.kind == NODE_INDEX
+    if place.kind == NODE_INDEX || is_typed_array(place)
         check_index_value!(checker, node, place, type, part)
         return
     end
@@ -2670,9 +2676,10 @@ function find_given_type!(checker::FunctionChecker, node::Node, type::Int, part:
     return type
 end
 
-# `object[index] = value` calls `setindex!(object, value, index)`, and nothing reads what this call gives. For an array, it is an instruction.
+# `object[index] = value` calls `setindex!(object, value, index)`, and nothing reads what this call gives. For an array, it is an instruction. In `Item[index] = value`, the first pass
+# of the check makes an array from the place, and each later pass sees that array.
 function check_index_value!(checker::FunctionChecker, node::Node, place::Node, type::Int, part::Int)
-    if change_to_typed_array!(checker, place)
+    if is_typed_array(place) || change_to_typed_array!(checker, place)
         find_typed_array_type!(checker, place)
         find_given_type!(checker, node, type, part)
         add_check_error!(checker, node, combine_texts([get_text(checker.program.names, place.name), " is a type, so this is an array with its elements, and no place for a value"]))

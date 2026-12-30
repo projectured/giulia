@@ -125,7 +125,8 @@ end
 const DESCRIBED_TYPE = "%t\$0"
 
 # The code of the description of the type of a slot, with the slots of its supertypes and of the types that its part for Julia names. A type with
-# an error has the description of an abstract type. A kept slot can name a struct that an edit took away: its code is "".
+# an error has the description of an abstract type. A kept slot can name a struct that an edit took away: its code is "". So is that of a type
+# with a type parameter whose type only the run knows, such as `Box{T}` in the check of the call `Box{T}(items...)`, because no value has it.
 function compute_description(program::Program, slot::Int)
     names = program.names
     type = get_slot_type(names, slot)
@@ -137,7 +138,7 @@ function compute_description(program::Program, slot::Int)
         return write_code(program, [slot], combine_texts(["; the description of a tuple with names in the place of an open type\n",
             "@f\$0 = constant [12 x i64] [i64 ", make_number_text(DESCRIPTION_TUPLE), ", i64 8, i64 0, i64 0, i64 1, i64 \$0, i64 ", make_number_text(IDENTITY_CONTENTS),
             ", i64 0, i64 ", make_number_text(VALUE_OPEN_TUPLE), ", i64 \$0, i64 \$0, i64 1], align 8\n"]))
-    elseif !has_type(program, type) || program.worker.needed != 0
+    elseif names_unknown_type(names, type) || !has_type(program, type) || program.worker.needed != 0
         return ""
     end
     kind = DESCRIPTION_STRUCT

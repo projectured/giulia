@@ -4867,8 +4867,11 @@ function find_first_wrong_statement(statements::Vector{StatementCase})::String
     return find_first_wrong_case(cases)
 end
 
+# The type of `y` grows after a read of it, so the first case has two passes of the check, and the second one sees the tree that the first one changed.
 function test_checker_finds_the_errors_of_arrays_and_loops()
+    second_pass = "\n y = nothing\n for z in v\n  if y === nothing\n   x = z\n  end\n  y = z\n end"
     return find_first_wrong_statement([
+        StatementCase(combine_texts(["Int[1] = 2", second_pass]), "Int is a type, so this is an array with its elements, and no place for a value"),
         StatementCase("v[1] = \"a\"", "the element is Int, the value gives String"),
         StatementCase("y = Int[1, \"a\"]", "this array needs Int, the value gives String"),
         StatementCase("y = Nobody[1]", "there is no variable or constant Nobody"), StatementCase("y = v[1.0]", "an index needs Int, the value gives Float64"),

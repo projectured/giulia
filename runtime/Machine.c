@@ -754,8 +754,13 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     switch ((enum FaultKind)kind) {
     case FAULT_ERROR:
     case FAULT_NO_NUMBER:
-    case FAULT_OVERFLOW: {
+    case FAULT_OVERFLOW:
+    case FAULT_NOT_YET: {
         const Text *text = (const Text *)first;
+        if (!text) {                    // `stop_match` of `runtime/TypeMatch.h` put the reason into `fault_text`
+            set_fault(strlen(fault_text));
+            break;
+        }
         fault.text = text->bytes;
         fault.size = text->count;
         fault.first = 0;
@@ -828,7 +833,6 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         break;
     case FAULT_C_FUNCTION: set_fault(strlen(fault_text)); break;
     case FAULT_METHOD:
-    case FAULT_NOT_YET:
         if (first) copy_reason((const Text *)first);
         set_fault(strlen(fault_text));
         fault.first = 0;
