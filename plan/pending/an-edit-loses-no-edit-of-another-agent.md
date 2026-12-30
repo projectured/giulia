@@ -151,11 +151,12 @@ The number of the steps is fixed. Steps 1 to 3 are the repair and one land. Step
 - [ ] **Step 2: the program of the agent.** Sections 4.1 and 4.2, for `set`, `rename`, `move`, `delete` and `bind`. An edit by the code of an instance does not get it ([section 4.4](#44-what-this-does-not-change)). *Done when* step 1 finds no
   loss, and these questions have an answer:
   - What does the second program cost? The row "from an edit of an older program to its results" of the measures says it. When it gets more than 2 % worse, the plan stops, and the owner decides.
-  - How many bytes does it add to the store? The step measures 200 merged edits, before and after. The guide for the operation has about 2 MB for 200 small edits that need no merge.
+  - How many bytes does it add to the store? The step measures 200 merged edits, before and after, in a small program and in one with 10,000 functions. The guide for the operation has about 2 MB for 200 small edits
+    that need no merge, in a program of 5,300 lines. When the large program needs megabytes for each edit, this is a finding of its own.
   - Does a branch with the setting `git` still make one commit for each move? The program of the agent is no move, so it must not come into git.
   - Does a merge of two branches still find the same start, also after a `collect`?
 - [ ] **Step 3: the documents.** The rule P3 in [the guide for an agent](../../documentation/guide/agent-guide.md), in [the command reference](../../documentation/guide/command-reference.md) and in the help of each command with `--from`.
-  Decision 45 gets the new part. *Done when* no document says "the last answer" any more.
+  The guide also says that code in an instance reads a definition with `get_text` in the same request in which it changes it. Decision 45 gets the new part. *Done when* no document says "the last answer" any more.
 - [ ] **Step 4: a number in place of a branch.** Section 4.3. *Done when* the comparison `queries` gives the same for a number as for a branch with this program.
 
 **The server in Julia** serves only the tests. The comparisons of the two servers compare the numbers of the programs. So step 2 either brings the program of the agent into it, or the comparisons leave the numbers out. Step 2 decides this by what is smaller.
