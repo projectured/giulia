@@ -236,3 +236,12 @@ make_count_method(type, count) = "function count_parts(parts::$type)\n    return
         @test contains(ask("set"; input = make_count_method("Vector{Box{Float64}}", 1)), "\"passed\": 1, \"problems\": []")
     end
 end
+
+@testset "a code that lost its last call is no caller of a method" begin
+    with_both_servers() do ask
+        ask("set"; input = "function wrap(value::Int)\n    return value\nend\nfunction pass(value::P) where {P}\n    return wrap(value)\nend\nfunction use_pass()\n    return pass(3)\nend\n")
+        @test contains(ask("show", "wrap(Int)"), "\"callers\": [\"pass(Any)\"]")
+        ask("set"; input = "function use_pass()\n    return 3\nend\n")
+        @test contains(ask("show", "wrap(Int)"), "\"callers\": []")
+    end
+end

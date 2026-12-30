@@ -1040,7 +1040,7 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_n
         answer = ask_function_answer(bound, code_slot)
         obstacle = answer.obstacle
         write_open_field!(writer, "result", show_name(bound, answer.result_type))
-        write_texts_field!(writer, "callers", show_sorted_names(bound, find_method_callers!(make_reached_lists(bound.program), code_slot).definitions))
+        write_texts_field!(writer, "callers", show_sorted_names(bound, find_method_callers!(bound, make_reached_lists(bound.program), code_slot).definitions))
     end
     if has_other_answer
         obstacle = ask_errors(bound, thing.slot, false).obstacle
