@@ -1324,7 +1324,7 @@ end
 function describe_c_call(args)
     if args[2] == QuoteNode(:jl_set_task_tid)
         # The choice of a thread for a task is the one C function of Julia itself.
-        check(length(args) == 6 && args[3] in (:Cint, :Int32) && args[4] in (:((Any, Cint)), :((Any, Int32))))
+        check(length(args) == 6 && args[3] === :Cint && args[4] == :((Any, Cint)))
         return join_parts("%jl_set_task_tid", describe_value(args[5]), describe_value(args[6]))
     end
     check(length(args) >= 4 && Meta.isexpr(args[2], :tuple, 2) && args[2].args[1] isa QuoteNode && args[2].args[2] isa Symbol)

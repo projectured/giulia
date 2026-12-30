@@ -368,7 +368,7 @@ end
 @testset "the text of a `@spawn`" begin
     texts = ["y = @spawn g()" => "y = Threads.@spawn g()", "y = Threads.@spawn(:default, g())" => "y = Threads.@spawn :default g()", "y = Threads.@spawn(g()).state" => "y = (Threads.@spawn g()).state",
              "Threads.@spawn :samepool begin\n g()\nend" => "Threads.@spawn :samepool begin\n        g()\n    end", "Threads.@spawn begin\n a = 1\n g()\nend" => "Threads.@spawn begin\n        a = 1\n        g()\n    end",
-             "ccall(:jl_set_task_tid, Cint, (Any, Int32), task, 1+2)" => "ccall(:jl_set_task_tid, Cint, (Any, Cint), task, 1 + 2)"]
+             "ccall(:jl_set_task_tid, Cint, (Any,Cint), task, 1+2)" => "ccall(:jl_set_task_tid, Cint, (Any, Cint), task, 1 + 2)"]
     @test [(text, shown, format_text("function f(task)\n $text\n return\nend")) for (text, shown) in texts if format_text("function f(task)\n $text\n return\nend") != "function f(task)\n    $shown\n    return\nend\n"] == []
 end
 

@@ -399,6 +399,32 @@ const TASK_PROGRAM = """
         end
         return (fetch(first), fetch(second))
     end
+
+    # What many tasks count.
+    mutable struct Tally{T}
+        "The finished parts."
+        @atomic count::Int
+        @atomic last::Union{T,Nothing}           # the last part
+        @atomic other
+        name::String
+    end
+
+    function count_parts(tally::Tally, items)::Int
+        for item in items
+            push!(tally.tasks, Threads.@spawn count_part(tally, item))
+            push!(tally.tasks, Threads.@spawn :interactive begin
+                wait(item)
+                @atomic find_tally(item).count += 1
+            end)
+        end
+        size = @atomic tally.count
+        @atomic tally.count += size              # one step
+        @atomic tally.count = @atomic(tally.count) + 2
+        isempty(items) || @atomic tally.last = items[1]
+        task = (Threads.@spawn yield()).queue
+        ccall(:jl_set_task_tid, Cint, (Any, Cint), task, size - 1)
+        return (@atomic tally.count) == 1 ? size : @atomic(tally.count)
+    end
     """
 
 # Each form of a tuple with names: its types, its values, and the read of a part.
@@ -645,6 +671,12 @@ const PIECES = [
     "Base.Condition += 1", "Base.Condition{Int}", "with(x, Base.Condition => 1)", "with(x; Base.Condition => 1)", "invoke(Base.Condition, Tuple{})", "hasmethod(Base.Condition, Tuple{})", "hasmethod(f, Tuple{Base.Condition})", "function Base.Condition(y) end", " do Base.Condition\nend", "ccall((:f, Base.Condition), Int, ())", "const Base.Condition = 1", "struct Base.Condition end",
     "struct B <: Base.Condition end", " where {T<:Base.Condition}", " where {Base.Condition}", "const A = ScopedValue(Base.Condition)", "const A = ScopedValue{Union{Base.Condition,Nothing}}(nothing)", "x ? @async 1 :a", "x ? @async(1) :a", "@async x +1", "@async x + -1", "@async x ? -1 : 2", "@async x :2", "@async x &1", "@async x *1", "@async x <1", "@async x !y", "@async f(x -1)", "@async (x -1)", "(@async x\n -1)",
     "@async y -> y -1", "@async f(x) || -1", "f(@async while x f(y) end)", "f(@async if x f(y) end)", "f(@async function (y) f(y) end)", "f(@async try f(x) catch end)", "@async try f(x) catch end", "@async while x\n f(x)\nend", "@async f(x) where T", "@async x ::Int",
+    "@atomic x.y", "@atomic x.y = 1", "@atomic x.y += 1", " @atomic x.y -= x", "@atomic x.y += f(x)", "@atomic(x.y)", "@atomic(x.y) + 1", "@atomic(x.y += 1)", "@atomic x.y + 1",
+    "@atomic x", "@atomic x[1].y *= 0x1f", "@atomic x[1] = 1", "@atomic f(x).y = z = 1", "x.y && @atomic x.y = 1", "@atomic y::Int", "@atomic ", " @atomic", "@atomic x.y ? 1 : 2",
+    "@atomic @inbounds x.y", "@inbounds @atomic x.y", "@atomic x.y, 1", "@atomic :monotonic x.y", "@atomic x.y += 1; x", "@atomic y::Int = 1", "@atomicswap x.y = 1", "@atomic x.y = @atomic(x.y) + 1",
+    "Threads.@spawn f(x)", "@spawn f(x)", "Threads.@spawn :default f(x)", "Threads.@spawn :default", "Threads.@spawn :default -x", "Threads.@spawn :default - x", "Threads.@spawn :default [x]",
+    "Threads.@spawn :other f(x)", "Threads.@spawn(:default, f(x))", "Threads.@spawn(f(x)).y", "Threads.@spawn", "Threads.@spawn begin f(x) end", "Threads.@spawn :default begin\n f(x)\nend",
+    "Threads .@spawn x", "Base.@spawn x", "Threads.@threads x",
     "rand()", "rand(1:6)", "rand(1:6, 3)", "rand(x, 3)", "rand(1:2:9)", "Random.seed!(1)", " Random.seed!", "Random.rand(1)", " Base.wait", " Base.fetch", " Base.notify", " Base.schedule", "wait(x)", "fetch(x)::Int", "notify(x, 1; all = false)", "schedule(x, 1, error = true)", "schedule(x; error = true)", "yield()", "yield(x)", "Base.isempty(x)", "Base.isempty()", "Base.isempty(x) = 1", " Base.isempty", "Base.isempty(x; y = 1)", "Base._wait2(x, y)", "Base._wait2(x)", "Base._wait2(f(x), y) do z\n z\n end", "errormonitor(x)", "errormonitor(@async x)", "errormonitor()", "sleep(1)", "sleep(x, 1)", "sleep()", "time()", "time() - x", "time = 1", " = time", "time", "x.time", ":time", "time_ns()", "sleep(x; a = 1)", "time -> time()", "current_task()", "Task(x)", "Task(() -> x)", "Task()", "Task", "::Task", "wait", " = wait", "wait()", "x.wait", ":wait", ":Task", "x -> wait(x)",
     "@noinline", "@noinline ", "@noinline\n", "@ noinline ", "@noinline(", "@noinline @noinline ", "@inline ", "@noinline function g(y) return y end", "@noinline function g end\n", "@noinline g(y) = y",
     "@noinline struct B end", "@noinline f(x)", "@noinline function (y) f(y) end", "@noinline #=c=# ", "@noinline;", "x = @noinline f(x)", "noinline", "noinline ",

@@ -2326,7 +2326,7 @@ function parse_c_call!(parser::Parser, start::Token)::Node
     parser.parentheses = parser.parentheses - 1
     parser.is_in_brackets = was_in_brackets
     if names_task_thread(children)
-        if is_complete && has_task_thread_types(children)
+        if is_complete && has_task_thread_types(parser, children)
             return finish_node(parser, start, NODE_CALL, NAME_SET_TASK_THREAD, [children[4], children[5]])
         end
         return finish_other(parser, start, TASK_THREAD_FORM)
@@ -2342,22 +2342,22 @@ function names_task_thread(children::Vector{Node})
 end
 
 # Whether the parts of such a call have the types of the function: the result `Cint`, and the values `Any` and `Cint`.
-function has_task_thread_types(children::Vector{Node})
+function has_task_thread_types(parser::Parser, children::Vector{Node})
     if length(children) != 5 || length(children[3].children) != 2
         return false
     end
-    return is_c_integer(children[2]) && children[3].children[1].name == NAME_ANY && is_c_integer(children[3].children[2])
-end
-
-function is_c_integer(node::Node)
-    return node.kind == NODE_NAME && get_c_meaning(node.name) == NAME_INT32
+    integer = get_number!(parser.names, "Cint")
+    return children[2].name == integer && children[3].children[1].name == NAME_ANY && children[3].children[2].name == integer
 end
 
 # Read `(:name, LIBRARY)`, or `:jl_set_task_tid`. Return the name of the C function, or 0 when the form is another one.
 function parse_c_name!(parser::Parser, children::Vector{Node})
-    word = parser.tokens[parser.place + 1]
-    if is_sign(get_token(parser), NAME_COLON) && word.kind == TOKEN_NAME && get_text(parser.names, word.name) == "jl_set_task_tid"
+    if is_sign(get_token(parser), NAME_COLON)
         take_token!(parser)
+        word = get_token(parser)
+        if word.kind != TOKEN_NAME || get_text(parser.names, word.name) != "jl_set_task_tid"
+            return 0
+        end
         push!(children, make_node(NODE_NONE, 0, Node[]))
         return take_token!(parser).name
     elseif !is_sign(get_token(parser), NAME_LEFT_PARENTHESIS)
@@ -2859,8 +2859,11 @@ end
 function parse_pool!(parser::Parser)::Node
     place = parser.place
     first = parser.tokens[place]
+    if !is_sign(first, NAME_COLON)
+        return make_node(NODE_NONE, 0, Node[])
+    end
     word = parser.tokens[place + 1]
-    if is_sign(first, NAME_COLON) && word.kind == TOKEN_NAME && word.first == first.last + 1 && is_pool_name(get_text(parser.names, word.name))
+    if word.kind == TOKEN_NAME && word.first == first.last + 1 && is_pool_name(get_text(parser.names, word.name))
         parser.place = place + 2
         next = parser.tokens[place + 2]
         # As in a list, a sign can start the value, as in `Threads.@spawn :default -count` and `Threads.@spawn :default :size`.

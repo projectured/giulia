@@ -461,6 +461,8 @@ function make_call_code(maker::M, node::Node) where {M<:CodeMaker}
         return make_code(get_text(maker.names, node.name), make_codes(maker, node.children))
     elseif node.name == NAME_ASYNC
         return make_code("macrocall", Any[Symbol("@async"), make_task_code(maker, node.children[1].children[3])])
+    elseif node.name == NAME_SET_TASK_THREAD
+        return make_task_thread_code(maker, node)
     elseif node.name == NAME_SPAWN
         # `Threads.@spawn value`, or with the pool before the value.
         values = Any[make_spawn_name(maker, node)]
@@ -536,6 +538,13 @@ function make_c_call_code(maker::M, node::Node) where {M<:CodeMaker}
     name = make_code("tuple", Any[make_symbol_code(maker, node.name), make_code(maker, node.children[1])])
     values = Any[Symbol("ccall"), name, make_code(maker, node.children[2]), make_code(maker, node.children[3])]
     return make_code("call", add_codes!(values, maker, get_last_nodes(node.children, 4)))
+end
+
+# `ccall(:jl_set_task_tid, Cint, (Any, Cint), task, number)`, whose node has only the task and the number.
+function make_task_thread_code(maker::M, node::Node) where {M<:CodeMaker}
+    name = make_code("quote", Any[Symbol("jl_set_task_tid")])
+    values = Any[Symbol("ccall"), name, Symbol("Cint"), make_code("tuple", Any[Symbol("Any"), Symbol("Cint")])]
+    return make_code("call", add_codes!(values, maker, node.children))
 end
 
 function make_spawn_name(maker::MeaningMaker, node::Node)::Any
