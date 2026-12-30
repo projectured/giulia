@@ -15,24 +15,6 @@ function make_last_test(count::Int, name::String)::String
     return combine_texts(["function test_", name, "()\n    return f", make_number_text(count), "(0) == ", make_number_text(div(count * (count + 1), 2)), "\nend\n"])
 end
 
-# Start an edit of a branch from a program, in a process of its own.
-function start_edit(server::TestServer, branch::String, program::Int, input::String)::StartedProgram
-    started = start_program(make_command(server, ["set", branch, "--from", make_number_text(program)]))
-    write_text(started.input, input)
-    close_file(started.input)
-    return started
-end
-
-# The answer of a program that has its whole input, and that must end without a fault.
-function finish_edit(started::StartedProgram)::String
-    answer = read_to_end(started.output)
-    close_file(started.output)
-    if wait_for_process(started.process) != 0
-        error(combine_texts(["the edit of an agent failed: ", answer, read_memory_file(started.errors)]))
-    end
-    return answer
-end
-
 # Whether a program wrote nothing until now and did not end.
 function is_at_work(started::StartedProgram)::Bool
     return !wait_for_file(started.output, WAIT_FOR_READ, 0)
@@ -80,12 +62,17 @@ function test_long_work_beside_short_work()
 end
 
 function make_agent_text(agent::Int, value::Int)::String
-    name = make_number_text(agent)
-    number = make_number_text(value)
-    return combine_texts(["function f_", name, "()\n    return ", number, "\nend\n\nfunction test_", name, "()\n    return f_", name, "() == ", number, "\nend\n"])
+    return join_texts(make_agent_definitions(agent, value), "\n")
 end
 
-# Agents edit one branch at the same time, each one its own functions. No edit goes away.
+function make_agent_definitions(agent::Int, value::Int)::Vector{String}
+    name = make_number_text(agent)
+    number = make_number_text(value)
+    return [combine_texts(["function f_", name, "()\n    return ", number, "\nend\n"]), combine_texts(["function test_", name, "()\n    return f_", name, "() == ", number, "\nend\n"])]
+end
+
+# Agents edit one branch at the same time, each one its own functions. No edit goes away. The keys of the new things of an edit start with two digits by chance. Two agents have the same digits in
+# 1 of 1,296 cases, and then their definitions are between each other. So the check asks for each definition alone, and not for the whole text of an agent.
 function test_edits_of_one_branch_by_many_agents()
     declares(outside_effect)
     server = start_test_server()
@@ -110,7 +97,7 @@ function test_edits_of_one_branch_by_many_agents()
     end
     text = ask_server(server, ["show", "main"])
     for agent in 1:5
-        check_parts(text, [make_agent_text(agent, 3)])
+        check_parts(text, make_agent_definitions(agent, 3))
     end
     check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": 5,"])
     end_test_server(server)

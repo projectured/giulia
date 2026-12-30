@@ -1,0 +1,1386 @@
+# How a run of an executable goes: the values of open types, closures, callable structs and tuples, Ctrl-C, the arguments of the command line, the checks of the safety levels, and the
+# text of the end of a run.
+
+# A run of an executable ends the calls that waited with `; calls …` behind the line with the program. This takes them out.
+function cut_fault_calls(message::String)::String
+    text = message
+    place = find_text_place(text, "; calls", 1)
+    while place > 0
+        last = find_text_place(text, "\n", place)
+        rest = ""
+        if last > 0
+            rest = get_text_part(text, last, ncodeunits(text))
+        end
+        text = combine_texts([get_text_part(text, 1, place - 1), rest])
+        place = find_text_place(text, "; calls", 1)
+    end
+    return text
+end
+
+# Check a run of a built file with some arguments: its exit code, or 1000 and the number of its signal, its output, and its whole message without the calls that waited.
+function check_built_run(server::TestServer, name::String, arguments::Vector{String}, code::Int, output::String, message::String)::Bool
+    words = [get_built_path(server, name)]
+    for argument in arguments
+        push!(words, argument)
+    end
+    ended = run_program(words, UInt8[])
+    found = cut_fault_calls(ended.message)
+    if ended.code != code || ended.output != output || found != message
+        error(combine_texts([name, " ", join_texts(arguments, " "), " gives the code ", make_number_text(ended.code), ", the output:\n", ended.output, "\nand the message:\n", found, "\nexpected: ",
+                             make_number_text(code), ", ", output, ", ", message]))
+    end
+    return true
+end
+
+# The message of a run that ends with a fault. The last line says which program the file has.
+function make_fault_message(name::String, reason::String)::String
+    return combine_texts([name, ": ", reason, "\n", name, ": made from program 2 of main\n"])
+end
+
+# Check a run that ends with a fault.
+function check_fault(server::TestServer, name::String, arguments::Vector{String}, reason::String)::Bool
+    return check_built_run(server, name, arguments, 1, "", make_fault_message(name, reason))
+end
+
+# A run of a built file whose message only needs to start with the fault.
+function check_fault_start(server::TestServer, name::String, arguments::Vector{String}, reason::String)::Bool
+    words = [get_built_path(server, name)]
+    for argument in arguments
+        push!(words, argument)
+    end
+    check_run(words, 1, "", combine_texts([name, ": ", reason, "\n"]))
+    return true
+end
+
+function make_word_list(word::String, count::Int)::Vector{String}
+    words = String[]
+    for index in 1:count
+        push!(words, word)
+    end
+    return words
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------- a chain of comparisons
+
+# LLVM makes a table of the texts, and a number inside the chain has no text of its own: 263 and 264 in the first function, and 263 in the second one.
+const CHAIN_WORDS_PROGRAM = """
+    function get_word(name::Int, type::Int)
+        if name == 265
+            return "different"
+        elseif name == 260
+            return "less"
+        elseif name == 261
+            return "greater"
+        elseif name == 262
+            return "less_equal"
+        elseif type == 40
+            return "move_character"
+        end
+        return "less_numbers"
+    end
+
+    function make_word(name::Int, type::Int)
+        if name == 260
+            return "α"
+        elseif name == 261
+            return "β"
+        elseif name == 262
+            return "γ"
+        elseif name == 263
+            return string(get_word(name, type), "-", type)
+        elseif name == 264
+            return "δ"
+        elseif name == 265
+            return "ε"
+        elseif name == 266
+            return ""
+        end
+        return get_word(name, type)
+    end
+
+    function list_words()
+        text = ""
+        for name in 258:268
+            for type in 39:41
+                text = string(text, get_word(name, type), " ", make_word(name, type), "\\n")
+            end
+        end
+        return text
+    end
+
+    function show_words()::Int
+        print(list_words())
+        return 0
+    end
+    """
+
+# The words of stock Julia for the names 258 to 268, each with the types 39 to 41. A `~` stands for an empty word, so a space is before it.
+const CHAIN_WORDS_WITH_MARKS = """
+    less_numbers less_numbers
+    move_character move_character
+    less_numbers less_numbers
+    less_numbers less_numbers
+    move_character move_character
+    less_numbers less_numbers
+    less α
+    less α
+    less α
+    greater β
+    greater β
+    greater β
+    less_equal γ
+    less_equal γ
+    less_equal γ
+    less_numbers less_numbers-39
+    move_character move_character-40
+    less_numbers less_numbers-41
+    less_numbers δ
+    move_character δ
+    less_numbers δ
+    different ε
+    different ε
+    different ε
+    less_numbers ~
+    move_character ~
+    less_numbers ~
+    less_numbers less_numbers
+    move_character move_character
+    less_numbers less_numbers
+    less_numbers less_numbers
+    move_character move_character
+    less_numbers less_numbers
+    """
+
+# A chain whose table would hold addresses gives the texts of stock Julia in the server and in an executable for each processor.
+function test_chain_of_texts()
+    declares(outside_effect)
+    server = make_test_server()
+    words = replace_text(CHAIN_WORDS_WITH_MARKS, "~", "")
+    check = combine_texts(["function test_words()\n    return list_words() == \"", replace_text(words, "\n", "\\n"), "\"\nend\n"])
+    answer = change_good(server, "main", "set", String[], combine_texts([CHAIN_WORDS_PROGRAM, check]))
+    check_parts(answer, ["\"passed\": 1, \"problems\": [], \"blocked\": []"])
+    for processor in ["native", "x86-64"]
+        name = combine_texts(["show-words-", processor])
+        build_file(server, "show_words()", name, ["--processor", processor])
+        check_built_run(server, name, String[], 0, words, "")
+    end
+    end_test_server(server)
+    return true
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------- values of open types
+
+const OPEN_ARGUMENTS_PROGRAM = """
+    struct Label
+        size::Int
+    end
+
+    struct Row
+        width::Int
+        size::Int
+    end
+
+    function add_sizes(last::String)::Int
+        values = Any[]
+        push!(values, Label(3))
+        push!(values, Row(100, 20))
+        if last == "text"
+            push!(values, last)
+        end
+        count = 0
+        for value in values
+            count = count + value.size
+        end
+        return count
+    end
+
+    function get_kind(value::String)::Int
+        return 1
+    end
+
+    function get_kind(value::Vector{String})::Int
+        return 10
+    end
+
+    function get_kind(value)::Int
+        return 100
+    end
+
+    function count_kinds(arguments::Vector{String})::Int
+        if length(arguments) == 2
+            return add_sizes(arguments[2])
+        end
+        values = Any[]
+        push!(values, arguments)
+        push!(values, arguments[1])
+        count = 0
+        for value in values
+            count = count + get_kind(value)
+        end
+        return count
+    end
+    """
+
+# An executable knows the types of its arguments as values of an open type, and finds a field by its name. `collect` keeps the code of the call.
+function test_arguments_as_open_values()
+    declares(outside_effect)
+    server = make_build_server(OPEN_ARGUMENTS_PROGRAM)
+    build_file(server, "count_kinds(Vector{String})", "count-kinds", String[])
+    check_built_run(server, "count-kinds", ["one"], 11, "", "")
+    check_built_run(server, "count-kinds", ["one", "sizes"], 23, "", "")
+    check_fault_start(server, "count-kinds", ["one", "text"], "a value of String has no field size")
+    ask_good(server, ["collect"], "")
+    answer = build_file(server, "count_kinds(Vector{String})", "count-kinds", String[])
+    end_test_server(server)
+    return check_number(read_number_field(answer, "compiled"), 0)
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------- Ctrl-C
+
+const INTERRUPT_PROGRAM = """
+    const LIBC = "libc.so.6"
+
+    function say(text::String)
+        ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
+        return nothing
+    end
+
+    function compute(number::Int)       # a loop without calls
+        while number >= 0
+            number = xor(number, 1)
+        end
+        return number
+    end
+
+    function count_calls(depth::Int)::Int
+        depth == 0 && return 1
+        return count_calls(depth - 1) + count_calls(depth - 1)
+    end
+
+    function run_mode(arguments::Vector{String})::Int
+        say("ready\\n")
+        if arguments[1] == "loop"
+            return compute(1)
+        elseif arguments[1] == "calls"
+            return count_calls(60)
+        elseif arguments[1] == "finally"
+            try
+                return 3
+            finally
+                compute(1)
+            end
+        end
+        try
+            arguments[1] == "caught calls" && return count_calls(60)
+            if arguments[1] == "caught sleep"
+                wait(@async sleep(3600))
+            end
+            return compute(1)
+        catch exception
+            exception isa InterruptException && return 7
+        end
+        return 0
+    end
+    """
+
+# Start the program in a mode, press Ctrl-C when it says that it is ready, and give its end.
+function press_interrupt(path::String, mode::String)::ProgramEnd
+    program = start_program([path, mode])
+    check_text(read_line_bytes(program.output), "ready")
+    send_signal(program.process, 2)
+    return finish_program(program)
+end
+
+# The same with Ctrl-C again as long as the program runs.
+function press_interrupt_again(path::String, mode::String)::ProgramEnd
+    program = start_program([path, mode])
+    check_text(read_line_bytes(program.output), "ready")
+    status = [0]
+    while ccall((:waitpid, LIBC), Int32, (Int32, Ptr{UInt8}, Int32), Int32(program.process), status, Int32(1)) == Int32(0)
+        send_signal(program.process, 2)
+        ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(20000))
+    end
+    close_file(program.input)
+    output = read_to_end(program.output)
+    close_file(program.output)
+    message = read_memory_file(program.errors)
+    close_file(program.errors)
+    return ProgramEnd(read_process_end(status[1]), output, message)
+end
+
+function check_interrupt_end(mode::String, ended::ProgramEnd, code::Int, message::String)
+    line = ""
+    if ended.message != ""
+        line = get_text_part(ended.message, 1, find_text_place(ended.message, "\n", 1) - 1)
+    end
+    if ended.code != code || ended.output != "" || line != message
+        error(combine_texts([mode, " gives the code ", make_number_text(ended.code), " and the message ", ended.message]))
+    end
+end
+
+function build_interrupt_server()::TestServer
+    server = make_build_server(INTERRUPT_PROGRAM)
+    build_file(server, "run_mode(Vector{String})", "run-mode", String[])
+    return server
+end
+
+# Ctrl-C stops an executable with an exception that a `catch` can take. A signal can come between the read and the write of the word of a check, so each mode runs many times.
+function test_interrupt_that_catch_takes()
+    declares(outside_effect)
+    server = build_interrupt_server()
+    path = get_built_path(server, "run-mode")
+    for mode in ["caught loop", "caught calls", "caught sleep"]
+        for round in 1:20
+            check_interrupt_end(mode, press_interrupt(path, mode), 7, "")
+        end
+    end
+    end_test_server(server)
+    return true
+end
+
+# Without a `catch`, Ctrl-C ends the run with its exception, and a second one ends the process.
+function test_interrupt_without_catch()
+    declares(outside_effect)
+    server = build_interrupt_server()
+    path = get_built_path(server, "run-mode")
+    check_interrupt_end("loop", press_interrupt(path, "loop"), 1, "run-mode: InterruptException()")
+    check_interrupt_end("calls", press_interrupt(path, "calls"), 1, "run-mode: InterruptException()")
+    ended = press_interrupt_again(path, "finally")
+    end_test_server(server)
+    check_text(ended.message, "")
+    check_text(ended.output, "")
+    return check_number(ended.code, 1002)
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------- closures and functions as values
+
+const CLOSURE_CALLS_PROGRAM = """
+    struct Cell
+        name::String
+        compute::Function
+    end
+
+    function double(value::Int)
+        return 2 * value
+    end
+
+    function find_action(name::String, limit::Int)
+        if name == "add"
+            return value -> value::Int + limit
+        elseif name == "double"
+            return double
+        elseif name == "text"
+            return value -> "a"
+        elseif name == "two"
+            return (first, second) -> 1
+        end
+        return nothing
+    end
+
+    function call_all(arguments::Vector{String})::Int
+        cells = Cell[]
+        for name in arguments
+            push!(cells, Cell(name, () -> find_action(name, length(cells))))
+        end
+        total = 1
+        for cell in cells
+            total = total + cell.compute()(total)::Int
+        end
+        return total
+    end
+    """
+
+# An executable calls closures and functions as values, and names them in the reason of its end.
+function test_closures_as_values()
+    declares(outside_effect)
+    server = make_build_server(CLOSURE_CALLS_PROGRAM)
+    build_file(server, "call_all(Vector{String})", "call-all", String[])
+    # The total is 1, then 1 + (1 + 2), and then 4 + 2 * 4.
+    check_built_run(server, "call-all", ["add", "double"], 12, "", "")
+    check_fault_start(server, "call-all", ["text"], "the value has the type String, and its place needs a value of the type Int64")
+    check_fault_start(server, "call-all", ["two"], "no method fits the call of closure 3 of find_action(String, Int) with 1 value")
+    check_fault_start(server, "call-all", ["none"], "no method fits the call of a value of the type Nothing, which is no function")
+    end_test_server(server)
+    return true
+end
+
+const CALLABLE_STRUCTS_PROGRAM = """
+    abstract type Step end
+
+    struct Add <: Step
+        count::Int
+    end
+
+    struct Times <: Step
+        count::Int
+    end
+
+    function (add::Add)(value::Int)
+        return value + add.count
+    end
+
+    function (times::Times)(value::Int)
+        requires(value < 100)
+        return value * times.count
+    end
+
+    function find_step(name::String)::Any
+        if name == "add"
+            return Add(3)
+        elseif name == "times"
+            return Times(5)
+        elseif name == "closure"
+            return value -> value::Int + 1
+        end
+        return name
+    end
+
+    function call_all(arguments::Vector{String})::Int
+        total = 1
+        steps = Step[]
+        for name in arguments
+            step = find_step(name)
+            total = step(total)::Int
+            if step isa Step
+                push!(steps, step)
+            end
+        end
+        for step in steps
+            total = step(total)
+        end
+        return total
+    end
+    """
+
+# An executable calls structs that are functions, and names them in the reason of its end.
+function test_structs_as_functions()
+    declares(outside_effect)
+    server = make_build_server(CALLABLE_STRUCTS_PROGRAM)
+    build_file(server, "call_all(Vector{String})", "call-all", String[])
+    # The total is 1, 4, 20 and 21 for the names, and then 24 and 120 for the kept steps.
+    check_built_run(server, "call-all", ["add", "times", "closure"], 120, "", "")
+    check_fault_start(server, "call-all", ["none"], "no method fits the call of a value of the type String, which is no function")
+    ended = run_program([get_built_path(server, "call-all"), "add", "times", "times", "times"], UInt8[])
+    end_test_server(server)
+    check_number(ended.code, 1)
+    check_text(ended.output, "")
+    check_parts(ended.message, ["call-all: ", "value < 100", "(::Times)(Int)"])
+    return !has_text_part(ended.message, "::(")
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------- tuples
+
+const TUPLES_PROGRAM = """
+    struct Counter
+        total::Int
+    end
+
+    struct Problem <: Exception
+        value::Any
+    end
+
+    function split_words(arguments::Vector{String})
+        items = Any[]
+        for argument in arguments
+            push!(items, (ncodeunits(argument), argument, (Counter(length(items)), 1.5)))
+        end
+        return items
+    end
+
+    function add_sizes(arguments::Vector{String})::Int
+        items = split_words(arguments)
+        total = 0
+        for item in items
+            if item isa Tuple{Int,String,Any}
+                size, word = item[1], item[2]
+                total = total + size * ncodeunits(word)
+            end
+        end
+        if total == 0
+            throw(Problem((total, items)))
+        end
+        pair = (total, items[1])
+        return pair[min_index(total)]::Int
+    end
+
+    function min_index(total::Int)
+        if total == 1
+            return 2
+        end
+        return 1
+    end
+    """
+
+# An executable makes tuples, and shows them in the reason of its end.
+function test_tuples_in_executable()
+    declares(outside_effect)
+    server = make_build_server(TUPLES_PROGRAM)
+    build_file(server, "add_sizes(Vector{String})", "add-sizes", String[])
+    check_built_run(server, "add-sizes", ["a", "bc"], 5, "", "")
+    check_fault_start(server, "add-sizes", [""], "Problem((0, Any[(0, \"\", (Counter(0), 1.5))]))")
+    check_fault_start(server, "add-sizes", ["a"], "the value has the type Tuple{Int64, String, Tuple{Counter, Float64}}, and its place needs a value of the type Int64")
+    end_test_server(server)
+    return true
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------- the arguments of the command line
+
+const LATE_ARGUMENTS_PROGRAM = """
+    struct Held <: Exception
+        value::Any
+    end
+
+    function read_late(arguments::Vector{String})::Int
+        try
+            return ncodeunits(arguments[3])
+        catch exception
+            exception isa BoundsError || return 1
+            held = exception.a
+            held isa Vector{String} || return 2
+            first = Held(held[1]).value
+            first isa String || return 3
+            push!(held, "added")
+            kept = Any[]
+            push!(kept, held)
+            push!(kept, catch_backtrace())
+            throw(Held(kept))
+        end
+    end
+    """
+
+# The arguments of the command line are values of their types.
+function test_arguments_of_command_line_have_types()
+    declares(outside_effect)
+    server = make_build_server(LATE_ARGUMENTS_PROGRAM)
+    build_file(server, "read_late(Vector{String})", "read-late", String[])
+    check_built_run(server, "read-late", ["a", "b", "abc"], 3, "", "")
+    ended = run_program([get_built_path(server, "read-late"), "one", "two words"], UInt8[])
+    end_test_server(server)
+    check_number(ended.code, 1)
+    return check_parts(ended.message, ["Held(Any[[\"one\", \"two words\", \"added\"], Base.Backtrace()])"])
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------- the safety levels
+
+const SHARE_LEVEL_PROGRAM = """
+    function get_share(part::Int, whole::Int)
+        requires(0 <= part && part <= whole)
+        provides(share -> 0 <= share && share <= 100)
+        if part > 40 && part < 100
+            return 500
+        end
+        return div(part * 100, whole)
+    end
+
+    function show_share(arguments::Vector{String})::Int
+        if length(arguments) == 1
+            return get_share(500, 100)
+        end
+        return get_share(50, 100)
+    end
+
+    function test_share()
+        return get_share(50, 100) == 50
+    end
+    """
+
+const SHARE_REQUIRES = "the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`"
+const SHARE_PROVIDES = "`get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500"
+const SHARE_TOO_LARGE = "the exit code 500 is not from 0 to 255"
+
+# Build the program at a level, check what the build says about its tests, and run both calls.
+function check_level(server::TestServer, level::String, broken_requires::String, broken_provides::String)
+    name = combine_texts(["share-", level])
+    answer = build_file(server, "show_share(Vector{String})", name, ["--safety", level])
+    check_parts(answer, [combine_texts(["\"safety\": ", level])])
+    # A build below level 2 runs the tests at its level first, and writes the file also when a test does not pass.
+    if has_text_part(answer, "\"tests\": ") != (level != "2")
+        error(combine_texts(["the build at level ", level, " says the wrong thing about tests: ", answer]))
+    end
+    check_fault(server, name, ["x"], broken_requires)
+    check_fault(server, name, String[], broken_provides)
+end
+
+# An executable checks the conditions of its safety level, with their texts from the build.
+function test_conditions_of_safety_levels()
+    declares(outside_effect)
+    server = make_build_server(SHARE_LEVEL_PROGRAM)
+    check_level(server, "2", SHARE_REQUIRES, SHARE_PROVIDES)
+    check_level(server, "1", SHARE_REQUIRES, SHARE_TOO_LARGE)
+    check_level(server, "0", SHARE_TOO_LARGE, SHARE_TOO_LARGE)
+    # The file has the names of the program of its build.
+    change_good(server, "main", "rename", ["get_share", "compute_share"], "")
+    check_fault(server, "share-1", ["x"], SHARE_REQUIRES)
+    end_test_server(server)
+    return true
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------- the declarations
+
+const SOURCE_PROGRAM = """
+    const LIBC = "libc.so.6"
+
+    abstract type Source end
+
+    struct Fixed <: Source
+        number::Int
+    end
+
+    struct Parent <: Source
+        scale::Int
+    end
+
+    function read_source(source::Fixed)
+        return source.number
+    end
+
+    function read_source(source::Parent)
+        return Int(ccall((:getppid, LIBC), Int32, ())) * 0 + source.scale
+    end
+
+    function sum_sources(sources::Vector{Source})
+        declares(no_outside_effect)
+        sum = 0
+        for source in sources
+            sum = sum + read_source(source)
+        end
+        return sum
+    end
+
+    mutable struct Counted <: Source
+        number::Int
+    end
+
+    function read_source(source::Counted)
+        return Int(objectid(source) & UInt64(0)) + source.number
+    end
+
+    function count_source(source::Source)
+        declares(same_result)
+        return read_source(source)
+    end
+
+    struct Refused <: Exception
+        count::Int
+    end
+
+    function refuse(count::Int)
+        declares(throws, DivideError)
+        if count == 2
+            throw(Refused(count))
+        end
+        return div(6, count)
+    end
+
+    function show_division(arguments::Vector{String})::Int
+        try
+            return refuse(length(arguments))
+        catch
+            return 9
+        end
+    end
+
+    function read_numbers(source::Fixed)
+        return source.number
+    end
+
+    function read_numbers(source::Source)
+        return length([source_number(source), 1])
+    end
+
+    function source_number(source::Source)
+        return 2
+    end
+
+    function read_only(source::Source)
+        declares(makes_nothing)
+        return read_numbers(source)
+    end
+
+    function count_numbers(source::Source)
+        declares(makes, bytes = 8)
+        return read_numbers(source)
+    end
+
+    function show_bytes(arguments::Vector{String})::Int
+        sources = Source[]
+        push!(sources, Fixed(3))
+        push!(sources, Parent(5))
+        return count_numbers(sources[length(arguments) + 1])
+    end
+
+    function show_made(arguments::Vector{String})::Int
+        sources = Source[]
+        push!(sources, Fixed(3))
+        push!(sources, Parent(5))
+        return read_only(sources[length(arguments) + 1])
+    end
+
+    function show_count(arguments::Vector{String})::Int
+        sources = Source[]
+        push!(sources, Fixed(3))
+        push!(sources, Counted(4))
+        push!(sources, Parent(5))
+        return count_source(sources[length(arguments) + 1])
+    end
+
+    function show_sum(arguments::Vector{String})::Int
+        sources = Source[]
+        push!(sources, Fixed(3))
+        if length(arguments) == 1
+            push!(sources, Parent(4))
+        end
+        return sum_sources(sources)
+    end
+    """
+
+const SUM_BROKEN = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`"
+
+# Only the level 2 has the check of `no_outside_effect`. The other levels run the C function. The file has the names of the program of its build.
+function test_no_outside_effect_in_executable()
+    declares(outside_effect)
+    server = make_build_server(SOURCE_PROGRAM)
+    build_file(server, "show_sum(Vector{String})", "sum-2", ["--safety", "2"])
+    build_file(server, "show_sum(Vector{String})", "sum-1", ["--safety", "1"])
+    check_built_run(server, "sum-2", String[], 3, "", "")
+    check_built_run(server, "sum-1", String[], 3, "", "")
+    check_fault(server, "sum-2", ["x"], SUM_BROKEN)
+    check_built_run(server, "sum-1", ["x"], 7, "", "")
+    change_good(server, "main", "rename", ["sum_sources", "add_sources"], "")
+    check_fault(server, "sum-2", ["x"], SUM_BROKEN)
+    end_test_server(server)
+    return true
+end
+
+# `same_result` is broken by a C function and by the number of a value that can change, `makes_nothing` by a value, and `makes` by too many bytes.
+function test_same_result_and_makes_in_executable()
+    declares(outside_effect)
+    server = make_build_server(SOURCE_PROGRAM)
+    build_file(server, "show_count(Vector{String})", "count-2", String[])
+    check_built_run(server, "count-2", String[], 3, "", "")
+    check_fault(server, "count-2", ["x"], "`count_source(Source)` declares `same_result`, and its run called the function `objectid`")
+    check_fault(server, "count-2", ["x", "x"], "`count_source(Source)` declares `same_result`, and its run called the function `getppid`")
+    build_file(server, "show_made(Vector{String})", "made-2", String[])
+    check_built_run(server, "made-2", String[], 3, "", "")
+    check_fault(server, "made-2", ["x"], "`read_only(Source)` declares `makes_nothing`, and its run made a value")
+    build_file(server, "show_bytes(Vector{String})", "bytes-2", String[])
+    check_built_run(server, "bytes-2", String[], 3, "", "")
+    check_fault(server, "bytes-2", ["x"], "`count_numbers(Source)` declares `makes`, and its run made more bytes than `8`")
+    end_test_server(server)
+    return true
+end
+
+# A `catch` takes the exception that `throws` names, and the other one ends the run.
+function test_declared_throws_in_executable()
+    declares(outside_effect)
+    server = make_build_server(SOURCE_PROGRAM)
+    build_file(server, "show_division(Vector{String})", "division-2", String[])
+    check_built_run(server, "division-2", String[], 9, "", "")
+    check_built_run(server, "division-2", ["x"], 6, "", "")
+    check_fault(server, "division-2", ["x", "x"], "`refuse(Int)` declares `throws, DivideError`, and its run threw `Refused`")
+    end_test_server(server)
+    return true
+end
+
+const CHANGED_SOURCE_PROGRAM = """
+    abstract type Source end
+
+    mutable struct Fixed <: Source
+        number::Int
+    end
+
+    mutable struct Used <: Source
+        number::Int
+        uses::Int
+    end
+
+    mutable struct Searched <: Source
+        number::Int
+    end
+
+    function read_source(source::Fixed)
+        return source.number
+    end
+
+    function read_source(source::Used)
+        source.uses = source.uses + 1
+        return source.number
+    end
+
+    function read_source(source::Searched)
+        GC.gc()
+        return source.number
+    end
+
+    function sum_sources(sources::Vector{Source})
+        declares(reads_only)
+        sum = 0
+        for source in sources
+            sum = sum + read_source(source)
+        end
+        return sum
+    end
+
+    function show_sum(arguments::Vector{String})::Int
+        sources = Source[]
+        push!(sources, Fixed(3))
+        if length(arguments) == 1
+            push!(sources, Used(4, 0))
+        elseif length(arguments) == 2
+            push!(sources, Searched(5))
+        end
+        return sum_sources(sources)
+    end
+    """
+
+const READS_CHANGED = "`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the argument `sources`"
+const READS_SEARCHED = "`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the memory of the run with `GC.gc`"
+
+# Only the level 2 has the check of `reads_only`. The other levels let the method change its argument and the memory of the run.
+function test_reads_only_in_executable()
+    declares(outside_effect)
+    server = make_build_server(CHANGED_SOURCE_PROGRAM)
+    build_file(server, "show_sum(Vector{String})", "sum-2", ["--safety", "2"])
+    build_file(server, "show_sum(Vector{String})", "sum-1", ["--safety", "1"])
+    check_built_run(server, "sum-2", String[], 3, "", "")
+    check_built_run(server, "sum-1", String[], 3, "", "")
+    check_fault(server, "sum-2", ["x"], READS_CHANGED)
+    check_built_run(server, "sum-1", ["x"], 7, "", "")
+    check_fault(server, "sum-2", ["x", "y"], READS_SEARCHED)
+    check_built_run(server, "sum-1", ["x", "y"], 8, "", "")
+    # The file has the names of the program of its build.
+    change_good(server, "main", "rename", ["sum_sources", "add_sources"], "")
+    check_fault(server, "sum-2", ["x"], READS_CHANGED)
+    end_test_server(server)
+    return true
+end
+
+# The number of the arguments of the command line selects the call. The measure of `count_down` gets smaller, stays the same, or is below 0. In `count_loops` the first loop has a right
+# measure, and that of the second one stays the same or is below 0. Its code is in the slot of the body, because the method has a keyword. The loop of `count_inside` is in a closure,
+# whose code has a slot of its own. The depth of `count_passes` is enough for 3 calls and not for 4.
+const MEASURES_PROGRAM = """
+    function count_down(number::Int, step::Int)::Int
+        declares(ends, measure = number * step)
+        if number == 0
+            return 0
+        end
+        return 1 + count_down(number - 1, step)
+    end
+
+    function count_loops(first::Int, second::Int; step::Int = 1)
+        count = 0
+        while first > 0
+            declares(ends, measure = first)
+            first = first - 1
+            count = count + 1
+        end
+        while count < 6
+            declares(ends, measure = second * step)
+            second = second - 1
+            count = count + 1
+        end
+        return count
+    end
+
+    function count_inside(count::Int, step::Int)
+        passes = 0
+        down = (limit::Int) -> begin
+            while passes < limit
+                declares(ends, measure = count)
+                count = count - step
+                passes = passes + 1
+            end
+            return passes
+        end
+        return down(3)
+    end
+
+    const MOST_PASSES = 3
+
+    function count_passes(number::Int)::Int
+        declares(ends, depth = MOST_PASSES)
+        if number == 1
+            return 3
+        end
+        return count_passes(number - 1)
+    end
+
+    function show_count(arguments::Vector{String})::Int
+        count = length(arguments)
+        if count > 8
+            return count_passes(count - 6)
+        elseif count < 3
+            return count_down(3, 1 - count)
+        elseif count > 5
+            return count_inside(3, 7 - count)
+        end
+        return count_loops(3, 2; step = 4 - count)
+    end
+    """
+
+const DOWN_METHOD = "`count_down(Int, Int)` declares `ends`, and its measure is "
+const DOWN_NOT_SMALLER = "`count_down(Int, Int)` declares `ends`, and its measure is not smaller than the measure of the call of `count_down(Int, Int)` that it runs in"
+const LOOP_MEASURE = "`count_loops(Int, Int)` declares `ends` for a `while`, and its measure `second * step` is "
+const INSIDE_MEASURE = "`count_inside(Int, Int)` declares `ends` for a `while`, and its measure `count` is "
+const PASSES_DEPTH = "`count_passes(Int)` declares `ends`, and more calls of it than its depth `MOST_PASSES` wait inside each other"
+
+# The reason of the run with `count` arguments at the level 2, or "" for a run that ends well.
+function list_measure_reasons()::Vector{String}
+    return ["", DOWN_NOT_SMALLER, combine_texts([DOWN_METHOD, "less than 0"]), "", combine_texts([LOOP_MEASURE, "not smaller than at the pass before"]),
+            combine_texts([LOOP_MEASURE, "less than 0"]), "", combine_texts([INSIDE_MEASURE, "not smaller than at the pass before"]),
+            combine_texts([INSIDE_MEASURE, "not smaller than at the pass before"]), "", PASSES_DEPTH]
+end
+
+# Only the level 2 has the check of the measures. At the other levels each run ends too.
+function test_measures_and_depth_in_executable()
+    declares(outside_effect)
+    server = make_build_server(MEASURES_PROGRAM)
+    build_file(server, "show_count(Vector{String})", "count-2", ["--safety", "2"])
+    build_file(server, "show_count(Vector{String})", "count-1", ["--safety", "1"])
+    reasons = list_measure_reasons()
+    for count in 0:10
+        code = 3
+        if 3 <= count <= 5
+            code = 6
+        end
+        check_built_run(server, "count-1", make_word_list("x", count), code, "", "")
+        if reasons[count + 1] == ""
+            check_built_run(server, "count-2", make_word_list("x", count), code, "", "")
+        else
+            check_fault(server, "count-2", make_word_list("x", count), reasons[count + 1])
+        end
+    end
+    # The file has the names of the program of its build.
+    change_good(server, "main", "rename", ["count_down", "count_to_zero"], "")
+    check_fault(server, "count-2", ["x"], DOWN_NOT_SMALLER)
+    end_test_server(server)
+    return true
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------- the conditions of structs
+
+const MARK_LIST_PROGRAM = """
+    struct Mark
+        number::Int
+    end
+
+    mutable struct List
+        items::Vector{Mark}
+        count::Int
+    end
+
+    maintains(List, list -> list.count <= length(list.items))
+    maintains(Mark, mark -> mark.number < 9)
+
+    function add!(list::List; number::Int = 1)
+        list.count = list.count + number
+        return list.count
+    end
+
+    function drop_later!(list::List)
+        drop = () -> pop!(list.items)
+        drop()
+        return list.count
+    end
+
+    function show_list(arguments::Vector{String})::Int
+        list = List([Mark(1), Mark(2)], 2)
+        if length(arguments) == 1
+            return add!(list; number = 3)
+        elseif length(arguments) == 2
+            return drop_later!(list)
+        elseif length(arguments) == 3
+            return Mark(9).number
+        end
+        return list.count
+    end
+    """
+
+function check_broken_list(server::TestServer, arguments::Vector{String}, method::String, value::String)
+    reason = combine_texts(["`", method, "` broke `list.count <= length(list.items)` of `List`, with list = List(", value, ")"])
+    check_fault(server, "list", arguments, reason)
+end
+
+# An executable names the condition of a struct that a method, a closure or a call of the struct breaks. The level 1 does not check it.
+function test_conditions_of_structs_in_executable()
+    declares(outside_effect)
+    server = make_build_server(MARK_LIST_PROGRAM)
+    build_file(server, "show_list(Vector{String})", "list", ["--safety", "2"])
+    check_built_run(server, "list", String[], 2, "", "")
+    check_broken_list(server, ["a"], "add!(List)", "Mark[Mark(1), Mark(2)], 5")
+    check_broken_list(server, ["a", "b"], "closure 1 of drop_later!(List)()", "Mark[Mark(1)], 2")
+    check_fault(server, "list", ["a", "b", "c"], "`show_list(Vector{String})` broke `mark.number < 9` of `Mark`, with mark = Mark(9)")
+    build_file(server, "show_list(Vector{String})", "list", ["--safety", "1"])
+    check_built_run(server, "list", ["a"], 5, "", "")
+    check_built_run(server, "list", ["a", "b", "c"], 9, "", "")
+    end_test_server(server)
+    return true
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------- type parameters
+
+const TYPE_PARAMETERS_PROGRAM = """
+    struct Box{T}
+        value::T
+    end
+
+    mutable struct Queue{T}
+        values::Vector{T}
+        size::Int
+    end
+
+    maintains(Queue, queue -> length(queue.values) <= queue.size)
+
+    function find_value(name::String)::Any
+        if name == "number"
+            return 7
+        elseif name == "text"
+            return "seven"
+        end
+        return 2.5
+    end
+
+    function wrap(value::T) where {T}
+        return Box{T}(value)
+    end
+
+    function measure(box::Box{T})::Int where {T<:Integer}
+        return 10
+    end
+
+    function measure(box::Box{T})::Int where {T}
+        return 20
+    end
+
+    function measure(box::Box{Box{T}})::Int where {T}
+        return 30 + measure(box.value)
+    end
+
+    function fill_list(value::T; count::Int = 2, other::T = value)::Vector{T} where {T}
+        values = T[]
+        for index in 1:count
+            push!(values, other)
+        end
+        return values
+    end
+
+    function count_same(values::Vector{T}, value::T)::Int where {T}
+        is_same = other -> other isa T && other == value
+        count = 0
+        for other in values
+            if is_same(other)
+                count = count + 1
+            end
+        end
+        return count
+    end
+
+    function put!(queue::Queue{T}, value::T)::Int where {T}
+        requires(length(queue.values) < 3)
+        push!(queue.values, value)
+        return length(queue.values)
+    end
+
+    function make_queue(value::T, size::Int) where {T}
+        return Queue{T}(fill_list(value), size)
+    end
+
+    function count_numbers(values::Vector{T})::Int where {T<:Number}
+        return length(values)
+    end
+
+    struct Two{A,B}
+        first::A
+        second::B
+    end
+
+    function make_two(value::T)::Any where {T}
+        return Two{T,T}(value, value)
+    end
+
+    function repeat_two(value, count::Int)::Int
+        for step in 1:count
+            value = make_two(value)
+        end
+        return 0
+    end
+
+    function put_first!(queue::Queue{T}, value::T)::Int where {T}
+        requires(length(queue.values) == 0)
+        push!(queue.values, value)
+        return 1
+    end
+
+    function start(arguments::Vector{String})::Int
+        kind, value = arguments[1], find_value(arguments[2])
+        if kind == "wrap"
+            return measure(wrap(value))
+        elseif kind == "twice"
+            return measure(wrap(wrap(value)))
+        elseif kind == "fill"
+            return count_same(fill_list(value; count = 3), value)
+        elseif kind == "queue"
+            queue = make_queue(value, 4)
+            return put!(queue, value) + put!(queue, value)
+        elseif kind == "full"
+            return put!(make_queue(value, 2), value)
+        elseif kind == "small"
+            return length(make_queue(value, 1).values)
+        elseif kind == "exact"
+            return put_first!(Queue{Int}([1], 2), 1)
+        elseif kind == "method"
+            return count_numbers(fill_list(value))
+        elseif kind == "ten"
+            return repeat_two(value, 10)
+        elseif kind == "sixty"
+            return repeat_two(value, 60)
+        end
+        throw(wrap(value))
+    end
+    """
+
+const PARAMETER_NAMES = ["number", "text", "real"]
+const PARAMETER_TYPES = ["Int64", "String", "Float64"]
+const PARAMETER_VALUES = ["7", "\"seven\"", "2.5"]
+
+function build_parameter_server()::TestServer
+    server = make_build_server(TYPE_PARAMETERS_PROGRAM)
+    build_file(server, "start(Vector{String})", "start", String[])
+    return server
+end
+
+# Check the exit code of a kind of call for each of the three values.
+function check_codes(server::TestServer, kind::String, codes::Vector{Int})
+    for index in 1:3
+        check_built_run(server, "start", [kind, PARAMETER_NAMES[index]], codes[index], "", "")
+    end
+end
+
+# Check that a kind of call ends with one reason for each of the three values.
+function check_one_fault(server::TestServer, kind::String, reason::String)
+    for name in PARAMETER_NAMES
+        check_fault(server, "start", [kind, name], reason)
+    end
+end
+
+# Check that a queue breaks its condition with a list of `count` values of each type.
+function check_broken_queue(server::TestServer, kind::String, method::String, count::Int, size::String)
+    for index in 1:3
+        values = join_texts(make_word_list(PARAMETER_VALUES[index], count), ", ")
+        reason = combine_texts(["`", method, " for a call that selects in the run` broke `length(queue.values) <= queue.size` of `Queue`, with queue = Queue{", PARAMETER_TYPES[index], "}([", values,
+                                "], ", size, ")"])
+        check_fault(server, "start", [kind, PARAMETER_NAMES[index]], reason)
+    end
+end
+
+# The value comes from the command line, so only the run knows its type. The run makes `Box{Float64}`, which no text of the program names.
+function test_methods_with_type_parameters_in_executable()
+    declares(outside_effect)
+    server = build_parameter_server()
+    check_codes(server, "wrap", [10, 20, 20])
+    check_codes(server, "twice", [40, 50, 50])
+    check_codes(server, "fill", [3, 3, 3])
+    for index in 1:3
+        check_fault(server, "start", ["throw", PARAMETER_NAMES[index]], combine_texts(["Box{", PARAMETER_TYPES[index], "}(", PARAMETER_VALUES[index], ")"]))
+    end
+    check_built_run(server, "start", ["method", "number"], 2, "", "")
+    check_fault(server, "start", ["method", "text"], "no method fits the call count_numbers(Vector) with the types of its values")
+    check_built_run(server, "start", ["method", "real"], 2, "", "")
+    end_test_server(server)
+    return true
+end
+
+# The run makes `Queue{String}`, which no text of the program names, and names it in the reason of its end.
+function test_conditions_with_type_parameters_in_executable()
+    declares(outside_effect)
+    server = build_parameter_server()
+    check_one_fault(server, "queue", "the caller broke `length(queue.values) < 3` of `put!(Queue{T}, T) for a call that selects in the run`")
+    check_broken_queue(server, "full", "put!(Queue{T}, T)", 3, "2")
+    check_broken_queue(server, "small", "make_queue(T, Int)", 2, "1")
+    check_one_fault(server, "exact", "the caller broke `length(queue.values) == 0` of `put_first!(Queue{T}, T) with T = Int`")
+    end_test_server(server)
+    return true
+end
+
+# Each step gives a type whose name is two times as long, and the memory of a file has no other limit.
+function test_limit_of_made_type_names()
+    declares(outside_effect)
+    server = build_parameter_server()
+    check_codes(server, "ten", [0, 0, 0])
+    check_one_fault(server, "sixty", "the run made types whose names have more than 16 MB")
+    end_test_server(server)
+    return true
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------- the text of the end of a run
+
+const END_TEXTS_PROGRAM = """
+    struct NoLabel <: Exception
+        name::String
+    end
+
+    function Base.showerror(io::IO, exception::NoLabel)
+        print(io, "there is no label ", exception.name)
+    end
+
+    struct Label
+        number::Int
+    end
+
+    function Base.show(io::IO, label::Label)
+        print(io, "label ", label.number)
+    end
+
+    struct Broken <: Exception
+        code::Int
+    end
+
+    function Base.showerror(io::IO, exception::Broken)
+        print(io, "broken")
+        throw(DomainError(exception.code, "no text"))
+    end
+
+    struct Deep <: Exception
+        inner::Any
+    end
+
+    function Base.showerror(io::IO, exception::Deep)
+        print(io, "deep: ")
+        showerror(io, exception.inner)
+    end
+
+    function hide(value::Any)::Any
+        return value
+    end
+
+    function make_label(number::Int)
+        provides(label -> label.number < 3)
+        return Label(number)
+    end
+
+    function throw_label()
+        throw(NoLabel("b"))
+    end
+
+    function throw_error()
+        error("the disk is too large")
+    end
+
+    function get_number(label::Label)
+        return label.number
+    end
+
+    function call_method()
+        return invoke(get_number, Tuple{Label}, hide(nothing))
+    end
+
+    function print_label()
+        io = IOBuffer()
+        show(io, Label(5))
+        print(hide(io), " of ", hide(Label(6)))
+        println(String(Base.take!(io)))
+    end
+
+    function end_run(arguments::Vector{String})
+        kind = arguments[1]
+        if kind == "open"
+            throw(hide(NoLabel("open")))
+        elseif kind == "deep"
+            throw(hide(Deep(NoLabel("inner"))))
+        elseif kind == "failing text"
+            throw(Broken(3))
+        elseif kind == "argument"
+            throw(ArgumentError("x is wrong"))
+        elseif kind == "number"
+            throw(UInt8(7))
+        elseif kind == "tuple"
+            throw(hide((1, "b")))
+        elseif kind == "again"
+            try
+                println(hide([1, 2])[5])
+            catch exception
+                throw(exception)
+            end
+        elseif kind == "condition"
+            make_label(7)
+        elseif kind == "index"
+            println(hide([1, 2])[hide(Label(3))])
+        elseif kind == "task"
+            wait(@async throw(NoLabel("task")))
+        elseif kind == "monitor"
+            task = errormonitor(@async throw(NoLabel("monitor")))
+            try
+                wait(task)
+            catch
+                println("the task failed")
+            end
+        end
+        return 0
+    end
+    """
+
+function build_end_run(server::TestServer, call::String)::String
+    return build_file(server, call, "ends", String[])
+end
+
+function check_end_kinds(server::TestServer, kinds::Vector{String}, texts::Vector{String})
+    for index in 1:length(kinds)
+        check_fault(server, "ends", [kinds[index]], texts[index])
+    end
+end
+
+# A run that ends with a value gives the text of its `showerror`, also of a value of an open type, of a `showerror` that fails, and of the value of a task.
+function test_texts_of_end_values()
+    declares(outside_effect)
+    server = make_build_server(END_TEXTS_PROGRAM)
+    build_end_run(server, "end_run(Vector{String})")
+    check_end_kinds(server, ["open", "deep", "failing text", "argument", "number", "tuple"],
+                    ["there is no label open", "deep: there is no label inner", "Broken, and its text failed with DomainError", "ArgumentError: x is wrong", "0x07", "(1, \"b\")"])
+    check_end_kinds(server, ["again", "condition", "index", "task"],
+                    ["the index 5 is outside, the number of elements is 2", "`make_label(Int)` broke its `label.number < 3`, with label = label 7", "invalid index: label 3 of type Label",
+                     "there is no label task"])
+    check_built_run(server, "ends", ["monitor"], 0, "the task failed\n", "UNHANDLED TASK ERROR: there is no label monitor\n")
+    end_test_server(server)
+    return true
+end
+
+# A file has the print only of the values that can end it. The same program gives the same bytes, also after `collect`.
+function test_prints_of_end_values_in_file()
+    declares(outside_effect)
+    server = make_build_server(END_TEXTS_PROGRAM)
+    path = get_built_path(server, "ends")
+    build_end_run(server, "end_run(Vector{String})")
+    bytes = read_file(path)
+    ask_good(server, ["collect"], "")
+    check_number(read_number_field(build_end_run(server, "end_run(Vector{String})"), "compiled"), 0)
+    if read_file(path) != bytes
+        error("the build after a collect gives another file")
+    end
+    build_end_run(server, "throw_label()")
+    check_fault(server, "ends", String[], "there is no label b")
+    label_size = ncodeunits(read_file(path))
+    # The machine writes the text of `error` itself, so this file has no print of a value.
+    answer = build_end_run(server, "throw_error()")
+    if read_number_field(answer, "functions") >= 10
+        error(combine_texts(["the file of `throw_error` has too many functions: ", answer]))
+    end
+    check_fault(server, "ends", String[], "the disk is too large")
+    error_size = ncodeunits(read_file(path))
+    if error_size >= label_size || label_size >= ncodeunits(bytes) - 30000
+        error(combine_texts(["the sizes are ", make_number_text(error_size), ", ", make_number_text(label_size), " and ", make_number_text(ncodeunits(bytes))]))
+    end
+    end_test_server(server)
+    return true
+end
+
+# The code of an `invoke` throws its value itself, and no `throw` of the program names its type. A print of a struct with its own `show` goes into a buffer and into the output.
+function test_end_value_of_invoke_and_print()
+    declares(outside_effect)
+    server = make_build_server(END_TEXTS_PROGRAM)
+    build_end_run(server, "call_method()")
+    check_fault(server, "ends", String[], "TypeError: in invoke: argument type error, expected Label, got a value of type Nothing")
+    build_end_run(server, "print_label()")
+    check_built_run(server, "ends", String[], 0, "label 5 of label 6\n", "")
+    end_test_server(server)
+    return true
+end

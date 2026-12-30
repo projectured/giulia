@@ -100,7 +100,7 @@ comparison of its part needs at most 30 s with 8 free cores. The rest of the tes
 each night. So a land does not wait for free cores of the machine of the agents. The sum of all test files has no limit, because nobody waits for it. This requirement comes from the owner, 2026-12-20: "guards to protect against the test
 framework becoming so big and slow that the development cycle becomes slow". On 2026-12-24, the owner decided that a file and a job have a limit in place of the sum. The plans are
 [the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md),
-[the plan of the lands on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md) and
+[the plan of the lands on GitHub](../../plan/done/the-tests-of-a-land-run-on-github.md) and
 [the plan of the limits](../../plan/pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md).
 
 ## Many agents on one machine
