@@ -373,6 +373,8 @@ const SPREAD_ERRORS = [
 
 @testset "the errors of a call with a list" begin
     @test [body => found for (body, expected) in SPREAD_ERRORS for found in [find_body_errors(body, SPREAD_METHODS)] if found != [expected]] == []
+    # An operator that is no function has its error in the reader.
+    @test_throws "`===((1, 2)...)`: the call of `===` with a list is not in the language yet; give it each value" find_body_errors("return ===((1, 2)...)", SPREAD_METHODS)
 end
 
 # Lists whose count only the run knows. `pass(…)` gives a call each number of values.

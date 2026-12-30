@@ -218,9 +218,17 @@ function finish_node(parser::Parser, start::Token, kind::Int, name::Int, childre
     return Node(kind, name, children, start.first, last, start.line, 0, 0, 0)
 end
 
-# The call `+(a, b)` or `+(pair...)` of the operator that `start` is.
+# The message about a function of the language that takes no list.
+function describe_refused_list(names::TextTable, name::Int)
+    return combine_texts(["the call of `", get_text(names, name), "` with a list is not in the language yet; give it each value"])
+end
+
+# The call `+(a, b)` or `+(pair...)` of the operator that `start` is. An operator such as `===` is no function, so it takes no list.
 function finish_operator_call(parser::Parser, start::Token, arguments::Vector{Node})
     if has_kind(arguments, NODE_SPLAT)
+        if !is_method_operator(start.name)
+            return finish_other(parser, start, describe_refused_list(parser.names, start.name))
+        end
         return finish_node(parser, start, NODE_LIST_CALL, start.name, arguments)
     end
     return finish_node(parser, start, NODE_CALL, start.name, arguments)

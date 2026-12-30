@@ -1390,7 +1390,8 @@ function describe_node(names, node; has_value = false)
         children = Compiler.open_keywords(Compiler.list_given_values(node))
         parts = [describe_last_statement(names, child) for child in children]
     end
-    kind == Compiler.NODE_LIST_CALL && name != "" && return join_parts(name, parts...)
+    # The call `÷(pair...)` keeps its sign in the tree, and the function of the sign is `div`.
+    kind == Compiler.NODE_LIST_CALL && name != "" && return join_parts(string(JuliaReader.get_sign_function(Symbol(name))), parts...)
     kind in (Compiler.NODE_VALUE_CALL, Compiler.NODE_LIST_CALL) && return children[1].kind == Compiler.NODE_NAME ? join_parts(parts...) : join_parts("call", parts...)
     kind == Compiler.NODE_TYPED_VALUE && return join_parts("::", parts...)
     kind in (Compiler.NODE_NAMED_TUPLE, Compiler.NODE_SPLAT_NAMED_TUPLE) && return join_parts("named", parts...)
