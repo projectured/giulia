@@ -265,3 +265,12 @@ end
         @test !contains(answer, "a fault in the server")
     end
 end
+
+@testset "a method that a definition calls in its text and through its default value has the callers of both" begin
+    with_both_servers() do ask
+        ask("set"; input = "function add_up(first::Int, second = 1)\n    return add_up(first, 2)\nend\nfunction add_up(first::Int, second::Int)\n    return first + second\nend\n" *
+                           "function use_default()\n    return add_up(3)\nend\n")
+        @test contains(ask("show", "add_up(Int, Int)"), "\"callers\": [\"add_up(Int, Any)\", \"use_default()\"]")
+        @test contains(ask("show", "add_up(Int, Any)"), "\"callers\": [\"use_default()\"]")
+    end
+end
