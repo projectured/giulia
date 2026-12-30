@@ -1,7 +1,8 @@
 # An edit loses no edit of another agent
 
-> **Status (2026-12-30):** proposed. The owner asked for this plan on 2026-12-30 ("Yes, write the plan"). The design is a proposal of the assistant. Nobody approved the implementation, and nothing is built.
-> The loss that it repairs is the fault 387.
+> **Status (2026-12-30):** The owner approved steps 1 to 3 on 2026-12-30: "Simple questions of other sessions: yes to all", to the question "approve steps 1 to 3 of the plan for fault 387 (an edit overwrites the edit of another agent), and land
+> and push its file". Step 4 waits for a word of its own. The design is a proposal of the assistant, approved with the steps. Nothing is built yet. The land of the repair needs another word of the owner. The loss that this plan repairs is the
+> fault 387.
 
 ## 1. The goal
 
@@ -67,7 +68,7 @@ An edit that takes back the change of Bob on purpose looks the same as step 3. S
 
 ## 3. What this plan proposes
 
-All of these are proposals of the assistant.
+All of these are proposals of the assistant. The owner approved P1 to P3 with the steps 1 to 3. P4 is step 4.
 
 | | Proposal | Rejected |
 |---|---|---|
