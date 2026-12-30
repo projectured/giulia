@@ -665,18 +665,30 @@ function find_exact_called_type(program::Program, slot::Int)
     return replace_parameters(names, get_made_type(names, signature), signature.parameters, list_found_types(signature.parameters, types))
 end
 
-# Whether a call of `name` can go to a method, by the type in braces that both name. An unknown type can be each type, but a call of `Box{T,2}` never goes to a method of `Box{T}`.
+# Whether a call of `name` can go to a method, by the type in braces that both name. An unknown part can be each type, but each known part must fit the part of the method, and
+# a call of `Box{T,2}` never goes to a method of `Box{T}`.
 function fits_called_type(program::Program, name::Int, method::Int)
     names = program.names
     if !has_braces(names, name)
         return true
     end
     signature = ask_signature(program, method)
-    if names_unknown_type(names, name)
-        return length(get_type_arguments(names, name)) == length(get_type_arguments(names, get_made_type(names, signature)))
-    end
     made = signature.types[length(signature.types)]
-    return fits_signature(program, [get_vector_type(names, name)], MethodSignature([made], signature.parameters), Int[], false)
+    if !names_unknown_type(names, name)
+        return fits_signature(program, [get_vector_type(names, name)], MethodSignature([made], signature.parameters), Int[], false)
+    end
+    parts = get_type_arguments(names, name)
+    made_parts = get_type_arguments(names, get_element_type(names, made))
+    if length(parts) != length(made_parts)
+        return false
+    end
+    for index in 1:length(parts)
+        made_part = MethodSignature([get_vector_type(names, made_parts[index])], signature.parameters)
+        if !names_unknown_type(names, parts[index]) && !fits_signature(program, [get_vector_type(names, parts[index])], made_part, Int[], false)
+            return false
+        end
+    end
+    return true
 end
 
 # Whether the types in the slot of a method have a number for a type parameter, as `f(#1<:Item, #1)`.
