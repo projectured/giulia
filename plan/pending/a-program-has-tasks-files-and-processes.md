@@ -1545,7 +1545,12 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - A user that is not in the list of the system gives the `IOError` of Julia, `getpw: no such file or directory (ENOENT)`.
     - `test/LibraryOutsideTest.jl` compares this user, each user of `/etc/passwd` and a number without a user with stock Julia. There the memory starts with 1 byte. A test that fails shows no name of a user.
     - `homedir()` without `HOME` still throws. Julia reads the folder from the same list, so `find_user_name` is the place for it when a program needs this case.
-  - [ ] **The loop over `ENV`.** The type `Pair` is on `main` since the branch `dictionaries` landed, so nothing blocks it now. The whole editor does not use it.
+  - [x] **The loop over `ENV`** (branch `environment-loop`, 2026-12-30), with `length(ENV)` and `Dict{String,String}(ENV)`. A converted program needs it. The facts of the build:
+    - The state of the loop is the place in the list of C, as in Julia. A copy of the list at the start would hide the changes that the program makes in the loop.
+    - `keys(ENV)` and the variables of `addenv` and `setenv(command, ENV)` come from this loop. Before, `keys` split `=A=1` behind the second `=`, and `addenv` took the first value of a name that is there twice. Julia takes the first `=` and the last value.
+    - A command splits `=A=1` behind the second `=` in Julia too, so `find_name_end` stays for the texts of a command.
+    - Bytes that belong to no character need no rule: both languages keep them.
+    - Tests: `test/LibraryOutsideTest.jl` starts a program and stock Julia with the same 12 unusual texts, and with none. The comparison `commands` has a loop after random changes.
   - **What the whole editor uses,** counted on 2026-12-27 by the names in its source, and not compiled: this part has each form of `ENV`, `homedir` and `getpid` that it needs. It also writes into `ENV` at two places, before its window opens.
     Four small things lacked: `addenv` and `setenv` with pairs or a dictionary, `Base.Filesystem.path_separator`, `Sys.which` and `withenv`. The branch `environment-functions` has them.
 - [x] **Part 2: commands.** The literal, `Cmd`, `pipeline`, `Pipe`, `run`, `open`, `read`, and all functions of the table for a program that runs.
