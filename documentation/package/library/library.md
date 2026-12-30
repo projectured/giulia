@@ -33,7 +33,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `escape_raw_string`, `shell_split` | a text, for `escape_raw_string` also the mark at its end. Julia does not export the two names. |
 | | `escape_string` | a text, which it writes as a program has it between its quotes. Julia also takes the characters to escape and three keywords. |
 | | `rsplit` | a text and a `Char`, with the keywords of `split` |
-| [library/search.gl](../../../library/library/search.gl) | `findfirst`, `findnext`, `findlast`, `findall` | a function, a `Char` or a text, and [the text](#the-ends-of-a-text-the-search-and-replace) where it looks. `findall` takes no `Char`, and with a text it has the keyword `overlap`. |
+| [library/search.gl](../../../library/library/search.gl) | `findfirst`, `findnext`, `findlast`, `findprev`, `findall` | a function, a `Char` or a text, and [the text](#the-ends-of-a-text-the-search-and-replace) where it looks. `findall` takes no `Char`, and with a text it has the keyword `overlap`. |
 | | `replace` | a text and one pair or more, with the keyword `count` |
 | | `split` | a text and another text that stands between the parts, with the same keywords |
 | | `filter`, `count` | a function for a character, and a text |
@@ -109,7 +109,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `any`, `all`, `count` | a function, and each list, a tuple or a text, for `any` and `all` also a tuple with names. A list of the type `Bool` needs no function. |
 | | `foreach` | a function and one or two collections with a loop |
 | | `findfirst`, `findlast` | a function and a list; `findfirst` also a list of the type `Bool` alone |
-| | `findnext` | a function, a list and the first place |
+| | `findnext`, `findprev` | a function, a list and the place where the search starts |
 | | `findall` | a function and a list, or a list of the type `Bool` |
 | | `filter`, `filter!` | a function and a list, for `filter!` a `Vector` |
 | | `argmax` | a function and a list or a tuple |
@@ -155,6 +155,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `timedwait(test, timeout; pollint)` | a wait for a function that gives `true` |
 | [library/channel.gl](../../../library/library/channel.gl) | `Channel(size)`, `Channel()` | a line of values from task to task, the `Channel{Any}` of Julia, with `wait` and `fetch` |
 | | `put!`, `take!`, `isready`, `isempty`, `isopen`, `close`, `bind` | a `Channel` |
+| [library/asyncmap.gl](../../../library/library/asyncmap.gl) | `asyncmap(f, items; ntasks)` | [a function and a list](#a-list-in-many-tasks) |
 
 | [library/path.gl](../../../library/library/path.gl) | `joinpath` | two to six names, or a `Vector{String}` |
 | | `dirname`, `basename`, `splitdir`, `splitext`, `splitpath`, `normpath`, `isabspath`, `isdirpath` | the name of a file or a folder |
@@ -176,6 +177,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `atexit`, `exit` | [the end of a program](#the-end-of-a-program) |
 | | `stdin` with `eof`, `peek`, `read`, `readline`, `readlines`, `eachline`, `readuntil`, `readavailable`, `bytesavailable`; `readline()`, `readlines()`, `eachline()` | the input of the process |
 | [library/command.gl](../../../library/library/command.gl) | `Cmd` with the keywords `dir`, `env`, `ignorestatus` and `detach`, `ignorestatus`, `detach`, `setenv`, `addenv` | a command, and an environment: a `Vector{String}` with texts such as `A=1`, a `Dict`, or pairs such as `"A" => 1` |
+| | `shell_escape(words...; special)` | [no word, one or more](#commands-and-programs), each a text or a part of a text |
 | [library/process.gl](../../../library/library/process.gl) | `pipeline` with the keywords `stdin`, `stdout`, `stderr` and `append`, `run`, `open`, `success`, `read`, `readchomp`, `readlines`, `eachline` | a command, or commands that are connected |
 | | `wait`, `kill`, `getpid`, `process_running`, `process_exited`, `process_signaled`, and each read and write of a stream | a `Process` or a `ProcessChain` |
 | | `RawFD` | the number of an open file |
@@ -184,7 +186,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/address.gl](../../../library/library/address.gl) | `IPv4`, `IPv6`, `InetAddr`, `localhost`, `string`, `isless` | an address of a computer |
 | [library/socket.gl](../../../library/library/socket.gl) | `listen`, `listenany`, `accept`, `connect`, `getsockname`, `getpeername`, `getaddrinfo`, `getalladdrinfo`, `nagle`, `quickack` | a server and a connection, at an address with a port or at a path |
 | [library/monitor.gl](../../../library/library/monitor.gl) | `FolderMonitor` with `wait`, `take!`, `isopen` and `close`; `FileEvent` with `\|`; `make_watch_place` | the changes of a folder or of a file |
-| [library/environment.gl](../../../library/library/environment.gl) | `ENV` with `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `delete!`, `keys`; `withenv`, `homedir`, `expanduser`, `username`, `getpid` | the environment of the process |
+| [library/environment.gl](../../../library/library/environment.gl) | `ENV` with `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `delete!`, `keys`; `withenv`, `homedir`, `expanduser`, `username`, `getpid`, `count_processors` | the environment of the process |
 
 The other functions of the files, such as `append_bytes!` and `throw_bounds_error`, are parts of these. Julia has no function with their names.
 
@@ -216,13 +218,15 @@ end
 ```
 
 - **Each of these functions takes a `String` and a part of a text,** also when only the run knows the type. `strip`, `chop` and the others of their group give a part and copy nothing. A result without a character has the place 0, as in Julia.
-- **A search gives places in its own text:** the byte where the character starts, or a range from the first character to the last one. A search in a part of a text copies the part first.
+- **A search gives places in its own text:** the byte where the character starts, or a range from the first character to the last one. `findfirst`, `findnext` and `findall` copy a part of a text first.
+- **`findprev(wanted, text, place)` looks from a place to the start,** and what it finds stands at `place` or before it. The place 0 and the place behind the last byte give `nothing`. A function as `wanted` throws a `StringIndexError` at a place
+  inside of a character, and `findnext` does this for each `wanted` with one character or more. For a `Char` or a text, `findprev` counts the character that has the byte at `place`, as in Julia: `findprev('é', "é", 2)` is 1.
 - **A pattern with one character is found as a character.** A longer pattern is found by its bytes, also in the middle of a character, as in Julia.
 - **`replace(text, a => b, c => d)`** goes through the text one time. At each place the first pair that fits counts. A pattern is a text, a `Char`, a function for a character, or an array, a tuple or a set of characters. What stands behind the
   `=>` is a value that `print` writes, or a function that gets the part, or the character when the pattern is for a character.
 - **`strip(text, "ab")` is an error of the edit,** because Julia throws an `ArgumentError` there. Write `strip(text, ('a', 'b'))`.
 - **A `Regex` can stand in the place of the text that these functions look for** ([regular expressions](#the-functions-for-texts-with-a-pattern)).
-- **What is missing:** `findprev`; `replace` for a list; `replace(output, text, pairs...)`; `chopprefix` and `chopsuffix` with a `Char`.
+- **What is missing:** `replace` for a list; `replace(output, text, pairs...)`; `chopprefix` and `chopsuffix` with a `Char`.
 
 ## Regular expressions
 
@@ -733,7 +737,7 @@ width[] + height[]                           # what C wrote
 
 ## The tasks
 
-The groups `library/task.gl` and `library/channel.gl` have what tasks use to wait for each other. Each part is ordinary code on `Base.Condition`, the list of tasks that [the language](../compiler/language.md#tasks) has:
+The groups `library/task.gl` and `library/channel.gl` have what tasks use to wait for each other, and `library/asyncmap.gl` has [a function for a whole list](#a-list-in-many-tasks). Each part is ordinary code on `Base.Condition`, the list of tasks that [the language](../compiler/language.md#tasks) has:
 
 ```julia
 function add_all(names::Vector{String}, owned::ReentrantLock, added::Event)
@@ -757,6 +761,25 @@ end
   only where they wait.
 - **What is missing:** the keyword `first` of `wait(condition)`, `trylock(action, owned)`, `lock` of a timer or of a channel, `Channel(f)` with the function of a task, `for value in channel`, `isfull`, and `push!`, `popfirst!`
   and `empty!` of a channel.
+
+### A list in many tasks
+
+`asyncmap(f, items; ntasks)` calls a function for each item of a list, and gives the results in the order of the items. While one call waits, for example for a program, the others go on:
+
+```julia
+function read_versions(names::Vector{String})::Vector{String}
+    return asyncmap(names; ntasks = 8) do name
+        return readchomp(`$name --version`)         # at most 8 programs run at the same time
+    end
+end
+```
+
+- **At most `ntasks` calls run at the same time.** Without it, or with 0, there is a task for each item, and at most 100 tasks. The order in which the calls start is that of Julia.
+- **The type of the list comes from the results,** as for [a list from a rule](../compiler/language.md#a-list-from-a-rule). The compiler knows only that it is a `Vector`, so write the type where the program uses it, as above. An empty list gives an `Any[]`.
+  In an instance, the text of the program must name the type of the list, such as `Vector{Nothing}` for a function that gives `nothing`. Otherwise the request stops.
+- **An exception of the function comes out as a `CapturedException`** with the exception in `ex`. The tasks then take no more items. Calls that wait go on after the exception, as in Julia, so a request of an instance that catches it must give them time to end.
+- **The function must not change the length of the list.** Otherwise the call ends with an `ArgumentError`. Julia throws a `DimensionMismatch`, which the library does not have.
+- **What is missing:** more than one list, a tuple, a text or a set as the items, a function for `ntasks`, `batch_size`, and `asyncmap!`.
 
 ## Files
 
@@ -936,6 +959,8 @@ end
 - **A test** that starts a program needs `declares(outside_effect)`. At its end, each program that it left behind ends with `SIGKILL`, also one that another program started. This holds for a test that crashes too.
 - **The print of a command hides the value of a variable** whose name says that it is a secret, such as `GITHUB_TOKEN`, as in Julia.
 - **`addenv` keeps the variables in the order in which each name came first.** Julia gives them in the order of a hash table. A pair with the value `nothing` takes its variable away. In `setenv` it gives the variable the text `nothing`, as in Julia.
+- **`shell_escape("cat", "/a b")` gives the text `cat '/a b'`,** for a program that takes a whole command as one text, such as `ssh`. A word has quotes when it has a space or one of the signs `\`, `'`, `"` and `$`, or a character of
+  the keyword `special`. The signs of a shell such as `*` and `;` get quotes only with `special = "*;"`. Julia has it as `Base.shell_escape`.
 - **`which(name)`** gives the whole path of a program, or `nothing`. It looks in the `PATH` of this process, and not in that of a command. Julia has it as `Sys.which`.
 - **`eachline(command)` ends with a wait** for the program, so a loop over the lines of a program that fails throws at its end.
 - **What is missing:** `&` between two commands, `cpus`, `uid` and `gid` of a `Cmd`, `run` with a number of a file above 2, the signal of a group of programs, and `read(stream, Char)`, which no other stream has either. A call of `pipeline`
@@ -1028,6 +1053,8 @@ end
 - **`expanduser(path)`** puts the folder of `homedir()` in the place of a `~` at the start, and for `~name` the home folder of this user from the list of the users. A path with a name that the list does not have stays as it is.
 - **`username()`** gives the name of the user as whom the process runs, from the list of the users of the system. It does not read `ENV["USER"]`. Julia has it as `Sys.username`. A user that is not in the list gives an `IOError`.
 - **`getpid()`** gives the number of the process.
+- **`count_processors()`** gives the number of processors of the system, also when the process can use only some of them. Julia has it as `Sys.CPU_THREADS`. It is a function here, because each computer has its own number: the value
+  goes neither into the machine code nor into a kept result of a test. It does not read the variable `JULIA_CPU_THREADS`.
 - **A test** that uses one of them needs `declares(outside_effect)`.
 - **What is missing:** a loop over `ENV`, `pop!`, and `length`.
 
@@ -1220,7 +1247,7 @@ an `IdDict`, in another dictionary, as a key, with a NaN and with open values. T
 [StreamTest.jl](../../../test/StreamTest.jl) does the same for the group `library/stream.gl`, with random actions on two files that open and close again and again.
 [LibraryOutsideTest.jl](../../../test/LibraryOutsideTest.jl) compares the standard streams and the environment with those of stock Julia. An executable and a script of Julia get the same input, from a file or from a pipe that waits in the middle.
 
-[TaskLibraryTest.jl](../../../test/TaskLibraryTest.jl) compares both groups of the tasks. A random program has up to 12 tasks with two locks, two conditions and two events, or with four channels. Each task takes its next action from one list, so a task that
+[TaskLibraryTest.jl](../../../test/TaskLibraryTest.jl) compares the groups of the tasks. A random program has up to 12 tasks with two locks, two conditions and two events, or with four channels, or it calls `asyncmap` with a function that yields, throws, and calls `asyncmap` itself. Each task takes its next action from one list, so a task that
 runs too early changes each action after it. The three ways of the table above must give one log. A program with timers looks at the clock before each wait, and tries again with longer pauses when the machine was too slow for its order.
 
 ## Limits of today
