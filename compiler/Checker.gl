@@ -720,7 +720,7 @@ function check_tree(program::Program, slot::Int, tree::Node, is_request::Bool, h
     end
     checker = check_passes!(checker)
     drop_unsure_errors!(checker)
-    while place_stops!(checker)
+    while place_stops!(checker) || drop_list_results!(checker)
         last = checker
         checker = make_checker(program, slot, tree, is_request, has_unknown_types, Int[])
         checker.can_have_steps = can_have_steps
@@ -3127,11 +3127,14 @@ function get_missing_return(checker::FunctionChecker, node::Node)::String
     elseif node.kind == NODE_VALUE_CALL && node.name != 0
         call = node.children[2]
     end
-    if call.kind != NODE_CALL && call.kind != NODE_VALUE_CALL || call.target == 0
+    if call.kind != NODE_CALL && call.kind != NODE_VALUE_CALL && call.kind != NODE_LIST_CALL || call.target == 0
         return ""
     end
     slot = checker.called_slots[call.target]
-    if has_slot_start(checker.program.names, slot, SELECT_SLOT_START)
+    is_list = has_slot_start(checker.program.names, slot, SPREAD_SLOT_START)
+    if is_list && is_language_name(call.name)
+        return ""
+    elseif is_list || has_slot_start(checker.program.names, slot, SELECT_SLOT_START)
         return "; a method that can fit has no `return` with a value"
     elseif has_slot_start(checker.program.names, slot, LANGUAGE_SLOT_START)
         return ""
@@ -3144,6 +3147,9 @@ function set_value_type!(checker::FunctionChecker, node::Node, type::Int)::Int
     if type == NEVER || type == NAME_NOTHING && is_in_certain_tree(checker)
         push!(checker.never_calls, node)
         keep_call_type!(node, NEVER)
+        return 0
+    elseif type == NAME_NOTHING && is_in_list_tree(checker)
+        node.type = NAME_NOTHING             # `drop_list_results!` then takes the call out of its `return`
         return 0
     elseif type == NAME_NOTHING
         add_check_error!(checker, node, combine_texts([describe_value(checker, node), " gives no value", get_missing_return(checker, node)]))

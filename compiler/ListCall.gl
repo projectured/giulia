@@ -243,6 +243,50 @@ function make_list_call_tree(names::TextTable, is_certain::Bool, arguments::Vect
     return make_function_tree(get_number!(names, name), arguments, statements)
 end
 
+# Whether a checker reads a made tree with a `return` for the call of each method. The text of each method has a result, and still a call can come back without a value: a method of default
+# values selects a method again.
+function is_in_list_tree(checker::FunctionChecker)::Bool
+    return checker.tree.name != 0 && get_text(checker.program.names, checker.tree.name) == SPREAD_NAME
+end
+
+# When a call in the made tree of a call with a list comes back without a value, the call with the list gives none. Then let no `return` have the value of its call, and return true: the
+# tree needs another check.
+function drop_list_results!(checker::FunctionChecker)::Bool
+    if !is_in_list_tree(checker) || !has_return_without_value(checker, checker.tree.children[3])
+        return false
+    end
+    drop_returned_values!(checker.tree.children[3])
+    return true
+end
+
+# Whether the call of a `return` comes back without a value.
+function has_return_without_value(checker::FunctionChecker, node::Node)::Bool
+    if node.kind == NODE_RETURN
+        return node.name == 0 && length(node.children) > 0 && node.children[1].kind != NODE_STOP && node.children[1].type == NAME_NOTHING && !is_listed(checker.never_calls, node.children[1])
+    end
+    for child in node.children
+        if has_return_without_value(checker, child)
+            return true
+        end
+    end
+    return false
+end
+
+# Put the call of each `return` into a line of its own before it.
+function drop_returned_values!(node::Node)
+    statements = Node[]
+    for child in node.children
+        if node.kind == NODE_BLOCK && child.kind == NODE_RETURN && length(child.children) > 0 && child.children[1].kind != NODE_STOP
+            push!(statements, child.children[1])
+            child.children = Node[]
+        else
+            drop_returned_values!(child)
+        end
+        push!(statements, child)
+    end
+    node.children = statements
+end
+
 # Whether a checker reads a made tree where a call that gives no value never comes back.
 function is_in_certain_tree(checker::FunctionChecker)::Bool
     return checker.tree.name != 0 && get_text(checker.program.names, checker.tree.name) == CERTAIN_SPREAD_NAME
@@ -791,13 +835,24 @@ function compute_spread_result_type(program::Program, slot::Int)
     return get_text(names, answer.result_type)
 end
 
+# Whether one of the slots that a made tree calls comes back without a value.
+function has_call_without_value(program::Program, slots::Vector{Int})::Bool
+    for slot in slots
+        if ask(program, ASK_RESULT_TYPE, slot) == get_text(program.names, NAME_NOTHING)
+            return true
+        end
+    end
+    return false
+end
+
 # Whether no call in a made tree comes back. `answer` is the answer about its body, which gives no value.
 function is_spread_without_end(program::Program, tree::Node, answer::FunctionAnswer)
     statement = tree.children[3].children[1]
     if is_throw(statement)
         return true
     elseif statement.kind != NODE_RETURN || statement.name != NAME_NOTHING
-        return has_result(tree.children[3])  # the methods have a result, and no call gives one
+        # The methods have a result, and no call gives one.
+        return has_result(tree.children[3]) && (get_text(program.names, tree.name) == CERTAIN_SPREAD_NAME || !has_call_without_value(program, answer.called_slots))
     end
     for slot in answer.called_slots
         if ask(program, ASK_RESULT_TYPE, slot) == NEVER_RESULT

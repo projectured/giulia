@@ -1417,7 +1417,6 @@ function compute_select_result_type(program::Program, slot::Int)
     end
     errors = String[]
     has_end = false                          # whether a method never comes back
-    can_come_back = false                    # whether such a method can come back without a value
     for method in find_possible_codes(program, call)
         text = ask(program, ASK_RESULT_TYPE, method)
         if program.worker.needed != 0 || text == "" || text == NO_FUNCTION
@@ -1429,9 +1428,8 @@ function compute_select_result_type(program::Program, slot::Int)
         type = get_number!(names, text)
         if type == NAME_NOTHING || text == NEVER_RESULT
             has_end = true
-            # A method of default values selects a method again, and its text does not say how that method ends.
-            can_come_back = can_come_back || has_slot_start(names, method, DEFAULT_SLOT_START)
-            gives_value = gives_value && never_comes_back(program, method)
+            # A method of default values selects a method again, so only its result type says how it ends.
+            gives_value = gives_value && (text == NEVER_RESULT || !has_slot_start(names, method, DEFAULT_SLOT_START) && never_comes_back(program, method))
         else
             joined = join_results(program, joined, type)
         end
@@ -1443,7 +1441,7 @@ function compute_select_result_type(program::Program, slot::Int)
     elseif gives_value && joined == 0 && has_parameter_method(program, methods)
         # Each code ends with a stop, and a general code can stop only because the language does not have a form yet.
         return get_text(names, NAME_ANY)
-    elseif gives_value && joined == 0 && has_end && !can_come_back && !is_language
+    elseif gives_value && joined == 0 && has_end && !is_language
         return NEVER_RESULT
     elseif !gives_value || joined == 0
         return get_text(names, NAME_NOTHING)

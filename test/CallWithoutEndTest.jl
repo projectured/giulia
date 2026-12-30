@@ -1,4 +1,5 @@
 # The calls that never come back to their caller, because each path of the called methods throws or never ends. The program can use such a call as a value, as in Julia.
+# And the calls that come back without a value, because a default value leads to such a method. The program can use them only in a line of their own.
 
 load_helpers("CallComparison", "LanguageText")
 
@@ -147,4 +148,153 @@ end
     @test find_errors(ask_about(text)) == []
     changed = replace(text, "error(\"no\")" => "count > 5 && error(\"no\")")
     @test last.(find_errors(ask_about(changed))) == ["fail(Int) gives no value; a block of lines gives a value only with `return`"]
+end
+
+# A method of default values selects a method again, with all values. This one can be another method, which comes back without a value.
+@testset "a default value selects a method that gives no value" begin
+    program = """
+        struct Box
+            text::String
+        end
+        function pick(count::Int, other::Any = 1)
+            return count
+        end
+        function pick(count::Int, other::Int)
+            count > 3 && error("large")
+        end
+        function make_box(count::Int, other::Any = 1; text::String = "a")
+            return Box(text)
+        end
+        function make_box(count::Int, other::Int; text::String = "b")
+            count > 3 && error("large")
+        end
+        """
+    message = "gives no value; a block of lines gives a value only with `return`"
+    for use in ("return string(pick(1))", "return pick(1) + 1", "sizes = Int[]\n push!(sizes, pick(1))\n return sizes", "value = pick(1)\n return 2", "return Any[pick(1)]")
+        @test last.(find_errors(ask_about("$(program)function use()\n $use\nend"))) == ["default pick(Int) $message"]
+    end
+    @test last.(find_errors(ask_about("$(program)function use()\n return make_box(1).text\nend"))) == ["default make_box(Int) $message"]
+    @test last.(find_errors(ask_about("$(program)function use()\n return make_box(1; text = \"c\").text\nend"))) == ["default make_box(Int; text::String) $message"]
+    # A call with a value that only the run knows has the same rule, also when another method that can fit has a value.
+    open_call = "function hide(value::Any)::Any\n return value\nend\nfunction pick(text::String)\n return 1\nend\nfunction use()\n return pick(hide(1))\nend"
+    @test last.(find_errors(ask_about(program * open_call))) == ["pick(Any) gives no value; a method that can fit has no `return` with a value"]
+    # The call in a line of its own needs no value, and with another value for the second argument the first method runs.
+    lines = "function use_line(count::Int)\n pick(count)\n make_box(count; text = \"c\")\n return \"done\"\nend\n"
+    calls = ["use_line(1)", "use_line(5)", "string(pick(1, \"a\"))", "make_box(1, \"a\").text", "make_box(1, \"b\"; text = \"c\").text"]
+    @test find_call_differences(program * lines, calls) == []
+end
+
+# The method that wins for the default value can have a part that repeats, or a default value itself. A call that uses its value is an error, and a call in a line of its own runs.
+@testset "a default value selects a method with other default values" for (definition, name) in (
+        ("function pick(count::Int, others...)\n print(\"rest\")\nend", "default pick()"),
+        ("function pick(count::Int, text = \"d\")\n print(text)\nend", "default pick()"),
+        ("function pick(count::Int, text = \"d\")\n return text\nend\nfunction pick(count::Int, text::String)\n print(text)\nend", "default pick()"),
+        ("function pick(count::Int; size = 2)\n print(size)\nend", "default pick()"))
+    program = "function pick(count = 5)\n return \"first\"\nend\n$definition\n"
+    message = "$name gives no value; a block of lines gives a value only with `return`"
+    @test last.(find_errors(ask_about("$(program)function use()\n value = pick()\n return value\nend"))) == [message]
+    lines = "function use_line()\n pick()\n return \"done\"\nend\n"
+    @test find_call_differences(program * lines, ["use_line()", "pick(\"a\")"]) == []
+end
+
+# A call with a list in a line of its own needs no value, also when a method of default values selects one without a value for one count of the list.
+@testset "a call with a list in a line of its own can select a method without a value" begin
+    program = """
+        function pick(size = 5)
+            return size
+        end
+        function pick(size::Int)
+            print("small")
+        end
+        function pick(size, others::Int...)
+            return length(others)
+        end
+        function mark(size = 5; text = "a")
+            return size
+        end
+        function mark(size::Int; text = "b")
+            print(text)
+        end
+        function call_open(items::Vector{Any})
+            pick(items...)
+            return "done"
+        end
+        function call_texts(items::Vector{String})
+            pick(items...)
+            return "done"
+        end
+        function call_numbers(items::Vector{Int})
+            pick(items...)
+            return "done"
+        end
+        function call_marks(items::Vector{String}; names...)
+            mark(items...; names...)
+            return "done"
+        end
+        """
+    calls = ["call_open(Any[])", "call_open(Any[1])", "call_open(Any[\"a\"])", "call_open(Any[\"a\", 2, 3])", "call_texts(String[])", "call_texts([\"a\"])", "call_numbers(Int[])", "call_numbers([1])",
+             "call_numbers([1, 2, 3])", "call_marks(String[])", "call_marks([\"a\"])", "call_marks(String[]; text = \"c\")", "call_marks([\"a\"]; text = \"c\")"]
+    @test find_call_differences(program, calls) == []
+end
+
+# A method that only throws can have a default value and a part that repeats. It adds nothing to the type of the call.
+@testset "a method with a default value and a part that repeats only throws" begin
+    program = """
+        function hide(value::Any)::Any
+            return value
+        end
+        function pick(value::Int)
+            return 1
+        end
+        function pick(value::String, size = 5, rest...)
+            error("stop")
+        end
+        function call_open(item)
+            value = pick(item)
+            return value
+        end
+        function call_list(items::Vector{Any})
+            pick(items...)
+            return "done"
+        end
+        function call_value(items::Vector{Any})
+            value = pick(items...)
+            return value
+        end
+        """
+    calls = ["string(call_open(hide(1)))", "string(call_open(hide(\"a\")))", "call_list(Any[1])", "call_list(Any[\"a\"])", "call_list(Any[\"a\", 2, 3, 4])", "string(call_value(Any[1]))",
+             "string(call_value(Any[\"a\"]))", "string(call_value(Any[\"a\", 2, 3, 4]))"]
+    @test find_call_differences(program, calls) == []
+end
+
+# The rule for a use of the value is that of a call without a default value: when a method that can fit gives none, the call gives none, also when the run would never select this method.
+@testset "a use of a call is an error when a default value can lead to a method without a value" begin
+    program = """
+        function hide(value::Any)::Any
+            return value
+        end
+        function pick(value, size = 5)
+            return "b"
+        end
+        function pick(value::String, size::Int)
+            length(value)
+        end
+        function pick(value::Symbol)
+            return "s"
+        end
+        function mark(size = 5)
+            return "first"
+        end
+        function mark(size::Int)
+            length("ab")
+        end
+        """
+    message = "gives no value; a method that can fit has no `return` with a value"
+    find_messages(body) = last.(find_errors(ask_about("$(program)function use(item, items::Vector{String}, others::Vector{Any})\n $body\n return \"done\"\nend")))
+    @test find_messages("value = pick(item)") == ["pick(Any) $message"]
+    @test find_messages("value = mark(items...)") == ["mark(Vararg{String}) $message"]
+    @test find_messages("value = mark(others...)") == ["mark(Vararg{Any}) $message"]
+    @test find_messages("pick(item)\n mark(items...)\n mark(items..., \"a\")\n mark(others...)") == []
+    lines = "function use_lines(item, items::Vector{String})\n pick(item)\n mark(items...)\n mark(items..., \"a\")\n return \"done\"\nend\n"
+    @test find_call_differences(program * lines, ["use_lines(hide(:a), String[])", "use_lines(hide(3), [\"a\"])", "use_lines(hide(\"a\"), String[])"]) == []
 end
