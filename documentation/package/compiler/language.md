@@ -147,8 +147,8 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 - **A type with other types in its braces is another type,** as in Julia: `Box{Int}` is below `Box` and `Box{<:Real}`, and it is not below `Box{Real}` or `Box{Any}`.
 - **A method has one slot, also when it has type parameters.** `f(a::Item)` and `f(a::A) where {A<:Item}` accept the same calls, so they are one method with the slot `f(Item)`. A parameter
   that a type of the text can not replace gets a number: `f(a::A, b::A) where {A<:Item}` has the slot `f(#1<:Item, #1)`, and a command can name the method by it.
-- **A call finds the types as Julia does.** `f(a::T, b::T)` needs two values of one type, and `f(a::Vector{<:Tuple{T,T}})` takes no `[(1, "a")]`. A limit can use another type parameter. A type parameter that no value gives a type is an error at its use in the
-  method. A method without such a use runs: `pick(value::Union{Nothing,T}) where {T}` takes `nothing`, and the type of `value` is then `Nothing`. The value of a keyword gives no type yet. A list can be empty, so
+- **A call finds the types as Julia does.** `f(a::T, b::T)` needs two values of one type, and `f(a::Vector{<:Tuple{T,T}})` takes no `[(1, "a")]`. A limit can use another type parameter. `T` gets a type from
+  `Vector{Box{<:Vector{T}}}`, and none from `Vector{Box{<:T}}` alone. A type parameter that no value gives a type is an error at its use in the method. A method without such a use runs: `pick(value::Union{Nothing,T}) where {T}` takes `nothing`, and the type of `value` is then `Nothing`. The value of a keyword gives no type yet. A list can be empty, so
   `Object(pairs::Pair{K,V}...) where {K,V}` with `Object{K,V}(…)` in its body has this error, also when a method `Object()` takes the call without arguments. The way out is a first argument that gives the types:
   `Object(pair::Pair{K,V}, pairs::Pair{K,V}...) where {K,V}`.
 - **The limit of a struct is a part of the type without braces.** For `struct Amount{T<:Real}`, `f(a::Amount)` accepts fewer types than `f(a::Amount{<:Number})`, as in Julia. So a call with an `Amount{Int}` goes to

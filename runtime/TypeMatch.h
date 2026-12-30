@@ -170,14 +170,6 @@ static int64_t choose_member(TypeMatch *match, TypeChoices *choices, int64_t way
     return choices->taken[place];
 }
 
-// Changes the choices of a search to the next ones. Returns whether there are some.
-static bool take_next_choices(TypeChoices *choices) {
-    while (choices->count > 0 && choices->taken[choices->count - 1] + 1 >= choices->ways[choices->count - 1]) choices->count--;
-    if (choices->count == 0) return false;
-    choices->taken[choices->count - 1]++;
-    return true;
-}
-
 // The types in the braces of a type, or of the type above it with the name `family`. The description of an array has the type of its elements at another place.
 typedef struct {
     int64_t count;
@@ -407,7 +399,7 @@ static bool match_tuple(TypeMatch *match, TypeChoices *choices, int64_t type, co
     return true;
 }
 
-// `Union{Nothing,Int}` gives the `T` of `Union{Nothing,T}` the type `Int`: the members with a type parameter get the members of the type that no other member has.
+// `Union{Nothing,Int}` gives the `T` of `Union{Nothing,T}` the type `Int`: each member with a type parameter takes one member of the type, and `T` gets those that no other one has.
 static bool equal_union(TypeMatch *match, TypeChoices *choices, const TypeSet *type, const int64_t *form) {
     TypeSet left = *type;
     const int64_t *parameter = NULL, *member = form + 2;
@@ -427,8 +419,8 @@ static bool equal_union(TypeMatch *match, TypeChoices *choices, const TypeSet *t
             parameter = member;
             continue;
         }
-        if (left.count == 0) return false;
-        TypeSet taken = {.count = 1, .types = {left.types[choose_member(match, choices, left.count)]}};
+        if (type->count == 0) return false;
+        TypeSet taken = {.count = 1, .types = {type->types[choose_member(match, choices, type->count)]}};
         if (!equal_type(match, choices, &taken, member)) return false;
         int64_t kept = 0;
         for (int64_t place = 0; place < left.count; place++)
@@ -440,17 +432,6 @@ static bool equal_union(TypeMatch *match, TypeChoices *choices, const TypeSet *t
     match->upper_places[match->upper_count] = parameter[1];
     match->uppers[match->upper_count++] = *type;
     return left.count == 0 || fit_type(match, choices, &left, parameter);
-}
-
-// Whether the type of a limit in two braces is below the one of the method. Such a limit gives a type parameter no type, as in Julia, so the search over the members of its unions is one of its own.
-static bool fits_inner_limit(const TypeMatch *match, const TypeSet *type, const int64_t *form) {
-    TypeChoices choices = {0};
-    while (true) {
-        TypeMatch inner_match = *match;
-        inner_match.choice_place = 0;
-        if (fit_type(&inner_match, &choices, type, form)) return true;
-        if (!take_next_choices(&choices)) return false;
-    }
 }
 
 // Whether a type in braces is the one of the method at this place, and keep what this says about the type parameters.
@@ -477,12 +458,9 @@ static bool equal_type(TypeMatch *match, TypeChoices *choices, const TypeSet *ty
     form += 3;
     for (int64_t index = 0; index < count; index++, form = skip_form(form)) {
         TypeSet inner = make_type_set(match, parts.parts[index].type);
-        if ((*form == TYPE_FORM_LIMIT) != parts.parts[index].is_limit) return false;
-        if (*form == TYPE_FORM_LIMIT) {
-            if (!fits_inner_limit(match, &inner, form + 1)) return false;
-        } else if (!equal_type(match, choices, &inner, form)) {
-            return false;
-        }
+        bool is_limit = *form == TYPE_FORM_LIMIT;
+        // In two braces, only the same limit is the same type: `Vector{Box{<:Int}}` is the `Vector{Box{<:T}}` of a method when `T` is `Int`.
+        if (is_limit != parts.parts[index].is_limit || !equal_type(match, choices, &inner, form + is_limit)) return false;
     }
     for (int64_t index = count; index < parts.count; index++)
         if (!parts.parts[index].is_limit) return false;
@@ -565,6 +543,8 @@ static bool fits_method(char **table, const int64_t *method, const int64_t *type
         for (int64_t place = parameter_count - 1; place >= 0 && fits; place--) fits = close_parameter(&match, &choices, place, parameters[place]);
         if (fits && found) memcpy(found, match.equal, sizeof match.equal);
         if (fits) return true;
-        if (!take_next_choices(&choices)) return false;
+        while (choices.count > 0 && choices.taken[choices.count - 1] + 1 >= choices.ways[choices.count - 1]) choices.count--;
+        if (choices.count == 0) return false;
+        choices.taken[choices.count - 1]++;
     }
 }

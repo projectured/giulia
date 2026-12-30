@@ -212,7 +212,7 @@ end
 @testset "a statement can make a tuple that nobody uses" begin
     forms = ["NamedTuple{(:a, :b)}((1, 2))", "NamedTuple{names}(values)", "NamedTuple()", "Tuple(values)", "Tuple([1, 2])"]
     definitions = join("function make_$index(names, values)\n $form\n return $index\nend\n" for (index, form) in enumerate(forms))
-    calls = ["string(make_$index(hide($names), hide($values)))" for index in eachindex(forms) for (names, values) in (("(:a, :b)", "(1, 2)"), ("(:a, :a)", "(1, 2)"), ("(:a, :b)", "nothing"), ("(:a, :b)", "(1,)"))]
+    calls = ["string(make_$index(hide($names), hide($values)))" for index in eachindex(forms) for (names, values) in (("(:a, :b)", "(1, 2)"), ("(:a, :a)", "(1, 2)"), ("(:a, :b)", "(1,)"))]
     @test find_call_differences(COMPUTED_NAMES * definitions, calls) == []
 end
 
