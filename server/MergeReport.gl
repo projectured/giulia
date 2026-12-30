@@ -337,17 +337,58 @@ function keep_reached_definitions!(merge::SmallMerge, bound::BoundProgram)
             push!(starts, source)
         end
     end
+    add_reached_things!(merge.reached_definitions, source_bound, starts, absent)
+end
+
+# Add those of some definitions of the source that other ones reach, each one with the definition that uses it.
+function add_reached_things!(found::UsedThings, source_bound::BoundProgram, starts::Vector{Int}, candidates::Vector{Int})
     reached = find_fitting_definitions(source_bound, starts)
-    for index in absent
+    for index in candidates
         if find_value(reached.things.is_listed, index) != 0
             user = find_value(reached.users, index)
             name = ""
             if user != 0
                 name = show_slot(source_bound, user)
             end
-            add_user_name!(merge.reached_definitions, index, name)
+            add_user_name!(found, index, name)
         end
     end
+end
+
+# What the definitions of the merged program reach. The search before the merge starts from the versions of the source. The program can have another version of one of them, such as the text of a
+# decision, and this one needs no longer what the search found. So only the definitions with the text of the source count here.
+function list_reached_after_merge(merge::SmallMerge, bound::BoundProgram)
+    kept = merge.reached_definitions
+    source_bound = merge.source_bound
+    starts = Int[]
+    has_other_text = false
+    if length(kept.things) != 0
+        for number in merge.things.numbers
+            source = find_stored_thing!(source_bound, number)
+            if is_definition(source_bound, source)
+                if has_text_of_source(source_bound, source, bound, find_same_thing!(source_bound, bound, number))
+                    push!(starts, source)
+                else
+                    has_other_text = true
+                end
+            end
+        end
+    end
+    if !has_other_text
+        return kept
+    end
+    found = make_used_things()
+    add_reached_things!(found, source_bound, starts, kept.things)
+    return found
+end
+
+# Whether the program got the text of the source for a definition. The merge itself can change a name in it: an open one that has its thing now.
+function has_text_of_source(source_bound::BoundProgram, source::Int, bound::BoundProgram, target::Int)
+    now = list_versions(bound, target, false)[PART_CONTENT]
+    if now == list_versions(source_bound, source, false)[PART_CONTENT]
+        return true
+    end
+    return now != "" && !has_number(bound.given_things, target) && now != list_versions(bound, target, true)[PART_CONTENT]
 end
 
 # The definitions of the source that the target does not have and that a definition of the target can use, by their places in the source, without those that the merge brings already. These are
@@ -388,9 +429,8 @@ function is_named_in(bound::BoundProgram, index::Int, other_bound::BoundProgram)
 end
 
 # Add the reached definitions that the target does not have. One that comes anyway with the missing things stays away, because the answer names only the first ones of a chain.
-function add_reached_definitions!(missing_things::UsedThings, merge::SmallMerge, bound::BoundProgram)
+function add_reached_definitions!(missing_things::UsedThings, merge::SmallMerge, bound::BoundProgram, reached::UsedThings)
     source_bound = merge.source_bound
-    reached = merge.reached_definitions
     if length(reached.things) == 0
         return
     end
@@ -638,7 +678,7 @@ function make_merge_report(merge::SmallMerge, bound::BoundProgram, given::Vector
         add_needs!(missing_things, other_things, bound, source_bound, number)
         push!(merged_sources, find_stored_thing!(source_bound, number))
     end
-    add_reached_definitions!(missing_things, merge, bound)
+    add_reached_definitions!(missing_things, merge, bound, list_reached_after_merge(merge, bound))
     open_edits = find_open_edits(merge, bound)
     push!(lists, list_shown_uses("missing", source_bound, missing_things, room))
     push!(lists, list_shown_uses("differ", source_bound, other_things, room))

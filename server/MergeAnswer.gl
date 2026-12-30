@@ -472,7 +472,7 @@ function take_used_things!(merge::SmallMerge, bound::BoundProgram)
             add_missing_things!(missing_things, bound, source_bound, bound, target, "")
         end
     end
-    add_reached_definitions!(missing_things, merge, bound)
+    add_reached_definitions!(missing_things, merge, bound, merge.reached_definitions)
     for index in list_needed_things(bound, source_bound, missing_things.things)
         take_definition!(merge, index)
     end
