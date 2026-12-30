@@ -397,6 +397,14 @@ const PLACE_READS = split_calls("""
     take_only_colon(hide(1))
     hide(:)(1, 3)
     hide(:)(1)
+    matrix[5:2:9]
+    matrix[-1:2:3]
+    matrix[5:1:8]
+    matrix[8:-1:5]
+    matrix[2:2:6]
+    [1, 2, 3][2:1:5]
+    trues(2, 2)[3:1:6]
+    hide(matrix)[hide(5:2:9)]
     """)
 
 "Writes to many places. `list` is `[1, 2, 3]`, and `flags` is `falses(2, 2)`."
@@ -473,6 +481,24 @@ const PLACE_WRITES = split_calls("""
     flags[:, 1] = trues(2)
     flags[:, 1] = true
     flags[:] = [true, false, true, false]
+    matrix[0:3] = [1, 2]
+    matrix[0:3] = [1.0, 2.0]
+    matrix[0:3] = matrix
+    matrix[[0, 1]] = [1]
+    matrix[[0, 1]] = [1, 2]
+    matrix[0:2:2] = [1]
+    list[3:4] = [1]
+    list[3:4] = [1.0]
+    list[[4]] = matrix
+    list[2:3] = [1.0, 2.0]
+    matrix[3, 1] = 1.5
+    matrix[9] = 1.5
+    flags[3, 1] = 2
+    flags[0:3] = [true]
+    flags[0:3] = [1.0]
+    matrix[0:3, 1] = [1]
+    hide(matrix)[0:3] = hide([1.0])
+    hide(list)[hide(3:4)] = hide([1])
     """)
 
 write_place_read(call) = string(occursin("matrix", call) ? "matrix = make_matrix(2, 3)\n" : "", write_body(replace(call, r"^:(?=$| )" => "(:)")))
