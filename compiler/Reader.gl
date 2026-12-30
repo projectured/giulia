@@ -1643,16 +1643,29 @@ function check_other_keywords!(reading::Reading, node::Node, name::Int)
     end
 end
 
+const ARRAY_BRACES_ARE = "the braces behind `Base.Array` hold the type of the elements and the number of the dimensions, as in `Base.Array{T,2}`"
+
 # Check the types in the braces behind the name of a method, and make one name of each.
 function check_method_braces!(reading::Reading, method::Node, braces::Node)
     if has_number(reading.type_parameters, method.name)
         add_code_error!(reading, method, combine_texts([get_text(reading.names, method.name), " is a type parameter, so nothing stands in braces behind it"]))
     end
     check_whole_type!(reading, braces)
-    for part in braces.children
-        type = read_type_part!(reading, part, method.name)
-        if type != 0
-            part.name = type
+    if method.name == NAME_ARRAY && length(braces.children) > 2
+        add_code_error!(reading, braces, ARRAY_BRACES_ARE)
+        return
+    end
+    types = Int[]
+    if method.name == NAME_ARRAY
+        types = read_array_parts!(reading, braces.children)
+    else
+        types = read_type_parts!(reading, method.name, braces.children)
+    end
+    # A part with an error has no type.
+    for index in 1:length(types)
+        if types[index] != 0
+            part = braces.children[index]
+            part.name = types[index]
             part.kind = NODE_NAME
             part.children = Node[]
         end
