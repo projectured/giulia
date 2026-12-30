@@ -51,9 +51,10 @@ Each repair is one commit with a test that fails without it.
 - [x] The near files of the eleven repairs together: 21 files with the first ten, 5,419 checks, and the 10 files that the repair of fault 100 reaches, 4,268 checks. The comparisons `obstacles` with seeds 1 to 3 and
   `histories` with seeds 1 and 2 have no difference.
 - [x] `main` 6c3318cea with the repair of fault 382 is merged, and the repairs of 374 (77e73f9ff), 381 (2bd535854) and 57 (7d0ce6b70).
-- [ ] The last correction of fault 374 (2bd4bb3d6) is merged, after the random programs on it.
-- [ ] No correct program is refused that `main` takes. In 6,000 random programs with calls of lists, 34 are right on `main` and refused with the repair of 374. 32 of them have the message "gives no value".
-- [ ] The near files after these merges.
+- [x] The last correction of fault 374 (6060a81c2) is merged. An earlier state refused 34 of 6,000 random programs with calls of lists that `main` takes. All 34 run now, with the results of stock Julia.
+- [ ] The 6,000 random programs on the last state: no correct program is refused that `main` takes.
+- [x] The near files after these merges: 17 files with 5,087 checks before the last correction of 374, and 12 files with 1,901 checks after it.
 - [ ] A new seed. The repair of fault 100 adds a function to the server, so `CloneTest` uses 110 % of its limit with the old seed, and 94 % before the repair.
 - [ ] One seed on `main` with the branches before this land, all tests, and the exact measures against the record of `main`.
-- [ ] The number of the calls in the converted ProjecturEd and IDE that the repairs of 362 and 377 stop. A search in the text found none for 377.
+- [x] The converted ProjecturEd and IDE: `main` and this branch both load the text with 0 errors and 0 blocked calls, and the 5,469 warnings about two methods that fit are equal line for line. So the repairs of 362, 374 and 377 stop
+  no call there. The converter already wrote other forms for the calls that an older Giulia refused, so this program does not show such calls.
