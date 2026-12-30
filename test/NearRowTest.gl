@@ -1,0 +1,90 @@
+# The near rows of the run process (`runtime/Machine.c`): a call, a property and a field that a run finds a second time come from a small table that knows only numbers. So these tests ask
+# each question three times before and after each change of a program in the same process.
+
+const NEAR_PROGRAM = """
+    abstract type Shape end
+    mutable struct Box <: Shape
+        size::Int
+        width::Int
+    end
+    function describe(value::Any)
+        return 1
+    end
+    function describe(shape::Shape)
+        return 2
+    end
+    function join_two(first::Any, second::Any)
+        return 1
+    end
+    function join_two(first::Shape, second::Any)
+        return 2
+    end
+    function join_three(first::Any, second::Any, third::Any)
+        return 1
+    end
+    function join_three(first::Any, second::Any, third::Shape)
+        return 2
+    end
+    function ask_one(thing::Any, name::Symbol)
+        thing.width = thing.width + 1
+        return string(describe(thing), " ", join_two(thing, 1), " ", join_three(1, "a", thing), " ", thing.size, " ", getproperty(thing, name), " ", getfield(thing, name))
+    end
+    function ask_often(thing::Any)
+        found = ""
+        for index in 1:3
+            found = string(found, ask_one(thing, :size), ", ")
+        end
+        return found
+    end
+    """
+
+# Check the answers of the instance after a change: each of the three rounds of `ask_often` gives the same.
+function check_rounds(server::TestServer, answer::String)
+    check_text(evaluate_code(server, "a", "ask_often(box)"), combine_texts(["\\\"", answer, ", ", answer, ", ", answer, ", \\\""]))
+end
+
+# Change the branch `main`, and give its program to the instance.
+function change_and_update(server::TestServer, command::String, words::Vector{String}, input::String)
+    change_good(server, "main", command, words, input)
+    ask_good(server, ["update", "a"], "")
+end
+
+# A row that a process used often ends with the program that gave it.
+function test_near_rows_after_updates()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], NEAR_PROGRAM)
+    ask_good(server, ["branch", "side", "main"], "")
+    ask_good(server, ["start", "main", "a"], "")
+    check_text(evaluate_code(server, "a", "box = Box(5, 6)\nbox.size"), "5")
+    check_rounds(server, "2 2 2 5 5 5")
+    # New methods win for the same types.
+    methods = "function describe(box::Box)\n    return 3\nend\nfunction join_two(first::Box, second::Int)\n    return 3\nend\nfunction join_three(first::Any, second::Any, third::Box)\n    return 3\nend\n"
+    change_and_update(server, "set", String[], methods)
+    check_rounds(server, "3 3 3 5 5 5")
+    for name in ["describe(Box)", "join_two(Box, Int)", "join_three(Any, Any, Box)"]
+        change_and_update(server, "delete", [name], "")
+    end
+    check_rounds(server, "2 2 2 5 5 5")
+    # A merge brings a method.
+    change_good(server, "side", "set", String[], "function describe(box::Box)\n    return 4\nend\n")
+    ask_good(server, ["merge", "side", "main"], "")
+    ask_good(server, ["update", "a"], "")
+    check_rounds(server, "4 2 2 5 5 5")
+    # The struct has another supertype.
+    change_and_update(server, "set", String[], "mutable struct Box\n    size::Int\n    width::Int\nend\n")
+    check_rounds(server, "4 1 1 5 5 5")
+    # The struct gets its own method for a property, and loses it.
+    property = "function Base.getproperty(box::Box, name::Symbol)\n    if name === :size\n        return 50\n    end\n    return getfield(box, name)\nend\n"
+    change_and_update(server, "set", String[], property)
+    check_rounds(server, "4 1 1 50 50 5")
+    change_and_update(server, "delete", ["getproperty(Box, Symbol)"], "")
+    check_rounds(server, "4 1 1 5 5 5")
+    # The fields have other places, so the instance needs a new value.
+    ask_good(server, ["forget", "a", "box"], "")
+    change_and_update(server, "set", String[], "mutable struct Box\n    label::String\n    width::Int\n    size::Int\nend\n")
+    check_text(evaluate_code(server, "a", "box = Box(\"a\", 6, 7)\nbox.size"), "7")
+    check_rounds(server, "4 1 1 7 7 7")
+    end_test_server(server)
+    return true
+end

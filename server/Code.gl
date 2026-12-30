@@ -99,62 +99,72 @@ struct SlotNames
     texts::Vector{String}
 end
 
-# The names of the types and of the fields among some slots. Each one is the name of now, because a print of the program writes it into a text. The
-# run gets the names of the fields of each type when it can come to a slot `field X`. With `keeps_values`, a later run can find a field in a value of this
-# one. Then this run gets the names too, but not those of the structs of the language: they need a question for each struct, and the request of the later
-# run gives them. A run whose code writes the names of calls gets the texts of `make_call_text`, and with `keeps_values` also one that can keep a list of calls or a `MethodError`.
-function make_run_names(program::Program, reached::Vector{Int}, slot_numbers::Vector{Int}, keeps_values::Bool)
-    numbers = Int[]
-    texts = String[]
-    types = Int[]
-    blocks = Int[]
+# Which names a run looks for, beside those of its types: the names of fields, and the texts of calls. With `keeps_values`, a later run can find a field in a value of this one.
+struct NameNeeds
+    finds_fields::Bool
+    shows_calls::Bool
+    keeps_values::Bool
+end
+
+# A run gets the names of the fields of each type when it can come to a slot `field X`. A run whose code writes the names of calls gets the texts of `make_call_text`, and with
+# `keeps_values` also one that can keep a list of calls or a `MethodError`.
+function find_name_needs(program::Program, reached::Vector{Int}, keeps_values::Bool)
     finds_fields = false
     shows_calls = false
-    for index in 1:length(reached)
-        if is_type_slot(program.names, reached[index])
-            push!(types, index)
-            push!(numbers, slot_numbers[index])
-            type = get_slot_type(program.names, reached[index])
-            push!(texts, get_shown_type_name(program, type))
-            if keeps_values && (type == NAME_BACKTRACE || type == NAME_METHOD_ERROR)
-                shows_calls = true
+    for slot in reached
+        if is_type_slot(program.names, slot)
+            if keeps_values
+                type = get_slot_type(program.names, slot)
+                shows_calls = shows_calls || type == NAME_BACKTRACE || type == NAME_METHOD_ERROR
             end
-        elseif has_slot_start(program.names, reached[index], FORMS_SLOT_START)
-            push!(blocks, index)
-        elseif get_text(program.names, reached[index]) == CALL_NAMES_SLOT
-            shows_calls = true
-        elseif has_slot_start(program.names, reached[index], FIELD_SLOT_START)
+        elseif has_slot_start(program.names, slot, FIELD_SLOT_START)
             finds_fields = true
-            push!(numbers, slot_numbers[index])
-            push!(texts, find_slot_field_name(program, reached[index]))
+        elseif get_text(program.names, slot) == CALL_NAMES_SLOT
+            shows_calls = true
         end
     end
-    if finds_fields || keeps_values
-        for index in types
-            type = get_slot_type(program.names, reached[index])
-            if finds_fields || is_thing_number(get_text(program.names, type)) || !can_have_layout(program.names, type)
-                push!(numbers, 0 - slot_numbers[index])
-                push!(texts, make_field_names(program, type))
-            end
+    return NameNeeds(finds_fields, shows_calls, keeps_values)
+end
+
+function add_name!(names::SlotNames, number::Int, text::String)
+    push!(names.numbers, number)
+    push!(names.texts, text)
+end
+
+# The names of the types and of the fields among some slots. Each one is the name of now, because a print of the program writes it into a text. With `keeps_values`, the run gets the names of
+# fields too, but not those of the structs of the language: they need a question for each struct, and the request of the later run gives them.
+function make_run_names(program::Program, reached::Vector{Int}, slot_numbers::Vector{Int}, keeps_values::Bool)
+    needs = find_name_needs(program, reached, keeps_values)
+    names = SlotNames(Int[], String[])
+    for index in 1:length(reached)
+        add_run_names!(names, program, reached[index], slot_numbers[index], needs)
+    end
+    return names
+end
+
+# Add the names of one slot with a number.
+function add_run_names!(names::SlotNames, program::Program, slot::Int, number::Int, needs::NameNeeds)
+    if is_type_slot(program.names, slot)
+        type = get_slot_type(program.names, slot)
+        add_name!(names, number, get_shown_type_name(program, type))
+        if needs.finds_fields || needs.keeps_values && (is_thing_number(get_text(program.names, type)) || !can_have_layout(program.names, type))
+            add_name!(names, 0 - number, make_field_names(program, type))
         end
-        for index in blocks
-            push!(numbers, 0 - slot_numbers[index])
-            push!(texts, make_made_field_names(program, reached[index]))
+    elseif has_slot_start(program.names, slot, FORMS_SLOT_START)
+        if needs.finds_fields || needs.keeps_values
+            add_name!(names, 0 - number, make_made_field_names(program, slot))
+        end
+    elseif has_slot_start(program.names, slot, FIELD_SLOT_START)
+        add_name!(names, number, find_slot_field_name(program, slot))
+    end
+    if needs.shows_calls
+        text = make_call_text(program, slot)
+        if text != "" && has_slot_start(program.names, slot, METHODS_SLOT_START)
+            add_name!(names, 0 - number, text)
+        elseif text != ""
+            add_name!(names, number, text)
         end
     end
-    if shows_calls
-        for index in 1:length(reached)
-            text = make_call_text(program, reached[index])
-            if text != ""
-                push!(numbers, slot_numbers[index])
-                if has_slot_start(program.names, reached[index], METHODS_SLOT_START)
-                    numbers[length(numbers)] = 0 - slot_numbers[index]
-                end
-                push!(texts, text)
-            end
-        end
-    end
-    return SlotNames(numbers, texts)
 end
 
 # Compute the answers that `make_run_names` needs for the types that a run makes. A copy of a request that runs code loses its memory at its end, so the request
@@ -185,29 +195,49 @@ end
 # The names of `make_run_names` and those of the blocks `methods f(T)` among some slots, as the program shows them now, for a run process that prints
 # for the person itself, such as the run of a program or an executable.
 function make_shown_names(bound::BoundProgram, reached::Vector{Int}, slot_numbers::Vector{Int})
-    program = bound.program
-    names = make_run_names(program, reached, slot_numbers, false)
+    needs = find_name_needs(bound.program, reached, false)
+    names = SlotNames(Int[], String[])
     for index in 1:length(reached)
-        if has_slot_start(program.names, reached[index], METHODS_SLOT_START)
-            push!(names.numbers, slot_numbers[index])
-            push!(names.texts, make_methods_names(program, reached[index]))
-        end
+        add_shown_names!(names, bound, reached[index], slot_numbers[index], needs)
     end
-    texts = String[]
-    for text in names.texts
-        push!(texts, show_names(bound, text))
+    return names
+end
+
+# Add the names of one slot with a number, as the program shows them now.
+function add_shown_names!(names::SlotNames, bound::BoundProgram, slot::Int, number::Int, needs::NameNeeds)
+    program = bound.program
+    first = length(names.texts) + 1
+    add_run_names!(names, program, slot, number, needs)
+    if has_slot_start(program.names, slot, METHODS_SLOT_START)
+        add_name!(names, number, make_methods_names(program, slot))
     end
-    return SlotNames(names.numbers, texts)
+    for index in first:length(names.texts)
+        names.texts[index] = show_names(bound, names.texts[index])
+    end
 end
 
 # The names after the entries of a request of a run process: their count, and the number of the slot and the text of each one.
 function append_slot_names!(bytes::Vector{UInt8}, names::SlotNames)
     append_word!(bytes, length(names.numbers))
+    append_name_entries!(bytes, names)
+end
+
+function append_name_entries!(bytes::Vector{UInt8}, names::SlotNames)
     for index in 1:length(names.numbers)
         append_word!(bytes, names.numbers[index])
         append_word!(bytes, ncodeunits(names.texts[index]))
         append_text!(bytes, names.texts[index])
     end
+end
+
+function count_name_entries(bytes::Vector{UInt8})
+    count = 0
+    place = 0
+    while place < length(bytes)
+        place = place + 16 + read_bytes_number(bytes, place + 9, 8)
+        count = count + 1
+    end
+    return count
 end
 
 # The answer of a question as a number of the store. Only a request that writes can call this.

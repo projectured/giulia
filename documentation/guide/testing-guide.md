@@ -66,14 +66,15 @@ memory limit. The command finds these files by the names in `load_helpers`: each
 
 ### The prepared store
 
-`TestProgramTest`, `ReaderProgramTest` and `ServerProgramTest` run programs that hold the compiler or the server. A new store checks and compiles all of it, which costs more than the tests of one file. So the command makes one
+`TestProgramTest`, `ReaderProgramTest` and the seven files of `SERVER_TEST_PARTS`, such as `ServerProgramTest`, run programs that hold the compiler or the server. A new store checks and compiles all of it, which costs more than the tests of one file. So the command makes one
 store before the files, in a process of its own ([prepare-store.jl](../../test/prepare-store.jl)), and each of these files starts with a copy ([PreparedStore.jl](../../test/PreparedStore.jl)):
 
 - The store has the branch `server` with all files of `server/groups`. It also has the helpers of `test/server-groups` and the first file with tests there, whose run makes the machine code of the server.
 - Each program of tests is a branch that starts with `server`. The program of the compiler takes the place of the server in one edit, and the functions that both have keep their machine code.
 - The store stays in `build/store`. Its key has the texts of these files, the run process, LLVM, the processor and the settings. So only the first run after a change of one of them makes the store again.
-- The line `the store with the server: 1.4 s, made with 547 G instructions, 91 % of the limit` shows what the store cost when it was made. The limit is 600 G (`STORE_INSTRUCTION_LIMIT`), and a run with a store over it does not pass.
-- With `--part`, all three files are in one part, because each machine makes a store of its own.
+- The line `the store with the server: 1.4 s, made with 562 G instructions, 80 % of the limit` shows what the store cost when it was made. The limit is 700 G (`STORE_INSTRUCTION_LIMIT`), and a run with a store over it does not pass.
+- With `--part`, all these files are in one part, because each machine makes a store of its own. This part gets half as many of the other files as each other part. Three other files stand between two
+  files with the store, because each server runs its tests in as many processes as the machine has processors.
 - An error in the program of the server makes `ServerProgramTest` fail. The next run then makes the store again, because a busy machine can also give an error.
 
 A new test file that needs the whole server or compiler as a program loads `PreparedStore` and calls `test_programs_after_server`.
@@ -114,7 +115,7 @@ another worktree.
 
 ### The files that only GitHub runs
 
-Fifteen files cost much, and most of them test a part that few branches change. A run without a name leaves them to GitHub, and says so in its last line.
+Twenty-one files cost much, and most of them test a part that few branches change. A run without a name leaves them to GitHub, and says so in its last line.
 GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` in [TestFiles.jl](../../test/TestFiles.jl) names them, and only the owner adds a file there.
 
 | File | What it checks | Run it here by its name before a land |
@@ -133,13 +134,21 @@ GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` 
 | `ReaderComparisonTest` | the reader accepts and refuses the same texts as the parser of Julia | when the branch changes the reader |
 | `CheckedProgramTest` | the kept answers about a program are those of a new program, after random edits, also when definitions wait for each other | when the branch changes how a question finds its answer again |
 | `FaultsTest` | the command `run-faults.jl` finds random faults, and says which ones it missed | when the branch changes `test/run-faults.jl` or the parts that it names |
+| `ServerEditProgramTest` | the tests of the server about the answer to an edit, declarations, facts, levels, the uses of fields and computed constants | when the branch changes this part of `server/` or one of these tests |
+| `ServerGitProgramTest` | those about own comparisons, explanations, the end of a request, git and the rules of a branch | the same |
+| `ServerSaveProgramTest` | those about `save` and `load`, many agents, the run of a program, `collect`, and the input and the output of a test | the same |
+| `ServerStoreProgramTest` | those about profiles, questions, the rows and the form of the store, the values of an answer, faults and holders | the same |
+| `ServerInstanceProgramTest` | those about instances, the file of a build, the names that an answer shows, and own operations | the same |
+| `ServerExecutableProgramTest` | those about the errors of operations, the forms of a call, and executables | the same |
+
+A session that changes `server/` names the file for its part, for example `julia --project test/runtests.jl ServerGitProgramTest` after a change of `server/GitBranch.gl`. `ServerProgramTest`, with the first part of these tests, runs without a name.
 
 Without this run, a fault costs more: a red branch leaves the queue of the lands, and all branches behind it start again.
 
 ### The check of each day
 
 GitHub can not count instructions, so a land does not check the limit of a file. One job each day does it for `main`: `test/check-test-files.sh <folder>`, in a job with 4 cores and 14 GB, because three files at the same time can use 13 GB
-by their limits: `KeptAnswerTest`, `QuestionTest` and one other. The order of the files keeps `KeptBoundTest` away from `KeptAnswerTest`. It runs all test files two times, in 3 processes, and takes the last run, because the first run of new code also pays for the work of Julia to compile it.
+by their limits: `KeptAnswerTest`, `QuestionTest` and one other. The order of the files keeps `KeptBoundTest` away from `KeptAnswerTest`. It runs all test files one time, in 3 processes, and its job has a limit of 60 minutes. A file over its limit runs one more time, because the first run of new code also pays for the work of Julia to compile it.
 [check-test-files.sh](../../test/check-test-files.sh) keeps the counts of each check in `counts.tsv` in this folder. When a file did not pass, it writes a finding:
 
 - the files that grew and the lands since the last check
@@ -280,7 +289,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `Printing.gl`, `LanguageText.gl` | the helpers of the tests of the printer in Giulia: the print of a text, the check that a printed text reads as the same definitions, the lines that are too long; and copies of the texts of `LanguageText.jl`, which `PrinterTest.jl` compares |
 | `LanguageCase.gl` | the helpers of the tests of the language in Giulia: each one compares what a function gives, or the name of its exception, with what stock Julia gave |
 | `LanguagePrograms.gl`, `NumberProgram.gl`, `FullStackProgram.gl` | the programs of the tests of the language in Giulia. The tests have the results that stock Julia gave, and the kind `language` of [comparison/](#the-comparison-with-stock-julia-by-commands) asks stock Julia again. |
-| `Explaining.gl`, `GitUse.gl`, `StoreUse.gl` | more helpers of the tests of the server in Giulia: the first difference in a report of `explain`; a repository, another writer and a `git` with faults; the blocks of the code file ([below](#a-test-of-the-server-in-giulia)) |
+| `Explaining.gl`, `GitUse.gl`, `StoreUse.gl`, `ProcessUse.gl` | more helpers of the tests of the server in Giulia: the first difference in a report of `explain`; a repository, another writer and a `git` with faults; the blocks of the code file; an edit that runs in a process of its own, and what the system says about a process ([below](#a-test-of-the-server-in-giulia)) |
 | `Checking.gl` | the helpers of the tests of the checker in Giulia: the check of each definition of a program and of each slot without a definition that it needs, as `check_program` of `src/Questions.jl` makes it, and the comparison with expected errors, types, messages and called slots |
 | `WindowProgram.gl` | a program that draws into a window of SDL2. Its function `show_window` opens the window on the screen. |
 | `AddressState.jl`, `OpenValueProgram.jl` | programs for the tests of both servers: a state with a symbol and addresses of C, tests that use the memory of C, and edits of values of open types and of addresses for a report |
@@ -392,9 +401,11 @@ file leaves the list, start with an empty store. The script does not set how oft
 - A test of the language gives the function as a value: `find_wrong_case(fail_index, [LanguageCase("4", "", "BoundsError")]) == ""`. A row of
   `find_wrong_row` has the results for each value of the last byte of the argument.
 - Each test has 1 s of processor time. A test with many texts gets split, as the test of the printer for each place of `make_places`.
-- [ServerProgramTest.jl](../../test/ServerProgramTest.jl) runs the two programs with the server in one copy of the prepared store. A second file can take some of its test files, because each file pays only for its own tests.
+- [ServerProgramTest.jl](../../test/ServerProgramTest.jl) runs the program `program-tests` and the first part of the program `server-tests` in one copy of the prepared store. The other parts have files of their own, because one file can not run all of these tests under [its limit](#the-limit-of-a-test-file): [ServerEditProgramTest.jl](../../test/ServerEditProgramTest.jl), [ServerGitProgramTest.jl](../../test/ServerGitProgramTest.jl), [ServerSaveProgramTest.jl](../../test/ServerSaveProgramTest.jl), [ServerStoreProgramTest.jl](../../test/ServerStoreProgramTest.jl), [ServerInstanceProgramTest.jl](../../test/ServerInstanceProgramTest.jl) and [ServerExecutableProgramTest.jl](../../test/ServerExecutableProgramTest.jl).
+- `SERVER_TEST_PARTS` in [TestPrograms.jl](../../test/TestPrograms.jl) names the last file of each part in the order of `test/server-groups`. A file of a part before it gives only its helpers, without its tests. When a part comes near its limit, move the end of a part, or add a part with a file.
 - The program of the language searches for free memory after each 100 values, as the runs of the tests in Julia. The other programs search after each
   1,000,000 values: the compiler makes many values, and a search reads the whole stack.
+  The part `ServerStoreProgramTest` has the server of an agent, without these searches and without the check of the memory (`MEASURED_PART`), because some of its tests measure memory. The Julia tests of the same 12 files run with that check, so they must stay until a run in Giulia has it too.
 - A test that reaches a C function needs `declares(outside_effect)`.
 - A place that asked stock Julia holds the answer that Julia gave on the day of the move. The kind `language`, `types` or `names` of [comparison/](#the-comparison-with-stock-julia-by-commands) asks
   Julia again.
@@ -490,7 +501,8 @@ Some kinds of tests are special:
   writes the code of the store of this clone, and no test starts a clone from the written seed. A build keeps a file whose bytes stay the same. A source with an error stops the start with the error. A first start that a signal ends leaves no part of the branch `server` ([SeedTest.jl](../../test/SeedTest.jl), [CloneTest.jl](../../test/CloneTest.jl),
   [CloneErrorTest.jl](../../test/CloneErrorTest.jl)).
 - **An executable:** [BuildTest.jl](../../test/BuildTest.jl) builds a program and runs the file, also in a container of `bwrap` with only the C library
-  and its loader. Two builds of one program give the same bytes, and a build after an edit of one function compiles one function. A machine where
+  and its loader. Two builds of one program give the same bytes, and a build after an edit of one function compiles one function. [KeptBuildTest.jl](../../test/KeptBuildTest.jl) shows which parts
+  of the last build the next one takes, and after which edits it makes them again. A machine where
   `bwrap` can not make a container skips this test. It also runs a small round of the comparisons `executables` and `builds`. With the variable
   `GIULIA_EXECUTABLES`, the comparison `executables` writes each file, with the code for each x86-64 processor, and each call into a folder, and
   [executables-in-container.sh](../../probe/executables-in-container.sh) runs these calls again in a container of `podman`.
@@ -522,6 +534,8 @@ processes. It has four forms, and `--time` ends each of them after some seconds:
 | `julia --project test/run-comparisons.jl proof 100` | 100 rounds |
 | `julia --project test/run-comparisons.jl proof --part 2/3` | the second of three parts of the short comparison. Together the parts make each of its rounds one time. |
 | `julia --project test/run-comparisons.jl proof --night --time 2700` | the count of a night, or as many of its rounds as end in 2,700 s |
+
+When a command of the server in the language gets no answer in time, the round also prints the state of each thread of the server, two times with 1 s between them. A thread whose time grows works, and one with the state `S` waits.
 
 `COMPARISONS` in [run-comparisons.jl](../../test/run-comparisons.jl) has both counts. When a kind gets slower, make its round smaller or its count
 lower, so that the short comparison stays in its 30 s. The second form prints for example:
@@ -595,6 +609,7 @@ the files of a runner of GitHub go away. The second line has the sum of what the
 | `executables` | 20 programs with a start function: each call of a file gives the output, the error output and the exit code of the same call with the code of the tests, and prints what stock Julia prints. Each second file has the code for each x86-64 processor. | the build, the run process, `runtime/Executable.c` |
 | `executable-tasks` | 8 programs with tasks as in `tasks`, 15 series of 40 calls and 15 series of 60 actions as in `files`, each as an executable: each file writes what stock Julia gives, and leaves the same files | the tasks, the files and `runtime/Executable.c` |
 | `builds` | 15 edits: a build after the delete of all code of the store gives the answer and the bytes of a build with kept code. After an edit that breaks the start function, the build gives the same error with and without the kept code, and the program from before the edit gives its file again. Most edits lead to a file | the build, the code of the store, `collect` |
+| `build-texts` | 30 edits of a program with many names and conditions, on two branches: new bodies, other fields, names that two definitions have, definitions that go away, and `collect`. A build that takes the names and the texts of the conditions from an earlier build gives the answer and the bytes of a build without them | the names and the texts in an executable, the kept builds of the store, `rename`, `collect` |
 | `conditions` | 7 edits of a program with conditions, declarations and sets of restrictions in the server in the language. A run that checks each word of each set, of a method and of its function, gives each test the same outcome, so no method that the compiler accepted breaks its set. At each safety level each test gives the outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both. About one edit in seven changes a declaration `no_outside_effect`, `same_result`, `outside_effect`, `reads_only`, `writes`, `throws_nothing`, `throws`, `makes_nothing` or `makes`, or adds a call that reaches a C function, a print, one that changes a field of its argument or the memory of the run, or one that throws or catches an exception. Each exception that ends a test is in the list of the types that can leave this test | the conditions, the declarations of a method and their checks at level 2, the exceptions that can leave a method, the safety levels, the merge of the parts of a method |
 | `again` | 50 edits as in `conditions`, where an edit that gives more than two tests no end goes back as in `agents`, and edits that add, change and delete methods of functions that are values, such as `measure`, `show` and `print`, and methods for the types of tuples: `test --again` gives each test its kept outcome with the same reason and names no change, and `test --again-outside` runs as many tests as `can_be_old_count` says. After some kept outcomes in the store became wrong, it names exactly these tests, and the right outcome takes the place of the wrong one | the kept results of tests, `test --again` |
 

@@ -200,7 +200,7 @@ function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
     if type == 0 || has_error
         return 0
     elseif !has_keyword && calls_own_method(program, node.name, length(node.children))
-        types = list_value_types(node.children)
+        types = open_run_tuples!(program, node, name, list_value_types(node.children))
         slot = get_slot!(program.names, name, types)
         if has_run_tuple(program, types) && !check_tuple_selection!(checker, node, slot)
             return 0

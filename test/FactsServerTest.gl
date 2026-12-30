@@ -1,0 +1,1277 @@
+# What the command `explain <branch> <method> --facts` answers: the facts of each method that a reference names, each with its cause, and the condition of a struct with each
+# step that can break it.
+#
+# Each test gives `main` only the parts of the program that its methods need.
+
+# A step of a cause: the method, the line in its text, and what the step does. The line 0 is a step without a line.
+struct FactsStep
+    method::String
+    line::Int
+    step::String
+end
+
+# The steps of a way as JSON, each with its method under a key.
+function write_facts_steps(key::String, steps::Vector{FactsStep})::String
+    texts = String[]
+    for step in steps
+        line = ""
+        if step.line != 0
+            line = combine_texts(["\"line\": ", make_number_text(step.line), ", "])
+        end
+        push!(texts, combine_texts(["{\"", key, "\": \"", step.method, "\", ", line, "\"step\": \"", step.step, "\"}"]))
+    end
+    return join_texts(texts, ", ")
+end
+
+function write_facts_cause(steps::Vector{FactsStep})::String
+    return combine_texts(["\"cause\": [", write_facts_steps("method", steps), "]"])
+end
+
+function write_facts_list(texts::Vector{String})::String
+    quoted = String[]
+    for text in texts
+        push!(quoted, combine_texts(["\"", text, "\""]))
+    end
+    return combine_texts(["[", join_texts(quoted, ", "), "]"])
+end
+
+# The texts of the values of a fact.
+function write_facts_yes()::String
+    return "\"value\": \"yes\""
+end
+
+function write_facts_no(steps::Vector{FactsStep})::String
+    return combine_texts(["\"value\": \"no\", ", write_facts_cause(steps)])
+end
+
+function write_facts_unknown(steps::Vector{FactsStep})::String
+    return combine_texts(["\"value\": \"unknown\", ", write_facts_cause(steps)])
+end
+
+function write_facts_declared(value::String, steps::Vector{FactsStep})::String
+    return combine_texts(["\"value\": \"", value, "\", \"from\": \"the declaration\", ", write_facts_cause(steps)])
+end
+
+function write_facts_changes(names::Vector{String}, steps::Vector{FactsStep})::String
+    return combine_texts(["\"value\": \"no\", \"changes\": ", write_facts_list(names), ", ", write_facts_cause(steps)])
+end
+
+function write_facts_fields(names::Vector{String}, fields::Vector{String}, steps::Vector{FactsStep})::String
+    return combine_texts(["\"value\": \"no\", \"changes\": ", write_facts_list(names), ", \"fields\": ", write_facts_list(fields), ", ", write_facts_cause(steps)])
+end
+
+function write_facts_declared_changes(names::Vector{String}, fields::Vector{String}, steps::Vector{FactsStep})::String
+    field_part = ""
+    if length(fields) > 0
+        field_part = combine_texts([", \"fields\": ", write_facts_list(fields)])
+    end
+    return combine_texts(["\"value\": \"no\", \"from\": \"the declaration\", \"changes\": ", write_facts_list(names), field_part, ", ", write_facts_cause(steps)])
+end
+
+# A yes that rests on the declaration of a method that is called.
+function write_facts_promise(steps::Vector{FactsStep})::String
+    return combine_texts([write_facts_yes(), ", \"from\": \"a promise in what the method calls\", ", write_facts_cause(steps)])
+end
+
+function write_facts_measure(steps::Vector{FactsStep})::String
+    return combine_texts([write_facts_yes(), ", \"from\": \"the declarations of the cycle of calls\", ", write_facts_cause(steps)])
+end
+
+# The fact `same_result` of a method whose `no_outside_effect` is not known or a no. The same step is its cause. A declaration `no_outside_effect` says nothing about
+# `same_result`, which is then unknown with the same cause.
+function find_same_facts_result(effect::String)::String
+    if starts_with(effect, "\"value\": \"yes\", \"from\"")
+        return replace_text(effect, "\"value\": \"yes\", \"from\": \"the declaration\"", "\"value\": \"unknown\"")
+    end
+    return replace_text(effect, "has an effect outside of the program", "can give another result each time")
+end
+
+# The four facts of a method as the answer has them.
+function make_expected_facts(method::String, reads_only::String, effect::String, ends::String, same_result::String)::String
+    return combine_texts(["{\"method\": \"", method, "\", \"facts\": {\"reads_only\": {", reads_only, "}, \"no_outside_effect\": {", effect, "}, \"ends\": {", ends,
+                          "}, \"same_result\": {", same_result, "}}}"])
+end
+
+function make_expected_facts(method::String, reads_only::String, effect::String, ends::String)::String
+    return make_expected_facts(method, reads_only, effect, ends, find_same_facts_result(effect))
+end
+
+function make_expected_facts(method::String, reads_only::String, effect::String)::String
+    return make_expected_facts(method, reads_only, effect, write_facts_yes())
+end
+
+# The place behind the `}` that closes the `{` at a place.
+function find_facts_close(text::String, place::Int)::Int
+    depth = 0
+    while place <= ncodeunits(text)
+        if get_byte(text, place) == 123
+            depth = depth + 1
+        elseif get_byte(text, place) == 125
+            depth = depth - 1
+            if depth == 0
+                return place + 1
+            end
+        end
+        place = place + 1
+    end
+    error("the braces do not close")
+end
+
+# The object of each fact with a name in an answer, in the order of the answer.
+function list_facts_objects(answer::String, name::String)::Vector{String}
+    start = combine_texts([", \"", name, "\": "])
+    found = String[]
+    place = find_text_place(answer, start, 1)
+    while place > 0
+        first = place + ncodeunits(start)
+        behind = find_facts_close(answer, first)
+        push!(found, get_text_part(answer, first, behind - 1))
+        place = find_text_place(answer, start, behind)
+    end
+    return found
+end
+
+# An answer without the facts that have checks of their own, so it holds the four other facts.
+function cut_facts(answer::String)::String
+    for name in ["throws_nothing", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result", "call_depth", "made_bytes"]
+        for object in list_facts_objects(answer, name)
+            answer = replace_text(answer, combine_texts([", \"", name, "\": ", object]), "")
+        end
+    end
+    return answer
+end
+
+function explain_facts(server::TestServer, reference::String)::String
+    return ask_good(server, ["explain", "main", reference, "--facts"], "")
+end
+
+# A reference, and the methods of its answer with their four facts.
+struct FactsRow
+    reference::String
+    methods::Vector{String}
+end
+
+function make_facts_row(reference::String, method::String)::FactsRow
+    return FactsRow(reference, [method])
+end
+
+# The first row with another answer, with both texts, or "".
+function find_wrong_facts(server::TestServer, rows::Vector{FactsRow})::String
+    for row in rows
+        found = cut_facts(explain_facts(server, row.reference))
+        expected = combine_texts(["{\"methods\": [", join_texts(row.methods, ", "), "]}\n"])
+        if found != expected
+            return combine_texts([row.reference, "\nfound: ", found, "\nexpected: ", expected])
+        end
+    end
+    return ""
+end
+
+# The first fact with a name of the answer of a method.
+function explain_one_fact(server::TestServer, name::String, reference::String)::String
+    return list_facts_objects(explain_facts(server, reference), name)[1]
+end
+
+# A fact of a method, and its expected object.
+struct OneFactCase
+    name::String
+    reference::String
+    expected::String
+end
+
+function find_wrong_single_fact(server::TestServer, cases::Vector{OneFactCase})::String
+    for case in cases
+        found = explain_one_fact(server, case.name, case.reference)
+        if found != case.expected
+            return combine_texts([case.name, " of ", case.reference, "\nfound: ", found, "\nexpected: ", case.expected])
+        end
+    end
+    return ""
+end
+
+# The fact about the exceptions of each method of a reference.
+struct FactsThrowsCase
+    reference::String
+    expected::String
+end
+
+function find_wrong_facts_throws(server::TestServer, cases::Vector{FactsThrowsCase})::String
+    for case in cases
+        found = join_texts(list_facts_objects(explain_facts(server, case.reference), "throws_nothing"), "\n")
+        if found != case.expected
+            return combine_texts([case.reference, "\nfound: ", found, "\nexpected: ", case.expected])
+        end
+    end
+    return ""
+end
+
+function make_facts_throws(value::String, types::Vector{String}, steps::Vector{FactsStep})::String
+    return combine_texts(["{\"value\": \"", value, "\", \"types\": ", write_facts_list(types), ", ", write_facts_cause(steps), "}"])
+end
+
+function make_facts_declared_throws(value::String, types::Vector{String}, steps::Vector{FactsStep})::String
+    types_part = ""
+    if length(types) > 0
+        types_part = combine_texts(["\"types\": ", write_facts_list(types), ", "])
+    end
+    return combine_texts(["{\"value\": \"", value, "\", \"from\": \"the declaration\", ", types_part, write_facts_cause(steps), "}"])
+end
+
+# A server whose branch `main` has some parts of a program, which can have errors.
+function start_facts_server(parts::Vector{String})::TestServer
+    server = make_test_server()
+    answer = change_branch(server, "main", "set", String[], join_texts(parts, "\n"))
+    if !answer.is_good
+        error(answer.text)
+    end
+    return server
+end
+
+# ------------------------------------------------------------------------------------------------ the parts of the program
+
+const FACTS_CALLS = """
+    function get_size(values::Vector{Int})
+        return length(values)
+    end
+    function add(values::Vector{Int}, value::Int)
+        total = get_size(values)
+        push!(values, value)
+        return total
+    end
+    function add_two(others::Vector{Int}, values::Vector{Int})
+        total = get_size(others)
+        add(values, 1)
+        return total + add(values, 2)
+    end
+    """
+
+const FACTS_LIBC = "const LIBC = \"libc.so.6\"\n"
+
+# It needs the calls and the C library.
+const FACTS_EFFECTS = """
+    function clean(values::Vector{Int})
+        total = get_size(values)
+        GC.gc()
+        return total
+    end
+    function report(values::Vector{Int})
+        total = get_size(values)
+        ccall((:getppid, LIBC), Int32, ())
+        return total
+    end
+    function read_memory(place::Ptr{Int})
+        return unsafe_load(place) + ncodeunits(unsafe_string(Ptr{UInt8}(place)))
+    end
+    function write_memory(place::Ptr{Int})
+        unsafe_store!(place, read_memory(place))
+        return 1
+    end
+    function set_first(values::Vector{Int})
+        values[1] = 0
+        return clean(values) + report(values)
+    end
+    """
+
+# It needs the calls, the C library and the effects.
+const FACTS_ERRORS = """
+    function broken(values::Vector{Int})
+        return missing_function(values)
+    end
+    function uses_broken(values::Vector{Int})
+        return get_size(values) + broken(values)
+    end
+    function reports_broken(values::Vector{Int})
+        return report(values) + broken_typed(values)
+    end
+    function broken_typed(values::Vector{Int})::Int
+        return missing_function(values)
+    end
+    function uses_typed(values::Vector{Int})
+        total = get_size(values)
+        return total + broken_typed(values)
+    end
+    """
+
+const FACTS_CYCLE = """
+    function walk(values::Vector{Int}, count::Int)::Int
+        if count == 0
+            return 0
+        end
+        return step(values, count - 1)
+    end
+    function step(values::Vector{Int}, count::Int)::Int
+        push!(values, count)
+        return walk(values, count)
+    end
+    function walk(values::Vector{Int})
+        return walk(values, 3)
+    end
+    """
+
+# It needs the calls.
+const FACTS_KEYWORDS = """
+    struct Bundle
+        left::Vector{Int}
+        right::Int
+    end
+    function Bundle(left::Vector{Int})
+        return Bundle(left, add(left, 1))
+    end
+    function keep(values::Vector{Int}; size::Int = 1)
+        return add(values, size)
+    end
+    """
+
+const FACTS_SHAPES = """
+    abstract type Shape end
+    struct Box <: Shape
+        size::Int
+    end
+    struct Circle <: Shape
+        size::Int
+    end
+    function describe(shape::Box)
+        return shape.size
+    end
+    function describe(shape::Circle)
+        return 0
+    end
+    """
+
+# It needs the shapes.
+const FACTS_DECLARED = """
+    function show_shape(shape::Shape)
+        declares(no_outside_effect)
+        return describe(shape)
+    end
+    function label_shape(shape::Shape)
+        declares(same_result)
+        return describe(shape)
+    end
+    function use_label(box::Box)
+        return label_shape(box) + get_number(Int[])
+    end
+    function get_number(values::Vector{Int})
+        return Int(objectid(values) & UInt64(1))
+    end
+    function print_shape(shape::Shape)
+        declares(outside_effect)
+        return describe(shape)
+    end
+    function use_shapes(box::Box)
+        return show_shape(box) + print_shape(box)
+    end
+    """
+
+# It needs the shapes.
+const FACTS_COUNTER = """
+    mutable struct Counter
+        total::Int
+        items::Vector{Int}
+    end
+    function count!(counter::Counter, item::Int)
+        push!(counter.items, item)
+        counter.total = counter.total + item
+        return counter.total
+    end
+    function count_two!(first::Counter, second::Counter)
+        return count!(second, 2)
+    end
+    function count_shape!(shape::Shape, counter::Counter)
+        declares(writes, counter)
+        counter.total = counter.total + describe(shape)
+        return counter.total
+    end
+    function count_box!(box::Box, counter::Counter)
+        return count_shape!(box, counter)
+    end
+    function measure(shape::Shape, counter::Counter)
+        declares(reads_only)
+        return describe(shape) + counter.total
+    end
+    function set_shape!(shape::Shape, first::Counter, second::Counter)
+        declares(writes, Counter.total, second)
+        first.total = describe(shape)
+        return first.total
+    end
+    """
+
+# It needs the C library.
+const FACTS_VALUES = """
+    function apply(action::Function, size::Int)
+        return action(size)
+    end
+    function use_closure(size::Int)
+        change = (values::Vector{Int}) -> push!(values, size)
+        values = Int[]
+        change(values)
+        return apply(value -> value, size)
+    end
+    struct Action
+        run::Function
+    end
+    function run_action(action::Action)
+        return action.run()
+    end
+    function ask_inside(values::Vector{Int})
+        ask = () -> begin
+            push!(values, 1)
+            while length(values) > 100
+                pop!(values)
+            end
+            return ccall((:getppid, LIBC), Int32, ())
+        end
+        return ask()
+    end
+    """
+
+# It needs the C library.
+const FACTS_LOOPS = """
+    function count_down(count::Int)
+        total = 0
+        while count > 0
+            count = count - 1
+            total = total + 1
+        end
+        return total
+    end
+    function grow(values::Vector{Int})
+        for value in values
+            push!(values, value)
+        end
+        return length(values)
+    end
+    function sum_items(values::Vector{Int})
+        total = 0
+        for value in values
+            total = total + value
+        end
+        return total
+    end
+    const LIBC_getpid_is_pure = true
+    function get_process()
+        return ccall((:getpid, LIBC), Int32, ())
+    end
+    """
+
+const FACTS_MEASURE = """
+    function is_even(number::Int)::Bool
+        declares(ends, measure = number)
+        if number == 0
+            return true
+        end
+        return is_odd(number - 1)
+    end
+    function is_odd(number::Int)::Bool
+        if number == 0
+            return false
+        end
+        return is_even(number - 1)
+    end
+    function use_even(number::Int)
+        requires(is_even(number))
+        return number
+    end
+    function test_is_even()
+        return is_even(4) && use_even(2) == 2
+    end
+    """
+
+# It needs the shapes.
+const FACTS_THROWS = """
+    struct NotFound <: Exception
+        place::Int
+    end
+    function find_part(values::Vector{Int}, index::Int)
+        requires(index > 0)
+        if index > length(values)
+            throw(NotFound(index))
+        end
+        return values[index]
+    end
+    function use_part(values::Vector{Int})
+        return find_part(values, 1)
+    end
+    function get_half(values::Vector{Int})
+        requires(length(values) > 0)
+        declares(throws_nothing)
+        return div(find_part(values, 1), 2)
+    end
+    function use_half(values::Vector{Int})
+        return get_half(values)
+    end
+    function show_part(shape::Shape)
+        declares(throws, NotFound)
+        return describe(shape)
+    end
+    function use_show(box::Box)
+        return show_part(box)
+    end
+    function find_again(values::Vector{Int})
+        try
+            return find_part(values, 1)
+        catch
+            rethrow()
+        end
+    end
+    """
+
+# The steps that more than one test has.
+function make_facts_push_step()::FactsStep
+    return FactsStep("add(Vector{Int}, Int)", 3, "`push!` changes a value")
+end
+
+function make_facts_add_call(method::String, line::Int)::FactsStep
+    return FactsStep(method, line, "calls add(Vector{Int}, Int)")
+end
+
+# The two steps of a method that calls a method with a value of an open type.
+function make_facts_selects_steps(method::String)::Vector{FactsStep}
+    return [FactsStep(method, 3, "calls select describe(Shape)"), FactsStep("select describe(Shape)", 0, "selects its method when the program runs")]
+end
+
+# A step before the two steps of a selection.
+function make_facts_selects_way(first::FactsStep, method::String)::Vector{FactsStep}
+    steps = [first]
+    for step in make_facts_selects_steps(method)
+        push!(steps, step)
+    end
+    return steps
+end
+
+# ------------------------------------------------------------------------------------------------ the depth, the made values, the kept objects and the fresh result
+
+function test_facts_depth_of_calls()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_CALLS, FACTS_SHAPES, FACTS_THROWS])
+    part_call = [FactsStep("use_part(Vector{Int})", 2, "calls find_part(Vector{Int}, Int)")]
+    show_way = [FactsStep("use_show(Box)", 2, "calls show_part(Shape)"), FactsStep("show_part(Shape)", 3, "calls select describe(Shape)"),
+                FactsStep("select describe(Shape)", 0, "selects its method when the program runs")]
+    wrong = find_wrong_single_fact(server, [OneFactCase("call_depth", "get_size", "{\"value\": 1}"),
+                                     OneFactCase("call_depth", "use_part", combine_texts(["{\"value\": 2, ", write_facts_cause(part_call), "}"])),
+                                     OneFactCase("call_depth", "use_show", combine_texts(["{", write_facts_unknown(show_way), "}"]))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+function test_facts_makes_keeps_and_bytes_of_calls()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_CALLS])
+    unknown_bytes = [FactsStep("add(Vector{Int}, Int)", 3, "makes a value of the type `Vector{Int}`, and the compiler does not know how many bytes")]
+    wrong = find_wrong_single_fact(server, [OneFactCase("makes_nothing", "get_size", "{\"value\": \"yes\"}"),
+                                     OneFactCase("keeps_nothing", "get_size", "{\"value\": \"yes\"}"),
+                                     OneFactCase("keeps_nothing", "add", "{\"value\": \"yes\"}"),
+                                     OneFactCase("makes_nothing", "add", combine_texts(["{\"value\": \"no\", ",
+                                         write_facts_cause([FactsStep("add(Vector{Int}, Int)", 3, "makes a value of the type `Vector{Int}`")]), "}"])),
+                                     OneFactCase("made_bytes", "get_size", "{\"value\": 0}"),
+                                     OneFactCase("made_bytes", "add", combine_texts(["{", write_facts_unknown(unknown_bytes), "}"]))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+function test_facts_kept_objects_and_box()
+    declares(outside_effect)
+    server = start_facts_server(["""
+        function add_group!(groups::Vector{Vector{Int}}, group::Vector{Int})
+            push!(groups, group)
+            return nothing
+        end
+        function add_both!(groups::Vector{Vector{Int}}, group::Vector{Int})
+            add_group!(groups, group)
+            return groups
+        end
+        function box_size(size::Int)::Any
+            return size
+        end
+        function add_again!(groups::Vector{Vector{Int}}, group::Vector{Int})
+            push!(groups, group)
+            push!(groups, groups[1])
+            return nothing
+        end
+        struct Held
+            values::Vector{Int}
+        end
+        function hold(values::Vector{Int})
+            return Held(values)
+        end
+        """])
+    add_group = "add_group!(Vector{Vector{Int}}, Vector{Int})"
+    add_both = "add_both!(Vector{Vector{Int}}, Vector{Int})"
+    store_step = FactsStep(add_group, 2, "`push!` puts a value into an argument")
+    call_step = FactsStep(add_both, 2, combine_texts(["calls ", add_group]))
+    again_step = FactsStep("add_again!(Vector{Vector{Int}}, Vector{Int})", 2, "`push!` puts a value into an argument")
+    held_step = FactsStep("hold(Vector{Int})", 2, "the result can be or hold an object of an argument")
+    box_step = FactsStep("box_size(Int)", 2, "puts a value of the type `Int` into a box, because its place has an open type")
+    wrong = find_wrong_single_fact(server, [
+        OneFactCase("keeps_nothing", "add_group!", combine_texts(["{\"value\": \"no\", \"keeps\": [\"groups keeps group\"], ", write_facts_cause([store_step]), "}"])),
+        OneFactCase("keeps_nothing", "add_both!", combine_texts(["{\"value\": \"no\", \"keeps\": [\"the result keeps groups\", \"groups keeps group\"], ",
+                                                              write_facts_cause([call_step, store_step]), "}"])),
+        # What an argument keeps of its own objects is no new reference to an argument.
+        OneFactCase("keeps_nothing", "add_again!", combine_texts(["{\"value\": \"no\", \"keeps\": [\"groups keeps group\"], ", write_facts_cause([again_step]), "}"])),
+        OneFactCase("keeps_nothing", "hold", combine_texts(["{\"value\": \"no\", \"keeps\": [\"the result keeps values\"], ", write_facts_cause([held_step]), "}"])),
+        OneFactCase("makes_nothing", "box_size", combine_texts(["{", write_facts_no([box_step]), "}"])),
+        OneFactCase("made_bytes", "box_size", "{\"value\": 16}")])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+function test_facts_fresh_result()
+    declares(outside_effect)
+    server = start_facts_server(["""
+        function make_group(size::Int)::Vector{Int}
+            return [size]
+        end
+        function add_new!(groups::Vector{Vector{Int}}, size::Int)::Vector{Int}
+            group = make_group(size)
+            push!(groups, group)
+            return group
+        end
+        function put_group!(groups::Vector{Vector{Int}}, group::Vector{Int})
+            push!(groups, group)
+            return nothing
+        end
+        function put_new!(groups::Vector{Vector{Int}}, size::Int)::Vector{Int}
+            group = make_group(size)
+            put_group!(groups, group)
+            return group
+        end
+        function get_name(size::Int)::String
+            return "name"
+        end
+        function call_name(size::Int)::String
+            return get_name(size)
+        end
+        function give_twice(size::Int)::Tuple{Vector{Int},Vector{Int}}
+            group = [size]
+            return (group, group)
+        end
+        function make_chain(size::Int)::Vector{Any}
+            values = Any[]
+            for index in 1:size
+                next = Any[]
+                push!(next, values)
+                values = next
+            end
+            return values
+        end
+        """])
+    add_new = FactsStep("add_new!(Vector{Vector{Int}}, Int)", 3, "another value can hold the result after the call")
+    put_new = FactsStep("put_new!(Vector{Vector{Int}}, Int)", 3, "calls put_group!(Vector{Vector{Int}}, Vector{Int}), and another value can hold the result after it")
+    name_step = FactsStep("get_name(Int)", 2, "the result can be a value that existed before the call")
+    twice = FactsStep("give_twice(Int)", 3, "the result can hold one object at two places")
+    chain = FactsStep("make_chain(Int)", 8, "the compiler can not tell the result from another value that the method made")
+    wrong = find_wrong_single_fact(server, [
+        OneFactCase("fresh_result", "make_group", "{\"value\": \"yes\"}"),
+        OneFactCase("fresh_result", "add_new!", combine_texts(["{", write_facts_no([add_new]), "}"])),
+        OneFactCase("fresh_result", "put_new!", combine_texts(["{", write_facts_no([put_new]), "}"])),
+        OneFactCase("fresh_result", "get_name", combine_texts(["{", write_facts_no([name_step]), "}"])),
+        OneFactCase("fresh_result", "call_name", combine_texts(["{", write_facts_no([FactsStep("call_name(Int)", 2, "calls get_name(Int)"), name_step]), "}"])),
+        OneFactCase("fresh_result", "give_twice", combine_texts(["{", write_facts_unknown([twice]), "}"])),
+        OneFactCase("fresh_result", "make_chain", combine_texts(["{", write_facts_unknown([chain]), "}"]))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# ------------------------------------------------------------------------------------------------ the four facts
+
+# A cause goes through the calls, down to the method whose own step it is. Only the second argument of `add_two` changes.
+function test_facts_of_reading_and_changing_calls()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_CALLS])
+    yes = write_facts_yes()
+    add_two = "add_two(Vector{Int}, Vector{Int})"
+    wrong = find_wrong_facts(server, [
+        make_facts_row("get_size", make_expected_facts("get_size(Vector{Int})", yes, yes)),
+        make_facts_row("add", make_expected_facts("add(Vector{Int}, Int)", write_facts_changes(["values"], [make_facts_push_step()]), yes)),
+        make_facts_row(add_two, make_expected_facts(add_two, write_facts_changes(["values"], [make_facts_add_call(add_two, 3), make_facts_push_step()]), yes))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# `GC.gc` changes the memory of the run, which is no effect outside of the program. Only a C function is one. A C function without the pure declaration can wait for the
+# outside, so the method is not known to end.
+function test_facts_of_memory_of_run_and_c_function()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_CALLS, FACTS_LIBC, FACTS_EFFECTS])
+    yes = write_facts_yes()
+    gc_step = FactsStep("clean(Vector{Int})", 3, "`GC.gc` changes the memory of the run")
+    c_step = FactsStep("report(Vector{Int})", 3, "`ccall((:getppid, LIBC))` has an effect outside of the program")
+    wait_step = FactsStep("report(Vector{Int})", 3, "`ccall((:getppid, LIBC))` can wait for the outside")
+    wrong = find_wrong_facts(server, [
+        make_facts_row("clean", make_expected_facts("clean(Vector{Int})", write_facts_changes(["the memory of the run"], [gc_step]), yes)),
+        make_facts_row("report", make_expected_facts("report(Vector{Int})", yes, write_facts_no([c_step]), write_facts_unknown([wait_step])))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# A read of the memory of C changes nothing, but it can give another value each time. A write is an effect outside of the program too. The read comes before the write in the
+# line, so it is the cause that the result can be another one.
+function test_facts_of_memory_of_c()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_CALLS, FACTS_LIBC, FACTS_EFFECTS])
+    yes = write_facts_yes()
+    read_step = FactsStep("read_memory(Ptr{Int})", 2, "`unsafe_load` can give another result each time")
+    store_step = FactsStep("write_memory(Ptr{Int})", 2, "`unsafe_store!` changes the memory of C")
+    read_call = FactsStep("write_memory(Ptr{Int})", 2, "calls read_memory(Ptr{Int})")
+    wrong = find_wrong_facts(server, [
+        make_facts_row("read_memory", make_expected_facts("read_memory(Ptr{Int})", yes, yes, yes, write_facts_no([read_step]))),
+        make_facts_row("write_memory", make_expected_facts("write_memory(Ptr{Int})", write_facts_changes(["the memory of the run"], [store_step]),
+                                                          write_facts_no([store_step]), yes, write_facts_no([read_call, read_step])))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# Each fact has its own cause.
+function test_facts_each_has_its_cause()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_CALLS, FACTS_LIBC, FACTS_EFFECTS])
+    call_report = FactsStep("set_first(Vector{Int})", 3, "calls report(Vector{Int})")
+    c_step = FactsStep("report(Vector{Int})", 3, "`ccall((:getppid, LIBC))` has an effect outside of the program")
+    wait_step = FactsStep("report(Vector{Int})", 3, "`ccall((:getppid, LIBC))` can wait for the outside")
+    assignment = FactsStep("set_first(Vector{Int})", 2, "an assignment changes a value")
+    wrong = find_wrong_facts(server, [
+        make_facts_row("set_first", make_expected_facts("set_first(Vector{Int})", write_facts_changes(["values", "the memory of the run"], [assignment]),
+                                                       write_facts_no([call_report, c_step]), write_facts_unknown([call_report, wait_step])))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# Nothing is known about a method with an error, about a method that the compiler can not check, and about a method that calls one of them.
+function test_facts_of_methods_with_errors()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_CALLS, FACTS_LIBC, FACTS_EFFECTS, FACTS_ERRORS])
+    has_error = write_facts_unknown([FactsStep("broken(Vector{Int})", 0, "has an error")])
+    no_check = write_facts_unknown([FactsStep("uses_broken(Vector{Int})", 0, "the compiler can not check it, because broken(Vector{Int}) has an error")])
+    through = write_facts_unknown([FactsStep("uses_typed(Vector{Int})", 3, "calls broken_typed(Vector{Int})"), FactsStep("broken_typed(Vector{Int})", 0, "has an error")])
+    wrong = find_wrong_facts(server, [
+        make_facts_row("broken", make_expected_facts("broken(Vector{Int})", has_error, has_error, has_error)),
+        make_facts_row("uses_broken", make_expected_facts("uses_broken(Vector{Int})", no_check, no_check, no_check)),
+        make_facts_row("uses_typed", make_expected_facts("uses_typed(Vector{Int})", through, through, through))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# A step that shows an effect is stronger than a call about which nothing is known.
+function test_facts_effect_is_stronger_than_unknown_call()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_CALLS, FACTS_LIBC, FACTS_EFFECTS, FACTS_ERRORS])
+    call_broken = [FactsStep("reports_broken(Vector{Int})", 2, "calls broken_typed(Vector{Int})"), FactsStep("broken_typed(Vector{Int})", 0, "has an error")]
+    call_report = FactsStep("reports_broken(Vector{Int})", 2, "calls report(Vector{Int})")
+    c_step = FactsStep("report(Vector{Int})", 3, "`ccall((:getppid, LIBC))` has an effect outside of the program")
+    wait_step = FactsStep("report(Vector{Int})", 3, "`ccall((:getppid, LIBC))` can wait for the outside")
+    wrong = find_wrong_facts(server, [
+        make_facts_row("reports_broken", make_expected_facts("reports_broken(Vector{Int})", write_facts_unknown(call_broken), write_facts_no([call_report, c_step]),
+                                                            write_facts_unknown([call_report, wait_step])))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# The two methods of a cycle of calls: the cause of each one ends at the step of `step`. A name gives each of its methods. A method of a cycle is not known to end, and the
+# cause is its call of a method of the cycle.
+function test_facts_of_cycle_of_calls()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_CYCLE])
+    yes = write_facts_yes()
+    step_cause = FactsStep("step(Vector{Int}, Int)", 2, "`push!` changes a value")
+    walk_cause = FactsStep("walk(Vector{Int}, Int)", 5, "calls step(Vector{Int}, Int)")
+    walk_end = FactsStep("walk(Vector{Int}, Int)", 5, "calls step(Vector{Int}, Int), which is in the same cycle of calls")
+    step_end = FactsStep("step(Vector{Int}, Int)", 3, "calls walk(Vector{Int}, Int), which is in the same cycle of calls")
+    walk_facts = make_expected_facts("walk(Vector{Int}, Int)", write_facts_changes(["values"], [walk_cause, step_cause]), yes, write_facts_unknown([walk_end]))
+    outer_call = FactsStep("walk(Vector{Int})", 2, "calls walk(Vector{Int}, Int)")
+    outer_facts = make_expected_facts("walk(Vector{Int})", write_facts_changes(["values"], [outer_call, walk_cause, step_cause]), yes,
+                                      write_facts_unknown([outer_call, walk_end]))
+    wrong = find_wrong_facts(server, [
+        make_facts_row("step", make_expected_facts("step(Vector{Int}, Int)", write_facts_changes(["values"], [step_cause]), yes, write_facts_unknown([step_end]))),
+        make_facts_row("walk(Vector{Int}, Int)", walk_facts),
+        FactsRow("walk", [walk_facts, outer_facts])])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# A struct gives the methods that make it. The code for a call without keywords has no line, and the body of the method has its lines.
+function test_facts_of_struct_name_and_keywords()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_CALLS, FACTS_KEYWORDS])
+    yes = write_facts_yes()
+    keep_call = FactsStep("keep(Vector{Int})", 0, "calls keep(Vector{Int}; size::Int)")
+    wrong = find_wrong_facts(server, [
+        make_facts_row("Bundle", make_expected_facts("Bundle(Vector{Int})", write_facts_changes(["left"], [make_facts_add_call("Bundle(Vector{Int})", 2), make_facts_push_step()]), yes)),
+        make_facts_row("keep", make_expected_facts("keep(Vector{Int})",
+                                                  write_facts_changes(["values"], [keep_call, make_facts_add_call("keep(Vector{Int}; size::Int)", 2), make_facts_push_step()]), yes))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# An assignment to a field names the field, and a write of the array of a field changes the parts of the argument. A caller has the fields of the method that it calls.
+function test_facts_of_written_fields()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_SHAPES, FACTS_COUNTER])
+    yes = write_facts_yes()
+    count_step = FactsStep("count!(Counter, Int)", 2, "`push!` changes a value")
+    two_call = FactsStep("count_two!(Counter, Counter)", 2, "calls count!(Counter, Int)")
+    wrong = find_wrong_facts(server, [
+        make_facts_row("count!", make_expected_facts("count!(Counter, Int)", write_facts_fields(["counter", "the parts of counter"], ["Counter.total"], [count_step]), yes)),
+        make_facts_row("count_two!", make_expected_facts("count_two!(Counter, Counter)",
+                                                        write_facts_fields(["second", "the parts of second"], ["Counter.total"], [two_call, count_step]), yes))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# A call with a value of an open type selects its method when the program runs, so the compiler can not say. The declaration of the method gives the value then, and the
+# cause says why the compiler can not find it.
+function test_facts_declared_effect_of_selected_call()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_SHAPES, FACTS_DECLARED])
+    show = make_facts_selects_steps("show_shape(Shape)")
+    print = make_facts_selects_steps("print_shape(Shape)")
+    wrong = find_wrong_facts(server, [
+        make_facts_row("show_shape", make_expected_facts("show_shape(Shape)", write_facts_unknown(show), write_facts_declared("yes", show), write_facts_unknown(show))),
+        make_facts_row("print_shape", make_expected_facts("print_shape(Shape)", write_facts_unknown(print), write_facts_declared("no", print), write_facts_unknown(print)))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# Only the run knows the method behind the call of a value, so this call is the last step of the cause.
+function test_facts_of_call_of_value()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_LIBC, FACTS_VALUES])
+    calls_value = FactsStep("apply(Function, Int)", 2, "calls a value, whose code the run finds")
+    apply = write_facts_unknown([calls_value])
+    closure = write_facts_unknown([FactsStep("use_closure(Int)", 5, "calls apply(Function, Int)"), calls_value])
+    field = write_facts_unknown([FactsStep("run_action(Action)", 2, "calls a value, whose code the run finds")])
+    wrong = find_wrong_facts(server, [
+        make_facts_row("apply", make_expected_facts("apply(Function, Int)", apply, apply, apply)),
+        make_facts_row("use_closure", make_expected_facts("use_closure(Int)", closure, closure, closure)),
+        make_facts_row("run_action", make_expected_facts("run_action(Action)", field, field, field))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# Each fact of a method that calls its closure is that of the code of the closure, and the cause goes to the line in the text of the method.
+function test_facts_of_closure()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_LIBC, FACTS_VALUES])
+    inside = "closure 1 of ask_inside(Vector{Int})()"
+    call = FactsStep("ask_inside(Vector{Int})", 9, combine_texts(["calls ", inside]))
+    wrong = find_wrong_facts(server, [
+        make_facts_row("ask_inside", make_expected_facts("ask_inside(Vector{Int})",
+            write_facts_changes(["values"], [call, FactsStep(inside, 3, "`push!` changes a value")]),
+            write_facts_no([call, FactsStep(inside, 7, "`ccall((:getppid, LIBC))` has an effect outside of the program")]),
+            write_facts_unknown([call, FactsStep(inside, 4, "a `while` has no known last pass")])))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# A declared yes is a yes for a caller. The cause of a no ends at the method that declares it.
+function test_facts_caller_of_declared_methods()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_SHAPES, FACTS_DECLARED])
+    through = write_facts_unknown(make_facts_selects_way(FactsStep("use_shapes(Box)", 2, "calls show_shape(Shape)"), "show_shape(Shape)"))
+    effect = [FactsStep("use_shapes(Box)", 2, "calls print_shape(Shape)"), FactsStep("print_shape(Shape)", 0, "declares `outside_effect`")]
+    wrong = find_wrong_facts(server, [make_facts_row("use_shapes", make_expected_facts("use_shapes(Box)", through, write_facts_no(effect), through))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# `same_result` gives two facts their value. The number of an array is another result, and no effect outside of the program. A yes that comes from the declaration of a called
+# method rests on a promise, and its way ends at this method.
+function test_facts_of_same_result_and_promise()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_SHAPES, FACTS_DECLARED])
+    yes = write_facts_yes()
+    label = make_facts_selects_steps("label_shape(Shape)")
+    asks_number = FactsStep("get_number(Vector{Int})", 2, "`objectid` changes the memory of the run")
+    gives_number = FactsStep("get_number(Vector{Int})", 2, "`objectid` of a value that can change can give another result each time")
+    call_label = FactsStep("use_label(Box)", 2, "calls label_shape(Shape)")
+    through = write_facts_unknown(make_facts_selects_way(call_label, "label_shape(Shape)"))
+    wrong = find_wrong_facts(server, [
+        make_facts_row("label_shape", make_expected_facts("label_shape(Shape)", write_facts_unknown(label), write_facts_declared("yes", label), write_facts_unknown(label),
+                                                         write_facts_declared("yes", label))),
+        make_facts_row("get_number", make_expected_facts("get_number(Vector{Int})", write_facts_changes(["the memory of the run"], [asks_number]), yes, yes,
+                                                        write_facts_no([gives_number]))),
+        make_facts_row("use_label", make_expected_facts("use_label(Box)", through,
+            write_facts_promise([call_label, FactsStep("label_shape(Shape)", 0, "declares `same_result`")]), through,
+            write_facts_no([FactsStep("use_label(Box)", 2, "calls get_number(Vector{Int})"), gives_number])))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# A method declares what it changes: an argument, which is its object with each part, and a field, which can be in each object of an argument. `reads_only` declares that it
+# changes nothing. The cause says why the compiler can not find it.
+function test_facts_of_declared_writes()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_SHAPES, FACTS_COUNTER])
+    count = make_facts_selects_steps("count_shape!(Shape, Counter)")
+    measure = make_facts_selects_steps("measure(Shape, Counter)")
+    set = make_facts_selects_steps("set_shape!(Shape, Counter, Counter)")
+    wrong = find_wrong_facts(server, [
+        make_facts_row("count_shape!", make_expected_facts("count_shape!(Shape, Counter)",
+            write_facts_declared_changes(["counter", "the parts of counter"], String[], count), write_facts_unknown(count), write_facts_unknown(count))),
+        make_facts_row("measure", make_expected_facts("measure(Shape, Counter)", write_facts_declared("yes", measure), write_facts_unknown(measure), write_facts_unknown(measure))),
+        make_facts_row("set_shape!", make_expected_facts("set_shape!(Shape, Counter, Counter)",
+            write_facts_declared_changes(["shape", "the parts of shape", "first", "the parts of first", "second", "the parts of second"], ["Counter.total"], set),
+            write_facts_unknown(set), write_facts_unknown(set)))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# A caller has the declared changes, and its cause ends at the method that declares them.
+function test_facts_caller_of_declared_writes()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_SHAPES, FACTS_COUNTER])
+    call = FactsStep("count_box!(Box, Counter)", 2, "calls count_shape!(Shape, Counter)")
+    through = write_facts_unknown(make_facts_selects_way(call, "count_shape!(Shape, Counter)"))
+    wrong = find_wrong_facts(server, [
+        make_facts_row("count_box!", make_expected_facts("count_box!(Box, Counter)",
+            write_facts_changes(["counter", "the parts of counter"], [call, FactsStep("count_shape!(Shape, Counter)", 0, "declares `writes`")]), through, through))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# A `while` has no known last pass. A `for` over an array has a last pass when its body can not change the array. A C function with the pure declaration does not wait.
+function test_facts_of_loops_and_pure_c_function()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_LIBC, FACTS_LOOPS])
+    yes = write_facts_yes()
+    grow_change = [FactsStep("grow(Vector{Int})", 3, "`push!` changes a value")]
+    grow_end = [FactsStep("grow(Vector{Int})", 2, "the body of a `for` can change the array of the loop")]
+    wrong = find_wrong_facts(server, [
+        make_facts_row("count_down", make_expected_facts("count_down(Int)", yes, yes, write_facts_unknown([FactsStep("count_down(Int)", 3, "a `while` has no known last pass")]))),
+        make_facts_row("grow", make_expected_facts("grow(Vector{Int})", write_facts_changes(["values"], grow_change), yes, write_facts_unknown(grow_end))),
+        make_facts_row("sum_items", make_expected_facts("sum_items(Vector{Int})", yes, yes, yes)),
+        make_facts_row("get_process", make_expected_facts("get_process()", yes, yes, yes))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# A `while` with a measure ends by this promise.
+function test_facts_of_loop_with_measure()
+    declares(outside_effect)
+    server = start_facts_server(["""
+        function count_up(count::Int)
+            while count > 0
+                declares(ends, measure = count)
+                count = count - 1
+            end
+            return count
+        end
+        """])
+    yes = write_facts_yes()
+    measured = combine_texts([yes, ", \"from\": \"the measure of a loop\", ", write_facts_cause([FactsStep("count_up(Int)", 2, "a `while` ends by its measure")])])
+    wrong = find_wrong_facts(server, [make_facts_row("count_up", make_expected_facts("count_up(Int)", yes, yes, measured))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# One measure cuts the cycle of calls of `is_even` and `is_odd`, so both end by it, and the cause is the call in the cycle. A condition can call them, and the program runs.
+function test_facts_of_cycle_with_measure()
+    declares(outside_effect)
+    server = make_test_server()
+    answer = change_good(server, "main", "set", String[], FACTS_MEASURE)
+    check_parts(answer, ["\"tests\": {\"passed\": 1, \"problems\": []"])
+    yes = write_facts_yes()
+    even_call = [FactsStep("is_even(Int)", 6, "calls is_odd(Int), which is in the same cycle of calls")]
+    odd_call = [FactsStep("is_odd(Int)", 5, "calls is_even(Int), which is in the same cycle of calls")]
+    use_call = [FactsStep("use_even(Int)", 2, "calls is_even(Int)"), FactsStep("is_even(Int)", 0, "declares `ends`")]
+    wrong = find_wrong_facts(server, [
+        make_facts_row("is_even", make_expected_facts("is_even(Int)", yes, yes, write_facts_measure(even_call))),
+        make_facts_row("is_odd", make_expected_facts("is_odd(Int)", yes, yes, write_facts_measure(odd_call))),
+        make_facts_row("use_even", make_expected_facts("use_even(Int)", yes, yes, write_facts_promise(use_call)))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# ------------------------------------------------------------------------------------------------ the exact types and the exceptions
+
+# A call that selects its method is a step whose cost depends on a type that only the run knows, and a value of an exact type gets a box.
+function test_facts_exact_types()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_CALLS, FACTS_SHAPES, FACTS_DECLARED])
+    selects_type = [FactsStep("label_shape(Shape)", 3, "the call describe(Shape) selects its method when the program runs")]
+    box = [FactsStep("use_label(Box)", 2, "a value of the type Box gets a box in a place of an open type")]
+    wrong = find_wrong_single_fact(server, [OneFactCase("exact_types", "add", combine_texts(["{", write_facts_yes(), "}"])),
+                                     OneFactCase("exact_types", "label_shape", combine_texts(["{", write_facts_no(selects_type), "}"])),
+                                     OneFactCase("exact_types", "use_label", combine_texts(["{", write_facts_no(box), "}"]))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# The fact about the exceptions has the types that can leave the method, and its cause is the first step that throws. The caller also has the exception of the `requires`,
+# which is its own fault.
+function test_facts_exceptions_of_conditions()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_CALLS, FACTS_SHAPES, FACTS_THROWS])
+    throw_step = FactsStep("find_part(Vector{Int}, Int)", 4, "can throw `NotFound`")
+    throw_in_part = FactsStep("get_half(Vector{Int})", 4, "calls find_part(Vector{Int}, Int)")
+    part_call = FactsStep("use_part(Vector{Int})", 2, "calls find_part(Vector{Int}, Int)")
+    half_call = FactsStep("use_half(Vector{Int})", 2, "calls get_half(Vector{Int}), which can throw before its body, as for a broken `requires`")
+    again = FactsStep("find_again(Vector{Int})", 5, "`rethrow()` throws an exception of its `try` again")
+    all_types = ["BoundsError", "ConditionError", "NotFound"]
+    wrong = find_wrong_facts_throws(server, [
+        FactsThrowsCase("add", combine_texts(["{", write_facts_yes(), "}"])),
+        FactsThrowsCase("find_part", make_facts_throws("unknown", ["BoundsError", "NotFound"], [throw_step])),
+        FactsThrowsCase("use_part", make_facts_throws("unknown", all_types, [part_call, throw_step])),
+        FactsThrowsCase("get_half", make_facts_declared_throws("yes", String[], [throw_in_part, throw_step])),
+        FactsThrowsCase("use_half", make_facts_throws("unknown", ["ConditionError"], [half_call])),
+        FactsThrowsCase("find_again", make_facts_throws("unknown", all_types, [again]))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+function test_facts_exceptions_of_declarations()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_SHAPES, FACTS_THROWS])
+    show_call = [FactsStep("use_show(Box)", 2, "calls show_part(Shape)"), FactsStep("show_part(Shape)", 0, "declares `throws`")]
+    wrong = find_wrong_facts_throws(server, [
+        FactsThrowsCase("show_part", make_facts_declared_throws("no", ["NotFound"], make_facts_selects_steps("show_part(Shape)"))),
+        FactsThrowsCase("use_show", make_facts_throws("unknown", ["NotFound"], show_call))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+function test_facts_exceptions_of_values_and_errors()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_CALLS, FACTS_LIBC, FACTS_EFFECTS, FACTS_ERRORS, FACTS_VALUES])
+    inside = "closure 1 of ask_inside(Vector{Int})()"
+    apply = [FactsStep("apply(Function, Int)", 2, "calls a value, whose code the run finds")]
+    field = [FactsStep("run_action(Action)", 2, "calls a value, whose code the run finds")]
+    closure = [FactsStep("ask_inside(Vector{Int})", 9, combine_texts(["calls ", inside])), FactsStep(inside, 5, "can throw `ArgumentError`")]
+    wrong = find_wrong_facts_throws(server, [
+        FactsThrowsCase("apply", make_facts_throws("unknown", ["Any"], apply)),
+        FactsThrowsCase("run_action", make_facts_throws("unknown", ["Any"], field)),
+        FactsThrowsCase("ask_inside", make_facts_throws("unknown", ["ArgumentError", "ErrorException"], closure)),
+        FactsThrowsCase("broken", make_facts_throws("unknown", ["Any"], [FactsStep("broken(Vector{Int})", 0, "has an error")]))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# ------------------------------------------------------------------------------------------------ refusals and edits
+
+function test_facts_refuses_what_has_no_method()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_CALLS, FACTS_KEYWORDS])
+    unknown_name = send_request(server, ["explain", "main", "nothing_here", "--facts"], "")
+    field_name = send_request(server, ["explain", "main", "Bundle.left", "--facts"], "")
+    missing = send_request(server, ["explain", "main", "--facts"], "")
+    more = send_request(server, ["explain", "main", "add", "--facts", "more"], "")
+    end_test_server(server)
+    check_text(missing.text, write_usage("explain"))
+    check_text(more.text, write_usage("explain"))
+    return !missing.is_good && !more.is_good && check_refusal(unknown_name, "the branch main has no method nothing_here") &&
+           check_refusal(field_name, "the branch main has no method Bundle.left")
+end
+
+# An edit moves the step of `add`: the cause has the new line. Then `add` writes no more, and each method that changed its argument through `add` only reads it.
+function test_facts_follow_edits()
+    declares(outside_effect)
+    server = start_facts_server([FACTS_CALLS, FACTS_KEYWORDS])
+    yes = write_facts_yes()
+    add_two = "add_two(Vector{Int}, Vector{Int})"
+    moved_step = FactsStep("add(Vector{Int}, Int)", 4, "`push!` changes a value")
+    change_good(server, "main", "set", String[], "function add(values::Vector{Int}, value::Int)\n total = get_size(values)\n total = total + 1\n push!(values, value)\n return total\nend\n")
+    check_text(find_wrong_facts(server, [
+        make_facts_row(add_two, make_expected_facts(add_two, write_facts_changes(["values"], [make_facts_add_call(add_two, 3), moved_step]), yes))]), "")
+    change_good(server, "main", "set", String[], "function add(values::Vector{Int}, value::Int)\n return get_size(values) + value\nend\n")
+    wrong = find_wrong_facts(server, [
+        make_facts_row("add", make_expected_facts("add(Vector{Int}, Int)", yes, yes)),
+        make_facts_row(add_two, make_expected_facts(add_two, yes, yes)),
+        make_facts_row("keep", make_expected_facts("keep(Vector{Int})", yes, yes))])
+    end_test_server(server)
+    return check_text(wrong, "")
+end
+
+# ------------------------------------------------------------------------------------------------ a line `precompile`
+
+function test_facts_of_precompile_line_are_refused()
+    declares(outside_effect)
+    server = start_facts_server(["function draw(size::Int)\n return size\nend\nprecompile(draw, (Int,))"])
+    explain_facts(server, "draw")
+    answer = send_request(server, ["explain", "main", "precompile(draw, Int)", "--facts"], "")
+    end_test_server(server)
+    return check_refusal(answer, "precompile(draw, Int) has no facts, because it is no code: it names the types for which a method has a code of its own")
+end
+
+# ------------------------------------------------------------------------------------------------ the condition of a struct
+
+const FACTS_CONDITION_PROGRAM = """
+    mutable struct List
+        items::Vector{Int}
+        count::Int
+        name::String
+    end
+    maintains(List, list -> list.count <= length(list.items))
+    function List(name::String)
+        return List(Int[], 0, name)
+    end
+    function add!(list::List, item::Int)
+        push!(list.items, item)
+        list.count = list.count + 1
+    end
+    function clear!(items::Vector{Int})
+        pop!(items)
+    end
+    function clear_list!(list::List)
+        items = list.items
+        clear!(items)
+    end
+    function set_count!(list::List; count::Int = 0)
+        list.count = count
+    end
+    function add_later(list::List)
+        add = (item::Int) -> push!(list.items, item)
+        add(1)
+    end
+    function read_list(list::List)
+        return length(list.items) + list.count
+    end
+    function rename!(list::List)
+        list.name = "a"
+    end
+    struct Range
+        low::Int
+        high::Int
+        function Range(low::Int)
+            return new(low, low)
+        end
+    end
+    maintains(Range, range -> range.low <= range.high)
+    function use_range()
+        return Range(1).low
+    end
+    struct Point
+        x::Int
+    end
+    """
+
+# The steps of all methods that can break the condition of `List`, in the order of the text.
+function make_facts_break_steps()::Vector{FactsStep}
+    assign = "an assignment changes a value of the type List"
+    add = "`push!` changes an array of List"
+    return [FactsStep("List(String)", 2, "makes a value of the type List"), FactsStep("add!(List, Int)", 2, add), FactsStep("add!(List, Int)", 3, assign),
+            FactsStep("clear_list!(List)", 3, "gives an array of List to clear!(Vector{Int})"), FactsStep("set_count!(List)", 2, assign),
+            FactsStep("add_later(List)", 2, add)]
+end
+
+function start_facts_condition_server()::TestServer
+    server = make_test_server()
+    change_good(server, "main", "set", String[], FACTS_CONDITION_PROGRAM)
+    return server
+end
+
+# What the answer about a method says that the method can break, which stands at the end of the answer, or "".
+function find_facts_breaks(answer::String)::String
+    ending = "]}]}\n"
+    start = "\"can_break\": ["
+    size = ncodeunits(answer)
+    if !has_text_at(answer, size - ncodeunits(ending) + 1, ending)
+        return ""
+    end
+    place = size - ncodeunits(ending)
+    while place >= 1 && !has_text_at(answer, place, "[") && !has_text_at(answer, place, "]")
+        place = place - 1
+    end
+    first = place + 1
+    if !has_text_at(answer, first - ncodeunits(start), start)
+        return ""
+    end
+    return get_text_part(answer, first, size - ncodeunits(ending))
+end
+
+# A struct with a condition gives it with the steps of all methods, and then the methods that make the struct.
+function test_facts_of_struct_with_condition()
+    declares(outside_effect)
+    server = start_facts_condition_server()
+    list_answer = explain_facts(server, "List")
+    range_answer = explain_facts(server, "Range")
+    end_test_server(server)
+    list_start = combine_texts(["{\"conditions\": [{\"condition\": \"maintains(List)\", \"can_break\": [", write_facts_steps("method", make_facts_break_steps()),
+                                "]}], \"methods\": [{\"method\": \"List(String)\", \"facts\": {"])
+    range_start = combine_texts(["{\"conditions\": [{\"condition\": \"maintains(Range)\", \"can_break\": [",
+                                 write_facts_steps("method", [FactsStep("Range(Int)", 2, "makes a value of the type Range")]),
+                                 "]}], \"methods\": [{\"method\": \"Range(Int)\", "])
+    check_text(get_text_part(list_answer, 1, ncodeunits(list_start)), list_start)
+    return check_text(get_text_part(range_answer, 1, ncodeunits(range_start)), range_start)
+end
+
+# A method gives its own steps, those of its closures and those of its body with keywords. A method that can not break the condition gives none.
+function test_facts_of_method_that_can_break_condition()
+    declares(outside_effect)
+    server = start_facts_condition_server()
+    for name in ["List(String)", "add!(List, Int)", "clear_list!(List)", "set_count!(List)", "add_later(List)"]
+        own = FactsStep[]
+        for step in make_facts_break_steps()
+            if step.method == name
+                push!(own, FactsStep("maintains(List)", step.line, step.step))
+            end
+        end
+        found = find_facts_breaks(explain_facts(server, name))
+        check_text(combine_texts([name, ": ", found]), combine_texts([name, ": ", write_facts_steps("condition", own)]))
+    end
+    for name in ["read_list", "rename!", "clear!", "use_range", "maintains(List)"]
+        check_text(combine_texts([name, ": ", find_facts_breaks(explain_facts(server, name))]), combine_texts([name, ": "]))
+    end
+    end_test_server(server)
+    return true
+end
+
+# Texts in the order of their bytes.
+function sort_facts_texts(texts::Vector{String})::Vector{String}
+    sorted = String[]
+    for text in texts
+        push!(sorted, text)
+        place = length(sorted)
+        while place > 1 && is_text_before(text, sorted[place - 1])
+            sorted[place] = sorted[place - 1]
+            place = place - 1
+        end
+        sorted[place] = text
+    end
+    return sorted
+end
+
+# The methods that can break the condition call it, and the lines of its uses are those of the steps.
+function test_facts_condition_is_called_by_breaking_methods()
+    declares(outside_effect)
+    server = start_facts_condition_server()
+    shown = ask_good(server, ["show", "main", "maintains(List)"], "")
+    uses = ask_good(server, ["uses", "main", "maintains(List)"], "")
+    end_test_server(server)
+    callers = ["List(String)", "add!(List, Int)", "add_later(List)", "clear_list!(List)", "set_count!(List)"]
+    check_parts(shown, [combine_texts(["\"callers\": ", write_facts_list(callers), ", "])])
+    check_text(join_texts(sort_facts_texts(split_lines(combine_texts([list_field_values(uses, "slot"), "\n"]))), " | "), join_texts(callers, " | "))
+    check_parts(uses, ["\"slot\": \"add_later(List)\", ", "add = (item::Int) -> push!(list.items, item)"])
+    return !has_text_part(uses, "add(1)")
+end
+
+# A struct with a condition has an answer also when no method can break it and no method makes it.
+function test_facts_of_condition_without_methods()
+    declares(outside_effect)
+    server = start_facts_server(["""
+        struct Empty
+            x::Int
+        end
+        maintains(Empty, value -> value.x > 0)
+        """])
+    answer = explain_facts(server, "Empty")
+    end_test_server(server)
+    return check_text(answer, "{\"conditions\": [{\"condition\": \"maintains(Empty)\", \"can_break\": []}], \"methods\": []}\n")
+end
+
+# The exception of a broken condition can leave the method, and the way of a caller ends at the step that can break the condition. A struct without a condition and without a
+# method that makes it has no answer. Without the condition, no method can break it.
+function test_facts_exception_and_end_of_condition()
+    declares(outside_effect)
+    server = start_facts_condition_server()
+    range_use = explain_facts(server, "use_range")
+    point = send_request(server, ["explain", "main", "Point", "--facts"], "")
+    change_good(server, "main", "delete", ["maintains(List)"], "")
+    add = find_facts_breaks(explain_facts(server, "add!"))
+    list = explain_facts(server, "List")
+    end_test_server(server)
+    way = [FactsStep("use_range()", 2, "calls Range(Int)"), FactsStep("Range(Int)", 2, "can break maintains(Range)")]
+    check_parts(range_use, [combine_texts(["\"throws_nothing\": {\"value\": \"unknown\", \"types\": [\"ConditionError\"], ", write_facts_cause(way), "}"])])
+    check_text(add, "")
+    start = "{\"methods\": [{\"method\": \"List(String)\""
+    check_text(get_text_part(list, 1, ncodeunits(start)), start)
+    return check_refusal(point, "the branch main has no method Point")
+end

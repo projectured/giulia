@@ -98,7 +98,10 @@ function check_save_long_numbers(server::TestServer, numbers::String)::Bool
         end
     end
     disconnect_store!(store)
-    return length(found) > 0
+    if length(found) == 0
+        error("the file `numbers` has no long number")
+    end
+    return true
 end
 
 const SAVE_MOTION = "# How a body moves.\n\nconst LIMIT = 100\nconst STEP = 1\n\n# Keep a position below the limit.\nfunction wrap(position::Int)\n    return rem(position, LIMIT)   # or 0\nend\n\nfunction wrap(state::State)\n    return State(wrap(state.position), state.speed)\nend"

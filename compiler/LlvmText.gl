@@ -1188,8 +1188,8 @@ function write_converted!(writer::LlvmWriter, value::String, from::Int, to::Int)
     if is_from_open && is_to_open
         return value
     elseif is_to_open
-        if is_tuple_type(program.names, from) && !is_subtype(program, from, to)
-            # The place converts a named tuple, as `can_take` says.
+        if is_tuple_type(program.names, from) && !is_subtype(program, from, to) && can_take(program, to, from)
+            # The place converts a named tuple, as `can_take` says. Each other such tuple has the type of the place by a test before.
             member = get_nothing_partner(program.names, to)
             return write_box!(writer, write_converted!(writer, value, from, member), member)
         end

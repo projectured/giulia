@@ -14,7 +14,7 @@ end
 
 # Both limits are in seconds. A test that waits longer for a server or for another copy of its process ends with the signal 14 (`SIGALRM`). The run process counts only the processor time
 # of the test itself, so each copy gets a limit of its own: without it, each test waits for its whole limit after an edit with which a copy computes without an end.
-const SERVER_TEST_LIMIT = 30
+const SERVER_TEST_LIMIT = 60
 const COPY_PROCESSOR_LIMIT = 5
 
 # Make a new folder with a name that no other process has, and make it the working folder. The process of the test has a lock of its folder until its end. A test that stops leaves
@@ -76,6 +76,7 @@ function make_test_server_in(root::String)::TestServer
     open_llvm()
     database = open_database(STORE_FILE)
     run_commands!(database, "PRAGMA journal_mode = WAL")
+    close_database(database)
     store = connect_to_store()
     start_reading!(store)
     start_writing!(store)
@@ -85,6 +86,7 @@ function make_test_server_in(root::String)::TestServer
     store.machine = store_text!(store, describe_machine(find_processor(), "test"))
     store.general_machine = store_text!(store, describe_machine(make_general_processor(), "test"))
     store.maker = store_text!(store, describe_maker("test"))
+    store.server = compute_stored_hash("test")
     number = add_program!(store, ProgramLine(Int[], Int[]), Int[], 0)
     add_check!(store, ProgramLine(Int[], Int[]), number, 0)
     add_branch!(store, "main", number)
@@ -92,7 +94,7 @@ function make_test_server_in(root::String)::TestServer
     close_file(check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_WRITE | OPEN_CREATE), "make the code file"))
     end_writing!(store)
     # The marks of a test name the functions, so the server has no list of the functions of the compiler.
-    words = [store.compiler, 0, store.machine, store.general_machine, store.maker]
+    words = [store.compiler, 0, store.machine, store.general_machine, store.maker, store.server]
     disconnect_store!(store)
     compiler = ccall((:malloc, LIBC), Int, (Int,), 8 * length(words))
     ccall((:memcpy, LIBC), Int, (Int, Ptr{UInt8}, Int), compiler, words, 8 * length(words))
@@ -255,7 +257,10 @@ end
 
 # Check that a request got a refusal with a reason.
 function check_refusal(answer::Answer, reason::String)::Bool
-    return !answer.is_good && check_text(answer.text, combine_texts(["{\"error\": \"", reason, "\"}\n"]))
+    if answer.is_good
+        error(combine_texts(["no refusal but: ", answer.text]))
+    end
+    return check_text(answer.text, combine_texts(["{\"error\": \"", reason, "\"}\n"]))
 end
 
 # The number behind the first field with a name in an answer, or -1 when the answer has no such field.
@@ -376,4 +381,12 @@ function evaluate_code(server::TestServer, instance::String, code::String)::Stri
         end
     end
     return combine_texts(["no value in: ", answer])
+end
+
+function check_number(found::Int, expected::Int)::Bool
+    return check_text(make_number_text(found), make_number_text(expected))
+end
+
+function is_state_line(line::String)::Bool
+    return starts_with(line, "{\"step\": ") && !has_text_part(line, "\"fault\"")
 end

@@ -263,3 +263,9 @@ function use_git_with_faults(server::TestServer)::String
     set_environment("PATH", combine_texts([programs, ":", get_environment("PATH")]))
     return fault
 end
+
+# Commit all files of a folder with git.
+function commit_all(folder::String)
+    run_git(folder, ["add", "-A"])
+    run_git(folder, ["commit", "-q", "-m", "a program"])
+end

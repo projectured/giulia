@@ -907,7 +907,7 @@ end
 
 # `hasmethod(f, Tuple{T...})`. The run process answers with the block of `has f(T)` when a value of `typeof(x)` has an open type: it gets
 # the type of each such value, and the written type or the type of the value at each other place. The types lie in `%question`, which the start
-# of the function makes.
+# of the function makes. The addresses of these values stand behind the types when the types in a tuple can decide.
 function write_question!(writer::LlvmWriter, node::Node)::String
     program = writer.checker.program
     if node.target == 0
@@ -915,12 +915,17 @@ function write_question!(writer::LlvmWriter, node::Node)::String
     end
     members = node.children[2].children
     types = String[]
-    takes_types = selects_by_types(program, find_possible_methods(program, get_inner_slot(program.names, writer.checker.called_slots[node.target])))
+    values = String[]
+    call = get_inner_slot(program.names, writer.checker.called_slots[node.target])
+    methods = find_possible_methods(program, call)
+    takes_types = selects_by_types(program, methods)
     for member in members
+        push!(values, "null")
         if member.kind == NODE_CALL && takes_types && member.children[1].type == NAME_VAL
             push!(types, add_value!(writer, ["extractvalue ", get_llvm_type!(writer.checker, NAME_VAL), " ", write_value!(writer, member.children[1]), ", 0"]))
         elseif member.kind == NODE_CALL && is_open_type(program, member.children[1].type)
             value = write_value!(writer, member.children[1])
+            values[length(values)] = value
             push!(types, write_question_key!(writer, value, takes_types && can_meet(program, member.children[1].type, NAME_VAL)))
         elseif member.kind == NODE_NAME && takes_types && is_val_in_braces(program.names, member.name)
             push!(types, write_val_in_braces!(writer, member))
@@ -932,8 +937,8 @@ function write_question!(writer::LlvmWriter, node::Node)::String
             push!(types, write_type_number!(writer, member.name))
         end
     end
-    call = get_inner_slot(program.names, writer.checker.called_slots[node.target])
     if has_type_key(program, call)
+        push!(values, "null")
         push!(types, get_type_number!(writer, get_vector_type(program.names, find_function_name(program, call))))
     end
     for index in 1:length(types)
@@ -941,7 +946,12 @@ function write_question!(writer::LlvmWriter, node::Node)::String
         add_line!(writer, ["store i64 ", types[index], ", ptr ", place])
     end
     block = combine_texts(["\$", make_number_text(node.target)])
-    return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_HAS_METHOD), "(ptr %table, i64 ", block, ", i64 ", block, ", ptr %question, i64 ",
+    helper = HELPER_HAS_METHOD
+    if selects_by_parts(program, call, methods)
+        helper = HELPER_HAS_METHOD_BY_PARTS
+        write_key_values!(writer, "%question", values)
+    end
+    return add_value!(writer, ["call i1 ", use_helper!(writer, helper), "(ptr %table, i64 ", block, ", i64 ", block, ", ptr %question, i64 ",
         make_number_text(length(types)), ")"])
 end
 

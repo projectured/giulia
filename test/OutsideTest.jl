@@ -306,16 +306,16 @@ end
 
 @testset "an executable: a task that waits for the input lets another task run, Ctrl-C ends the wait, and the error output goes out at once" begin
     program = """
-        # A look at the input takes nothing from it, and the program says how much it used.
+        # A look at the input takes nothing from it, and the program says how much it used. A signal can end a look (-4), so the program looks again.
         function read_input()
             first = Vector{UInt8}(undef, 2)
-            result = call_system(:peekinput, first)
-            # A signal that comes during the look gives the error 4, and then the program looks again.
-            while result == -11 || result == -4
+            while true
+                result = call_system(:peekinput, first)
                 if result == -11
                     call_system(:poll, 0, 1)
+                elseif result != -4
+                    break
                 end
-                result = call_system(:peekinput, first)
             end
             bytes = Vector{UInt8}(undef, 100)
             count = call_system(:peekinput, bytes)

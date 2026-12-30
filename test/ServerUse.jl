@@ -69,12 +69,39 @@ function send_request(folder, arguments, input = "", limit = 30)
     end
 end
 
+"""
+The threads of each server of a folder, one in a line: its name, its state, the place in the kernel where it waits, and the time that it used, in ticks of the clock in user and in system mode. The
+time of a second look shows which threads work.
+"""
+function describe_servers(folder)
+    servers = filter(name -> all(isdigit, name) && is_server_process(name, folder), readdir("/proc"))
+    lines = ["the load of the machine: $(strip(read("/proc/loadavg", String)))"]
+    for look in 1:2, server in servers
+        look == 2 && server == first(servers) && sleep(1)
+        # A thread can end between two reads.
+        for thread in try readdir("/proc/$server/task") catch; String[] end
+            read_part(name) = try strip(read("/proc/$server/task/$thread/$name", String)) catch; "" end
+            parts = split(last(split(read_part("stat"), ") ")))
+            length(parts) > 12 && push!(lines, "look $look, server $server, thread $thread $(read_part("comm")): state $(parts[1]), waits in $(read_part("wchan")), time $(parts[12]) and $(parts[13])")
+        end
+    end
+    return join(lines, '\n')
+end
+
+function is_server_process(process, folder)
+    words = try split(read("/proc/$process/cmdline", String), '\0') catch; return false end
+    return "start" in words && any(word -> startswith(word, folder), words)
+end
+
 "Run the client of the server in a folder with a file or a stream as its input. Return the exit code and the answer."
 function run_client(folder, arguments, input, limit = 30)
     answer = IOBuffer()
     client = run(pipeline(`$(joinpath(folder, "giulia")) $arguments`; stdin = input, stdout = answer); wait = false)
     with_time_limit(() -> wait(client), client, limit)
-    client.termsignal == 0 || error("the command $(join(arguments, ' ')) got no answer in time")
+    if client.termsignal != 0
+        println(describe_servers(folder))
+        error("the command $(join(arguments, ' ')) got no answer in time")
+    end
     return client.exitcode, String(take!(answer))
 end
 

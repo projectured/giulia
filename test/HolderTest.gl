@@ -1,0 +1,1174 @@
+# A holder is the process that keeps the program of a branch in memory. Its answers are those of the store, each branch has one, and it does not grow with the requests.
+
+# What the links of a process to its open files say, one in a line.
+function list_open_paths(process::Int)::String
+    paths = String[]
+    folder = make_process_path(process, "fd")
+    for entry in list_folder(folder)
+        push!(paths, read_link(combine_texts([folder, "/", entry.name])))
+    end
+    return join_texts(paths, "\n")
+end
+
+# Whether a process has the store of a server open. The process of a test can have files of the store that the test itself is in, and each copy has them too.
+function has_open_store(server::TestServer, process::Int)::Bool
+    return has_text_part(list_open_paths(process), combine_texts([server.folder, "/", STORE_FILE]))
+end
+
+function show_numbers(numbers::Vector{Int})::String
+    texts = String[]
+    for number in numbers
+        push!(texts, make_number_text(number))
+    end
+    return join_texts(texts, " ")
+end
+
+# Whether each holder of a server waits for a request, and no process can still become a holder. The next holder is a copy of the process of the request that made it, and it has the
+# name `request` until it runs. A holder has its name before it reads its program, and it waits for a request after it closed the store.
+function has_waiting_holders(server::TestServer)::Bool
+    for child in list_children(server.process)
+        name = read_process_file(child, "comm")
+        if name == "request\n"
+            return false
+        end
+        if name == "holder\n" && (!has_text_part(read_process_file(child, "stat"), ") S ") || has_open_store(server, child))
+            return false
+        end
+    end
+    return true
+end
+
+# The state of each process that the server started, and its open files.
+function describe_children(server::TestServer)::String
+    lines = String[]
+    for child in list_children(server.process)
+        push!(lines, combine_texts([read_process_file(child, "stat"), list_open_paths(child), "\n"]))
+    end
+    return combine_texts(lines)
+end
+
+function has_child_with_name(server::TestServer, name::String)::Bool
+    for child in list_children(server.process)
+        if read_process_file(child, "comm") == combine_texts([name, "\n"])
+            return true
+        end
+    end
+    return false
+end
+
+# Wait until a server has a number of holders that wait, and return their processes.
+function wait_for_holders(server::TestServer, count::Int)::Vector{Int}
+    round = 0
+    holders = list_holders(server.process)
+    while length(holders) != count || !has_waiting_holders(server) || show_numbers(list_holders(server.process)) != show_numbers(holders)
+        if round == 2000
+            error(combine_texts(["the server has not ", make_number_text(count), " holders that wait, but the processes\n", describe_children(server)]))
+        end
+        round = round + 1
+        wait_shortly()
+        holders = list_holders(server.process)
+    end
+    return holders
+end
+
+# Check that the holders of a server are still the same processes.
+function check_holders(server::TestServer, holders::Vector{Int})::Bool
+    return check_text(show_numbers(list_holders(server.process)), show_numbers(holders))
+end
+
+# The example with another limit in `wrap`.
+function make_limited_example(limit::Int)::String
+    return replace_text(make_example_text(), "< 100", combine_texts(["< ", make_number_text(limit)]))
+end
+
+# The answer of each command of a sequence that goes each path of a request. The number of the program is that of the newest one.
+function answer_commands(server::TestServer)::Vector{String}
+    answers = [set_main(server, make_example_text())]
+    for words in [["show", "main"], ["show", "main", "--numbers"], ["show", "main", "wrap"], ["test", "main"], ["uses", "main", "wrap(Int)"], ["list", "main"],
+                  ["list", "main", "position", "--in", "main.gl"], ["branch", "agent-a", "main"]]
+        push!(answers, ask_server(server, words))
+    end
+    push!(answers, change_branch(server, "agent-a", "set", String[], make_limited_example(50)).text)
+    push!(answers, ask_server(server, ["compare", "main", "agent-a"]))
+    push!(answers, change_branch(server, "agent-a", "rename", ["wrap", "turn"], "").text)
+    push!(answers, ask_server(server, ["merge", "agent-a", "main"]))
+    push!(answers, change_main(server, "set", ["model/other.gl"], "const OTHER = 1\n\nfunction clip(position::Int)\n    return rem(position, 100)\nend\n"))
+    push!(answers, change_main(server, "move", ["OTHER", "main.gl"], ""))
+    push!(answers, change_main(server, "bind", ["turn(Int)", "clip(Int)"], ""))
+    push!(answers, change_main(server, "delete", ["model/other.gl"], ""))
+    push!(answers, set_main(server, "function test_clip()\n    return clip(100) == 1\nend\n"))
+    push!(answers, ask_server(server, ["explain", "main", "test_clip"]))
+    push!(answers, ask_server(server, ["save", "main", make_load_repository(server)]))
+    # `collect` changes the lines and the records of the programs that stay, so the holder of `main` must not answer from its program.
+    push!(answers, ask_server(server, ["collect"]))
+    push!(answers, ask_server(server, ["show", "main"]))
+    push!(answers, set_main(server, "const AFTER = 1"))
+    for words in [["show", "main", "--numbers"], ["delete-branch", "agent-a"], ["show", "agent-a"], ["set", "agent-a"], ["merge", "nobody", "main"], ["tset", "main"]]
+        push!(answers, ask_server(server, words))
+    end
+    return answers
+end
+
+function test_same_answers_without_holders()
+    declares(outside_effect)
+    # Each edit gives the same numbers to its new things in both servers.
+    set_environment("GIULIA_SEED", "1")
+    with = start_test_server()
+    answers = answer_commands(with)
+    if length(list_holders(with.process)) == 0
+        error("the server has no holder")
+    end
+    set_environment("GIULIA_HOLDERS", "0")
+    without = start_test_server()
+    others = answer_commands(without)
+    check_text(show_numbers(list_holders(without.process)), "")
+    check_number(length(answers), length(others))
+    for index in 1:length(answers)
+        check_text(replace_text(answers[index], with.folder, "FOLDER"), replace_text(others[index], without.folder, "FOLDER"))
+    end
+    last = length(answers)
+    check_text(answers[last - 3], "{\"error\": \"there is no branch agent-a\"}\n")
+    check_text(answers[last - 1], "{\"error\": \"there is no branch nobody\"}\n")
+    check_parts(answers[last], ["usage: giulia "])
+    end_test_server(without)
+    end_test_server(with)
+    return true
+end
+
+function test_holder_after_read_and_edit()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, make_example_text())
+    holders = wait_for_holders(server, 1)
+    check_parts(ask_server(server, ["show", "main"]), ["# program 2, "])
+    ask_good(server, ["list", "main"], "")
+    check_holders(server, holders)
+    change_good(server, "main", "set", String[], make_limited_example(50))
+    next = wait_for_holders(server, 1)
+    if has_number(next, holders[1]) || is_folder(combine_texts(["/proc/", make_number_text(holders[1])]))
+        error("the holder of the old program stays")
+    end
+    check_parts(ask_server(server, ["show", "main"]), ["# program 3, ", "< 50"])
+    check_holders(server, next)
+    end_test_server(server)
+    return true
+end
+
+# A connection to the store in a holder would stop a checkpoint of SQLite, and a file that each edit leaves open would end the numbers of the files.
+function test_files_of_holder()
+    declares(outside_effect)
+    # A pipe has a name of its own in `/proc`, and a file in memory has none.
+    server = start_test_server_with_log(make_pipe()[2])
+    set_main(server, make_example_text())
+    change_good(server, "main", "set", String[], make_limited_example(50))
+    count = count_files(wait_for_holders(server, 1)[1])
+    for limit in 51:60
+        change_good(server, "main", "set", String[], make_limited_example(limit))
+    end
+    # A copy of the holder answers `test`, and the holder answers `show`.
+    ask_good(server, ["test", "main"], "")
+    ask_good(server, ["show", "main"], "")
+    holder = wait_for_holders(server, 1)[1]
+    check_number(count_files(holder), count)
+    # A read gives the holder a file for its fault in the place of the log, and then the holder has the log again.
+    check_text(read_link(make_process_path(holder, "fd/2")), read_link(make_process_path(server.process, "fd/2")))
+    end_test_server(server)
+    return true
+end
+
+function test_holder_of_new_branch()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, make_example_text())
+    holder = wait_for_holders(server, 1)[1]
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    holders = wait_for_holders(server, 2)
+    # A read of the branch needs no new holder, and an edit changes only its own branch.
+    shown = ask_server(server, ["show", "main"])
+    check_text(ask_server(server, ["show", "agent-a"]), shown)
+    check_holders(server, holders)
+    change_good(server, "agent-a", "set", String[], "const A = 1")
+    check_parts(ask_server(server, ["show", "agent-a"]), ["const A = 1"])
+    check_text(ask_server(server, ["show", "main"]), shown)
+    if !has_number(holders, holder) || !has_number(wait_for_holders(server, 2), holder)
+        error("the holder of main ended")
+    end
+    # A branch that goes away at once, and then others with its name: one from a newer program, and one from an older program.
+    ask_good(server, ["branch", "agent-b", "main"], "")
+    ask_good(server, ["delete-branch", "agent-b"], "")
+    check_refusal(send_request(server, ["show", "agent-b"], ""), "there is no branch agent-b")
+    ask_good(server, ["branch", "agent-b", "agent-a"], "")
+    check_parts(ask_server(server, ["show", "agent-b"]), ["const A = 1"])
+    ask_good(server, ["delete-branch", "agent-b"], "")
+    ask_good(server, ["branch", "agent-b", "main"], "")
+    check_text(ask_server(server, ["show", "agent-b"]), shown)
+    # A refused request makes no branch and no holder.
+    holders = wait_for_holders(server, 3)
+    check_refusal(send_request(server, ["branch", "agent-b", "main"], ""), "the branch agent-b exists")
+    check_text(show_numbers(wait_for_holders(server, 3)), show_numbers(holders))
+    # After a `collect`, the holder of the new branch must not answer from its program.
+    ask_good(server, ["branch", "agent-c", "main"], "")
+    ask_good(server, ["collect"], "")
+    check_parts(change_good(server, "agent-c", "set", String[], "function test_own()\n    return wrap(1) == wrap(1)\nend\n"), ["\"problems\": []"])
+    check_parts(ask_server(server, ["show", "agent-c"]), ["test_own()"])
+    check_text(ask_server(server, ["show", "main"]), shown)
+    end_test_server(server)
+    return true
+end
+
+# The server makes no holder at its start. A source without a holder gives none to the new branch.
+function test_new_branch_without_holder_of_source()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, make_example_text())
+    server = start_process_again(server)
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    wait_for_holders(server, 0)
+    check_text(ask_server(server, ["show", "agent-a"]), ask_server(server, ["show", "main"]))
+    wait_for_holders(server, 2)
+    end_test_server(server)
+    return true
+end
+
+struct HeldCommand
+    words::Vector{String}
+    input::String                            # an edit has an input
+    holder_count::Int                        # how many holders the server has after it
+end
+
+# The questions that have two records with the same answer and the same reads in a store: the kind and the text of each one. The compiler of a test has no marks of its functions, so
+# some answers about a type of the language read nothing here. In the store of an agent, each answer reads a mark.
+function list_double_records(server::TestServer)::String
+    store = open_test_store(server)
+    statement = prepare_statement(store.database, """SELECT new.question % 64, text FROM records AS new JOIN records AS old ON old.question = new.question
+        AND old.answer = new.answer AND old.reads IS new.reads AND old.number < new.number AND new.first_read > 0 JOIN texts ON texts.number = new.question / 64""")
+    questions = String[]
+    while next_row!(statement)
+        push!(questions, combine_texts([make_number_text(read_number_column(statement, 1)), " ", read_text_column(statement, 2)]))
+    end
+    end_rows!(statement)
+    disconnect_store!(store)
+    return join_texts(questions, "\n")
+end
+
+function check_no_double_records(commands::Vector{HeldCommand})::Bool
+    server = start_test_server()
+    for command in commands
+        if command.input == ""
+            ask_good(server, command.words, "")
+        else
+            answer = change_branch(server, command.words[2], command.words[1], String[], command.input)
+            if !answer.is_good
+                error(answer.text)
+            end
+        end
+        wait_for_holders(server, command.holder_count)
+    end
+    check_text(list_double_records(server), "")
+    end_test_server(server)
+    return true
+end
+
+const SIZE_PROGRAM = "struct Item\n    size::Int\nend\n\nfunction get_size(item::Item)\n    return item.size + get_step()\nend\n\n"
+
+# An edit with the text of `get_size` gives the method another tree until the field has its struct. Then the method has its old tree and its old answer again. The holder of `main` read
+# the records of the method for this, and after it agent-a stores one more.
+function test_answer_that_other_branch_stored()
+    declares(outside_effect)
+    first_step = "function get_step()\n    return 1\nend\n"
+    other_step = "function get_step()\n    return 1.5\nend\n"
+    check_no_double_records([
+        HeldCommand(["set", "main"], combine_texts([SIZE_PROGRAM, first_step]), 1),
+        HeldCommand(["branch", "agent-a", "main"], "", 2),
+        HeldCommand(["set", "main"], combine_texts([SIZE_PROGRAM, "const AFTER = 1\n"]), 2),
+        HeldCommand(["set", "agent-a"], other_step, 2),
+        HeldCommand(["set", "main"], other_step, 2)])
+    # `uses` checks a caller again when the function has two methods. Each holder computes the same answer for it, and the next edit of each branch keeps it.
+    return check_no_double_records([
+        HeldCommand(["set", "main"], combine_texts([SIZE_PROGRAM, first_step, "function get_step(scale::Int)\n    return scale\nend\n"]), 1),
+        HeldCommand(["branch", "agent-a", "main"], "", 2),
+        HeldCommand(["set", "agent-a"], "const FIRST = 1\n", 2),
+        HeldCommand(["uses", "main", "get_step()"], "", 2),
+        HeldCommand(["uses", "agent-a", "get_step()"], "", 2),
+        HeldCommand(["set", "agent-a"], "const NEXT = 1\n", 2),
+        HeldCommand(["set", "main"], "const OTHER = 1\n", 2)])
+end
+
+function test_read_after_refusal_and_after_fault()
+    declares(outside_effect)
+    # The server has one holder, so a request to the other branch would end the holder of `main`.
+    server = start_server_with_one_holder(make_memory_file())
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    change_good(server, "agent-a", "set", String[], "const A = 1")
+    shown = ask_good(server, ["show", "main"], "")
+    holders = wait_for_holders(server, 1)
+    paths = list_open_paths(holders[1])
+    check_refusal(send_request(server, ["show", "main", "nothing_here"], ""), "the program has no nothing_here")
+    other = combine_texts([server.folder, "/other"])
+    make_folder(other)
+    write_file(combine_texts([other, "/main.gl"]), "const OTHER = 1\n")
+    check_parts(ask_server(server, ["save", "main", other]), ["no `giulia save` wrote the files"])
+    check_text(ask_server(server, ["show", "main"]), shown)
+    check_holders(server, holders)
+    # A branch whose program is not there is a fault of the store. The holder of `main` reads this program for the comparison.
+    change_tables(server, "UPDATE branches SET program = 1000 WHERE name = 'agent-a'")
+    answer = send_request(server, ["compare", "main", "agent-a"], "")
+    check_parts(answer.text, ["a fault in the server: ", "the store has no program or check 1000"])
+    check_text(ask_server(server, ["show", "main"]), shown)
+    ask_good(server, ["list", "main"], "")
+    check_text(show_numbers(wait_for_holders(server, 1)), show_numbers(holders))
+    check_text(list_open_paths(holders[1]), paths)
+    change_good(server, "main", "set", String[], "const AFTER = 1")
+    end_test_server(server)
+    return !answer.is_good
+end
+
+# The tests run in a copy of the request, whose memory goes away. The store shows what the request itself keeps: the next edit writes these answers into it. The list of the possible
+# tests belongs to the store, so it has the tests of each branch, also of one that is gone.
+function count_written_states(server::TestServer, branch::String)::Int
+    change_good(server, branch, "set", String[], "function test_own()\n    return true\nend")
+    before = count_in_store(server, "SELECT count(*) FROM states")
+    # The search for the tests of the first edit stays in the memory of the holder, so the second edit writes its answers.
+    check_parts(change_good(server, branch, "set", String[], "const LIMIT = 2"), ["\"passed\": 1, \"problems\": []"])
+    return count_in_store(server, "SELECT count(*) FROM states") - before
+end
+
+function test_edit_writes_nothing_about_tests_of_other_branches()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, "const LIMIT = 1")
+    for branch in ["first", "second", "third", "others"]
+        ask_good(server, ["branch", branch, "main"], "")
+    end
+    expected = count_written_states(server, "first")
+    tests = String[]
+    for index in 1:20
+        name = make_number_text(index)
+        push!(tests, combine_texts(["function test_other_", name, "()\n    return ", name, " > 0\nend\n"]))
+    end
+    check_parts(change_good(server, "others", "set", String[], combine_texts(tests)), ["\"passed\": 20, \"problems\": []"])
+    check_number(count_written_states(server, "second"), expected)
+    ask_good(server, ["delete-branch", "others"], "")
+    check_number(count_written_states(server, "third"), expected)
+    end_test_server(server)
+    return expected > 0
+end
+
+# The answers of a kind that the store has, whose names start with a text.
+function count_stored_answers(server::TestServer, kind::Int, start::String)::Int
+    return count_in_store(server, combine_texts(["SELECT count(*) FROM states JOIN texts ON number = question / 64 WHERE question % 64 = ", make_number_text(kind),
+                                                 " AND text LIKE '", start, "%'"]))
+end
+
+const MEASURE_PROGRAM = """
+    abstract type Shape end
+    struct Square <: Shape
+        side::Int
+    end
+    struct Line <: Shape
+        length::Int
+    end
+    function measure(shape::Square)::Int
+        return shape.side * shape.side
+    end
+    function measure(shape::Line)::Int
+        return shape.length
+    end
+    function add_sizes(shapes::Vector{Shape})::Int
+        sum = 0
+        for shape in shapes
+            sum = sum + measure(shape)
+        end
+        return sum
+    end
+    function test_sizes()
+        return add_sizes(Shape[Square(3), Line(4)]) == 13
+    end
+    """
+
+# Only the search for what the tests reach asks for the code that selects a method for a call. This answer stays in the memory of the next holder, and the next edit writes it. A new branch
+# gets the memory of its source, so its first edit writes the answer.
+function test_kept_answers_for_tests_of_edit()
+    declares(outside_effect)
+    server = start_test_server()
+    check_parts(change_good(server, "main", "set", String[], MEASURE_PROGRAM), ["\"passed\": 1, \"problems\": []"])
+    check_number(count_stored_answers(server, ASK_CODE, "select "), 0)
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    for branch in ["agent-a", "main"]
+        before = count_stored_answers(server, ASK_CODE, "select ")
+        check_parts(change_good(server, branch, "set", String[], "const LIMIT = 3"), ["\"passed\": 1, \"problems\": []"])
+        check_number(count_stored_answers(server, ASK_CODE, "select ") - before, 1)
+    end
+    end_test_server(server)
+    return true
+end
+
+const WRAPPED_VALUE_PROGRAM = """
+    struct Box{T}
+        value::T
+    end
+    function wrap(value::T) where {T}
+        return Box{T}(value)
+    end
+    function test_wrap()
+        values = Any[1, "a"]
+        return length(fieldnames(typeof(wrap(values[1])))) == 1
+    end
+    """
+
+# The run gets the names of the fields of each type that it can make. Only the process of the tests writes them, and it asks which own methods such a type has.
+function test_kept_names_of_run()
+    declares(outside_effect)
+    server = start_test_server()
+    check_parts(change_good(server, "main", "set", String[], WRAPPED_VALUE_PROGRAM), ["\"passed\": 1, \"problems\": []"])
+    # The layout of a struct reads the answers for `getproperty(Any)` and for `setproperty!(Any)`.
+    check_number(count_stored_answers(server, ASK_TAKES_PROPERTY, ""), 2)
+    check_parts(change_good(server, "main", "set", String[], "const LIMIT = 3"), ["\"passed\": 1, \"problems\": []"])
+    # The answers for `getproperty(Box)` and for `setproperty!(Box)` came to them.
+    check_number(count_stored_answers(server, ASK_TAKES_PROPERTY, ""), 4)
+    end_test_server(server)
+    return true
+end
+
+function make_step(name::String, result::String)::String
+    return combine_texts(["function ", name, "(x::Int)::Int\n    return ", result, "\nend\n"])
+end
+
+# The tests of a branch that can not run, one in a line: the test, and the function with the error. Two answers must be equal.
+function show_blocked(server::TestServer, branch::String)::String
+    blocked = String[]
+    for round in 1:2
+        answer = ask_server(server, ["test", branch])
+        lines = String[]
+        start = "{\"test\": \""
+        middle = "\", \"error_in\": \""
+        place = find_text_place(answer, start, 1)
+        while place > 0
+            name = read_value_text(answer, place + ncodeunits(start))
+            place = place + ncodeunits(start) + ncodeunits(name)
+            if has_text_at(answer, place, middle)
+                push!(lines, combine_texts([name, ": ", read_value_text(answer, place + ncodeunits(middle))]))
+            end
+            place = find_text_place(answer, start, place)
+        end
+        push!(blocked, join_texts(lines, "\n"))
+    end
+    check_text(blocked[2], blocked[1])
+    return blocked[1]
+end
+
+# Do an edit of a branch, and check the tests that can not run after it.
+function check_blocked_after(server::TestServer, branch::String, command::String, words::Vector{String}, input::String, expected::String)::Bool
+    answer = change_branch(server, branch, command, words, input)
+    if !answer.is_good
+        error(answer.text)
+    end
+    return check_text(show_blocked(server, branch), expected)
+end
+
+const BLOCKED_BOTH = "test_both(): third_step(Int)"
+const BLOCKED_TWO = "test_both(): third_step(Int)\ntest_choose(): third_step(Int)"
+
+# The memory of a holder keeps the functions that can not run. Each edit changes them.
+function test_what_can_not_run_after_each_change()
+    declares(outside_effect)
+    server = start_test_server()
+    program = [make_step("first_step", "missing_first"), make_step("second_step", "missing_second"), make_step("both", "first_step(x) + second_step(x)"), make_step("select", "x"), """
+        function open_it(x)::Any
+            return x
+        end
+        function choose(x)::Int
+            return select(open_it(x))
+        end
+        function test_both()
+            return both(1) == 2
+        end
+        function test_choose()
+            return choose(1) == 1
+        end
+        """]
+    check_blocked_after(server, "main", "set", String[], combine_texts(program), "test_both(): first_step(Int)")
+    check_blocked_after(server, "main", "rename", ["first_step", "third_step"], "", "test_both(): second_step(Int)")
+    check_blocked_after(server, "main", "set", String[], make_step("second_step", "x"), BLOCKED_BOTH)
+    # The new method has no error of its own, and the call in `choose` can select it.
+    check_blocked_after(server, "main", "set", String[], "function select(x::String)::Int\n    return both(1)\nend", BLOCKED_TWO)
+    check_blocked_after(server, "main", "delete", ["select(String)"], "", BLOCKED_BOTH)
+    ask_good(server, ["branch", "side", "main"], "")
+    check_blocked_after(server, "side", "set", String[], make_step("third_step", "x"), "")
+    check_text(show_blocked(server, "main"), BLOCKED_BOTH)
+    check_blocked_after(server, "main", "set", String[], make_step("select", "both(x)"), BLOCKED_TWO)
+    ask_good(server, ["merge", "side", "main"], "")
+    check_text(show_blocked(server, "main"), "")
+    both_blocked = "test_both(): second_step(Int)\ntest_choose(): second_step(Int)"
+    check_blocked_after(server, "main", "set", String[], make_step("second_step", "missing_second"), both_blocked)
+    # The next server reads the program from the store.
+    server = start_process_again(server)
+    check_text(show_blocked(server, "main"), both_blocked)
+    check_blocked_after(server, "main", "set", String[], make_step("select", "x"), "test_both(): second_step(Int)")
+    check_parts(set_main(server, make_step("second_step", "x")), ["\"passed\": 2, \"problems\": [], \"blocked\": []"])
+    end_test_server(server)
+    return true
+end
+
+# Change the start of each stored code, which is the number of the names in its head.
+function change_name_count(server::TestServer, before::String, after::String)
+    change_tables(server, combine_texts(["UPDATE texts SET text = '", after, "' || substr(text, 4) WHERE substr(text, 1, 3) = '", before,
+                                         "' AND number IN (SELECT answer FROM states WHERE question % 64 = ", make_number_text(ASK_CODE), ")"]))
+end
+
+function make_count_test(name::String, count::Int)::String
+    return combine_texts(["function test_", name, "()\n    return count_down(", make_number_text(count), ") == 0\nend"])
+end
+
+# The number of the names in the head of the stored code of `count_down` is too large here, so each reader of the head has a fault. An edit elsewhere does not read it, but the search for
+# what the new tests reach does. The edit holds, and the next request reads the program again.
+function test_fault_in_search_for_tests_of_edit()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], "function count_down(n::Int)::Int\n    if n < 1\n        return 0\n    end\n    return count_down(n - 1)\nend")
+    change_name_count(server, "1:1", "1:9")
+    server = start_process_again(server)
+    for count in 3:4
+        name = combine_texts(["with_", make_number_text(count)])
+        answer = change_branch(server, "main", "set", String[], make_count_test(name, count))
+        check_parts(answer.text, ["\"tests\": {\"error\": \"a fault in the server: "])
+        if !answer.is_good
+            error(answer.text)
+        end
+        check_parts(ask_server(server, ["show", "main", combine_texts(["test_", name])]), [combine_texts(["count_down(", make_number_text(count), ")"])])
+    end
+    # A branch with the setting `tests` takes no edit whose tests have no result.
+    ask_good(server, ["branch-settings", "main", "tests=all-pass"], "")
+    refused = change_branch(server, "main", "set", String[], make_count_test("refused", 5))
+    check_parts(refused.text, ["\"refused\": {\"setting\": \"tests=all-pass\"", "a fault in the server: "])
+    check_refusal(send_request(server, ["show", "main", "test_refused"], ""), "the program has no test_refused")
+    change_name_count(server, "1:9", "1:1")
+    check_parts(change_good(server, "main", "set", String[], make_count_test("last", 6)), ["\"passed\": 3, \"problems\": []"])
+    end_test_server(server)
+    return !refused.is_good
+end
+
+# A connection to a server, as the program `giulia` opens it.
+function connect_to_server(server::TestServer)::Int
+    connection = check_call(Int(ccall((:socket, LIBC), Int32, (Int32, Int32, Int32), Int32(SOCKET_FAMILY), Int32(CLOSE_ON_EXEC | 1), Int32(0))), "make a socket")
+    address = UInt8[]
+    append_byte!(address, SOCKET_FAMILY)
+    append_byte!(address, 0)
+    append_text!(address, combine_texts([server.folder, "/", SOCKET_FILE]))
+    append_byte!(address, 0)
+    check_call(Int(ccall((:connect, LIBC), Int32, (Int32, Ptr{UInt8}, UInt32), Int32(connection), address, UInt32(length(address)))), "connect to the server")
+    return connection
+end
+
+# Send a request without an input, and return the connection, whose answer nobody read. The program `giulia` always reads the whole answer.
+function send_words(server::TestServer, words::Vector{String})::Int
+    texts = UInt8[]
+    for word in words
+        append_text!(texts, word)
+        append_byte!(texts, 0)
+    end
+    append_text!(texts, server.folder)
+    append_byte!(texts, 0)
+    request = UInt8[]
+    append_word!(request, length(texts))
+    append_word!(request, 0 - length(words) - 1)
+    append_bytes!(request, texts)
+    connection = connect_to_server(server)
+    write_bytes(connection, request)
+    return connection
+end
+
+# Add a long text to the program. Then the answer of `show` has 0.65 MB, and a connection holds 0.2 MB.
+function set_long_text(server::TestServer)
+    text = "long long long long "
+    while ncodeunits(text) < 500000
+        text = combine_texts([text, text])
+    end
+    change_good(server, "main", "set", String[], combine_texts(["const LONG = \"", text, "\"\n"]))
+    return nothing
+end
+
+function start_server_with_long_text()::TestServer
+    server = start_test_server()
+    set_main(server, make_example_text())
+    set_long_text(server)
+    return server
+end
+
+# An agent that does not read its answer stops no other request.
+function test_agent_that_does_not_read()
+    declares(outside_effect)
+    server = start_server_with_long_text()
+    shown = ask_good(server, ["show", "main"], "")
+    holders = wait_for_holders(server, 1)
+    slow = send_words(server, ["show", "main"])
+    check_parts(ask_server(server, ["show", "main", "wrap"]), ["function wrap"])
+    # The copy of the holder that waits for the slow agent has the name `request`.
+    round = 0
+    while !has_child_with_name(server, "request")
+        if round == 1000
+            error(combine_texts(["no process waits for the slow agent: ", describe_children(server)]))
+        end
+        round = round + 1
+        wait_shortly()
+    end
+    check_holders(server, holders)
+    if read_to_end(slow) != combine_texts(["0", shown])
+        error("the slow agent got another answer")
+    end
+    close_file(slow)
+    end_test_server(server)
+    return true
+end
+
+# An agent that leaves before it has its answer stops no other request.
+function test_agent_that_leaves()
+    declares(outside_effect)
+    server = start_server_with_long_text()
+    shown = ask_good(server, ["show", "main"], "")
+    wait_for_holders(server, 1)
+    count = find_file_count(server)
+    for words in [["show", "main"], ["list", "main"], ["show", "main", "wrap"]]
+        for pause in [0, 1, 3]
+            leaving = send_words(server, words)
+            wait_some_time(pause)
+            close_file(leaving)
+        end
+        if ask_good(server, ["show", "main"], "") != shown
+            error("an agent got another answer after one that left")
+        end
+    end
+    # An agent that leaves in its read ends the holder, and the next request makes a new one.
+    wait_for_files(server, count)
+    wait_for_holders(server, 1)
+    end_test_server(server)
+    return true
+end
+
+# The process of a request ends after it sent a part of its answer. The server puts a zero byte and the fault behind this part, and the command shows only the fault.
+function test_process_that_ends_in_its_answer()
+    declares(outside_effect)
+    server = start_test_server()
+    set_long_text(server)
+    wait_for_holders(server, 1)
+    slow = send_words(server, ["show", "main"])
+    round = 0
+    while !has_child_with_name(server, "request")
+        if round == 1000
+            error(combine_texts(["no process waits for the slow agent: ", describe_children(server)]))
+        end
+        round = round + 1
+        wait_shortly()
+    end
+    # The server stops until the agent took the part, so there is room for the fault.
+    send_signal(server.process, STOP_SIGNAL)
+    kill_requests(server.process)
+    part = make_bytes(1000)
+    size = 0
+    while wait_for_file(slow, WAIT_FOR_READ, 20)
+        size = size + check_call(ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(slow), part, length(part)), "read a part of the answer")
+        if part[1] == UInt8(0)
+            error("the fault came before the server went on")
+        end
+    end
+    send_signal(server.process, CONTINUE_SIGNAL)
+    answer = read_to_end(slow)
+    close_file(slow)
+    end_test_server(server)
+    return size > 1000 && check_text(answer, combine_texts([make_text([UInt8(0)]), "1{\"error\": \"a fault in the server: the process of the request ended with the signal 9\"}\n"]))
+end
+
+# What a server can write to an agent before it closes the connection, and what the command says then.
+struct BrokenAnswer
+    parts::Vector{String}                    # with a zero byte between two of them
+    code::Int
+    output::String
+end
+
+const FAULT_ANSWER = "1{\"error\": \"a fault\"}\n"
+
+# Let a copy of the test take the connections in the place of a server. It closes each one before it reads the request.
+function answer_as_server(listener::Int, answers::Vector{BrokenAnswer})
+    for answer in answers
+        connection = check_call(Int(ccall((:accept4, LIBC), Int32, (Int32, Int, Int, Int32), Int32(listener), 0, 0, Int32(0))), "take a connection")
+        bytes = UInt8[]
+        for index in 1:length(answer.parts)
+            if index > 1
+                append_byte!(bytes, 0)
+            end
+            append_text!(bytes, answer.parts[index])
+        end
+        write_bytes(connection, bytes)
+        close_file(connection)
+    end
+end
+
+# The command takes the fault after a part of an answer, also when the server closes the connection early.
+function test_fault_after_part_of_answer()
+    declares(outside_effect)
+    server = make_test_server()
+    prepare_folder()
+    listener = open_socket()
+    fault = "{\"error\": \"a fault\"}\n"
+    # A comment of a program can have a zero byte.
+    comment = combine_texts(["# program 2\n# a", make_text([UInt8(0)]), "b\n"])
+    answers = [
+        BrokenAnswer(["0{\"a\": 1}\n"], 0, "{\"a\": 1}\n"),
+        BrokenAnswer(["", FAULT_ANSWER], 1, fault),
+        BrokenAnswer(["0# program 2\n# a", "b\n"], 0, comment),
+        BrokenAnswer(["0# a", "b\n", FAULT_ANSWER], 1, fault),
+        BrokenAnswer(["0{\"a\": 1}\n", FAULT_ANSWER], 1, fault),
+        BrokenAnswer(["0{\"a\": ", FAULT_ANSWER], 1, fault),
+        BrokenAnswer(["0{\"a\": "], 100, ""),
+        # The request of the last one is larger than what a connection holds, so the server closes it before the command sent all.
+        BrokenAnswer(["", FAULT_ANSWER], 1, fault)]
+    process = copy_process()
+    if process == 0
+        answer_as_server(listener, answers)
+        end_process(0)
+    end
+    for index in 1:length(answers)
+        words = ["show", "main"]
+        input = UInt8[]
+        if index == length(answers)
+            words = ["set", "main"]
+            input = make_bytes(1000000)
+        end
+        ended = run_program(make_command(server, words), input)
+        if ended.code != answers[index].code || ended.output != answers[index].output
+            error(combine_texts(["the answer ", make_number_text(index), " gives the code ", make_number_text(ended.code), " and: ", ended.output, ended.message]))
+        end
+    end
+    check_number(wait_for_process(process), 0)
+    end_test_server(server)
+    return true
+end
+
+# Send bytes as the start of a request, and close the connection.
+function send_part_of_request(server::TestServer, bytes::Vector{UInt8})
+    connection = connect_to_server(server)
+    write_bytes(connection, bytes)
+    close_file(connection)
+end
+
+function test_connection_that_ends_before_its_request()
+    declares(outside_effect)
+    server = start_test_server()
+    ask_good(server, ["show", "main"], "")
+    count = find_file_count(server)
+    send_part_of_request(server, UInt8[])
+    send_part_of_request(server, [UInt8(1), UInt8(2), UInt8(3)])
+    # A header with 100 bytes of texts and three arguments, which do not come.
+    header = UInt8[]
+    append_word!(header, 100)
+    append_word!(header, 0 - 3)
+    send_part_of_request(server, header)
+    append_text!(header, "s")
+    send_part_of_request(server, header)
+    round = 0
+    while count_files(server.process) != count
+        if round == 1000
+            error("the server keeps the file of a connection")
+        end
+        round = round + 1
+        wait_shortly()
+    end
+    ask_good(server, ["show", "main"], "")
+    end_test_server(server)
+    return true
+end
+
+# A copy of the server answers `load`, and the holder of the branch has the old program until its next request.
+function test_program_that_other_process_gave_branch()
+    declares(outside_effect)
+    # Another store writes the commits, because a program comes only from the files that `save` writes.
+    one = make_test_server()
+    folder = make_load_repository(one)
+    ask_load(one, ["set", "main"], make_example_text())
+    commit_load_program(one, folder, "first")
+    other = start_test_server()
+    ask_good(other, ["load", folder, "main"], "")
+    check_parts(ask_server(other, ["show", "main"]), ["# program 2, "])
+    holders = wait_for_holders(other, 1)
+    ask_load(one, ["set", "main"], make_limited_example(50))
+    commit_load_program(one, folder, "second")
+    use_load_store(other)
+    check_parts(ask_good(other, ["load", folder, "main"], ""), ["\"commits\": 1"])
+    check_parts(ask_server(other, ["show", "main", "wrap"]), ["< 50"])
+    check_holders(other, holders)
+    # A copy of the holder answers `test`. It tells the server that the holder is old, and the next request makes another one.
+    ask_load(one, ["set", "main"], "const THIRD = 3")
+    commit_load_program(one, folder, "third")
+    use_load_store(other)
+    ask_good(other, ["load", folder, "main"], "")
+    ask_good(other, ["test", "main"], "")
+    wait_for_holders(other, 0)
+    check_parts(ask_server(other, ["show", "main"]), ["const THIRD = 3"])
+    holders = wait_for_holders(other, 1)
+    # An edit finds the old program too, and a new holder comes after it.
+    ask_load(one, ["set", "main"], "const FOURTH = 4")
+    commit_load_program(one, folder, "fourth")
+    use_load_store(other)
+    ask_good(other, ["load", folder, "main"], "")
+    change_good(other, "main", "set", String[], "function new_one()\n    return 1\nend\n")
+    check_parts(ask_server(other, ["show", "main"]), ["< 50", "new_one()", "const FOURTH = 4"])
+    if has_number(wait_for_holders(other, 1), holders[1])
+        error("the holder of the old program stays")
+    end
+    # Another branch at the place of a deleted one.
+    ask_good(other, ["branch", "agent-a", "main"], "")
+    shown = ask_server(other, ["show", "agent-a"])
+    change_good(other, "agent-a", "set", String[], "function only_in_a()\n    return 1\nend\n")
+    check_parts(ask_server(other, ["show", "agent-a"]), ["only_in_a()"])
+    ask_good(other, ["delete-branch", "agent-a"], "")
+    ask_good(other, ["branch", "agent-a", "main"], "")
+    check_text(ask_server(other, ["show", "agent-a"]), shown)
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# The row of a branch goes away behind the back of its holder. The next request finds this out, and the server ends the holder.
+function test_holder_of_branch_that_is_gone()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, make_example_text())
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    ask_good(server, ["show", "agent-a"], "")
+    wait_for_holders(server, 2)
+    change_tables(server, "DELETE FROM branches WHERE name = 'agent-a'")
+    check_refusal(send_request(server, ["show", "agent-a"], ""), "there is no branch agent-a")
+    wait_for_holders(server, 1)
+    check_parts(ask_server(server, ["show", "main"]), ["# program 2, "])
+    end_test_server(server)
+    return true
+end
+
+function test_end_of_holder_after_pause()
+    declares(outside_effect)
+    set_environment("GIULIA_HOLDER_PAUSE", "1")
+    server = start_test_server()
+    set_main(server, make_example_text())
+    wait_for_holders(server, 1)
+    wait_for_holders(server, 0)
+    check_parts(ask_server(server, ["show", "main"]), ["# program 2, "])
+    end_test_server(server)
+    return true
+end
+
+# The table of the holders has a place for the longest name. The last two names differ only in the last byte that a row of the table can have.
+function test_holders_of_long_names()
+    declares(outside_effect)
+    set_environment("GIULIA_HOLDERS", "20")
+    server = start_test_server()
+    set_main(server, make_example_text())
+    shown = ask_server(server, ["show", "main"])
+    names = String[]
+    name = "a"
+    for size in 1:BRANCH_LIMIT
+        if size < 10
+            push!(names, name)
+        end
+        if size == BRANCH_LIMIT - 1
+            push!(names, combine_texts([name, "b"]))
+            push!(names, combine_texts([name, "c"]))
+        end
+        name = combine_texts([name, "a"])
+    end
+    for branch in names
+        ask_good(server, ["branch", branch, "main"], "")
+    end
+    holders = wait_for_holders(server, length(names) + 1)
+    for branch in names
+        check_text(ask_server(server, ["show", branch]), shown)
+    end
+    check_holders(server, holders)
+    end_test_server(server)
+    return length(names) == 11
+end
+
+# The holder that waited longest ends when a new one would be one more than the server can have, but first one that had no request.
+function test_which_holder_ends_first()
+    declares(outside_effect)
+    set_environment("GIULIA_HOLDERS", "2")
+    server = start_test_server()
+    set_main(server, make_example_text())
+    shown = ask_server(server, ["show", "main"])
+    holder_of_main = wait_for_holders(server, 1)[1]
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    holders = wait_for_holders(server, 2)
+    # The holder of agent-a had no request, so it ends before that of `main`.
+    ask_good(server, ["branch", "agent-b", "main"], "")
+    next = wait_for_holders(server, 2)
+    if show_numbers(next) == show_numbers(holders) || !has_number(next, holder_of_main)
+        error("another holder ended than that of agent-a")
+    end
+    # Now both holders had a request, so another new branch gets no holder.
+    ask_good(server, ["show", "agent-b"], "")
+    wait_some_time(2)
+    ask_good(server, ["branch", "agent-c", "main"], "")
+    check_text(show_numbers(wait_for_holders(server, 2)), show_numbers(next))
+    # A request makes the holder of `main` the one that waited the shortest time, and then the next requests let it wait longest.
+    ask_good(server, ["show", "main"], "")
+    wait_some_time(2)
+    ask_good(server, ["show", "agent-c"], "")
+    if !has_number(wait_for_holders(server, 2), holder_of_main)
+        error("the holder with the newest request ended")
+    end
+    before = wait_for_holders(server, 2)
+    wait_some_time(2)
+    ask_good(server, ["show", "agent-a"], "")
+    if has_number(wait_for_holders(server, 2), holder_of_main)
+        error(combine_texts(["the holder ", make_number_text(holder_of_main), " waited longest and stays, and before were ", show_numbers(before), "\n", describe_children(server)]))
+    end
+    for branch in ["main", "agent-a", "agent-b", "agent-c"]
+        check_text(ask_server(server, ["show", branch]), shown)
+    end
+    end_test_server(server)
+    return true
+end
+
+# The number behind a name such as `VmHWM:` in the state of a process, in megabytes. `RssAnon:` names the memory that no file has, and `VmHWM:` the most memory until now.
+function read_memory_line(process::Int, name::String)::Int
+    status = read_process_file(process, "status")
+    place = find_text_place(status, name, 1) + ncodeunits(name)
+    number = 0
+    while get_byte(status, place) < 48
+        place = place + 1
+    end
+    while get_byte(status, place) >= 48
+        number = 10 * number + get_byte(status, place) - 48
+        place = place + 1
+    end
+    return div(number, 1024)
+end
+
+# Functions `work_1` to `work_<count>`, each with another number.
+function make_work_functions(count::Int, value::Int)::String
+    functions = String[]
+    for index in 1:count
+        push!(functions, combine_texts(["function work_", make_number_text(index), "(x::Int)\n    return x + ", make_number_text(index + value), "\nend\n"]))
+    end
+    return combine_texts(functions)
+end
+
+# Wait until a server has one holder that waits and that has less memory than a number of megabytes.
+function wait_for_small_holder(server::TestServer, limit::Int)::Bool
+    round = 0
+    size = read_memory_line(wait_for_holders(server, 1)[1], "RssAnon:")
+    while size >= limit
+        if round == 400
+            error(combine_texts(["the holder has ", make_number_text(size), " MB"]))
+        end
+        round = round + 1
+        wait_shortly()
+        size = read_memory_line(wait_for_holders(server, 1)[1], "RssAnon:")
+    end
+    return true
+end
+
+# Each edit gives the store 100 new texts, and the holder about 6 MB. The holder without a request searches for free memory when it has 64 MB more than after its last search.
+function test_memory_of_holder_after_edits()
+    declares(outside_effect)
+    server = start_test_server()
+    for value in 1:15
+        change_good(server, "main", "set", String[], make_work_functions(100, value))
+    end
+    wait_for_small_holder(server, 50)
+    end_test_server(server)
+    return true
+end
+
+# The agent makes one edit after the other, so no holder searches in a pause. The next holder of an edit searches after 128 MB, and first it waits for the end of the holder before it,
+# which shares the memory. Here this holder stops for 50 ms after each answer.
+function test_memory_of_holder_when_old_one_ends_late()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, make_work_functions(300, 0))
+    holder = wait_for_holders(server, 1)[1]
+    largest = 0
+    for value in 1:14
+        edit = start_edit(server, "main", find_main_program(server), make_work_functions(300, value))
+        while !has_child_with_name(server, "request") || !has_text_part(read_process_file(holder, "stat"), ") S ")
+            wait_shortly()
+        end
+        send_signal(holder, 19)                                  # `SIGSTOP`
+        finish_edit(edit)
+        wait_some_time(50)
+        send_signal(holder, 18)                                  # `SIGCONT`
+        next = wait_for_holders(server, 1)[1]
+        if next == holder
+            error("the edit made no holder")
+        end
+        holder = next
+        size = read_memory_line(holder, "RssAnon:")
+        if size > largest
+            largest = size
+        end
+    end
+    end_test_server(server)
+    if largest > 170
+        error(combine_texts(["a holder has ", make_number_text(largest), " MB"]))
+    end
+    return true
+end
+
+# The machine searches by itself after 64 to 256 MB, and it keeps the free pages for the run. The holder must give them back.
+function test_memory_of_holder_after_reads()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, combine_texts([make_example_text(), make_work_functions(1300, 0)]))
+    ask_good(server, ["show", "main"], "")
+    holders = wait_for_holders(server, 1)
+    answer = ""
+    for round in 1:300
+        connection = send_words(server, ["list", "main", "position"])
+        next = read_to_end(connection)
+        close_file(connection)
+        if round > 1 && next != answer
+            error("a read has another answer")
+        end
+        answer = next
+    end
+    # The reads take 75 MB.
+    wait_for_small_holder(server, 60)
+    check_holders(server, holders)
+    end_test_server(server)
+    return true
+end
+
+const METHOD_COUNT = 280
+
+# Each method gives the function a longer list of its methods, and these lists have 20 MB together. A request drops the old ones, and its program has all methods.
+function test_function_with_many_methods()
+    declares(outside_effect)
+    server = start_test_server()
+    long_name = "a"
+    while ncodeunits(long_name) < 400
+        long_name = combine_texts([long_name, long_name])
+    end
+    methods = String[]
+    for index in 1:METHOD_COUNT
+        push!(methods, combine_texts(["function measure(::Val{:case_", make_number_text(index), "_", long_name, "})\n    return ", make_number_text(index), "\nend\n"]))
+    end
+    change_good(server, "main", "set", String[], combine_texts(methods))
+    test = combine_texts(["function test_measure()\n    return measure(Val{:case_7_", long_name, "}()) == 7\nend\n"])
+    check_parts(change_good(server, "main", "set", String[], combine_texts([test, replace_text(methods[7], "return 7", "return 0 + 7")])), ["\"passed\": 1, \"problems\": []"])
+    shown = ask_good(server, ["show", "main"], "")
+    # `show` has the methods in the order of the edit.
+    index = 0
+    for line in split_lines(shown)
+        if starts_with(line, "function measure(")
+            index = index + 1
+            check_parts(get_text_part(line, 1, 40), [combine_texts(["function measure(::Val{:case_", make_number_text(index), "_a"])])
+        end
+    end
+    check_number(index, METHOD_COUNT)
+    end_test_server(server)
+    return true
+end
+
+# The most megabytes that the process of an edit had when it writes its program. It waits there, and the test ends it.
+function measure_request_memory(reserve::String, functions::String)::Int
+    set_environment("GIULIA_SEARCH_RESERVE", reserve)
+    server = start_test_server()
+    set_main(server, "const LIMIT = 1")
+    wait_for_holders(server, 1)
+    make_slow_write(server, "UPDATE ON branches")
+    edit = start_edit(server, "main", find_main_program(server), functions)
+    writer = wait_for_slow_writer(server.process)
+    # The write of the rows before the slow one takes memory too. The slow one only uses the processor, so the process is there when it worked for 0.1 s and took no more memory.
+    size = -1
+    start = 0
+    while read_memory_line(writer, "VmHWM:") != size || read_processor_time(writer) < start + 100000000
+        if read_memory_line(writer, "VmHWM:") != size
+            size = read_memory_line(writer, "VmHWM:")
+            start = read_processor_time(writer)
+        end
+        wait_for_time(SLOW_WRITE_LOOK)
+    end
+    send_signal(writer, 9)
+    check_refusal(finish_any_edit(edit), REQUEST_ENDED)
+    end_test_server(server)
+    return size
+end
+
+# All memory of the process of a request goes back at its end, so it searches late for free memory when the machine has more than the reserve.
+function test_late_search_of_request()
+    declares(outside_effect)
+    functions = make_work_functions(5000, 0)
+    late = measure_request_memory("0", functions)
+    usual = measure_request_memory("100000000", functions)
+    if late < usual + 50
+        error(combine_texts(["the largest memory of the two requests in megabytes: ", show_numbers([late, usual])]))
+    end
+    return true
+end
+
+const ERROR_NUMBER_PROGRAM = """
+    const RUNTIME = ""
+    const LIBC = "libc.so.6"
+
+    function test_error_number()
+        declares(outside_effect)
+        ccall((:delay_searches, RUNTIME), Cvoid, (Int,), 0)
+        place = ccall((:__errno_location, LIBC), Int, ())
+        ccall((:memset, LIBC), Int, (Int, Int32, Int), place, Int32(17), 1)
+        GC.gc()
+        number = [0]
+        ccall((:memcpy, LIBC), Int, (Ptr{Int}, Int, Int), number, place, 4)
+        return number[1] == 17
+    end
+    """
+
+# A search that may be late asks the system for the free memory. A program sees the error number of its own last call of C.
+function test_error_number_after_late_search()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(change_good(server, "main", "set", String[], ERROR_NUMBER_PROGRAM), ["\"passed\": 1, \"problems\": []"])
+    end_test_server(server)
+    return true
+end
+
+const MEMORY_WATCH_PROGRAM = """
+    const RUNTIME = ""
+
+    function take_memory(reserve::Int)
+        declares(outside_effect)
+        ccall((:watch_free_memory, RUNTIME), Cvoid, (Int, Int), 0, reserve)
+        values = Int[]
+        for index in 1:1000000
+            push!(values, index)
+        end
+        return length(values) == 1000000
+    end
+
+    function test_enough()
+        declares(outside_effect)
+        return take_memory(0)
+    end
+
+    function test_not_enough()
+        declares(outside_effect)
+        return take_memory(4611686018427387904)
+    end
+    """
+
+# A run that watches the free memory stops when the system has less than the reserve, and it says how much is left.
+function test_run_that_watches_free_memory()
+    declares(outside_effect)
+    server = make_test_server()
+    answer = change_good(server, "main", "set", String[], MEMORY_WATCH_PROGRAM)
+    check_parts(answer, ["\"passed\": 1, \"problems\": [{\"test\": \"test_not_enough()\""])
+    start = "the run used "
+    middle = " bytes of memory, and the system has only "
+    place = find_text_place(answer, start, 1) + ncodeunits(start)
+    used = read_program_number(get_text_part(answer, place, find_text_place(answer, middle, place) - 1))
+    place = find_text_place(answer, middle, place) + ncodeunits(middle)
+    left = read_program_number(get_text_part(answer, place, find_text_place(answer, " more for it", place) - 1))
+    if used >= 1048576 || left < 1
+        error(answer)
+    end
+    end_test_server(server)
+    return true
+end

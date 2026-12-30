@@ -278,7 +278,7 @@ end
 # The entries of the machine for the arenas, as `runtime/Runtime.h` has them.
 const KEEP_REFERENCE_PLACE = 148             # the functions for the start and the end of a block and for the search follow it
 const PAGE_MEMORIES_PLACE = 158
-const SET_SEARCH_LIMIT_PLACE = 184
+const SET_SEARCH_LIMIT_PLACE = 186
 # What the end of a block gets in place of the number of a type.
 const BLOCK_END_ADDRESS = "-1"
 const BLOCK_END_PLAIN = "0"
