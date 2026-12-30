@@ -3,7 +3,7 @@
 # The files start in this order: the one that takes the longest with 8 processes comes first, so that no long file starts near the end of a
 # run. A new file takes the place of its time. `KeptBoundTest` starts later than its time says, so that it does not run beside `KeptAnswerTest`: each one can
 # use 5,000 MB.
-const TEST_FILES = ["CloneTest", "LanguageTest", "TestProgramTest", "ServerProgramTest", "NewServerTest", "WorkersTest", "InstanceCommandTest", "BinderTest",
+const TEST_FILES = ["CloneTest", "LanguageTest", "TestProgramTest", "ServerProgramTest", "ServerEditProgramTest", "ServerGitProgramTest", "ServerSaveProgramTest", "ServerStoreProgramTest", "ServerInstanceProgramTest", "ServerExecutableProgramTest", "NewServerTest", "WorkersTest", "InstanceCommandTest", "BinderTest",
                     "SelfCompileTest", "PatternTest", "TaskTest", "RandomTest", "FileTest", "StreamTest", "OutsideTest", "LibraryOutsideTest", "StructConstantTest", "CommandTest", "ProcessTest", "SocketTest", "MonitorTest", "TestFolderTest", "TestInputTest", "TaskLibraryTest", "ClosureTest", "SearchThreadsTest", "DefaultClosureTest", "ClosureFieldTest", "ClosurePlaceTest", "StructCheckTest", "TupleTest", "NamedTupleTest", "OpenTupleTest", "ShortTupleTest", "TupleTypeTest", "NamedTupleMapTest", "OpenPartTest", "ListArrayTest", "ListArgumentTest", "ListConstructorTest", "ListKeywordTest", "KeywordValueTest", "ExceptionFieldTest", "TypeParameterTest", "InstanceTest", "MemorySearchTest", "NearRowTest", "OldValueTest", "QuestionTest", "ProofTest", "KeptAnswerTest", "LanguageServerTest", "LanguageProgramTest", "FaultsTest", "EmptyFieldTest", "FieldNameTest", "FieldNumberTest", "PropertyTest", "OwnPropertyTest", "TypeQuestionTest", "FieldNameServerTest", "ListCallServerTest", "TypeQuestionServerTest", "OpenFieldTest", "OpenOperationTest", "HashTest", "IterateTest", "JoinedLoopTest", "SimpleFormTest", "TypeParameterFormTest", "NumberParameterTest", "GeneralCodeTest", "MadeTypeTest", "WrittenTupleTest", "ComputedTypeTest", "ComputedNamesTest", "TypeSelectionTest", "NamedTupleSelectionTest", "ValTest", "OpenStructTest", "StructIdentityTest", "UnionValueTest", "HiddenComparisonTest", "GeneralConditionTest", "ProgramRunTest", "StopTest", "TypeParameterServerTest", "GeneralAnswerServerTest", "CodeTest", "KeptBoundTest",
                     "MergeTest", "BuildTest", "ExecutableTaskTest", "EndTest", "FaultPlaceTest", "MissingFormTest", "PrintTest", "WriteTest", "ShowTest", "TextOrderTest", "TextLengthTest", "OpenArrayTest", "ArrayTypeTest", "VariableTypeTest", "ShowErrorTest", "OwnPrintTest", "OwnComparisonTest", "SmallFormTest", "AbstractArrayTest", "ManyAgentsTest", "CollectTest", "ExplanationTest", "ProfileTest",
                     "ReaderProgramTest", "MeasureProgramTest", "InstanceComparisonTest", "ReaderComparisonTest", "RuleReaderTest", "PrinterTest", "CheckedProgramTest", "LoadTest", "GitBranchTest", "BranchRuleTest",
@@ -17,7 +17,8 @@ const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest",
 # A run without a name and without a part leaves these files to GitHub, which runs all files at each land. They cost much, and most of them test a part
 # that few branches change. The testing guide says which branch runs one of them by its name before its land.
 const FILES_ONLY_ON_GITHUB = ["CloneTest", "TestProgramTest", "ReaderProgramTest", "LanguageProgramTest", "BuildTest", "ProfileTest", "ProofTest", "KeptAnswerTest", "KeptBoundTest", "CollectTest",
-                              "ManyAgentsTest", "InstanceComparisonTest", "ReaderComparisonTest", "CheckedProgramTest", "FaultsTest"]
+                              "ManyAgentsTest", "InstanceComparisonTest", "ReaderComparisonTest", "CheckedProgramTest", "FaultsTest",
+                              "ServerEditProgramTest", "ServerGitProgramTest", "ServerSaveProgramTest", "ServerStoreProgramTest", "ServerInstanceProgramTest", "ServerExecutableProgramTest"]
 const LOCAL_FILES = setdiff(TEST_FILES, FILES_ONLY_ON_GITHUB)
 
 # The files that can use more memory than the others, in MB. These files hold the program of the whole compiler, which grows with the compiler. The calls that find the answers about it
@@ -55,14 +56,32 @@ end
 
 """
 The files that the test command runs: the named files, or all of them, and of these the ones of the part. Without a name and a part, it is `LOCAL_FILES`,
-because an agent waits for this run. The files that copy the prepared store are in one part, because each machine makes a store of its own.
+because an agent waits for this run. The files that copy the prepared store are in one part, because each machine makes a store of its own. Together they are about half of the work of a
+part, so this part gets half as many of the other files as each other part.
 """
 function choose_files(names, part)
     isempty(part) && return isempty(names) ? LOCAL_FILES : names
     files = isempty(names) ? TEST_FILES : names
     store_files = filter(uses_prepared_store, files)
-    chosen = select_part(filter(name -> !(name in store_files[2:end]), files), part)
-    return reduce(vcat, (name in store_files ? store_files : [name] for name in chosen))
+    isempty(store_files) && return select_part(files, part)
+    number, count = read_part(files, part)
+    store_part = mod1(findfirst(==(first(store_files)), files), count)
+    turns = [repeat(setdiff(1:count, store_part), 2); store_part]
+    chosen = [name for (index, name) in enumerate(setdiff(files, store_files)) if turns[mod1(index, length(turns))] == number]
+    return number == store_part ? put_apart(store_files, chosen) : chosen
+end
+
+"""
+The files with a prepared store and other files in one list, with three others behind each one while there are enough. The server of such a file runs its tests in as many processes as
+the machine has processors. So four such files at the same time slow each other down, and a test can reach the end of its time.
+"""
+function put_apart(store_files, others)
+    files, left = String[], copy(others)
+    for name in store_files
+        push!(files, name)
+        append!(files, splice!(left, 1:min(3, length(left))))
+    end
+    return append!(files, left)
 end
 
 "Whether a test file copies the prepared store."

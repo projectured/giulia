@@ -3480,10 +3480,11 @@ test files are in [decision 211](#211-a-test-file-has-a-limit-and-the-sum-of-all
 
 - **Why:** each plan adds tests, and no single test is the cause when all of them are slow. On 2026-12-20, the test jobs of all sessions took 442
   minutes, and 326 of them were random comparisons and runs with faults.
-- **Fifteen test files run only on GitHub,** because they cost much and most of them test a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
+- **Twenty-one test files run only on GitHub,** because they cost much and most of them test a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
   `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest`, `ReaderComparisonTest`, `TestProgramTest`, `CheckedProgramTest`,
-  `FaultsTest`, `LanguageProgramTest`, `BuildTest`, `ProfileTest`, `ReaderProgramTest` and `KeptBoundTest`. **The owner**, on
-  2026-12-23, for the first ten, and on 2026-12-24 for the next four. `ReaderProgramTest` has a part of the tests of `TestProgramTest`, and `KeptBoundTest` has
+  `FaultsTest`, `LanguageProgramTest`, `BuildTest`, `ProfileTest`, `ReaderProgramTest`, `KeptBoundTest`, and six of the seven files with the tests of the server in Giulia: `ServerEditProgramTest`,
+  `ServerGitProgramTest`, `ServerSaveProgramTest`, `ServerStoreProgramTest`, `ServerInstanceProgramTest` and `ServerExecutableProgramTest`. **The owner**, on
+  2026-12-23, for the first ten, on 2026-12-24 for the next four, and on 2026-12-30 for the six. `ReaderProgramTest` has a part of the tests of `TestProgramTest`, and `KeptBoundTest` has
   a part of the rounds of `KeptAnswerTest`.
 - **GitHub tests the merge of each land, and `main` moves to exactly this commit.** A branch waits as a temporary branch `queue/*`, and nothing else holds the state of
   the queue. A red branch leaves it, and the ones behind it enter again without it. `main` takes no other push, also none of the owner.
@@ -7307,7 +7308,7 @@ each method. Now it goes over them once for each name, and writes down two lists
 - **The store stays in `build` under a key,** so a run that repeats a test does not pay for it again. A checkout keeps one store, because it needs some hundred MB.
 - **The store has a limit of its own, 700 G.** The count of the run that made it stays beside it, so each later run checks the limit too. Without a limit, the growth of the server would hide in a step that belongs to no file.
 - **A file over its limit runs one more time, and the second run counts.** In a new checkout, the first run also pays for the work of Julia to compile the tests, 17 points of the limit for `TupleTypeTest`. [The check of each day](#211-a-test-file-has-a-limit-and-the-sum-of-all-files-has-none)
-  runs all files two times for the same reason.
+  does the same.
 - **Cost:** the first run of one of these files alone, after a change of the compiler, needs about 300 G more than before. A machine that has to make the store starts its files later.
 - **Rejected: a store with the compiler alone.** It costs 109 G without copies, but the tests of the server can not start with it, and `TestProgramTest` then still pays about 225 G for the machine code of the checker.
 - **Rejected: a store that takes the changed files as an edit.** An edit costs less than a new store. But the outcome of a test could then depend on the history of the store.

@@ -1,0 +1,1638 @@
+# The command `update` in a whole server: which values of an instance keep their type, where the old ones are, and what a variable has after the update.
+
+# A whole server with the instance `a` of a program.
+function start_updated_instance(program::String)::TestServer
+    server = start_test_server()
+    change_good(server, "main", "set", String[], program)
+    ask_good(server, ["start", "main", "a"], "")
+    return server
+end
+
+# Give definitions to `main`, and return the number of the new program.
+function give_definitions(server::TestServer, input::String)::Int
+    return read_number_field(change_good(server, "main", "set", String[], input), "program")
+end
+
+function ask_update(server::TestServer)::String
+    return ask_server(server, ["update", "a"])
+end
+
+# Run a code in the instance, which must pass.
+function check_passing_run(server::TestServer, code::String)::Bool
+    return check_parts(send_request(server, ["evaluate", "a", "-"], code).text, ["\"outcome\": \"passed\""])
+end
+
+# Check the value of a code in the instance, or the reason or message why it has none. The expected text is as the program prints it.
+function check_instance_code(server::TestServer, code::String, expected::String)::Bool
+    return check_text(evaluate_code(server, "a", code), replace_text(expected, "\"", "\\\""))
+end
+
+# Check that the instance takes the program `program` in the place of the program `old`.
+function check_updated(server::TestServer, old::Int, program::Int)::Bool
+    return check_parts(ask_update(server), [combine_texts(["{\"instance\": \"a\", \"branch\": \"main\", \"program\": ", make_number_text(program),
+        ", \"old_program\": ", make_number_text(old), ", \"changed\": "])])
+end
+
+# Check that the instance takes the program `program` in the place of the program `old`, with the changed functions `changed`.
+function check_done_update(server::TestServer, old::Int, program::Int, changed::String)::Bool
+    return check_text(ask_update(server), combine_texts(["{\"instance\": \"a\", \"branch\": \"main\", \"program\": ", make_number_text(program),
+        ", \"old_program\": ", make_number_text(old), ", \"changed\": [", changed, "]}\n"]))
+end
+
+# The old values of one type in the answer of a refused update.
+function show_old_entry(name::String, count::Int, places::Vector{String})::String
+    return combine_texts(["{\"struct\": \"", name, "\", \"count\": ", make_number_text(count), ", \"places\": [\"", join_texts(places, "\", \""), "\"]}"])
+end
+
+# Check that the update is refused, and that the answer names these old values and no others.
+function check_refused_update(server::TestServer, old::Int, newest::Int, values::Vector{String})::Bool
+    return check_text(ask_update(server), combine_texts(["{\"instance\": \"a\", \"branch\": \"main\", \"update\": \"refused\", \"program\": ", make_number_text(old),
+        ", \"newest\": ", make_number_text(newest), ", \"old_values\": [", join_texts(values, ", "), "]}\n"]))
+end
+
+function ask_forget(server::TestServer, names::Vector{String})::String
+    words = ["forget", "a"]
+    for name in names
+        push!(words, name)
+    end
+    return ask_server(server, words)
+end
+
+# ------------------------------------------------------------------------------------------- a struct that changed, in each place of a variable
+
+const PLACES_UPDATE_PROGRAM = """
+    struct Point
+        x::Int
+    end
+    mutable struct Box
+        point::Point
+    end
+    mutable struct Shelf
+        points::Vector{Point}
+    end
+    mutable struct Node
+        next::Vector{Node}
+    end
+    function make_shelf(count::Int)
+        shelf = Shelf(Point[])
+        for index in 1:count
+            push!(shelf.points, Point(index))
+        end
+        return shelf
+    end
+    """
+
+# An update is refused for a struct that changed, with the place of each value in the variables. Other values stay, and the update then takes place.
+function test_update_refuses_changed_struct_in_each_place()
+    declares(outside_effect)
+    server = start_updated_instance(PLACES_UPDATE_PROGRAM)
+    code = combine_texts(["point = Point(1)\nbox = Box(Point(2))\npoints = Point[]\npush!(points, Point(3))\nshelf = make_shelf(2)\nnode = Node(Node[])\n",
+        "push!(node.next, node)\ncount = 4\npair = (1, (Point(5), 2))\nnumbers = (1, \"a\")\n",
+        "size = (width = 1, height = 2)\nplace = (step = 1, at = [(point = Point(5),)])\noptions = NamedTuple[]\npush!(options, (step = 1, point = Point(6), last = 2))\noption = options[1]\n",
+        "marks = (points..., Point(7))\ntuples = Tuple[]\npush!(tuples, (Point(8), 1))"])
+    check_passing_run(server, code)
+    newest = give_definitions(server, "struct Point\n    x::Int\n    y::Int\nend\nfunction make_shelf(count::Int)\n    shelf = Shelf(Point[])\n    for index in 1:count\n        push!(shelf.points, Point(index, 0))\n    end\n    return shelf\nend")
+    check_refused_update(server, 2, newest, [show_old_entry("Point", 11, ["point", "pair[2][1]", "box.point", "points[1]", "place.at[1].point", "option.point", "marks[1]", "marks[2]", "shelf.points[1]", "tuples[1][1]"])])
+    check_instance_code(server, "point.x + box.point.x + points[1].x + length(shelf.points) + marks[2].x", "15")
+    check_text(ask_forget(server, ["point", "box", "points", "shelf", "pair", "place", "options", "option", "marks", "tuples"]),
+        "{\"instance\": \"a\", \"forgotten\": [\"point\", \"box\", \"points\", \"shelf\", \"pair\", \"place\", \"options\", \"option\", \"marks\", \"tuples\"]}\n")
+    check_done_update(server, 2, newest, "\"Point\", \"make_shelf(Int)\"")
+    check_instance_code(server, "length(node.next) + count + Point(1, 2).y", "7")
+    check_instance_code(server, "numbers", "(1, \"a\")")
+    check_instance_code(server, "size", "(width = 1, height = 2)")
+    end_test_server(server)
+    return true
+end
+
+# --------------------------------------------------------------------------------------------- a field that can be empty, and a task that keeps a value
+
+const EMPTY_FIELD_PROGRAM = """
+    mutable struct Cell
+        size::Int
+        text::String
+    end
+    function Cell(size::Int)
+        return new(size)
+    end
+    """
+
+const FILLED_CELL = "function Cell(size::Int)\n    return new(size, \"a\")\nend"
+const PARTLY_CELL = "function Cell(size::Int)\n    return new(size)\nend"
+
+# A `new` that fills one more field refuses an old value, which can have it empty. The other way changes nothing for the old values.
+function test_update_refuses_new_that_fills_more_fields()
+    declares(outside_effect)
+    server = start_updated_instance(EMPTY_FIELD_PROGRAM)
+    check_instance_code(server, "cell = Cell(1)", "Cell(1, #undef)")
+    newest = give_definitions(server, FILLED_CELL)
+    check_refused_update(server, 2, newest, [show_old_entry("Cell", 1, ["cell"])])
+    check_text(ask_forget(server, ["cell"]), "{\"instance\": \"a\", \"forgotten\": [\"cell\"]}\n")
+    check_updated(server, 2, newest)
+    check_instance_code(server, "cell = Cell(2)", "Cell(2, \"a\")")
+    again = give_definitions(server, PARTLY_CELL)
+    check_updated(server, newest, again)
+    check_instance_code(server, "(cell.text, isdefined(Cell(3), :text))", "(\"a\", false)")
+    end_test_server(server)
+    return true
+end
+
+const EMPTY_TASK_PROGRAM = """
+    mutable struct Cell
+        size::Int
+        text::String
+    end
+    function Cell(size::Int)
+        return new(size)
+    end
+    function read_text(cell::Cell)
+        if isdefined(cell, :text)
+            return cell.text
+        end
+        return "empty"
+    end
+    function make_step(cell::Cell, values::Vector{String})
+        return Task(() -> push!(values, read_text(cell)))
+    end
+    function run_task(task::Task)
+        schedule(task)
+        wait(task)
+    end
+    """
+
+# A task that did not start keeps a value with an empty field, and an update changes its function.
+function test_update_with_task_that_keeps_empty_field()
+    declares(outside_effect)
+    server = start_updated_instance(EMPTY_TASK_PROGRAM)
+    check_passing_run(server, "cell = Cell(1)\nvalues = String[]\ntask = make_step(cell, values)\nlate = make_step(cell, values)\nnothing")
+    newest = give_definitions(server, "function read_text(cell::Cell)\n    if isdefined(cell, :text)\n        return cell.text\n    end\n    return \"no text\"\nend")
+    check_updated(server, 2, newest)
+    check_instance_code(server, "run_task(task)\ncell.text = \"b\"\nrun_task(late)\n(values, cell)", "([\"no text\", \"b\"], Cell(1, \"b\"))")
+    end_test_server(server)
+    return true
+end
+
+# The newer code reads the field without a check, and only the function of a task has the value.
+function test_update_finds_value_in_function_of_task()
+    declares(outside_effect)
+    server = start_updated_instance(EMPTY_TASK_PROGRAM)
+    check_passing_run(server, "values = String[]\nthird = make_step(Cell(2), values)\nnothing")
+    newest = give_definitions(server, FILLED_CELL)
+    check_refused_update(server, 2, newest, [show_old_entry("Cell", 1, ["third.code.cell"])])
+    ask_forget(server, ["third"])
+    check_updated(server, 2, newest)
+    end_test_server(server)
+    return true
+end
+
+# --------------------------------------------------------------------------------------------- fields that get other places, and addresses
+
+const LAYOUT_PROGRAM = """
+    mutable struct Cell{T}
+        value::T
+        size::Int8
+        place::Int
+    end
+    function read_places(cell::Cell)
+        return (cell.value, cell.size, cell.place)
+    end
+    """
+
+# The size of `value::T` depends on the type parameter, so the field stands last in memory. In `Cell{Int}` with the text `value::Int` it stands first.
+function test_update_refuses_fields_in_other_places()
+    declares(outside_effect)
+    server = start_updated_instance(LAYOUT_PROGRAM)
+    check_instance_code(server, "cell = Cell{Int}(7, Int8(1), 2)\nread_places(cell)", "(7, 1, 2)")
+    newest = give_definitions(server, "mutable struct Cell{T}\n    value::Int\n    size::Int8\n    place::Int\nend")
+    check_refused_update(server, 2, newest, [show_old_entry("Cell{Int}", 1, ["cell"])])
+    check_instance_code(server, "read_places(cell)", "(7, 1, 2)")
+    ask_forget(server, ["cell"])
+    check_updated(server, 2, newest)
+    check_instance_code(server, "cell = Cell{Int}(8, Int8(3), 4)\nread_places(cell)", "(8, 3, 4)")
+    end_test_server(server)
+    return true
+end
+
+# An address of a struct that changed does not stop the update, and its print has the name that the struct has now.
+function test_update_keeps_address_of_changed_struct()
+    declares(outside_effect)
+    server = start_updated_instance("struct Point\n    x::Int\nend")
+    check_instance_code(server, "place = Ptr{Point}(C_NULL + 16)", "Ptr{Point}(0x0000000000000010)")
+    newest = give_definitions(server, "struct Point\n    x::Int\n    y::Int\nend")
+    check_updated(server, 2, newest)
+    renamed = read_number_field(change_good(server, "main", "rename", ["Point", "Dot"], ""), "program")
+    check_updated(server, newest, renamed)
+    check_instance_code(server, "place + 1", "Ptr{Dot}(0x0000000000000011)")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------- open types
+
+const OPEN_UPDATE_PROGRAM = """
+    abstract type Shape end
+    struct Box <: Shape
+        side::Int
+    end
+    struct Round <: Shape
+        radius::Int
+    end
+    struct Label
+        text::String
+    end
+    mutable struct Holder
+        item::Any
+    end
+    function make_round(radius::Int)::Shape
+        return Round(radius)
+    end
+    function find_label(labels::Vector{Label})::Union{Nothing,Label}
+        for label in labels
+            return label
+        end
+        return nothing
+    end
+    function describe_shape(shape::Shape)
+        return 1
+    end
+    function describe_shape(box::Box)
+        return 2
+    end
+    """
+
+const OPEN_UPDATE_CODE = "shape = make_round(1)\nlabel = find_label(Label[])\nholder = Holder(Box(2))\ncount = 4"
+
+# A new method changes no struct, so the update takes place, and the next call with the value selects it.
+function test_update_takes_new_method_for_open_value()
+    declares(outside_effect)
+    server = start_updated_instance(OPEN_UPDATE_PROGRAM)
+    check_passing_run(server, OPEN_UPDATE_CODE)
+    check_instance_code(server, "(shape, label, holder, describe_shape(shape))", "(Round(1), nothing, Holder(Box(2)), 1)")
+    newest = give_definitions(server, "function describe_shape(round::Round)\n    return 3\nend")
+    check_updated(server, 2, newest)
+    check_instance_code(server, "describe_shape(shape)", "3")
+    end_test_server(server)
+    return true
+end
+
+# A struct below an open type refuses the update. `label` can hold a `Label` and `holder.item` a `Round`, but their values are other ones.
+function test_update_refuses_struct_below_open_type()
+    declares(outside_effect)
+    server = start_updated_instance(OPEN_UPDATE_PROGRAM)
+    check_passing_run(server, OPEN_UPDATE_CODE)
+    changed = combine_texts(["struct Round <: Shape\n    radius::Int\n    width::Int\nend\nfunction make_round(radius::Int)::Shape\n    return Round(radius, 0)\nend\n",
+        "struct Label\n    text::String\n    size::Int\nend"])
+    newest = give_definitions(server, changed)
+    check_refused_update(server, 2, newest, [show_old_entry("Round", 1, ["shape"])])
+    check_text(ask_forget(server, ["shape"]), "{\"instance\": \"a\", \"forgotten\": [\"shape\"]}\n")
+    check_updated(server, 2, newest)
+    check_instance_code(server, "count + Round(1, 2).width", "6")
+    check_instance_code(server, "(label, holder)", "(nothing, Holder(Box(2)))")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------- another supertype
+
+const SUPERTYPE_PROGRAM = """
+    abstract type Shape end
+    struct Box <: Shape
+        side::Int
+    end
+    function hold(value::Any)
+        return value
+    end
+    function is_shape(value::Any)
+        return value isa Shape
+    end
+    function describe(value::Any)
+        return 1
+    end
+    function describe(shape::Shape)
+        return 2
+    end
+    function describe(shapes::Vector{<:Shape})
+        return 3
+    end
+    function has_shapes(value::Any)
+        return value isa Vector{<:Shape}
+    end
+    function make_things()
+        things = Any[]
+        push!(things, Box(1))
+        return things
+    end
+    """
+
+const BOX_BELOW_SHAPE = "struct Box <: Shape\n    side::Int\nend"
+const BOX_ALONE = "struct Box\n    side::Int\nend"
+const SHELF_DEFINITION = "struct Shelf\n    shape::Shape\nend"
+const SUPERTYPE_CODE = "thing = hold(Box(4))\nthings = make_things()\nbox = Box(3)\nboxes = hold([box])"
+const SHAPE_QUESTIONS = "(is_shape(thing), is_shape(things[1]), describe(thing), describe(things[1]), thing.side, has_shapes(boxes), describe(boxes))"
+const AS_SHAPES = "(true, true, 2, 2, 4, true, 3)"
+const AS_NO_SHAPES = "(false, false, 1, 1, 4, false, 1)"
+
+# A value of a struct with another supertype is one of its new supertype after the update, also after each further change.
+function test_update_changes_supertype_of_values()
+    declares(outside_effect)
+    server = start_updated_instance(SUPERTYPE_PROGRAM)
+    check_passing_run(server, SUPERTYPE_CODE)
+    check_instance_code(server, SHAPE_QUESTIONS, AS_SHAPES)
+    old = 2
+    for round in 1:4
+        text = BOX_ALONE
+        answers = AS_NO_SHAPES
+        if rem(round, 2) == 0
+            text = BOX_BELOW_SHAPE
+            answers = AS_SHAPES
+        end
+        newest = give_definitions(server, text)
+        check_done_update(server, old, newest, "\"Box\"")
+        check_instance_code(server, SHAPE_QUESTIONS, answers)
+        old = newest
+    end
+    end_test_server(server)
+    return true
+end
+
+# A place of the type `Shape` can not hold a box any more, so the update is refused and changes nothing. A place of the type `Any` can.
+function test_update_refuses_value_that_place_can_not_hold()
+    declares(outside_effect)
+    server = start_updated_instance(SUPERTYPE_PROGRAM)
+    check_passing_run(server, SUPERTYPE_CODE)
+    with_shelf = give_definitions(server, SHELF_DEFINITION)
+    check_updated(server, 2, with_shelf)
+    check_passing_run(server, "shelf = Shelf(Box(5))\nshapes = Shape[]\npush!(shapes, box)")
+    newest = give_definitions(server, BOX_ALONE)
+    check_refused_update(server, with_shelf, newest, [show_old_entry("Box", 2, ["shelf.shape", "shapes[1]"])])
+    check_instance_code(server, SHAPE_QUESTIONS, AS_SHAPES)
+    check_instance_code(server, "is_shape(shelf.shape)", "true")
+    ask_forget(server, ["shelf", "shapes"])
+    check_updated(server, with_shelf, newest)
+    check_instance_code(server, SHAPE_QUESTIONS, AS_NO_SHAPES)
+    check_instance_code(server, "(is_shape(box), describe(box))", "(false, 1)")
+    end_test_server(server)
+    return true
+end
+
+const OPEN_FIELD_PROGRAM = """
+    abstract type Shape end
+    struct Round <: Shape
+        width::Int
+    end
+    struct Box
+        side::Int
+        width::Int
+    end
+    mutable struct Holder
+        item::Shape
+    end
+    function hold(value::Any)
+        return value
+    end
+    function read_width(value::Any)
+        return value.width
+    end
+    function put_item!(holder::Any, value::Any)
+        holder.item = value
+        return holder.item
+    end
+    """
+
+# A value whose struct gets a supertype keeps its fields, and fits an open field of the new supertype.
+function test_update_keeps_fields_with_new_supertype()
+    declares(outside_effect)
+    server = start_updated_instance(OPEN_FIELD_PROGRAM)
+    check_passing_run(server, "box = hold(Box(4, 5))\nholder = hold(Holder(Round(1)))")
+    check_instance_code(server, "read_width(box)", "5")
+    check_instance_code(server, "box isa Shape", "false")
+    check_instance_code(server, "put_item!(holder, box)", "no method changes a value of Box into Shape")
+    check_instance_code(server, "read_width(holder.item)", "1")
+    newest = give_definitions(server, "struct Box <: Shape\n    side::Int\n    width::Int\nend")
+    check_done_update(server, 2, newest, "\"Box\"")
+    check_instance_code(server, "read_width(box)", "5")
+    check_instance_code(server, "box isa Shape", "true")
+    check_instance_code(server, "put_item!(holder, box)", "Box(4, 5)")
+    check_instance_code(server, "read_width(holder.item)", "5")
+    end_test_server(server)
+    return true
+end
+
+const BRACES_PROGRAM = """
+    abstract type Shape end
+    struct Box <: Shape
+        side::Int
+    end
+    struct Held{T}
+        count::Int
+    end
+    mutable struct Frame
+        held::Held{<:Shape}
+    end
+    mutable struct Row
+        shapes::Vector{<:Shape}
+    end
+    mutable struct Deep
+        held::Held{<:Vector{<:Shape}}
+    end
+    function hold(value::Any)
+        return value
+    end
+    """
+
+# No value of the struct itself lives, and only the braces name it.
+function test_update_refuses_type_with_struct_in_braces()
+    declares(outside_effect)
+    server = start_updated_instance(BRACES_PROGRAM)
+    check_passing_run(server, "frame = Frame(Held{Box}(1))\nhelds = Held{<:Shape}[]\npush!(helds, Held{Box}(2))\ndeep = Deep(Held{Vector{Box}}(3))\nfree = hold(Held{Box}(4))\nnothing")
+    newest = give_definitions(server, BOX_ALONE)
+    check_refused_update(server, 2, newest, [show_old_entry("Held{Box}", 2, ["frame.held", "helds[1]"]), show_old_entry("Held{Vector{Box}}", 1, ["deep.held"])])
+    check_parts(ask_forget(server, ["frame", "helds", "deep"]), ["\"forgotten\": [\"frame\", \"helds\", \"deep\"]"])
+    check_updated(server, 2, newest)
+    check_instance_code(server, "free", "Held{Box}(4)")
+    end_test_server(server)
+    return true
+end
+
+# A vector whose element type only the braces of the field name is refused too, also an empty one.
+function test_update_refuses_vector_type_with_struct_in_braces()
+    declares(outside_effect)
+    server = start_updated_instance(BRACES_PROGRAM)
+    check_passing_run(server, "row = Row([Box(1)])\nempty = Row(Box[])\nfree = hold(Held{Box}(4))\nnothing")
+    newest = give_definitions(server, BOX_ALONE)
+    check_refused_update(server, 2, newest, [show_old_entry("Vector{Box}", 2, ["row.shapes", "empty.shapes"])])
+    ask_forget(server, ["row", "empty"])
+    check_updated(server, 2, newest)
+    check_instance_code(server, "free", "Held{Box}(4)")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------- a call of a struct with an error, and `cell[]`
+
+const ADDER_PROGRAM = """
+    abstract type Shape end
+    struct Adder
+        amount::Int
+    end
+    function (adder::Adder)(value::Int)
+        return value + adder.amount
+    end
+    function hold(value::Any)
+        return value
+    end
+    function call_with_two(called::Any)
+        return called(2)
+    end
+    """
+
+# An update takes a struct with another supertype whose call has an error. The requests with such a value are refused, and the next update repairs them.
+function test_update_takes_struct_with_call_error_and_repairs_it()
+    declares(outside_effect)
+    server = start_updated_instance(ADDER_PROGRAM)
+    check_passing_run(server, "adder = hold(Adder(3))\ncount = 1")
+    check_instance_code(server, "adder isa Shape", "false")
+    check_instance_code(server, "call_with_two(adder)", "5")
+    broken = change_branch(server, "main", "set", String[], "struct Adder <: Shape\n    amount::Int\nend\nfunction (adder::Adder)(value::Int)\n    return value + find_amount(adder)\nend")
+    newest = read_number_field(broken.text, "program")
+    check_updated(server, 2, newest)
+    check_instance_code(server, "count + 1", "2")
+    check_parts(ask_server(server, ["evaluate", "a", "adder isa Shape"]), ["a variable of the request can hold Adder"])
+    check_parts(ask_server(server, ["evaluate", "a", "call_with_two(adder)"]), ["a variable of the request can hold Adder"])
+    repaired = give_definitions(server, "function (adder::Adder)(value::Int)\n    return value * adder.amount\nend")
+    check_updated(server, newest, repaired)
+    check_instance_code(server, "count + 1", "2")
+    check_instance_code(server, "adder isa Shape", "true")
+    check_instance_code(server, "call_with_two(adder)", "6")
+    end_test_server(server)
+    return true
+end
+
+const ELEMENT_PROGRAM = """
+    mutable struct Cell
+        value::Int
+    end
+    function Base.getindex(cell::Cell)
+        return cell.value
+    end
+    function Base.setindex!(cell::Cell, value::Int)
+        cell.value = value
+        return cell
+    end
+    """
+
+# A request reads and sets the one element of a value with its own methods.
+function test_request_reads_and_sets_one_element()
+    declares(outside_effect)
+    server = start_updated_instance(ELEMENT_PROGRAM)
+    check_passing_run(server, "cell = Cell(3)")
+    check_instance_code(server, "cell[]", "3")
+    check_passing_run(server, "cell[] = 5")
+    check_instance_code(server, "cell.value", "5")
+    check_passing_run(server, "cell[], other = 7, 8")
+    check_instance_code(server, "cell[] + other", "15")
+    check_instance_code(server, "length(Cell[])", "0")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------- closures and tasks
+
+# Run a code in the instance, and check its answer.
+function check_answer(server::TestServer, code::String, parts::Vector{String})::Bool
+    return check_parts(send_request(server, ["evaluate", "a", "-"], code).text, parts)
+end
+
+const ADDING_PROGRAM = """
+    struct Cell
+        compute::Function
+    end
+    function make_adder(limit::Int)
+        return (value::Int) -> value + limit
+    end
+    function make_cell(limit::Int)
+        return Cell(make_adder(limit))
+    end
+    function double(value::Int)
+        return 2 * value
+    end
+    function make_growing_cell(values::Vector{Int})
+        return Cell((value::Int) -> push!(values, value))
+    end
+    """
+
+# A call with the name of a variable calls its closure or function, and the last call gives the value of the request.
+function test_instance_calls_closures_in_variables()
+    declares(outside_effect)
+    server = start_updated_instance(ADDING_PROGRAM)
+    check_passing_run(server, "add = make_adder(2)\ncell = make_cell(3)\ncount = 4\ntwice = double")
+    check_instance_code(server, "(add(1), cell.compute(1), twice(count), make_adder(5)(1))", "(3, 4, 8, 6)")
+    check_instance_code(server, "add", "closure 1 of make_adder(Int)")
+    check_instance_code(server, "twice", "typeof(double)")
+    check_passing_run(server, "values = Int[]\ngrowing = make_growing_cell(values)")
+    answer = send_request(server, ["evaluate", "a", "growing.compute(7)"], "").text
+    check_parts(answer, ["\"outcome\": \"passed\""])
+    if has_text_part(answer, "\"value\"")
+        error(combine_texts(["a value of a function without one: ", answer]))
+    end
+    check_instance_code(server, "values", "[7]")
+    check_instance_code(server, "other = growing.compute(8)", "the called function gives no value, and the place of its call needs one")
+    end_test_server(server)
+    return true
+end
+
+# An update is refused when the method of a closure has more closures and none with its text. The old values stay until the agent forgets them.
+function test_update_refuses_closure_of_method_with_more_closures()
+    declares(outside_effect)
+    server = start_updated_instance(ADDING_PROGRAM)
+    check_passing_run(server, "add = make_adder(2)\ncell = make_cell(3)\ncount = 4\ntwice = double")
+    newest = give_definitions(server, "function make_adder(limit::Int)\n    show = () -> limit\n    return (value::Int) -> value + show()\nend")
+    check_refused_update(server, 2, newest, [show_old_entry("closure 1 of make_adder(Int)", 2, ["add", "cell.compute"])])
+    check_instance_code(server, "add(1)", "3")
+    check_parts(ask_forget(server, ["add", "cell"]), ["\"forgotten\": [\"add\", \"cell\"]"])
+    check_updated(server, 2, newest)
+    check_instance_code(server, "make_adder(5)(1) + twice(count)", "14")
+    end_test_server(server)
+    return true
+end
+
+const STEP_TASK_PROGRAM = """
+    function make_step(values::Vector{Int}, step::Int)
+        return Task(() -> push!(values, step))
+    end
+    function run_task(task::Task)
+        schedule(task)
+        wait(task)
+    end
+    """
+
+# An update changes the function of a task that did not start as each other closure, and a task that ended holds no function.
+function test_update_treats_function_of_task_as_closure()
+    declares(outside_effect)
+    server = start_updated_instance(STEP_TASK_PROGRAM)
+    check_passing_run(server, "values = Int[]\nfirst = make_step(values, 5)\nsecond = make_step(values, 6)\nlist = [make_step(values, 7)]")
+    check_instance_code(server, "run_task(first)\nvalues", "[5]")
+    # The server gives the code of the function also to a request that names only functions of the language.
+    check_instance_code(server, "schedule(list[1])\nwait(list[1])\nvalues", "[5, 7]")
+    check_answer(server, "push!(values, 0)\nschedule(second)\n1", ["\"outcome\": \"stopped\"", "1 task of the request did not end"])
+    newest = give_definitions(server, "function make_step(values::Vector{Int}, step::Int)\n    return Task(() -> push!(values, 10 * step))\nend")
+    check_updated(server, 2, newest)
+    check_instance_code(server, "run_task(second)\nvalues", "[5, 7, 60]")
+    check_passing_run(server, "late = make_step(values, 8)")
+    moved = give_definitions(server, "function make_step(values::Vector{Int}, step::Int)\n    show = () -> step\n    return Task(() -> push!(values, show()))\nend")
+    check_refused_update(server, newest, moved, [show_old_entry("closure 1 of make_step(Vector{Int}, Int)", 1, ["late.code"])])
+    end_test_server(server)
+    return true
+end
+
+const COMPARED_PROGRAM = """
+    struct Scale
+        factor::Int
+    end
+    struct Cell
+        compute::Function
+    end
+    function make_cells(scale::Scale, count::Int)
+        first = (value::Int) -> value * scale.factor
+        second = (value::Int) -> value + count
+        return [Cell(first), Cell(second)]
+    end
+    function make_counter()
+        count = 0
+        function next(step::Int)::Int
+            count = count + step
+            return count
+        end
+        return Cell(next)
+    end
+    """
+
+const COMPARED_CODE = "cells = make_cells(Scale(3), 10)\ncounter = make_counter()"
+const COMPARED_QUESTION = "(cells[1].compute(4), cells[2].compute(4), counter.compute(1))"
+
+# The method `make_cells` with these lines before its return.
+function write_make_cells(name::String, lines::String, results::String)::String
+    return combine_texts(["function ", name, "(scale::Scale, count::Int)\n", lines, "    return [", results, "]\nend"])
+end
+
+function write_next_counter(start::String, type::String, line::String)::String
+    return combine_texts(["function make_counter()\n    count = ", start, "\n    function next(step::", type, ")::", type, "\n", line,
+        "        return count\n    end\n    return Cell(next)\nend"])
+end
+
+const FIRST_LINE = "    first = (value::Int) -> value * scale.factor + 1\n"
+const SECOND_LINE = "    second = (value::Int) -> value - count\n"
+const THIRD_LINE = "    third = (value::Int) -> value\n"
+const BOTH_CELLS = "Cell(first), Cell(second), Cell(third)"
+const NEW_COUNTER_LINE = "        # The next number.\n        count = count + 10 * step\n"
+
+const CHANGED_CLOSURE_LINE = "        count = count + 10 * step\n"
+
+# Change the code of both closures of `make_cells` and of the counter.
+function change_closures(server::TestServer)::Int
+    return give_definitions(server, combine_texts([write_make_cells("make_cells", combine_texts([FIRST_LINE, SECOND_LINE]), "Cell(first), Cell(second)"), "\n",
+        write_next_counter("0", "Int", CHANGED_CLOSURE_LINE)]))
+end
+
+# Add a comment to the counter, and a closure behind the others.
+function add_third_closure(server::TestServer)::Int
+    return give_definitions(server, combine_texts([write_make_cells("make_cells", combine_texts([FIRST_LINE, SECOND_LINE, THIRD_LINE]), BOTH_CELLS), "\n",
+        write_next_counter("0", "Int", NEW_COUNTER_LINE)]))
+end
+
+# A server with the instance of the compared closures after these two updates.
+function start_compared_instance()::TestServer
+    server = start_updated_instance(COMPARED_PROGRAM)
+    check_passing_run(server, COMPARED_CODE)
+    changed = change_closures(server)
+    check_updated(server, 2, changed)
+    check_updated(server, changed, add_third_closure(server))
+    return server
+end
+
+function read_newest(server::TestServer)::Int
+    return read_number_field(ask_server(server, ["evaluate", "a", "1"]), "program")
+end
+
+# Give `make_cells` another text, and check that the update is refused for these closures.
+function check_refused_cells(server::TestServer, text::String, values::Vector{String})::Bool
+    old = read_newest(server)
+    newest = give_definitions(server, text)
+    return check_refused_update(server, old, newest, values)
+end
+
+# The code of a closure can change, and its variables keep their values, also a shared one. A comment changes none, and a closure behind the others moves none.
+function test_update_changes_code_of_closures()
+    declares(outside_effect)
+    server = start_updated_instance(COMPARED_PROGRAM)
+    check_passing_run(server, COMPARED_CODE)
+    check_instance_code(server, COMPARED_QUESTION, "(12, 14, 1)")
+    changed = change_closures(server)
+    check_updated(server, 2, changed)
+    check_instance_code(server, COMPARED_QUESTION, "(13, -6, 11)")
+    check_updated(server, changed, add_third_closure(server))
+    check_instance_code(server, COMPARED_QUESTION, "(13, -6, 21)")
+    end_test_server(server)
+    return true
+end
+
+const BOTH_MOVED = [show_old_entry("closure 1 of make_cells(Scale, Int)", 1, ["cells[1].compute"]), show_old_entry("closure 2 of make_cells(Scale, Int)", 1, ["cells[2].compute"])]
+
+# A closure before the others moves them, and two closures can change places.
+function test_update_refuses_moved_closures()
+    declares(outside_effect)
+    server = start_compared_instance()
+    zero = "    zero = (value::Int) -> 0\n"
+    check_refused_cells(server, write_make_cells("make_cells", combine_texts([zero, FIRST_LINE, SECOND_LINE, THIRD_LINE]), BOTH_CELLS), BOTH_MOVED)
+    check_refused_cells(server, write_make_cells("make_cells", combine_texts([SECOND_LINE, FIRST_LINE, THIRD_LINE]), BOTH_CELLS), BOTH_MOVED)
+    end_test_server(server)
+    return true
+end
+
+const SWAPPED_PROGRAM = """
+    struct Cell
+        compute::Function
+    end
+    function make_cells(count::Int)
+        first = (value::Int) -> value + count
+        second = (value::Int) -> value - count
+        return [Cell(first), Cell(second)]
+    end
+    """
+
+# Two closures with the same variables can change places. Each number then belongs to another closure.
+function test_update_refuses_swapped_closures_with_same_variables()
+    declares(outside_effect)
+    server = start_updated_instance(SWAPPED_PROGRAM)
+    check_passing_run(server, "cells = make_cells(10)")
+    newest = give_definitions(server, "function make_cells(count::Int)\n    second = (value::Int) -> value - count\n    first = (value::Int) -> value + count\n    return [Cell(first), Cell(second)]\nend")
+    check_refused_update(server, 2, newest, [show_old_entry("closure 1 of make_cells(Int)", 1, ["cells[1].compute"]), show_old_entry("closure 2 of make_cells(Int)", 1, ["cells[2].compute"])])
+    check_instance_code(server, "(cells[1].compute(1), cells[2].compute(1))", "(11, -9)")
+    end_test_server(server)
+    return true
+end
+
+# A closure that uses another variable, and a shared variable with another type.
+function test_update_refuses_closure_with_other_variables()
+    declares(outside_effect)
+    server = start_compared_instance()
+    used = write_make_cells("make_cells", combine_texts([FIRST_LINE, "    second = (value::Int) -> value - scale.factor\n", THIRD_LINE]), BOTH_CELLS)
+    check_refused_cells(server, used, [show_old_entry("closure 2 of make_cells(Scale, Int)", 1, ["cells[2].compute"])])
+    good = write_make_cells("make_cells", combine_texts([FIRST_LINE, SECOND_LINE, THIRD_LINE]), BOTH_CELLS)
+    typed = combine_texts([good, "\n", write_next_counter("0.5", "Float64", "        count = count + Float64(step)\n")])
+    check_refused_cells(server, typed, [show_old_entry("closure 1 of make_counter()", 1, ["counter.compute"])])
+    end_test_server(server)
+    return true
+end
+
+# A method with an error, or with a call of one, has no closures to compare.
+function check_no_comparison(server::TestServer, second::String, reason::String)::Bool
+    text = write_make_cells("make_cells", combine_texts([FIRST_LINE, second, THIRD_LINE]), BOTH_CELLS)
+    change_branch(server, "main", "set", String[], combine_texts([text, "\nfunction find_broken()\n    return [other]\nend"]))
+    answer = send_request(server, ["update", "a"], "")
+    return check_refusal(answer, combine_texts(["the update can not compare closure 1 of make_cells(Scale, Int), because ", reason]))
+end
+
+function test_update_can_not_compare_closures_of_method_with_error()
+    declares(outside_effect)
+    server = start_compared_instance()
+    check_no_comparison(server, "    second = (value::Int) -> value - other\n", "make_cells(Scale, Int) has an error")
+    check_no_comparison(server, "    second = (value::Int) -> value - make_counter().other\n", "make_cells(Scale, Int) has an error")
+    check_no_comparison(server, "    second = (value::Int) -> value - count + length(find_broken())\n", "make_cells(Scale, Int) can not run, because find_broken() has an error")
+    end_test_server(server)
+    return true
+end
+
+# A closure that stays can hold a struct that changed. The new name of the method is not a new closure.
+function test_update_with_struct_in_closure_and_renamed_method()
+    declares(outside_effect)
+    server = start_compared_instance()
+    old = read_newest(server)
+    newest = give_definitions(server, "struct Scale\n    factor::Int\n    place::Int\nend")
+    check_refused_update(server, old, newest, [show_old_entry("Scale", 1, ["cells[1].compute.scale"])])
+    check_instance_code(server, COMPARED_QUESTION, "(13, -6, 10)")
+    restored = give_definitions(server, "struct Scale\n    factor::Int\nend")
+    check_updated(server, old, restored)
+    renamed = read_number_field(change_good(server, "main", "rename", ["make_cells", "make_pair"], ""), "program")
+    check_updated(server, restored, renamed)
+    check_instance_code(server, COMPARED_QUESTION, "(13, -6, 20)")
+    check_instance_code(server, "cells[2].compute", "closure 2 of make_pair(Scale, Int)")
+    end_test_server(server)
+    return true
+end
+
+# Without a value of a closure, an error in its method does not stop the update.
+function test_update_ignores_error_without_value_of_closure()
+    declares(outside_effect)
+    server = start_compared_instance()
+    renamed = read_number_field(change_good(server, "main", "rename", ["make_cells", "make_pair"], ""), "program")
+    check_updated(server, read_newest(server), renamed)
+    wrong = write_make_cells("make_pair", combine_texts([FIRST_LINE, "    second = (value::Int) -> value - other\n", THIRD_LINE]), BOTH_CELLS)
+    newest = read_number_field(change_branch(server, "main", "set", String[], wrong).text, "program")
+    check_refusal(send_request(server, ["update", "a"], ""), "the update can not compare closure 1 of make_pair(Scale, Int), because make_pair(Scale, Int) has an error")
+    check_parts(ask_forget(server, ["cells"]), ["\"forgotten\": [\"cells\"]"])
+    check_updated(server, renamed, newest)
+    check_instance_code(server, "counter.compute(1)", "10")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------- types as values
+
+const TYPE_UPDATE_PROGRAM = """
+    struct Point
+        x::Int
+    end
+    function make_point()
+        return Point(1)
+    end
+    function hold(value::Any)
+        return value
+    end
+    """
+
+# The variable is the only place with a type, and it names the type of now after each update.
+function test_type_in_variable_names_type_of_now()
+    declares(outside_effect)
+    server = start_updated_instance(TYPE_UPDATE_PROGRAM)
+    check_passing_run(server, "type = Point\nnothing")
+    check_instance_code(server, "type === Point", "true")
+    newest = give_definitions(server, "struct Point\n    field_a::Int\n    x::Int\nend\nfunction make_point()\n    return Point(0, 1)\nend")
+    check_updated(server, 2, newest)
+    check_instance_code(server, "(type === Point, typeof(make_point()) === type)", "(true, true)")
+    end_test_server(server)
+    return true
+end
+
+# An array and a field below `Any` can have a type as their value too.
+function test_type_in_array_and_tuple_names_type_of_now()
+    declares(outside_effect)
+    server = start_updated_instance(TYPE_UPDATE_PROGRAM)
+    check_passing_run(server, "type = Point\ntypes = [Point, Int]\nheld = hold((1, Point))\nnothing")
+    question = "(type === Point, types[1] === Point, types[2] === Int, held === (1, Point))"
+    check_instance_code(server, question, "(true, true, true, true)")
+    newest = give_definitions(server, "struct Point\n    field_a::Int\n    x::Int\nend\nfunction make_point()\n    return Point(0, 1)\nend")
+    check_updated(server, 2, newest)
+    check_instance_code(server, question, "(true, true, true, true)")
+    again = give_definitions(server, "struct Point\n    field_b::Int\n    field_a::Int\n    x::Int\nend\nfunction make_point()\n    return Point(0, 0, 1)\nend")
+    check_updated(server, newest, again)
+    check_instance_code(server, question, "(true, true, true, true)")
+    check_instance_code(server, "typeof(make_point()) === type", "true")
+    end_test_server(server)
+    return true
+end
+
+const DESCRIPTION_PROGRAM = """
+    abstract type Item end
+    abstract type Shape <: Item end
+    struct Small <: Item
+        size::Int
+    end
+    struct Pair{T} <: Item
+        value::T
+    end
+    function plus(a::Int, b::Int)
+        return a + b
+    end
+    """
+
+const DESCRIPTION_CODE = "small = Small(1)\nsmall_type = Small\ntypes = [Small, Int]\npair_type = Pair{Int}\nplus_type = typeof(plus)\nitem_type = Item\nnothing"
+const DESCRIPTION_QUESTION = "(small_type === Small, typeof(small) === small_type, types[1] === Small, pair_type === Pair{Int}, plus_type === typeof(plus), item_type === Item)"
+const DESCRIPTION_ANSWER = "(true, true, true, true, true, true)"
+
+# Give the edits one after the other, each with an update, and check that each type is still the type of now. All edits but the last have an error when `has_errors`.
+function check_types_after_edits(server::TestServer, edits::Vector{String}, has_errors::Bool)::Bool
+    check_passing_run(server, DESCRIPTION_CODE)
+    check_instance_code(server, DESCRIPTION_QUESTION, DESCRIPTION_ANSWER)
+    old = 2
+    for index in 1:length(edits)
+        answer = change_branch(server, "main", "set", String[], edits[index])
+        if has_text_part(answer.text, "\"errors\": []") == (has_errors && index < length(edits))
+            error(combine_texts(["another count of errors: ", answer.text]))
+        end
+        newest = read_number_field(answer.text, "program")
+        check_updated(server, old, newest)
+        old = newest
+    end
+    return check_instance_code(server, DESCRIPTION_QUESTION, DESCRIPTION_ANSWER)
+end
+
+function check_types_in_new_server(edits::Vector{String}, has_errors::Bool)::Bool
+    server = start_updated_instance(DESCRIPTION_PROGRAM)
+    check_types_after_edits(server, edits, has_errors)
+    end_test_server(server)
+    return true
+end
+
+function write_small(type::String)::String
+    return combine_texts(["struct Small <: ", type, "\n    size::Int\nend\n"])
+end
+
+function write_small_call(body::String)::String
+    return combine_texts(["function (small::Small)(factor::Int)\n    return ", body, "\nend\n"])
+end
+
+function write_third_plus(body::String)::String
+    return combine_texts(["function plus(a::Int, b::Int, c::Int)\n    return ", body, "\nend\n"])
+end
+
+# Each type that the instance has as a value is still the type of now after another supertype of a struct, of a generic struct or of an abstract type, a new call
+# of a struct or a new method, also when an edit before had an error. Each case has a server of its own.
+function test_types_after_supertype_of_struct()
+    declares(outside_effect)
+    return check_types_in_new_server([write_small("Shape")], false)
+end
+
+function test_types_after_supertype_of_struct_twice()
+    declares(outside_effect)
+    return check_types_in_new_server([write_small("Shape"), write_small("Item")], false)
+end
+
+function test_types_after_supertype_of_generic_struct()
+    declares(outside_effect)
+    return check_types_in_new_server(["struct Pair{T} <: Shape\n    value::T\nend\n"], false)
+end
+
+function test_types_after_supertype_of_abstract_type()
+    declares(outside_effect)
+    return check_types_in_new_server(["abstract type Top end\nabstract type Item <: Top end\n"], false)
+end
+
+function test_types_after_new_call_of_struct()
+    declares(outside_effect)
+    return check_types_in_new_server([write_small_call("small.size * factor")], false)
+end
+
+function test_types_after_new_method()
+    declares(outside_effect)
+    return check_types_in_new_server([write_third_plus("a + b + c")], false)
+end
+
+function test_types_after_call_with_error()
+    declares(outside_effect)
+    return check_types_in_new_server([write_small_call("small.size * missing_name"), write_small_call("small.size * factor")], true)
+end
+
+function test_types_after_method_with_error()
+    declares(outside_effect)
+    return check_types_in_new_server([write_third_plus("a + missing_name"), write_third_plus("a + b + c")], true)
+end
+
+function test_types_after_three_edits_of_call()
+    declares(outside_effect)
+    return check_types_in_new_server([combine_texts([write_small("Shape"), write_small_call("missing_name")]), write_small_call("other_name"), write_small_call("factor")], true)
+end
+
+# ------------------------------------------------------------------------------------------------------- what a variable alone says
+
+const GONE_PROGRAM = """
+    abstract type Shape end
+    struct Box <: Shape
+        side::Int
+    end
+    function find_shape(side::Int)
+        if side > 0
+            return Box(side)
+        end
+        return nothing
+    end
+    function double(value::Int)
+        return 2 * value
+    end
+    function choose(shape::Union{Nothing,Shape})
+        return shape
+    end
+    """
+
+# A type that is gone, and a function whose code has an error. Only the server sees that a variable with `nothing` of an old type can not stay.
+function test_update_finds_types_and_functions_that_are_gone()
+    declares(outside_effect)
+    server = start_updated_instance(GONE_PROGRAM)
+    check_passing_run(server, "twice = double\nshape = choose(nothing)\nfull = choose(Box(2))\nboxes = Box[]\npairs = Tuple{Int,Box}[]\ncount = 4\nnothing")
+    broken = read_number_field(change_branch(server, "main", "set", String[], "function double(value::Int)\n    return 2 * other\nend").text, "program")
+    check_updated(server, 2, broken)
+    for name in ["choose(Union{Nothing,Shape})", "find_shape(Int)", "double(Int)", "Box", "Shape"]
+        check_parts(change_branch(server, "main", "delete", [name], "").text, ["\"change\": \"removed\""])
+    end
+    newest = give_definitions(server, "function triple(value::Int)\n    return 3 * value\nend")
+    shape_entry = show_old_entry("Union{Nothing,Shape}", 1, ["shape"])
+    check_refused_update(server, broken, newest, [show_old_entry("Box", 1, ["full"]), show_old_entry("Vector{Box}", 1, ["boxes"]),
+        show_old_entry("Vector{Tuple{Int,Box}}", 1, ["pairs"]), show_old_entry("typeof(double)", 1, ["twice"]), shape_entry])
+    ask_forget(server, ["twice", "full", "boxes", "pairs"])
+    check_refused_update(server, broken, newest, [shape_entry])
+    check_instance_code(server, "shape", "nothing")
+    ask_forget(server, ["shape"])
+    check_updated(server, broken, newest)
+    check_instance_code(server, "triple(count)", "12")
+    end_test_server(server)
+    return true
+end
+
+const LABEL_PROGRAM = """
+    mutable struct Label
+        text::String
+    end
+    mutable struct Row
+        size::Int
+    end
+    struct Adder
+        label::Label
+    end
+    function (adder::Adder)(value::Int)
+        return value
+    end
+    function hold(value::Any)
+        return value
+    end
+    """
+
+const AMOUNT_ADDER = "struct Adder\n    amount::Int\nend\nfunction (adder::Adder)(value::Int)\n    return value + other\nend"
+
+# An update reads a variable with the struct of the program of now, also when the call of the struct has an error.
+function test_update_reads_variable_with_struct_of_now()
+    declares(outside_effect)
+    server = start_updated_instance(LABEL_PROGRAM)
+    check_passing_run(server, "held = hold(Adder(Label(\"a\")))\nnothing")
+    ask_forget(server, ["held"])
+    # The table keeps the entry of the struct with a label, because the call of the new one has an error.
+    broken = read_number_field(change_branch(server, "main", "set", String[], AMOUNT_ADDER).text, "program")
+    check_updated(server, 2, broken)
+    check_passing_run(server, "adder = Adder(12345)\nrow = Row(1)\nnothing")
+    newest = read_number_field(change_branch(server, "main", "set", String[], "mutable struct Row\n    size::Float64\nend").text, "program")
+    check_refused_update(server, broken, newest, [show_old_entry("Row", 1, ["row"])])
+    check_instance_code(server, "adder.amount", "12345")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------- default values, and shared variables
+
+const DEFAULT_PROGRAM = """
+    const STEP = 2
+    struct Cell
+        compute::Function
+    end
+    function make_cell(limit::Int)
+        return Cell((value::Int, step::Int = limit * STEP) -> value + step)
+    end
+    """
+
+function write_make_cell(closure::String)::String
+    return combine_texts(["function make_cell(limit::Int)\n    return Cell(", closure, ")\nend"])
+end
+
+# The default value is a part of the code of the closure, and not of its value.
+function test_update_gives_closure_default_value_of_now()
+    declares(outside_effect)
+    server = start_updated_instance(DEFAULT_PROGRAM)
+    check_passing_run(server, "cell = make_cell(10)")
+    check_instance_code(server, "(cell.compute(1), cell.compute(1, 2))", "(21, 3)")
+    newest = give_definitions(server, write_make_cell("(value::Int, step::Int = limit * STEP + 1) -> value + step"))
+    check_updated(server, 2, newest)
+    check_instance_code(server, "(cell.compute(1), cell.compute(1, 2))", "(22, 3)")
+    stepped = give_definitions(server, "const STEP = 3")
+    check_updated(server, newest, stepped)
+    check_instance_code(server, "(cell.compute(1), cell.compute(1, 2))", "(32, 3)")
+    renamed = read_number_field(change_good(server, "main", "rename", ["STEP", "WIDTH"], ""), "program")
+    check_parts(ask_server(server, ["show", "main", "make_cell"]), ["step::Int = limit * WIDTH + 1) -> value + step"])
+    check_updated(server, stepped, renamed)
+    check_instance_code(server, "(cell.compute(1), cell.compute(1, 2))", "(32, 3)")
+    end_test_server(server)
+    return true
+end
+
+# A default value more, and a closure without one, which takes no call with one value.
+function test_update_takes_closure_with_other_default_values()
+    declares(outside_effect)
+    server = start_updated_instance(DEFAULT_PROGRAM)
+    check_passing_run(server, "cell = make_cell(10)")
+    more = give_definitions(server, write_make_cell("(value::Int, step::Int = limit * STEP + 1, last::Int = 100) -> value + step + last"))
+    check_updated(server, 2, more)
+    check_instance_code(server, "(cell.compute(1), cell.compute(1, 2))", "(122, 103)")
+    none = give_definitions(server, write_make_cell("(value::Int, step::Int) -> value + step * limit"))
+    check_updated(server, more, none)
+    check_instance_code(server, "cell.compute(1)", "no method fits the call of closure 1 of make_cell(Int) with 1 value")
+    check_instance_code(server, "cell.compute(1, 2)", "21")
+    end_test_server(server)
+    return true
+end
+
+const LATE_PROGRAM = """
+    struct Point
+        x::Int
+    end
+    function make_late(count::Int)
+        if count > 0
+            point = Point(count)
+        end
+        late = function ()
+            point = Point(5)
+            return point.x
+        end
+        return late
+    end
+    """
+
+# The box of the variable has the size of the old struct, and the new code of the closure writes a new struct into it.
+function test_update_refuses_shared_variable_without_value()
+    declares(outside_effect)
+    server = start_updated_instance(LATE_PROGRAM)
+    check_passing_run(server, "late = make_late(0)\nnothing")
+    changed = combine_texts(["struct Point\n    x::Int\n    y::Int\nend\nfunction make_late(count::Int)\n    if count > 0\n        point = Point(count, 0)\n    end\n",
+        "    late = function ()\n        point = Point(5, 0)\n        return point.x\n    end\n    return late\nend"])
+    newest = give_definitions(server, changed)
+    check_refused_update(server, 2, newest, [show_old_entry("Point", 1, ["late.point"])])
+    ask_forget(server, ["late"])
+    check_updated(server, 2, newest)
+    check_instance_code(server, "late = make_late(0)\nlate()", "5")
+    end_test_server(server)
+    return true
+end
+
+const CHAIN_PROGRAM = """
+    mutable struct Row
+        size::Int
+    end
+    struct Link
+        next::Any
+    end
+    function make_chain(count::Int)
+        chain = Link(Row(1))
+        for index in 2:count
+            chain = Link(chain)
+        end
+        return chain
+    end
+    """
+
+# The place of a value behind 100 fields has the first and the last of them.
+function test_update_shows_long_place_with_gap()
+    declares(outside_effect)
+    server = start_updated_instance(CHAIN_PROGRAM)
+    check_passing_run(server, "chain = make_chain(100)\nnothing")
+    newest = give_definitions(server, "mutable struct Row\n    size::Float64\nend\nfunction make_chain(count::Int)\n    chain = Link(Row(1.0))\n    for index in 2:count\n        chain = Link(chain)\n    end\n    return chain\nend")
+    part = String[]
+    for index in 1:20
+        push!(part, ".next")
+    end
+    path = join_texts(part, "")
+    check_refused_update(server, 2, newest, [show_old_entry("Row", 1, [combine_texts(["chain", path, " ⋯ 60 parts ⋯ ", path])])])
+    end_test_server(server)
+    return true
+end
+
+# --------------------------------------------------------------------------------------------------- empty arrays, and types that are gone
+
+const ELEMENTS_PROGRAM = """
+    mutable struct Shape
+        width::Int
+    end
+    struct Point
+        x::Int
+    end
+    struct Row
+        size::Int
+    end
+    """
+
+# An empty array refuses an update when its elements get another memory: addresses in the place of fields, and the other way.
+function test_update_refuses_empty_array_with_other_elements()
+    declares(outside_effect)
+    server = start_updated_instance(ELEMENTS_PROGRAM)
+    check_passing_run(server, "shapes = Shape[]\npoints = Point[]\nrows = Row[]\nnothing")
+    newest = give_definitions(server, "struct Shape\n    width::Int\nend\nmutable struct Point\n    x::Int\nend")
+    check_refused_update(server, 2, newest, [show_old_entry("Vector{Shape}", 1, ["shapes"]), show_old_entry("Vector{Point}", 1, ["points"])])
+    ask_forget(server, ["shapes", "points"])
+    check_updated(server, 2, newest)
+    check_instance_code(server, "push!(rows, Row(3))\nrows[1].size", "3")
+    end_test_server(server)
+    return true
+end
+
+const GONE_BRACES_PROGRAM = """
+    struct Card
+        size::Int
+    end
+    struct Box{T}
+        count::Int
+    end
+    struct Holder{T}
+        value::T
+    end
+    function hold(value::Any)
+        return value
+    end
+    """
+
+# A struct in braces that is gone refuses an update as long as a value has it in its type.
+function test_update_refuses_gone_struct_in_braces()
+    declares(outside_effect)
+    server = start_updated_instance(GONE_BRACES_PROGRAM)
+    check_passing_run(server, "box = Box{Card}(1)\nhidden = hold(Box{Card}(2))\nholder = hold(Holder{Card}(Card(3)))\nother = Box{Int}(4)")
+    newest = read_number_field(change_good(server, "main", "delete", ["Card"], ""), "program")
+    check_refused_update(server, 2, newest, [show_old_entry("Box{Card}", 2, ["box", "hidden"]), show_old_entry("Holder{Card}", 1, ["holder"]),
+        show_old_entry("Card", 1, ["holder.value"])])
+    ask_forget(server, ["box", "hidden", "holder"])
+    check_updated(server, 2, newest)
+    check_instance_code(server, "hold(other).count", "4")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------- closures of each kind of method
+
+const KINDS_PROGRAM = """
+    struct Card
+        size::Int
+    end
+    struct Held{T}
+        count::Int
+    end
+    struct Cell{T}
+        compute::Function
+        function Cell{T}(value::T) where {T}
+            return new(() -> value)
+        end
+    end
+    function make_reader(value::T) where {T}
+        return () -> T
+    end
+    function make_adder(value::T, count::Int) where {T}
+        return (other::Int) -> other + count
+    end
+    function make_default(count::Int, compute::Function = () -> 40)
+        return compute
+    end
+    function make_keyword(count::Int; step::Int = 2)
+        return () -> count + step
+    end
+    function wrap(value::T) where {T}
+        return Held{T}(1)
+    end
+    function double(value::Int)
+        return 2 * value
+    end
+    function hold(value::Any)
+        return value
+    end
+    """
+
+const KINDS_CODE = "reader = hold(make_reader(Card(1)))\nnested = hold(make_reader(Held{Card}(1)))\nadder = hold(make_adder(Card(1), 5))\ncell = hold(Cell{Int}(7).compute)"
+const MORE_KINDS_CODE = "chosen = hold(make_default(3))\nkeyword = hold(make_keyword(3))\nheld = hold(wrap(double))\nother = hold(make_reader(1))"
+const KINDS_QUESTION = "(reader(), nested(), adder(1), cell(), chosen(), keyword())"
+
+# The definitions of the newer closures: a field more for `Card`, and other code in each closure.
+function write_newer_kinds(adder::String, cell::String, keyword::String, type_parameters::String)::String
+    return combine_texts(["struct Card\n    size::Int\n    color::Int\nend\nfunction make_adder(value::T, count::", type_parameters,
+        "\n    return (other::Int) -> ", adder, "\nend\nstruct Cell{T}\n    compute::Function\n    function Cell{T}(value::T) where {T}\n        return new(() -> ", cell,
+        ")\n    end\nend\nfunction make_default(count::Int, compute::Function = () -> 140)\n    return compute\nend\nfunction make_keyword(count::Int; step::Int = 2)\n    return () -> ",
+        keyword, "\nend"])
+end
+
+const NEWER_KINDS = write_newer_kinds("other + count + 100", "[value]", "count + step + 100", "Int) where {T}")
+
+function start_kinds_instance()::TestServer
+    server = start_updated_instance(KINDS_PROGRAM)
+    check_passing_run(server, KINDS_CODE)
+    check_passing_run(server, MORE_KINDS_CODE)
+    return server
+end
+
+# The closures keep only the type `Card`, so another layout lets them stay, and each one has the code of now. Closures with other variables are old.
+function test_update_gives_closures_of_each_kind_code_of_now()
+    declares(outside_effect)
+    server = start_kinds_instance()
+    check_instance_code(server, KINDS_QUESTION, "(Card, Held{Card}, 6, 7, 40, 5)")
+    newest = give_definitions(server, NEWER_KINDS)
+    check_updated(server, 2, newest)
+    check_instance_code(server, KINDS_QUESTION, "(Card, Held{Card}, 106, [7], 140, 105)")
+    other = give_definitions(server, write_newer_kinds("other", "1", "count", "Int) where {T}"))
+    check_refused_update(server, newest, other, [show_old_entry("closure 1 of make_adder(Any, Int) where {Card}", 1, ["adder"]),
+        show_old_entry("closure 1 of Cell{#1}(#1) where {Int}", 1, ["cell"]), show_old_entry("closure 1 of make_keyword(Int; step::Int)", 1, ["keyword"])])
+    end_test_server(server)
+    return true
+end
+
+# A closure of a method that has one type parameter more now.
+function test_update_refuses_closure_of_method_with_more_type_parameters()
+    declares(outside_effect)
+    server = start_kinds_instance()
+    newest = give_definitions(server, write_newer_kinds("other + count + 100", "[value]", "count + step + 100", "S) where {T,S<:Int}"))
+    check_refused_update(server, 2, newest, [show_old_entry("closure 1 of make_adder(Any, Int) where {Card}", 1, ["adder"])])
+    end_test_server(server)
+    return true
+end
+
+# The new name of a type in the name of a closure, and then types that are gone.
+function test_update_finds_closures_of_types_that_are_gone()
+    declares(outside_effect)
+    server = start_kinds_instance()
+    renamed = read_number_field(change_good(server, "main", "rename", ["Card", "Sheet"], ""), "program")
+    check_updated(server, 2, renamed)
+    check_instance_code(server, "(reader(), nested())", "(Sheet, Held{Sheet})")
+    newest = renamed
+    for name in ["Sheet", "double(Int)", "make_default", "Cell"]
+        answer = change_branch(server, "main", "delete", [name], "")
+        check_parts(answer.text, ["\"change\": \"removed\""])
+        newest = read_number_field(answer.text, "program")
+    end
+    check_refused_update(server, renamed, newest, [show_old_entry("closure 1 of make_adder(Any, Int) where {Sheet}", 1, ["adder"]),
+        show_old_entry("closure 1 of Cell{#1}(#1) where {Int}", 1, ["cell"]), show_old_entry("Held{typeof(double)}", 1, ["held"]),
+        show_old_entry("closure 1 of make_reader(Any) where {Sheet}", 1, ["reader"]), show_old_entry("closure 1 of make_reader(Any) where {Held{Sheet}}", 1, ["nested"]),
+        show_old_entry("closure 1 of default make_default(Int)", 1, ["chosen"])])
+    ask_forget(server, ["reader", "nested", "adder", "held", "chosen", "cell"])
+    check_updated(server, renamed, newest)
+    check_instance_code(server, "(other(), keyword())", "(Int64, 5)")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------- new lines `precompile`
+
+const PRECOMPILE_UPDATE_PROGRAM = """
+    struct Cell{T}
+        value::T
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    function write_value(cell::Cell{T}) where {T}
+        return string("<", cell.value, ">")
+    end
+    function write_all(cells::Vector{Any})
+        text = ""
+        for cell in cells
+            text = string(text, write_value(cell))
+        end
+        return text
+    end
+    """
+
+# An update brings an instance the exact codes of a new line `precompile`, and takes them away with the line.
+function test_update_brings_and_takes_exact_codes()
+    declares(outside_effect)
+    server = start_updated_instance(PRECOMPILE_UPDATE_PROGRAM)
+    check_instance_code(server, "cells = Any[Cell{Int}(1), Cell{Any}(2), Cell{String}(\"three\")]\nwrite_all(cells)", "\"<1><2><three>\"")
+    lines = give_definitions(server, "precompile(write_value, (Cell{Int},))\nprecompile(write_value, (Cell{Any},))\n")
+    check_updated(server, 2, lines)
+    check_instance_code(server, "write_all(cells)", "\"<1><2><three>\"")
+    edited = give_definitions(server, "function write_value(cell::Cell{T}) where {T}\n    return string(\"[\", cell.value, \"]\")\nend\n")
+    check_updated(server, lines, edited)
+    check_instance_code(server, "write_all(cells)", "\"[1][2][three]\"")
+    # A method that wins for some of the types takes the calls away from the exact code.
+    won = give_definitions(server, "function write_value(cell::Cell{Int})\n    return \"one number\"\nend\n")
+    check_updated(server, edited, won)
+    check_instance_code(server, "write_all(cells)", "\"one number[2][three]\"")
+    change_good(server, "main", "delete", ["write_value(Cell{Int})"], "")
+    removed = read_number_field(change_good(server, "main", "delete", ["precompile(write_value, Cell{Int})"], ""), "program")
+    check_updated(server, won, removed)
+    check_instance_code(server, "write_all(cells)", "\"[1][2][three]\"")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------- addresses that C keeps
+
+const KEPT_ADDRESS_PROGRAM = """
+    mutable struct Row
+        size::Int
+    end
+    mutable struct Table
+        row::Row
+    end
+    struct Mark
+        place::Int
+    end
+    function make_table()
+        return Table(Row(1))
+    end
+    """
+
+# An address that C keeps refuses an update only when its value can not stay.
+function test_update_refuses_old_value_at_address_that_c_keeps()
+    declares(outside_effect)
+    server = start_updated_instance(KEPT_ADDRESS_PROGRAM)
+    check_passing_run(server, "table = make_table()\nfix_address!(table)\nnothing")
+    check_parts(ask_forget(server, ["table"]), ["\"forgotten\": [\"table\"]"])
+    floats = give_definitions(server, "struct Mark\n    place::Float64\nend")
+    check_updated(server, 2, floats)
+    newest = give_definitions(server, "mutable struct Row\n    size::Int\n    width::Int\nend\nfunction make_table()\n    return Table(Row(1, 2))\nend")
+    check_refused_update(server, floats, newest, [show_old_entry("Row", 1, ["an address that C keeps: Table.row"])])
+    end_test_server(server)
+    return true
+end
+
+const ADDRESS_WORD_PROGRAM = """
+    struct Mark
+        place::Float64
+    end
+    const LIBC = "libc.so.6"
+    function get_address(marks::Vector{Mark})
+        return ccall((:memmove, LIBC), Ptr{Mark}, (Ptr{Mark}, Ptr{Mark}, Int), marks, marks, 0)
+    end
+    """
+
+# An address in a variable keeps the array that has it, and the array has no other name.
+function test_update_refuses_array_that_only_address_keeps()
+    declares(outside_effect)
+    server = start_updated_instance(ADDRESS_WORD_PROGRAM)
+    check_passing_run(server, "address = get_address([Mark(1.0), Mark(2.0)])\nnothing")
+    newest = give_definitions(server, "struct Mark\n    place::Int\nend")
+    check_refused_update(server, 2, newest, [show_old_entry("Vector{Mark}", 1, ["a word of address"])])
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------- closures of requests
+
+const VISIT_PROGRAM = """
+    struct Cell
+        compute::Function
+    end
+    function double(value::Int)
+        return 2 * value
+    end
+    function keep(f::Function, values::Vector{Int})
+        kept = Int[]
+        for value in values
+            is_kept = f(value)
+            if is_kept isa Bool && is_kept
+                push!(kept, value)
+            end
+        end
+        return kept
+    end
+    function visit(f::Function, values::Vector{Int})
+        for value in values
+            f(value)
+        end
+    end
+    function add_cell!(cells::Vector{Cell}, f::Function)
+        push!(cells, Cell(f))
+        return length(cells)
+    end
+    """
+
+function start_visit_instance()::TestServer
+    server = start_updated_instance(VISIT_PROGRAM)
+    check_passing_run(server, "values = [3, 1, 4, 1, 5]\nlimit = 2")
+    return server
+end
+
+# A request can have closures, also with `do`, and a variable that a request shares with a closure is one that it gives back.
+function test_request_has_closures_and_shares_variables()
+    declares(outside_effect)
+    server = start_visit_instance()
+    check_instance_code(server, "keep((x::Int) -> x > limit, values)", "[3, 4, 5]")
+    check_instance_code(server, "keep(values) do x::Int\n    return x < limit\nend", "[1, 1]")
+    check_instance_code(server, "total = 0\nvisit(values) do value::Int\n    total = total + value\nend\ntotal", "14")
+    check_answer(server, "visit(values) do value::Int\n    total = total + value\nend", ["\"outcome\": \"passed\"", "\"changed\": [\"total\"]"])
+    check_instance_code(server, "total", "28")
+    end_test_server(server)
+    return true
+end
+
+# A closure keeps the value that a variable has now, and the box of a shared variable stays with the closure.
+function test_variable_keeps_closure_over_requests()
+    declares(outside_effect)
+    server = start_visit_instance()
+    check_instance_code(server, "add = (x::Int) -> x + limit", "closure 1 of a request")
+    check_instance_code(server, "limit = 10\nadd(1)", "3")
+    check_instance_code(server, "twice = (x::Int) -> add(add(x))\ntwice(1)", "5")
+    check_instance_code(server, "twice(1)", "5")
+    check_instance_code(server, "count = 0\nstep = () -> begin\n    count = count + 1\n    return count\nend\nstep()\nstep()\ncount", "2")
+    check_instance_code(server, "step()", "3")
+    check_instance_code(server, "step()", "4")
+    check_instance_code(server, "count", "2")
+    end_test_server(server)
+    return true
+end
+
+# A local function is a variable of the instance, and a later request can define it again.
+function test_local_function_of_request_stays_and_changes()
+    declares(outside_effect)
+    server = start_visit_instance()
+    check_passing_run(server, "function grow(x::Int)\n    return x + 1\nend")
+    check_instance_code(server, "grow(1)", "2")
+    check_instance_code(server, "function grow(x::Int)::Int\n    if x > 100\n        return x\n    end\n    return grow(3 * x)\nend\ngrow(5)", "135")
+    check_instance_code(server, "grow(200)", "200")
+    end_test_server(server)
+    return true
+end
+
+# A closure that uses a closure of an older request holds the text of both, so a long chain has an end, and the last good one still works.
+function test_chain_of_closures_of_requests_has_end()
+    declares(outside_effect)
+    server = start_updated_instance(VISIT_PROGRAM)
+    check_passing_run(server, "next_0 = (x::Int) -> x")
+    last_good = 0
+    failed = ""
+    for index in 1:16
+        code = combine_texts(["next_", make_number_text(index), " = (x::Int) -> next_", make_number_text(index - 1), "(x) + 1"])
+        answer = send_request(server, ["evaluate", "a", "-"], code).text
+        if !has_text_part(answer, "\"outcome\": \"passed\"")
+            failed = answer
+            break
+        end
+        last_good = index
+    end
+    if last_good < 8 || last_good >= 16
+        error(combine_texts(["the chain ends at ", make_number_text(last_good), ": ", failed]))
+    end
+    check_parts(failed, ["the text of the request and of the older requests whose closures it uses is too long for a closure; write a function in the program"])
+    check_instance_code(server, combine_texts(["next_", make_number_text(last_good), "(1)"]), make_number_text(last_good + 1))
+    end_test_server(server)
+    return true
+end
+
+# Fill the cells with closures of four requests, one with a text that has signs of a text.
+function fill_cells(server::TestServer)::Bool
+    check_passing_run(server, "limit = 10\ncells = Cell[]")
+    check_instance_code(server, "add_cell!(cells, (x::Int) -> double(x))", "1")
+    check_instance_code(server, "add_cell!(cells, (x::Int) -> x + limit)", "2")
+    check_instance_code(server, "add_cell!(cells, double)", "3")
+    check_instance_code(server, "add_cell!(cells, (x::Int) -> \"{(, x\")", "4")
+    return true
+end
+
+const CELLS_QUESTION = "(cells[1].compute(4), cells[2].compute(4), cells[3].compute(4), cells[4].compute(4))"
+
+# An update gives each closure of a request the code of the newer program.
+function test_update_gives_closures_of_requests_code_of_now()
+    declares(outside_effect)
+    server = start_visit_instance()
+    check_passing_run(server, "add = (x::Int) -> x + limit\ntwice = (x::Int) -> add(add(x))\ncount = 0\nstep = () -> begin\n    count = count + 1\n    return count\nend")
+    check_passing_run(server, "function grow(x::Int)::Int\n    if x > 100\n        return x\n    end\n    return grow(3 * x)\nend")
+    fill_cells(server)
+    check_instance_code(server, CELLS_QUESTION, "(8, 14, 8, \"{(, x\")")
+    newest = give_definitions(server, "function double(value::Int)\n    return 20 * value\nend")
+    check_updated(server, 2, newest)
+    check_instance_code(server, CELLS_QUESTION, "(80, 14, 80, \"{(, x\")")
+    check_instance_code(server, "twice(1) + step() + grow(5)", "141")
+    broken = read_number_field(change_branch(server, "main", "set", String[], "function double(value::Int)\n    return 2 * other\nend").text, "program")
+    check_refusal(send_request(server, ["update", "a"], ""), "the update can not compare closure 1 of a request, because the request calls double(Int), which can not run")
+    check_instance_code(server, CELLS_QUESTION, "(80, 14, 80, \"{(, x\")")
+    answer = change_branch(server, "main", "delete", ["double(Int)"], "")
+    check_parts(answer.text, ["\"change\": \"removed\""])
+    last = read_number_field(answer.text, "program")
+    check_refused_update(server, newest, last, [show_old_entry("closure 1 of a request", 1, ["cells[1].compute"]), show_old_entry("typeof(double)", 1, ["cells[3].compute"])])
+    ask_forget(server, ["cells"])
+    check_updated(server, newest, last)
+    check_instance_code(server, "twice(1) + step() + grow(5)", "142")
+    end_test_server(server)
+    return true
+end
+
+# The errors of a closure in a request, and the fault of one.
+function test_request_answers_errors_and_fault_of_closure()
+    declares(outside_effect)
+    server = start_visit_instance()
+    check_answer(server, "keep((x::Int) -> other, values)", ["\"errors\": [{\"line\": 1, \"message\": \"there is no variable or constant other\"}]"])
+    check_answer(server, "count = 1\nkeep(values) do x::Int\n    count = \"a\"\n    return true\nend", ["\"errors\": [{\"line\": 3, \"message\": \"count is Int, the value gives String; write `count::Any = …` at its first value\"}]"])
+    check_instance_code(server, "visit((x::Int) -> error(\"no\"), values)", "no")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------- names of types, and computed constants
+
+# A value in a place of the type `Any` prints the name that its struct has now, also when no request names the type.
+function test_update_gives_value_of_any_new_name_of_type()
+    declares(outside_effect)
+    server = start_updated_instance("struct Card\n    size::Int\nend\nfunction hold(value::Any)\n    return value\nend")
+    check_passing_run(server, "held = hold(Card(1))\nnothing")
+    renamed = read_number_field(change_good(server, "main", "rename", ["Card", "Sheet"], ""), "program")
+    check_updated(server, 2, renamed)
+    check_instance_code(server, "held", "Sheet(1)")
+    end_test_server(server)
+    return true
+end
+
+const CONSTANT_UPDATE_PROGRAM = """
+    function make_limit()
+        return 5
+    end
+    const LIMIT = make_limit()
+    function read_limit()
+        return LIMIT
+    end
+    """
+
+# The instance computes a constant again when the code that computed it changed.
+function test_update_computes_constant_again()
+    declares(outside_effect)
+    server = start_updated_instance(CONSTANT_UPDATE_PROGRAM)
+    check_instance_code(server, "read_limit()", "5")
+    newest = give_definitions(server, "function make_limit()\n    return 6\nend")
+    check_updated(server, 2, newest)
+    check_instance_code(server, "read_limit()", "6")
+    end_test_server(server)
+    return true
+end
+
+const MADE_BRACES_PROGRAM = """
+    abstract type Shape end
+    struct Box <: Shape
+        side::Int
+    end
+    struct Held{T}
+        count::Int
+    end
+    mutable struct Frame
+        held::Held{<:Shape}
+    end
+    function make_frame()
+        return Frame(Held{Box}(1))
+    end
+    """
+
+# The instance has a value of `Held{Box}` and no request names `Box`, so the type itself says that its place can not hold it.
+function test_update_refuses_type_in_braces_that_no_request_names()
+    declares(outside_effect)
+    server = start_updated_instance(MADE_BRACES_PROGRAM)
+    check_passing_run(server, "frame = make_frame()\nnothing")
+    # `make_frame` has an error in the newer program.
+    newest = read_number_field(change_branch(server, "main", "set", String[], BOX_ALONE).text, "program")
+    check_refused_update(server, 2, newest, [show_old_entry("Held{Box}", 1, ["frame.held"])])
+    end_test_server(server)
+    return true
+end
