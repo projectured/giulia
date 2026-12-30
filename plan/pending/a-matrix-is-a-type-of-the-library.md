@@ -334,6 +334,18 @@ If the sum is still more than 10 % slower, the work stops, and the owner decides
 - [ ] *Part 4:* one check for each element, and the measure against Julia.
 - [ ] *Part 5:* the random comparison with 10,000 calls, the code of the four files of the editor, the documents and the decision.
 
+**A fault of `main` that the tests of this step found.** Fault 394: the compiler ends with an exception for an `IOContext` around an output whose type nobody knows.
+
+```julia
+function show_short(io, x::Int)
+    show(IOContext(io, :limit => true), x)         # the print of the language has no function %add_key(Any, Symbol, Bool)
+    return nothing
+end
+```
+
+With `io::IO` the function compiles, and in Julia both work. `sprint(io -> show(IOContext(io, :limit => true), x))` has the same fault. The code of the editor has the form at four places. The repair waits for a word of the owner. The tests of this step use
+`repr(x; context = IOContext(IOBuffer(), :limit => true))`.
+
 ### A computed number in a type
 
 An own package for units needs a type that a method computes from two others:
