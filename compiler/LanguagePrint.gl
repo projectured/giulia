@@ -411,7 +411,7 @@ const PRINT_FUNCTIONS = """
         if io isa IO
             if context isa IO
                 return take_keys(io, context)
-            elseif is_pair_name(type_name(context))
+            elseif is_pair_name(string(type_name(context)))
                 stop_at_missing_form("the keys of an `IOContext` need the sign `=>` in its brackets, as in `IOContext(io, :limit => true)`, and this pair is a value")
             end
         end
