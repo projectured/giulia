@@ -211,7 +211,8 @@ Each step lands after its own word of the owner, and step 1 does not land. **Ste
     The build of 12.4 s was the first search after the start of the server, so it read its data from the disk. Its processor time was 8.3 s.
   - **The first build of a store needs the same time as on `main`:** 245 and 240 s on `main`, 234 and 242 s on the branch, with 505, 485, 482 and 504 s of the processors. Both servers started with empty tables of answers. An earlier measure gave 249 and 254 s against 270 and 276 s. There, the server of the branch had
     dropped the old answers because the form of the store is new, and that of `main` had kept them, so it wrote fewer texts. So the first build after the land needs up to 27 s more, one time for each store.
-  - **20 random edits of the whole editor,** each with a complete build beside it, with the last form of the table (c2cb0951f, load about 15): all files have the same bytes. Three pairs of builds at the same time on two branches gave the same bytes too.
+  - **20 random edits of the whole editor,** each with a complete build beside it, with the last form of the table (c2cb0951f, load about 15): all files have the same bytes. Three pairs of builds at the same time on two branches gave the same bytes too: each build wrote a new file and ended with exit code 0. The build of a program with an error (a tuple type with 5 numbers in the place of 4)
+    ends with the same text as on `main`, and it writes no file.
 
     | The edits | Builds | The time |
     | --- | --- | --- |
