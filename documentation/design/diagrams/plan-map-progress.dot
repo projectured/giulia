@@ -29,7 +29,7 @@ digraph plan_map_progress {
   O [label="Copy between two stores\n1 of 6 done", group=O];
   CO [label="A collect changes\nno program that stays\n1 of 4 done", group=CO];
   CT [label="Converter is a\ntool of Giulia\n1 of 5 done", group=CT];
-  LE [label="An edit loses no\nedit of another agent\n0 of 4 done", group=LE];
+  LE [label="An edit loses no\nedit of another agent\n3 of 4 done", group=LE];
   NV [label="Names, namespaces\nand versions\n0 of 8 done", group=NV];
   Q [label="Small merge\n5 of 6 done", group=Q];
   U [label="Common program\nof a team\n3 of 6 done", group=U];
@@ -58,6 +58,9 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  LE3 [label="3 · documents", group=LE];
+  LE2 [label="2 · program of\nthe agent", group=LE];
+  LE1 [label="1 · test", group=LE];
   BC3 [label="3 · list of the\nfunctions stays", group=BC];
   BC2 [label="2 · texts and\nnames stay", group=BC];
   MX1 [label="1 · number as a\ntype parameter", group=MX];
@@ -186,14 +189,12 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  NV3 [label="3 · namespaces\nin the store\n(in work)", group=NV];
   E5 [label="5 · threads\n(designed, 1 of its\n8 parts in work)", group=E];
   GA2 [label="2 · count of the\nplaces, and the\nfirst (in work)", group=GA];
-  TL2 [label="2 · jobs at\nGitHub\n(in work)", group=TL];
+  TL2 [label="2 · jobs at\nGitHub\n(in use, proof runs)", group=TL];
   JT3 [label="3 · run of\neach night\n(in work)", group=JT];
   NV2 [label="2 · versions\n(in work)", group=NV];
-  LE1 [label="1 · test\n(in work)", group=LE];
-  LE2 [label="2 · program of\nthe agent\n(in work)", group=LE];
-  LE3 [label="3 · documents\n(in work)", group=LE];
   MX2 [label="2 · matrix\n(in work)", group=MX];
   TC3 [label="3 · set and\ntest use it\n(in work)", group=TC];
   N5 [label="5 · tests of\nthe server\n(in work)", group=N];
@@ -220,7 +221,7 @@ digraph plan_map_progress {
   C3 [label="3 · exceptions\n4 of 6 parts done\n(the proof, later)", group=C];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
 
-  A2 [label="2 · values\n5 of 7 parts done,\n6 without half of 6.2", group=A];
+  A2 [label="2 · values\n6 of 7 parts done", group=A];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
@@ -233,7 +234,6 @@ digraph plan_map_progress {
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   O2 [label="2 · identifier\nof a store\n(after the names)", group=O];
-  NV3 [label="3 · namespaces\nin the store", group=NV];
   LE4 [label="4 · number in\nplace of a branch", group=LE];
   CT2 [label="2 · one place\nin ProjecturEd", group=CT];
   CT3 [label="3 · converter\ncomes here", group=CT];
