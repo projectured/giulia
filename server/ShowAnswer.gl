@@ -300,8 +300,8 @@ function list_old_callers!(old::OldReachedLists, slot::Int)
     return callers.numbers
 end
 
-# The callers of each slot whose code the compiler makes without a tree, such as `type State` and `called ::(State, Any)`, and those of `language %placed(Type, Any)`, which changes the value of a place
-# that only the run finds. No question leads from such a slot back to its callers, so they come from the answers about each function of the program.
+# The callers of each slot whose code the compiler makes without a tree, such as `type State` and `called ::(State, Any)`, those of the code of a closure, and those of `language %placed(Type, Any)`,
+# which changes the value of a place that only the run finds. No question leads from such a slot back to its callers, so they come from the answers about each function of the program.
 mutable struct MadeCallers
     is_known::Bool
     callers::SlotLists
@@ -326,15 +326,15 @@ function find_made_callers!(made::MadeCallers, bound::BoundProgram)
     end
     while length(waiting) > 0
         slot = pop!(waiting)
-        is_made = has_made_code(names, slot)
-        if is_made
+        is_between = is_between_functions(names, slot)
+        if has_made_code(names, slot)
             called_slots = read_code_slots(program, find_question_text!(program, ASK_CODE, slot))
         else
             called_slots = read_reached_slots(program, find_question_text!(program, ASK_FUNCTION, slot))
         end
         for called in called_slots
             if called != slot && !is_c_slot(names, called)
-                if is_made || has_made_code(names, called) || called == change_slot
+                if is_between || is_between_functions(names, called) || called == change_slot
                     add_to_slot_list!(made.callers, called, slot)
                 end
                 if find_value(seen, called) == 0
@@ -344,6 +344,11 @@ function find_made_callers!(made::MadeCallers, bound::BoundProgram)
             end
         end
     end
+end
+
+# Whether a slot stands between a function and what the function reaches: a slot without a tree, or the code of a closure, which is a part of its function.
+function is_between_functions(names::TextTable, slot::Int)
+    return has_made_code(names, slot) || is_closure_slot(names, slot)
 end
 
 # The slots without a definition that the definitions of a program need now, directly or through each other. An edit can leave the answer about another one in the store, with
@@ -436,7 +441,7 @@ function list_needed_made_slots(program::Program, slot::Int)
     return needed
 end
 
-# The functions that reach a slot through slots whose code the compiler makes.
+# The functions that reach a slot through slots whose code the compiler makes and through their closures.
 function list_made_callers(made::MadeCallers, names::TextTable, slot::Int)
     callers = Int[]
     waiting = [slot]
@@ -445,7 +450,7 @@ function list_made_callers(made::MadeCallers, names::TextTable, slot::Int)
         for caller in get_slot_list(made.callers, pop!(waiting))
             if find_value(seen, caller) == 0
                 set_value!(seen, caller, 1)
-                if has_made_code(names, caller)
+                if is_between_functions(names, caller)
                     push!(waiting, caller)
                 else
                     push!(callers, caller)

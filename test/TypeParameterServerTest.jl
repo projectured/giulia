@@ -1334,6 +1334,53 @@ end
     end
 end
 
+# No answer about a function says where it puts a value of a struct into the place of an open type, so the check walks through the descriptions of the types that the code names.
+@testset "an error in a general code that only the call of a struct reaches stands in the method, in both servers" begin
+    start = """
+        struct Row{T}
+            items::Vector{T}
+        end
+        struct Taker
+            place::Int
+        end
+        struct Holder
+            name::String
+            taker::Taker
+        end
+        function open_it(value)::Any
+            return value
+        end
+        """
+    general = "function (taker::Taker)(row::Row{T})::Int where {T}\n    keeps(no_outside_effect)\n    return row.items[taker.place]\nend\n"
+    number = "function (taker::Taker)(number::Int)\n    return number\nend\n"
+    exact = "function test_open()\n    return Taker(2)(Row([1, 2])) == 2\nend\n"
+    found = "for a call that selects in the run: "
+    is_blocked(answer) = contains(answer, "\"blocked\": [{\"test\": \"test_open()\", ") && !contains(answer, "fault in the server")
+    is_good(answer) = contains(answer, "\"errors\": [], \"blocked_count\": 0, ") && contains(answer, "\"passed\": 1, ")
+    write_test(first, call) = "function test_open()\n    chosen = $first\n    return $call(Row([1, 2])) == 2\nend\n"
+    with_both_servers() do ask
+        @test is_good(ask("set"; input = start * general * exact))
+        for (first, call) in ("open_it(Taker(2))" => "chosen", "open_it(Holder(\"first\", Taker(2)))" => "chosen.taker", "open_it([Taker(2)])" => "chosen[1]", "() -> open_it(Taker(2))" => "chosen()")
+            answer = ask("set"; input = write_test(first, call))
+            @test (first, contains(answer, found), contains(answer, "\"blocked_count\": 1, ")) == (first, true, true)
+            @test (first, is_blocked(ask("test"))) == (first, true)
+            # The general code stands in the store now, and the exact call does not need it.
+            @test (first, is_good(ask("set"; input = exact))) == (first, true)
+        end
+        # The function `use_it` has the value only as a default value, and it is itself only a value.
+        answer = ask("set"; input = "function use_it(row, by = Taker(2))\n    return by(row)\nend\n" * write_test("open_it(use_it)", "chosen"))
+        @test contains(answer, found) && is_blocked(ask("test"))
+    end
+    # The method with type parameters comes after the function that has the value, and goes again.
+    with_both_servers() do ask
+        @test is_good(ask("set"; input = start * number * "function test_open()\n    chosen = open_it(Taker(2))\n    return chosen(7) == 7\nend\n"))
+        answer = ask("set"; input = general)
+        @test contains(answer, found) && contains(answer, "\"blocked_count\": 1, ")
+        @test is_blocked(ask("test"))
+        @test is_good(ask("delete", "(::Taker)(Row)"))
+    end
+end
+
 # The random comparison `histories` of `run-comparisons.jl` does such edits with much work.
 @testset "after an edit, an older slot of a method blocks no function, and each blocked test has an error" begin
     mktempdir() do folder

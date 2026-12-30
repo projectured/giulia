@@ -3052,9 +3052,11 @@ What the language has for open values then does the work: a field by its name, a
     general code in the answers of its callers. A new method would then change the answer about each function that can select it. *Rejected:* ask which calls of now can select the code. A new program asks for no general code of a method that has
     an error, and the store can still have one, so `histories` found 9 of 900 states where a branch with a history listed one error more than a new one. *Rejected:* the same rule for exact codes. Their errors wait while another definition blocks
     their callers.
-  - *Open: the same for a function that is a value (fault 97),* as in `chosen = open_it(get_item)` and `chosen(row)`, when no other call reaches the general code. The function that has the value reads no answer about the general code, so the answer to the
-    edit has no error and blocks nothing, and the test ends with "a fault in the server: the machine code of get_item(Row, Int) where {*}: the machine code has no function". The check must ask for the general codes behind each function that is a value,
-    in both servers, also after an edit that adds a method.
+  - *The same for a function that is a value (fault 97),* as in `chosen = open_it(get_item)` and `chosen(row)`, when no other call reaches the general code. The repair of fault 177 on 2026-12-27 covers it: a check asks for the errors behind a
+    call that the run selects.
+  - *The same for a value of a struct with a call (fault 100),* as in `chosen = open_it(Taker(2))` and `chosen(row)`. The repair of fault 177 covers it, except for a closure that makes the value, as in `chosen = () -> open_it(Taker(2))`. The
+    search for the functions that reach an error stopped at the code of the closure, so the answer to the edit counted no blocked function, and the test ended with "a fault in the server". The code of a closure is a part of its function, so the
+    search in the server (`list_made_callers`) goes on through it.
   - *The source of the compiler calls no function that the compiler makes,* such as `==` of two arrays, because its own build knows only the slots of definitions. The build names such a call now.
   - *What the merge with the branch `tuples-of-each-length` must do,* from its session on 2026-12-24: `select_method` gives a function that throws the `MethodError` when no method fits, so `find_winner` gives -2 for
     two methods without a winner, and `stop_selection` is `write_selection_reason`. The number of the methods in a block is `methods[0] & (LANGUAGE_MARK - 1)`, and the bit 34 is `CALLED_MARK`. `Tuple` is an abstract
