@@ -87,7 +87,7 @@ function add_changed_slots!(program::Program, slots::ExecutableSlots, changed::V
     while index < length(waiting)
         index = index + 1
         slot = waiting[index]
-        if index > length(changed) && !is_plain_slot(program.names, slot)
+        if index > length(changed) && !is_plain_slot(program.names, slot) || is_type_call_block(program.names, slot)
             return false
         end
         code = find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)

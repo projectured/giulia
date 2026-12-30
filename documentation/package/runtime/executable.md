@@ -151,8 +151,10 @@ rule adds a slot or a type:
   So the entries are in the file only when a code of the file has a call with keywords of a function that only the run knows. This code names the type of an empty tuple with names, and the builder reads this name (`add_keyword_entries!`).
 - **The constructors of a type need a call of a type that only the run knows,** such as `type(value)`. Each program that has `Label` as a value names the block `calls Label` with the entries of its constructors
   ([machine-code.md](../compiler/machine-code.md)), and few of them call a type. So the block waits until a code of the file has such a call. When a code also takes the type of a value that only the run knows, such as `typeof(value)`, each type with a
-  description in the file can come to the call, and each one gets its block (`add_type_blocks!`). The block `forms Box` of `kind{V}(value)` waits for a type before braces that only the run knows. The run of a test has the same rules
-  (`add_reached_slots!` in [TestRun.gl](../../../server/TestRun.gl)).
+  description in the file can come to the call, and each one gets its block (`add_type_blocks!`). The prints of the language take the type of a value only to show it, so they do not count. The block `forms Box` of `kind{V}(value)` waits
+  for a type before braces that only the run knows. The run of a test has the same rules (`add_reached_slots!` in [TestRun.gl](../../../server/TestRun.gl)).
+- **An entry of a type needs a call with its count of values.** With only `type(value)` in the program, the file has the entry `called Label(Any)`, and not `called Label(Any, Any)`. The code of a call names its count, as in
+  `calls of types with 2 values`. A list `type(values...)` has a branch for each count, so it names each one.
 - **`hasmethod` and the texts of the errors do not change.** The list of the methods of a call stays whole, and only the code of the methods is not there.
 - **An empty place of the table has code that ends the run.** `fill_empty_places` of [Executable.c](../../../runtime/Executable.c) puts it there, and the build counts the
   methods that it leaves out in the size of the table. No program comes there when the lists are right. When a run does, a value has a source that the builder does not know, and the run ends

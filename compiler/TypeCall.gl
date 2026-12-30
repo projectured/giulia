@@ -8,19 +8,24 @@
 #
 # The description of `Label` has the number of the slot `calls Label` in its first word, and the run process finds the block with it. The number alone does not bring the block into a
 # program. A code that has `Label` as a value names the slot too, and the block comes in when the program also has a call of a value that can be a type, whose code names the slot
-# `calls of types`. A code that takes the type of an open value, such as `typeof(value)`, names the slot `calls of each type`: then each type with a description has its block.
+# `calls of types` and one such as `calls of types with 2 values`. A code that takes the type of an open value, such as `typeof(value)`, names the slot `calls of each type`: then each type with a description has its block.
 # A type before braces that only the run knows, as in `kind{V}(value)`, needs the block `forms Box` too. The block `calls Box` has its number, and the block comes in when the code of such a
 # type names the slot `calls of types in braces`.
 const CALLS_SLOT_START = "calls "
 
-# The entries of these three slots hold nothing, because only the walk over the slots of a program reads their names.
+# The entries of the slots that start with this text hold nothing, because only the walk over the slots of a program reads their names. No type has a name with a space.
+const CALL_MARK_START = "calls of "
 const TYPE_CALL_SLOT = "calls of types"
 const EACH_TYPE_SLOT = "calls of each type"
 const BRACES_CALL_SLOT = "calls of types in braces"
 
 function is_type_call_mark(names::TextTable, slot::Int)
-    text = get_text(names, slot)
-    return text == TYPE_CALL_SLOT || text == EACH_TYPE_SLOT || text == BRACES_CALL_SLOT
+    return has_slot_start(names, slot, CALL_MARK_START)
+end
+
+# The mark `calls of types with 2 values`, for a call with a count of values. An executable has only the entries of a type for the counts of its calls.
+function get_counted_mark(names::TextTable, count::Int)
+    return get_number!(names, combine_texts([TYPE_CALL_SLOT, " with ", make_number_text(count), " values"]))
 end
 
 # Whether a slot is the block of the calls of a type, such as `calls Label`.
@@ -210,15 +215,32 @@ function holds_type_value(names::TextTable, type::Int)
     return false
 end
 
-# Note that the code calls a value of a type that can be a type, or that it takes the type of a value that only the run knows.
-function note_type_call!(checker::FunctionChecker, type::Int)
-    if type == NAME_ANY || holds_type_value(checker.program.names, type)
-        add_slot!(checker, get_number!(checker.program.names, TYPE_CALL_SLOT))
+# Note that the code calls a value of the type `type` with some values, when it can be a type. A call with keywords has the count -1.
+function note_type_call!(checker::FunctionChecker, type::Int, count::Int)
+    names = checker.program.names
+    if type == NAME_ANY || holds_type_value(names, type)
+        add_slot!(checker, get_number!(names, TYPE_CALL_SLOT))
+        if count >= 0
+            add_slot!(checker, get_counted_mark(names, count))
+        end
     end
 end
 
+# Note that the code takes the type of a value that only the run knows.
 function note_each_type!(checker::FunctionChecker)
-    add_slot!(checker, get_number!(checker.program.names, EACH_TYPE_SLOT))
+    if !shows_types(checker)
+        add_slot!(checker, get_number!(checker.program.names, EACH_TYPE_SLOT))
+    end
+end
+
+# Whether the function is one of the language that only shows or compares the types that it takes, such as `language show(IO, Any)`. The ones that give a type, such as `supertype(value)`, have it
+# as their written result.
+function shows_types(checker::FunctionChecker)
+    if !has_slot_start(checker.program.names, checker.slot, LANGUAGE_SLOT_START)
+        return false
+    end
+    result = checker.tree.children[2]
+    return result.kind == NODE_NONE || result.name != NAME_ANY && !holds_type_value(checker.program.names, result.name)
 end
 
 # ---------------------------------------------------------------------------------------------------------------------- a type whose braces only the run fills

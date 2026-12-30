@@ -3101,7 +3101,7 @@ end
 # the keywords, which is the last one of `values`. The code names the type of an empty tuple with names. So the builder of an executable sees that the program has such a call, and
 # keeps the entries for it (`add_keyword_entries!`).
 function write_keyword_call!(writer::LlvmWriter, node::Node, called::String, values::Vector{String})
-    note_type_call!(writer.checker, node.children[1].type)
+    note_type_call!(writer.checker, node.children[1].type, 0 - 1)
     get_type_number!(writer, make_type_of_values(writer.checker.program, Int[], Int[]))
     count = make_number_text(length(values))
     arguments = list_open_arguments!(writer, node, called, values, length(values) - 1)
@@ -3132,7 +3132,7 @@ end
 
 # The call of a value of an open type, whose code the run finds. `values` are the arguments in LLVM. The function gives a null address when it has no value.
 function write_open_call!(writer::LlvmWriter, node::Node, called::String, values::Vector{String})
-    note_type_call!(writer.checker, node.children[1].type)
+    note_type_call!(writer.checker, node.children[1].type, length(values))
     arguments = list_open_arguments!(writer, node, called, values, length(values))
     entry = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_FIND_ENTRY), "(ptr %table, ptr ", called, ", i64 ",
         make_number_text(length(node.children) - 1), ")"])

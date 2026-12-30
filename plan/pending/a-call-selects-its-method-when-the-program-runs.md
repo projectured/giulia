@@ -3550,6 +3550,19 @@ The build is on the branch `type-as-a-function`, since 2026-12-30. The points ar
 - **A list, `type(values...)` or `action(values...)`,** has a branch for each count up to 12. A longer list ends the run with a clear text.
 - **`kind{V}` is a value.** The check makes the call `%braces(kind, Any[V])` of it, and the run process answers it as each other question about a type. So `value isa kind{V}` works too, and each part in the braces can be an expression, as in `kind{typeof(value)}(value)`.
   The block `calls Box` ends with the slot of the block `forms Box`, which comes into a file only with such a type.
+- **A running instance keeps the numbers of the blocks** of the types that its variables can hold. So `types[1](2)` calls the constructors of the program of now, also after an update that adds the first constructor with this count.
+- **The prints of the language do not count as code that takes the type of a value.** They take it only to show it. Without this rule, a program that writes the text of an `ArgumentError` had the constructors of each type with a description, 28 kB for one document.
+
+**The size of an executable after the build,** measured on 2026-12-30 with the programs of [the table above](#the-size-of-an-executable), on `main` 1ed322adf and on the branch. The column *call* has one call `type(value)`, and the column *branches* a function with one branch for each type, as the
+converter writes it today. A program without a call of a type has the same bytes as on `main` in each row, to 64 bytes.
+
+| Types that can come | One field: no call, call, branches | Two own constructors: no call, call, branches | A document with checks: no call, call, branches |
+|---:|---:|---:|---:|
+| 1 | 347.5, 354.8, 363.5 kB | 347.6, 353.4, 364.7 kB | 347.8, 365.5, 364.6 kB |
+| 10 | 353.6, 362.5, 366.6 kB | 354.3, 370.4, 379.1 kB | 355.0, 382.5, 379.2 kB |
+| 50 | 363.1, 401.7, 382.0 kB | 366.3, 454.6, 453.0 kB | 369.6, 466.7, 449.3 kB |
+
+The call costs 6 to 18 kB for one type and 39 to 97 kB for 50, which is what the measure before the build said. Against the branches, it is between 11 kB smaller and 20 kB larger.
 
 **The calls that Giulia still refuses,** with the text that the user sees. A *gap* is a form that a later step closes, and a *rule* is a decision of Giulia.
 

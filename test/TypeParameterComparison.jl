@@ -1265,6 +1265,9 @@ const TYPE_CALLS = """
     end
     """
 
+"The types of values without their type parameters. Two methods whose types are equal then can have the same signature."
+forget_parameters(types) = replace.(types, r"\{[KP]\}" => "", r"^[KP]$" => "Any")
+
 """
 A struct with random fields and random constructors, as texts of definitions. A constructor in the struct makes a value from some of its arguments, and each other constructor gives a text with
 its place, and whether its type parameters are `Int` or `String`. None of these has the types of the fields, because Giulia gives this place to the constructor in the struct.
@@ -1281,7 +1284,7 @@ function make_called_struct(random, name)
     end
     constructors = map(1:rand(random, 0:3)) do place
         types = rand(random, CALLED_ARGUMENTS, rand(random, 1:3))
-        while replace.(types, "K" => "P") == fields
+        while forget_parameters(types) == forget_parameters(fields)
             types = rand(random, CALLED_ARGUMENTS, rand(random, 1:3))
         end
         filled = has_parameter && rand(random, 1:3) == 1 ? rand(random, ["{Int}", "{P}", "{P}", "{Any}"]) : ""

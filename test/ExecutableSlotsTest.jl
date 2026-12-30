@@ -936,6 +936,18 @@ const ENDS = """
                         end
                     end
 
+                    struct Wide
+                        count::Int
+                    end
+
+                    function Wide(first, second)
+                        return Wide(compute_first(first) + compute_second(second) + compute_third(second))
+                    end
+
+                    function make_two(type, first, second)::Any
+                        return type(first, second)
+                    end
+
                     $(join(("""
                     @noinline function compute_$name(count)::Int
                         result = 0
@@ -954,6 +966,12 @@ const ENDS = """
                 with_call, result = count_functions("type-with-call", "println(make_item(Slow, 1), make_item(Small, 1))")
                 @test result == (0, "Slow(63)<1>\n", "")
                 @test with_call >= other_type + 4 && with_call >= without_call + 4
+                # The constructor with two values is in the file only with a call with two values.
+                one_value, result = count_functions("type-with-one-value", "println(make_item(Wide, 1))")
+                @test result == (0, "Wide(1)\n", "")
+                two_values, result = count_functions("type-with-two-values", "println(make_two(Wide, 1, 2))")
+                @test result == (0, "Wide(65)\n", "")
+                @test two_values >= one_value + 4
             end
         end
     end

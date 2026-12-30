@@ -297,7 +297,7 @@ end
 # The marks in the code of a call of a value that can be a type, of a question for the type of an open value, and of a type before braces that only the run knows (`compiler/TypeCall.gl`).
 const TYPE_CALL_MARK, EACH_TYPE_MARK, BRACES_CALL_MARK = "calls of types", "calls of each type", "calls of types in braces"
 
-is_type_call_block(slot) = startswith(slot, "calls ") && !(slot in (TYPE_CALL_MARK, EACH_TYPE_MARK, BRACES_CALL_MARK))
+is_type_call_block(slot) = startswith(slot, "calls ") && !startswith(slot, "calls of ")
 
 "The marks that the code of a run must have before it needs the slot `slot`, which the code of `caller` names. A block with the constructors of a type waits for a call that can reach the type."
 function list_needed_marks(caller, slot)
