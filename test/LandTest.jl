@@ -1,9 +1,15 @@
-# The command that lands a branch, `.github/land.sh`, the jobs of an entry in the workflow, the start of the night run, `.github/start-night.sh`, the known causes of its differences, and the check of each day, `check-test-files.sh`. A repository in a folder stands for GitHub, and a
+# The command that lands a branch, `.github/land.sh`, the jobs of an entry in the workflow, the start of the night run, `.github/start-night.sh`, its jobs, the known causes of its differences, its record of the tests of Julia, and the check of each day, `check-test-files.sh`. A repository in a folder stands for GitHub, and a
 # program `gh` gives the results. An entry has no result while the file `held` names a file of its branch. An entry with a file `red` did not pass, and each
 # other one is green. The number of a run is its commit. The file `faulty` names the files of the branches whose runs have a red job before their end, and
 # `stopped` the runs that a command stopped, which GitHub refuses when there is a file `refused`. The command of a branch in the file `cut-off` gets no answer. For the check, a program `julia` gives the text of the file `answer`.
 
 load_helpers("KnownDifferences")
+
+"The files of the tool that compares two nights of the tests of Julia."
+module NightOfTests
+    using SHA: sha1
+    foreach(name -> include(joinpath(dirname(@__DIR__), "comparison", "julia-tests", "$name.jl")), ("TestRow", "TestLists", "TestReason", "TestRecord", "TestReport"))
+end
 
 const LAND_COMMAND, CHECK_COMMAND = joinpath(dirname(@__DIR__), ".github", "land.sh"), joinpath(@__DIR__, "check-test-files.sh")
 const SHARE_COMMAND = joinpath(dirname(@__DIR__), ".github", "share-work.jl")
@@ -326,6 +332,85 @@ end
         @test start_night(runs) == start
         @test isempty(start_night(runs, "--find"))
     end
+end
+
+@testset "a night has the tests of Julia, and a run by hand has them only by their name" begin
+    plan = match(r"^ +has_julia_tests=true.*?GITHUB_OUTPUT\"$"ms, read(joinpath(dirname(@__DIR__), ".github", "workflows", "night.yml"), String)).match
+    # The jobs of a run, and whether it has the tests of Julia. `night` is the number of an earlier night run of the day.
+    plan_night(; kind = "", event = "workflow_dispatch", night = "") = mktempdir() do folder
+        mkpath(joinpath(folder, ".github")), mkpath(joinpath(folder, "comparison"))
+        write(joinpath(folder, "comparison", "compare.jl"), "    reader = (; file = \"ReaderComparison\")\n    var\"julia-tests\" = (; file = \"JuliaTestsComparison\")\n")
+        for (path, text) in (".github/start-night.sh" => "echo $night", "julia" => "echo '[{\"name\": \"store\", \"kind\": \"store\", \"skipped\": 0}]'")
+            write(joinpath(folder, path), "#!/bin/bash\n$text\n")
+            chmod(joinpath(folder, path), 0o755)
+        end
+        output = joinpath(folder, "output")
+        run(pipeline(addenv(Cmd(`bash -euo pipefail -c $plan`; dir = folder), "PATH" => "$folder:$(ENV["PATH"])", "KIND" => kind, "SEED" => "", "EVENT" => event,
+                            "GITHUB_OUTPUT" => output, "GITHUB_STEP_SUMMARY" => joinpath(folder, "summary")); stdout = devnull))
+        answers = Dict(split(line, '='; limit = 2) for line in eachline(output))
+        [found[1] for found in eachmatch(r"\"name\":\"([a-z-]+)\"", answers["jobs"])], answers["has_julia_tests"] == "true"
+    end
+    all_jobs = ["store", "reader", "faults", "clone"]
+    @test plan_night() == plan_night(; event = "schedule") == (all_jobs, true)
+    @test plan_night(; event = "schedule", night = "5") == ([], false)
+    @test plan_night(; kind = "julia-tests") == ([], true)
+    @test plan_night(; kind = "store") == (["store"], false)
+end
+
+@testset "a night compares the tests of Julia with the last night that has a record" begin
+    make_artifact(run; branch = "main", repository = 1, expired = false) =
+        """{"expired": $expired, "created_at": "2026-12-2$(run)T02:00:00Z", "workflow_run": {"id": $run, "repository_id": 1, "head_repository_id": $repository, "head_branch": "$branch"}}"""
+    # The run whose record the command takes, or `nothing`. The program `gh` prints its command when it does not ask for the records.
+    find_night(artifacts...) = mktempdir() do folder
+        write(joinpath(folder, "artifacts"), "{\"artifacts\": [$(join(artifacts, ", "))]}")
+        write(joinpath(folder, "gh"), "#!/bin/bash\n[ \"\$1\" = api ] && cat $folder/artifacts || echo \"\$*\"\n")
+        chmod(joinpath(folder, "gh"), 0o755)
+        command = joinpath(dirname(@__DIR__), ".github", "find-julia-tests.sh")
+        text = readchomp(addenv(`$command before`, "PATH" => "$folder:$(ENV["PATH"])", "GITHUB_RUN_ID" => "7", "GITHUB_REPOSITORY" => "owner/project"))
+        found = match(r"^run download (\d+) -R owner/project --name julia-tests --dir before\n", text)
+        found === nothing ? nothing : found[1]
+    end
+    @test find_night(make_artifact(3), make_artifact(5), make_artifact(4)) == "5"
+    @test find_night(make_artifact(3), make_artifact(5; branch = "other"), make_artifact(6; repository = 2), make_artifact(4; expired = true), make_artifact(7)) == "3"
+    @test find_night() === nothing
+end
+
+@testset "a night is red for a check of Julia that passed in the night before" begin
+    (; TestRow, write_night, read_night, compare_with_night, list_refused_rows, list_missing_rows, print_report) = NightOfTests
+    make_row(check, result; line = 1, class = "counts", program = "f() = $check") = TestRow("core", line, class, "", 1, check, class == "counts" ? program : "", result, result == "passes" ? "" : "no `$check`")
+    # What a night says about the rows of the night before, and its report.
+    function compare(before, rows; julia = string(VERSION), lost = Dict{String,String}())
+        mktempdir() do folder
+            write_night(folder, before, julia, "2026-12-29", lost)
+            change = compare_with_night(read_night(folder), rows, "2026-12-30")
+            return change, sprint(output -> print_report(output, rows, "abc", change))
+        end
+    end
+    get_checks(rows) = [row.check for row in rows]
+    before = [make_row("a", "passes"), make_row("b", "passes"; line = 2), make_row("c", "refused"; line = 3), make_row("d", "passes"; line = 4)]
+
+    change, report = compare(before, before)
+    @test isempty(list_refused_rows(change)) && isempty(list_missing_rows(change, string(VERSION))) && isempty(change.lost)
+    @test contains(report, "## Since the night of 2026-12-29\n\nAs many checks pass as in the night of 2026-12-29.\n") && !contains(report, "Passed in")
+
+    # `b` is refused and `d` gives another result, which is red without the night before. A check that did not pass before is not red. The place of a check can change.
+    now = [make_row("c", "refused"; line = 1), make_row("a", "passes"; line = 7), make_row("b", "refused"; line = 8), make_row("d", "differs"; line = 9)]
+    change, report = compare(before, now)
+    @test get_checks(list_refused_rows(change)) == ["b"] && get_checks(change.stopped) == ["b", "d"] && isempty(list_missing_rows(change, string(VERSION)))
+    @test contains(report, "\n2 fewer checks pass than in the night of 2026-12-29.\n") && contains(report, "| core.jl:8 | `` b `` | no `b` |\n| core.jl:9 | `` d `` | no `d` |\n")
+
+    # The next night has the same checks. It is not red again, and it keeps the first night of each lost check until the check passes.
+    lost = change.lost
+    change, report = compare(now, [now[1:3]; make_row("d", "passes")]; lost)
+    @test isempty(change.stopped) && length(lost) == 2 && change.lost == filter(((key, _),) -> key in keys(change.lost), lost) && length(change.lost) == 1
+    @test contains(report, "| Passed in an earlier night, and does not pass now | Code | First night without a pass |\n|---|---|---|\n| core.jl:8 | `` b `` | 2026-12-30 |\n")
+
+    # A check without a row is red with the same version of Julia. The tool can cut a check in another way, and a person can say that a check is about the implementation.
+    change, _ = compare(before, before[1:3])
+    @test get_checks(list_missing_rows(change, string(VERSION))) == ["d"] && isempty(list_missing_rows(change, "1.99.0"))
+    change, _ = compare(before, [make_row("a", "passes"; program = "g() = a"), make_row("b", "refused"; program = "g() = b"), make_row("c", "refused"), make_row("d", ""; class = "implementation")])
+    @test get_checks(change.stopped) == ["b"] && isempty(change.missing_rows) && length(change.lost) == 1
+    @test get_checks(first(compare(before, [before[1:3]; make_row("d", ""; class = "can not be cut")])).missing_rows) == ["d"]
 end
 
 @testset "a round is not red when each of its differences has a known cause" begin
