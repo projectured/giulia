@@ -197,22 +197,103 @@ function rsplit₈₈₁₃(text::S, separator::Char; limit::Int = 0,
     return reverse!(parts)
 end
 
-# A text as it stands between the quotes of a program, but a `$` stays as it is.
-function escape_string₈₉₃₅(text::S)::String where {S<:AbstractString}
-    written = repr(String(text))
-    output = IOBuffer()
-    place = 2
-    while place < ncodeunits(written)
-        byte = codeunit(written, place)
-        if byte == UInt8(92)
-            place = place + 1
-            if codeunit(written, place) != UInt8(36)
-                write(output, byte)
+# Write a text as it stands between the quotes of a program. A character of `escaped` gets a `\` before it, and one of `keep` stays as it is. With `ascii`, each character above
+# 127 has its number, and with `fullhex` this number has 4 or 8 digits.
+function escape_string₈₉₃₅(io::IO, text::S, escaped::E = "";
+                           keep::Union{AbstractSet,AbstractString,AbstractVector,Char,Tuple} = (),
+                           ascii::Bool = false,
+                           fullhex::Bool = false)::Nothing where {S<:AbstractString, E}
+    source = String(text)
+    place = 1
+    while place <= ncodeunits(source)
+        character = source[place]
+        code = get_code_point(character)
+        place = nextind(source, place)
+        if character in escaped
+            print(io, '\\', character)
+        elseif is_kept(character, keep)
+            print(io, character)
+        elseif code < 0 || isoverlong(character)
+            for byte in codeunits(string(character))
+                write_digits(io, "\\x", Int(byte), 2)
             end
-            byte = codeunit(written, place)
+        elseif code == 0
+            print(io, escape_nul(find_character(source, place)))
+        elseif code == 27
+            print(io, "\\e")
+        elseif code == 92
+            print(io, "\\\\")
+        elseif 7 <= code && code <= 13
+            print(io, '\\', ("abtnvfr")[code - 6])
+        elseif isprint(character) && (!ascii || code < 128)
+            print(io, character)
+        elseif code < 128
+            write_digits(io, "\\x", code, 2)
+        else
+            is_long = fullhex || need_full_hex(find_character(source, place))
+            if code < 65536
+                write_digits(io, "\\u", code, ifelse(is_long, 4, 2))
+            else
+                write_digits(io, "\\U", code, ifelse(is_long, 8, 4))
+            end
         end
-        write(output, byte)
-        place = place + 1
     end
-    return String(take!(output))
+    return nothing
+end
+
+function escape_string₈₉₃₅(text::S, escaped::E = ('"',);
+                           keep::Union{AbstractSet,AbstractString,AbstractVector,Char,Tuple} = (),
+                           ascii::Bool = false,
+                           fullhex::Bool = false)::String where {S<:AbstractString, E}
+    buffer = IOBuffer()
+    escape_string(buffer, text, escaped; keep, ascii, fullhex)
+    return String(take!(buffer))
+end
+
+# Whether a character is in the value of the keyword `keep`. For a list, the function compares only the items that are characters, so an executable does not get the `==` of each type.
+function is_kept₉₆₄₄(character::Char,
+                     keep::K)::Bool where {K<:Union{AbstractSet,AbstractString,Char,Tuple}}
+    return character in keep
+end
+
+function is_kept₉₆₄₄(character::Char, keep::A)::Bool where {A<:AbstractVector}
+    for place in 1:length(keep)
+        item = keep[place]
+        if item isa Char && item == character
+            return true
+        end
+    end
+    return false
+end
+
+# Write a mark and a number in the base 16, with at least `count` digits.
+function write_digits₉₆₄₅(io::IO, mark::String, number::Int, count::Int)::Nothing
+    while (number >> (4 * count)) != 0
+        count = count + 1
+    end
+    print(io, mark)
+    for place in (count - 1):-1:0
+        print(io, ("0123456789abcdef")[1 + ((number >> (4 * place)) & 15)])
+    end
+    return nothing
+end
+
+# The character at a place, or `nothing` after the last one.
+function find_character₉₆₄₆(text::String, place::Int)::Union{Nothing,Char}
+    if place > ncodeunits(text)
+        return nothing
+    end
+    return text[place]
+end
+
+# Whether the number of a character needs all its digits, because the next character would be read as one more digit.
+function need_full_hex₉₆₄₇(next::Union{Nothing,Char})::Bool
+    return next !== nothing && isxdigit(next)
+end
+
+function escape_nul₉₆₄₈(next::Union{Nothing,Char})::String
+    if next !== nothing && '0' <= next && next <= '7'
+        return "\\x00"
+    end
+    return "\\0"
 end

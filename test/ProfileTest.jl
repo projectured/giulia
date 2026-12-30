@@ -366,6 +366,15 @@ const MEMORY_PROGRAM = """
                 shares = [parse(Int, only(match(Regex("{\"method\": \"closure $number of run_tasks\\(\\)\\(\\)\", \"own\": \\d+, \"with_calls\": (\\d+)}"), answer).captures)) for number in 1:2]
                 @test shares == [33, 67]
             end
+            @testset "a profile names the end of a run whose process a C function ends" begin
+                for status in (0, 100)
+                    code = "const EXIT_LIBC = \"libc.so.6\"\nfunction run_c_exit()\n    return ccall((:exit, EXIT_LIBC), Int32, (Int32,), Int32($status))\nend\n"
+                    send("set", "memory"; input = code)
+                    end_text = "\"end\": {\"outcome\": \"stopped\", \"reason\": \"a C function ended the process of the run with the status $status\"}"
+                    @test contains(profile_memory("run_c_exit"), end_text)
+                    @test status != 0 || contains(last(send("profile", "memory", "run_c_exit", "--time", "1")), end_text)
+                end
+            end
             @testset "a wrong request" begin
                 @test profile("find_word") == "{\"error\": \"the branch main has no function find_word() without arguments\"}\n"
                 @test profile("find_word(String, String)") == "{\"error\": \"the branch main has no function find_word(String, String) without arguments\"}\n"

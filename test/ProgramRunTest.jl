@@ -230,11 +230,17 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
     end
 
     @testset "a stop by a person ends the program, in a step and between two steps" begin
-        # The program sends the signal of Ctrl-C to its own process, so the place of the stop is the same in each run.
-        press = """
+        # The program sends the signal of Ctrl-C, or `SIGTERM`, to its own process, so the place of the stop is the same in each run. The function of `atexit` writes with C, so the
+        # program needs no library.
+        write_press(number) = """
             const LIBC = "libc.so.6"
+            function write_end()
+                ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), "the end\\n", 8)
+                return nothing
+            end
             function press(position::Int)
-                ccall((:raise, LIBC), Int32, (Int32,), Int32(2))
+                Base._wait2(nothing, Task(write_end))
+                ccall((:raise, LIBC), Int32, (Int32,), Int32($number))
                 while position > 0
                     position = position + 1
                 end
@@ -243,23 +249,29 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
             """
         read_rest(process) = (lines = readlines(process); wait(process); (lines, process.termsignal))
         with_open_server() do server, send
-            for (branch, limit, rest) in (("in-step", "press(state.position)", "{\"step\": 1, \"fault\": \"stopped\", \"reason\": \"InterruptException()\"}"),
-                                          ("at-end", "press(0)", "{\"step\": 1, \"state\": {\"position\": 0, \"speed\": 2}}"))
+            state_line = "{\"step\": 1, \"state\": {\"position\": 0, \"speed\": 2}}"
+            # Ctrl-C ends the program with the line of the step, and `SIGTERM` after the functions of `atexit`.
+            for (branch, limit, number, rest) in (("in-step", "press(state.position)", Base.SIGINT, ["{\"step\": 1, \"fault\": \"stopped\", \"reason\": \"InterruptException()\"}"]),
+                                                  ("at-end", "press(0)", Base.SIGINT, [state_line]), ("end-in-step", "press(state.position)", Base.SIGTERM, ["the end"]),
+                                                  ("end-at-end", "press(0)", Base.SIGTERM, [state_line, "the end"]))
                 send("branch", branch, "main")
-                @test first(send("set", branch; input = replace(EXAMPLE, "State(0, 2)" => "State(1, 2)", "wrap(state.position + state.speed)" => limit) * press)) == 0
+                program = replace(EXAMPLE, "State(0, 2)" => "State(1, 2)", "wrap(state.position + state.speed)" => limit) * write_press(number)
+                @test first(send("set", branch; input = program)) == 0
                 with_run(server, branch) do process
                     @test startswith(readline(process), "{\"program\": ")
                     @test readline(process) == """{"step": 0, "state": {"position": 1, "speed": 2}}"""
-                    @test read_rest(process) == ([rest], Base.SIGINT)
+                    @test read_rest(process) == (rest, number)
                 end
             end
             send("branch", "between", "main")
             @test first(send("set", "between"; input = EXAMPLE)) == 0
-            with_run(server, "between", 3_600_000) do process
-                readline(process)
-                @test readline(process) == """{"step": 0, "state": {"position": 0, "speed": 2}}"""
-                kill(process, Base.SIGINT)
-                @test read_rest(process) == (String[], Base.SIGINT)
+            for number in (Base.SIGINT, Base.SIGTERM)
+                with_run(server, "between", 3_600_000) do process
+                    readline(process)
+                    @test readline(process) == """{"step": 0, "state": {"position": 0, "speed": 2}}"""
+                    kill(process, number)
+                    @test read_rest(process) == (String[], number)
+                end
             end
         end
     end

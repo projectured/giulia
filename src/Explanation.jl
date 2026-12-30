@@ -287,7 +287,7 @@ struct CallList
     calls::Vector{TracedCall}
 end
 
-"The answer of the run process. `state` is 1 when a call differs, and 2 when the runs differ and no changed function did it."
+"The answer of the run process. `state` is 1 when a call differs, 2 when the runs differ and no changed function did it, and 3 when the process of the test ended before the report."
 struct RunReport
     state::Int
     fault::RunFault
@@ -592,7 +592,8 @@ function describe_difference(report::RunReport, program::TracedProgram, new_name
     end
     c_slots = filter(slot -> is_c_slot(slot) && !depends_only_on_arguments(program.checked, slot), program.slots)
     reason = isempty(c_slots) ? "" : "; these functions of C can give something else each time: $(join(c_slots, ", "))"
-    note = report.state == 0 ? "the test gave the same in both programs when it ran again" : "the two runs differ, and no changed function did it"
+    note = report.state == 0 ? "the test gave the same in both programs when it ran again" :
+           report.state == 3 ? "the process of the test ended in the run for the explanation too, so the answer names no call" : "the two runs differ, and no changed function did it"
     named = isempty(new_names) ? "" : "; a name in a text of the run changed: $(join(new_names, ", "))"
     listed = Compiler.SHOW_CALLS_SLOT in program.slots ? "; a run for an explanation has an empty list of calls" : ""
     return (; first_difference = nothing, note = note * named * listed * reason)

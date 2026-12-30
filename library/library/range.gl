@@ -407,7 +407,7 @@ end
 
 function copy_places₇₂₁₈(items::A, places::P)::Vector{T} where {T, A<:AbstractVector{T},
         P<:AbstractVector{Int}}
-    result = Vector{T}(undef, length(places))
+    result = Vector{T}(undef, length(places)::Int)
     index = 0
     for place in places
         index = index + 1

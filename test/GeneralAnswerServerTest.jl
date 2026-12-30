@@ -338,3 +338,108 @@ end
         @test contains(ask("show", "pass(Any)"), "\"callers\": [\"use(Int)\"]")
     end
 end
+
+# The name of `TwoPart{T,T}` is two times as long as that of `T`. The names of 13 such types have 261,969 bytes together, and with the struct name `TwoParts` 278,338 bytes. The
+# server describes the types of each kept result again at each request, so it keeps no result with more than 262,144 bytes.
+@testset "a result stays when its run makes types whose names have 256 KB, and with longer names the test runs again" begin
+    make_program(name) = """
+        struct $name{A,B}
+            first::A
+            second::B
+        end
+        function make_two(value::T)::Any where {T}
+            return $name{T,T}(value, value)
+        end
+        function repeat_two(value, count::Int)
+            for step in 1:count
+                value = make_two(value)
+            end
+            return value isa $name
+        end
+        function test_types()
+            return repeat_two(1, 13)
+        end
+        function test_failure()
+            return !repeat_two(1, 13)
+        end
+        function test_number()
+            return length([1, 2]) == 2
+        end
+        """
+    find_ran(answer) = [String(found[1]) for found in eachmatch(r"\"(test_\w+)\(\)\"", split(answer, "\"ran\": ")[end])]
+    for (name, again) in ("TwoPart" => [], "TwoParts" => ["test_failure", "test_types"])
+        with_both_servers() do ask
+            reasons = join(("{\"test\": \"$test()\", \"reason\": \"its types have names of more than 256 KB\"}" for test in again), ", ")
+            field = "\"blocked\": [], " * (isempty(again) ? "" : "\"runs_again\": [$reasons], ") * "\"compiled"
+            answer = ask("set"; input = make_program(name))
+            @test contains(answer, "\"passed\": 2, ") && contains(answer, "\"ran_count\": 3") && contains(answer, field)
+            answer = ask("test")
+            @test contains(answer, field)
+            @test contains(answer, "\"passed\": 2, \"problems\": [{\"test\": \"test_failure()\", \"outcome\": \"failed\"")
+            @test (name, find_ran(answer)) == (name, again)
+        end
+    end
+end
+
+@testset "a test stops with a reason when a C function ends its process, and the other tests go on" begin
+    # The status of a process can be the number of an outcome, such as 0 for a test that passed, or that of a fault of the run process, 100.
+    statuses = [0, 1, 4, 5, 100, 255]
+    program = "const LIBC = \"libc.so.6\"\n" * join("""
+        function test_exit_$status()
+            declares(outside_effect)
+            return ccall((:exit, LIBC), Int32, (Int32,), Int32($status)) == Int32(1)
+        end
+        """ for status in statuses) * """
+        function test_number()
+            return length([1, 2]) == 2
+        end
+        """
+    get_problem(status) = "{\"test\": \"test_exit_$status()\", \"outcome\": \"stopped\", \"reason\": \"a C function ended the process of the test with the status $status\", "
+    with_both_servers() do ask
+        answers = [ask("set"; input = program), ask("test")]
+        for answer in answers
+            @test contains(answer, "\"passed\": 1, \"problems\": [") && all(status -> contains(answer, get_problem(status)), statuses)
+            @test !contains(answer, "runs_again")
+        end
+        @test contains(answers[2], "\"ran\": [") && !contains(split(answers[2], "\"ran\": ")[2], "test_number")
+        # The run for an explanation ends in the same way, so it has no call.
+        get_end(status) = "\"outcome\": \"stopped\", \"reason\": \"a C function ended the process of the test with the status $status\", \"passed_in\": "
+        for status in statuses
+            @test ask("explain", "test_exit_$status()") == "{\"test\": \"test_exit_$status()\", $(get_end(status))null}\n"
+        end
+        note = "\"first_difference\": null, \"note\": \"the process of the test ended in the run for the explanation too, so the answer names no call; "
+        for (call, ending) in ("(:exit, LIBC), Int32, (Int32,), Int32(100)" => get_end(100), "(:raise, LIBC), Int32, (Int32,), Int32(9)" => "\"outcome\": \"crashed\", \"signal\": 9, \"passed_in\": ")
+            make_test(result) = "function test_last()\n    declares(outside_effect)\n    return $result == Int32(0)\nend\n"
+            ask("set"; input = make_test("Int32(0)"))
+            ask("set"; input = make_test("ccall($call)"))
+            answer = ask("explain", "test_last()")
+            @test contains(answer, ending) && contains(answer, note)
+        end
+    end
+end
+
+@testset "a long list of tests that run again shows the first ones, and the number of the others" begin
+    get_name(number) = "test_symbol_with_a_comma_$number"
+    test_text = join("function $(get_name(number))()\n    return is_comma(hide(Val(Symbol(string(\",\", $number)))))\nend\n" for number in 101:200)
+    program = """
+        function hide(value::Any)::Any
+            return value
+        end
+        function is_comma(value::Val)
+            return true
+        end
+        function is_comma(value::Val{:dark})
+            return false
+        end
+        """ * test_text
+    entries = ["{\"test\": \"$(get_name(number))()\", \"reason\": \"its run used a type that a kept result can not name\"}" for number in 101:200]
+    # An answer of `test` has at most 10,000 characters in its lists, with the two between two entries.
+    shown_count = count(<=(10000), cumsum(length.(entries) .+ 2))
+    with_both_servers() do ask
+        ask("set"; input = program)
+        answer = ask("test")
+        @test contains(answer, "{\"passed\": 100, \"problems\": [], \"blocked\": [], \"runs_again\": [$(join(entries[1:shown_count], ", "))], ")
+        @test 0 < shown_count < 100 && contains(answer, "\"ran_count\": 100, \"left_out\": {\"runs_again\": $(100 - shown_count)}}")
+        @test contains(ask("test", "--all"), "\"runs_again\": [$(join(entries, ", "))], ")
+    end
+end

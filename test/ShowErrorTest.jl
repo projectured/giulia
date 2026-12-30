@@ -547,7 +547,7 @@ const CONTEXT_CODE = [
     "sprint(show, Item(\"a\", Any[Item(\"b\", Any[])]); context = IOContext(IOBuffer(), :compact => true, :limit => true))",
     "sprint(show, Item(\"a\", Any[Item(\"b\", Any[])]); context = IOContext(IOBuffer(), :depth => 7))", "sprint(showerror, OwnError(3))",
     "sprint(showerror, OwnError(3); context = IOContext(IOBuffer(), :limit => 5))", "sprint(showerror, ErrorException(\"a\"))", "sprint(showerror, 3)",
-    "sprint(showerror, hide(DivideError()))", "sprint(showerror, OwnError(3), Any[])", "sprint(write_pair, 1, \"b\")", "sprint(io -> print(io, 1, 2))", "sprint(write_type)",
+    "sprint(showerror, hide(DivideError()))", "sprint(showerror, OwnError(3), Any[])", "sprint(write_pair, 1, \"b\")", "sprint((io, a, b, c) -> print(io, a, b, c), 1, \"b\", nothing)", "sprint(io -> print(io, 1, 2))", "sprint(write_type)",
     "sprint(write_type; context = IOContext(IOBuffer(), :typeinfo => Int, :other => [1]))", "sprint(write_type; context = IOContext(IOBuffer()))",
     "sprint(write_type; context = IOBuffer())", "sprint(write_type; context = IOContext(IOContext(IOBuffer(), :other => 1), :other => 2))",
     "sprint(write_type; context = IOContext(IOContext(IOBuffer(), :other => 1), IOBuffer()))", "repr(count_up(30); context = IOContext(IOBuffer(), :limit => true))",

@@ -1291,7 +1291,7 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     | the limit of the time, which only a test and a function of a server have | no: the limit ends the run and its actions, which have only the time that the run left. An instance that stops gives them the time of a new request. |
     | the limit of the memory of a test | yes, because this is the end by an error |
     | `SIGHUP`, `SIGKILL`, a crash of C, or `exit` of C | no |
-    | `SIGTERM` | no, and this differs from Julia, which runs them. The repair is small, but it is no part of this step. |
+    | `SIGTERM` | yes, as in Julia. This came later, on 2026-12-30 ([decision 301](../../documentation/design/architecture-decisions.md#301-the-run-process-calls-the-actions-of-atexit-after-the-end-of-the-run)). |
 
     *The way:* the run process keeps a list of tasks that did not start, `Base._wait2(nothing, task)`, which is a third form of a function that exists. It calls their functions in the first task after the run ended. So an action can wait, and the other tasks go on then.
     A test must declare `outside_effect` before it can call `exit`, as for each other effect outside of the program.

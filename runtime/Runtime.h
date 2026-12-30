@@ -31,6 +31,7 @@ typedef void AddWaitingCalls(struct WaitingCalls *list, const char *instruction,
 enum { SLOT_LIMIT = 1 << 24 };         // the most slots of a program
 enum { MADE_TYPE_LIMIT = 1 << 16 };    // the most types that one run can make; their numbers are above those of the slots
 enum { MADE_NAME_LIMIT = 1 << 24 };    // the most bytes of the names of these types together
+enum { KEPT_NAME_LIMIT = 1 << 18 };    // the most bytes of these names in a test whose result the server keeps
 
 typedef struct {
     int code_file;
@@ -897,7 +898,7 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 //   FAULT_NO_NUMBER, FAULT_OVERFLOW                    the same: the text of the exception is the reason
 //   FAULT_NOT_YET                                      the address of the text of the reason
 //   FAULT_FIELD_BOUNDS                                 the number of a field that the value does not have, and the address of the value
-//   FAULT_FILE                                         0 and 0: a test that did with a file what no test can do, or an `exit`, and the machine has the text
+//   FAULT_FILE                                         0 and 0: a test that did with a file what no test can do, an `exit`, or a C function that ended the process, and the machine has the text
 //   FAULT_CONSTANT                                     the slot of the method of a computed constant, and a number of `enum ConstantFault`. The fault has the sum: the number
 //                                                      times `CONDITION_PLACE_UNIT`, and the slot
 // The fault that a run gives has the number of the elements, of the parts or of the bytes in place of an address.
@@ -963,7 +964,7 @@ typedef void SignatureCode(char **table, const char *function, void *result, con
 
 // How a call ended. A test passes when its call is complete and gives `true`. `STOPPED` is a program that ended its run, such as
 // with `error` or with an index outside of an array. `UNMADE` is a run that called a function whose machine code the server could not make (`LateCode.c`).
-enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPPED, CRASHED, UNMADE };
+enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPPED, CRASHED, UNMADE, SIGNALLED };
 
 // The memory that one run can use. It is the same on each machine, so that a run does not depend on the machine.
 #define MEMORY_LIMIT ((size_t)4 << 30)
@@ -1006,8 +1007,12 @@ void refuse_made_types(const char *reason);
 void forget_known_types(void);
 void record_made_types(void);
 bool has_unnamed_need(void);
+bool has_long_names(void);
 void take_interrupts(void);
-void end_at_interrupt(void);
+void take_end_signal(void);
+void finish_end_signal(void);
+void end_at_signal(int number);
+_Noreturn void end_at_asked_signal(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 int64_t call_end_functions(bool is_of_last_run);
 bool was_stack_full(void);
@@ -1059,7 +1064,7 @@ extern const ServerPrograms *server_programs, SERVER_PROGRAMS;
 void open_outputs(void);
 void forget_outputs(void);
 extern const char CLEANER_NAME[];               // of the process that deletes the folder of a test, below 16 bytes
-void continue_in_copy(void);                    // this process then only waits for the copy
+void continue_in_copy(void (*finish)(void));    // this process then only waits for the copy, and calls `finish` after its end
 void end_programs_with_process(void);           // the same, and no program lives longer than the copy, as in a test
 void end_at_closed_pipe(void);                  // ends the process at an output that nobody reads any more, when a write of the program changed the signal for it
 int64_t read_instruction_sets(void);
@@ -1082,6 +1087,8 @@ extern const CallStack *call_stack;     // that of the task that runs; the entri
 // `is_stop_asked` is true from Ctrl-C on until the first task gets the exception.
 extern volatile bool is_switching, is_stop_asked;
 extern volatile bool is_time_over;      // the run used its time, and it ends at its next check
+extern volatile bool is_end_asked;      // `SIGTERM` arrived, and the run ends at its next check
+extern volatile bool is_writing;        // a write of the file 1 is in work, so nobody knows how much of its text is out
 void use_test_clock(bool is_test);
 void note_outside_use(void);
 bool was_outside_used(void);
@@ -1373,7 +1380,10 @@ int make_copy(void);
 extern bool has_log;
 // Writes a text to the error output as far as it takes the text now, and leaves the rest out.
 void write_log(const char *text, int64_t size);
+// Ends the process with the status 100. A C function of the program can end it with each status too, so a copy that runs a function gives `mark_failure` a byte that it
+// shares with its parent, and `fail` of this copy sets it.
 _Noreturn void fail(const char *message);
+void mark_failure(bool *mark);
 void clear_selections(void);
 void clear_near_rows(void);
 void record_selections(int64_t *record, int64_t size);

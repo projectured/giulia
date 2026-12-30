@@ -186,7 +186,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test code == 0 && contains(answer, "\"passed\": 1, ") && endswith(answer, "\"ran_count\": 2}}\n")
                 code, answer = send("test", "main")
                 @test code == 1 && startswith(answer, """{"passed": 1, "problems": [{"test": "test_parser()", "outcome": "stack_full", "signal": 0, """)
-                @test endswith(answer, "\"ran\": [\"test_caught()\", \"test_parser()\"]}\n")
+                @test endswith(answer, """"blocked": [], "runs_again": [{"test": "test_caught()", "reason": "its calls filled the whole stack"}], "compiled": [], "ran": ["test_caught()", "test_parser()"]}\n""")
             end
         end
     end
@@ -384,7 +384,9 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             """
         tests = "[\"test_crash()\", \"test_end()\", \"test_memory()\", \"test_missing()\", \"test_open_field()\", \"test_symbol()\", \"test_time_over()\"]"
         ask_all(ask) = [ask("set", "main"; input = program), ask("test", "main"), ask("test", "main")]
-        is_expected(answers) = contains(answers[1], "\"ran_count\": 8") && all(answer -> startswith(answer, "{\"passed\": 0, \"problems\"") && endswith(answer, "\"ran\": $tests}\n"), answers[2:3])
+        # The field names the tests that the program ended. For each other one, the problem says why it runs again.
+        again = "\"runs_again\": [" * join(("{\"test\": \"$test()\", \"reason\": \"its run used a type that a kept result can not name\"}" for test in ("test_open_field", "test_symbol")), ", ") * "], "
+        is_expected(answers) = contains(answers[1], "\"ran_count\": 8") && all(contains(again), answers) && all(answer -> startswith(answer, "{\"passed\": 0, \"problems\"") && endswith(answer, "\"ran\": $tests}\n"), answers[2:3])
         # A wrong answer can depend on the numbers of the program, which come from the seed. So a red run shows the seed and what each answer says about the tests.
         function check_answers(answers, seed)
             is_expected(answers) && return true

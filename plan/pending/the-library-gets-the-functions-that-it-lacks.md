@@ -211,6 +211,80 @@ Step 5 of the plan of the smaller converter, on the local branch `bytes-and-buff
 - [ ] **The new seed.** It comes after the merge of `main` before the land. `CloneTest` starts a clone with the old seed, but it needs 110 % of its instructions.
 - **What can go away in the converter:** its form `:emptied_list` with `take_text!` for `String(bytes)`, and its forms for a `write` of another value and for a buffer of a text.
 
+## Small functions of `Base`
+
+On the local branch `small-functions` above `main` 5e06518f8: 267 new lines of the library, no change of the compiler and no seed. A list of the names that packages of Julia use and the library
+lacks, with the number of methods that wait for each name, gave the order. These functions need no new form of the language.
+
+- [x] **`zero`** for each type of numbers, and **`one`**, **`float`**, **`bswap`** and **`fld1`**. `ismalformed` of a character.
+- [x] **`mapreduce`**, and the value of Julia for a list without items in `mapreduce`, `reduce`, `foldl` and `foldr`: `reduce(+, Int[])` is 0, and it threw an exception before.
+- [x] **`extrema`**, **`ifelse`** and **`copymutable`**.
+- [x] **`displaysize`** from the key of an `IOContext` and from the variables `LINES` and `COLUMNS`.
+- [x] **The comparison with stock Julia:** 400 calls, with those of the next branch, in an instance and in an executable, also with lists without items, with own types and with the exceptions. The list below has the differences.
+
+**What is not there:**
+
+- **`zero` and `one` of an own type of numbers.** Julia calls its constructor. The language does not change an `Int` into an own type yet, so the run stops there. A program can write a method of `zero` for its type.
+- **`mapreduce(abs, +, UInt8[])`** and its like, because `abs` has no method for a `UInt8`. `float(Number)`, `float(Real)` and `bswap` of a float throw a `MethodError`.
+- **The size of a terminal.** `displaysize(stdout)` gives 24 and 80 when the variables are not set, also in a terminal.
+- **`skipmissing` and `nonmissingtype`** wait for the branch with `missing`.
+- **`escape_string` with an output and with its keywords, `isoverlong`, `'a' in "plan"`, `log2` and `sprint` with three values** stand on the next branch, in the section below. All together needed 1.41 % more for the load, which was too much for one branch.
+- **`showable`, `HTML`, `display`, `RoundUp`, `BitSet` and `Unicode.normalize`** need a decision, or each one is a larger part of its own.
+
+**The cost:** the load of the whole library into a new store needs 15,200 million instructions, where `main` needs 15,055 million: 0.97 % more. Of six small executables, five keep their size, and the one
+with `reduce(+, items)` gets 384 bytes larger.
+
+## `escape_string` with keywords, and four small functions
+
+On the local branch `escape-keywords` above `small-functions`: 134 new lines of the library, no change of the compiler and no seed.
+
+- [x] **`escape_string`** with an output, with the characters that get a `\` before them, and with the keywords `keep`, `ascii` and `fullhex`. `need_full_hex` and `escape_nul`, which Julia does not export.
+- [x] **`isoverlong`** of a character, and `'a' in "plan"`.
+- [x] **`log2`** of a `Float64` and of an `Int`, with the bits of Julia.
+- [x] **`sprint`** with three values after its function.
+- [x] **The comparison with stock Julia:** each form of the call of `escape_string` with each text of a list, as a result and into an `IOBuffer`. The list has broken UTF-8 too.
+
+**What is not there:** `sprint` with more than three values, because the language has no call of a value with `others...` of an open count. `keep` takes a character, a text, a tuple, a list or a set, and no
+other collection. `log2` of a `Float32`.
+
+**The cost:** the load needs 15,292 million instructions, 0.60 % more than `small-functions`. Of six small executables, five keep their size. The one with `escape_string` gets 392 KB in place of 365 KB. An
+open `in` for the values of `keep` cost at least 113 KB more there, so the search in a list looks only at the items that are characters.
+
+## The folds of each value that a loop takes
+
+On the local branch `own-iterators` above `escape-keywords`, for a program with a list of its own type that has only `iterate`. No change of the compiler and no seed.
+
+- [x] **`any`, `all`, `count`, `minimum`, `maximum`, `extrema`, `sum`, `foldl`, `reduce` and `mapreduce`** take a set, the keys and the values of a dictionary, the parts of `eachsplit`, a range, a text, and a value of the program
+  that has only a method of `iterate`. Each one has one general method beside those for a list and a tuple.
+- [x] **A set, the values of a dictionary or a list without items** gives the value of Julia: `reduce(+, Set{Int}())` is 0, `reduce(*, "")` is an empty text, `sum(abs, Int[])` is 0, and `sum(())` throws an `ArgumentError`.
+- [x] **`items[places]`, `collect(items)` and `asyncmap(f, items)`** take a list whose `length` has an open result type.
+- [x] **`identity`** has no result type. Its general code checked the result, and this check brought the print of each exception into the executable. `sort` of a list calls `identity` for each item, so a small
+  executable with `sort` has 405 KB in place of 551 KB.
+- [x] **The comparison with stock Julia:** 801 calls with known and with open values, also of a number and of `nothing`, which no loop or no fold takes. The differences are in the list below.
+
+**What is not there:** A program can not write a method of `eltype` or of `Base.IteratorSize`. `foldr` takes a list or a tuple. A rule without items throws an `ArgumentError` in
+`reduce(+, rule)`, `foldl(*, rule)` and `sum(abs, rule)`. The items of a dictionary have the order in which the program added them, so `foldl(-, keys(entries))` can differ from Julia.
+
+**A call with a known wrong type is no error of the edit any more,** because each of these functions has a method for any value. The exact code of the call decides: `sum(person)` of a struct without `iterate`,
+`maximum(nothing)`, `any(test, 5)`, `any(sizes)` and `count(sizes)` with a `Vector{Int}` get a warning. The warning names the place and says that the run stops there.
+
+**The cost:** the load of the whole library into a new store needs 17,202 million instructions with the three branches of this plan, where `main` needs 16,882 million: 1.90 % more. A small executable with a value of a
+known type keeps its size in each fold: it gets at most 0.8 % larger. An open value costs more, because each collection can come. The table has the bytes of a small executable with one call.
+
+| Call with an open value | before | now | |
+| --- | --- | --- | --- |
+| `reduce(+, value)` | 440,097 | 580,257 | +31.8 % |
+| `reduce(*, value)` | 446,881 | 585,441 | +31.0 % |
+| `foldl(-, value)` | 434,273 | 568,225 | +30.8 % |
+| `foldr(-, value)` | 434,081 | 439,201 | +1.2 % |
+| `sum(value)` | 560,225 | 581,281 | +3.8 % |
+| `sum(abs, value)` | 544,993 | 570,657 | +4.7 % |
+| `minimum(value)`, `maximum(value)` | 546,401 | 566,305 | +3.6 % |
+| `any(isodd, value)`, `all(isodd, value)` | 540,065 | 551,073 | +2.0 % |
+
+The first three rows have the print of an exception of an unknown type, 107 KB, which each executable has one time. A `for` over an open value brings it too, because the loop of a `Channel` can throw such an exception. So
+these rows cost 1 to 3.4 % in a program that has such a loop already.
+
 ## Outside of this list
 
 - **Packages of Julia:** `Dates`, `TOML`, `Serialization`, the logs, and the reader JuliaSyntax. Each one is a question of its own.

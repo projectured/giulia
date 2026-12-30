@@ -97,24 +97,6 @@ function collect₇₁₂₅(parts::SplitIterator{S,F})::Vector{SubString{String
     return result
 end
 
-function any₆₈₇₃(test::T, parts::SplitIterator{S,F})::Bool where {T, S, F}
-    for part in parts
-        if test(part)
-            return true
-        end
-    end
-    return false
-end
-
-function all₇₁₈₂(test::T, parts::SplitIterator{S,F})::Bool where {T, S, F}
-    for part in parts
-        if !test(part)
-            return false
-        end
-    end
-    return true
-end
-
 # The characters of a text with their places, as `for (place, character) in pairs(text)`.
 struct IterableStatePairs₈₇₉₃{S}
     itr₈₈₀₂::S

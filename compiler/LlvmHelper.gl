@@ -256,7 +256,7 @@ const FAULT_NO_NUMBER = 36                   # a text that is no number of the t
 const FAULT_OVERFLOW = 37                    # a text with a number that does not fit into the type of a `parse`: the same
 const FAULT_FIELD_BOUNDS = 38                # the number of a field that a value does not have: this number, and the address of the value
 const FAULT_KIND_COUNT = 38                  # of the kinds that can be an exception
-const FAULT_FILE = 39                        # a test that did with a file what no test can do: 0 and 0, because the machine has the text. It is no exception
+const FAULT_FILE = 39                        # a test that did with a file what no test can do, an `exit`, or a C function that ended the process: 0 and 0, because the machine has the text. It is no exception
 const FAULT_CONSTANT = 40                    # what a run can not do with a computed constant: the slot of its method, and a number of `enum ConstantFault`. It is no exception
 
 const OPERATION_PLACE = 133                  # the first of the three functions for operations on values of open types
