@@ -4469,9 +4469,13 @@ function add_missing_field_warning!(checker::FunctionChecker, node::Node)
 end
 
 # The type of the read of a field, where `found` is the type of the fields with this name, or 0 after an error. The read gives `Any` when the object can also be a tuple with names,
-# because a part of a tuple can have each type. A write keeps the type of the fields, because no tuple can change.
+# because a part of a tuple can have each type. A write keeps the type of the fields, because no tuple can change. No tuple is a value of a type of the program. So a read of `item::Item`
+# asks no question about the types below `Item`, and a change of these types checks no more functions.
 function get_field_read_type(program::Program, type::Int, found::Int)
-    if found != 0 && is_open_type(program, type) && can_meet(program, type, NAME_NAMED_TUPLE)
+    names = program.names
+    if found == 0 || found == NAME_ANY || !is_open_type(program, type) || !is_unknown_type(names, type) && is_own_type(names, type)
+        return found
+    elseif can_meet(program, type, NAME_NAMED_TUPLE)
         return NAME_ANY
     end
     return found
