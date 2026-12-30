@@ -245,3 +245,23 @@ end
         @test contains(ask("show", "wrap(Int)"), "\"callers\": []")
     end
 end
+
+@testset "a type in braces that does not exist is no value, also when the struct has a constructor with braces" begin
+    message = "C has no type parameters, so nothing stands in braces behind it"
+    with_both_servers() do ask
+        answer = ask("set"; input = """
+            struct C
+                function C{P}(value::P) where {P}
+                end
+            end
+            function compare_type(value)
+                return value == C{Vector{Int}}
+            end
+            function test_compare()
+                return compare_type(3) == false
+            end
+            """)
+        @test contains(answer, "{\"slot\": \"compare_type(Any)\", \"line\": 2, \"message\": \"$message\"") && contains(answer, "\"blocked\": [{\"test\": \"test_compare()\"")
+        @test !contains(answer, "a fault in the server")
+    end
+end

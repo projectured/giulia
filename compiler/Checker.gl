@@ -3210,7 +3210,14 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         node.name = find_named_constant(program, node.name)
         constant = ask_tree(program, node.name)
     end
-    if constant.kind != NODE_CONSTANT && is_function_name(program, node.name)
+    if constant.kind != NODE_CONSTANT && has_braces(program.names, node.name)
+        # No type of the program: the constructors with this name in front of their arguments, such as `Label{Int}(size)`, make no value of it.
+        type = find_type!(checker, node.name, node)
+        if type == 0
+            return 0
+        end
+        return get_type_of_type(program, type)
+    elseif constant.kind != NODE_CONSTANT && is_function_name(program, node.name)
         return find_function_value_type!(checker, node)
     elseif constant.kind != NODE_CONSTANT
         add_check_error!(checker, node, describe_missing_thing(program, node.name, "there is no variable or constant ", "constant"))
