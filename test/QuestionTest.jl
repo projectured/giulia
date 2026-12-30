@@ -415,18 +415,23 @@ const MEMORY_OF_PLACES = """
             return 0
         end
     end
-    struct Near
+    abstract type Spot end
+    struct Near <: Spot
         pair::Tuple{Int,Any}
         place::Tuple{Int,Int}
     end
-    struct Far
+    struct Far <: Spot
         pair::Tuple{Int,Any}
         place::Tuple{Int,Int}
     end
-    function makes_box_of_found_pair(value)
+    function makes_box_of_found_pair(value::Spot)
         return value.pair[1]
     end
-    function reads_found_place(value)
+    function reads_found_place(value::Spot)
+        return value.place[1]
+    end
+    # The value can also be a tuple with names, whose part needs a box.
+    function makes_box_of_found_part(value)
         return value.place[1]
     end
     function reads_symbol(name::Symbol)
@@ -465,7 +470,7 @@ const MEMORY_OF_PLACES = """
     program = ask_about(MEMORY_OF_PLACES)
     @test find_memory_differences(program) == []
     slots = filter(slot -> occursin(r"^(makes|reads|finds)_", slot), get_slots(program))
-    @test length(slots) == 29
+    @test length(slots) == 30
     for slot in slots
         expected = startswith(slot, "makes_") ? Compiler.FACT_NO : Compiler.FACT_YES
         @test (slot, Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot))) == (slot, expected)

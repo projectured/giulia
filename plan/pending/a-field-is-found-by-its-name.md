@@ -1298,7 +1298,7 @@ The owner agreed to these four recommendations of the assistant on 2026-12-25:
 
 ## 20. The design of a part of a tuple with names
 
-**State: part 1 is approved and built.** The owner approved it with `keys(value)` on 2026-12-25. The rest is a proposal of the assistant from the same day, and the two questions wait. [Decision 252](../../documentation/design/architecture-decisions.md#252-a-use-of-the-type-any-takes-a-part-of-a-tuple-with-names) replaces the fourth point of
+**State: part 1 is approved and built.** The owner approved it with `keys(value)` on 2026-12-25. The rest is a proposal of the assistant from the same day. The owner answered question 1 on 2026-12-30: way A. Question 2 waits. [Decision 252](../../documentation/design/architecture-decisions.md#252-a-use-of-the-type-any-takes-a-part-of-a-tuple-with-names) replaces the fourth point of
 [decision 164](../../documentation/design/architecture-decisions.md#164-a-tuple-with-names-has-the-type-of-julia).
 
 ### The problem
@@ -1349,6 +1349,9 @@ not expect. Decision 164 rejected the type `Any` for these uses, "because a tupl
 
 A is the rule of Julia, and it needs no reason that a user must learn. A program that needs the speed writes the type: `layout.size::Int`, or an abstract type for the argument.
 
+**The answer of the owner, 2026-12-30: way A,** "Yes to both" to the question "do you agree with way A for the type of a field when the type of the value is not known, always `Any` as in Julia?". It is
+[decision 336](../../documentation/design/architecture-decisions.md#336-a-read-of-a-field-gives-any-when-a-tuple-can-be-the-value).
+
 **Question 2: what does the edit say about a name that no struct has?** For example `iomap.child_iomaps` above, or a wrong name such as `label.widht` with `label::Any`. Today, it is an error, which also finds the wrong name.
 
 | | A: a warning (proposed) | B: an error, unless the text of the program has a tuple with a part of this name |
@@ -1369,7 +1372,7 @@ In a program with an own `getproperty`, the edit says nothing about such a name 
 
 ### The parts
 
-**Only part 1 belongs to the way to the JSON editor.** It depends on neither question. On 2026-12-25, the owner asked to work only on this way, so parts 2 and 3 and the two questions wait until the JSON editor runs.
+**Only part 1 belongs to the way to the JSON editor.** It depends on neither question. On 2026-12-25, the owner asked to work only on this way, so the other parts and the two questions waited until the JSON editor ran.
 
 1. *(done 2026-12-25, and on `main` with the commit add2cfc36)* The run gives the part and answers the questions of point 2, for a use that has the type `Any` already. The two programs of the editor are tests, with the same results as in stock Julia. As small programs, they have no own `getproperty`, so
    each test gets one struct with such a method, as the editor has.
@@ -1387,5 +1390,24 @@ In a program with an own `getproperty`, the edit says nothing about such a name 
      `keys(changes)` now, but no test runs it yet.
    - **Question 1 shows itself soon.** When a new name leaves only one struct with the field `size`, the use gets the type of this field. A test that reads the same name from a tuple then ends its run. In the editor this can not
      happen, because of its own `getproperty` methods.
-2. The types of question 1, the message of question 2, and the measures.
-3. The random programs of `test/PropertyComparison.jl` get tuples with names, and structs with type parameters. The documents say what the two answers change.
+2. The types of question 1, and the measures. *Built on 2026-12-30 on the branch `open-field-is-any`, not landed.* Facts from the work, by the assistant:
+   - **Only a read gives `Any`. A write keeps the type of the fields.** The first form gave both the type `Any`. Then `shelf.kept = (value = number,)` with `kept::@NamedTuple{value}` ended the run, because the run process does not change a value of
+     `@NamedTuple{value::Int}` into this type, and the code did it before. No tuple can change, so the reason for `Any` does not hold for a write.
+   - **The run process became simpler.** Each read whose object can be a tuple with names has the type `Any`, so `read_field` needs no argument that says whether the use takes a part, and `take_called_field` no form for it.
+   - **The count, on `main` 3bbc29b29: no use of the compiler, of the server or of the library gets another type** (11,426 checks for the first two; 5,727 checks for the library, where 409 uses are open and 4 can meet a tuple with names, which have the type
+     `Any` already). In the test programs, 6 reads of `test/FullStackProgram.gl` change. So the exact instructions of the compiler can not change by these types.
+   - **In the editor, no read changes either.** Its converted text of 2026-12-30, 13:04, has 1,578 own methods of `getproperty`, and its store has 19,350 questions about a field: 1,563 names on a value of the type `Any`, and none on a union with a tuple
+     with names. A read of a value of the type `Any` selects one of these methods in the run, so it has the type `Any` already.
+   - **The time of one round of a loop,** 5 million rounds, the best of 5, two runs of the measure, on a computer with other work. The objects are in a list of 32; `item` has the type `Any`, and with `item::Item` the list has this type.
+
+     | The round | `main` | the branch | stock Julia | instructions, `main` and the branch |
+     |---|---|---|---|---|
+     | `total = total + item.size + 1`, objects of one struct | 2.2 ns | 13.1 ns | 35 ns | 57 and 258 |
+     | the same, objects of four structs | 2.2 ns | 12.9 ns | 36 ns | 57 and 258 |
+     | `total + (item.size::Int) + 1` | 2.2 ns | 9.3 ns | 14 ns | 57 and 195 |
+     | the first one with `item::Item` | 2.2 ns | 2.2 ns | 30 ns | 57 and 57 |
+     | `item.size = i` | 9.9 ns | 10.2 ns | 45 ns | 240 and 240 |
+
+   - **A program that `main` takes can be refused:** `declares(makes_nothing)` with `return item.size` and `item::Any`. The part of a tuple needs a box, so the read can take memory. With `item::Item` the method is correct.
+3. The message of question 2.
+4. The random programs of `test/PropertyComparison.jl` get tuples with names, and structs with type parameters. The documents say what the two answers change.

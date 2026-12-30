@@ -4263,7 +4263,7 @@ function find_field_type!(checker::FunctionChecker, node::Node)
         change_to_property_call!(node, NAME_GETPROPERTY)
         return find_open_property_type!(checker, node, type, 0)
     end
-    return find_field_of_type!(checker, node, type)
+    return get_field_read_type(checker.program, type, find_field_of_type!(checker, node, type))
 end
 
 # The type of the field that a node names in a value of a type, which is 0 when the value has an error. An open use has only a name: the number of a field says
@@ -4338,7 +4338,7 @@ function names_open_field(checker::FunctionChecker, field::Int, type::Int)
     return is_general_code(program.names, checker.closure_method) && find_numbered_struct(program, field, type) != 0
 end
 
-# The type of an open use. `node` has only a name, or the number of a field in a general code, and the object has the open type `type`.
+# The type of the fields that an open use can find. `node` has only a name, or the number of a field in a general code, and the object has the open type `type`.
 function find_open_use_type!(checker::FunctionChecker, node::Node, type::Int)
     program = checker.program
     names = program.names
@@ -4360,6 +4360,15 @@ function find_open_use_type!(checker::FunctionChecker, node::Node, type::Int)
     # The code of the use needs the layout, and a layout says whether the struct has a condition. The checks of a condition need this answer before the code.
     find_fixed_place(checker, node)
     return find_type!(checker, found.type, node)
+end
+
+# The type of the read of a field, where `found` is the type of the fields with this name, or 0 after an error. The read gives `Any` when the object can also be a tuple with names,
+# because a part of a tuple can have each type. A write keeps the type of the fields, because no tuple can change.
+function get_field_read_type(program::Program, type::Int, found::Int)
+    if found != 0 && is_open_type(program, type) && can_meet(program, type, NAME_NAMED_TUPLE)
+        return NAME_ANY
+    end
+    return found
 end
 
 # The type of the object of a use, with an unknown type for each type parameter that only the run knows: `Cell{#1 {Any}}` for `cell::Cell`.
