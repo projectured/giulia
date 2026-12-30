@@ -12,7 +12,7 @@ static struct {
     char *answer;                       // the code of the program that makes the machine code of `asked_slot`
 } new_code;
 
-enum { WAITING_ENTRY_SIZE = 16, WAITING_ENTRY_LIMIT = 1 << 22 };
+enum { WAITING_ENTRY_SIZE = 16, WAITING_ENTRY_LIMIT = SLOT_LIMIT + 1 };
 
 static bool is_new_code(const char *address) { return new_code.code && address >= new_code.code && address < new_code.code + new_code.size; }
 
@@ -20,10 +20,10 @@ static bool is_waiting_entry(const char *address) {
     return new_code.entries && address >= new_code.entries && address < new_code.entries + (int64_t)WAITING_ENTRY_LIMIT * WAITING_ENTRY_SIZE;
 }
 
-// Whether the process has the code or the description of a slot, also that of a type that the run made.
+// Whether the process has the code or the description of a slot, also that of a type that the run made. An entry that waits for the first call is no code yet.
 int64_t has_process_slot(int64_t slot) {
     const char *entry = slot < 1 || slot > SLOT_LIMIT + made_count ? NULL : get_called_program()->table[slot];
-    return entry && (is_made_type(slot) || is_program_code(get_called_program(), entry) || is_new_code(entry) || is_waiting_entry(entry));
+    return entry && (is_made_type(slot) || is_program_code(get_called_program(), entry) || is_new_code(entry));
 }
 
 // The number of the type with a key as `write_made_key` writes it, or 0 when neither the program nor the run has it.
@@ -64,11 +64,11 @@ void keep_scoped_value(void) {
     change->before = change->value;
 }
 
-// Puts the machine code of a function behind the other new code, and gives its address.
+// Puts the machine code of a function behind the other new code, and gives its address, or 0 when the memory for new code is full.
 int64_t add_new_code(const char *bytes, int64_t size) {
     if (!new_code.code) new_code.code = map_memory(NEW_CODE_SPACE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_NORESERVE);
     int64_t place = (new_code.size + 63) / 64 * 64;
-    if (place + size > (int64_t)NEW_CODE_SPACE) fail("the new code of the program is too large");
+    if (place + size > (int64_t)NEW_CODE_SPACE) return 0;
     memcpy(new_code.code + place, bytes, size);
     new_code.size = place + size;
     return (int64_t)(new_code.code + place);
@@ -121,6 +121,13 @@ void set_waiting_entry(int64_t slot) {
     memcpy(entry + 10, "\xff\x25", 2);
     memcpy(entry + 12, &distance, sizeof distance);
     set_new_entry(slot, (int64_t)entry);
+}
+
+// Gives each method that the build left out such an entry. New code can make a value that such a method takes, and the open calls of the file name its slot. The table of an executable has an
+// entry outside of the code of the file for such a method (`fill_empty_places`).
+void add_missing_entries(void) {
+    for (int64_t slot = 1; slot <= get_called_program()->slot_count; slot++)
+        if (!has_process_slot(slot)) set_waiting_entry(slot);
 }
 
 void set_waiting_answer(int64_t address) { new_code.answer = (char *)address; }

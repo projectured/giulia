@@ -180,6 +180,7 @@ rule adds a slot or a type:
 - **An empty place of the table has code that ends the run.** `fill_empty_places` of [Executable.c](../../../runtime/Executable.c) puts it there, and the build counts the
   methods that it leaves out in the size of the table. No program comes there when the lists are right. When a run does, a value has a source that the builder does not know, and the run ends
   with ``internal error: this file has no code for a method that the program selected. Please report it, and use `giulia run` for this program.``
+  In a program with [new code](../parser/run-code.md#how-it-works), a new value can select such a method. So the first new code gives each empty place an entry that takes the machine code from the store at the first call (`add_missing_entries`).
 - **The text does not cover a missing block of data.** The run process reads some slots as data, such as the lists of types and the blocks `forms`. When one of them is not in the file, the run can end with a signal and no text.
 - **An open `getindex` or `setindex!` keeps the text of its index.** The error of an index that is no number shows the index, such as `invalid index: Level(2, "b") of type Level`. So the code names a slot `ended T` (`find_index_end`), and the builder keeps it.
 

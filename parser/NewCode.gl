@@ -7,7 +7,8 @@
 # The answers of the store hold only for the compiler that made them, so the program must have the same one. The server writes its hash into the constant `COMPILER_HASH` of the branch
 # `giulia-compiler` (`server/ParserBranch.gl`).
 #
-# A function of the store that the file does not have gets its machine code at its first call. `runtime/NewCode.h` has the functions of the run process.
+# A function of the store that the file does not have gets its machine code at its first call. So does a method that an open call of the file selects for a value that only new code can make.
+# `runtime/NewCode.h` has the functions of the run process.
 
 const MADE_TYPE_START = 16777216             # the types that the run made have larger numbers, as `SLOT_LIMIT` in `runtime/Runtime.h`
 const MADE_KEY_ROOM = 1024                   # the most words of the key of such a type
@@ -60,6 +61,7 @@ function open_new_code()
         error("new code can not run: the program has the compiler of another version of Giulia than the server that built it")
     end
     open_llvm()
+    ccall((:add_missing_entries, RUNTIME), Cvoid, ())
     new_code = NewCode(own, make_bound_program(make_program()), make_code_machine(find_processor()), make_number_map(), make_text_table(), make_number_map(), make_text_table(),
                        make_text_table(), Int[], Int[], false, 0, 0, 0)
     return new_code
@@ -277,13 +279,19 @@ function find_process_type!(new_code::NewCode, number::Int)::Int
     elseif number > new_code.own.last_slot
         return get_slot_type(names, get_number!(names, get_text(new_code.own_slots, number - new_code.own.last_slot)))
     end
-    statement = prepare_shared_query!(program.store.store, QUERY_SLOT_NAME, "SELECT slot FROM slots WHERE number = ?")
-    bind_number!(statement, 1, number)
-    slot = load_name!(program, take_number!(statement))
+    slot = load_stored_slot!(new_code, number)
     if !is_type_slot(names, slot)
         return 0
     end
     return get_slot_type(names, slot)
+end
+
+# The slot with a number of the store.
+function load_stored_slot!(new_code::NewCode, number::Int)::Int
+    program = new_code.bound.program
+    statement = prepare_shared_query!(program.store.store, QUERY_SLOT_NAME, "SELECT slot FROM slots WHERE number = ?")
+    bind_number!(statement, 1, number)
+    return load_name!(program, take_number!(statement))
 end
 
 # The type that the run made, from the words of its key.
@@ -335,7 +343,11 @@ function add_process_code(block::Vector{UInt8})
     for index in 1:size
         code[index] = block[BLOCK_START_SIZE + index]
     end
-    return ccall((:add_new_code, RUNTIME), Int, (Ptr{UInt8}, Int), code, size)
+    address = ccall((:add_new_code, RUNTIME), Int, (Ptr{UInt8}, Int), code, size)
+    if address == 0
+        error("new code can not run: the machine code of all new code of this program has more than 1 GB")
+    end
+    return address
 end
 
 # The block of a slot from the code file of the store, or no bytes when the store does not have it.
@@ -414,7 +426,7 @@ function add_process_slots!(new_code::NewCode, slots::Vector{Int}, called::Int)
         if find_value(seen, slot) == 0
             set_value!(seen, slot, 1)
             number = get_process_number!(new_code, slot)
-            if slot != called && has_process_slot(number)
+            if slot != called && (has_process_slot(number) || find_value(new_code.waiting, number) != 0)
                 continue
             elseif slot != called && is_called_slot(names, slot)
                 disable_sigint(() -> wait_for_call!(new_code, number, get_text(names, slot)))
@@ -435,7 +447,7 @@ function add_process_slots!(new_code::NewCode, slots::Vector{Int}, called::Int)
         push!(numbers, get_process_number!(new_code, slot))
         push!(addresses, add_slot_code!(new_code, slot))
     end
-    shown = make_shown_names(bound, added, numbers)
+    shown = make_added_names(bound, added, numbers)
     disable_sigint(() -> set_process_entries!(numbers, addresses, shown))
     return
 end
@@ -475,11 +487,16 @@ function add_waiting_code!()
         return
     end
     new_code = get_new_code()
-    name = get_text(new_code.waiting_names, find_value(new_code.waiting, number))
+    place = find_value(new_code.waiting, number)
     start_reading_program!(new_code)
     is_done = false
     try
-        slot = get_number!(new_code.bound.program.names, name)
+        if place == 0
+            # The build left this method out, so its number is that of the store.
+            slot = load_stored_slot!(new_code, number)
+        else
+            slot = get_number!(new_code.bound.program.names, get_text(new_code.waiting_names, place))
+        end
         add_process_slots!(new_code, [slot], slot)
         is_done = true
     finally
