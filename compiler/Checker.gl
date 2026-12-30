@@ -4353,19 +4353,36 @@ function find_open_use_type!(checker::FunctionChecker, node::Node, type::Int)
         return 0
     end
     found = ask_field(program, node.name, type)
-    if found.type == 0
-        advice = ""
-        if can_meet(program, type, NAME_NAMED_TUPLE)
-            advice = "; test a tuple with names with `isa` first"
-        end
-        add_check_error!(checker, node, combine_texts(["a value of ", get_text(names, type), " can be no struct with a field ", get_text(names, node.name), advice]))
-        return 0
-    end
     node.target = 0
+    if found.type == 0
+        if !can_tuple_have_part(names, type, node.name)
+            add_check_error!(checker, node, combine_texts(["a value of ", get_text(names, type), " can be no struct with a field ", get_text(names, node.name)]))
+            return 0
+        elseif type == NAME_ANY
+            add_missing_field_warning!(checker, node)
+        end
+        return NAME_ANY
+    end
     checker.uses_condition = checker.uses_condition || length(ask_field_conditions(program, node.name, type)) > 0
     # The code of the use needs the layout, and a layout says whether the struct has a condition. The checks of a condition need this answer before the code.
     find_fixed_place(checker, node)
     return find_type!(checker, found.type, node)
+end
+
+# Whether a value of an open type can be a tuple with names that has a part with this name.
+function can_tuple_have_part(names::TextTable, type::Int, name::Int)
+    for member in get_member_types(names, type)
+        if member == NAME_ANY || member == NAME_NAMED_TUPLE || is_named_tuple_type(names, member) && has_number(get_part_names(names, member), name)
+            return true
+        end
+    end
+    return false
+end
+
+# Add the warning of a use whose field no struct of the program has. It is no error, because a tuple can have the name. A new struct with this field takes the warning away.
+function add_missing_field_warning!(checker::FunctionChecker, node::Node)
+    push!(checker.warning_nodes, node.number)
+    push!(checker.warning_messages, combine_texts(["no struct of the program has a field ", get_text(checker.program.names, node.name), ", so only a tuple with names can have it"]))
 end
 
 # The type of the read of a field, where `found` is the type of the fields with this name, or 0 after an error. The read gives `Any` when the object can also be a tuple with names,

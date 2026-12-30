@@ -259,6 +259,46 @@ end
     free_program!(program)
 end
 
+const MISSING_FUNCTIONS = """
+    @noinline function get_width(layout)
+        return layout.width
+    end
+    @noinline function get_width_or_nothing(layout::Union{Nothing,Label,@NamedTuple{width::Int}})
+        return layout.width
+    end
+    @noinline function get_width_of_some(layout::Union{Nothing,NamedTuple})
+        return layout.width
+    end
+    @noinline function call_button(controls)
+        return controls.button("Load", 2; tooltip = "Load it")
+    end
+    function change_width(item)
+        item.width = 3
+        return item
+    end
+    function make_button(label, count; tooltip = "")
+        return string(label, count, tooltip)
+    end
+    function take(compute)
+        try
+            return string(compute())
+        catch exception
+            if exception isa FieldError
+                return string(exception.type, " has no ", exception.field)
+            end
+            return "a catch"
+        end
+    end
+    """
+const MISSING_CALLS = ["get_width(hide((width = 1,)))", "get_width(hide((height = \"a\", width = \"text\")))", "get_width(hide((width = nothing,)))", "take(() -> get_width(Label(1, 2)))", "take(() -> get_width(hide(nothing)))",
+                       "take(() -> get_width(hide(7)))", "take(() -> get_width(hide(\"text\")))", "take(() -> get_width((height = 3,)))", "take(() -> get_width((1, 2)))", "get_width_or_nothing((width = 5,))",
+                       "take(() -> get_width_or_nothing(Label(1, 2)))", "take(() -> get_width_or_nothing(nothing))", "get_width_of_some((width = 'a',))", "take(() -> get_width_of_some((height = 1,)))", "take(() -> get_width_of_some(nothing))",
+                       "call_button((button = make_button,))", "take(() -> call_button(Label(1, 2)))", "take(() -> change_width(Point(1)))", "take(() -> change_width(hide(7)))"]
+
+@testset "a field that no struct has gets a warning, and a tuple can have it, copies of small functions: $has_copies" for has_copies in (true, false)
+    @test find_part_differences(LABEL_STRUCTS * MISSING_FUNCTIONS, MISSING_CALLS; copy_limit = has_copies ? Compiler.COPY_LIMIT : 0) == []
+end
+
 @testset "the facts of these uses say where their code takes memory" begin
     for (program, calls) in ((PART_STRUCTS * PART_FUNCTIONS, [READ_CALLS; NAME_CALLS]), (LABEL_STRUCTS * LABEL_FUNCTIONS, LABEL_CALLS))
         text, _ = make_call_program(program, ["string($call)" for call in calls])
