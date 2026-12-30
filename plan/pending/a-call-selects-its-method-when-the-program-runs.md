@@ -3562,6 +3562,11 @@ The build is on the branch `type-as-a-function`, since 2026-12-30. The points ar
   The block `calls Box` ends with the slot of the block `forms Box`, which comes into a file only with such a type.
 - **A running instance keeps the numbers of the blocks** of the types that its variables can hold. So `types[1](2)` calls the constructors of the program of now, also after an update that adds the first constructor with this count.
 - **The prints of the language do not count as code that takes the type of a value.** They take it only to show it. Without this rule, a program that writes the text of an `ArgumentError` had the constructors of each type with a description, 28 kB for one document.
+- **An error in a constructor counts for a type as a value only when the program calls a type that only the run knows.** `is_label(type) = type === Label` runs when `Label(value::Int)` has an error. With a call `type(value)` in the program, a test that has `Label` as a value does not
+  run, and the answer names the constructor. Each walk of the two servers over the slots of a program has the same rule: a block `calls Label` waits until the walk finds the mark of such a call.
+- **The store has no answer about a block that waits.** A first form asked for the constructors of each type with a description after each edit: 470 answers for a program of 12 lines, and 145 with the rule. The store keeps the questions whose answer had a mark in three lists (`LIST_TYPE_MARKS`).
+  An edit that brings the first call walks one time over the whole program.
+- **A type with an error has no block.** No value of such a type exists.
 
 **The size of an executable after the build,** measured on 2026-12-30 with the programs of [the table above](#the-size-of-an-executable), on `main` 1ed322adf and on the branch. The column *call* has one call `type(value)`, and the column *branches* a function with one branch for each type, as the
 converter writes it today. A program without a call of a type has the same bytes as on `main` in each row, to 64 bytes.
