@@ -1,7 +1,7 @@
 # The command that lands a branch, `.github/land.sh`, the jobs of an entry in the workflow, the start of the night run, `.github/start-night.sh`, the known causes of its differences, and the check of each day, `check-test-files.sh`. A repository in a folder stands for GitHub, and a
 # program `gh` gives the results. An entry has no result while the file `held` names a file of its branch. An entry with a file `red` did not pass, and each
 # other one is green. The number of a run is its commit. The file `faulty` names the files of the branches whose runs have a red job before their end, and
-# `stopped` the runs that a command stopped. The command of a branch in the file `cut-off` gets no answer. For the check, a program `julia` gives the text of the file `answer`.
+# `stopped` the runs that a command stopped, which GitHub refuses when there is a file `refused`. The command of a branch in the file `cut-off` gets no answer. For the check, a program `julia` gives the text of the file `answer`.
 
 load_helpers("KnownDifferences")
 
@@ -14,7 +14,7 @@ const PROGRAM_OF_RESULTS = raw"""
     # Without a list of commits, the command asks for the page or the log of a run.
     case "$*" in
       "run list "*headSha*) ;;
-      "run cancel "*) echo "$3" >> stopped; exit 0 ;;
+      "run cancel "*) echo "$3" >> stopped; [ ! -e refused ]; exit ;;
       "api "*/runs/*/jobs*) commit=${2#*/runs/}; git -C github ls-tree --name-only "${commit%%/*}^2" | grep -qxFf faulty && echo true; exit 0 ;;
       *) echo "the page of the run"; exit 0 ;;
     esac
@@ -118,10 +118,12 @@ read_state(run_git) = (; files = split(run_git("ls-tree", "--name-only", "origin
             facts, faulty, tasks = map(branch -> (process = start(branch); readline(process); process), ["facts", "faulty", "tasks"])
             runs = map(branch -> first(split(run_git("ls-remote", "origin", "refs/heads/queue/*-$branch"))), ["faulty", "tasks"])
             add_red_job("faulty")
+            touch(joinpath(folder, "refused"))
             # The entry before it has no result, so its fault can be there.
             (; code, text) = finish(faulty)
-            @test code == 1 && startswith(text, "the tests of queue/5-faulty did not pass\nqueue/3-facts before it has no result yet. ") && endswith(text, "the page of the run\n")
-            @test contains(readline(tasks), "so tasks enters again") && contains(readline(tasks), "is entry 2 of the queue")
+            @test code == 1 && startswith(text, "the tests of queue/5-faulty did not pass\nqueue/3-facts before it has no result yet. ") &&
+                  endswith(text, "the page of the run\nGitHub did not stop the run $(first(runs)), so its machines work until its end\n")
+            @test contains(readline(tasks), "GitHub did not stop the run $(last(runs))") && contains(readline(tasks), "so tasks enters again") && contains(readline(tasks), "is entry 2 of the queue")
             @test readlines(joinpath(folder, "stopped")) == runs && read_state(run_git).files == ["start"]
             hold()
             @test finish(facts).code == finish(tasks).code == 0 && read_state(run_git) == (; files = ["facts", "start", "tasks"], entries = [])

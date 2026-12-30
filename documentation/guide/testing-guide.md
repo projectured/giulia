@@ -186,7 +186,8 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 2. GitHub runs all test files, and the comparisons that `--compare` names: [random comparisons](#the-random-comparisons) and kinds of
    [comparison/](#the-comparison-with-stock-julia-by-commands), in one list. For a branch that changes only documents, it runs only their check.
    With a name that is no comparison, such as `all`, the command ends before it pushes, and prints all names.
-3. The first job that does not pass ends the run and the command, which prints the failure. So correct one fault, and the next run can show another one.
+3. The first job that does not pass ends the run and the command, which prints the failure. So correct one fault, and the next run can show another one. When the fault is one of the machine at GitHub, such as
+   a download that ended, start the command again.
 4. When all are green, `main` moves to exactly this commit, and the checkout of `main` follows.
 
 | Exit code | What it means | What you do |
@@ -196,7 +197,8 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 | 2 | the branch has a conflict with `main`, it is there already, or it has commits of another branch that left the queue | do what the message says, for example merge `main` into the branch by hand, and start again |
 | 3 | GitHub gave no result | look at the state of GitHub, and start again |
 
-- **A red branch leaves the queue,** and the branches behind it enter again without it. So they need the time of two runs. The command also stops the run of each entry that left the queue.
+- **A red branch leaves the queue,** and the branches behind it enter again without it. So they need the time of two runs. The command also stops the run of each entry that left the queue. GitHub
+  takes this only from an account that can write, so the command uses the login of the owner of the repository when `gh` has it on this computer. Else it prints that the run goes on.
 - **An entry can be red before the entry in front of it has a result.** The command then ends too, and names the entry in front. When that one does not pass either, the fault can be there: start your command again.
 - **A branch that has commits of a red branch does not enter again by itself.** It would bring the fault to `main`, tested only with its own comparisons. The command stops and names the red branch and
   the commits. Merge the repair into your branch, and start the command again. The command also stops when the other branch left without a result and is not back in the queue. Commits that are on `main`, or in an

@@ -41,6 +41,7 @@ exec 9> "$(git rev-parse --git-common-dir)/land.lock"
 
 # Reads `main`, the entries and their results, and fails without an answer of GitHub, such as in a gap of the network. An entry without a result for
 # too long counts as red, because its script can be gone.
+# `runs` has the numbers of the runs that did not end.
 declare -A results runs
 read_queue() {
   git fetch -q --prune origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/queue/*:refs/remotes/origin/queue/*' || return 1
@@ -51,7 +52,8 @@ read_queue() {
   while read -r commit result run; do
     [ -n "$commit" ] || continue
     # A commit can have more than one run, and one green run is enough.
-    [ "${results[$commit]-}" = green ] || results[$commit]=$result runs[$commit]=$run
+    [ "${results[$commit]-}" = green ] || results[$commit]=$result
+    [ "$result" != waiting ] || runs[$commit]=$run
   done <<< "$list"
 }
 
@@ -65,8 +67,13 @@ has_red_job() {
   [ "$(gh api "repos/{owner}/{repo}/actions/runs/${runs[$1]}/jobs?per_page=100" --jq 'any(.jobs[]; .conclusion == "failure" or .conclusion == "timed_out")')" = true ]
 }
 
-# Ends the run of an entry that left the queue, so its machines are free.
-stop_run() { [ -z "${runs[$1]-}" ] || gh run cancel "${runs[$1]}" > /dev/null 2>&1 || true; }
+# Ends the run of an entry that left the queue, so its machines are free. The login that `gh` uses can have only the right to read, so this command takes the login of the owner of the repository.
+stop_run() {
+  local owner
+  [ -n "${runs[$1]-}" ] || return 0
+  owner=$(gh repo view --json owner --jq .owner.login) || true
+  GH_TOKEN=$(gh auth token -u "$owner" 2> /dev/null || true) gh run cancel "${runs[$1]}" > /dev/null || echo "GitHub did not stop the run ${runs[$1]}, so its machines work until its end"
+}
 
 # Follows the entries from `main`: `chain` has their commits, and `green` the last commit before the first one that is not green. A red
 # entry ends the chain, so the next entry gets the parent of the red one.
@@ -163,7 +170,7 @@ while true; do
     continue
   fi
   # A red job decides the result before the end of the run.
-  if [ "${results[$commit]-}" = waiting ] && has_red_job "$commit"; then results[$commit]=red; fi
+  if [ -n "${runs[$commit]-}" ] && [ "${results[$commit]}" = waiting ] && has_red_job "$commit"; then results[$commit]=red; fi
   find_chain
   land_green_entries
   if git merge-base --is-ancestor "$commit" origin/main; then echo "main is $(git rev-parse origin/main)"; exit 0; fi
