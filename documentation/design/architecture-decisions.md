@@ -4065,9 +4065,8 @@ end
   a name that is a value. So a tuple of a known type becomes an open tuple first. Rejected: a comparison of the name with each name in the code, because it is more code for a rare read.
 - **A name that no part has ends the run without a `catch`.** Julia throws a `FieldError`, whose field `type` is the type of the tuple. Only the run knows this type, and part 6.2 of the plan gives the language
   such types. Then the read throws a `FieldError` too. Rejected: a `FieldError` with the type `NamedTuple`, because a program can compare this field with the right type, and gets a wrong result.
-- **An [open use of a field](#53-an-open-use-of-a-field-keeps-its-name) has the type of the fields with this name** in the structs of the program, and a part of a tuple can have each type. So only a use of the type
-  `Any` reads a part of a tuple with names ([decision 252](#252-a-use-of-the-type-any-takes-a-part-of-a-tuple-with-names)). For another type, the run ends without a `catch`, and its reason names the test
-  `isa NamedTuple`. After the test, `item.width` gives `Any`.
+- **The read of an [open use of a field](#53-an-open-use-of-a-field-keeps-its-name) gives `Any` when the value can be a tuple with names,** because a part can have each type
+  ([decision 336](#336-a-read-of-a-field-gives-any-when-a-tuple-can-be-the-value)).
 - **A field that the run finds can hold a tuple with names.** The run process reads it as an open tuple with the written types of the field. It writes one only when the names and all written types are those of
   the field, because it changes no value.
 - **Shown by:** [NamedTupleTest.jl](../../test/NamedTupleTest.jl), which compares each form and each print with stock Julia.
@@ -5862,13 +5861,12 @@ find_entry((spans = [], by_key = entries), key)
 ```
 
 - **The run gives the part with the name,** as a value of an open type, when the value is a tuple with names. `read_field` and `take_property` look for a field first, so `layout.size` of a struct costs what it did.
-- **Only a use of the type `Any` takes a part,** because the code of each other use expects the type of the fields with this name. The code says so to the run process: `read_field` has the argument `takes_part`, and
-  `take_called_field` the form `CALLED_FIELD_PART`. A use that can meet an own `getproperty` has always the type `Any`. In the editor, each use on a value of the type `Any` is one of these.
+- **Each read whose value can be a tuple with names takes a part,** because it has the type `Any` ([decision 336](#336-a-read-of-a-field-gives-any-when-a-tuple-can-be-the-value)).
 - **`getproperty(value, name)` and `getfield(value, name)` do the same.** `hasproperty` and `propertynames` ask the names of the tuple, and `keys(value)` of the library is `propertynames(value)`.
 - **A name that the tuple does not have ends the run without a `catch`,** as in [decision 164](#164-a-tuple-with-names-has-the-type-of-julia), because the run can not make the type for the `FieldError` of Julia yet.
 - **The facts say that such a read can make a value:** a part gets a box. A field of a type that needs no box gets none.
 - **`uses` and `rename` do not change.** A part has no number, so a new name of a field reaches no tuple, and the use stays in `open_uses`.
-- **Two questions wait for the owner:** the type of a use whose fields have one type, and the message for a name that no struct has. Section 20 of the plan has both.
+- **One question waits for the owner:** the message for a name that no struct has. Section 20 of the plan has it.
 - **Shown by:** [OpenPartTest.jl](../../test/OpenPartTest.jl) beside stock Julia, [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl) in the store, in an instance and in an executable, and
   [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl).
 
@@ -7352,3 +7350,29 @@ proposal of the assistant, and the owner approved it with the plan on 2026-12-30
   with code would need a command.
 - **Rejected: a call that names a version of the function.** Each change of a function would then change each caller up to the start of the program.
 - **Shown by:** nothing yet. Step 1 of the plan is a probe with the modules of ProjecturEd.
+
+## 336. A read of a field gives `Any` when a tuple can be the value
+
+**Built** in `get_field_read_type` of [Checker.gl](../../compiler/Checker.gl) by part 2 of section 20 of the plan
+[a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md#20-the-design-of-a-part-of-a-tuple-with-names). **The owner** decided it on 2026-12-30: the type is always `Any`, as in Julia, when the type of the value is not
+known. His answer is about a value that a program reads. The points about a write and about the abstract types are proposals of the assistant.
+
+```julia
+struct Label
+    size::Int
+end
+get_size(layout) = layout.size
+get_size(Label(4))             # 4
+get_size((size = "text",))     # "text". With the type `Int` for the use, the run would end here.
+```
+
+- **Why:** a part of a tuple with names can have each type. With the type of the fields, the code of the read could not take a part of another type, and Julia can.
+- **The type does not depend on the other structs of the program.** A new struct with a field `size`, and the first struct with an own `getproperty`, do not change it.
+- **A value whose type leaves no place for a tuple keeps its rule.** With `item::Item`, for an abstract type `Item` of the program, `item.width` has the type of the fields `width` of the structs below `Item`.
+- **A write `item.size = 3` keeps the type of the fields,** because no tuple can change: each write that succeeds goes into a struct. So the code changes the new value into the type of the field, and the edit still finds `item.size = "a"` when each field
+  `size` is an `Int`. With `Any`, the run process has to change the value, and it can not change `(value = 1,)` into `@NamedTuple{value}`: a program that runs before would end.
+- **Cost:** the run selects each operation with the result of a read. One round of a loop with `total = total + item.size + 1` needs 13 ns in place of 2.2 ns (stock Julia: 36 ns). With `item.size::Int` it needs 9 ns, because the read still makes a box, and with
+  `item::Item` 2.2 ns, as before. A part of a tuple needs a box, so the read can take memory, and a method with `declares(makes_nothing)` needs `item::Item` too.
+- **Rejected: the type of the fields, as [decision 164](#164-a-tuple-with-names-has-the-type-of-julia) had it,** "because a tuple is rare there and a field of a struct is not". The run then ends for a tuple with a part of another type, where Julia gives a value.
+- **Shown by:** "a use takes a part of each type, also when all fields with the name have one type" and "a read gives `Any` when a tuple with names can be the value, and else the type of the fields" and
+  "a write into a value of the type `Any` has the type of the fields" in [OpenPartTest.jl](../../test/OpenPartTest.jl).

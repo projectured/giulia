@@ -1389,7 +1389,7 @@ function test_checker_takes_an_open_value_after_a_test_with_isa()
     return find_first_wrong_case(add_text_before(make_round_shapes_text(), cases)) == ""
 end
 
-# The use of a field of an open value has the type of the fields with this name
+# The read of a field of an open value gives the type of the fields with this name, or `Any` when the value can be a tuple with names
 
 function make_field_shapes_text()::String
     return combine_texts(["abstract type Shape end\nabstract type Round <: Shape end\nstruct Box <: Shape\n size::Int\n label::Int\nend\n",
@@ -1432,14 +1432,20 @@ end
 
 # One type for each field with the name, in the structs that the value can be.
 function test_checker_gives_a_field_of_an_open_value_the_type_of_the_fields_with_its_name()
-    return find_wrong_field_reads([FieldRead("Shape", "size", "Int"), FieldRead("Any", "size", "Int"), FieldRead("Round", "label", "String"),
-                                   FieldRead("Union{Nothing,Box}", "label", "Int"), FieldRead("Union{Int,Box}", "label", "Int"), FieldRead("Any", "depth", "Nothing")]) == ""
+    return find_wrong_field_reads([FieldRead("Shape", "size", "Int"), FieldRead("Union{Shape,Point}", "size", "Int"), FieldRead("Round", "label", "String"),
+                                   FieldRead("Union{Nothing,Box}", "label", "Int"), FieldRead("Union{Int,Box}", "label", "Int"), FieldRead("Union{Shape,Point}", "depth", "Nothing")]) == ""
 end
 
 # A type that has the values of all others, and a union with `Nothing`.
 function test_checker_gives_a_field_of_an_open_value_a_type_that_has_the_values_of_all()
-    return find_wrong_field_reads([FieldRead("Any", "shown", "Shape"), FieldRead("Round", "center", "Union{Nothing,Box}"),
-                                   FieldRead("Any", "center", "Union{Nothing,Box}"), FieldRead("Shape", "label", "Any"), FieldRead("Any", "label", "Any")]) == ""
+    return find_wrong_field_reads([FieldRead("Union{Point,Line}", "shown", "Shape"), FieldRead("Round", "center", "Union{Nothing,Box}"),
+                                   FieldRead("Union{Shape,Point}", "center", "Union{Nothing,Box}"), FieldRead("Shape", "label", "Any")]) == ""
+end
+
+# A part of a tuple with names can have each type.
+function test_checker_gives_any_for_a_field_of_a_value_that_can_be_a_tuple_with_names()
+    return find_wrong_field_reads([FieldRead("Any", "size", "Any"), FieldRead("Any", "depth", "Any"), FieldRead("Any", "center", "Any"), FieldRead("Any", "label", "Any"),
+                                   FieldRead("NamedTuple", "size", "Any"), FieldRead("Union{Nothing,NamedTuple,Box}", "size", "Any")]) == ""
 end
 
 # The exceptions of the language are structs too.

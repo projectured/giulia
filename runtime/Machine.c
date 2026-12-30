@@ -3704,9 +3704,9 @@ static int64_t refuse_variable(const TypeDescription *description, int64_t entry
 // Ends the run for a value in which the search found no field that the program can use.
 _Noreturn static RARE void stop_search(char **table, const char *value, int64_t entry, const Text *name) {
     int64_t type = get_type(value);
-    // The code of a use has the type of the fields of the structs, and a part of a tuple with names can have each type.
+    // A read gives the part of a tuple with names, so this is a write.
     bool has_part = entry == NO_FIELD && is_named_tuple(table, value) && find_named_part(table, (const Tuple *)value, name);
-    if (has_part) stop_field(table, "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part %s", name->bytes);
+    if (has_part) stop_field(table, "the value is a tuple with names, and its part %s can not change", name->bytes);
     if (entry == NO_FIELD && is_tuple(table, value)) throw_part_error(table, (const Tuple *)value, name);
     if (entry == NO_FIELD && is_tuple(table, value)) stop_field(table, "a value of %s has no field %s", get_type_name(table, (int64_t)value), name->bytes);
     if (entry == NO_FIELD) stop(table, FAULT_FIELD, type, (int64_t)find_symbol(table, name));
@@ -3814,10 +3814,10 @@ static void check_field_value(char **table, const char *value, const int64_t *fi
     stop(table, FAULT_UNDEFINED, UNDEFINED_FIELD, 0);
 }
 
-static char *read_field(char **table, int64_t slot, char *value, int64_t takes_part) {
+static char *read_field(char **table, int64_t slot, char *value) {
     const Text *name = get_machine(table)->names[slot];
     int64_t entry = find_used_entry(table, slot, value);
-    if (entry == NO_FIELD && takes_part && is_named_tuple(table, value)) return take_named_part(table, (const Tuple *)value, name);
+    if (entry == NO_FIELD && is_named_tuple(table, value)) return take_named_part(table, (const Tuple *)value, name);
     if (entry <= MORE_FIELDS) stop_search(table, value, entry, name);
     const int64_t *field = (const int64_t *)entry;
     if (((const TypeDescription *)table[get_type(value)])->kind == DESCRIPTION_WEAK) check_same_result(table, "getproperty(WeakRef, :value)");
@@ -4021,10 +4021,10 @@ static const int64_t *find_called_part(char **table, int64_t slot, const char *v
 }
 
 // The numbers of `compiler/FieldName.gl`.
-enum CalledField { CALLED_FIELD_VALUE, CALLED_FIELD_ADDRESS, CALLED_FIELD_PART };
+enum CalledField { CALLED_FIELD_VALUE, CALLED_FIELD_ADDRESS };
 
 static char *take_called_field(char **table, int64_t slot, char *value, const Text *symbol, int64_t form) {
-    if (form == CALLED_FIELD_PART && is_named_tuple(table, value))
+    if (form == CALLED_FIELD_VALUE && is_named_tuple(table, value))
         return take_named_part(table, (const Tuple *)value, symbol ? symbol : get_machine(table)->names[slot]);
     const int64_t *field = find_called_part(table, slot, value, symbol);
     if (((const TypeDescription *)table[get_type(value)])->kind == DESCRIPTION_WEAK) check_same_result(table, "getfield(WeakRef, :value)");

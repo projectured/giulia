@@ -2207,17 +2207,21 @@ function get_size(item)              # `item` can be each value
 end
 ```
 
-- **The type of the result** is the one that the fields with this name have, in the structs that the object can be. When these fields have two types, it is the
-  same type as for a call that selects one of two methods with these results. When no struct that the object can be has the field, the use has an error.
+- **A read gives `Any`** when the value can also be a tuple with names, as for `item` without a type, because a part of a tuple can have each type
+  ([decision 336](../../design/architecture-decisions.md#336-a-read-of-a-field-gives-any-when-a-tuple-can-be-the-value)). Then the run selects each operation with the result, such as `item.size + 1`, and the read can take memory. In code that must be fast,
+  and in a method with `declares(makes_nothing)`, write a type for the argument, as in `item::Item`. The type of the result, as in `item.size::Int`, helps less, because the read still makes a box.
+- **For each other type of the value,** such as an abstract type `Item` of the program or `Union{Label,Point}`, the result has the type that the fields with this name have, in the structs that the value can be. When these fields have
+  two types, it is the same type as for a call that selects one of two methods with these results.
+- **When no struct that the value can be has the field,** the use has an error.
 - **A value without the field** gives a `FieldError`, as in Julia.
 - **A new name of the field does not change the use.** `giulia uses main Label.size` lists the open uses that can mean the field ([command-reference.md](../../guide/command-reference.md#the-queries)).
 - **`item.size = 3`** writes the field, and changes a number into the type of the field, as in each other place. A value without the field gives its `FieldError` before this change, and a value
-  that does not fit gives the `MethodError` of `convert`. [An own method of `convert`](#an-own-method-of-convert) changes a value here too. A struct that can not change ends the run.
+  that does not fit gives the `MethodError` of `convert`. A write has the type of the fields with this name, also for `item` without a type, because no tuple can change. So the edit finds `item.size = "a"` when each field `size` is an `Int`. [An own method of `convert`](#an-own-method-of-convert) changes a value here too. A struct that can not change ends the run.
 - **A field that only Julia has,** such as `size` of an array, `hash` of a `DataType` or `body` of a `UnionAll`, ends the run. No `catch` takes these ends.
-- **A closure with a variable of this name** ends the run too, because the type of the use comes from the structs. A name that is a value finds [the variable](#the-variables-of-a-closure-as-its-fields).
+- **A closure with a variable of this name** ends the run too. A name that is a value finds [the variable](#the-variables-of-a-closure-as-its-fields).
 - **A `Task`** gives its `state`, `result` and `exception`, as when the compiler knows the type. A write into one of them ends the run.
 - **A tuple** without names has no field with a name, so a use throws a `FieldError` with the type of the tuple, as in Julia. In `giulia run` and in an instance, it ends the run.
-- **A tuple with names** gives its part with this name, as in Julia, when the use has the type `Any` ([decision 252](../../design/architecture-decisions.md#252-a-use-of-the-type-any-takes-a-part-of-a-tuple-with-names)):
+- **A tuple with names** gives its part with this name, as in Julia ([decision 252](../../design/architecture-decisions.md#252-a-use-of-the-type-any-takes-a-part-of-a-tuple-with-names)):
 
   ```julia
   function find_entry(layout, key)     # `layout` can be a struct and a tuple with names
@@ -2225,9 +2229,6 @@ end
   end
   ```
 
-  - The use has the type `Any` when the fields with this name have types that do not join, such as `Int` and `String`, when one of them is `Any`, and when a struct with an own `getproperty` can be the value.
-  - For each other type of the use, such as `Int`, the run ends, because a part can have each type. A test comes first there, as in `item isa NamedTuple && item.size === 1`.
-    No `catch` takes this end.
   - A name that the tuple does not have throws a `FieldError` with the type of the tuple, as in Julia. In `giulia run` and in an instance, it ends the run, with the names that the tuple has.
   - A write ends the run, because a tuple does not change.
 - **A field that holds a tuple with names** gives the tuple with its written type. A write needs a tuple with the names and the written types of the field, because the run changes no part. When all fields with this

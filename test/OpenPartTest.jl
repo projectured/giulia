@@ -127,7 +127,7 @@ const READ_CALLS = [
     "show_type(get_size(hide((size = nothing,))))", "show_type(get_size(hide((size = :name,))))", "show_type(get_size(hide((size = \"text\",))))", "show_type(get_size(hide((size = true, a = 1.5f0))))",
     "string(get_size(hide((size = (1, 2),))))", "string(get_size(hide((size = (a = 1, b = \"b\"),))))", "string(get_size(hide((size = (;),))))", "get_size(hide((size = Any[1, 2],)))[2]",
     "get_size(Gather(Any[], Dict{Any,Any}(), 8)) + 1", "get_size(Plain(1, \"plain\", 4, 5, 6, 7))", "get_size($NAMED_VALUE) + 1", "length(get_spans($NAMED_VALUE))", "get_inner(hide((inner = (inner = 4,),))).inner",
-    "get_either(Gather(Any[], Dict{Any,Any}(), 9))",
+    "get_either(Gather(Any[], Dict{Any,Any}(), 9))", "get_either((size = 6,))", "get_either((size = \"text\",))",
     "find_entry(Gather(Any[], Dict{Any,Any}(:a => 1), 1), :a)", "find_entry($NAMED_VALUE, :a)", "find_entry($NAMED_VALUE, :b) === nothing",
     "get_any($NAMED_VALUE, :size)", "get_any(hide((a = 1, bc = 2.5)), :bc)", "get_any(Plain(1, \"plain\", 4, 5, 6, 7), :size)", "getproperty(hide((a = 1, size = 2)), :size)",
     "read_any($NAMED_VALUE, :size)", "read_any(hide((a = 1, bc = 2.5)), :bc)", "read_any(hide((a = 1, bc = 2.5)), 2)", "getfield(hide((a = 1, size = 2)), :size)", "getfield(hide((a = 1, size = 2)), hide(:a))",
@@ -138,8 +138,8 @@ const NAME_CALLS = [
     "string(list_names((b = 1, a = 2)))", "string(list_names(hide((;))))", "length(propertynames(hide((a = 1, b = 2, c = 3))))",
     "keys((a = 1, b = 2)) === (:a, :b)", "string(keys((;)))", "string(keys(hide((a = 1, b = \"x\"))))", "keys(hide((a = 1, b = \"x\")))[2] === :b", "string(keys(hide((;))))", "string(collect_names(; a = 1, b = \"x\"))",
     "string(collect_names())", "string(collect_names(; hide((b = 1, a = 2))...))", "check_names(Knot(1); number = 5)", "check_names(Knot(1))", "string(length(keys(Dict(:a => 1))))"]
-# Each of these uses has the type `Any` only in a program with an own `getproperty`: the names are in no other struct, or all structs that the value can be have one type for them.
-const OWN_CALLS = ["get_either((size = 6,))", "get_either((size = \"text\",))", "get_children((child_iomaps = Any[\"a\", \"b\"],))[2]", "get_children(Sheet(Cell(4), Cell(5)))", "get_size(Sheet(Cell(4), Cell(5)))", "get_indentation(hide((indentation = 4, width = 1)))",
+# Without `Sheet`, a program has no struct with the names `child_iomaps` and `indentation`, so their uses have an error. Its own `getproperty` can take each name.
+const OWN_CALLS = ["get_children((child_iomaps = Any[\"a\", \"b\"],))[2]", "get_children(Sheet(Cell(4), Cell(5)))", "get_size(Sheet(Cell(4), Cell(5)))", "get_indentation(hide((indentation = 4, width = 1)))",
                    "get_either(Sheet(Cell(\"sheet\"), Cell(5)))", "get_any(Sheet(Cell(4), Cell(5)), :child_iomaps)", "hasproperty(Sheet(Cell(4), Cell(5)), :size)"]
 const OWN_FUNCTIONS = """
     @noinline function get_children(iomap)
@@ -184,15 +184,84 @@ end
     end
 end
 
-# With one type for all fields of the name, the code of the use expects this type.
-@testset "a use whose type is that of the fields takes no tuple with names" begin
-    structs = "struct Label\n size::Int\n note::Union{Nothing,Int}\nend\nfunction hide(value)::Any\n return value\nend\n"
-    text, runs = make_call_program(TEXT_FUNCTIONS * structs, ["string($use)" for use in ("hide((size = 1,)).size", "hide((note = \"a\",)).note", "getfield(hide((note = \"a\",)), :note)")])
-    results = run_calls(compile_program(text), runs)
-    @test [result.text for result in results] == ["the value is a tuple with names; test it with `isa NamedTuple` before the use of its part $name" for name in ("size", "note", "note")]
+# Each field `size` is an `Int` here, and no struct has an own `getproperty`.
+const LABEL_STRUCTS = """
+    abstract type Item end
+    struct Label <: Item
+        size::Int
+        note::Union{Nothing,Int}
+    end
+    mutable struct Point <: Item
+        size::Int
+    end
+    function hide(value)::Any
+        return value
+    end
+    """
+const LABEL_CALLS = ["show_type(get_size(hide((size = 1,))))", "show_type(get_size(hide((size = \"text\",))))", "show_type(get_size(hide((size = (1, 'a'),))))", "show_type(get_size(Label(4, nothing)))", "get_size(Point(5)) + 1",
+                     "get_size(hide((size = 2.5,))) + 1", "string(hide((note = \"a\",)).note)", "string(hide(Label(1, nothing)).note)", "getfield(hide((note = \"a\",)), :note)", "getproperty(hide((note = 7, b = 1)), :note)",
+                     "add_sizes(Any[Label(1, 2), (size = 2,), Point(3)])", "add_items(Item[Label(1, 2), Point(3)])", "change_size(Point(1), 5)", "change_size(Point(1), 5.0)"]
+const LABEL_FUNCTIONS = """
+    @noinline function get_size(layout)
+        return layout.size
+    end
+    function show_type(value)
+        return string(value, " ", typeof(value))
+    end
+    function add_sizes(items)
+        total = 0
+        for item in items
+            total = total + item.size
+        end
+        return total
+    end
+    function add_items(items::Vector{Item})
+        total = 0
+        for item in items
+            total = total + item.size
+        end
+        return total
+    end
+    function change_size(item, size)
+        item.size = size
+        return show_type(item.size)
+    end
+    """
+
+@testset "a use takes a part of each type, also when all fields with the name have one type, copies of small functions: $has_copies" for has_copies in (true, false)
+    @test find_part_differences(LABEL_STRUCTS * LABEL_FUNCTIONS, LABEL_CALLS; copy_limit = has_copies ? Compiler.COPY_LIMIT : 0) == []
+end
+
+"The types that the functions of a program with these structs give, where each function reads one field."
+function find_read_types(structs)
+    uses = ["Any" => "size", "Any" => "note", "NamedTuple" => "size", "Union{NamedTuple,Point}" => "size", "Item" => "size", "Item" => "note", "Union{Label,Point}" => "size"]
+    program = ask_about(structs * join("function read_$index(item::$type)\n return item.$name\nend\n" for (index, (type, name)) in enumerate(uses)))
+    answers = [Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, "read_$index($type)")) for (index, (type, _)) in enumerate(uses)]
+    types = [program.names.texts[answer.result_type] for answer in answers]
+    free_program!(program)
+    return types
+end
+
+@testset "a read gives `Any` when a tuple with names can be the value, and else the type of the fields" begin
+    types = ["Any", "Any", "Any", "Any", "Int", "Union{Nothing,Int}", "Int"]
+    @test find_read_types(LABEL_STRUCTS) == types
+    # The first struct with an own `getproperty`, and one more type for a field, change the type of no read of a value of the type `Any`.
+    own_struct = "struct Cell\n content::Any\nend\nfunction Base.getproperty(cell::Cell, name::Symbol)\n return getfield(cell, :content)\nend\n"
+    @test find_read_types(LABEL_STRUCTS * own_struct) == types
+    @test find_read_types(LABEL_STRUCTS * "struct Text\n size::String\nend\n") == types
+end
+
+# No tuple can change, so a write keeps the type of the fields, and the edit finds a value that fits none of them.
+@testset "a write into a value of the type `Any` has the type of the fields" begin
+    writes = ["item.size = \"a\"", "setproperty!(item, :size, \"a\")", "item.size = 1.0", "item.size = item.note"]
+    program = ask_about(LABEL_STRUCTS * join("function write_$index(item)\n $write\n return 1\nend\n" for (index, write) in enumerate(writes)))
+    @test [slot => message for (slot, _, message) in find_errors(program)] == ["write_$index(Any)" => "field size is Int, the value gives String" for index in 1:2]
+    free_program!(program)
 end
 
 @testset "the facts of these uses say where their code takes memory" begin
-    text, _ = make_call_program(PART_STRUCTS * PART_FUNCTIONS, ["string($call)" for call in [READ_CALLS; NAME_CALLS]])
-    @test find_memory_differences(ask_about(PART_LIBRARY * text)) == []
+    for (program, calls) in ((PART_STRUCTS * PART_FUNCTIONS, [READ_CALLS; NAME_CALLS]), (LABEL_STRUCTS * LABEL_FUNCTIONS, LABEL_CALLS))
+        text, _ = make_call_program(program, ["string($call)" for call in calls])
+        @test find_memory_differences(ask_about(PART_LIBRARY * text)) == []
+    end
 end
