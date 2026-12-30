@@ -88,7 +88,7 @@ end
 function make_written_local_function(place, depth)
     head = string("g", choose(place, 10000:99999), choose(place, ("(x)", "(x, y = 2)", "(x; size = 2)", "(x::Int, y...)", "()", "(x)::Int")))
     return choose(place, (() -> "$head = $(make_macro_value(place, depth))", () -> "$head = return $(make_macro_value(place, depth))", () -> "$head = begin\n$(make_macro_block(place, depth))\nend",
-                          () -> "(function $head\n$(make_macro_block(place, depth))\nend)"))()
+                          () -> "$(choose(place, ("", "", "@inline ", "@inbounds ")))(function $head\n$(make_macro_block(place, depth))\nend)"))()
 end
 
 "A new variable of a `let`, which can hide another one."
