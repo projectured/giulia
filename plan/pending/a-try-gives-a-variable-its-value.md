@@ -48,6 +48,7 @@ The rule needs the branch `variables-of-blocks` (decision 324, fault 346). Witho
 ## 5. The steps
 
 - [x] **Step 1:** merge `variables-of-blocks`, the join in `check_try!`, and the tests: `ReaderTest` with the refused forms, `BlockValueTest` with nine forms beside stock Julia, in the run process and in an executable. Done on 2026-12-30, with 6a4a1ecae of `variables-of-blocks`.
-- [ ] **Step 2:** the random programs make such a `try` (`test/RandomShortForm.jl`), and `language` and `executables` have no difference.
+- [x] **Step 2:** the random programs make such a `try` (`test/RandomShortForm.jl`), and `language` and `executables` have no difference. Done on 2026-12-30, with the new seed and `main` c53c246b5: `language` with 878 calls and 28,335 tests of the checker from seed 9500, `executables` with 360 calls from
+  seed 9200, and `printer` with 1,219 texts from seed 9400. The 15 near files pass, with `CloneTest` at 94 % of its limit.
 - [ ] **Step 3:** the guide, decision 325, the seed for both branches, the near files, and the exact measures, with the rows of an edit and of the load.
 - [ ] **Before the land:** a word of the owner.
