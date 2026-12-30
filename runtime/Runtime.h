@@ -519,6 +519,8 @@ typedef struct Task {
     int64_t state;                      // a symbol: `:runnable`, `:done` or `:failed`
     char *result;                       // what the function of the task gave, or the exception that ended it
     char *exception;                    // this exception, or `nothing`
+    char *storage;                      // what the program keeps for this task, or `nothing`
+    bool is_sticky;                     // whether the task stays on the thread of its maker
     char *backtrace;                    // the calls that waited at the exception
     char *code;                         // the function, until the task ends
     TaskList waiting;                   // the tasks that wait for the end of this one

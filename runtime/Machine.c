@@ -2166,7 +2166,7 @@ int64_t get_task_type(const TaskLine *tasks) { return tasks->types ? tasks->type
 Task *make_task_object(char **table, const int64_t *types) {
     char *nothing = make_object(table, types[NOTHING_TYPE], 0);
     Task *task = (Task *)make_object(table, types[TASK_TYPE], sizeof *task);
-    *task = (Task){.state = find_named_symbol(table, "runnable"), .result = nothing, .exception = nothing};
+    *task = (Task){.state = find_named_symbol(table, "runnable"), .result = nothing, .exception = nothing, .storage = nothing, .is_sticky = true};
     return task;
 }
 
@@ -3628,7 +3628,7 @@ enum { READ_FIELD_MARK = '.', OTHER_FIELD_MARK = ':', JULIA_FIELD_MARK = '-', HI
 // The entry of a row for a type without the field, for a field that only Julia has, and for a type with more than one field of the name, which it can get by a
 // new name or by a merge. Each other entry is the address of the offset and of the type of the field in the description.
 enum { NO_FIELD = 0, JULIA_FIELD = 1, MORE_FIELDS = 2 };
-enum { TASK_FIELD_COUNT = 3 };          // the fields of a task that a program can read, as in `compiler/Type.gl`; a print shows only the first one
+enum { TASK_FIELD_COUNT = 5 };          // the fields of a task that a program can read, as in `compiler/Type.gl`; a print shows only the first one
 
 // Ends the run for a use of a field that Julia allows and that the language does not have. No `catch` takes this end.
 _Noreturn __attribute__((format(printf, 2, 3))) static void stop_field(char **table, const char *format, ...) {
@@ -3939,7 +3939,7 @@ static char *write_found_field(char **table, const int64_t *field, const char *f
     int64_t type = get_type(value);
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     mark_type(table, type);
-    if (((const TypeDescription *)table[type])->kind == DESCRIPTION_TASK)
+    if (((const TypeDescription *)table[type])->kind == DESCRIPTION_TASK && field[0] != offsetof(Task, storage) && field[0] != offsetof(Task, is_sticky))
         stop_field(table, "a program can only read the field %s of a Task; `schedule(task, exception; error = true)` ends its wait with an exception", field_name);
     if (part->kind != VALUE_MUTABLE_STRUCT)
         stop_field(table, "%s is no `mutable struct`, so its field %s can not change", name_type(table, type), field_name);

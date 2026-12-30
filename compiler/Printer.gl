@@ -1225,7 +1225,7 @@ function ends_with_async(printer::Printer, node::Node)::Bool
     elseif node.kind == NODE_ASSIGNMENT
         return is_async_part(printer, node.children[2])
     end
-    return node.kind == NODE_CALL && node.name == NAME_ASYNC || node.kind == NODE_MARK
+    return node.kind == NODE_CALL && starts_task(node.name) || node.kind == NODE_MARK
 end
 
 # The same for a statement in a value. An assignment without a mark has parentheses of its own there.
@@ -1471,8 +1471,12 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         print!(printer, "!")
         value = node.children[1]
         print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || starts_with_comparison(value) || starts_with_list(value), rest)
-    elseif node.name == NAME_ASYNC
-        print_async!(printer, node.children[1], rest)
+    elseif starts_task(node.name)
+        print_task!(printer, node, rest)
+    elseif node.name == NAME_SET_TASK_THREAD
+        print!(printer, "ccall(:jl_set_task_tid, Cint, (Any, Cint), ")
+        print_list!(printer, node.children, 1, rest + 1)
+        print!(printer, ")")
     elseif is_vector_type(printer.names, node.name)
         print_name!(printer, node.name)
         print!(printer, "(")
@@ -1498,8 +1502,18 @@ function print_call!(printer::Printer, node::Node, rest::Int)
 end
 
 # Print the closure that a task runs as `@async value`, or as `@async begin … end` with its block in lines of its own.
-function print_async!(printer::Printer, closure::Node, rest::Int)
-    print!(printer, "@async ")
+function print_task!(printer::Printer, node::Node, rest::Int)
+    closure = node.children[1]
+    if node.name == NAME_ASYNC
+        print!(printer, "@async ")
+    else
+        print!(printer, "Threads.@spawn ")
+        if length(node.children) == 2
+            print!(printer, ":")
+            print_name!(printer, node.children[2].name)
+            print!(printer, " ")
+        end
+    end
     if is_short_closure(printer, closure)
         print_short_body!(printer, closure.children[3].children[1], rest)
         return
@@ -2081,7 +2095,7 @@ end
 # Whether a value goes on after its first part, so that it is in parentheses beside an operator: an operation, `test ? value : other`, `x -> value`, `@async value` or
 # `@inbounds value`. An operator as a value is too.
 function takes_rest(node::Node)
-    return is_operation(node) || is_conditional(node) || node.kind == NODE_CLOSURE || node.kind == NODE_CALL && node.name == NAME_ASYNC || node.kind == NODE_MARK || is_operator_value(node)
+    return is_operation(node) || is_conditional(node) || node.kind == NODE_CLOSURE || node.kind == NODE_CALL && starts_task(node.name) || node.kind == NODE_MARK || is_operator_value(node)
 end
 
 # Whether a node is an operator as a value, such as the `+` of `reduce(+, items)`.

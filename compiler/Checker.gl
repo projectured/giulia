@@ -2792,8 +2792,9 @@ function check_place_value!(checker::FunctionChecker, node::Node, place::Node, t
         # The run process checks an open use.
         if struct_type != 0 && !get_layout!(checker, struct_type).is_mutable
             add_sure_error!(checker, node, combine_texts([get_text(names, struct_type), " is no `mutable struct`, so its fields can not change"]))
-        elseif field_type != 0 && struct_type == NAME_TASK
-            add_check_error!(checker, node, "a program can only read the fields of a Task; `schedule(task, exception; error = true)` ends its wait with an exception")
+        elseif field_type != 0 && struct_type == NAME_TASK && !is_written_task_field(get_text(names, place.name))
+            add_check_error!(checker, node, combine_texts(["a program can only read the field ", get_text(names, place.name),
+                " of a Task; `schedule(task, exception; error = true)` ends its wait with an exception"]))
         end
         if found == -1
             found = find_given_type!(checker, node, type, part)

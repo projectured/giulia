@@ -808,7 +808,9 @@ function describe_statement(statement)
     return describe_value(statement)
 end
 
-is_async(value) = Meta.isexpr(value, :macrocall) && value.args[1] === Symbol("@async")
+"A form that starts a task: `@async value`, `@spawn value` or `Threads.@spawn value`."
+is_async(value) = Meta.isexpr(value, :macrocall) && (value.args[1] === Symbol("@async") || is_spawn(value.args[1]))
+is_spawn(name) = name === Symbol("@spawn") || name == Expr(:., :Threads, QuoteNode(Symbol("@spawn")))
 
 "The type `Base.Condition`, whose name in the language has the `Base.`."
 is_condition_type(value) = value == :(Base.Condition)
@@ -1081,9 +1083,12 @@ function describe_value(value)
     elseif is_command(value)
         return describe_command(args[3])
     elseif is_async(value)
-        # `@async value` holds the function `() -> value`.
-        check(length(args) == 3)
-        return join_parts("@async", describe_closure("-", [], nothing, Meta.isexpr(args[3], :block) ? args[3] : Expr(:block, args[3])))
+        # `@async value` holds the function `() -> value`. A `@spawn` can have a pool before its value.
+        has_pool = is_spawn(args[1]) && length(args) == 4 && args[3] in map(QuoteNode, (:default, :interactive, :samepool))
+        check(length(args) == 3 || has_pool)
+        pool = has_pool ? [describe_value(args[3])] : String[]
+        body = args[end]
+        return join_parts(is_spawn(args[1]) ? "@spawn" : "@async", describe_closure("-", [], nothing, Meta.isexpr(body, :block) ? body : Expr(:block, body)), pool...)
     end
     check(head === :call)
     args = [get_sign_function(args[1]); args[2:end]]
@@ -1287,6 +1292,11 @@ function describe_question_types(args)
 end
 
 function describe_c_call(args)
+    if args[2] == QuoteNode(:jl_set_task_tid)
+        # The choice of a thread for a task is the one C function of Julia itself.
+        check(length(args) == 6 && args[3] in (:Cint, :Int32) && args[4] in (:((Any, Cint)), :((Any, Int32))))
+        return join_parts("%jl_set_task_tid", describe_value(args[5]), describe_value(args[6]))
+    end
     check(length(args) >= 4 && Meta.isexpr(args[2], :tuple, 2) && args[2].args[1] isa QuoteNode && args[2].args[2] isa Symbol)
     check(args[2].args[1].value isa Symbol && Meta.isexpr(args[4], :tuple))
     return join_parts("ccall", args[2].args[1].value, args[2].args[2], args[3] === :Cvoid ? "Cvoid" : describe_type(args[3]), join_parts(map(describe_type, args[4].args)...),

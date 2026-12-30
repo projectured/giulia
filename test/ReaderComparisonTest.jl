@@ -295,8 +295,20 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     @test compare_readers(behind_end) == (; accepted = 0, rejected = 0, stricter = 3, different = 0)
     @test compare_readers("f(x::$type) = 1" for type in ("NTuple{//,Int}", "NTuple{+,Int}", "Tuple{Vararg{Int,//}}")) == (; accepted = 0, rejected = 3, stricter = 0, different = 0)
     # No program has a macro with the name of one of Julia, and `Threads` exports two of them.
-    threads = ["function f(x)\n return @spawn g(x)\nend", "function f(x)\n return @threads g(x)\nend", "macro spawn(x)\n return x\nend"]
-    @test compare_readers(threads) == (; accepted = 0, rejected = 3, stricter = 0, different = 0)
+    threads = ["function f(x)\n return @threads g(x)\nend", "macro spawn(x)\n return x\nend"]
+    @test compare_readers(threads) == (; accepted = 0, rejected = 2, stricter = 0, different = 0)
+    # The pool of a `@spawn` is one of three symbols, with one more value behind it. Else, the symbol is the value of the task.
+    spawns = ["f(x)", "(f(x))", "x + 1", "[x]", "begin\n f(x)\n x\n end", ":a", "-x", "x -> x", "\"a\"", "x ? 1 : 2"]
+    texts = ["function f(x)\n return $name $before$value\nend" for name in ("@spawn", "Threads.@spawn"), before in ("", ":default ", ":interactive ", ":samepool "), value in spawns]
+    @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
+    @test compare_readers("function f(x)\n return Threads.@spawn$value\nend" for value in ("(f(x))", "(:default, f(x))", " :default", "(:default)", " :other", "[x]", " :default == x", " :default.a", " (:default, x)")) ==
+          (; accepted = 9, rejected = 0, stricter = 0, different = 0)
+    @test compare_readers("function f(x)\n return $value\nend" for value in ("@spawn", "@spawn()", "@spawn x f(x)", "@spawn :other f(x)", "@spawn(x, f(x))", "@spawn(:default, x, x)", "@spawn(:default, x = 1)", "Base.@spawn f(x)")) ==
+          (; accepted = 0, rejected = 8, stricter = 0, different = 0)
+    set_thread(types, values; result = "Cint") = "function f(x)\n return ccall(:jl_set_task_tid, $result, $types, $values)\nend"
+    @test compare_readers([set_thread("(Any, Cint)", "x, 0"), set_thread("(Any, Int32)", "x, y - 1"; result = "Int32")]) == (; accepted = 2, rejected = 0, stricter = 0, different = 0)
+    @test compare_readers([set_thread("(Any, Int)", "x, 0"), set_thread("(Any, Cint)", "x"), set_thread("(Any, Cint)", "x, 0"; result = "Cvoid"), "function f(x)\n return ccall(:jl_threadid, Cint, ())\nend"]) ==
+          (; accepted = 0, rejected = 4, stricter = 0, different = 0)
     # A small round. The kind `reader` of `comparison/compare.jl` does the large rounds, with new seeds.
     result = compare_random_texts(MersenneTwister(11), 200)
     @test result.different == 0

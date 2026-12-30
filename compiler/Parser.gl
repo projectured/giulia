@@ -61,7 +61,8 @@ const ASYNC_IN_INDEX = "a task with a block can not stand in an index, because `
 const ASYNC_FORM = "write a task as `@async value` or as `@async begin … end`, with one value or one block"
 const LOCK_FORM = "`@lock` is not in the language yet; write `lock(name) do`, with the statements of the `@lock` in its block"
 const SYNC_FORM = "`@sync` is not in the language yet; keep the tasks in an array, and write `wait(task)` for each one"
-const SPAWN_FORM = "`@spawn` is not in the language yet; `@async value` starts a task on the thread of the other tasks"
+const SPAWN_FORM = "write a task as `Threads.@spawn value` or as `Threads.@spawn begin … end`, with one value or one block; the pool before it is `:default`, `:interactive` or `:samepool`"
+const TASK_THREAD_FORM = "write `ccall(:jl_set_task_tid, Cint, (Any, Cint), task, number)`; a program can call no other function of the inside of Julia"
 const DOLLAR_FORM = "a `\$` before a value is not in the language; for an `@async`, give the value a variable of its own before it"
 const PLACE_FORM = "only a variable, a field or an element can get a value, as `name = value`"
 const ASSIGNMENT_FORM = "write an assignment that gives its value here as `(name = value;)`, with a `;`"
@@ -627,7 +628,7 @@ end
 # `requires`.
 function can_follow_mark(text::String, value::Node)
     if is_literal(value) || is_based_number(text, value) || has_mark(text, open_assignment(value)) ||
-       value.kind == NODE_CALL && (value.name == NAME_ASYNC || value.name == NAME_REQUIRES || value.name == NAME_PROVIDES || value.name == NAME_DECLARES || value.name == NAME_KEEPS)
+       value.kind == NODE_CALL && (starts_task(value.name) || value.name == NAME_REQUIRES || value.name == NAME_PROVIDES || value.name == NAME_DECLARES || value.name == NAME_KEEPS)
         return false
     end
     return value.kind != NODE_NONE && value.kind != NODE_NAME && value.kind != NODE_KEYWORD && value.kind != NODE_SPLAT
@@ -2276,15 +2277,42 @@ function parse_c_call!(parser::Parser, start::Token)::Node
     end
     parser.parentheses = parser.parentheses - 1
     parser.is_in_brackets = was_in_brackets
-    if is_complete
+    if names_task_thread(children)
+        if is_complete && has_task_thread_types(children)
+            return finish_node(parser, start, NODE_CALL, NAME_SET_TASK_THREAD, [children[4], children[5]])
+        end
+        return finish_other(parser, start, TASK_THREAD_FORM)
+    elseif is_complete
         return finish_node(parser, start, NODE_C_CALL, name, children)
     end
     return finish_other(parser, start, C_CALL_FORM)
 end
 
-# Read `(:name, LIBRARY)`. Return the name of the C function, or 0 when the form is another one.
+# Whether the first part of a `ccall` is the name `:jl_set_task_tid` without a library. `parse_c_name!` gives a `NODE_NONE` in the place of the library then.
+function names_task_thread(children::Vector{Node})
+    return length(children) > 0 && children[1].kind == NODE_NONE
+end
+
+# Whether the parts of such a call have the types of the function: the result `Cint`, and the values `Any` and `Cint`.
+function has_task_thread_types(children::Vector{Node})
+    if length(children) != 5 || length(children[3].children) != 2
+        return false
+    end
+    return is_c_integer(children[2]) && children[3].children[1].name == NAME_ANY && is_c_integer(children[3].children[2])
+end
+
+function is_c_integer(node::Node)
+    return node.kind == NODE_NAME && (node.name == NAME_CINT || node.name == NAME_INT32)
+end
+
+# Read `(:name, LIBRARY)`, or `:jl_set_task_tid`. Return the name of the C function, or 0 when the form is another one.
 function parse_c_name!(parser::Parser, children::Vector{Node})
-    if !is_sign(get_token(parser), NAME_LEFT_PARENTHESIS)
+    word = parser.tokens[parser.place + 1]
+    if is_sign(get_token(parser), NAME_COLON) && word.kind == TOKEN_NAME && get_text(parser.names, word.name) == "jl_set_task_tid"
+        take_token!(parser)
+        push!(children, make_node(NODE_NONE, 0, Node[]))
+        return take_token!(parser).name
+    elseif !is_sign(get_token(parser), NAME_LEFT_PARENTHESIS)
         return 0
     end
     take_token!(parser)
@@ -2407,7 +2435,12 @@ function parse_field!(parser::Parser, start::Token, object::Node)::Node
     elseif is_sign(token, NAME_AT)
         # `Threads.@spawn value`
         call = parse_macro_call!(parser)
-        if call.kind == NODE_CALL && call.name == NAME_ASYNC
+        if call.kind == NODE_CALL && call.name == NAME_SPAWN && object.kind == NODE_NAME && get_text(parser.names, object.name) == "Threads"
+            call.first = start.first
+            return call
+        elseif call.kind == NODE_CALL && call.name == NAME_SPAWN
+            return finish_other(parser, start, SPAWN_FORM)
+        elseif call.kind == NODE_CALL && call.name == NAME_ASYNC
             return finish_other(parser, start, ASYNC_FORM)
         elseif call.kind != NODE_OTHER || length(call.children) > 0
             return finish_other(parser, start, NOT_IN_LANGUAGE)
@@ -2672,7 +2705,7 @@ function parse_sign_value!(parser::Parser)::Node
     return fail!(parser, combine_texts(["a value is missing before `", get_text(parser.names, start.name), "`"]))
 end
 
-# The call of a macro. Of those of Julia, only `@async` and the marks are in the language.
+# The call of a macro. Of those of Julia, only `@async`, `@spawn` and the marks are in the language.
 function parse_macro_call!(parser::Parser)::Node
     start = get_token(parser)
     name = parser.tokens[parser.place + 1]
@@ -2680,8 +2713,8 @@ function parse_macro_call!(parser::Parser)::Node
     if name.kind == TOKEN_NAME && name.first == start.last + 1
         text = get_text(parser.names, name.name)
     end
-    if text == "async"
-        task = parse_async!(parser)
+    if text == "async" || text == "spawn"
+        task = parse_task!(parser)
         if parser.is_in_index && task.kind == NODE_CALL && !has_short_statement(task.children[1].children[3])
             return finish_other(parser, start, ASYNC_IN_INDEX)
         end
@@ -2702,8 +2735,6 @@ function parse_macro_call!(parser::Parser)::Node
         return finish_other(parser, start, LOCK_FORM)
     elseif text == "sync"
         return finish_other(parser, start, SYNC_FORM)
-    elseif text == "spawn"
-        return finish_other(parser, start, SPAWN_FORM)
     end
     return finish_other(parser, start, NOT_IN_LANGUAGE)
 end
@@ -2720,38 +2751,82 @@ function has_other_value(parser::Parser, is_in_list::Bool)
     return token.kind == TOKEN_NAME || token.kind >= TOKEN_INTEGER && token.kind <= TOKEN_TEXT
 end
 
-# A call of `@async`, whose child is the closure without arguments that the task runs. In parentheses directly behind the name, the value ends with them, and a
-# list directly behind the name is the whole value: in `@async[1] == 2`, the task is one side of the comparison.
-function parse_async!(parser::Parser)::Node
+# A call of `@async` or of `@spawn`, whose first child is the closure without arguments that the task runs. In parentheses directly behind the name, the value ends with them, and a
+# list directly behind the name is the whole value: in `@async[1] == 2`, the task is one side of the comparison. The second child of a `@spawn` is the symbol of its pool.
+function parse_task!(parser::Parser)::Node
     start = take_token!(parser)
     name = take_token!(parser)
+    form = ASYNC_FORM
+    task_name = NAME_ASYNC
+    if get_text(parser.names, name.name) == "spawn"
+        form = SPAWN_FORM
+        task_name = NAME_SPAWN
+    end
     list = finish_node(parser, start, NODE_LIST, 0, Node[])
     next = parser.tokens[parser.place]
     if is_sign(next, NAME_LEFT_PARENTHESIS) && next.first == name.last + 1
         arguments = parse_arguments!(parser)
-        if length(arguments) != 1 || arguments[1].kind == NODE_KEYWORD
-            return finish_other(parser, start, ASYNC_FORM)
+        count = length(arguments)
+        has_pool = count == 2 && task_name == NAME_SPAWN && is_pool(parser.names, arguments[1])
+        if count != 1 && !has_pool || arguments[count].kind == NODE_KEYWORD
+            return finish_other(parser, start, form)
         end
         # The closure ends before the `)`.
         place = parser.place - 2
         while place > 1 && parser.tokens[place].kind == TOKEN_NEW_LINE
             place = place - 1
         end
-        closure = finish_node(parser, start, NODE_CLOSURE, 0, [list, make_node(NODE_NONE, 0, Node[]), make_value_block(parser.text, arguments[1])])
+        closure = finish_node(parser, start, NODE_CLOSURE, 0, [list, make_node(NODE_NONE, 0, Node[]), make_value_block(parser.text, arguments[count])])
         closure.last = parser.tokens[place].last
-        return finish_node(parser, start, NODE_CALL, NAME_ASYNC, [closure])
+        children = [closure]
+        if has_pool
+            push!(children, arguments[1])
+        end
+        return finish_node(parser, start, NODE_CALL, task_name, children)
     elseif (is_sign(next, NAME_LEFT_BRACKET) || is_sign(next, NAME_LEFT_BRACE)) && next.first == name.last + 1
         block = make_value_block(parser.text, parse_sign_value!(parser))
         closure = finish_node(parser, start, NODE_CLOSURE, 0, [list, make_node(NODE_NONE, 0, Node[]), block])
-        return finish_node(parser, start, NODE_CALL, NAME_ASYNC, [closure])
+        return finish_node(parser, start, NODE_CALL, task_name, [closure])
+    end
+    pool = make_node(NODE_NONE, 0, Node[])
+    if task_name == NAME_SPAWN
+        pool = parse_pool!(parser)
     end
     value = parse_macro_value!(parser)
     if value.kind == NODE_NONE
-        return finish_other(parser, start, ASYNC_FORM)
+        return finish_other(parser, start, form)
     end
     parser.async_end = parser.place
     closure = finish_node(parser, start, NODE_CLOSURE, 0, [list, make_node(NODE_NONE, 0, Node[]), make_value_block(parser.text, value)])
-    return finish_node(parser, start, NODE_CALL, NAME_ASYNC, [closure])
+    children = [closure]
+    if pool.kind == NODE_SYMBOL
+        push!(children, pool)
+    end
+    return finish_node(parser, start, NODE_CALL, task_name, children)
+end
+
+# The symbol of a pool of threads before the value of a `@spawn`, or a `NODE_NONE`. Without one more value in the line, the symbol is the value itself.
+function parse_pool!(parser::Parser)::Node
+    place = parser.place
+    first = parser.tokens[place]
+    word = parser.tokens[place + 1]
+    if is_sign(first, NAME_COLON) && word.kind == TOKEN_NAME && word.first == first.last + 1 && is_pool_name(get_text(parser.names, word.name))
+        parser.place = place + 2
+        if parser.tokens[place + 2].first > word.last + 1 && has_other_value(parser, false)
+            return Node(NODE_SYMBOL, word.name, Node[], first.first, word.last, first.line, 0, 0, 0)
+        end
+        parser.place = place
+    end
+    return make_node(NODE_NONE, 0, Node[])
+end
+
+# Whether a node is the symbol of a pool of threads.
+function is_pool(names::TextTable, node::Node)
+    return node.kind == NODE_SYMBOL && is_pool_name(get_text(names, node.name))
+end
+
+function is_pool_name(text::String)
+    return text == "default" || text == "interactive" || text == "samepool"
 end
 
 # A symbol, after its `:` and right before its name. Julia also reads a keyword, each operator, a number and a value in brackets after a
