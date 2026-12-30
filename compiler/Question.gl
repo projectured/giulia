@@ -66,8 +66,7 @@ const ASK_PROPERTY_METHODS = 53              # an input: the own methods of the 
                                              # one in each line; `Any` has those that no such name finds (`find_property_list`)
 const ASK_POSSIBLE_METHODS = 54              # the methods of a function that can fit a call with values of open types, one in each line
 const ASK_LINE_CALLS = 55                    # the calls that the lines `precompile` of the program name for a method with type parameters, such as `peek(Cell{Int})`, one in each line
-const ASK_TUPLE_OBSTACLE = 57                # why the run can not select the method of a call with a value that can be a tuple, or "" when it can
-const KIND_COUNT = 57
+const KIND_COUNT = 55
 const KIND_ROOM = 64                         # a kind beside a number fits into one number: the number times this, and the kind
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
@@ -1381,8 +1380,6 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_possible_methods(program, name)
     elseif kind == ASK_LINE_CALLS
         return compute_line_calls(program, name)
-    elseif kind == ASK_TUPLE_OBSTACLE
-        return compute_tuple_obstacle(program, name)
     end
     for fact in 1:FACT_COUNT
         if kind == get_fact_question(fact)

@@ -1,8 +1,8 @@
 # An edit loses no edit of another agent
 
-> **Status (2026-12-30):** The owner approved steps 1 to 3 on 2026-12-30: "Simple questions of other sessions: yes to all", to the question "approve steps 1 to 3 of the plan for fault 387 (an edit overwrites the edit of another agent), and land
-> and push its file". Step 4 waits for a word of its own. The design is a proposal of the assistant, approved with the steps. Nothing is built yet. The land of the repair needs another word of the owner. The loss that this plan repairs is the
-> fault 387.
+> **Status (2026-12-30):** Steps 1 to 3 are built and tested. The owner approved them on 2026-12-30: "Simple questions of other sessions: yes to all", to the question "approve steps 1 to 3 of the plan for fault 387 (an edit overwrites the edit
+> of another agent), and land and push its file". The owner approved the repair of fault 392 and the land on the same day: "Yes", to the question "Do you want me to repair fault 392 on the branch `edit-own-program`, and then land and push this
+> branch to `main` when its tests pass?" Step 4 waits for a word of its own. The design is a proposal of the assistant, approved with the steps. The loss that this plan repairs is the fault 387.
 
 ## 1. The goal
 
@@ -147,23 +147,47 @@ giulia set main --from 5 < advance
 
 The number of the steps is fixed. Steps 1 to 3 are the repair and one land. Step 4 is a land of its own, and it can wait. Each land needs a word of the owner.
 
-- [ ] **Step 1: the test of the loss.** The cases 1 and 2 of section 1.2 become a test file, which fails on `main`. The random comparison `merges` gets agents that take the number of their last answer, and a second description of the rule: each edit
-  of another agent stays, or a conflict names it. *Done when* both find the loss on `main`.
-- [ ] **Step 2: the program of the agent.** Sections 4.1 and 4.2, for `set`, `rename`, `move`, `delete` and `bind`. An edit by the code of an instance does not get it ([section 4.4](#44-what-this-does-not-change)). *Done when* step 1 finds no
-  loss, and these questions have an answer:
-  - What does the second program cost? The row "from an edit of an older program to its results" of the measures says it. When it gets more than 2 % worse, the plan stops, and the owner decides.
-  - How many bytes does it add to the store? The step measures 200 merged edits, before and after, in a small program and in one with 10,000 functions. The guide for the operation has about 2 MB for 200 small edits
-    that need no merge, in a program of 5,300 lines. When the large program needs megabytes for each edit, this is a finding of its own.
-  - Does a branch with the setting `git` still make one commit for each move? The program of the agent is no move, so it must not come into git.
-  - Does a merge of two branches still find the same start, also after a `collect`?
-- [ ] **Step 3: the documents.** The rule P3 in [the guide for an agent](../../documentation/guide/agent-guide.md), in [the command reference](../../documentation/guide/command-reference.md) and in the help of each command with `--from`.
-  The guide also says that code in an instance reads a definition with `get_text` in the same request in which it changes it. Decision 45 gets the new part. *Done when* no document says "the last answer" any more.
+- [x] **Step 1: the test of the loss.** [MergedEditTest.jl](../../test/MergedEditTest.jl) has the cases 1 and 2 of section 1.2, for `set`, `rename`, `move`, `delete` and an edit that another agent made too. The random comparison `agent-texts` has three
+  agents that take the number of their last answer, and a model that knows no numbers: each edit of another agent stays, or a conflict names it. It is a kind of its own, because `merges` runs in the server in Julia and names the program of each text.
+  *Done:* on `main` c53c246b5, the first two test sets fail in all six cases, and 4 of 4 rounds of the comparison (seeds 1000 to 1003) have a difference.
+- [x] **Step 2: the program of the agent.** Sections 4.1 and 4.2, for `set`, `rename`, `move`, `delete` and `bind`, in `store_edit!` and `store_own_program!` of [EditAnswer.gl](../../server/EditAnswer.gl). An edit by the code of an instance does not
+  get it ([section 4.4](#44-what-this-does-not-change)). *Done when* step 1 finds no loss, and these questions have an answer:
+  - **The loss:** the rounds of `agent-texts` that failed on `main` (seeds 1000 to 1003) have no difference now, with 222 merged edits and 77 conflicts.
+  - **The cost of the second program:** about 0.3 % more instructions, or 0.5 million, from an edit of an older program to its results. This number has two values from run to run, on `main` too: 156.5 and 162.5 million before, and 157.0 and
+    163.1 million now. So a difference of 4 % between two runs of the row "1 edits by others" is no change of the system, and its record stays as it is. No other row of the server gets worse by more than 1 %. The limit for this step was 2 %.
+  - **The bytes in the store,** for 200 pairs of an edit and a merged edit: 3.5 kB for each pair in place of 3.4 kB in a program of 40 functions, and 6.1 kB in place of 5.6 kB in one of 10,000 functions. The merged program takes each text and each
+    record of the program of the agent, so only one row of a program, one change and about 7 states come to each merged edit.
+  - **The setting `git`** still makes one commit for each move: only the program that the branch gets is a move. 16 agents that edit one branch at the same time give 16 commits (`GitBranchTest`).
+  - **A merge of two branches** finds the same start, also after a `collect`. `program-merges` now makes edits in older programs too, and its slow search through the whole history finds the same programs as the server.
+- [x] **Step 3: the documents.** The rule P3 is in [the guide for an agent](../../documentation/guide/agent-guide.md), in [the command reference](../../documentation/guide/command-reference.md#an-edit-names-the-program-that-it-was-made-from) and in the
+  help of `set`, to which the help of the other commands with `--from` points. The guide also says that code in an instance reads a definition with `get_text` in the same request in which it changes it.
+  [Decision 45](../../documentation/design/architecture-decisions.md#45-each-edit-names-the-program-that-it-was-made-from) has the new part, and [program.md](../../documentation/package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) has the
+  picture with both programs. *Done:* no document says "the last answer" any more.
 - [ ] **Step 4: a number in place of a branch.** Section 4.3. *Done when* the comparison `queries` gives the same for a number as for a branch with this program.
 
-**The server in Julia** serves only the tests. The comparisons of the two servers compare the numbers of the programs. So step 2 either brings the program of the agent into it, or the comparisons leave the numbers out. Step 2 decides this by what is smaller.
+**The server in Julia** serves only the tests. The comparisons of the two servers compare the numbers of the programs. So step 2 either brings the program of the agent into it, or the comparisons leave the numbers out. **Decided:** the server in Julia stores it too. This is about ten lines, and `servers` then compares each program of an agent in both stores.
 
-**Before step 2 starts,** two other branches change the same code: `definition-versions`, which gives the answer of an edit the versions of the definitions, and the work at the check of `set`. The session of this plan asks both for their state first.
-When the overlap with `definition-versions` is large, step 2 starts after its land.
+**Other work at the same code.** Both sessions answered on 2026-12-30:
+
+- **The check of `set`** (`check-of-a-set`) changes the compiler and no file of the server, so there is no overlap.
+- **The versions of the definitions** (`definition-versions`) change `store_edit!` and the call of `write_program!`. The version of a definition fits to this plan: the edited definition gets its version in the program of the agent, and the merged
+  program has the same one. The order counts, because the merge reads the versions of its source from the store:
+  1. Store the program of the agent.
+  2. Let the program in the memory take its stored parts, with `keep_written_parts!`. This comes after `merge_edit!`, which compares the program with its stored parts.
+  3. Write the merged program with both origins, and with the program of the agent as its source.
+
+**An edit that changes nothing in the branch,** because another agent made the same one, stores no program. Its answer gives the number of `--from`, and not the one of the branch: with the number of the branch, the next edit has the loss again.
+The text of the agent is newer than this program, so her next edit of the same definition is a conflict. This is one more read, and no loss.
+
+**A `collect` that ends while an edit waits** for the tests of another one changes the numbers in the store. The program of the agent in the memory then does not fit to it, and can not be stored. The edit takes effect as today, and the answer also gives
+the number of `--from`. The first version of step 2 refused such an edit, and `BranchRuleTest` found this.
+
+**The fault 392, which this work found.** `compare --names` and `compare --counts` say "changed" for a definition of which `compare` says "bound". It occurs on `main` too, and the repair of fault 387 has no part in it.
+
+- **The smallest example:** the branch `one` has `function size(x::Union{Box,Int})` and no type `Box`, and the branch `two` has the same function and `struct Box`. The text of `size` is the same in both, so "bound" is right.
+- **The cause:** a union in a stored content has its types in another order when one of them gets its thing. A text has one order. The short forms compare the words at the first difference of the contents, which are `Box` and `Int` here, and print no text.
+- **The repair:** at a difference inside `Union{…}` the short forms print the two texts, as they do in each other case that is not sure (`is_in_union` in [QueryAnswer.gl](../../server/QueryAnswer.gl)). The comparison `servers` found the fault with the
+  seed 1007, and [CompareTest.jl](../../test/CompareTest.jl) has four definitions that are bound and two that change at or behind a union. Without the repair, both short forms fail there.
 
 ## 6. Not in this plan
 

@@ -14,8 +14,10 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | **Read a program** | |
 | `giulia list <branch> [<text>] [--in <group>...] [--reached-by <definition>...] [--all]` | List the groups, the definitions in some groups, or the definitions that contain a text. |
 | `giulia show <branch> [<thing>...] [--numbers]` | Print the whole program, a group, or single definitions with their result types and callers. With `--numbers`, print the number of every definition and field. |
+| `giulia show <branch> <definition> --version <number>` | Print an older version of a definition, with the names that everything has now ([details](#the-versions-of-a-definition)). |
 | `giulia uses <branch> <thing>... [--in <group>...] [--reached-by <definition>...] [--all]` | List every definition that uses a thing, with the lines of the uses. |
 | `giulia compare <branch> <branch> [<thing>...] [--in <group>...] [--reached-by <definition>...] [--names\|--counts] [--all]` | Show how the second branch differs from the first, in the whole program or in a part of it: with the lines that changed, with only the names, or with only the counts ([details](#a-comparison-of-two-branches)). |
+| `giulia versions <branch> <definition> [--all]` | List the versions of a definition, with the versions that each one was made from ([details](#the-versions-of-a-definition)). |
 | **Change a program** | |
 | `giulia set <branch> --from <program> [<group>] [--all]` | Store the definitions from standard input in a branch. New definitions go to the end of their group. |
 | `giulia set <branch> --from <program> [<group>] --whole [--all]` | The same, but the input is the whole program or the whole group: definitions that are not in it are deleted. |
@@ -44,7 +46,7 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | `giulia branch <new branch> <branch>` | Create a branch from another one. |
 | `giulia branches` | List the branches with their program, their settings, the known results of their tests, their newest commit, and the commits that are waiting. |
 | `giulia merge <from> <into> [<thing>...] [-] [--all]` | Bring the changes of one branch into another. |
-| `giulia merge <from> <into> [<thing>...] --only <definition>... [--with-used] [--replace] [-] [--all]` | Bring only the changes to the named definitions. With `--with-used`, also bring what they use. With `--replace`, overwrite changes made in the other branch. |
+| `giulia merge <from> <into> [<thing>...] --only <definition>... [--with-used] [--replace] [-] [--all]` | Bring only the changes to the named definitions. With `--with-used`, also bring what they use, and the methods that they reach through functions that both branches have. With `--replace`, overwrite changes made in the other branch. |
 | `giulia merge <from> <into> [<thing>...] --known [--with-used] [-] [--all]` | Bring only the changes to definitions that both branches have. |
 | `giulia branch-settings <branch> [git=<repository>:<branch>:<folder>]` | Show the settings of a branch, or let a git branch follow it ([details](#a-git-branch-that-follows)). `git=` removes the setting. |
 | `giulia branch-settings <branch> tests=no-worse\|all-pass` | Set what the tests must show before the branch accepts a change ([details](#a-branch-whose-tests-must-pass)). `tests=` removes the setting. |
@@ -120,7 +122,8 @@ giulia list main --in motion.gl
 giulia list main screen
 {"program": 2, "definitions": [{"slot": "wrap(Int)", "lines": ["# The point stays on the screen."]}]}
 giulia compare main agent-a
-{"old_program": 2, "program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "lines": [{"line": 3, "old": ["    if position < 100"], "new": ["    if position < 640"]}]}]}
+{"old_program": 2, "program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "version": {"old": 1, "new": 2}, "function_version": {"old": 1, "new": 2},
+ "lines": [{"line": 3, "old": ["    if position < 100"], "new": ["    if position < 640"]}]}]}
 ```
 
 The queries are functions of the compiler, in [Query.gl](../../compiler/Query.gl). They read the things of the program and their uses, so they never have to search text to find a name.
@@ -172,10 +175,70 @@ listed even if its methods changed in the same way.
 
 `show` has no limit, because its output is meant to be changed and sent back. See [the edits by text](#the-edits-by-text) for its form.
 
+### The versions of a definition
+
+A method, a function, a struct, an abstract type, a constant and the call of a macro have versions: 1, 2, 3 and so on. An edit gives a definition a new version when it changes what the definition says:
+
+| The version of | changes with |
+| --- | --- |
+| a method, a constant, the call of a macro | its text |
+| a function | the comment on its own line, and its methods: a new one, a deleted one, or a new version of one |
+| a struct, an abstract type | its text, the names of its fields, and its own methods |
+
+A new name, another place and another group make no new version, and neither does a change in a function that the definition calls. What the call of a macro defines gets a new version with the call.
+A group has no version, and neither has a function of the language, such as `length`; your own methods of it do.
+
+The answers of `compare`, `merge` and the edits have the versions in their `changes`:
+
+| Field | Meaning |
+| --- | --- |
+| `version` | The version of an added definition, or the `old` and the `new` version of a changed one. |
+| `function_version` | In the entry of a method, the versions of its function. |
+| `type_version` | In the entry of a renamed field, the versions of its struct. |
+
+`versions` lists where the version of a branch comes from. `made_from` names the versions before it: one after an edit, two after a merge of two changes, and none for the first version. `program` is the
+first program with the version:
+
+```
+giulia versions main wrap
+{"program": 7, "thing": "wrap", "versions": [{"version": 6, "made_from": [5, 4], "program": 7}, {"version": 5, "made_from": [3], "program": 6}, …]}
+giulia show main wrap --version 4
+{"program": 7, "slot": "wrap", "version": 4, "text": "function wrap(position::Int)\n    return position % 100\nend"}
+```
+
+- **One number never means two texts.** Two branches that change the same definition get different numbers, so a larger number is not always the newer one. `made_from` says which version came after which.
+- **A merge keeps the version of the source** if only the source changed the definition. If both branches changed it, your decision makes a new version, unless it is the text of the source.
+- **`show --version`** also finds the versions of other branches. The text of a function has all methods of that version. Everything has the name that it has in the branch now, but the version of a struct
+  has the names that its fields had. The command is refused when the version does not fit into the program any more.
+- **To bring a version back,** send its text to `giulia set`. This makes a new version. Methods that the function got later stay until you delete them.
+- **A definition that you delete and write again is a new one,** so it starts with version 1.
+- **`collect` deletes old versions** together with their programs, and `versions` then lists only the others. The numbers go on after the largest one.
+- **The numbers belong to one store.** After `save` and `load`, the other store counts for itself.
+
+The server in Julia, which serves only the tests of Giulia, has no versions.
+
 ## An edit names the program that it was made from
 
-`set`, `rename`, `move`, `delete` and `bind` need the option `--from`, which takes the number of the program that you read. Every answer contains this number. If the branch has a newer program by now, the server applies the edit to the older
+`set`, `rename`, `move`, `delete` and `bind` need the option `--from`, which takes the number of the program that you read. If the branch has a newer program by now, the server applies the edit to the older
 program and merges the result into the newer one ([program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program)). The older program must be in the history of the branch.
+
+**A text keeps the number of the answer that gave it:**
+
+- `show` gives the number in its first line, or in the field `program`.
+- After an edit, the number `program` in its answer takes the place of the one that you sent, for everything that you read with that number.
+- A conflict gives the number of the program that has the text `into`.
+- `list`, `uses`, `test`, `merge` and `evaluate` give the number of the program that the branch has at that moment. It does not fit text that you read before: the edit would overwrite what someone else changed since then, and nobody would see a conflict.
+
+If someone else changed the branch after you read it, the answer of the edit has the field `merged`:
+
+```
+{"program": 7, "merged": {"program": 8, "with": 6}, "changes": [{"slot": "advance(State)", "change": "changed", …}], "errors": [], …}
+```
+
+- `program` is the program that you read, with your edit and without the changes of the others. Use its number for your next edit. If that edit changes a definition that someone else changed too, you get a conflict.
+- `merged` names the program that the branch has now, which contains all changes, and the program that the branch had before your edit. The errors and the tests in the answer are those of the branch.
+- If the branch had the same change already, no new program is stored. `program` is then the number that you sent. The same happens if a `giulia collect` ends while the edit is made.
+- `giulia collect` deletes a program such as 7. An edit from it is then refused, and you have to read the program again.
 
 If someone else changed the same part of a definition in the meantime, the edit is refused, nothing changes, and the answer shows both versions:
 
@@ -254,7 +317,8 @@ So an agent that gets only names or counts asks again for the lines of the part 
 
 ```
 giulia set main --from 2 < new-text      # a `wrap` with another limit
-{"program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Int"}}], "errors": [], "blocked_count": 0,
+{"program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "version": {"old": 1, "new": 2}, "function_version": {"old": 1, "new": 2},
+ "result": {"old": "Int", "new": "Int"}}], "errors": [], "blocked_count": 0,
  "tests": {"passed": 3, "problems": [{"test": "test_advance()", "outcome": "failed", "signal": 0, "used": ["advance(State)", "test_advance()", "wrap(Int)"]}],
  "blocked": [], "compiled_count": 3, "ran_count": 3}}
 ```
@@ -262,6 +326,7 @@ giulia set main --from 2 < new-text      # a `wrap` with another limit
 - **Exit status.** It is 0 if the edit was stored, even if a test does not pass. If you interrupt the command while a test is running, the edit stays.
 - **`changes`** is sorted by slot. If two changes have the same slot, such as a method that was deleted and written again, they are sorted by the long numbers of their things, so every server gives the same
   answer.
+- **`version`** and **`function_version`** say which [versions](#the-versions-of-a-definition) the edit made.
 - **`result`** has the result type of a function before and after the edit, or `null` where there is none. A constant with a computed value, such as `const WHITE = make_color(255, 255, 255)`, has it too;
   one with a written value, such as `const LIMIT = 640`, does not. If the type changed, `callers` lists the definitions that use the function or the constant.
 - **`errors`** has every error in the program, and `blocked_count` is the number of other functions that cannot run because of them. `load` reports both as well. The list also has an error in a method that
@@ -321,7 +386,7 @@ The answers of `rename`, `set` and `merge` therefore list these uses under `open
 
 ```
 giulia rename main --from 2 Label.size height
-{"program": 3, "changes": [{"slot": "Label", "change": "changed", "caller_count": 2}], "errors": [], "blocked_count": 0,
+{"program": 3, "changes": [{"slot": "Label", "change": "changed", "version": {"old": 1, "new": 2}, "caller_count": 2}], "errors": [], "blocked_count": 0,
  "open_uses": [{"field": "Label.size", "definitions": [{"slot": "get_size(Item)", "lines": ["return item.size"], "tests": 2}, {"slot": "print_size(Item)", "lines": ["return string(item.size)"], "tests": 0}]}],
  "tests": {"passed": 1, "problems": […], "blocked": [], "compiled_count": 0, "ran_count": 2}}
 ```
@@ -360,7 +425,8 @@ stops if it reaches the call with such values:
 
 ## The results that can be old
 
-`giulia test` runs only tests that have no result yet, or whose test ended at a limit of time or memory, with a full stack or in a crash. A result stays valid as long as the code that ran and
+`giulia test` runs only tests that have no result yet, or whose test ended at a limit of time or memory, with a full stack or in a crash. A test whose stack was full runs each time also when it caught the exception and passed.
+So does a test that makes types whose names have more than 256 KB together, such as a `Pair{T,T}` that holds itself again in each of 14 steps. A result stays valid as long as the code that ran and
 [every file that the test read](../package/library/library.md#the-files-of-the-machine-in-a-test) are unchanged.
 
 A test can also use something that the store does not see: the real clock, the random numbers of the system, or a file or program outside of the test, which only a test that declares `outside_effect` can
@@ -490,7 +556,7 @@ giulia merge agent-a main
 {"program": 12, "refused": {"setting": "tests=no-worse", "tests": ["test_wrap()"], "errors_in": []}, "changes": […], …, "tests": {"passed": 30, "problems": [{"test": "test_wrap()", …}], …}}
 ```
 
-When a change is refused, the branch keeps its program, whose number is `program` in the answer, and the exit status is 1. To find the cause, merge `main` into your own branch, where the same problem then appears, and use
+When a change is refused, the branch keeps its program, and the exit status is 1. The number `program` in the answer is right for your next edit, as [after every edit](#an-edit-names-the-program-that-it-was-made-from). To find the cause, merge `main` into your own branch, where the same problem then appears, and use
 `giulia explain`. When a change is accepted, `failed_before` and `errors_before` list what was already broken, and `removed_tests` lists the tests that were deleted.
 
 ## The executables

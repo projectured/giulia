@@ -71,15 +71,40 @@ end
 
 """
 The parts that things got with a program: the long number of the thing, the part, and its version, or `nothing` when the thing lost it. The first program of a line can
-also have rows with the versions of its parent, which are not here.
+also have rows with the versions of its parent, which are not here. The number of the version of a definition is no part of its text, and `VersionModel.jl` reads it.
 """
 read_new_parts(folder, number) = Set(run_store_query(folder, """
     WITH RECURSIVE pieces (line, last) AS (SELECT parents.line, parents.number FROM programs JOIN programs AS parents ON parents.number = programs.parent WHERE programs.number = ?1
         UNION ALL SELECT start_line, start FROM pieces JOIN lines USING (line) WHERE start != 0)
     SELECT (SELECT text FROM texts WHERE number = thing), part,
            CASE WHEN version = 0 THEN NULL WHEN part = ?2 THEN CAST(version AS TEXT) ELSE (SELECT text FROM texts WHERE number = version) END
-    FROM changes AS own WHERE program = ?1 AND (line != program OR version IS NOT (SELECT version FROM changes AS old JOIN pieces ON old.line = pieces.line AND old.program <= last
-        WHERE old.thing = own.thing AND old.part = own.part ORDER BY old.program DESC LIMIT 1))""", number, Giulia.PART_SHORT_NUMBER))
+    FROM changes AS own WHERE program = ?1 AND part <= ?3 AND (line != program OR version IS NOT (SELECT version FROM changes AS old JOIN pieces ON old.line = pieces.line AND old.program <= last
+        WHERE old.thing = own.thing AND old.part = own.part ORDER BY old.program DESC LIMIT 1))""", number, Giulia.PART_SHORT_NUMBER, Giulia.PART_KEEPS))
+
+"An answer without the versions of the definitions, which the server in Julia does not number, and which can differ in two stores."
+remove_versions(text) = replace(text, r", \"(?:function_|type_)?version\": (?:\d+|\{[^}]*\})" => "")
+
+# The names of a list in an answer, and the field with the count of them when they do not fit.
+const COUNTED_LISTS = ["callers" => "caller_count", "used" => "used_count", "calls" => "call_count"]
+
+"""
+Whether two answers of an edit say the same, when the versions used a part of the limit of the first one, which then has fewer entries. The shorter one of two lists must be the start of the
+longer one, with an equal number of entries together with those that `left_out` counts, and the count of the names in a list can stand in its place.
+"""
+function is_same_in_limit(found::AbstractDict, expected::AbstractDict)
+    count_names(entry, list, count) = haskey(entry, list) ? length(entry[list]) : get(entry, count, nothing)
+    all(((list, count),) -> count_names(found, list, count) == count_names(expected, list, count), COUNTED_LISTS) || return false
+    count_entries(list, name) = name == "open_uses" ? sum(use -> length(use["definitions"]), list; init = 0) : length(list)
+    count_all(entry, name) = count_entries(get(entry, name, []), name) + get(get(entry, "left_out", Dict()), name, 0)
+    return all(setdiff(union(keys(found), keys(expected)), ["left_out"; first.(COUNTED_LISTS); last.(COUNTED_LISTS)])) do name
+        value, other = get(found, name, nothing), get(expected, name, nothing)
+        value isa Vector || other isa Vector || return is_same_in_limit(value, other)
+        # The number of the definitions in each entry of `open_uses` is a part of the number of all.
+        return (name == "definitions" || count_all(found, name) == count_all(expected, name)) && is_same_in_limit(something(value, []), something(other, []))
+    end
+end
+is_same_in_limit(found::Vector, expected::Vector) = all(((value, other),) -> is_same_in_limit(value, other), zip(found, expected))
+is_same_in_limit(found, expected) = isequal(found, expected)
 
 "The number of the last program of a branch."
 find_branch_program(send, branch) = parse(Int, match(Regex("\"$branch\", \"program\": (\\d+)"), last(send("branches")))[1])
@@ -187,13 +212,17 @@ function kill_first_writer(folder, depth, server, request)
     return nothing
 end
 
-"Call a function with a function that sends a command for the branch `main` to both servers, checks that the answers are equal, and returns the answer."
+"""
+Call a function with a function that sends a command for the branch `main` to both servers, checks that the answers are equal but for the versions, and returns the
+answer without them.
+"""
 function with_both_servers(action)
     with_server(; draw_seed = () -> UInt64(7)) do server
         with_new_server(mktempdir(); seed = 7) do send
             function ask(command, arguments...; input = "")
                 expected = ask_server(server, command, "main", arguments...; input)
-                code, text = send(command, "main", arguments...; input)
+                code, answer = send(command, "main", arguments...; input)
+                text = remove_versions(answer)
                 @test (code == 0, hide_numbers(text)) == (expected.is_good, hide_numbers(expected.text))
                 return text
             end

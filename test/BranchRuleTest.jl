@@ -53,7 +53,8 @@ end
                 answer = refuse(send, "set", "main"; input = bad)
                 @test startswith(answer, "{\"program\": 2, $(refused("test_wrap()")), \"changes\": [") && contains(answer, "\"problems\": [{\"test\": \"test_wrap()\", \"outcome\": \"failed\"")
                 @test contains(accept(send, "set", "main"; input = good), "\"tests\": {\"passed\": 1, \"problems\": []")
-                @test contains(refuse(send, "set", "main", "--from", "2"; input = "function test_new()\n    return false\nend"), refused("test_new()"))
+                answer = refuse(send, "set", "main", "--from", "2"; input = "function test_new()\n    return false\nend")
+                @test startswith(answer, "{\"program\": 2, \"merged\": {\"program\": 4, \"with\": 4}, $(refused("test_new()")), \"changes\": [")
                 @test contains(refuse(send, "bind", "main", "LIMIT", "OTHER_LIMIT"), refused("test_wrap()"))
                 accept(send, "bind", "main", "LIMIT", "SAME_LIMIT")
                 @test contains(refuse(send, "delete", "main", "wrap"), "\"tests\": [\"test_wrap()\"], \"errors_in\": [\"check_wrap()\", \"test_wrap()\"]}")
@@ -241,6 +242,9 @@ end
                     @test count_candidates(folder) == 1 && send("show", "main") == state[1]
                 end
                 @test first.(answers) == [0, 0] && contains(last(send("show", "main")), "const A = 1") && contains(last(send("show", "main")), "const B = 1")
+                # After the `collect`, the store can not take the second edit alone. So its answer gives the number that the agent sent, and not the one of the merged program.
+                number = match(r"^# program (\d+)", last(state[1]))[1]
+                @test count(startswith("{\"program\": $number, \"merged\": {"), last.(answers)) == 1
                 # A test has a kept result that says it passed, and it does not pass now, also not in the program before. So the edit is not the reason, and it is good.
                 # The new result takes the place of the kept one, although other functions ran.
                 accept(send, "branch", "before", "main"), rm(flag)

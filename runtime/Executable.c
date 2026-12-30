@@ -217,7 +217,6 @@ static void fill_empty_places(Program *program) {
 // process gives the memory of the buffer and also empties it: the C library loses text when a pipe does not wait, and it gives no reason at a full disk.
 static char output_buffer[64 << 10];
 static bool is_output_buffered;
-static volatile bool is_writing;                             // a write of the file 1 is in work, so nobody knows how much of its text is out
 enum { SAFE_PIECE_SIZE = 4096, SIGNAL_PATIENCE = 100 };      // a pipe with room takes this many bytes without a wait; milliseconds
 
 // Writes all bytes into the file 1 or 2, and gives false at an error. The signal `SIGPIPE` ends the process when nobody reads a pipe any more.
@@ -293,17 +292,11 @@ static void write_error_output(const char *bytes, int64_t size) {
     if (!write_all(STDERR_FILENO, bytes, size) && errno == EPIPE) end_at_closed_pipe();
 }
 
-static void end_at_signal(int number) {
-    write_last_output();
-    signal(number, SIG_DFL);
-    raise(number);
-}
-
 static void prepare_output(void) {
     is_output_buffered = !isatty(STDOUT_FILENO);
     if (is_output_buffered) setvbuf(stdout, output_buffer, _IOFBF, sizeof output_buffer);
     set_output(write_output, write_error_output, finish_program_output);
-    static const int signals[] = {SIGTERM, SIGHUP, SIGABRT, SIGBUS, SIGFPE, SIGILL};
+    static const int signals[] = {SIGHUP, SIGABRT, SIGBUS, SIGFPE, SIGILL};
     for (size_t index = 0; is_output_buffered && index < sizeof signals / sizeof *signals; index++) {
         struct sigaction before, end = {.sa_handler = end_at_signal, .sa_flags = SA_ONSTACK};
         if (sigaction(signals[index], NULL, &before) == 0 && before.sa_handler == SIG_DFL) sigaction(signals[index], &end, NULL);
@@ -431,6 +424,7 @@ void run_executable(int argument_count, char **arguments) {
     const char *missing_form = getenv("GIULIA_MISSING_FORM");
     if (!missing_form || strcmp(missing_form, "stop") != 0) throw_missing_forms(write_missing_form);
     take_interrupts();
+    take_end_signal();
     atexit(report_searches);
 
     Array *values = make_arguments(&header, argument_count - 1, arguments + 1);
@@ -438,7 +432,7 @@ void run_executable(int argument_count, char **arguments) {
     enum Outcome outcome = call_function(&program, header.start_caller, header.start_slot, &result,
                                          header.form & TAKES_ARGUMENTS ? &values : NULL, 0);
     int64_t code = take_exit_code();
-    if (code < 0 && outcome != COMPLETE) {
+    if (code < 0 && outcome != COMPLETE && outcome != SIGNALLED) {
         int64_t size;
         const char *reason = describe_method_fault(file, executable.source_place + header.source_size, header.condition_size, &size);
         if (!reason) reason = get_end_reason(&size);
@@ -451,6 +445,7 @@ void run_executable(int argument_count, char **arguments) {
         code = 1;
     } else if (code < 0) code = header.form & GIVES_NUMBER ? result : 0;
     int64_t last_code = call_end_functions(true);
+    if (last_code < 0) finish_end_signal();
     finish_program_output(false);
     exit((int)(last_code < 0 ? code : last_code));
 }

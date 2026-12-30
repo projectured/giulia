@@ -17,6 +17,7 @@
 #              with its types, and the methods that accept the same calls are those of stock Julia; and in 30 functions with random methods, the run
 #              process selects the method of stock Julia for values of the type `Any`; and a method that surely does not win against another one does not win in Julia
 #              and in 50 functions with random methods for `Val`, a call selects the method of stock Julia, and the method gets the same value
+#              and in 50 functions with random methods for tuple types, a call with a tuple whose types only the run knows selects the method of stock Julia, with its types
 #              and 10 structs with a number as a part of their type have the values, the prints and the methods of stock Julia
 #   keyword-lists 600 calls of 60 functions, also of functions and structs that are values, with random keywords and with `options...`, with keywords from lists whose names the compiler knows, also from `map`, and from lists whose names
 #              only the run knows, also from `NamedTuple{names}(values)`: each call has the result or the exception of stock Julia
@@ -84,6 +85,8 @@
 #              gives the same answers
 #   program-merges 200 steps in the server in the language: random edits of all kinds of definitions, small merges and full merges give each part a version that the
 #              rules of `merges` allow; small merges and then a full one give the program of one full merge
+#   agent-texts 100 steps in the server in the language: three agents change their texts in one branch, each edit with the number of the answer that gave the text. A plain model that knows no numbers
+#              says when an edit is a conflict, so no edit makes the edit of another agent go away without a word
 #   git-merges 60 steps in two servers in the language that exchange four branches through git: edits, small merges and full merges give the answers of one
 #              server with all branches, each commit gives the same files in both stores, and the file `origins` names only programs of commits
 #   kills      about 90 kills of a process of a holder, each before one of its system calls, alone or at the same time as the process that made it or that it made: the agent
@@ -166,6 +169,7 @@ const COMPARISONS = Dict(
     "reached-edits" => (; helper = "ReachComparison", short = 8, night = 300, compare = random -> compare_reached_edits(random, 60)),
     "small-merges" => (; helper = "SmallMergeComparison", short = 40, night = 1100, compare = random -> compare_small_merges(random, 60)),
     "program-merges" => (; helper = "ProgramMergeComparison", short = 16, night = 800, compare = random -> compare_program_merges(random, 200)),
+    "agent-texts" => (; helper = "AgentTextComparison", short = 16, night = 700, least = "conflicts" => 5, compare = random -> compare_agent_texts(random, 100)),
     "git-merges" => (; helper = "GitMergeComparison", short = 24, night = 330, compare = random -> compare_git_merges(random, 60)),
     "kills" => (; helper = "HolderKills", short = 8, night = 300, compare = random -> compare_kills(random, 8)),
     "own-edits" => (; helper = "ProgramEditUse", short = 4, night = 100, least = "versions" => 50, compare = random -> compare_own_edits(random, 200, 30)),
@@ -219,8 +223,8 @@ function run_round(compare, seed)
     print_result(seed, join(("$name=$count" for (name, count) in pairs(counts)), ' '))
 end
 
-"How many processes the system ended, as it does when the memory is full. The last try of a job ends in another way, or it is the third one."
-count_ended_processes(results) = sum(result -> result.tries - 1 + (result.fault == ENDED_BY_SYSTEM), results)
+"How many processes ended because the memory was full. The last try of a job ends in another way, or it is the third one."
+count_ended_processes(results) = sum(result -> length(result.old_faults) + (result.fault in FAULTS_OF_FULL_MEMORY), results)
 
 """
 Run the rounds with some seeds in many processes. Print the seed of each round with a difference, for the first one also what it printed,

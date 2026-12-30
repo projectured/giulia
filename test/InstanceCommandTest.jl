@@ -457,7 +457,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             answer = ask_json(send, "evaluate", "work", make_callers_code())
             @test (answer["code"], answer["outcome"], answer["value"], answer["changed"]) == (0, "passed", "40", ["count"])
             edit = answer["edit"]
-            @test (edit["program"], length(edit["changes"]), edit["errors"]) == (old + 1, 40, [])
+            @test (edit["program"], length(edit["changes"]) + edit["left_out"]["changes"], edit["errors"]) == (old + 1, 40, [])
             @test all(change["change"] == "changed" for change in edit["changes"])
             @test (ask_json(send, "show", "main", "caller_1")["program"], count_changed_callers(send)) == (old + 1, 40)
             # The instance keeps its program, so the answer names the newer one of the branch.

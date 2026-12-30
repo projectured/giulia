@@ -142,8 +142,11 @@ read_new_states(folder, program) = Set(run_store_query(folder, """
     SELECT names.text, states.question % $KIND_ROOM, answers.text FROM checks JOIN states ON states.check_number = checks.number JOIN texts AS names ON names.number = states.question / $KIND_ROOM
     LEFT JOIN texts AS answers ON answers.number = states.answer WHERE checks.program = ?""", program))
 
+"The versions that a program gave its definitions. `server/Version.gl` has the number 10 of this part."
+read_new_versions(folder, program) = Set(run_store_query(folder, "SELECT texts.text, version FROM changes JOIN texts ON texts.number = thing WHERE program = ? AND part = 10", program))
+
 """
-Send random edits to a program that edits itself, and the same texts to a copy of its store with `giulia set`. Each version must have the same definitions, and its check must write the same answers.
+Send random edits to a program that edits itself, and the same texts to a copy of its store with `giulia set`. Each version must have the same definitions with the same versions, and its check must write the same answers.
 A text that the program refuses must give an error in a third store, which has the same edits. Return the counts and the times of the edits.
 """
 function compare_program_edits(random, count, path, stores; base = "main", seed = rand(random, 1:1_000_000), show_fault = println)
@@ -168,7 +171,7 @@ function compare_program_edits(random, count, path, stores; base = "main", seed 
                     same_version = parse(Int, something(match(r"\"program\": (\d+)", answer), ["0"])[1])
                     (code, same_version) == (0, outcome.version) || (report("edit $index: version $(outcome.version), and `giulia set` gives $code $answer for\n$text"); break)
                     if outcome.version != version
-                        for (name, read) in ("definitions" => read_new_parts, "answers" => read_new_states)
+                        for (name, read) in ("definitions" => read_new_parts, "versions" => read_new_versions, "answers" => read_new_states)
                             own, expected = read(stores[1], outcome.version), read(stores[2], outcome.version)
                             own == expected || report("edit $index: other $name\n", first(setdiff(own, expected), 5), "\n", first(setdiff(expected, own), 5), "\nfor\n$text")
                         end

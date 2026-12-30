@@ -156,7 +156,7 @@ collect_programs(ask) = Tuple(parse(Int, found[2]) for found in eachmatch(COUNTS
             @test collect_programs(ask) == (2, 2)
             read_rows("DELETE FROM kept")
             @test collect_programs(ask) == (1, 1)
-            @test read_rows("SELECT thing, part, program, version FROM changes WHERE part > 8 ORDER BY part") == [(thing, part, find_program("main"), thing) for part in (9, 100, 255)]
+            @test read_rows("SELECT thing, part, program, version FROM changes WHERE part IN (9, 100, 255) ORDER BY part") == [(thing, part, find_program("main"), thing) for part in (9, 100, 255)]
             @test contains(show("main"), "return x + 3") && contains(show("main"), "function other(")
 
             # A new branch never has the number of an old one, also when it has its name.

@@ -169,6 +169,7 @@ function store_own_edit!(new_code::NewCode, store::Store, name::String, version:
         check_branch_settings(store, branch, state)
         if state.program == known && is_program_current(edit.edited)
             numbers = Int[]
+            sources = BoundProgram[]
             for target in targets
                 bound = target.bound
                 move_short_numbers!(bound, edit.last_number)
@@ -177,7 +178,8 @@ function store_own_edit!(new_code::NewCode, store::Store, name::String, version:
                     take_new_text_numbers!(bound.program)
                     changes = list_changes(bound)
                 end
-                push!(numbers, store_program!(bound, join_numbers([target.program], numbers), changes))
+                push!(numbers, store_program!(bound, join_numbers([target.program], numbers), changes, sources))
+                push!(sources, bound)
                 check_new_errors(store, bound, target.errors)
             end
             newest = numbers[length(numbers)]

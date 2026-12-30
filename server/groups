@@ -100,6 +100,7 @@ server/StoredQuestion.gl
 server/StoredThing.gl
 server/OriginGraph.gl
 server/StoreWrite.gl
+server/Version.gl
 server/StateOrder.gl
 server/BuildReaders.gl
 server/OpenProgram.gl
@@ -117,6 +118,7 @@ server/ProgramOutput.gl
 server/AnswerList.gl
 server/TestRun.gl
 server/ShowAnswer.gl
+server/VersionAnswer.gl
 server/EditAnswer.gl
 server/LostField.gl
 server/BranchRule.gl

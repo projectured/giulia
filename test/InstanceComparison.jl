@@ -364,10 +364,11 @@ end
 
 """
 A field of the answer of an edit, without the numbers of the work: the second of two equal edits finds the machine code and the results of the tests
-of the first one.
+of the first one. Two equal edits in two branches give a definition two versions, so the changes come without them.
 """
 function get_edit_result(answer, field)
     value = get(answer, field, nothing)
+    field == "changes" && value isa Vector && return [filter(((key, _),) -> !endswith(key, "version"), change) for change in value]
     value isa AbstractDict || return value
     return filter(((key, _),) -> !(key in ("ran_count", "compiled_count")), value)
 end

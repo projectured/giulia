@@ -567,9 +567,11 @@ If one of them does not hold, the land goes back to the owner with the numbers. 
 
 **Changes by hand at the next merge of `main`.** The trial merge stands on the local branch `new-code-merge-trial`, and the merge of a newer `main` goes into it.
 
-- [ ] *The numbers of the queries* in [Store.gl](../../server/Store.gl). `definition-versions` lands before this branch and takes 140 to 144. So `QUERY_LAST_BUILD`, `QUERY_ADD_BUILD`, `QUERY_LAST_BUILDS`, `QUERY_SLOT_NAME` and `QUERY_COMPILER_HASH` become 145 to 149, and
-  `QUERY_COUNT` becomes 149. Git shows no conflict for it, and two queries with one number are a fault without a message. This command must print nothing: `grep -o '^const QUERY_[A-Z_]* = [0-9]*' server/Store.gl | grep -v 'QUERY_COUNT ' | awk '{print $4}' | sort | uniq -d`.
-- [ ] *The lists of the files.* `test/server-groups` and `test/program-groups` name each file of `server/groups` in the same order.
+- [x] *The numbers of the queries* in [Store.gl](../../server/Store.gl). The merge of `main` ff4b2870d (2026-12-30) has `definition-versions` with 140 to 144. So `QUERY_LAST_BUILD`, `QUERY_ADD_BUILD`, `QUERY_LAST_BUILDS`, `QUERY_SLOT_NAME` and `QUERY_COMPILER_HASH`
+  have 145 to 149, and `QUERY_COUNT` is 149. The branch `program-changes-edit` has 150 and 151. Git shows no conflict for two queries with one number, and they are a fault without a message. This command must print nothing after each merge:
+  `grep -o '^const QUERY_[A-Z_]* = [0-9]*' server/Store.gl | grep -v 'QUERY_COUNT ' | awk '{print $4}' | sort | uniq -d`.
+- [x] *The lists of the files.* `parser/compiler-groups`, `test/server-groups` and `test/program-groups` name each file of `server/groups` in the same order. The merge of 2026-12-30 added `server/Version.gl` and `server/VersionAnswer.gl` to the first one. Compare the
+  lists after each merge: git shows no conflict for a file that only `parser/compiler-groups` misses.
 - [ ] *The old numbers of the functions.* Delete `build/slots` and build the server again before the exact run.
 - [x] *A full stack in new code* costs a program without new code 32 bytes in `throw_full_stack`. They go into an empty place, so its run process has 449,240 bytes as before (2026-12-30).
 - [ ] *Measure again:* the new bytes of the run process (section 4.5), and the number of definitions in [parser.md](../../documentation/package/parser/parser.md).

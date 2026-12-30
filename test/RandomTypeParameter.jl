@@ -160,13 +160,13 @@ const LINE_VALUES = ["K1{Int}" => "K1{Int}(1)", "K1{Any}" => "K1{Any}(2.5)", "K1
 const LINE_TUPLES = ["Tuple{Int,Int}" => "(1, 2)", "Tuple{Int,String}" => "(7, text)", "Tuple{K1{Int},Int}" => "(K1{Int}(8), 9)", "@NamedTuple{a::Int}" => "(a = 3,)", "K1{Tuple{Int,Int}}" => "K1{Tuple{Int,Int}}((3, 4))"]
 # The type of a closure has no text, so its line names another function.
 const LINE_FUNCTIONS = ["typeof(later1)" => "later1", "typeof(-)" => "-", "typeof(later1)" => "value -> string(value, text)"]
-"The functions of `LINE_FUNCTIONS` without the operators of `closed_names`, which are no values: a call of the value would select a method by the types in a tuple."
+"The functions of `LINE_FUNCTIONS` without the operators of `closed_names`, which are no values: an own method of them gives no value."
 list_line_functions(closed_names) = filter(function_value -> !(last(function_value) in closed_names), LINE_FUNCTIONS)
 
 """
 Some statements of a method that use a value of a type parameter. They add texts to `found`. With `takes_tuples`, they do not use the parameter as a type: the language does not
 have this yet for a tuple whose type only the run knows. A step with an operator of `closed_names` gives no statement: only the run knows the types of its values, and an own method of
-this operator has a tuple in its types.
+this operator gives no value.
 """
 function make_line_step(random, parameter, value, takes_tuples, closed_names)
     step = choose_line_step(random, parameter, value, takes_tuples)
@@ -202,8 +202,7 @@ function make_line_calls(random, name, closed_names)
         patterns = [rand(random, LINE_PATTERNS) for _ in 1:rand(random, 1:2)]
         values = [parameter => "a$place$read" for (place, (_, uses)) in enumerate(patterns) for (parameter, read) in uses]
         parameters = sort!(unique(first.(values)))
-        # A parameter that stands at two places would select the method by the types in a tuple, which the language does not have yet.
-        takes_tuples = rand(random) < 0.4 && allunique(first.(values))
+        takes_tuples = rand(random) < 0.4
         steps = isempty(values) ? "" : join(make_line_step(random, rand(random, values)..., takes_tuples, closed_names) for _ in 1:rand(random, 1:3))
         steps *= join("    push!(found, string(a$place(4)))\n" for (place, (pattern, _)) in enumerate(patterns) if pattern == "Function")
         arguments = join(("a$place::$pattern" for (place, (pattern, _)) in enumerate(patterns)), ", ")

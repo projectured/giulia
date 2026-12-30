@@ -554,7 +554,7 @@ function test_store_form_of_unknown_parts()
     for part in ["9", "100", "255"]
         push!(rows, join_texts([thing, part, last, thing], " "))
     end
-    check_text(list_in_store("SELECT thing || ' ' || part || ' ' || program || ' ' || version FROM changes WHERE part > 8 ORDER BY part"), join_texts(rows, ", "))
+    check_text(list_in_store("SELECT thing || ' ' || part || ' ' || program || ' ' || version FROM changes WHERE part IN (9, 100, 255) ORDER BY part"), join_texts(rows, ", "))
     check_parts(ask_server(server, ["show", "main"]), ["return x + 3", "function other("])
     end_test_server(server)
     return true

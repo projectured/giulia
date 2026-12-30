@@ -545,7 +545,7 @@ function set_branch_text!(store::Store, branch::String, source::String, text::St
         state = find_branch_state(store, branch)
         if state.program == known && is_program_current(bound)
             move_short_numbers!(bound, last_number)
-            number = store_program!(bound, origins, changes)
+            number = store_program!(bound, origins, changes, BoundProgram[])
             if known == 0
                 add_branch!(store, branch, number)
             else

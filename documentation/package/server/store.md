@@ -71,7 +71,7 @@ memory, and not in the store.
 
 ## The store of the server in the language
 
-The database has 30 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
+The database has 31 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
 ([decision 69](../../design/architecture-decisions.md#69-the-store-keeps-all-answers-of-the-compiler)), because each request is a process of its
 own and has no memory of the request before it.
 
@@ -80,7 +80,7 @@ its text. A thing is the number of its long number. The number of a question is 
 
 ### The two kinds of tables
 
-**Somebody made the data of 14 tables.** Their form only grows: a new version of Giulia can add a table or a part of a thing, and it never changes
+**Somebody made the data of 15 tables.** Their form only grows: a new version of Giulia can add a table or a part of a thing, and it never changes
 or removes one.
 
 | Table | What a row is |
@@ -90,7 +90,8 @@ or removes one.
 | `lines` | for each line of programs, the program from which it goes on, and the line of this program, or two times 0 |
 | `origins` | each program that a program was made from: its parent, and for a merge also the other one. `definition` is the one thing for which the entry counts, or 0 for all of them ([The graph of each definition](#the-graph-of-each-definition)). An origin can have a larger number than its program, because a copy from another store can say later what a program was made from. |
 | `branches` | the program of each branch. The number of a branch is never used for another one, also when it goes away. |
-| `changes` | the version of a part of a thing from a program on: the number of a text, or a short number; 0 takes the part away. The first program of a line can also have the version of its parent. |
+| `changes` | the version of a part of a thing from a program on: the number of a text, a short number, or the number of the version of a definition; 0 takes the part away. The first program of a line can also have the version of its parent. |
+| `last_versions` | the largest version that a definition ever had, when `collect` deleted a program with it ([below](#the-versions-of-the-definitions)) |
 | `saves` | the hash of the files of each program that `save` wrote or that `load` read |
 | `saved_origins` | such a program that has a file `origins` in git: the text of this file, with the long numbers of the definitions ([git.md](git.md#where-a-definition-came-from)). It also has a row in `kept` with the reason `origins`. |
 | `waiting_origins` | an entry of `origins` for one definition whose program the store does not have yet: the hash of the files of this program, the program that was made from it, and the long number of the definition. This program has a row in `saved_origins`. |
@@ -218,6 +219,27 @@ origins:   program | origin | definition
 - **`collect` changes no start of a merge.** It keeps each program from which the merge of a definition can start. When the program of an entry goes away, the
   entry names the nearest programs behind it that stay, in the graph of its definition.
 
+## The versions of the definitions
+
+**The version of a definition is one more part of its thing,** with the number 10 ([Version.gl](../../../server/Version.gl)). Its row in `changes` has the number itself. A definition without such a row has version 1. So
+the `load` of a program into an empty store writes no row for it, and an edit of one method writes two: one for the method, and one for its function.
+
+An edit numbers the definitions when it writes its program. Only one edit writes at a time, so two branches never take one number. For each definition that says something else than before, in this order:
+
+1. **The same as in another program of a merge:** it gets the version that it has there. A merge commit that `load` reads takes the versions of all its parents.
+2. **New in the store:** it has version 1.
+3. **Each other one:** the largest version in all programs of the store and in `last_versions`, plus 1.
+
+The methods come first, because the version of a function covers the versions of its methods.
+
+**"Made from" is no data of its own.** It is the version of the definition in the origins of the first program with this version (`list_former_versions` in [VersionAnswer.gl](../../../server/VersionAnswer.gl)). `collect` gives a
+program the origins of the programs that it deletes, so the list then names versions from farther back. Before `collect` deletes the rows, it writes the largest number of each definition into `last_versions`. The entry goes
+away with the last program that has the definition.
+
+`show --version` merges the definition from the first program with the version into the program of the branch, in the memory of the request. So it has the names of now, and the store gets nothing.
+
+Two descriptions of these rules check each other: the random comparison `program-merges` compares the numbers with [VersionModel.jl](../../../test/VersionModel.jl).
+
 ## What `collect` deletes
 
 | What | What stays |
@@ -275,6 +297,7 @@ these edits, the log of SQLite beside the database has 49.9 MB more. The numbers
 | [ComputedTables.gl](../../../server/ComputedTables.gl) | makes the computed tables of a store, in a new store and after another version of Giulia |
 | [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |
 | [SavedOrigins.gl](../../../server/SavedOrigins.gl) | the programs that git has, the entries of a program as the lines of its file `origins`, and the entries that wait |
+| [Version.gl](../../../server/Version.gl) | the versions of the definitions: which ones an edit changes, and their numbers |
 | [Collect.gl](../../../server/Collect.gl) | `collect` in the server in the language |
 
 ## Limits of today

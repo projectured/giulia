@@ -93,8 +93,7 @@ end
     @test find_call_differences(CONVERT_PROGRAM, ["tell(convert(hide($type), $value))" for (type, value) in pairs]) == []
     @test find_call_differences(CONVERT_PROGRAM, ["tell(change($type, $value))" for (type, value) in pairs if fits_in_julia(type, value)]) == []
     @test find_call_differences(CONVERT_PROGRAM, ["tell(convert($type, $value))" for (type, value) in pairs if fits_in_julia(type, value)]) == []
-    # The language selects no method with type parameters by the types in a tuple.
-    @test find_call_differences(CONVERT_PROGRAM, ["tell(change(hide($type), hide($value)))" for (type, value) in pairs if value != "(1, 2)"]) == []
+    @test find_call_differences(CONVERT_PROGRAM, ["tell(change(hide($type), hide($value)))" for (type, value) in pairs]) == []
 end
 
 @testset "the errors of a convert" begin
