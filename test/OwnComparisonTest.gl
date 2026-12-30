@@ -469,7 +469,7 @@ function check_forms_with_type_parameter(name::String, half::Int)::Bool
     errors = [check_form_program(server, table, combine_texts([base, with_parameter]), show_outcomes("", "", blocked)),
               check_form_program(server, table, combine_texts([base, make_other_method(name), with_parameter]), show_outcomes(reaching, "", blocked))]
     for text in errors
-        if name == "hash"
+        if blocked == ""
             check_text(text, "")
         else
             for line in split_lines(text)
