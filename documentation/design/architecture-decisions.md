@@ -5408,6 +5408,36 @@ entries, that a loop can remove entries and ends with an exception after a new k
 - **Shown by:** [DictionaryTest.jl](../../test/DictionaryTest.jl), 10,080 random series of edits, also in loops, against a model with the same order in stock Julia, with exact code and with general code, and [DictionaryUseTest.jl](../../test/DictionaryUseTest.jl), against the
   dictionaries of stock Julia.
 
+## 225. A comparison of two branches is complete in the form that fits
+
+**Built** on 2026-12-25 ([the plan](../../plan/done/a-comparison-of-two-branches-is-always-complete.md), [QueryAnswer.gl](../../server/QueryAnswer.gl), [QueryPart.gl](../../server/QueryPart.gl)).
+**The owner** decided on 2026-12-23 that the size of the answer selects its form and that an option can name the form, and approved the plan with the three ways to select a part on 2026-12-25. The other points are proposals of
+the assistant. [command-reference.md](../guide/command-reference.md#a-comparison-of-two-branches) has the forms.
+
+- **The problem:** an answer has at most 10,000 characters of entries ([decision 133](#133-the-lists-of-an-answer-share-its-room)). The lines of a usual branch do not fit, so the answer had the first definitions and a number for the
+  others. An agent did not learn which definitions changed.
+- **Without an option, the answer has the most exact form that fits completely:** the lines, then the names in each group, then the number of changes in each group. An agent that gets names knows that no name is missing. The server finds the lines of one change
+  after the other, and stops as soon as the changes that are left can not fit, also with their shortest entries.
+- **`--names` and `--counts` name a form, and this form stays.** An agent that reads the answer with a program gets the form that it knows, and `left_out` says what is missing.
+- **A part has one rule for each query:** `--in` and `--reached-by` select definitions of a program, and `uses`, `list` and `compare` take both. In a comparison, a change counts when one of the two programs has the thing in the part. So
+  the answer has a definition that went away, and one that a function reaches only since the change.
+- **`--reached-by` leaves out no definition that a run can need,** and it can have too many. The agent looks for the change that moved a result, so a missing definition is a wrong answer, and one too many is only a longer one.
+- **An error in the part brings what no text names.** The checker stops at an error, so it does not know each call. A new method of `getindex` can block a test that has only `value[2]`, a new method of `==` can take away the
+  hash of a struct, and a new struct with the field `size` can give `value.size` another type. So the part then has each own method of a function of the language, each struct with a field that the part reads from a value of an open
+  type, and each scoped value. These are the inputs of the compiler that a new definition anywhere in the program changes.
+- **Rejected:** only the own methods whose argument types are in the part. The checker looks at each method that a value of an open type can select, also at one for a type that the test never makes.
+- **It uses the search of `merge --with-used`,** which follows each kind of definition, also constants and types. The search of the tests follows only the code that runs, so it knows no constant and no definition with an error.
+- **The types of a call decide what a method with type parameters uses.** For `is_same(x::T, y::T) where {T}` with `x == y`, only the code for a call with two values of `Own` names the own `==` of `Own`. So what this code uses
+  more than the method itself belongs to the caller, in a merge and in a part. The method without a caller comes with the code that a run selects, which can call each `==`: when a command names the method, when the method is a value,
+  and when it is a method of a type.
+- **Rejected:** the code that a run selects for each method with type parameters in the part. A test of `is_same(1, 1)` would then reach each own `==` of the program.
+- **A type comes with all its methods.** Any code that gets a value can call it, and the checker does not always know where. The same rule holds for the names in a command.
+- **Rejected:** lines for the first definitions and names for the others. Which definitions have lines would depend on the order of their names.
+- **Rejected:** `--numbers` for the counts, because `show --numbers` prints the numbers of the things.
+- **Rejected:** an option for the lines. It would give an answer without some of the changes, and `--all` or a part gives all lines.
+- **Shown by:** [CompareTest.jl](../../test/CompareTest.jl) and [TypeParameterReachTest.jl](../../test/TypeParameterReachTest.jl); the comparison `servers`, where a plain model selects the changes of random names, groups and definitions, and gives each form; the comparison `reached`, where each function of a random
+  program gives the same result in a program that has only the definitions that it reaches; and the comparison `reached-edits`, where the part of a test has each random edit that gives the test another result.
+
 ## 226. A search for callers computes the slots of an open call once
 
 **Built** ([ShowAnswer.gl](../../server/ShowAnswer.gl)). **The owner** ordered it on 2026-12-25. An answer about the errors of a program names the functions that can not run. The search for them goes from each function with an
@@ -7241,6 +7271,24 @@ takes the exception too, one time for each place. Without a `catch`, the program
 - **`GIULIA_MISSING_FORM=stop` ends the run in an executable too.** The random comparisons need it, and they test the same file that a person gets. **Rejected:** an option of `giulia build`, with which a comparison tests another file.
 - **The run process takes away the types that are not complete,** when a missing form or a full stack comes in the middle of the work on them. Without this, the next use found a half made type, and the same call gave another answer the second time.
 - **Shown by:** [MissingFormTest.jl](../../test/MissingFormTest.jl).
+
+## 320. The search for callers goes over the readers of a name once
+
+**Built** ([Query.gl](../../compiler/Query.gl), `add_name_readers!`, and [ShowAnswer.gl](../../server/ShowAnswer.gl), `add_old_name_readers!` and `add_old_made_slots!`). **The owner** approved the repair on a branch on 2026-12-29. The points below are proposals of the assistant.
+The answer of `set` names the callers of each method whose result type changed, and a new method has a new result type. A function that calls `item.title` reads the questions about the name `getproperty`, and all methods of this name have the same readers. The search went over these readers again for
+each method. Now it goes over them once for each name, and writes down two lists: the callers of each slot, and the slots that the compiler makes from each method.
+
+- **Where the product came from:** the methods of a name times its readers. A call with known types reads only the result type of its own method, so a name of the program with 400 methods and 400 callers never had this cost. The functions of the language with own methods have it, such as
+  `getproperty` and `==`, and each call that selects its method in the run.
+- **What it gives:** one `set --whole --all` of the whole editor into a new store needs 247 s in place of 478 s, and both answers are the same 9,759,226 bytes, with 38,434 callers. The part with the search needs about 5 s in place of about 240 s. This is one run of each server with 4 processors.
+  The largest memory is 9,865 MB in place of 9,688 MB. It comes at the end of the request, when five more processes work, and not in the search.
+- **The search in the program before the edit does the same** (`OldReachedLists`). It reads the readers from the store, so an edit that gives many methods another result type also needs one statement for each name, and not one for each method.
+- **The lists live as long as the search,** as the answers in `ReachedLists` do. Nothing new goes into the store.
+- **The order of the callers stays,** because the lists have the order of the readers.
+- **Rejected: one table for all names,** as the search for the functions that can not run has it (`CallerSearch`). It gives the callers in another order. For the source of the compiler it needs 75 ms in place of 35 ms, because it asks for each caller again if it read the name.
+- **Rejected: an option that leaves the list out of the answer.** The converter sends `--all` to get each error, and does not read the callers. But the search is now 2 % of the time of this request, so the option would give almost nothing.
+- **Shown by:** the server before the repair and the one after it beside each other: 192 random edits and 960 queries give the same texts, with 9,160 callers, and so does the text of the whole editor. The row "the whole answer about 400 own methods of `getproperty` with a new result type" of
+  [run-measures.jl](../../test/run-measures.jl) guards the growth: 1,754 million instructions in place of 9,255 million.
 
 ## 321. The test files that hold the server copy one prepared store
 

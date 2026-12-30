@@ -141,7 +141,10 @@ function write_long_loop(heads, block)
     return foldr((head, inner) -> Expr(:for, head, Meta.isexpr(inner, :for) ? Expr(:block, inner) : inner), heads; init = inner_block)
 end
 
-"Whether a statement of a loop comes from a macro, which can make a `break`. The last part of a guard is a statement, and that of an `&&` in a value is none."
+"""
+Whether a statement of a loop comes from a macro, which can make a `break`. The last part of a guard is a statement, and that of an `&&` in a value is none. A struct in the
+call of a macro has fields and constructors, and no statement of the loop.
+"""
 function has_made_statement(node)
     node isa Expr && !(node.head in (:for, :while, :->, :function, :do, :quote, :struct)) && !is_short_method(node) || return false
     # The parser of Julia puts the test of an `elseif` into a block.

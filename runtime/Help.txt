@@ -91,7 +91,8 @@ Example:
   store/giulia start main work
 
 == list
-usage: giulia list <branch> [<text>] [--in <group>...] [--all]
+usage: giulia list <branch> [<text>] [--in <group>...]
+                   [--reached-by <definition>...] [--all]
 
 List the groups of a branch. With --in, list the definitions of these groups.
 With <text>, list the definitions and comments that contain the text, together
@@ -99,6 +100,9 @@ with the matching lines. The text must be part of one line.
 
   --in <group>...  look only in these groups; must come after <text>, because
                    every word after it is a group
+  --reached-by <definition>...
+                   only what a run of these definitions can need; every word
+                   after it is a definition, up to the next option
   --all            print the whole list, however long it is
 
 Example:
@@ -125,7 +129,8 @@ Example:
   giulia show main get_total Item
 
 == uses
-usage: giulia uses <branch> <thing>... [--in <group>...] [--all]
+usage: giulia uses <branch> <thing>... [--in <group>...]
+                   [--reached-by <definition>...] [--all]
 
 List every definition that uses a thing, with the lines of the uses. Uses that
 can only be found when the program runs are listed separately, as open_uses.
@@ -134,21 +139,36 @@ can only be found when the program runs are listed separately, as open_uses.
                    or one method such as 'get_total(Vector{Item})'
   --in <group>...  look only in these groups; must come after the things,
                    because every word after it is a group
+  --reached-by <definition>...
+                   only what a run of these definitions can need; every word
+                   after it is a definition, up to the next option
   --all            print the whole list, however long it is
 
 Example:
   giulia uses main Item.price
 
 == compare
-usage: giulia compare <branch> <branch> [--all]
+usage: giulia compare <branch> <branch> [<thing>...] [--in <group>...]
+                      [--reached-by <definition>...] [--names|--counts] [--all]
 
 Show what the second branch has that differs from the first: definitions that
-were added, removed, changed, renamed or moved, with the lines that changed.
+were added, removed, changed, renamed or moved, with the lines that changed. If
+the lines do not fit into the answer, it has the names of the definitions in
+each group, and if these do not fit either, their number in each group.
 
-  --all  print the whole list, however long it is
+  <thing>          show only the changes to these definitions
+  --in <group>...  show only the changes in these groups; must come after the
+                   things, because every word after it is a group
+  --reached-by <definition>...
+                   only what a run of these definitions can need; every word
+                   after it is a definition, up to the next option
+  --names          print only the names of the changed definitions
+  --counts         print only the number of changes in each group
+  --all            print the whole list, however long it is
 
 Example:
   giulia compare main agent-a
+  giulia compare main agent-a --reached-by get_total
 
 == set
 usage: giulia set <branch> --from <program> [<group>] [--whole] [--all]
