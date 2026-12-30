@@ -622,11 +622,17 @@ function test_functions_that_start_no_executable()
         function show_size(arguments::Vector{String})::Int
             return find_any_size(arguments[1])
         end
+        function give_code()
+            return Any[3][1]
+        end
         """)
     path = get_built_path(server, "count")
     check_refusal(send_request(server, ["build", "main", "count_chapters(Vector{String})", path], ""), "the program has no count_chapters(Vector{String})")
     check_parts(send_request(server, ["build", "main", "count_letters(String)", path], "").text,
                 ["count_letters(String) gives Int, but an executable starts with a function that takes Vector{String} or nothing"])
+    # The build of `give_code()::Int` is in `test_build_beside_collect`.
+    check_parts(send_request(server, ["build", "main", "give_code()", path], "").text,
+                ["give_code() gives Any, but an executable starts with a function that takes Vector{String} or nothing", "; write `::Int` behind its arguments"])
     check_parts(send_request(server, ["build", "main", "count_lines(Vector{String})", path], "").text, ["count_lines(Vector{String}) reaches errors", "count_breaks"])
     # A call that selects its method when the program runs can reach a method with an error too.
     check_parts(send_request(server, ["build", "main", "show_size(Vector{String})", path], "").text,

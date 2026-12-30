@@ -878,7 +878,11 @@ function check_function_once!(checker::FunctionChecker)
         end
         if checker.result_type != 0 && checker.result_type != NAME_BOOL
             result_name = get_text(program.names, checker.result_type)
-            add_check_error!(checker, tree, combine_texts(["a test gives a Bool, ", get_text(program.names, slot), " gives ", result_name]))
+            advice = ""
+            if is_open_type(program, checker.result_type)
+                advice = "; write `::Bool` behind its arguments"
+            end
+            add_check_error!(checker, tree, combine_texts(["a test gives a Bool, ", get_text(program.names, slot), " gives ", result_name, advice]))
         end
     end
 end
@@ -1680,8 +1684,11 @@ end
 # Check the depth that a method declares. The check of a name of a constant makes the node of its value of it.
 function check_depth!(checker::FunctionChecker, value::Node)
     type = find_value_type!(checker, value)
-    check_found_type!(checker, value, type, NAME_INT, "the depth")
-    if type == NAME_INT && (value.kind != NODE_INTEGER || value.name < 1 || value.name > LARGEST_DEPTH)
+    is_open = type != 0 && is_open_type(checker.program, type)
+    if !is_open
+        check_found_type!(checker, value, type, NAME_INT, "the depth")
+    end
+    if is_open || type == NAME_INT && (value.kind != NODE_INTEGER || value.name < 1 || value.name > LARGEST_DEPTH)
         add_check_error!(checker, value, combine_texts(["the depth is a number from 1 to ", make_number_text(LARGEST_DEPTH), ", or a constant with such a number"]))
     end
 end
@@ -2599,7 +2606,7 @@ function find_element_of_type!(checker::FunctionChecker, node::Node, type::Int, 
     elseif accepts_text && type == NAME_STRING
         return NAME_CHAR
     elseif is_open_type(checker.program, type)
-        add_open_value_error!(checker, node, type, user)
+        add_open_value_error!(checker, node, type, 0, user)
         return 0
     elseif !is_vector_type(names, type)
         kind = " needs an array, "
@@ -2890,8 +2897,12 @@ function check_result!(checker::FunctionChecker, node::Node)
     elseif !is_written && get_needed_result(checker.tree) != 0
         # Julia changes a result only when its type is written.
         if type != 0 && type != checker.result_type && !checker.hides_types
+            advice = ""
+            if is_open_type(program, type)
+                advice = combine_texts(["; write `::", get_text(program.names, checker.result_type), "` behind its arguments"])
+            end
             add_check_error!(checker, node, combine_texts(["a method of `", get_method_name(program.names, checker.tree.name), "` gives a ",
-                get_text(program.names, checker.result_type), ", ", describe_value(checker, node.children[1]), " gives ", get_text(program.names, type)]))
+                get_text(program.names, checker.result_type), ", ", describe_value(checker, node.children[1]), " gives ", get_text(program.names, type), advice]))
         end
     elseif checker.result_type == 0 && !is_written
         checker.result_type = type
@@ -2960,7 +2971,7 @@ end
 # The same for a value whose type is found.
 function check_found_type!(checker::FunctionChecker, node::Node, found::Int, type::Int, user::String)
     if found != 0 && found != type && is_open_type(checker.program, found)
-        add_open_value_error!(checker, node, found, user)
+        add_open_value_error!(checker, node, found, type, user)
     elseif found != 0 && found != type
         add_check_error!(checker, node, combine_texts([user, " needs ", get_text(checker.program.names, type), ", ",
             describe_value(checker, node), " gives ", get_text(checker.program.names, found)]))
@@ -2975,8 +2986,12 @@ end
 # The same for a value whose type is found. The place converts a named tuple.
 function check_found_fits!(checker::FunctionChecker, node::Node, found::Int, type::Int, user::String)
     if found != 0 && type != 0 && !can_take(checker.program, type, found)
+        advice = ""
+        if is_open_type(checker.program, found) && node.kind != NODE_NAME
+            advice = describe_type_advice(checker, node, found, type)
+        end
         add_check_error!(checker, node, combine_texts([user, " needs ", get_text(checker.program.names, type), ", ",
-            describe_value(checker, node), " gives ", get_text(checker.program.names, found)]))
+            describe_value(checker, node), " gives ", get_text(checker.program.names, found), advice]))
     end
 end
 
@@ -2987,14 +3002,82 @@ function check_placed_value!(checker::FunctionChecker, node::Node, found::Int, t
     end
 end
 
-# The form of the language does not take a value of an open type, such as `for` and a text with values in it.
-function add_open_value_error!(checker::FunctionChecker, node::Node, type::Int, user::String)
-    advice = "; test it with `isa` first"
-    if node.kind == NODE_NAME && node.target != 0 && is_shared(checker, node.target)
-        advice = "; a closure can change it at each call, so copy it into another variable, and test this one with `isa` first"
-    end
+# The form of the language does not take a value of an open type, such as `for` and a text with values in it. `needed` is the type that it takes, or 0 when it takes more than one.
+function add_open_value_error!(checker::FunctionChecker, node::Node, type::Int, needed::Int, user::String)
     add_check_error!(checker, node, combine_texts([user, " needs a value of an exact type, ", describe_value(checker, node), " gives ",
-        get_text(checker.program.names, type), advice]))
+        get_text(checker.program.names, type), describe_type_advice(checker, node, type, needed)]))
+end
+
+# What a person can do with a value of the open type `type` at a place that needs a type that the compiler knows. `needed` is this type, or 0 when more than one type fits. A test with `isa`
+# helps only for a variable: the next read of a field can give another value.
+function describe_type_advice(checker::FunctionChecker, node::Node, type::Int, needed::Int)
+    names = checker.program.names
+    if node.kind == NODE_NAME && node.target != 0 && is_shared(checker, node.target)
+        return "; a closure can change it at each call, so copy it into another variable, and test this one with `isa` first"
+    elseif node.kind == NODE_NAME
+        return "; test it with `isa` first"
+    elseif needed != 0 && !can_meet(checker.program, type, needed)
+        return ""
+    end
+    operand = find_open_operand(checker, node)
+    text = make_short_text(names, operand)
+    if operand !== node && text != ""
+        return combine_texts(["; write the type of `", text, "` behind it with `::`"])
+    elseif operand !== node
+        return "; write the type of each value of an open type in it with `::`"
+    elseif needed != 0 && !names_unknown_type(names, needed)
+        if text == ""
+            text = "(…)"
+        end
+        return combine_texts(["; write its type, as in `", text, "::", get_text(names, needed), "`"])
+    elseif !can_have_suffix(node)
+        return "; put it into parentheses, and write its type behind them with `::`"
+    end
+    return "; write its type behind it with `::`"
+end
+
+# The first value of an open type that an operation computes with, or the value itself when it is no such operation. The compiler knows the type of an operation when it knows the types of its values. A type behind the
+# operation is not enough in a condition or a measure, because an operation of an open value can change something.
+function find_open_operand(checker::FunctionChecker, node::Node)
+    operand = node
+    while operand.kind == NODE_CALL && is_operation(operand) && operand.name != NAME_AND && operand.name != NAME_OR
+        place = 1
+        while place <= length(operand.children) && (operand.children[place].type == 0 || !is_open_type(checker.program, operand.children[place].type))
+            place += 1
+        end
+        if place > length(operand.children)
+            return operand
+        end
+        operand = operand.children[place]
+    end
+    return operand
+end
+
+const SHORT_TEXT_LIMIT = 40                  # the most bytes of a value that an error repeats
+
+# The text of a value when it is short: a name, a number, or a field or an element of such a value, such as `rows[1].size`. It is "" for each other value.
+function make_short_text(names::TextTable, node::Node)::String
+    text = ""
+    if node.kind == NODE_NAME || node.kind == NODE_CONSTANT_READ
+        text = get_text(names, node.name)
+    elseif node.kind == NODE_INTEGER
+        text = make_number_text(node.name)
+    elseif node.kind == NODE_FIELD
+        object = make_short_text(names, node.children[1])
+        if object != ""
+            text = combine_texts([object, ".", get_text(names, node.name)])
+        end
+    elseif node.kind == NODE_INDEX && length(node.children) == 2
+        object = make_short_text(names, node.children[1])
+        index = make_short_text(names, node.children[2])
+        if object != "" && index != ""
+            text = combine_texts([object, "[", index, "]"])
+        end
+    end
+    if ncodeunits(text) > SHORT_TEXT_LIMIT
+        return ""
+    end
+    return text
 end
 
 # Only a text, an array and a struct that can change have an address that C can keep.
@@ -3831,7 +3914,7 @@ function find_open_wait_type!(checker::FunctionChecker, node::Node, slot::Int, t
     end
     for index in 1:length(types)
         if is_open_type(checker.program, types[index])
-            add_open_value_error!(checker, node.children[index], types[index], get_text(checker.program.names, node.name))
+            add_open_value_error!(checker, node.children[index], types[index], 0, get_text(checker.program.names, node.name))
             return 0
         end
     end
@@ -3880,7 +3963,7 @@ function find_missing_open_type!(checker::FunctionChecker, node::Node, slot::Int
     end
     for index in 1:length(types)
         if is_open_type(program, types[index])
-            add_open_value_error!(checker, get_method_value(node, index, length(types)), types[index], user)
+            add_open_value_error!(checker, get_method_value(node, index, length(types)), types[index], 0, user)
             return 0
         end
     end
@@ -4095,7 +4178,7 @@ function find_sum_type!(checker::FunctionChecker, node::Node, left::Int, right::
     elseif is_address_type(names, left) && is_whole_type(right)
         return left
     elseif is_address_type(names, left) && is_open_type(checker.program, right)
-        add_open_value_error!(checker, node.children[2], right, describe_operator(checker, node))
+        add_open_value_error!(checker, node.children[2], right, NAME_INT, describe_operator(checker, node))
         return 0
     elseif is_address_type(names, left) || is_address_type(names, right)
         add_check_error!(checker, node, combine_texts([describe_operator(checker, node), " moves an address by a whole number of bytes, as in `address + 4`, it gets ",
@@ -4133,7 +4216,7 @@ function find_power_type!(checker::FunctionChecker, node::Node, type::Int, expon
     if type == 0
         return 0
     elseif is_open_type(checker.program, type)
-        add_open_value_error!(checker, node.children[1], type, describe_operator(checker, node))
+        add_open_value_error!(checker, node.children[1], type, 0, describe_operator(checker, node))
         return 0
     elseif !is_real_type(type)
         add_check_error!(checker, node, combine_texts(["`^` needs a number, it gets ", get_text(checker.program.names, type)]))
@@ -4151,7 +4234,7 @@ function find_negation_type!(checker::FunctionChecker, node::Node, type::Int)
     elseif type == NAME_BOOL
         return NAME_INT
     elseif is_open_type(checker.program, type)
-        add_open_value_error!(checker, node.children[1], type, describe_operator(checker, node))
+        add_open_value_error!(checker, node.children[1], type, 0, describe_operator(checker, node))
         return 0
     end
     add_check_error!(checker, node, combine_texts(["`-` needs a number, it gets ", get_text(checker.program.names, type)]))
@@ -4171,10 +4254,10 @@ function check_number_pair!(checker::FunctionChecker, node::Node, left::Int, rig
     elseif is_integer_type(left) && is_integer_type(right) || accepts_float && is_real_type(left) && is_real_type(right)
         return find_common_number_type(left, right)
     elseif is_open_type(checker.program, left)
-        add_open_value_error!(checker, node.children[1], left, describe_operator(checker, node))
+        add_open_value_error!(checker, node.children[1], left, 0, describe_operator(checker, node))
         return 0
     elseif is_open_type(checker.program, right)
-        add_open_value_error!(checker, node.children[2], right, describe_operator(checker, node))
+        add_open_value_error!(checker, node.children[2], right, 0, describe_operator(checker, node))
         return 0
     end
     numbers = " needs two numbers, it gets "
@@ -4190,9 +4273,9 @@ end
 function find_equality_type!(checker::FunctionChecker, node::Node, left::Int, right::Int)
     names = checker.program.names
     if left != 0 && is_open_type(checker.program, left)
-        add_open_value_error!(checker, node.children[1], left, describe_operator(checker, node))
+        add_open_value_error!(checker, node.children[1], left, 0, describe_operator(checker, node))
     elseif right != 0 && is_open_type(checker.program, right)
-        add_open_value_error!(checker, node.children[2], right, describe_operator(checker, node))
+        add_open_value_error!(checker, node.children[2], right, 0, describe_operator(checker, node))
     elseif left != 0 && right != 0 && !(left == right && is_basic_type(left)) && !(is_real_type(left) && is_real_type(right)) &&
            !(is_address_type(names, left) && is_address_type(names, right))
         needed = " needs two numbers, two characters, two symbols, two texts or two addresses, it gets "
@@ -4915,9 +4998,9 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
             add_check_error!(checker, node, combine_texts(["there is no method ", get_text(program.names, get_slot!(program.names, node.name, types)),
                 " for the order of two values; write `Base.isless`"]))
         elseif is_open_type(program, types[1])
-            add_open_value_error!(checker, node.children[1], types[1], name)
+            add_open_value_error!(checker, node.children[1], types[1], 0, name)
         elseif is_open_type(program, types[2])
-            add_open_value_error!(checker, node.children[2], types[2], name)
+            add_open_value_error!(checker, node.children[2], types[2], 0, name)
         else
             add_check_error!(checker, node, combine_texts(["`isless` needs two numbers or two characters, it gets ",
                 get_text(program.names, types[1]), " and ", get_text(program.names, types[2])]))
@@ -5536,7 +5619,7 @@ function check_real_type!(checker::FunctionChecker, value::Node, type::Int, user
     if type == 0 || is_real_type(type)
         return type
     elseif is_open_type(checker.program, type)
-        add_open_value_error!(checker, value, type, user)
+        add_open_value_error!(checker, value, type, 0, user)
         return 0
     end
     add_check_error!(checker, value, combine_texts(["`", user, "` needs a number, ", describe_value(checker, value), " gives ", get_text(checker.program.names, type)]))
@@ -5590,7 +5673,7 @@ function find_reinterpret_type!(checker::FunctionChecker, node::Node)
     if type == 0 || value_type == 0
         return 0
     elseif is_open_type(checker.program, value_type)
-        add_open_value_error!(checker, value, value_type, "reinterpret")
+        add_open_value_error!(checker, value, value_type, 0, "reinterpret")
         return 0
     elseif !is_number_type(value_type) || count_number_bits(value_type) != count_number_bits(type)
         add_check_error!(checker, node, combine_texts(["`reinterpret` needs a number with the size of ", get_text(names, type), ", ",
@@ -5634,7 +5717,7 @@ function find_address_conversion_type!(checker::FunctionChecker, node::Node)
     value = node.children[1]
     type = find_value_type!(checker, value)
     if type != 0 && is_open_type(checker.program, type)
-        add_open_value_error!(checker, value, type, get_text(names, node.name))
+        add_open_value_error!(checker, value, type, 0, get_text(names, node.name))
     elseif type != 0 && !is_address_type(names, type)
         add_check_error!(checker, node, combine_texts([get_text(names, node.name), " needs another address, ", describe_value(checker, value), " gives ",
             get_text(names, type), "; an address comes only from C, and a call of C takes an array or a text itself"]))

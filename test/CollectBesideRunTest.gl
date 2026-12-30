@@ -48,7 +48,7 @@ const RUN_BESIDE_COLLECT = """
         return State(state.step + 1)
     end
 
-    function give_code()
+    function give_code()::Int
         cell = open_value(Cell(3, 4))
         return 10 * cell.first + give_zero() + cell.second
     end
