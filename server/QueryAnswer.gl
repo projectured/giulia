@@ -459,7 +459,8 @@ function find_shown_change!(bound::BoundProgram, changed::ChangedThings, change:
 end
 
 # Whether the texts of two definitions surely differ, although nobody printed them. The contents are the texts with numbers in place of the names of things, so the texts are
-# different when the names or the signs at the first difference of the contents are.
+# different when the names or the signs at the first difference of the contents are. But the numbers also give the types of a union their order, and a text orders them by their
+# names. So a difference in a union says nothing about the texts.
 function has_other_words(old_bound::BoundProgram, old_index::Int, bound::BoundProgram, index::Int)
     old = load_thing!(old_bound, old_index)
     thing = load_thing!(bound, index)
@@ -480,17 +481,16 @@ function has_other_words(old_bound::BoundProgram, old_index::Int, bound::BoundPr
     return old_word != "" && word != "" && old_word != word
 end
 
-# Whether a place of a content is in the braces of a union, also deeper inside. A content has the types of a union in the order of their numbers, and its text has them in the order
-# of their names. So two contents with another order can have one text.
+# Whether a place of a content is in the braces of a `Union{…}`, also in those of a type inside it.
 function is_in_union(content::String, place::Int)
-    depth = 0                                # how many braces end between here and the place, without their start
-    for before in place - 1:-1:1
-        byte = get_byte(content, before)
+    closed_count = 0
+    for index in place-1:-1:1
+        byte = get_byte(content, index)
         if byte == 125
-            depth = depth + 1
-        elseif byte == 123 && depth > 0
-            depth = depth - 1
-        elseif byte == 123 && before > 5 && has_text_at(content, before - 5, "Union{")
+            closed_count = closed_count + 1
+        elseif byte == 123 && closed_count > 0
+            closed_count = closed_count - 1
+        elseif byte == 123 && index > 5 && has_text_at(content, index - 5, "Union{")
             return true
         end
     end

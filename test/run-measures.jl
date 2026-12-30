@@ -15,7 +15,7 @@
 # stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
 # `closures`, `open-calls`, `open-builds`, `first-set`, `circles`, `errors`, `open-properties`, `kept-tests`, `repeated-tests`, `field-names`, `listed-callers`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
 # `idle-server`, `clone`, `long-chain` and `work`.
-# Run `exact` in a job with 4 cores or more and 8 GB: it gives each server 4 processors, and stops when the job has fewer. Run `times` in a job with 8
+# Run `exact` in a job with 4 cores or more and 8 GB: it gives each server 4 processors, or one for the edits of `cycles`, and stops when the job has fewer than 4. Run `times` in a job with 8
 # cores. The group `work` runs all test files, so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
 
 include("Setup.jl")
@@ -51,6 +51,9 @@ const PROCESS_RUNS = IS_EXACT ? 100 : 1000
 # The server splits a compile among the processors that it can use, and each more compile process counts more instructions: 8.3 million for an edit
 # of 100 functions. So an exact run gives each server the same count.
 const PROCESSOR_COUNT = IS_EXACT ? 4 : Sys.EFFECTIVE_CPU_THREADS
+# A compile process prepares LLVM for 5.9 million instructions, but only when it gets a function. With 4 processors, the edit of `wrap` has three processes for its three functions, and
+# a fast one can take two of them. So the same edit has one, two or three processes with work. With one processor, one process makes all three functions.
+const EDIT_PROCESSOR_COUNT = 1
 # The name of a measure is the same in each mode, so the count of the commits that one `load` reads is too.
 const COMMIT_COUNT = 10
 # The parts that an exact run does at the same time.
@@ -76,13 +79,13 @@ get_server_process(server::CountedServer) = only(process.id for process in list_
 Start a server in a new folder under the counter, call the function with it, and stop the server and each process under it. With `program`, the folder has a
 store with this program at the start. Each server gets the same seed, so each run of an edit gives the same numbers to its new things. An exact run gives the
 server and each process under it fixed addresses, because with random ones the instructions of the edit of the example differ by up to 0.5 % from run to
-run, and `PROCESSOR_COUNT` processors.
+run, and `processor_count` processors.
 """
-function with_counted_server(action; program = "")
+function with_counted_server(action; program = "", processor_count = PROCESSOR_COUNT)
     folder = mktempdir()
     isempty(program) || copy_prepared_store(program, folder)
     path = joinpath(folder, "counts")
-    options = IS_EXACT ? ["--fixed-addresses", "--processors", string(PROCESSOR_COUNT)] : String[]
+    options = IS_EXACT ? ["--fixed-addresses", "--processors", string(processor_count)] : String[]
     counter = open(pipeline(addenv(`$COUNTER_PATH $options $path $(get_server_program()) start $folder`, "GIULIA_SEED" => "1"); stderr))
     try
         startswith(readline(counter), "The server is ready.") || error("the server did not start")
@@ -203,13 +206,14 @@ function run_command(folder, arguments...; input = "")
     return String(take!(answer))
 end
 
-# An agent knows the number of the program from the answer to its edit before. A new store has the program 1.
+# The newest program of the branch of each store, from the answer to the edit before. A new store has the program 1.
 const PROGRAM_NUMBERS = Dict{String,String}()
 
 "Send an edit of the branch `main`. Without `from`, the edit is from the last program."
 function send_edit(folder, command, parameters...; input = "", from = get(PROGRAM_NUMBERS, folder, "1"))
     answer = run_command(folder, command, "main", "--from", from, parameters...; input)
-    found = match(r"^\{\"program\": (\d+)", answer)
+    # The answer of a merged edit has the program of the agent first, and then the one of the branch.
+    found = match(r"^\{\"program\": (?:\d+, \"merged\": \{\"program\": )?(\d+)", answer)
     found === nothing && error(first(answer, 1000))
     PROGRAM_NUMBERS[folder] = found[1]
     return answer
@@ -255,7 +259,7 @@ of it needs up to 52 % more instructions. In a large program, the largest proces
 This number guards the memory of the server. These programs are too small for the search before the copies (`prepare_copies` in `Holder.gl`), so it does not show the gain of that search.
 """
 function measure_cycles(label, program)
-    with_counted_server() do server
+    with_counted_server(; processor_count = EDIT_PROCESSOR_COUNT) do server
         first_time = @elapsed send_edit(server.folder, "set"; input = program)
         warm_count, counted_count = CYCLE_RUNS
         samples, answer = RequestSamples(), ""

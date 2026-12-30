@@ -449,7 +449,7 @@ function end_edited_request!(store::Store, holder::Holder, connection::Int, bran
     try
         if edit.fault == ""
             start_move!(store, branch, "evaluate")
-            stored = store_edit!(store, holder, branch, edited, edit.base, edit.chance, edit.last_number, room)
+            stored = store_edit!(store, holder, branch, edited, edit.base, edit.chance, edit.last_number, room, false)
         end
         if stored.refusal.is_good
             word = INSTANCE_KEEP
@@ -463,8 +463,8 @@ function end_edited_request!(store::Store, holder::Holder, connection::Int, bran
         end_move_lock!(store)
         return RequestEnd(false, is_there, stored.refusal)
     end
-    finish_move!(store, stored.number, stored.programs[1])
-    return RequestEnd(true, is_there, end_change_answer(stored.answer, stored.programs[1], stored.number, true, room))
+    finish_move!(store, stored.numbers.branch, stored.programs[1])
+    return RequestEnd(true, is_there, end_edit_answer(stored.answer, stored.programs[1], stored.numbers, true, room))
 end
 
 # The definitions that the branch of an instance has in another version than the program of the instance, as `compare` gives them. An instance keeps its

@@ -276,12 +276,14 @@ move_branch!(store::Store, branch::String, program::Int) =
 
 """
 Give a branch an edited program, which was made from the programs `origins`. Return its number, or `nothing` when the branch has not the
-first one of them. An edit without a change adds no program.
+first one of them. An edit without a change adds no program. `own` has the number of an older program and this program with the edit alone. The store
+gets it before the new program, which was made from it too.
 """
-function put_program!(store::Store, branch::String, origins::Vector{Int}, edited::EditedProgram)
+function put_program!(store::Store, branch::String, origins::Vector{Int}, edited::EditedProgram; own::Union{Pair{Int,EditedProgram},Nothing} = nothing)
     return change_store!(store) do
         get_program_number(store, branch) == first(origins) || return nothing
         isempty(edited.changes) && length(origins) == 1 && return first(origins)
+        own === nothing || (origins = [origins; add_program!(store, [first(own)], last(own))])
         number = add_program!(store, origins, edited)
         move_branch!(store, branch, number)
         return number

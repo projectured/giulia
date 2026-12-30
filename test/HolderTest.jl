@@ -810,7 +810,8 @@ end
             edits = [edit("first_new"), edit("second_new")]
             @test all(edit -> first(fetch(edit)) == 0, edits)
             text = last(send("show", "main"))
-            @test startswith(text, "# program 4") && contains(text, "first_new()") && contains(text, "second_new()")
+            # The second edit is merged, so the store also has the program of its agent.
+            @test startswith(text, "# program 5") && contains(text, "first_new()") && contains(text, "second_new()")
             @test wait_until(() -> has_one_holder(server))
             @test first(send("set", "main"; input = "function third_new()\n    return 1\nend\n")) == 0
             @test contains(last(send("show", "main")), "first_new()")
