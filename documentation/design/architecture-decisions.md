@@ -3480,10 +3480,11 @@ test files are in [decision 211](#211-a-test-file-has-a-limit-and-the-sum-of-all
 
 - **Why:** each plan adds tests, and no single test is the cause when all of them are slow. On 2026-12-20, the test jobs of all sessions took 442
   minutes, and 326 of them were random comparisons and runs with faults.
-- **Fifteen test files run only on GitHub,** because they cost much and most of them test a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
+- **Twenty-one test files run only on GitHub,** because they cost much and most of them test a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
   `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest`, `ReaderComparisonTest`, `TestProgramTest`, `CheckedProgramTest`,
-  `FaultsTest`, `LanguageProgramTest`, `BuildTest`, `ProfileTest`, `ReaderProgramTest` and `KeptBoundTest`. **The owner**, on
-  2026-12-23, for the first ten, and on 2026-12-24 for the next four. `ReaderProgramTest` has a part of the tests of `TestProgramTest`, and `KeptBoundTest` has
+  `FaultsTest`, `LanguageProgramTest`, `BuildTest`, `ProfileTest`, `ReaderProgramTest`, `KeptBoundTest`, and six of the seven files with the tests of the server in Giulia: `ServerEditProgramTest`,
+  `ServerGitProgramTest`, `ServerSaveProgramTest`, `ServerStoreProgramTest`, `ServerInstanceProgramTest` and `ServerExecutableProgramTest`. **The owner**, on
+  2026-12-23, for the first ten, on 2026-12-24 for the next four, and on 2026-12-30 for the six. `ReaderProgramTest` has a part of the tests of `TestProgramTest`, and `KeptBoundTest` has
   a part of the rounds of `KeptAnswerTest`.
 - **GitHub tests the merge of each land, and `main` moves to exactly this commit.** A branch waits as a temporary branch `queue/*`, and nothing else holds the state of
   the queue. A red branch leaves it, and the ones behind it enter again without it. `main` takes no other push, also none of the owner.

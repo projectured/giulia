@@ -1186,6 +1186,7 @@ The number of parts is fixed. Each part ends with its tests green, the documents
     | `ServerInstanceProgramTest` | `InstanceCommandTest` to `OwnOperationTest` | 63 % |
     | `ServerExecutableProgramTest` | `OperationErrorTest` to `WaitingCallsTest` | 48 % |
 
+    The six new files run only on GitHub and by their names. The owner decided it on 2026-12-30, as the assistant proposed.
     Five parts were not enough: two of them needed 129 and 135 % of the limit. A part that fails needs more than its share, because the runner asks `explain` for each test that does not pass.
   - **One part has the server of an agent.** The runner gives each server three settings that check its memory (`Setup.jl`), and with them no search is late. So `test_late_search_of_request` passed in a store that a person started, and it
     failed in the runner. A test can not change the settings, because its own server is a copy of its process. The server of the part `ServerStoreProgramTest` has none of them (`MEASURED_PART`), as the Julia tests with

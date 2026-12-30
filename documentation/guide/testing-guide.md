@@ -115,7 +115,7 @@ another worktree.
 
 ### The files that only GitHub runs
 
-Fifteen files cost much, and most of them test a part that few branches change. A run without a name leaves them to GitHub, and says so in its last line.
+Twenty-one files cost much, and most of them test a part that few branches change. A run without a name leaves them to GitHub, and says so in its last line.
 GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` in [TestFiles.jl](../../test/TestFiles.jl) names them, and only the owner adds a file there.
 
 | File | What it checks | Run it here by its name before a land |
@@ -133,6 +133,14 @@ GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` 
 | `ReaderComparisonTest` | the reader accepts and refuses the same texts as the parser of Julia | when the branch changes the reader |
 | `CheckedProgramTest` | the kept answers about a program are those of a new program, after random edits, also when definitions wait for each other | when the branch changes how a question finds its answer again |
 | `FaultsTest` | the command `run-faults.jl` finds random faults, and says which ones it missed | when the branch changes `test/run-faults.jl` or the parts that it names |
+| `ServerEditProgramTest` | the tests of the server about the answer to an edit, declarations, facts, levels, the uses of fields and computed constants | when the branch changes this part of `server/` or one of these tests |
+| `ServerGitProgramTest` | those about own comparisons, explanations, the end of a request, git and the rules of a branch | the same |
+| `ServerSaveProgramTest` | those about `save` and `load`, many agents, the run of a program, `collect`, and the input and the output of a test | the same |
+| `ServerStoreProgramTest` | those about profiles, questions, the rows and the form of the store, the values of an answer, faults and holders | the same |
+| `ServerInstanceProgramTest` | those about instances, the file of a build, the names that an answer shows, and own operations | the same |
+| `ServerExecutableProgramTest` | those about the errors of operations, the forms of a call, and executables | the same |
+
+A session that changes `server/` names the file for its part, for example `julia --project test/runtests.jl ServerGitProgramTest` after a change of `server/GitBranch.gl`. `ServerProgramTest`, with the first part of these tests, runs without a name.
 
 Without this run, a fault costs more: a red branch leaves the queue of the lands, and all branches behind it start again.
 

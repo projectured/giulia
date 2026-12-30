@@ -17,7 +17,8 @@ const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest",
 # A run without a name and without a part leaves these files to GitHub, which runs all files at each land. They cost much, and most of them test a part
 # that few branches change. The testing guide says which branch runs one of them by its name before its land.
 const FILES_ONLY_ON_GITHUB = ["CloneTest", "TestProgramTest", "ReaderProgramTest", "LanguageProgramTest", "BuildTest", "ProfileTest", "ProofTest", "KeptAnswerTest", "KeptBoundTest", "CollectTest",
-                              "ManyAgentsTest", "InstanceComparisonTest", "ReaderComparisonTest", "CheckedProgramTest", "FaultsTest"]
+                              "ManyAgentsTest", "InstanceComparisonTest", "ReaderComparisonTest", "CheckedProgramTest", "FaultsTest",
+                              "ServerEditProgramTest", "ServerGitProgramTest", "ServerSaveProgramTest", "ServerStoreProgramTest", "ServerInstanceProgramTest", "ServerExecutableProgramTest"]
 const LOCAL_FILES = setdiff(TEST_FILES, FILES_ONLY_ON_GITHUB)
 
 # The files that can use more memory than the others, in MB. These files hold the program of the whole compiler, which grows with the compiler. The calls that find the answers about it
