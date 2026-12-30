@@ -93,14 +93,17 @@ typedef struct {
     int64_t kind;
     int64_t size;                       // of a struct or a box, or of one element of an array
     int32_t calls_place;                // the place in bytes of the list of the calls of a value of the type, or 0 for a value that no call takes; only the code reads the list
-    int32_t braces_place;               // the place in bytes of a `BracesPart`, or 0, and `PLACED_CLOSURE_MARK`
+    int32_t braces_place;               // the place in bytes of a `BracesPart`, or 0, and the marks `PLACED_CLOSURE_MARK` and `ARRAY_MARK`
     int64_t place_count;
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
 
 // Added to `braces_place` for the type of a closure with a place in the text (`ClosurePlace`), and for a type with such a type in its braces or as its elements. Two such types can be one
 // type in Julia. For each other type, two descriptions at two addresses are two types.
-enum { PLACED_CLOSURE_MARK = 1 };
+//
+// `ARRAY_MARK` stands in the description of `Array` and of each type of it, such as `Matrix{Int}` and `Array{Int}`. `Vector{Int}` is `Array{Int,1}` for these types, and it has no such mark.
+enum { PLACED_CLOSURE_MARK = 1, ARRAY_MARK = 2 };
+static inline bool is_array_struct(const TypeDescription *description) { return description->braces_place & ARRAY_MARK; }
 static inline bool has_placed_closure(const TypeDescription *description) { return description->braces_place & PLACED_CLOSURE_MARK; }
 
 // The names of the language in the place of a type number before the types in braces. The number of a slot is 1 or more, and the slot with the number 1 can be a type too.
@@ -126,7 +129,7 @@ typedef struct {
 static inline bool is_part_value(int64_t word) { return word >= PART_VALUE_SYMBOL_START; }
 
 static inline const BracesPart *find_braces_part(const TypeDescription *description) {
-    int32_t place = description->braces_place & ~PLACED_CLOSURE_MARK;
+    int32_t place = description->braces_place & ~(PLACED_CLOSURE_MARK | ARRAY_MARK);
     return place ? (const BracesPart *)((const char *)description + place) : NULL;
 }
 

@@ -89,7 +89,7 @@ function list_property_methods(program::Program, name::Int, type::Int)
     end
     lists = [NAME_ANY]
     current = get_type_name(names, type)
-    while is_own_type(names, current) && !has_number(lists, current)
+    while (is_own_type(names, current) || current == NAME_ARRAY) && !has_number(lists, current)
         push!(lists, current)
         current = get_type_name(names, ask_supertype(program, current))
     end

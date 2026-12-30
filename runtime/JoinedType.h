@@ -22,10 +22,10 @@ _Noreturn static RARE void stop_join(char **table, int64_t type, int64_t other) 
     stop_match(table, reason);
 }
 
-// Whether the types are arrays or abstract types of the arrays: `Vector{Int}`, `Vector` or `AbstractVector{Int}`.
+// Whether the types are arrays or abstract types of the arrays: `Vector{Int}`, `Vector`, `Matrix{Int}` or `AbstractVector{Int}`.
 static bool is_array_family(const TypeDescription *description) {
     const BracesPart *braces = find_braces_part(description);
-    return description->kind == DESCRIPTION_ARRAY || (braces && (braces->family == FAMILY_VECTOR || braces->family == FAMILY_ABSTRACT_ARRAY));
+    return description->kind == DESCRIPTION_ARRAY || is_array_struct(description) || (braces && (braces->family == FAMILY_VECTOR || braces->family == FAMILY_ABSTRACT_ARRAY));
 }
 
 // The type of the elements of such a type, or 0 when it leaves the type open.
@@ -35,28 +35,44 @@ static int64_t get_element_type(const TypeDescription *description) {
     return braces->parts[0].is_limit ? 0 : braces->parts[0].type;
 }
 
-// The nearest type above two different types of arrays.
-static int64_t join_array_types(char **table, int64_t type, int64_t other, const int64_t *types) {
-    const TypeDescription *description = (const TypeDescription *)table[type], *other_description = (const TypeDescription *)table[other];
-    const BracesPart *braces = find_braces_part(description), *other_braces = find_braces_part(other_description);
-    bool is_vector = !braces || braces->family == FAMILY_VECTOR, is_other_vector = !other_braces || other_braces->family == FAMILY_VECTOR;
-    if (is_vector && is_other_vector) return types[JOINED_VECTOR];
-    int64_t element = get_element_type(description);
-    if (!element || element != get_element_type(other_description)) return types[JOINED_ABSTRACT_VECTOR];
-    FormTypes parts = {0};
-    add_form_type(&parts, false, element);
-    add_form_type(&parts, false, PART_VALUE_NUMBER_START + 1);
-    int64_t found = find_braces_type(table, FAMILY_ABSTRACT_ARRAY, 0, &parts, false).type;
-    if (ready_count < made_count) complete_new_types(table);
-    return found;
-}
-
 // The nearest type above two different types with the same name before their braces.
 static int64_t join_braces(char **table, int64_t type, int64_t other) {
     const BracesPart *braces = find_braces_part((const TypeDescription *)table[type]), *others = find_braces_part((const TypeDescription *)table[other]);
     for (int64_t index = 0; index < braces->count; index++)
         if (!braces->parts[index].is_limit && !others->parts[index].is_limit && braces->parts[index].type == others->parts[index].type) stop_join(table, type, other);
     return braces->family;
+}
+
+// The word of the number of dimensions of such a type, or 0 when it leaves the number open.
+static int64_t get_dimensions(const TypeDescription *description) {
+    const BracesPart *braces = find_braces_part(description);
+    if (!braces || braces->family == FAMILY_VECTOR) return PART_VALUE_NUMBER_START + 1;
+    return braces->parts[1].is_limit ? 0 : braces->parts[1].type;
+}
+
+// The nearest type above two different types of arrays, or 0 when it is above the next types in the lists.
+static int64_t join_array_types(char **table, int64_t type, int64_t other, const int64_t *types) {
+    const TypeDescription *description = (const TypeDescription *)table[type], *other_description = (const TypeDescription *)table[other];
+    const BracesPart *braces = find_braces_part(description), *other_braces = find_braces_part(other_description);
+    bool is_vector = !braces || braces->family == FAMILY_VECTOR, is_other_vector = !other_braces || other_braces->family == FAMILY_VECTOR;
+    if (is_vector && is_other_vector) return types[JOINED_VECTOR];
+    bool is_array = is_array_struct(description), is_other_array = is_array_struct(other_description);
+    if (is_array && is_other_array) return join_braces(table, type, other);
+    int64_t element = get_element_type(description);
+    bool has_equal_elements = element && element == get_element_type(other_description);
+    if (is_array || is_other_array) {
+        if (!(is_array ? is_other_vector : is_vector)) return 0;
+        if (has_equal_elements) stop_join(table, type, other);
+        return is_array ? braces->family : other_braces->family;
+    }
+    if (get_dimensions(description) != PART_VALUE_NUMBER_START + 1 || get_dimensions(other_description) != PART_VALUE_NUMBER_START + 1) stop_join(table, type, other);
+    if (!has_equal_elements) return types[JOINED_ABSTRACT_VECTOR];
+    FormTypes parts = {0};
+    add_form_type(&parts, false, element);
+    add_form_type(&parts, false, PART_VALUE_NUMBER_START + 1);
+    int64_t found = find_braces_type(table, FAMILY_ABSTRACT_ARRAY, 0, &parts, false).type;
+    if (ready_count < made_count) complete_new_types(table);
+    return found;
 }
 
 // The type of all parts of a tuple type from a place on.

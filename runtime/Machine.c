@@ -2558,9 +2558,10 @@ static bool fits_braces(char **table, const BracesPart *braces, const BracesPart
     return true;
 }
 
-// The same for all types in the braces of an array type with elements of a type, or of a type below it. `Vector{Int}` is `Vector` and below `AbstractArray{Int,1}`.
-static bool fits_array_braces(char **table, bool is_limit, int64_t element, const BracesPart *other, TypeReads *reads) {
-    if (other->family != FAMILY_VECTOR && other->family != FAMILY_ABSTRACT_ARRAY) return false;
+// The same for all types in the braces of a `Vector` type with elements of a type, or of a type below it. `Vector{Int}` is `Array{Int,1}` and below `AbstractArray{Int,1}`.
+static bool fits_array_braces(char **table, bool is_limit, int64_t element, const TypeDescription *other_description, TypeReads *reads) {
+    const BracesPart *other = find_braces_part(other_description);
+    if (other->family != FAMILY_VECTOR && other->family != FAMILY_ABSTRACT_ARRAY && !is_array_struct(other_description)) return false;
     if (!fits_part(table, is_limit, element, other->parts[0].is_limit, other->parts[0].type, reads)) return false;
     return other->count == 1 || fits_part(table, false, PART_VALUE_NUMBER_START + 1, other->parts[1].is_limit, other->parts[1].type, reads);
 }
@@ -2604,9 +2605,9 @@ static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *
     if (part->kind == VALUE_NAMED_TUPLE && other_part->kind == VALUE_NAMED_TUPLE) return is_named_tuple_below(table, part, other_part, reads);
     const BracesPart *other_braces = find_braces_part(other_description);
     if (!other_braces) return false;
-    if (description->kind == DESCRIPTION_ARRAY) return fits_array_braces(table, false, part->count, other_braces, reads);
+    if (description->kind == DESCRIPTION_ARRAY) return fits_array_braces(table, false, part->count, other_description, reads);
     const BracesPart *braces = find_braces_part(description);
-    if (braces && braces->family == FAMILY_VECTOR) return fits_array_braces(table, braces->parts[0].is_limit, braces->parts[0].type, other_braces, reads);
+    if (braces && braces->family == FAMILY_VECTOR) return fits_array_braces(table, braces->parts[0].is_limit, braces->parts[0].type, other_description, reads);
     if (braces && braces->family == other_braces->family) return fits_braces(table, braces, other_braces, reads);
     for (int64_t index = 1; index <= above[0]; index++) {
         // The name alone, such as `AbstractBox`, stands behind the type with its braces.

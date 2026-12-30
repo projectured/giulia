@@ -189,13 +189,14 @@ static bool find_type_parts(TypeMatch *match, int64_t type, int64_t family, bool
     if (description->kind == DESCRIPTION_REPEATED) return false;
     const BracesPart *braces = find_braces_part(description);
     if (description->kind == DESCRIPTION_ARRAY || (braces && braces->family == FAMILY_VECTOR)) {
-        // `AbstractArray{Int,1}` is above `Vector{Int}`, and no description lists it.
-        found->count = family == FAMILY_ABSTRACT_ARRAY ? 2 : 1;
+        // `AbstractArray{Int,1}` is above `Vector{Int}`, and no description lists it. `Array{Int,1}` is the type itself.
+        bool is_array = family > 0 && is_array_struct(read_member(match, family));
+        found->count = is_array || family == FAMILY_ABSTRACT_ARRAY ? 2 : 1;
         found->parts[0].is_limit = braces ? braces->parts[0].is_limit : 0;
         found->parts[0].type = braces ? braces->parts[0].type : find_julia_part(description)->count;
         found->parts[1].is_limit = 0;
         found->parts[1].type = PART_VALUE_NUMBER_START + 1;
-        return family == FAMILY_VECTOR || (takes_above && family == FAMILY_ABSTRACT_ARRAY);
+        return family == FAMILY_VECTOR || is_array || (takes_above && family == FAMILY_ABSTRACT_ARRAY);
     }
     if (description->kind != DESCRIPTION_UNION && takes_above && !(braces && braces->family == family)) {
         const int64_t *above = description->places + description->place_count;

@@ -871,9 +871,12 @@ function is_written_own_type(names::TextTable, type::Node, parameters::Vector{No
     return length(type.children) > 0
 end
 
-# Whether each value of a type has a type that the program defines.
+# Whether each value of a type has a type that the program defines. A `Matrix{Int}` counts as one: it is a struct whose functions are those of the library. An `Array{Int}` can also be a
+# `Vector{Int}`, which is a type of the language.
 function is_own_type(names::TextTable, type::Int)::Bool
-    if type >= FIRST_TYPE && type <= LAST_DEFINED_TYPE
+    if get_type_name(names, type) == NAME_ARRAY
+        return !is_abstract_array_type(names, type)
+    elseif type >= FIRST_TYPE && type <= LAST_DEFINED_TYPE
         return false
     elseif is_union_type(names, type)
         for member in get_member_types(names, type)
