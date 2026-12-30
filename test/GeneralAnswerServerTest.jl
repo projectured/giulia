@@ -274,3 +274,72 @@ end
         @test contains(ask("show", "add_up(Int, Any)"), "\"callers\": [\"use_default()\"]")
     end
 end
+
+# For each kind of use: the definition that calls `pass_…(3)`, which is a method with a type parameter, and the text of this definition. `pass_…` calls `work_…` only in its exact code for an Int.
+const KINDS_OF_USE = [
+    "constant" => ("SIZE", "const SIZE = pass_constant(3)"),
+    "test" => ("test_use()", "function test_use()\n    return pass_test(3) == 3\nend"),
+    "start" => ("main()", "function main()\n    println(pass_start(3))\nend"),
+    "precompile" => ("precompile(pass_precompile, Int)", "precompile(pass_precompile, (Int,))"),
+    "argument" => ("take_argument(Int, Int)", "function take_argument(first::Int, second::Int = pass_argument(3))\n    return first + second\nend"),
+    "keyword" => ("take_keyword(Int)", "function take_keyword(first::Int; second::Int = pass_keyword(3))\n    return first + second\nend"),
+    "condition" => ("take_positive(Int)", "function take_positive(value::Int)\n    requires(pass_condition(value) > 0)\n    return value\nend"),
+    "struct" => ("maintains(Even)", "maintains(Even, even -> pass_struct(even.value) % 2 == 0)"),
+    "value" => ("use_value()", "function use_value()\n    return apply(pass_value, 3)\nend"),
+    "error" => ("use_error()", "function use_error()\n    return missing_name + pass_error(3)\nend"),
+    "list" => ("use_list(Vector{Int})", "function use_list(values::Vector{Int})\n    return pass_list(values...)\nend"),
+    "union" => ("use_union(Union{Nothing, Int})", "function use_union(value::Union{Int,Nothing})\n    if value === nothing\n        return 0\n    end\n    return pass_union(value)\nend")]
+
+@testset "each kind of use makes an exact code a caller, and a code without a use is none" begin
+    work(kind) = "function work_$kind(value::Int)\n    return value\nend\n"
+    pass(kind) = "function pass_$kind(value::T) where {T}\n    return work_$kind(value)\nend\n"
+    helpers = "struct Even\n    value::Int\nend\nfunction apply(call::F, value::Int) where {F}\n    return call(value)\nend\n"
+    with_both_servers() do ask
+        find_callers(kind) = match(r"\"callers\": (\[[^\]]*\])", ask("show", "work_$kind(Int)"))[1]
+        ask("set"; input = helpers * join(work(kind) * pass(kind) for (kind, _) in KINDS_OF_USE))
+        @test [(kind, find_callers(kind)) for (kind, _) in KINDS_OF_USE] == [(kind, "[]") for (kind, _) in KINDS_OF_USE]
+        ask("set"; input = join(text * "\n" for (_, (_, text)) in KINDS_OF_USE))
+        @test [(kind, find_callers(kind)) for (kind, _) in KINDS_OF_USE] == [(kind, "[\"pass_$kind(Any)\"]") for (kind, _) in KINDS_OF_USE]
+        # The exact codes stay in the store.
+        foreach(((_, (slot, _)),) -> ask("delete", slot), KINDS_OF_USE)
+        @test [(kind, find_callers(kind)) for (kind, _) in KINDS_OF_USE] == [(kind, "[]") for (kind, _) in KINDS_OF_USE]
+    end
+end
+
+# A method of a function of the language with a type parameter: its exact code calls `work_…`. No text of the program names the method.
+@testset "the exact code of a method of a function of the language is a caller, and the value of a constant is one" begin
+    work(kind) = "function work_$kind(value::Int)\n    return value\nend\n"
+    with_both_servers() do ask
+        ask("set"; input = join(work(kind) for kind in ("convert", "equal", "hash", "property", "constant")) * """
+            struct Meter
+                value::Int
+            end
+            struct Pack{T}
+                value::T
+            end
+            function Base.convert(::Type{Meter}, value::T) where {T <: Integer}
+                return Meter(work_convert(value))
+            end
+            function Base.:(==)(first::Pack{T}, second::Pack{T}) where {T}
+                return work_equal(first.value) == work_equal(second.value)
+            end
+            function Base.hash(pack::Pack{T}, seed::UInt64) where {T}
+                return hash(work_hash(pack.value), seed)
+            end
+            function Base.getproperty(pack::Pack{T}, name::Symbol) where {T}
+                if name == :size
+                    return work_property(getfield(pack, :value))
+                end
+                return getfield(pack, name)
+            end
+            function use_all(meters::Vector{Meter}, pack::Pack{Int})
+                push!(meters, 3)
+                return [pack] == [Pack(2)] || hash(pack) == hash(Pack(2)) || pack.size == 2
+            end
+            const SIZE = work_constant(3)
+            """)
+        for (kind, caller) in ("convert" => "convert(Type{Meter}, Integer)", "equal" => "==(Pack{#1}, Pack{#1})", "hash" => "hash(Pack, UInt64)", "property" => "getproperty(Pack, Symbol)", "constant" => "SIZE")
+            @test contains(ask("show", "work_$kind(Int)"), "\"callers\": [\"$caller\"]")
+        end
+    end
+end
