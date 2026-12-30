@@ -953,7 +953,7 @@ function write_equality_question!(writer::LlvmWriter, call::Int, is_direct::Bool
     end
     takes_values = asks_tuple_equality(program, call)
     if takes_values
-        write_key_values!(writer, keys, ["%a1", "%a1"])
+        write_key_values!(writer, keys, 2, ["%a1", "%a1"])
     end
     for name in [NAME_EQUAL, NAME_ISEQUAL]
         equality = get_slot!(names, name, [type, type])

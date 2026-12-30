@@ -378,6 +378,15 @@ end
 - *Limits:* at the place of `typeof(x)` of an open value stands `x` itself, a union has no place beside it, and `invoke` calls no default constructor and no function of the language. `@invoke f(x::T, y)`
   of the editor always gives this form, because Julia writes `typeof(y)` for `y` itself.
 
+**A type parameter that only the run knows (2026-12-30, on the branch `invoke-as-in-julia`).** The owner agreed on 2026-12-30 that `invoke` has the form of Julia here too: with `describe(value::T) where {T}`,
+`use(value) = invoke(describe, Tuple{Any}, (value, 2))` gives `Tuple{Int64, Int64}` for `use(1)`. The edit refused this call before.
+
+- *Built:* the call takes the general code of the method, and the types of its values give the type parameters. The last point of
+  [decision 145](../../documentation/design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select) about type parameters has the two ways of the block.
+- *A wrong value on `main`, which this repairs:* with `name_first(a::T, b::Int) where {T}` and `f(x, y) = invoke(name_first, Tuple{Any,typeof(y)}, x, y)`, the method got `Any` for `T` in `f(1, 2)`, and Julia gives `Int64`. No
+  message came.
+- *Shown by* [InvokeParameterTest.jl](../../test/InvokeParameterTest.jl): 39 calls against stock Julia, and 21 programs one after the other whose methods change below the same calls.
+
 The plan of the calls left `invoke` out, because the method that runs is not the one that wins for the values. But one rule still selects it: the written types take the place of the
 types of the values.
 

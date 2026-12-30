@@ -2303,6 +2303,12 @@ static const int64_t MAP_MARK = (int64_t)1 << 38;
 // The bit there when the block has exact codes of its methods. The last word of the block is the count of the words before it that they need: for each code the place of its
 // method, its entry, and the type of each type parameter of the method.
 static const int64_t EXACT_CODES_MARK = (int64_t)1 << 39;
+// The bit for an `invoke` whose method can have type parameters. The first half of the types of the call are the written types, which select the method. The second half are the types of
+// the values, which give the type parameters.
+static const int64_t WRITTEN_MARK = (int64_t)1 << 40;
+
+// The number of the places of a call with `count` types.
+static int64_t count_places(const int64_t *methods, int64_t count) { return methods[0] & WRITTEN_MARK ? count / 2 : count; }
 
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
@@ -3581,6 +3587,17 @@ static const int64_t *keep_left_methods(const int64_t *methods, const ComparedMe
     return left;
 }
 
+// Whether the types of the values of an `invoke` give the type parameters of the method that its written types select. When only the types in a tuple give them, this method is the only one that
+// is left for the values.
+static bool find_value_types(char **table, const int64_t *methods, const int64_t *types, int64_t count, ComparedMethod *compared, int64_t winner) {
+    bool needs_parts;
+    bool fits = fits_method(table, compared[winner].word, types, count, NULL, is_program_fixed() ? NULL : &selection_reads, NULL, &needs_parts);
+    if (!fits && !needs_parts) stop_match(table, "an `invoke` whose values give a type parameter no type");
+    for (int64_t method = 0; needs_parts && method < (methods[0] & (LANGUAGE_MARK - 1)); method++)
+        if (method != winner) compared[method].fits = compared[method].needs_parts = false;
+    return fits;
+}
+
 // The row of a call, whose entry is that of the method that wins for the types, 0 when no method fits, `NO_WINNER`, or `PARTS_DECIDE` with the list of the methods that are left. A new row goes into the table and into the record of
 // a test, also without a winner: a `catch` can take the exception, and the result of the test then depends on the methods. `select` is the slot of `select f(T)`, of
 // `has f(T)` or of `properties f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a method is its place in the block, and nobody asks for its types.
@@ -3592,18 +3609,20 @@ static const Selection *select_row(char **table, int64_t select_slot, int64_t me
     if (known && !known->methods) known = NULL;
     if (known && known->entry != NO_WINNER) return known;
     const int64_t *selected = NULL;
-    int64_t found[count + 1];
+    int64_t found[count + 1], place_count = count_places(methods, count);
     read_type_values(table, methods, types, count, found);
     selection_reads.count = 0;
     // The search can end the run, and the result of the test depends on the methods then too.
-    if (selection_record && !known) add_to_record(table, select_slot, found, count);
+    if (selection_record && !known) add_to_record(table, select_slot, found, place_count);
     ComparedMethod compared[(methods[0] & (LANGUAGE_MARK - 1)) + 1];
-    const int64_t *rows = compare_methods(table, methods, found, count, compared);
-    int64_t place = choose_winner(table, methods_slot, found, count, compared, rows);
+    const int64_t *rows = compare_methods(table, methods, found, place_count, compared);
+    int64_t place = choose_winner(table, methods_slot, found, place_count, compared, rows);
+    const int64_t *given = found + count - place_count;
+    if (place >= 0 && given != found && !find_value_types(table, methods, given, place_count, compared, place)) place = PARTS_NEEDED;
     int64_t entry = place >= 0 ? compared[place].entry : place == TWO_FIT ? NO_WINNER : place == PARTS_NEEDED ? PARTS_DECIDE : 0;
     if (known) return known;            // each call without a winner needs the text of its reason
     if (place == PARTS_NEEDED) selected = keep_left_methods(methods, compared, rows);
-    if (keeps_types && place >= 0 && methods[0] & FORMS_MARK && compared[place].word[0] > 0) selected = keep_selected_types(table, compared[place].word, found, count, NULL);
+    if (keeps_types && place >= 0 && methods[0] & FORMS_MARK && compared[place].word[0] > 0) selected = keep_selected_types(table, compared[place].word, given, place_count, NULL);
     if (selected && place >= 0 && methods[0] & EXACT_CODES_MARK) entry = find_exact_entry(methods, place, selected, entry);
     return add_selection_row(methods, count, entry, selected, &selection_reads);
 }
@@ -3618,9 +3637,11 @@ typedef struct {
 // can have any number of types of tuples.
 static RARE FoundMethod select_left_method(char **table, int64_t methods_slot, const int64_t *left, const int64_t *types, int64_t count, const char *const *values, bool keeps_types) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
-    int64_t method_count = methods[0] & (LANGUAGE_MARK - 1), found[count + 1];
+    int64_t method_count = methods[0] & (LANGUAGE_MARK - 1), place_count = count_places(methods, count), found[count + 1];
     ComparedMethod compared[method_count];
     memset(compared, 0, sizeof compared);
+    types += count - place_count;
+    count = place_count;
     read_type_values(table, methods, types, count, found);
     for (int64_t index = 0; index < left[0]; index++) {
         const int64_t *word = methods + left[3 + 2 * index];
@@ -3643,6 +3664,7 @@ static RARE char *take_found_method(char **table, int64_t methods_slot, const in
     if (method.entry == PARTS_DECIDE) stop_match(table, "a call that selects a method by the types in a tuple");
     const int64_t *methods = (const int64_t *)table[methods_slot];
     int64_t marks = methods[0], found[count + 1];
+    count = count_places(methods, count);
     if (method.entry == 0 && marks & LANGUAGE_MARK) return NULL;
     read_type_values(table, methods, types, count, found);
     if (method.entry == 0) write_selection_reason(table, methods_slot, found, count, -1, -1);

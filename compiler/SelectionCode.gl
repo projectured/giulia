@@ -15,7 +15,8 @@
 # has other numbers after its entry: how many type parameters it has, for each one whether it stands in braces and the form of its limit, and the form of the type at
 # each place. Then for each method a row of bits, one number for each 64 methods: the bit of another method says that this method accepts fewer types than that one.
 # With `HIDDEN_WINNER_MARK`, the same rows come one more time, and the bit of another method says that this method surely does not win against that one in Julia. The run reads this bit only for two
-# methods that fit one call, so the bit of two methods without a common call is always there, and such a pair does not set the mark.
+# methods that fit one call, so the bit of two methods without a common call is always there, and such a pair does not set the mark. With `WRITTEN_MARK`, the written types of an `invoke` select the
+# method, and the types of its values give the type parameters of this method.
 # The names are those of the call and of each method, with a line end between two, and a zero byte at the end. `runtime/Machine.c` reads the block.
 #
 # `below T` and `arguments f(1)` are lists of types, which `TypeQuestion.gl` describes.
@@ -47,6 +48,9 @@ const MAP_MARK = 274877906944
 # The bit there, when the block has exact codes of its methods. They stand behind the rows of the methods: the place of the method, the entry, and the type of each type
 # parameter. The last word of the block is the count of the words before it that they need.
 const EXACT_CODES_MARK = 549755813888
+
+# The bit there for an `invoke` whose method can have type parameters (`binds_by_values`). The types of the values then stand behind the written types of the call.
+const WRITTEN_MARK = 1099511627776
 
 # The kinds of a form, which is the type of a place of a method as a list of numbers: the kind, and then what `runtime/TypeMatch.h` says for each one.
 const TYPE_FORM_KNOWN = 0
@@ -280,11 +284,36 @@ end
 
 # The count of the words that select the method of a call: the type at each place, and behind these types the address of each value when the types in a tuple can decide.
 function count_key_words(program::Program, call::Int)
-    count = length(list_key_types(program, call))
+    places = length(list_key_types(program, call))
+    count = count_key_types(program, call)
     if selects_by_parts(program, call, find_possible_methods(program, call)) || asks_tuple_equality(program, call)
+        return count + places
+    end
+    return count
+end
+
+# The count of the types in these words: one for each place, and two for an `invoke` whose values give the type parameters.
+function count_key_types(program::Program, call::Int)
+    count = length(list_key_types(program, call))
+    if binds_by_values(program, call)
         return 2 * count
     end
     return count
+end
+
+# Whether the types of the values of an `invoke` give the type parameters of the method that its written types select, as in Julia: `invoke(f, Tuple{Any}, 1)` with `f(value::T) where {T}` has
+# the type `Int` for `T`. With a known method (`find_known_method`), the types of the values are the only ones of the call.
+function binds_by_values(program::Program, call::Int)
+    types = get_selecting_types(program.names, call)
+    if find_known_method(program, call) != 0
+        return false
+    end
+    for place in list_written_places(program.names, call)
+        if is_open_type(program, types[place])
+            return has_parameter_method(program, find_possible_methods(program, call))
+        end
+    end
+    return false
 end
 
 # The memory for the types of the values of a call, which select the method.
@@ -292,10 +321,9 @@ function write_key_memory!(writer::LlvmWriter, count::Int)
     return add_value!(writer, ["alloca [", make_number_text(count), " x i64]"])
 end
 
-# Write the address of the value at each place of a call behind the types. A written type has 0 there, because it selects itself.
-function write_key_values!(writer::LlvmWriter, keys::String, arguments::Vector{String})
-    count = length(arguments)
-    for index in 1:count
+# Write the address of the value at each place of a call behind its `count` types. A written type has 0 there when it selects itself and gives no type parameter.
+function write_key_values!(writer::LlvmWriter, keys::String, count::Int, arguments::Vector{String})
+    for index in 1:length(arguments)
         place = add_value!(writer, ["getelementptr i64, ptr ", keys, ", i64 ", make_number_text(count + index - 1)])
         add_line!(writer, ["store ptr ", arguments[index], ", ptr ", place])
     end
@@ -306,9 +334,17 @@ end
 function write_selection_keys!(writer::LlvmWriter, call::Int, keys::String)
     checker = writer.checker
     names = checker.program.names
-    key_types = list_key_types(checker.program, call)
+    key_types = copy(list_key_types(checker.program, call))
     count = length(get_selecting_types(names, call))
     written = list_written_places(names, call)
+    if find_known_method(checker.program, call) != 0
+        written = Int[]
+        for index in 1:count
+            if !is_exact_type(checker.program, key_types[index])
+                key_types[index] = NAME_ANY
+            end
+        end
+    end
     takes_types = selects_by_types(checker.program, find_possible_methods(checker.program, call))
     for index in 1:length(key_types)
         key = add_value!(writer, ["getelementptr i64, ptr ", keys, ", i64 ", make_number_text(index - 1)])
@@ -326,16 +362,23 @@ function write_selection_keys!(writer::LlvmWriter, call::Int, keys::String)
         end
         add_line!(writer, ["store i64 ", type, ", ptr ", key])
     end
+    has_values = binds_by_values(checker.program, call)
+    if has_values
+        for index in 1:count
+            key = add_value!(writer, ["getelementptr i64, ptr ", keys, ", i64 ", make_number_text(count + index - 1)])
+            write_value_key!(writer, key_types[index], combine_texts(["%a", make_number_text(index)]), key, takes_types)
+        end
+    end
     if selects_by_parts(checker.program, call, find_possible_methods(checker.program, call))
         arguments = String[]
         for index in 1:length(key_types)
-            if index <= count && !has_number(written, index)
+            if index <= count && (has_values || !has_number(written, index))
                 push!(arguments, combine_texts(["%a", make_number_text(index)]))
             else
                 push!(arguments, "null")
             end
         end
-        write_key_values!(writer, keys, arguments)
+        write_key_values!(writer, keys, count_key_types(checker.program, call), arguments)
     end
 end
 
@@ -400,7 +443,7 @@ function write_selected_entry!(writer::LlvmWriter, call::Int, methods::String, k
         helper = HELPER_SELECT_BY_PARTS
     end
     return add_value!(writer, ["call ptr ", use_helper!(writer, helper), "(ptr %table, i64 \$0, i64 \$", methods, ", ptr ", keys, ", i64 ",
-        make_number_text(length(list_key_types(program, call))), ")"])
+        make_number_text(count_key_types(program, call)), ")"])
 end
 
 # The call of an entry with the arguments of the slot. Return its value, which has the type `result`.
@@ -810,7 +853,7 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
     end
     append_text!(pointers, ")")
     if selects_by_parts(program, call, methods)
-        write_key_values!(writer, keys, arguments)
+        write_key_values!(writer, keys, length(arguments), arguments)
     end
     entry = write_selected_entry!(writer, call, make_number_text(block), keys)
     entry_call = combine_texts([entry, make_text(pointers)])
@@ -1298,6 +1341,9 @@ function compute_methods_block(program::Program, slot::Int)
     end
     if !is_question && can_map_named_tuple(program, call)
         count = count + MAP_MARK
+    end
+    if !is_question && binds_by_values(program, call)
+        count = count + WRITTEN_MARK
     end
     words = [make_number_text(count), make_number_text(place_count), ""]
     if takes_types

@@ -26,10 +26,10 @@ function make_text_functions(expressions)
 end
 
 """
-Set a program in the branch `main` of a case, and compare functions of it with stock Julia. `text` is the program for both languages, and each function in `names` takes a text and gives a text. The result has the first error of
+Set a program in the branch `main` of a case with `options` for the command, and compare functions of it with stock Julia. `text` is the program for both languages, and each function in `names` takes a text and gives a text. The result has the first error of
 the check for each definition, and the functions with another result: the name, the text of Julia, and what the server said, which is the text of Giulia, why the run ended, or the error of the check.
 """
-function compare_case(send, text, names)
+function compare_case(send, text, names; options = ["--all"])
     program_module = define_in_julia(text)
     expected = Dict{String,String}()
     for name in names
@@ -38,7 +38,7 @@ function compare_case(send, text, names)
         expected[name] = result
     end
     tests = join("function test_$name()\n    text = $name(\"a\")\n    text == \"$(escape_string(expected[name], ['"', '$']))\" || error(text)\n    return true\nend\n" for name in names)
-    answer = read_json_answer(send("set", "main", "--all"; input = text * tests, limit = 120))
+    answer = read_json_answer(send("set", "main", options...; input = text * tests, limit = 120))
     haskey(answer, "tests") || error("the server refused the text: $(first(string(answer), 2000))")
     errors = Dict{String,String}()
     foreach(item -> get!(errors, hide_numbers(item["slot"]), item["message"]), answer["errors"])
