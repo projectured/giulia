@@ -118,8 +118,11 @@ function make_narrower_method(random, program)
     return "function $(write_method_head(definition.name, language_names, arguments))$written\n$body"
 end
 
-"A random program with tests of each function. Each test compares a call with the value that Julia gives, so it passes."
-function make_tested_program(random; condition_chance = 0.0, operation_chance = 0.0, print_chance = 0.0)
+"""
+A random program with tests of each function. Each test compares a call with the value that Julia gives, so it passes. `parameter_chance` is the chance that a method with type
+parameters stands between a test and the call.
+"""
+function make_tested_program(random; condition_chance = 0.0, operation_chance = 0.0, print_chance = 0.0, parameter_chance = 0.0)
     program = make_program(make_random_program(random; function_count = 12, condition_chance, operation_chance, print_chance, has_open_fields = true))
     julia_module = load_in_julia(program)
     parts = [definition.text for (_, definition) in sort!(collect(program.definitions); by = first)]
@@ -127,7 +130,7 @@ function make_tested_program(random; condition_chance = 0.0, operation_chance = 
     # reason. Neither is a function of the program.
     result_types = sort!([slot => type for (slot, type) in find_result_types(program) if haskey(program.definitions, slot)]; by = first)
     for (index, (slot, type)) in enumerate(result_types), call_index in 1:3
-        test = make_test(random, program, julia_module, "test_$(index)_$call_index", slot, type)
+        test = make_test(random, program, julia_module, "test_$(index)_$call_index", slot, type; parameter_chance)
         test === nothing || push!(parts, test)
     end
     return join(parts, "\n")
@@ -137,9 +140,10 @@ end
 A test of one call of a function with random values, or `nothing` when a type has no value, when the call stops in Julia, or when its result has no `Int`
 and no `Bool`. A value of an open type mostly goes through the function `as_<type>` of the program, so the call selects its method when the program runs.
 A result of an open type goes into a variable, because the checker narrows a variable, and the test asks for the type that Julia gives. Some tests ask only
-for the abstract type above it, which the run reads in the description of the type.
+for the abstract type above it, which the run reads in the description of the type. With `parameter_chance`, a method with a type parameter for each argument, which comes before the
+test, can make the call.
 """
-function make_test(random, program, julia_module, name, slot, type)
+function make_test(random, program, julia_module, name, slot, type; parameter_chance = 0.0)
     structs = Dict(definition.name => definition for definition in values(program.definitions) if is_struct(definition))
     is_exact(type) = type in ("Int", "Bool", "Nothing") || haskey(structs, type)
     function list_exact_types(type)
@@ -174,27 +178,35 @@ function make_test(random, program, julia_module, name, slot, type)
     definition = program.definitions[slot]
     arguments = [make_value(argument.type) for argument in definition.arguments]
     any(isnothing, arguments) && return nothing
-    call = write_call(definition.name, arguments)
+    call, method = write_call(definition.name, arguments), ""
+    expression = Meta.parse(call)
+    # Without a chance, the test draws no number, so the programs of the other comparisons stay the same.
+    if parameter_chance > 0 && !isempty(arguments) && rand(random) < parameter_chance
+        places = eachindex(arguments)
+        call = "call_$name($(join(arguments, ", ")))"
+        method = "function call_$name($(join(("a$place::P$place" for place in places), ", "))) where {$(join(("P$place" for place in places), ","))}\n" *
+                 " return $(write_call(definition.name, ["a$place" for place in places]))\nend\n"
+    end
     value = try
-        Core.eval(julia_module, Meta.parse(call))
+        Core.eval(julia_module, expression)
     catch exception
         exception isa Union{MethodError,FieldError,UndefRefError} && return nothing
         # A call that breaks a condition or a declaration stops in each system, so the test compares with any value of its type.
         exception isa Union{ConditionError,DeclarationError} || rethrow()
-        type in ("Int", "Bool") && return "function $name()\n return $call == $(type == "Int" ? 0 : false)\nend"
-        return "function $name()\n value = $call\n return true\nend"
+        type in ("Int", "Bool") && return "$(method)function $name()\n return $call == $(type == "Int" ? 0 : false)\nend"
+        return "$(method)function $name()\n value = $call\n return true\nend"
     end
     if !is_exact(type)
         exact = value isa Bool ? "Bool" : value isa Int ? "Int" : value === nothing ? "Nothing" : string(nameof(typeof(value)))
-        exact == "Nothing" && return "function $name()\n value = $call\n return value === nothing\nend"
+        exact == "Nothing" && return "$(method)function $name()\n value = $call\n return value === nothing\nend"
         above = haskey(structs, exact) ? structs[exact].supertype : "Any"
-        above != "Any" && rand(random) < 0.3 && return "function $name()\n value = $call\n return value isa $above\nend"
+        above != "Any" && rand(random) < 0.3 && return "$(method)function $name()\n value = $call\n return value isa $above\nend"
         reads = find_reads("value", exact, value)
         test = reads === nothing ? "true" : "$(first(reads)) == $(last(reads))"
-        return "function $name()\n value = $call\n if value isa $exact\n  return $test\n end\n return false\nend"
+        return "$(method)function $name()\n value = $call\n if value isa $exact\n  return $test\n end\n return false\nend"
     end
     reads = find_reads(call, type, value)
-    return reads === nothing ? nothing : "function $name()\n return $(first(reads)) == $(last(reads))\nend"
+    return reads === nothing ? nothing : "$(method)function $name()\n return $(first(reads)) == $(last(reads))\nend"
 end
 
 "Whether the reason of a run is that of a broken condition."

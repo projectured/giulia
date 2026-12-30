@@ -50,7 +50,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `isidentifier` | a text, a part of a text or a `Symbol`. Julia does not export it, so write `Base.isidentifier` there. |
 | [library/operator.gl](../../../library/library/operator.gl) | `isoperator` | a `Symbol` or a text: whether it is an operator of the parser of Julia. Julia does not export this name and the next one. |
 | | `operator_precedence` | a `Symbol`: 1 to 17 for an operator between two values, from `=` to `.`, and 0 for each other name |
-| [library/number.gl](../../../library/library/number.gl) | `max`, `min` | two or three values of the type `Int`, or of the type `Float64`, or one value of each type |
+| [library/number.gl](../../../library/library/number.gl) | `max`, `min` | two values of any types, in the order of `isless`, or three values of the type `Int` or of the type `Float64` |
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64`; `clamp` also a `Float64` between two numbers of the type `Int`, and `mod` also one of each type |
 | | `floor`, `ceil` | `Float64` |
 | | `fld`, `cld`, `mod1`, `isodd`, `iseven`, `prevpow`, `divrem`, `ndigits` | `Int` |
@@ -66,7 +66,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/type.gl](../../../library/library/type.gl) | `typemax`, `typemin` | the types `Int`, `Int32` and `Float64` |
 | | `zero` | the types `Int`, `Float64`, `Int32`, `UInt8` and `Bool`, and a value of the first two |
 | | `floor(Int, x)`, `ceil(Int, x)` | `Int`, or `Float64` |
-| | `eltype` | a type, or a value. A tuple and a pair are an error. |
+| | `eltype` | a type, or a value. A tuple and a pair are an error. A `take`, a `drop`, a `flatten` and a rule with an `if` give the type of the items that they take from another collection. |
 | | `eps`, `floatmin`, `floatmax` | the type `Float64`, for `eps` also nothing |
 | | `isvalid(Char, number)` | an `Int`, an `Int32`, a `UInt32` or a `UInt8` |
 | | `keytype`, `valtype` | a dictionary or a list, or the type of one. The keys of a list are its places, so `keytype` gives `Int`. |
@@ -87,6 +87,9 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `items[places]` | each list, with a list of places of the type `Int` |
 | | `splice!` | a `Vector`, and a place or a range, alone or with the items that come there |
 | | `checkbounds` | each list or a text, and a place or a list of places; with `Bool` before them it gives an answer and throws nothing |
+| [library/generator.gl](../../../library/library/generator.gl) | `iterate`, `collect`, `first`, `last`, `only`, `in`, `isempty`, `any`, `all`, `count`, `unique`, `Set`, `Dict` | [a rule without brackets](#the-rules-without-brackets), such as `(f(x) for x in items if test(x))`, and each other collection of `library/iterator.gl`, such as `take(items, 3)` |
+| | `sum`, `minimum`, `maximum`, `foldl`, `reduce` | the same, with the keyword `init`; the first three also with a function before the collection |
+| | `length` | a rule with one `for` and no `if` |
 | [library/array.gl](../../../library/library/array.gl) | `isempty` | each list |
 | | `item in items` | a value, and each list or a tuple, also one with names |
 | | `resize!`, `empty!`, `pushfirst!`, `insert!`, `popat!`, `reverse!`, `fill!`, `isassigned` | a `Vector`; `popat!` also with the value for a place that is not there. `resize!` makes an array longer only when its items are bits, such as numbers. |
@@ -99,6 +102,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/view.gl](../../../library/library/view.gl) | `view` | [a list and a list of places](#a-part-of-a-list-without-a-copy) of the type `Int` |
 | [library/flags.gl](../../../library/library/flags.gl) | `falses`, `trues` | a count. They give a [`BitVector`](#a-list-of-true-and-false), which `push!`, `fill!`, `copy` and `flags[place] = flag` take too. |
 | [library/iterator.gl](../../../library/library/iterator.gl) | `take`, `drop`, `flatten`, `countfrom`, `partition` | [a collection with a loop](#loops-over-another-collection), for `partition` a list. Julia has them in the module `Base.Iterators`. |
+| | `isempty` | a tuple, a number and a character |
 | | `intersect` | two of [a set, a list and a tuple](#the-sets) |
 | [library/deepcopy.gl](../../../library/library/deepcopy.gl) | `deepcopy` | [a value with all that it holds](#a-copy-with-all-that-a-value-holds) |
 | | `fill` | a value and the number of the items |
@@ -114,7 +118,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `filter`, `filter!` | a function and a list, for `filter!` a `Vector` |
 | | `argmax` | a function and a list or a tuple |
 | | `argmin` | a list or a tuple, which gives the place of the smallest item, or a function before it, which gives the item |
-| | `minimum`, `maximum` | a list or a tuple, also one with names, with a function before it or alone. `min` and `max` compare two items, so they are of the type `Int` or `Float64`. `maximum` with a function has the keyword `init`. |
+| | `minimum`, `maximum` | a list or a tuple, also one with names, with a function before it or alone. `min` and `max` compare two items. `maximum` with a function has the keyword `init`. |
 | | `ntuple` | a function and the count of the parts |
 
 | | `map` | a function and a tuple without names. A type is no function here: write `map(item -> Int(item), items)`. |
@@ -147,6 +151,12 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `min_enabled_level`, `shouldlog`, `handle_message`, `catch_exceptions` | the functions that a logger of a program extends |
 | [library/exception.gl](../../../library/library/exception.gl) | `CapturedException(exception, calls)` | an exception and the value of `catch_backtrace()`, to throw it later |
 | [library/clock.gl](../../../library/library/clock.gl) | `strftime`, `TmStruct` | [the time of the machine as a text](#the-time-as-a-text), from the seconds of `time()` or from a `TmStruct`. Julia has them in the module `Base.Libc`. |
+| [library/date.gl](../../../library/library/date.gl) | `Date`, `DateTime` | [a day and a moment](#days-and-moments), from numbers, from a text, or from one of each other. Julia has the names of this group in the package `Dates`. |
+| | `Year`, `Month`, `Week`, `Day`, `Hour`, `Minute`, `Second`, `Millisecond` | a period, such as `Month(3)`. `time + period`, `period + time` and `time - period` move a day or a moment, and `time - time` is a period. |
+| | `format(time, text)` | a day or a moment as a text, with the codes `y`, `Y`, `m`, `u`, `d`, `H`, `M`, `S` and `s` |
+| | `year`, `month`, `day`, `yearmonthday`, `dayofweek`, `firstdayofweek`, `hour`, `minute`, `second`, `millisecond` | a part of a day or a moment; the last four only for a `DateTime` |
+| | `value`, `days`, `UTD`, `UTM`, `totaldays`, `isleapyear`, `daysinmonth` | the number of a day or a moment, and the time of such a number; the last three take numbers |
+| | `now()`, `now(UTC)`, `unix2datetime`, `datetime2unix` | the time of the machine, and the seconds since the start of the year 1970 |
 | [library/task.gl](../../../library/library/task.gl) | `istaskdone`, `istaskfailed` | a `Task` |
 | | `ReentrantLock()`, `lock`, `unlock`, `trylock`, `islocked` | a lock; `lock(action, owned)` calls a function while the task has the lock |
 | | `LockedCondition()`, `LockedCondition(owned)` | the `Threads.Condition` of Julia, with the functions of a lock, `wait` and `notify` |
@@ -343,7 +353,7 @@ equal to `σ` and `ς`. The same script writes these tables from the answers of 
 ## The bytes of a text
 
 `codeunits(text)` gives a `CodeUnits{UInt8,String}`, a list below `AbstractVector{UInt8}` without a copy. So each function for a list takes it, its `eltype` is `UInt8`, and it prints as the array of its bytes. A text can not change, so a write
-into the list is an error. Two such lists are `===` when their texts are. Julia writes the name of its type with the module, as `Base.CodeUnits{UInt8, String}`. `maximum` and `minimum` do not take the bytes, because `max` and `min` do not take a `UInt8`.
+into the list is an error. Two such lists are `===` when their texts are. Julia writes the name of its type with the module, as `Base.CodeUnits{UInt8, String}`.
 
 ## A part of a list without a copy
 
@@ -396,6 +406,22 @@ deepcopy(ring).next === ring                 # false: the copy holds itself
 
 `strftime(format, time())` calls the function `wcsftime` of the C library, as Julia does, and `TmStruct(seconds)` calls `localtime_r`. The result depends on the time zone and on the language of the machine. So a call has an effect
 outside of the program, and a kept test must declare `outside_effect` to make one. The text is empty when it has more than 127 characters, as in Julia.
+
+## Days and moments
+
+A program writes the names of the package `Dates` without the module, as `Date("2026-11-24")` and `DateTime(2026, 1, 31) + Month(1)`, because the language has no modules. The results, the texts and the messages of the errors are those of Julia. A `Date` is the
+count of days from the last day before the year 1, and a `DateTime` is the count of milliseconds from the same start.
+
+- **A period that ends on a day that does not exist** ends on the last day of the month: `Date(2026, 1, 31) + Month(1)` is `Date("2026-02-28")`.
+- **`format` and the read of a text have nine codes.** The codes `U`, `e`, `E`, `I`, `p` and `n` of Julia are an error that names the codes that are there. So no such letter goes into a text as it is. The names of the months are English.
+- **A `Date` with the code of an hour** is an `ArgumentError`. Julia throws a `MethodError` there.
+- **Two periods with different units compare as counts,** as in Julia: `Week(1) == Day(7)` is `true`. A count of years or months and one of days have no order, so `Month(1) < Day(31)` is an `ArgumentError`, and `==` gives `true` for them only when both counts are 0. Julia throws a `MethodError` for the order.
+- **A period that is too long for a comparison** is an `OverflowError`, as `Week(typemax(Int)) == Day(1)`. Julia throws an `InexactError`.
+- **The print of an array of days, moments or periods shows the type,** as `Date[Date("2026-11-24")]` and `Hour[Hour(3)]`. Julia leaves the type out before the bracket.
+- **`now()` depends on the clock and on the time zone of the machine,** so a kept test must declare `outside_effect` to call it.
+- **What is missing:** the types `Time`, `Timestamp` and `CompoundPeriod`, the periods `Quarter`, `Microsecond` and `Nanosecond`, `DateFormat` and `dateformat"…"`, `today`, the arithmetic of two periods, ranges of days, the functions that round a time, a period or a time that is made from other periods, such as `Day(Week(1))` and `Date(Year(2026), Month(1))`, `typemin` and `typemax` of a time,
+  and the other functions that find a day, such as `lastdayofmonth`.
+- **`format` and `value` are common names.** A program with functions of these names for its own types calls its own ones, and the ones of the library stay beside them.
 
 ## The power of two floats
 
@@ -526,6 +552,7 @@ end
 - **`sum` of floats has one order of its additions on each processor** ([decision 58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia)): rows of 8 floats, as Julia on a processor with AVX-512. Up to 15 floats it is the order of
   the list. Stock Julia gives another order in some processes on the same computer, so the last bits of a long sum can differ from it.
 - **`sum(measure, items)`** adds one item after the other, and a list with more than 1,024 items in halves.
+- **A sum of small whole numbers is an `Int`, or a `UInt64` for numbers without a sign,** so `sum(UInt8[200, 100])` is `UInt64(300)`. The first two numbers of a list decide this, and the first one of a tuple and of a rule, as in Julia: `sum(Any[UInt8(1), 2])` is an `Int`, and `sum((UInt8(1), 2))` is a `UInt64`.
 - **The result of `sum` has the type `Any`,** because `init` can decide its type: `sum(Int[]; init = 0.5)` is `0.5`. Write the type where the code after it needs it: `sum(sizes)::Int`.
 - **`argmin` gives the first smallest item,** and a `NaN` is less than each other number, as in Julia.
 - **`zeros` has a method for each type,** so a call with a type that only the run knows finds it too. `fill(0x0001, 3)` makes an array for each other value.
@@ -554,7 +581,7 @@ insert!(sizes, searchsortedfirst(sizes, size), size)
 - **`foldr(join, items; init = last)`** joins from the end: `join(items[1], join(items[2], last))`. The result of `foldl`, `foldr` and `reduce` is open. `init` can also be `nothing`.
 - **`reduce` joins a list with more than 1,024 items in halves** when the call has no `init`, as in Julia.
 - **A type is no function here:** write `foldr((step, rest) -> Path(step, rest), steps; init = nothing)` and not `foldr(Path, steps; init = nothing)`. The compiler has no call of a type that is a value yet.
-- **What is missing:** `vcat` of items without a list, for which `[a, b]` is shorter; the empty lists of `reduce(+, Int[])` and `foldl(*, Int[])`, for which Julia has a value; and each of these functions for a set or a dictionary.
+- **What is missing:** `vcat` of items without a list, for which `[a, b]` is shorter; the empty lists of `reduce(+, Int[])` and `foldl(*, Int[])`, also of a rule, for which Julia has a value; and each of these functions for a set or a dictionary.
 
 ## A function from functions
 
@@ -564,6 +591,31 @@ insert!(sizes, searchsortedfirst(sizes, size), size)
 - **`!test` is an `OppositeFunction`,** and its result is a `Bool`. It costs about 2 ns for a call, and a `ComposedFunction` with `!` costs 34 ns, because each open result needs a box. `!(!test)` is `test` again.
 
 A function of the language that is no value, such as `string`, needs a closure: `(text -> string(text)) ∘ uppercase`.
+
+## The rules without brackets
+
+The language makes a call from [a rule without brackets](../compiler/language.md#a-rule-without-brackets), and the group `library/generator.gl` has the methods and the structs of Julia for it:
+
+| The rule | The value |
+| --- | --- |
+| `(f(x) for x in items)` | `Generator` with the function `f` and the list `iter` |
+| `(f(x) for x in items if test(x))` | a `Generator` whose list is a `Filter` with the function `flt` and the list `itr` |
+| `(f(x, y) for x in items for y in x)` | `Flatten` of a `Generator` that gives a `Generator` for each `x` |
+
+- **The functions stop as those of Julia do:** `any`, `all` and `in` at the first item that gives the answer, `first` after one item, and `isempty` of a rule with an `if` after the first item that stays. Each item is computed one time
+  for each loop.
+- **`sum(rule; init = 0)` begins with `init`,** and it is the sum of no items. The same is true for `minimum`, `maximum`, `foldl` and `reduce`.
+- **`Dict(rule)` takes pairs, and tuples with two parts.** When a later key or value does not fit the types of the entries before it, the dictionary gets the nearest types above all of them, as in Julia.
+- **The result has the type `Any`, `Vector`, `Set` or `Dict` for the compiler,** and the value has its exact type. A method that gives a closure of its own to another one needs a written result type there, so write the type where the
+  code after it needs it: `sum(x * x for x in items)::Int`.
+- **The sum of no items** is a zero when no function changes the items, as in `sum(x for x in numbers if x > 1)`, or when `init` gives it. Else it throws an `ArgumentError`, as in Julia. Julia has a second
+  text for this exception when it does not know the type of the items, as in `sum(take((f(x) for x in items), 2))`, and here all of them have one text.
+- **`last(rule)` calls the function of the rule only for the last item.** With an `if`, the loop goes through all items, and Julia goes from the last one back to the first one that stays. So this call
+  also takes a rule over a `take` or a `drop`, for which Julia has no method.
+- **What differs from Julia:** a generator with a function has the type `Generator{I,F}` without the name `Base` in front of it.
+- **What takes a rule too, because it takes each value with a loop:** `join`, `foreach`, `append!`, `union!`, `merge!`, `Set{T}(rule)`, `Dict{K,V}(rule)`, `IdSet{T}(rule)` and `IdDict{K,V}(rule)`.
+- **`Tuple(rule)` and `f(rule...)`** are forms of the [language](../compiler/language.md#a-rule-without-brackets). `max(rule...)` and `min(rule...)` take two or three numbers, because the library has no `max` for more of them. Use `maximum(rule)`.
+- **What is missing:** `prod`, `extrema`, `allequal`, `IdDict(rule)`, and `length` of a rule with two `for`.
 
 ## The functions for collections, and `something`
 
@@ -1218,10 +1270,10 @@ function, and with the variable `GIULIA_SMALL_FUNCTION_TEXTS` set to 100 it has 
 [CollectionFunctionTest.jl](../../../test/CollectionFunctionTest.jl) calls the functions that take values of many types: `join`, `split`, `lpad`, `summary`, `issubset`, `allunique`, `checkbounds`, `isapprox`, `isinteger` and `Dict` with pairs. It also compares
 `isidentifier` of each character, at the start of a name and behind it, with stock Julia. [SmallFunctionUse.jl](../../../test/SmallFunctionUse.jl) has what the four tests use. [PowerTest.jl](../../../test/PowerTest.jl) compares the bits of `x ^ y`, `log10` and `exp10`.
 
-Ten tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [TextFunctionTest.jl](../../../test/TextFunctionTest.jl) for the bytes, the lines and the parts of a text,
+Eleven tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [TextFunctionTest.jl](../../../test/TextFunctionTest.jl) for the bytes, the lines and the parts of a text,
 [ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [IteratorFunctionTest.jl](../../../test/IteratorFunctionTest.jl) for the loops over another collection,
 [AddedItemsTest.jl](../../../test/AddedItemsTest.jl) for the items of each collection that `append!`, `prepend!` and `pushfirst!` add,
-[DeepCopyTest.jl](../../../test/DeepCopyTest.jl) for copies, [EncodingFunctionTest.jl](../../../test/EncodingFunctionTest.jl) for bytes and texts in another form, [OperatorFunctionTest.jl](../../../test/OperatorFunctionTest.jl) for the operators and their classes, [ClockTest.jl](../../../test/ClockTest.jl) for `strftime` in three time zones, and [AngleFunctionTest.jl](../../../test/AngleFunctionTest.jl), which also has 20,000 random
+[DeepCopyTest.jl](../../../test/DeepCopyTest.jl) for copies, [EncodingFunctionTest.jl](../../../test/EncodingFunctionTest.jl) for bytes and texts in another form, [OperatorFunctionTest.jl](../../../test/OperatorFunctionTest.jl) for the operators and their classes, [ClockTest.jl](../../../test/ClockTest.jl) for `strftime` in three time zones, [DateTest.jl](../../../test/DateTest.jl) for days and moments, and [AngleFunctionTest.jl](../../../test/AngleFunctionTest.jl), which also has 20,000 random
 values for each function of an angle.
 
 [PatternTest.jl](../../../test/PatternTest.jl) compares the regular expressions with stock Julia: 100 patterns of the editor with 102 texts each, 4,000 random patterns with 8 texts each, wrong patterns, and the classes and the cases of each character. A random pattern also
@@ -1259,7 +1311,7 @@ runs too early changes each action after it. The three ways of the table above m
 - **Only the functions for arrays that the cells and the JSON window call.** The text of the others is in [probe/library-of-arrays/](../../../probe/library-of-arrays/), and stock Julia gives the right results with it. They wait for the
   ranges, `AbstractVector{T}` and the lists from a rule ([the plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found)).
 - **Functions that are missing:** `split` with a list of characters as the separator, and `rsplit` with another separator than a `Char`.
-- **Kinds of values that are missing:** other numbers than `Int` and `Float64`, more than three values for `max` and `min`, and `floor` and `ceil` with another type than `Int`.
+- **Kinds of values that are missing:** other numbers than `Int` and `Float64` for most functions of numbers, more than three values for `max` and `min`, and `floor` and `ceil` with another type than `Int`.
   The compiler names the methods that exist.
 - **A `Char` whose bytes are not the UTF-8 of its code point** throws an error in `join`, `repeat`, `lpad`, `rpad` and `String` when it is the separator, the text, the pad or one of the characters, because the language has no way to read its bytes.
 - **Time:** `join`, `repeat`, `lpad`, `rpad` and the functions for the case of a text write one byte after the other and copy the result once, and `endswith` compares one byte after the other. [The plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#what-part-51-found) has the

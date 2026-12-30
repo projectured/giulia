@@ -38,7 +38,7 @@ function find_variable₈₃₇₉(name::String)::Union{Nothing,String}
 end
 
 # The list of the variables as C has it now: the address of a text such as `A=1` for each one, and the address 0 after the last one.
-function find_variable_list₉₆₀₅()::Ptr{Ptr{UInt8}}
+function find_variable_list₉₆₁₄()::Ptr{Ptr{UInt8}}
     return unsafe_load(ccall((:dlsym, LIBC), Ptr{Ptr{Ptr{UInt8}}}, (Ptr{Nothing}, Ptr{UInt8}),
                              C_NULL, "environ"))
 end
@@ -108,7 +108,7 @@ function delete!₇₁₁₄(environment::EnvDict, name::String)::EnvDict
 end
 
 # The name and the value of a variable, with the first `=` of its text between them. The text can come from another process without a `=`, and then it is no variable.
-function split_variable₉₆₀₆(text::String)::Union{Nothing,Pair{String,String}}
+function split_variable₉₆₁₅(text::String)::Union{Nothing,Pair{String,String}}
     for place in 1:ncodeunits(text)
         if codeunit(text, place) == UInt8(61)
             return copy_bytes(text, 1, place - 1) => copy_bytes(text, place + 1, ncodeunits(text))

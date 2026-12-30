@@ -953,6 +953,8 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
         add_for_steps!(facts, checker, statement)
     elseif kind == NODE_TRY
         add_try_steps!(facts, checker, statement)
+    elseif kind == NODE_BLOCK
+        add_block_steps!(facts, checker, statement)
     elseif kind == NODE_RETURN && returns_nothing(statement)
         if length(statement.children) > 0
             add_value_steps!(facts, checker, statement.children[1])
@@ -975,7 +977,7 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
                 add_step!(facts, STEP_RETURN, target, value, statement)
             end
         end
-    elseif kind != NODE_BREAK && kind != NODE_CONTINUE && !is_side_statement(statement)
+    elseif kind != NODE_BREAK && kind != NODE_CONTINUE && kind != NODE_LOCAL && !is_side_statement(statement)
         value = add_value_steps!(facts, checker, statement)
         if kind == NODE_CLOSURE && statement.target != 0
             value = place_value!(facts, checker, value, statement.type, checker.variable_types[statement.target], statement)
@@ -1135,7 +1137,7 @@ function compares_open_values(checker::FunctionChecker, type::Int, other::Int)::
         end
         return false
     elseif type != other && !is_open_type(program, type) && !is_open_type(program, other)
-        return false
+        return can_have_same_place(program, type, other)
     end
     return !can_compare_identity(checker, type) && !can_compare_identity(checker, other)
 end
@@ -2320,6 +2322,14 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return get_indexed_value(facts, node.name)
     elseif kind == NODE_KEPT
         return add_kept_steps!(facts, checker, node)
+    elseif kind == NODE_STEPS && node.type == NAME_NOTHING
+        add_block_steps!(facts, checker, node)
+        return 0
+    elseif kind == NODE_STEPS
+        for index in 1:(length(node.children) - 1)
+            add_statement_steps!(facts, checker, node.children[index])
+        end
+        return add_value_steps!(facts, checker, node.children[length(node.children)])
     elseif kind == NODE_LAST_INDEX && node.children[1].kind == NODE_CALL
         call = node.children[1]
         value = add_value_steps!(facts, checker, call)
@@ -5378,11 +5388,14 @@ function describe_broken_declaration(program::Program, definition::String, metho
     return combine_texts([reason, " `", function_name, "`"])
 end
 
-# The argument at a place of a method, as a reason names it.
+# The argument at a place of a method, as a reason names it. A name such as `_` says nothing, so the place stands there.
 function describe_argument_at(names::TextTable, tree::Node, place::Int)
     arguments = tree.children[1].children
-    if place >= 1 && place <= length(arguments) && get_argument(arguments[place]).name != 0
-        return combine_texts(["the argument `", get_text(names, get_argument(arguments[place]).name), "`"])
+    if place >= 1 && place <= length(arguments)
+        name = get_argument(arguments[place]).name
+        if name != 0 && !is_unused_name(names, name)
+            return combine_texts(["the argument `", get_text(names, name), "`"])
+        end
     end
     return combine_texts(["the argument ", make_number_text(place)])
 end

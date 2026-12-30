@@ -293,7 +293,7 @@ function compute_default_result_type(program::Program, slot::Int)
     end
     method = find_keyword_method(program, get_positional_slot(names, slot))
     tree = ask_tree(program, method)
-    put_exact_types!(names, slot, tree)
+    put_exact_types!(program, slot, tree)
     message = find_keyword_error(program, slot, tree)
     if message != "" && !has_keywords(tree)
         return make_call_error([message])
@@ -720,9 +720,9 @@ end
 
 const ARGUMENT_NAME_START = "argument "
 
-# The name of an argument in a made tree. An argument without a name gets the name `argument 1`, with its place, which no text can have.
+# The name of an argument in a made tree. An argument without a name, or with a name such as `_`, gets the name `argument 1`, with its place, which no text can have.
 function get_argument_name(names::TextTable, argument::Node, place::Int)
-    if argument.name != 0
+    if argument.name != 0 && !is_unused_name(names, argument.name)
         return argument.name
     end
     return get_number!(names, combine_texts([ARGUMENT_NAME_START, make_number_text(place)]))

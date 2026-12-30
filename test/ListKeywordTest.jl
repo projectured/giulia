@@ -265,8 +265,8 @@ const KEYWORD_LIST_ERRORS = [
     "return typed(1; (a = \"x\",)...)" => ["the keyword a of typed(Any) needs Int, the call gives String"],
     "return needs(1; (b = 1,)...)" => ["needs(Any) needs the keyword a"],
     "return none(1; o...)" => ["none(Any) has no keyword a"],
-    "return draw(1; x...)" => ["`...` behind a `;` needs a tuple with names, x gives Int"],
-    "return (; x...)" => ["`...` behind a `;` needs a tuple with names, x gives Int"]]
+    "return draw(1; x...)" => ["`...` behind a `;` needs a tuple with names or a list of pairs, x gives Int"],
+    "return (; x...)" => ["`...` behind a `;` needs a tuple with names or a list of pairs, x gives Int"]]
 
 @testset "the errors of a call with keywords from a value" begin
     @test [body => found for (body, expected) in KEYWORD_LIST_ERRORS for found in [find_body_errors(body, CALLED_METHODS)] if found != expected] == []

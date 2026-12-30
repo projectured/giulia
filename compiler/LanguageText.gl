@@ -189,6 +189,87 @@ const CONVERT_METHODS = """
     end
     """
 
+# The questions about a value that can be a type and another thing (`asks_open_value`). As in Julia, such a value has no kind of a type, and the other questions throw.
+const QUESTION_METHODS = """
+    function nameof(value::Any)::Symbol
+        if value isa Type
+            return nameof(value)
+        elseif value isa Function
+            return nameof(value)
+        end
+        throw(refuse_nameof(value))
+    end
+
+    function supertype(value::Any)::DataType
+        if value isa Type
+            return supertype(value)
+        end
+        throw(refuse_supertype(value))
+    end
+
+    function get_type_without_braces(value::Any)::Type
+        if value isa Type
+            return get_type_without_braces(value)
+        end
+        throw(refuse_get_type_without_braces(value))
+    end
+
+    function isabstracttype(value::Any)::Bool
+        return value isa Type && isabstracttype(value)
+    end
+
+    function isconcretetype(value::Any)::Bool
+        return value isa Type && isconcretetype(value)
+    end
+
+    function isstructtype(value::Any)::Bool
+        return value isa Type && isstructtype(value)
+    end
+
+    function ismutabletype(value::Any)::Bool
+        return value isa Type && ismutabletype(value)
+    end
+
+    function isbitstype(value::Any)::Bool
+        return value isa Type && isbitstype(value)
+    end
+
+    function fieldnames(value::Any)::Any
+        if value isa Type
+            return fieldnames(value)
+        end
+        throw(refuse_fieldnames(value))
+    end
+
+    function fieldcount(value::Any)::Int
+        if value isa Type
+            return fieldcount(value)
+        end
+        throw(TypeError(:fieldcount, "", DataType, value))
+    end
+
+    function hasfield(value::Any, name::Symbol)::Bool
+        if value isa Type
+            return hasfield(value, name)
+        end
+        throw(refuse_hasfield(value, name))
+    end
+
+    function fieldtype(value::Any, name::Symbol)::Type
+        if value isa Type
+            return fieldtype(value, name)
+        end
+        throw(TypeError(:fieldtype, "", DataType, value))
+    end
+
+    function subtypes(value::Any)::Vector{Any}
+        if value isa Type
+            return subtypes(value)
+        end
+        throw(refuse_subtypes(value))
+    end
+    """
+
 # `%placed(T, value)` for a type that only the run knows. The compiler makes the method for a type of the text (`compiler/PlacedValue.gl`).
 const PLACED_METHODS = """
     function placed(type::Type, value::Any)::Any
@@ -213,6 +294,8 @@ end
 
 # The first `count` elements that the own `iterate` of a value gives, or all of them when `count` is 0, for `a, b = items`, `for (a, b) in values` and `f(items...)` with a value whose type only the run
 # knows (`compiler/Iteration.gl`). As in Julia, nothing asks for the state behind the last element that an assignment takes.
+#
+# `name_elements` gives the tuple with names for `f(; items...)`, as `merge(NamedTuple(), items)` of Julia does: each element is a pair or a tuple with a name and a value, and the last value of a name wins.
 const ELEMENT_FUNCTIONS = """
     function list_elements(items::Any, count::Int)::Any
         elements = Any[]
@@ -228,6 +311,28 @@ const ELEMENT_FUNCTIONS = """
             throw(BoundsError(items, length(elements) + 1))
         end
         return elements
+    end
+
+    function name_elements(items::Any)::NamedTuple
+        if items isa NamedTuple
+            return items
+        end
+        names = Symbol[]
+        values = Any[]
+        for (given, value) in items
+            name = given::Symbol
+            place = 1
+            while place <= length(names) && names[place] !== name
+                place = place + 1
+            end
+            if place > length(names)
+                push!(names, name)
+                push!(values, value)
+            else
+                values[place] = value
+            end
+        end
+        return NamedTuple{(names...,)}((values...,))
     end
     """
 
@@ -536,13 +641,15 @@ function get_language_text(names::TextTable, name::Int)
         return HASPROPERTY_METHODS
     elseif name == NAME_CONVERT
         return CONVERT_METHODS
+    elseif asks_type(name) || asks_type_fields(name) || name == NAME_SUBTYPES
+        return QUESTION_METHODS
     elseif name == NAME_PLACED
         return PLACED_METHODS
     elseif is_print_helper(names, name) && find_helper_definition(names, NUMBER_FUNCTIONS, name) != 0
         return NUMBER_FUNCTIONS
     elseif is_print_helper(names, name) && find_helper_definition(names, BUFFER_FUNCTIONS, name) != 0
         return BUFFER_FUNCTIONS
-    elseif get_text(names, name) == LIST_ELEMENTS
+    elseif get_text(names, name) == LIST_ELEMENTS || get_text(names, name) == NAME_ELEMENTS
         return ELEMENT_FUNCTIONS
     elseif is_shown_name(name) || is_print_helper(names, name)
         return PRINT_FUNCTIONS
@@ -682,9 +789,11 @@ function read_language_tree(program::Program, name::Int, source::String)
     return tree
 end
 
+const REFUSE_START = "refuse_"
+
 # Give each call of a function that is no name of the language the name that only the compiler has, such as `%append_text`, because a program can have a function with
-# the same name. The type `Backtrace` has no name that a program can write. The text `"%CLASS_STEPS"` becomes the table with this name. `refuse_string(x)`,
-# `refuse_round(x)` and `refuse_convert(T, x)` stand for the exception of a call that no method fits.
+# the same name. The type `Backtrace` has no name that a program can write. The text `"%CLASS_STEPS"` becomes the table with this name. `refuse_round(x)`
+# and `refuse_convert(T, x)` stand for the exception of a call `round(x)` or `convert(T, x)` that no method fits.
 function name_machine_calls!(names::TextTable, node::Node)
     if node.kind == NODE_CALL && node.name > LAST_SIGN
         name = get_text(names, node.name)
@@ -693,12 +802,13 @@ function name_machine_calls!(names::TextTable, node::Node)
             node.name = NAME_IO_CONTEXT
         elseif name == "make_buffer"
             node.name = NAME_IO_BUFFER
-        elseif name == "refuse_string"
-            node.name = make_refused_block(names, get_slot!(names, NAME_STRING_CALL, [NAME_ANY]))
-        elseif name == "refuse_round"
-            node.name = make_refused_block(names, get_slot!(names, NAME_ROUND, [NAME_ANY]))
-        elseif name == "refuse_convert"
-            node.name = make_refused_block(names, get_slot!(names, NAME_CONVERT, [NAME_ANY, NAME_ANY]))
+        elseif starts_with(name, REFUSE_START)
+            called = get_text_part(name, ncodeunits(REFUSE_START) + 1, ncodeunits(name))
+            types = Int[]
+            for value in node.children
+                push!(types, NAME_ANY)
+            end
+            node.name = make_refused_block(names, get_slot!(names, get_number!(names, called), types))
         end
     elseif node.kind == NODE_NAME && node.name > LAST_SIGN && get_text(names, node.name) == "Backtrace"
         node.name = NAME_BACKTRACE
