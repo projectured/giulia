@@ -136,7 +136,7 @@ end
 # The library has methods for each period and for each day, such as `print(io::IO, period::P) where {P<:Period}`. A value of another type goes to the other methods of the same functions, also when only the
 # run knows its type. A `Val` has no type for such a `P`.
 const OTHER_VALUES = "Any[Val(2), Val(:dark), Val(true), Day(1), Date(2026), DateTime(2026), 3, \"a\", nothing]"
-const MIXED_CALLS = [write_loop(call, "one", OTHER_VALUES) for call in ("string(one)", "repr(one)", "string(hash(one) == hash(one))", "string([one == other for other in $OTHER_VALUES])", "string([isequal(one, other) for other in $OTHER_VALUES])")]]
+const MIXED_CALLS = [write_loop(call, "one", OTHER_VALUES) for call in ("string(one)", "repr(one)", "string(hash(one) == hash(one))", "string([one == other for other in $OTHER_VALUES])", "string([isequal(one, other) for other in $OTHER_VALUES])")]
 
 @testset "values that are no days and no periods, in the functions that the library has for them" begin
     @test compare_dates(MIXED_CALLS) == []
