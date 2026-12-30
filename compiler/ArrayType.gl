@@ -326,7 +326,7 @@ function join_tuple_values(program::Program, type::Int, other::Int, is_limit_typ
     if !is_shorter && parts.repeated != 0
         count = count + 1
     end
-    joined = TupleParts(Int[], 0)
+    joined = TupleParts(Int[], 0, 0)
     for place in 1:count
         push!(joined.types, find_nearest_type(program, get_part_type_at(parts, place), get_part_type_at(others, place), is_limit_type))
     end

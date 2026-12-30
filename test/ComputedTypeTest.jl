@@ -257,9 +257,10 @@ const ENDLESS_TYPE = """
     function count_links(value::T)::Int where {T}
         return length(Link{T}[])
     end
-    function describe()::String
+    make_sum(first::T) where {T} = second -> first + second
+    function describe(value::Any)::String
         try
-            return string(count_links(hide('a'))::Int)
+            return string(count_links(value)::Int)
         catch exception
             return string(exception)
         end
@@ -267,8 +268,10 @@ const ENDLESS_TYPE = """
     """
 
 @testset "a full stack in the work on a new type leaves no half made type for the next call" begin
-    text, runs = make_call_program(ENDLESS_TYPE, ["string(describe(), \" \", describe())"])
-    @test only(run_calls(compile_program(text), runs)).text == "StackOverflowError() StackOverflowError()"
+    # With a closure in its braces, the work on a new type also looks for this closure in each type below it.
+    values = ["hide('a')", "hide(make_sum(1))"]
+    text, runs = make_call_program(ENDLESS_TYPE, ["string(describe($value), \" \", describe($value))" for value in values])
+    @test [result.text for result in run_calls(compile_program(text), runs)] == ["StackOverflowError() StackOverflowError()" for _ in values]
 end
 
 @testset "a wrong type in the braces of `new` is an error" begin

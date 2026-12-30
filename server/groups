@@ -53,6 +53,7 @@ compiler/CFunction.gl
 compiler/CMemory.gl
 compiler/ScopedValue.gl
 compiler/PlacedValue.gl
+compiler/BlockValue.gl
 compiler/Command.gl
 compiler/Description.gl
 compiler/SelectionCode.gl
@@ -119,6 +120,7 @@ server/LostField.gl
 server/BranchRule.gl
 server/MergeAnswer.gl
 server/MergeReport.gl
+server/QueryPart.gl
 server/QueryAnswer.gl
 server/ProgramRun.gl
 server/Explanation.gl
