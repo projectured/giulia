@@ -131,7 +131,7 @@ for (key, number) in sort!(collect(kinds); by = string)
     println("  calls of ", join(key, ", "), ": ", number)
 end
 get_middle(values) = sort(values)[(end + 1) ÷ 2]
-for (index, name) in enumerate(["the read of the lists", "the comparison of the structs", "the code and the lists", "the program stands still"])
+for (index, name) in enumerate(["the read of the lists", "the comparison of the structs", "the code and the lists", "the program stands still", "the walk"])
     values = [change[index] / 1e6 for change in times]
     println(name, ": median ", round(get_middle(values); digits = 3), " ms, largest ", round(maximum(values); digits = 3), " ms")
 end

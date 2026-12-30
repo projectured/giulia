@@ -62,7 +62,7 @@ mutable struct ProgramChanger
     kept_constants::TextTable                # the slot and the state of each constant whose value a table of now had
     kept_entries::Vector{Int}
     # The last change.
-    times::Vector{Int}                       # in nanoseconds: the read of the lists, the comparison, the load of the code, and the time in which the program stands still
+    times::Vector{Int}                       # in nanoseconds: the read of the lists, the comparison, the load of the code, the time in which the program stands still, and the walk
     changed_count::Int                       # how many entries it gave other code
     table_count::Int                         # the tables of all versions that the process left
 end
@@ -71,6 +71,7 @@ const CHANGE_TIME_READ = 1
 const CHANGE_TIME_COMPARE = 2
 const CHANGE_TIME_LOAD = 3
 const CHANGE_TIME_STILL = 4
+const CHANGE_TIME_WALK = 5
 
 # The marks of a slot.
 const SLOT_IS_TYPE = 1
@@ -102,7 +103,7 @@ function open_program_changer()
     version = read_program_version(new_code, new_code.own.program)
     changer = ProgramChanger(new_code, [version], version, version.has, make_text_table(), Int[], Int[], make_number_map(), make_number_map(), make_number_map(),
                              make_number_map(), make_number_map(), Vector{Int}[], make_number_map(), make_number_map(), Vector{Int}[], make_text_table(), Int[], Vector{Int}[],
-                             make_text_table(), make_number_map(), make_text_table(), make_number_map(), make_text_table(), Int[], [0, 0, 0, 0], 0, 0)
+                             make_text_table(), make_number_map(), make_text_table(), make_number_map(), make_text_table(), Int[], [0, 0, 0, 0, 0], 0, 0)
     for index in 1:length(version.slots)
         add_known_code!(changer, make_number_text(get_entry_key(version, index)), get_process_entry(get_entry_number(version, index)), 0)
     end
@@ -712,6 +713,8 @@ end
 # Load the code of a version, look at the tasks, and change the tables. The program stands still from the look at the tasks on.
 function prepare_and_change!(changer::ProgramChanger, open::OpenVersions, version::ProgramVersion, start::Int)::String
     prepare_version!(changer, open, version)
+    check_code_walk!(changer, open, version)
+    start = read_change_time()
     current = changer.current
     new_table = ccall((:get_program_table, RUNTIME), Int, ())
     # What the table of now gets for the version.
@@ -988,4 +991,70 @@ function copy_first_numbers(numbers::Vector{Int}, count::Int)
         push!(copied, numbers[index])
     end
     return copied
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------- the check of the walk
+
+# Compare the codes that the walk of `BuildReaders.gl` finds with a comparison of the lists of two versions, for each slot that both have. An error names each slot in which they differ.
+function check_code_walk!(changer::ProgramChanger, open::OpenVersions, version::ProgramVersion)
+    current = changer.current
+    old_bound = get_version_program!(open, current.program)
+    bound = get_version_program!(open, version.program)
+    questions = list_changed_states(old_bound, bound)
+    start = read_change_time()
+    codes = list_changed_codes!(old_bound, bound, questions)
+    note_change_time!(changer, CHANGE_TIME_WALK, start)
+    is_found = make_number_map()
+    for question in codes
+        set_value!(is_found, div(question, KIND_ROOM), 1)
+    end
+    old_keys = make_number_map()
+    for index in 1:length(current.slots)
+        set_value!(old_keys, current.slots[index], get_entry_key(current, index))
+    end
+    faults = String[]
+    for index in 1:length(version.slots)
+        old_key = find_value(old_keys, version.slots[index])
+        if old_key != 0
+            is_other = old_key != get_entry_key(version, index)
+            if is_other != (find_value(is_found, version.slots[index]) != 0)
+                push!(faults, combine_texts([is_other ? "missed " : "same code of ", read_text(bound.program.store.store, version.slots[index])]))
+            end
+        end
+    end
+    if length(faults) > 0
+        error(combine_texts(["the walk from the program ", make_number_text(current.program), " to ", make_number_text(version.program), " with ", make_number_text(length(codes)),
+                             " codes: ", join_texts(faults, "; ")]))
+    end
+end
+
+# The questions whose state can be another one in the second of two checked programs. A state counts in one of them and not in the other one only in a piece of a line of checks that the other one does not
+# share.
+function list_changed_states(old_bound::BoundProgram, bound::BoundProgram)
+    store = bound.program.store.store
+    old_line = old_bound.program.store.check_line
+    line = bound.program.store.check_line
+    questions = Int[]
+    for index in 1:length(old_line.lines)
+        add_line_states!(questions, store, old_line.lines[index], find_shared_last_number(line, old_line.lines[index]), old_line.last_numbers[index])
+    end
+    for index in 1:length(line.lines)
+        add_line_states!(questions, store, line.lines[index], find_shared_last_number(old_line, line.lines[index]), line.last_numbers[index])
+    end
+    return questions
+end
+
+# Add the questions with a state from the checks of a line after `first` and up to `last`.
+function add_line_states!(questions::Vector{Int}, store::Store, line::Int, first::Int, last::Int)
+    if last <= first
+        return
+    end
+    statement = prepare_statement(store.database, "SELECT question FROM states WHERE line = ? AND check_number > ? AND check_number <= ?")
+    bind_number!(statement, 1, line)
+    bind_number!(statement, 2, first)
+    bind_number!(statement, 3, last)
+    for question in take_numbers!(statement)
+        push!(questions, question)
+    end
+    ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
 end

@@ -309,7 +309,7 @@ same table. A second table exists only for a version that left an old closure be
 process also keeps the values of the constants that changed. *Origin:* the owner asked on 2026-12-30 whether one version in memory is enough, because the store can always bring back the others.
 
 **How an edit finds the functions of the file that it changes.** *Status:* decided by the owner on 2026-12-30, "I agree, it's way A"
-([decision 347](../../documentation/design/architecture-decisions.md#347-a-program-with-the-compiler-has-a-list-of-what-its-code-read)). The build and `collect` are built. The edit that follows the list is not.
+([decision 347](../../documentation/design/architecture-decisions.md#347-a-program-with-the-compiler-has-a-list-of-what-its-code-read)). The build, `collect` and the walk are built. `edit_program` does not use the walk yet.
 
 - **The problem.** The file has code that no check asks for: the code that selects a method in the run (`ASK_DIRECT_CODE`), and the code of slots that only the compiler makes. The store keeps these answers as records
   without a state ([decision 292](../../documentation/design/architecture-decisions.md#292-a-build-keeps-its-answers-as-records)), and `readers` has no row for them. So nothing leads from a changed method to them.
@@ -341,6 +341,14 @@ Measured on 2026-12-30 in three stores of the converted editor and of a larger p
 holds a closure. In the same store of the editor, 162,541 codes name 1,139,578 slots, but only 24,959 pairs of a code and a closure are among them, for 7,864 closures in 20,107 codes. A closure has 3 codes that name
 it (median), 8 at 99 % and 40 at most. The rows of the reads do not give these codes: of 8,933 codes that hold a closure of another function, 393 read a question about it. A build reads the slots of all codes for these
 rows, which needs 0.5 s for 161,179 codes with 551 MB of text (measured in Giulia, one processor). With the other rows, this is about 1.8 s for each build of the editor with the compiler, which is still computed.
+
+**The walk of an edit.** *Status:* built (`list_changed_codes!` in [BuildReaders.gl](../../server/BuildReaders.gl)). The walk starts with the questions whose state is another one in the new version. For each question
+with another answer it looks at the readers in `build_readers`, and it stops at each answer that is the same. A question with a state in both versions has the number of its answer in the store. For another one, the
+walk compares the two texts, which come from the records or from the compiler.
+
+*Shown by* the probe of step 1 on 2026-12-30: 1,000 random changes between 24 versions of the small program. At each change, the codes of the walk are those that a comparison of all functions of both versions finds.
+The control shows that the comparison finds a fault: when the table has no rows, the walk misses 8 codes at the change 23 (three slots of the calls that select their method in the run, and 5 closures). The walk needs
+4.6 ms (median) and 15.4 ms at most, with two programs that the process opened new for each change. The walk in the complete editor is not measured yet.
 
 ## 7. Not in this plan
 

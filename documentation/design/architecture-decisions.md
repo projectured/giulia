@@ -7366,7 +7366,8 @@ proposal of the assistant, and the owner approved it with the plan on 2026-12-30
 - **An edit in the server never reads the table,** so its work stays the same. The build of a program without the compiler writes no row.
 - **A build writes the rows of all its answers,** also of one whose record another build wrote. The rows that are there stay.
 - **`collect` keeps the records and the rows of the last build of each file with the compiler.** Without them, a program that runs would find no code to change at its next edit.
-- **A build without the rows says so** in the column `has_readers` of its row in `builds`: a build at another safety level than the process, which writes no record, and a build beside a `collect`.
+- **A build without the rows says so** in the column `has_readers` of its row in `builds` (a proposal of the assistant). This is a build at another safety level than the process, which writes no record, or a build beside
+  a `collect`. The edit inside of a program, which is not built yet, refuses such a program, and its text says what the person can do: build the program again, at the safety level of the process and without a `collect` at the same time.
 - **The table also says which closures a code holds** (a proposal of the assistant; step 2 of [the plan](../../plan/pending/a-program-changes-itself.md#6-the-steps) asks for such a list). A changed closure gets another number in the process, because an old closure stays in its
   old version. So each code that holds the number changes too. In the editor, 8,933 codes hold a closure of another function, and only 393 of them read a question about it, so the reads alone do not find them. There are 24,959 such rows, about 0.4 MB. A closure
   has 3 codes in the median and 40 at most. A build reads the slots of all its codes for these rows: 0.5 s for 161,179 codes, measured in Giulia.

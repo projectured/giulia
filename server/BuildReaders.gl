@@ -115,3 +115,57 @@ function find_closure_end(text::String, first::Int)
     end
     return 0
 end
+
+# --------------------------------------------------------------------------------------------------------------------------------- the walk
+
+# The search for the codes that are other ones in the second of two checked programs. The questions have their numbers in the store.
+struct CodeWalk
+    old::Program
+    new::Program
+    seen::NumberMap
+    waiting::Vector{Int}                     # the questions with another answer whose readers the walk did not look at yet
+    codes::Vector{Int}
+end
+
+# The questions about codes with another answer in the second program, among the codes that `build_readers` knows and those with a state. `questions` has each question whose state can be another one. The
+# walk goes from a question with another answer to its readers without a state, and it stops at each answer that is the same. So its work grows with the change, and not with the program.
+function list_changed_codes!(old_bound::BoundProgram, bound::BoundProgram, questions::Vector{Int})
+    walk = CodeWalk(old_bound.program, bound.program, make_number_map(), Int[], Int[])
+    for question in questions
+        compare_answers!(walk, question)
+    end
+    while length(walk.waiting) > 0
+        statement = prepare_query!(bound.program.store.store, QUERY_BUILD_READERS, "SELECT reader FROM build_readers WHERE question = ?")
+        bind_number!(statement, 1, pop!(walk.waiting))
+        for reader in take_numbers!(statement)
+            compare_answers!(walk, reader)
+        end
+    end
+    return walk.codes
+end
+
+function compare_answers!(walk::CodeWalk, question::Int)
+    if find_value(walk.seen, question) != 0
+        return
+    end
+    set_value!(walk.seen, question, 1)
+    if !has_same_stored_answer!(walk, question)
+        push!(walk.waiting, question)
+        kind = rem(question, KIND_ROOM)
+        if kind == ASK_CODE || kind == ASK_DIRECT_CODE
+            push!(walk.codes, question)
+        end
+    end
+end
+
+# An answer without a state comes from its record, or the compiler makes it.
+function has_same_stored_answer!(walk::CodeWalk, question::Int)
+    old_answer = read_state(walk.old.store, question).answer
+    new_answer = read_state(walk.new.store, question).answer
+    kind = rem(question, KIND_ROOM)
+    if is_input(kind) || old_answer != 0 && new_answer != 0
+        return old_answer == new_answer
+    end
+    name = div(question, KIND_ROOM)
+    return find_question_text!(walk.old, kind, load_name!(walk.old, name)) == find_question_text!(walk.new, kind, load_name!(walk.new, name))
+end
