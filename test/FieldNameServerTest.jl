@@ -1520,9 +1520,11 @@ const TABLE_WRITES = """
     end
     """
 
+"The messages of the errors of an answer, in the order of their texts."
+find_messages(answer) = sort([String(message[1]) for message in eachmatch(r"\"message\": \"([^\"]*)\"", hide_numbers(answer))])
+
 "Check the edits that take `Table` away in one server. `ask` sends a command for the branch `main` and returns the text of the answer."
 function check_missing_table(ask)
-    find_messages(answer) = sort([String(message[1]) for message in eachmatch(r"\"message\": \"([^\"]*)\"", hide_numbers(answer))])
     set_text(text) = ask("set", "--whole"; input = "# group main.gl\n\n" * text)
     missing_type = ["there is no function or struct Table", "there is no type Table", "there is no type Table"]
     for (uses, open_errors) in (TABLE_READS => ["Table has no method"],
@@ -1542,6 +1544,56 @@ end
     # The two rows of a name whose thing goes away and comes back stand in the order of their long numbers, which is another one in each server.
     with_server(server -> check_missing_table((command, arguments...; input = "") -> ask_server(server, command, "main", arguments...; input).text))
     with_new_server(send -> check_missing_table((command, arguments...; input = "") -> last(send(command, "main", arguments...; input))), mktempdir())
+end
+
+# A struct whose own property methods hand the name on to the struct of its first field, and a function that uses its second field.
+const OUTER_LABEL = "mutable struct Outer\n    inner::Inner\n    label::Int\nend\n"
+
+const LABEL_READS = """
+    function Base.getproperty(outer::Outer, name::Symbol)
+        if name === :size
+            return getfield(getfield(outer, :inner), name)
+        end
+        return getfield(outer, name)
+    end
+    function use_label(outer::Outer)
+        return outer.label
+    end
+    function test_label()
+        return use_label(Outer(Inner(1), 2)) == 2
+    end
+    """
+
+const LABEL_WRITES = """
+    function Base.setproperty!(outer::Outer, name::Symbol, value)
+        if name === :size
+            return setfield!(getfield(outer, :inner), name, value)
+        end
+        return setfield!(outer, name, value)
+    end
+    function use_label(outer::Outer)
+        outer.label = 3
+        return getfield(outer, 2)
+    end
+    function test_label()
+        return use_label(Outer(Inner(1), 2)) == 3
+    end
+    """
+
+@testset "a field that an own method for the properties hands on can go away" begin
+    lost_field = replace(OUTER_LABEL, "    label::Int\n" => "")
+    new_name = replace(OUTER_LABEL, "label" => "title")
+    lost_errors = ["Outer has 1 fields, it gets 2 values", "Outer has no field labelₙ"]
+    for (uses, new, messages) in [(LABEL_READS, lost_field, [lost_errors; "the result of getproperty(Outer, Symbol) is Int, getfield gives Inner"]),
+                                  (LABEL_READS, new_name, ["Outer has no field labelₙ"]),
+                                  (LABEL_WRITES, lost_field, ["Outer has 1 fields, it gets 2 values", "Outer has no field 2", "Outer has no field labelₙ"]),
+                                  (LABEL_WRITES, new_name, ["Outer has no field labelₙ"])]
+        with_both_servers() do ask
+            answer = ask("set"; input = "mutable struct Inner\n    size::Int\nend\n" * OUTER_LABEL * uses)
+            @test isempty(find_messages(answer)) && contains(answer, "\"passed\": 1")
+            @test find_messages(ask("set"; input = new)) == messages
+        end
+    end
 end
 
 # A struct type without its type parameters. The tests ask for the fields of `Case`, and no value of a test has a type with this name.
