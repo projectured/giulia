@@ -138,8 +138,8 @@ ask(probe, "level")
 const EACH_LEVEL = "string(state.cells[1].compute(), \", \", state.cells[2].compute())"
 run_text("with the first values", EACH_LEVEL, "level 1, LEVEL 5")
 run_text("with another value", "with(() -> $EACH_LEVEL, LEVEL => 9)", "level 9, LEVEL 9")
-for name in ("leveltype", "leveltypes")
-    check("the refusal of $name", ask_line(probe, "change $(PROGRAMS[name])"), "refused: the scoped value LEVEL has another type")
+for (name, type) in ("leveltype" => "String", "leveltypes" => "Union{Nothing,Int}")
+    check("the refusal of $name", ask_line(probe, "change $(PROGRAMS[name])"), "refused: the scoped value LEVEL has the type Int in the program that runs, and $type in this version; give the new one another name")
 end
 change("first")
 run_text("with the first values again", EACH_LEVEL, "level 1, LEVEL 5")

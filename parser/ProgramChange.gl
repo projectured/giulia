@@ -396,20 +396,21 @@ function find_scoped_change!(new_code::NewCode, place::Int)::String
     for between in list_versions_between(new_code.versions, now, place)
         for text in new_code.versions[between].scoped
             use_version!(new_code, now)
-            old_type = find_scoped_type!(new_code.open.bound.program, text)
+            old_type = find_scoped_type!(new_code.open.bound, text)
             use_version!(new_code, place)
-            type = find_scoped_type!(new_code.open.bound.program, text)
+            type = find_scoped_type!(new_code.open.bound, text)
             if old_type != "" && type != "" && type != old_type
-                name = get_text_part(text, ncodeunits(FIRST_SLOT_START) + 1, ncodeunits(text) - 2)
-                return combine_texts(["the scoped value ", show_names(new_code.open.bound, name), " has another type"])
+                name = show_names(new_code.open.bound, get_text_part(text, ncodeunits(FIRST_SLOT_START) + 1, ncodeunits(text) - 2))
+                return combine_texts(["the scoped value ", name, " has the type ", old_type, " in the program that runs, and ", type, " in this version; give the new one another name"])
             end
         end
     end
     return ""
 end
 
-function find_scoped_type!(program::Program, text::String)::String
-    return find_question_text!(program, ASK_RESULT_TYPE, get_number!(program.names, text))
+# The type of a scoped value as the program shows it, or "" in a version without the scoped value.
+function find_scoped_type!(bound::BoundProgram, text::String)::String
+    return show_names(bound, find_question_text!(bound.program, ASK_RESULT_TYPE, get_number!(bound.program.names, text)))
 end
 
 # Whether a struct that the process got while it runs has another description in the version that the compiler works on.
