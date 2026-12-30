@@ -251,12 +251,12 @@ function escape_string₈₉₃₅(text::S, escaped::E = ('"',);
 end
 
 # Whether a character is in the value of the keyword `keep`. For a list, the function compares only the items that are characters, so an executable does not get the `==` of each type.
-function is_kept₉₆₂₃(character::Char,
+function is_kept₉₆₄₁(character::Char,
                      keep::K)::Bool where {K<:Union{AbstractSet,AbstractString,Char,Tuple}}
     return character in keep
 end
 
-function is_kept₉₆₂₃(character::Char, keep::A)::Bool where {A<:AbstractVector}
+function is_kept₉₆₄₁(character::Char, keep::A)::Bool where {A<:AbstractVector}
     for place in 1:length(keep)
         item = keep[place]
         if item isa Char && item == character
@@ -267,7 +267,7 @@ function is_kept₉₆₂₃(character::Char, keep::A)::Bool where {A<:AbstractV
 end
 
 # Write a mark and a number in the base 16, with at least `count` digits.
-function write_digits₉₆₂₄(io::IO, mark::String, number::Int, count::Int)::Nothing
+function write_digits₉₆₄₂(io::IO, mark::String, number::Int, count::Int)::Nothing
     while (number >> (4 * count)) != 0
         count = count + 1
     end
@@ -279,7 +279,7 @@ function write_digits₉₆₂₄(io::IO, mark::String, number::Int, count::Int)
 end
 
 # The character at a place, or `nothing` after the last one.
-function find_character₉₆₂₅(text::String, place::Int)::Union{Nothing,Char}
+function find_character₉₆₄₃(text::String, place::Int)::Union{Nothing,Char}
     if place > ncodeunits(text)
         return nothing
     end
@@ -287,11 +287,11 @@ function find_character₉₆₂₅(text::String, place::Int)::Union{Nothing,Cha
 end
 
 # Whether the number of a character needs all its digits, because the next character would be read as one more digit.
-function need_full_hex₉₆₂₆(next::Union{Nothing,Char})::Bool
+function need_full_hex₉₆₄₄(next::Union{Nothing,Char})::Bool
     return next !== nothing && isxdigit(next)
 end
 
-function escape_nul₉₆₂₇(next::Union{Nothing,Char})::String
+function escape_nul₉₆₄₅(next::Union{Nothing,Char})::String
     if next !== nothing && '0' <= next && next <= '7'
         return "\\x00"
     end

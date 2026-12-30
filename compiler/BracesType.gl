@@ -185,18 +185,18 @@ function names_type_in_tree(node::Node)
     return node.name != 0 && (node.kind == NODE_NAME || is_named_call(node) || node.kind == NODE_SUPERTYPE)
 end
 
-# Put the types into each type of a tree. A type parameter that stands for the value in a `Val` becomes the literal of this value.
+# Put the types into each type of a tree. A type parameter that stands for a value in braces becomes the literal of this value, except at the place of a type.
 function replace_tree_parameters!(names::TextTable, node::Node, parameters::Vector{Node}, types::Vector{Int})
     if names_type_in_tree(node)
-        name = replace_parameters(names, node.name, parameters, types)
-        is_value = name != node.name && node.kind == NODE_NAME && is_type_value(names, name)
-        node.name = name
-        if is_value
-            make_value_literal!(names, node)
-        end
+        node.name = replace_parameters(names, node.name, parameters, types)
     end
-    for child in node.children
+    for index in 1:length(node.children)
+        child = node.children[index]
+        name = child.name
         replace_tree_parameters!(names, child, parameters, types)
+        if child.kind == NODE_NAME && child.name != name && is_type_value(names, child.name) && !holds_type(node, index)
+            make_value_literal!(names, child)
+        end
     end
 end
 
@@ -533,12 +533,37 @@ function describe_parts_fault(program::Program, type::Int)::String
         limit = replace_parameters(names, parameters[index].children[1].name, parameters, copy_first_types(filled, index - 1))
         part = parts[index]
         has_unknown = names_unknown_type(names, part) || names_unknown_type(names, limit)
-        if limit != NAME_ANY && !is_limit(names, part) && !is_subtype(program, part, limit) && !(has_unknown && can_meet(program, part, limit))
+        if is_symbol_part(get_text(names, part))
+            return combine_texts([get_text(names, part), " in the braces of ", get_text(names, name), " is not in the language yet; a type of a program takes a type, a whole number, `true` or `false` there"])
+        elseif limit != NAME_ANY && !is_limit(names, part) && !is_subtype(program, part, limit) && !(has_unknown && can_meet(program, part, limit))
             return combine_texts([get_text(names, parameters[index].name), " of ", get_text(names, name), " takes only a type below ", get_text(names, limit), ", and not ",
                 get_text(names, part)])
         end
     end
     return ""
+end
+
+# Why nothing can have a type, or "": it is a value such as the 3 of `Tag{3}`, or a tuple whose count of parts is another thing than a whole number, as in `Point{String,Int}` for a struct with a
+# field `parts::NTuple{N,T}`.
+function describe_value_fault(names::TextTable, type::Int)
+    if is_type_value(names, type)
+        return combine_texts([get_text(names, type), " is a value in braces, and no type"])
+    elseif is_open_tuple_type(names, type)
+        parts = read_tuple_parts(names, type)
+        if parts.count != 0 && !is_unknown_type(names, parts.count)
+            return combine_texts(["the count of the parts of a tuple is ", get_text(names, parts.count), ", and no whole number from 0 to 100"])
+        end
+    end
+    return ""
+end
+
+# Whether a value such as 3 can stand at a place in the braces of a type: in a `Val`, as the count of the dimensions of an array, and in a type of the program.
+function takes_value(names::TextTable, type::Int, place::Int)
+    family = get_type_family(names, type)
+    if family == NAME_ABSTRACT_ARRAY
+        return place == 2
+    end
+    return family == NAME_VAL || !is_language_name(family) && !is_repeated_part(names, type)
 end
 
 # Whether the braces of a type or of a type in it do not fit their definition, as those of `Tuple{Row{Int},Int}` for a struct `Row` without type parameters. Such a type
@@ -613,10 +638,11 @@ end
 
 # Put an unknown type into the tree of a definition at each place of a type parameter, such as `#T {Item}` for the `T` of `struct Box{T<:Item}`. The check of the
 # definition finds only what is wrong for each type.
-function put_unknown_types!(names::TextTable, tree::Node)
+function put_unknown_types!(program::Program, tree::Node)
+    names = program.names
     parameters = get_type_parameters(tree)
     if tree.kind == NODE_FUNCTION
-        put_value_parts!(tree, names, list_value_parameters(names, tree, parameters))
+        put_value_parts!(program, tree, parameters)
     end
     replace_tree_parameters!(names, tree, parameters, list_unknown_types(names, parameters))
 end

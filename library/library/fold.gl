@@ -67,7 +67,7 @@ function fold_halves₈₃₁₉(join::F, items::A, first::Int, last::Int)::Any 
 end
 
 # Join the results of a function for the items, in the order of `reduce`.
-function mapreduce₉₆₁₄(change::C, join::F, items::A; init = use_first_item)::Any where {C, F,
+function mapreduce₉₆₃₅(change::C, join::F, items::A; init = use_first_item)::Any where {C, F,
         A<:Union{AbstractVector,Tuple}}
     if init !== use_first_item
         return fold_changed(change, join, items, 1, length(items), init)
@@ -77,7 +77,7 @@ function mapreduce₉₆₁₄(change::C, join::F, items::A; init = use_first_it
     return fold_changed_halves(change, join, items, 1, length(items))
 end
 
-function fold_changed₉₆₁₅(change::C, join::F, items::A, first::Int, last::Int, start)::Any where {C,
+function fold_changed₉₆₃₆(change::C, join::F, items::A, first::Int, last::Int, start)::Any where {C,
         F, A<:Union{AbstractVector,Tuple}}
     total = start
     for place in first:last
@@ -86,7 +86,7 @@ function fold_changed₉₆₁₅(change::C, join::F, items::A, first::Int, last
     return total
 end
 
-function fold_changed_halves₉₆₁₆(change::C, join::F, items::A, first::Int, last::Int)::Any where {C,
+function fold_changed_halves₉₆₃₇(change::C, join::F, items::A, first::Int, last::Int)::Any where {C,
         F, A<:Union{AbstractVector,Tuple}}
     if last - first >= 1024 && items isa AbstractVector
         middle = first + (last - first) ÷ 2
@@ -97,7 +97,7 @@ function fold_changed_halves₉₆₁₆(change::C, join::F, items::A, first::In
 end
 
 # The items of each other value that a `for` loop takes, from the first one to the last one.
-function mapreduce₉₆₁₄(change::C, join::F, items::I; init = use_first_item)::Any where {C, F, I}
+function mapreduce₉₆₃₅(change::C, join::F, items::I; init = use_first_item)::Any where {C, F, I}
     total = init
     is_empty = init === use_first_item
     for item in items
@@ -123,80 +123,72 @@ function foldl₈₃₁₄(join::F, items::I; init = use_first_item)::Any where 
 end
 
 # The result for a list without items, as in Julia: a value that changes nothing in the join, where Julia names one for the type of the items. An empty tuple has no such type.
-function fold_empty₉₆₁₇(change::C, join::F, items::A)::Any where {C, F, T, A<:AbstractVector{T}}
+function fold_empty₉₆₃₈(change::C, join::F, items::A)::Any where {C, F, T, A<:AbstractVector{T}}
     return mapreduce_empty(change, join, T)
 end
 
-function fold_empty₉₆₁₇(change::C, join::F, items::Tuple)::Any where {C, F}
-    check_not_empty(0)
-    return nothing
+# Julia has the type of the items of a tuple from its type. Here the parts give it.
+function fold_empty₉₆₃₈(change::C, join::F, items::Tuple)::Any where {C, F}
+    check_not_empty(length(items))
+    return mapreduce_empty(change, join, eltype([item for item in items]))
 end
 
 # Another value than a list. Julia has a result for `mapreduce(abs, max, items)` only when the items are a list.
-function fold_empty₉₆₁₇(change::C, join::F, items::I)::Any where {C, F, I}
+function fold_empty₉₆₃₈(change::C, join::F, items::I)::Any where {C, F, I}
     if join === max
         check_not_empty(0)
     end
     return mapreduce_empty(change, join, eltype(items))
 end
 
-function reduce_empty₉₆₁₈(join::F, ::Type{T}) where {F, T}
+function reduce_empty₉₆₃₉(join::F, ::Type{T}) where {F, T}
     check_not_empty(0)
     return nothing
 end
 
-function reduce_empty₉₆₁₈(join::typeof(+), ::Type{T}) where {T}
+function reduce_empty₉₆₃₉(join::typeof(+), ::Type{T}) where {T}
     return find_zero(T)
 end
 
-function reduce_empty₉₆₁₈(join::typeof(+), ::Type{Bool})::Int
+function reduce_empty₉₆₃₉(join::typeof(+), ::Type{Bool})::Int
     return 0
 end
 
-function reduce_empty₉₆₁₈(join::typeof(*), ::Type{T}) where {T<:Union{AbstractString,Number}}
+function reduce_empty₉₆₃₉(join::typeof(*), ::Type{T}) where {T<:Union{AbstractString,Number}}
     return one(T)
 end
 
-function reduce_empty₉₆₁₈(join::typeof(*), kind::Type)
+function reduce_empty₉₆₃₉(join::typeof(*), kind::Type)
     return one(kind)
 end
 
-function reduce_empty₉₆₁₈(join::typeof(*), ::Type{Char})::String
+function reduce_empty₉₆₃₉(join::typeof(*), ::Type{Char})::String
     return ""
 end
 
-function reduce_empty₉₆₁₈(join::typeof(&), ::Type{Bool})::Bool
+function reduce_empty₉₆₃₉(join::typeof(&), ::Type{Bool})::Bool
     return true
 end
 
-function reduce_empty₉₆₁₈(join::typeof(|), ::Type{Bool})::Bool
+function reduce_empty₉₆₃₉(join::typeof(|), ::Type{Bool})::Bool
     return false
 end
 
-# The number 0 of a type. A type that is no number has it only when the program writes a method, so the run looks for the method, and a missing one is a `MethodError`.
-function find_zero₉₆₁₉(::Type{N}) where {N<:Number}
-    return zero(N)
-end
-
-function find_zero₉₆₁₉(kind::Type)
-    return zero(kind)
-end
-
-function mapreduce_empty₉₆₂₀(change::C, join::F, ::Type{T}) where {C, F, T}
+function mapreduce_empty₉₆₄₀(change::C, join::F, ::Type{T}) where {C, F, T}
     check_not_empty(0)
     return nothing
 end
 
-function mapreduce_empty₉₆₂₀(change::typeof(identity), join::F, ::Type{T}) where {F, T}
+function mapreduce_empty₉₆₄₀(change::typeof(identity), join::F, ::Type{T}) where {F, T}
     return reduce_empty(join, T)
 end
 
-function mapreduce_empty₉₆₂₀(change::C, join::F,
+function mapreduce_empty₉₆₄₀(change::C, join::F,
                              ::Type{T}) where {C<:Union{typeof(abs2),typeof(abs)}, F, T}
     return change(reduce_empty(join, T))
 end
 
-function mapreduce_empty₉₆₂₀(change::C, join::typeof(max),
+function mapreduce_empty₉₆₄₀(change::C, join::typeof(max),
                              ::Type{T}) where {C<:Union{typeof(abs2),typeof(abs)}, T}
     return change(find_zero(T))
 end

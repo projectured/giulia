@@ -103,3 +103,106 @@ const KEYWORD_PROGRAM = replace(SELECTED_PROGRAM, "pass(value::P)" => "pass(valu
         @test list_codes("pass") == ["$pass where {String}" => "yes"] && list_breakers("List") == ["$add where {String}"]
     end
 end
+
+# A field whose type names the type parameter `T` of its struct, and a value that it can have when `T` is `Int`.
+const FIELDS_OF_PARAMETER = ["T" => "3", "Vector{T}" => "[3]", "Union{Nothing,T}" => "3", "Tuple{T,Int}" => "(3, 1)", "@NamedTuple{size::T}" => "(size = 3,)", "Lid{T}" => "Lid(3)", "Vector{Lid{T}}" => "[Lid(3)]"]
+
+# The arguments and the types of a method that calls the constructor of a type in braces with a list, this call, and the arguments that give the values `\$value, 4` to the constructor.
+const LIST_CALLS_OF_TYPE = [("::Type{T}, items...", "T", "Crate{T}(items...)", "Int, \$value, 4"), ("value::T, items...", "T", "Crate{T}(items...)", "1, \$value, 4"),
+                            ("::Type{T}, first, items...", "T", "Crate{T}(first, items...)", "Int, \$value, 4"), ("value::T, items::Tuple{Any,Int}", "T", "Crate{T}(items...)", "1, (\$value, 4)"),
+                            ("lid::Lid{T}, items...", "T", "Crate{T}(items...)", "Lid(1), \$value, 4"), ("value::T, items...", "T", "Couple{T,Int}(items...)", "1, \$value, 4"),
+                            ("value::T, items...", "T", "Given{T}(items...)", "1, \$value, 4"), ("::Type{T}, value, count", "T", "Crate{T}(value, count)", "Int, \$value, 4")]
+
+@testset "an edit takes a list for the constructor of a type with a type parameter of the method: a field $field" for (field, value) in FIELDS_OF_PARAMETER
+    # The language has no selection of a method such as `Given{T}(::Tuple{T,Int}, ::Int)` in the run yet, and says so.
+    calls = filter(((_, _, call, _),) -> !startswith(call, "Given") || !startswith(field, r"Tuple|@NamedTuple"), LIST_CALLS_OF_TYPE)
+    methods = ["function make_$index($arguments) where {$parameters}\n    return $call.count\nend\nfunction test_$index()\n    return make_$index($(replace(given, "\$value" => value))) == 4\nend\n"
+               for (index, (arguments, parameters, call, given)) in enumerate(calls)]
+    program = """
+        struct Lid{T}
+            size::T
+        end
+        struct Crate{T}
+            value::$field
+            count::Int
+        end
+        struct Couple{T,S}
+            value::$field
+            count::S
+        end
+        struct Given{T}
+            value::$field
+            count::Int
+            function Given{T}(value::$field, count::Int) where {T}
+                return new{T}(value, count)
+            end
+        end
+        $(join(methods))"""
+    julia = Module()
+    include_string(julia, program)
+    @test all(index -> @invokelatest(@invokelatest(getglobal(julia, Symbol("test_", index)))()), eachindex(methods))
+    with_both_servers() do ask
+        # No test is there yet, and the check of the methods alone names the types.
+        @test contains(ask("set"; input = replace(program, r"function test_\d+\(\)\n.*\nend\n" => "")), "\"errors\": []")
+        @test contains(ask("set"; input = join(filter(startswith("function test_"), split(join(methods), r"(?<=\nend\n)")))), "\"passed\": $(length(methods)), \"problems\": []")
+    end
+end
+
+# The constructors of `Object` in the package JSON. Without a pair, `pairs` gives no types to `K` and `V`. The compiler does not see that such a call selects `Object()`, so the program has an error.
+const OBJECT_PROGRAM = """
+    struct Pair{A,B}
+        first::A
+        second::B
+    end
+    mutable struct Object{K,V}
+        key::Union{Nothing,K}
+        value::Union{Nothing,V}
+        child::Union{Nothing,Object{K,V}}
+        function Object{K,V}() where {K,V}
+            return new{K,V}(nothing, nothing, nothing)
+        end
+        function Object{K,V}(object::Object{K,V}, key, value) where {K,V}
+            next = new{K,V}(key, value, nothing)
+            object.child = next
+            return next
+        end
+    end
+    function Object()
+        return Object{Any,Any}()
+    end
+    function Object(pairs::Pair{K,V}...) where {K,V}
+        return Object{K,V}(pairs...)
+    end
+    function Object{K,V}(pairs::Pair...) where {K,V}
+        object = Object{K,V}()
+        root = object
+        for (key, value) in pairs
+            object = Object{K,V}(object, key, value)
+        end
+        return root
+    end
+    """
+
+@testset "the call of a type in braces with a list has an error with its reason when only the list gives the types" begin
+    with_both_servers() do ask
+        answer = ask("set"; input = OBJECT_PROGRAM)
+        @test contains(answer, "a call can leave K without a type, and this place uses it") && !contains(answer, "a fault in the server")
+        # With an argument before the list, each call of the method gives the types.
+        ask("delete", "Object(Vararg{Pair{#1,#2}})")
+        answer = ask("set"; input = """
+            function Object(pair::Pair{K,V}, pairs::Pair{K,V}...) where {K,V}
+                root = Object{K,V}()
+                object = Object{K,V}(root, pair.first, pair.second)
+                for next in pairs
+                    object = Object{K,V}(object, next.first, next.second)
+                end
+                return root
+            end
+            function test_object()
+                object = Object(Pair("a", 1), Pair("b", 2)).child
+                return object isa Object{String,Int} && object.key == "a" && object.value == 1 && object.child.key == "b" && object.child.child === nothing
+            end
+            """)
+        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 1, \"problems\": []")
+    end
+end

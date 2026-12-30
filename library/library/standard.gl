@@ -66,12 +66,12 @@ function iswritable₇₀₃₁(stream::StandardOutput)::Bool
 end
 
 # The count of the lines and of the columns that a text can use: the key `:displaysize` of an `IOContext`, or the variables `LINES` and `COLUMNS`, or 24 and 80.
-function displaysize₉₆₂₁()::Tuple{Int,Int}
+function displaysize₉₆₄₆()::Tuple{Int,Int}
     return (parse(Int, get(ENV, "LINES", "24")::String),
             parse(Int, get(ENV, "COLUMNS", "80")::String))
 end
 
-function displaysize₉₆₂₁(io::IO)::Tuple{Int,Int}
+function displaysize₉₆₄₆(io::IO)::Tuple{Int,Int}
     size = Base.get(io, :displaysize, nothing)
     if size === nothing
         return displaysize()

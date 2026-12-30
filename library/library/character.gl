@@ -232,11 +232,11 @@ function isprint₈₉₃₄(character::Char)::Bool
 end
 
 # Whether the bytes of a character have no form of UTF-8, as a byte that starts no character.
-function ismalformed₉₆₀₉(character::Char)::Bool
+function ismalformed₉₆₂₆(character::Char)::Bool
     return !is_whole_form(string(character))
 end
 
-function is_whole_form₉₆₁₀(text::String)::Bool
+function is_whole_form₉₆₂₇(text::String)::Bool
     count = ncodeunits(text)
     first = Int(codeunit(text, 1))
     if first < 128
@@ -252,7 +252,7 @@ function is_whole_form₉₆₁₀(text::String)::Bool
 end
 
 # Whether a character has more bytes than its code point needs.
-function isoverlong₉₆₂₂(character::Char)::Bool
+function isoverlong₉₆₂₈(character::Char)::Bool
     text = string(character)
     count = ncodeunits(text)
     first = codeunit(text, 1)

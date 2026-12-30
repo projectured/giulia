@@ -698,6 +698,12 @@ const LIBRARY_SOURCES = [
     ("a set", "keys = Set{Any}()\n    values = Any[keys, 2]\n    push!(values[1], Small(5))\n    println(name_kind(values[1]), Small(5) in values[1], 5 in values[1], values[1])\n" *
         "    for key in keys\n        println(name_kind(key))\n    end", "settruefalseSet(Any[<5>])\nsmall\n")]
 
+# A list from a rule without brackets is a value of the library too. Its functions need more groups, whose methods of `length` and `show` an open call selects.
+const RULE_LIBRARY = string(LIBRARY, "\n", join(map(read_library_group, ["generator.gl", "iterator.gl", "sum.gl", "fold.gl", "view.gl", "range.gl", "type.gl", "reference.gl"]), "\n"))
+const RULE_SOURCE = ("a rule without brackets", "values = Any[Small(3), 2, \"a\"]\n    println(join((name_kind(value) for value in values if value !== 2), \" \"), \" \", sum(x * x for x in 1:3), \" \", collect(x for x in values if x isa Int))\n" *
+        "    rules = Any[(Small(x + y) for x in 1:2 for y in 1:x), Dict(string(x) => Small(x) for x in 1:2)]\n    for value in rules[1]\n        print(name_kind(value), value, \" \")\n    end\n    println(name_kind(rules[2]), rules[2][\"2\"])",
+     "small another 14 [2]\nsmall<2> small<3> small<4> dictionary<2>\n")
+
 # Calls of `getindex`, `length` and the other functions that the language computes itself for an array, with values of the language for which it computes nothing. A method of the program or of
 # the library takes such a call. The code of an open call copies a very small method, so these methods are not inlined.
 const LANGUAGE_VALUES = [
@@ -812,6 +818,11 @@ const ENDS = """
                         _, path = build_main(send, folder, "library-$index", make_program(LIBRARY, body))
                         @test run_file(path) == (0, output, "")
                     end
+                end
+                name, body, output = RULE_SOURCE
+                @testset "$name" begin
+                    _, path = build_main(send, folder, "library-rule", make_program(RULE_LIBRARY, body))
+                    @test run_file(path) == (0, output, "")
                 end
                 # The calls take values of each type, but the program makes no set and no dictionary.
                 body = "values = Any[[1], \"a\", 2]\n    push!(values[1], 2)\n    println(length(values[1])::Int, values[1] == values[2], values[1])"

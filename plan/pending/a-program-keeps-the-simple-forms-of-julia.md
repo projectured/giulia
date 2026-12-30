@@ -1,6 +1,6 @@
 # A program keeps the simple forms of Julia
 
-> **Status (2026-12-24):** approved by the owner, with four decisions, which have the numbers 241 to 244 now. The owner started step 1 on 2026-12-25: "yes, start step 1 of the simple forms plan". Its details are in
+> **Status (2026-12-24):** approved by the owner, with four decisions, which have the numbers 241 to 244 now. The owner decided 242 again on 2026-12-29, so three of the four steps remain. The owner started step 1 on 2026-12-25: "yes, start step 1 of the simple forms plan". Its details are in
 > section 4.6, which are proposals of the assistant, and its code waits until the fourth shared entry is on `main`. Each other step needs a word of the owner. The session "Giulia coordinator" says when a step can start.
 
 ## 1. The goal
@@ -45,6 +45,12 @@ text that its author wrote, and a program without them pays nothing?**
 - A function with a mark such as `@inline` must be the last part of the call of a macro. Each other place is an error.
 - Step 1 lands with rows of the exact measures that are up to about 3 % worse, because the source of the compiler is larger. A row over 3.2 % needs a new question.
 
+**The owner,** 2026-12-29, about step 3: it lands with the other branches of the language when all tests pass, the random comparisons have no difference, no measure is more than 2 % worse, and the branch refuses no right program that `main` takes.
+
+**The owner,** 2026-12-29, about the value of a function: "Yes, I agree with the proposed return rule". One expression behind `=` or `->` is the value, and a block of lines, also a `let`, needs `return`
+([decision 242](../../documentation/design/architecture-decisions.md#242-one-expression-gives-its-value-and-a-block-of-lines-gives-a-value-only-with-return)). So step 2 of this plan, "the last value is the result", is out: it reversed the decision
+"keep the Giulia way" of 2026-12-22 ([decision 131](../../documentation/design/architecture-decisions.md#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)), and this plan did not say so.
+
 All other rows are proposals of the assistant, which the owner approved with the plan.
 
 | | Proposal | Rejected |
@@ -52,8 +58,8 @@ All other rows are proposals of the assistant, which the owner approved with the
 | P1 | **The store keeps the form that the author wrote.** The tree is that of the long form, and a note beside it names the written one, as for `1_000` and `"""…"""` today ([decision 39](../../documentation/design/architecture-decisions.md#39-a-comment-stands-beside-the-tree)). So `area(box) = …` and its long form have one key, and a change of the form alone compiles nothing and repeats no test. | **Only the long form.** `show` then gives another text than the author wrote, and half of the functions of the editor get longer. **Also rejected:** a tree for each form. Each part of the compiler then needs a second rule. |
 | P2 | **`show` and the files in git have the written form,** with the spaces and the line ends of the printer. | The printer chooses the form, as it does for a closure. Then the text of each function with one `return` changes, in each program. |
 | P3 | **Both forms are right, and the guide of the agent prefers none.** Today [the guide](../../documentation/guide/agent-guide.md) says to write `function` … `end` with `return`. This rule goes away with step 1. | The rule stays, and only code of Julia uses the forms. An agent then writes one style and reads two. |
-| P4 | **The last value is the result of a function, as in Julia,** also when it is a call, and also at the end of a loop, which gives `nothing`. This removes one exception of [decision 1](../../documentation/design/architecture-decisions.md#1-a-subset-of-julia-with-the-same-result). | Only a value that is no call. `double(box) = area(box)` then works, and its long form `function double(box)` … `area(box)` … `end` does not. |
-| P5 | **A result without a written `return` never makes a definition wrong.** When its paths have types that do not join, the function gives no value, as today, and only a use of the result is an error. A call of itself in the last place adds no type. | An error at the definition. Then `flag && push!(items, 1)` at the end of a function, which gives `false` or an array, stops a program that works today. |
+| P4 | **The owner decided this row:** a function gives a value only with `return`, and one expression behind `=` or `->` is the value. A `begin`, an `if`, a `try` and a `let` directly behind them are the block of the function. | The last value is the result, as in Julia. |
+| P5 | **A use of a value that does not exist is an error that names the `return`:** ``f(Int) gives no value; a block of lines gives a value only with `return` ``. | The message without its reason, as before. |
 | P6 | **One rule for `?`, `if`, `begin`, `let` and `try` as a value, and for an assignment:** its paths write their last value into a variable without a name ([section 4.3](#43-a-block-with-a-value)). | **A closure for each block.** It costs an object, and a `return` in the block then leaves only the closure. **Also rejected:** lines in front of the statement, as the converter writes them. The values before the block then need variables too. |
 | P7 | **The value of more than one path has the type that a variable has today:** the wider type, or a union with `Nothing`, and else an error that names both types. | `Any` for each other pair. A wrong value in one path is then no error at the edit. When the rule of the variables changes, this one changes with it. |
 | P8 | **A mark such as `@inline` or `@inbounds` is accepted, and it changes nothing.** The program keeps it. The check of each index stays. | Giulia obeys the mark. The compiler finds itself which function it copies, and an index without a check can crash the run. |
@@ -72,8 +78,8 @@ All numbers are of 2026-12-24, by [simple-forms-of-julia.jl](../../probe/simple-
 | with a last value without `return` that is no call | 30.9 % | 8.5 % | 12.5 % |
 | with a block as a value | 27.0 % | 10.2 % | 13.7 % |
 | **with only forms of today and of step 1** | **56.8 %** | **83.7 %** | **78.3 %** |
-| **and of step 2** | **73.0 %** | **89.8 %** | **86.3 %** |
-| **and of step 3** | **100 %** | **100 %** | **100 %** |
+| **and with a last value without `return`,** which Giulia does not take | **73.0 %** | **89.8 %** | **86.3 %** |
+| **and of step 3** (all rows above together) | **100 %** | **100 %** | **100 %** |
 
 - **A row says nothing about other reasons.** A function can also need a dictionary, or a function of the library. So the last row does not say that Giulia accepts each function.
 - **A function that ends with a call** counts as a form of today, because Giulia accepts it. It refuses only a use of the result. These are 20.9 %, 10.5 % and 9.7 % of the functions.
@@ -87,11 +93,11 @@ has the branches of the next land.
 |---|---|---|
 | today | 104 | 2.1 % |
 | after step 1 | 154 | 3.1 % |
-| after step 2 | 167 | 3.4 % |
-| after step 3 | 247 | 5.0 % |
+| and with a last value without `return`, which Giulia does not take | 167 | 3.4 % |
+| and after step 3 (all rows above together) | 247 | 5.0 % |
 
 **So this plan is for programs, and it moves the number of the tests only a little.** A check of a language test needs rare forms, and after these steps it still waits for others. The most frequent reasons that remain are a type with
-its own `where`, `missing`, `<:` as an operator, `@atomic` and `a...` in a method. Five checks go back in step 2 of this measure: `nth_with` in `scopedvalues.jl` ends with a call of itself. P5 has the rule for this case.
+its own `where`, `missing`, `<:` as an operator, `@atomic` and `a...` in a method. Nobody measured step 3 without a last value as the result.
 
 **What the compiler has already:**
 
@@ -108,7 +114,7 @@ The parser makes the tree of the second column, and a note keeps the first one. 
 
 | Written | The tree | What needs care |
 |---|---|---|
-| `area(box::Box) = value`, also with `where`, with `::Type`, as an inner method and after `@noinline` | `function area(box::Box)` … `return value` … `end` | A block `begin` … `end` behind the `=` needs step 2. |
+| `area(box::Box) = value`, also with `where`, with `::Type`, as an inner method and after `@noinline` | `function area(box::Box)` … `return value` … `end` | A block `begin` … `end` behind the `=` needs a `return`. |
 | `total += x`, and each other operator | `total = total + x` | Julia computes the place one time. In 98.6 % of the places in the packages, and in all 733 of the editor, the place is a variable, a field of one, or an element with simple parts, so the tree can hold it two times. For `items[find(x)] += 1`, the parts get variables without a name. |
 | `low <= x < high` | `low <= x && x < high` | `x` runs one time, so a call there gets a variable without a name. |
 | `for i in 1:3, j in 1:2`, and `for i = 1:3` | a loop in a loop | A `break` leaves both loops, so its node gets the count of the loops. |
@@ -121,23 +127,9 @@ The parser makes the tree of the second column, and a note keeps the first one. 
 
 The note has the number of its node and the written form, so a new name, a merge and a move keep it. A comment works in the same way today.
 
-### 4.2 The last value is the result
+### 4.2 The value of a function
 
-The reader puts the `return` in front of the last value, and a note says that nobody wrote it. For a call, it is the `return` that a short closure has today, whose call can give no value.
-
-| The last statement | The result |
-|---|---|
-| a value, or a call | its value |
-| an `if` | the same rule for each branch, and `nothing` for an `else` that is not there |
-| a `try` | the same rule for its block and for the `catch` |
-| a `for` or a `while`, or no statement | `nothing` |
-| an assignment, also `x += 1` | the value that it gives |
-
-- **The rule holds for each block with statements:** a method, a closure, a `do`, and an `@async begin` … `end`.
-- **`return` without a value** gives `nothing`, also when another path gives a value. So `find_price` of section 1 has the type `Union{Nothing,Int}`.
-- **A value in the middle of a block** stays an error, because nothing can use it.
-- **The facts** of a method do not change, because the calls are the same. The compiler finds one result type more for each function that ends with a call. The compiler itself has 542 such places in 2,631 functions, and 10 of them
-  call their own function.
+Only a `return` gives the value of a block of lines (P4). The parser puts one before a single expression behind `=` or `->`, and no other part of the compiler makes one.
 
 ### 4.3 A block with a value
 
@@ -165,6 +157,28 @@ while (line = read_line!(source)) !== nothing # an assignment gives its value
 - **The jumps.** A `return` in a block leaves the method, and a `break` leaves its loop, because the block is no closure.
 - **The scopes.** `let` and `try` are scopes, and `begin`, `if` and `?` are none. A closure in a `let` keeps the variable of this pass. `local x` makes a new variable in its scope, so it comes with this step.
 
+**The details that the work on step 3 added** ([decision 243](../../documentation/design/architecture-decisions.md#243-a-block-as-a-value-is-some-steps-before-a-hidden-variable)):
+
+- **Two trees.** The tree of the text keeps a block at its place. The check changes its own copy: a node `NODE_STEPS` holds the statements and then the value, and the variable without a name has the name `value 1`, which no text can write.
+- **`return` with an `if` or a block** needs no hidden variable: each path gets a `return` of its own. A `try` keeps the variable, because the change of the value into the type of the result stands outside of it.
+- **An assignment in a call, a tuple, an array and an index is written `(name = value;)`.** `f((a = 1))` is an error, because without one pair of the parentheses it is a keyword.
+- **An index runs after the value of its assignment.** In `items[(place = 2;)] = place + 1`, the value does not see the new `place`, so the reader refuses a variable that has no value there.
+- **`let` and `local` came with it.** For the check, a `let` is a block with the name `let` and with a `NODE_LOCAL` for each new variable. The value of `let count = count + 1` goes into a hidden variable first. A `local` stands before each use of its name in its
+  scope, one time. In a request, a `let` changes a variable of the instance that it assigns, and a `local` at the top is an error.
+- **A new variable hides a thing of the program too.** The search for the uses of a thing (`Use.gl`) has the same scopes as the reader, so `let limit = 5` beside a constant `limit` is no use of it. The random programs in the store found that it had
+  none: the tests of the forms did not name a variable as a function or a constant. A rename to the name of such a variable shows the number of the thing. The variables of a function are the names that it
+  assigns outside the loops and the parts of a `try` that have a `local` with the name. The adversarial tests found that a second value of such a variable made it one of the function too, so that a right program was refused.
+- **A block behind `->` or `=` with lines of its own is the block of the closure or of the method,** and it gives a value only with `return`. This holds for a `begin`, an `if`, a `try` and a `let`, also with a mark. A `?` and `(a; b)` are values there.
+- **A mark can stand before a block:** `@inbounds begin` … `end` and `@inline (a; b)`. Step 1 refused both.
+- **Two forms are read as in Julia, and not as they look.** `f(a ? b : x...)` is an error that asks for parentheses, because Julia reads `x...` first. Behind a `?`, a macro without parentheses takes the `:` too, so `a ? @async(f(b)) : c` needs them.
+- **Stricter than Julia:** an `if`, a `try` or a `let` at the start of a statement is the whole statement, so `if a` … `end + 1` is an error. An empty `(;;)` has no value. A condition such as `requires` holds no block, and a default value of an argument makes no variable.
+- **Where a jump is refused.** Julia ends the inner loop with a `break` in the test of a `while` or in the values of a `for`, though the loop around it looks like the one that ends. The reader refuses a `break` and a `continue` there. It also refuses a `return`, a
+  `break` and a `continue` that leave a list from a rule, as Julia does. The random programs found both: their loops and blocks run in Giulia and in Julia with a log of the steps.
+- **What it costs without the forms.** The check has one more walk over the tree of a function, which looks only at the nodes with children. When this walk finds no form, the check looks for no assignment in a value. The reader looks for a `local` in a
+  scope only when the text has one. For the same source, the compiler with all parts of the common land needs 0.5 % more instructions than the one before.
+- **What the source costs.** Step 3 adds 2 % to the source of the compiler, so its file and the work for its own source grow by about as much.
+- **The time of a loop.** `total + (a > b ? a : b)` needs 1.01 times the time of stock Julia, and `best = item > best ? item : best` over a list needs 1.07 times. With an `if` in place of the `?`, the two loops need 1.00 and 1.07 times.
+
 ### 4.4 A field that keeps its value
 
 `const name::String` in a `mutable struct` says that no step gives the field another value. The editor has 40 such fields in 13 files, and the packages have 330 in 44.
@@ -182,7 +196,7 @@ while (line = read_line!(source)) !== nothing # an assignment gives its value
 | `f(x) = x > 0 ? 1 : 2` | at the `?`: ``an `if` is a statement and gives no value`` | accepted |
 | `f(items) = [item.size for item in items]` | at the list: `this is not in the language` | the same |
 | `function f(flag)` … `x = flag ? 1 : "a"` | at the `?`: the same as in the first row | at the `?`: `one path gives Int, the other one gives String` |
-| a use of a result that P5 leaves out | today's message: `f(Bool) gives no value` | the same, and why: `its last statement gives a Bool or a Vector{Int}` |
+| a use of a function without a `return` | today's message: `f(Bool) gives no value` | the same, and why (P5) |
 
 ### 4.6 The details of step 1
 
@@ -367,16 +381,16 @@ has the same tree. The content of the definition has the form, so the history sh
 
 ## 5. The steps
 
-The count of the steps is fixed. Each step ends with its measures in this file, the documents up to date, and one land with the word of the owner. [The document of the language](../../documentation/package/compiler/language.md), the guide of the agent and the
+The count of the steps is fixed: three. They keep the numbers 1, 3 and 4, because other plans name them. Each step ends with its measures in this file, the documents up to date, and one land with the word of the owner. [The document of the language](../../documentation/package/compiler/language.md), the guide of the agent and the
 report of the tests of Julia belong to each step.
 
 **What each step must show:**
 
 - Each form has a test that compares its result with stock Julia, and the random programs of the comparison `language` have the form too.
 - For 10,000 random texts with the forms, the reader and the parser of Julia give the same tree, and the print gives the same text again.
-- `run-measures.jl exact` ends with 0. A program without the forms gives the same machine code as before, but for the results of step 2.
+- `run-measures.jl exact` ends with 0. A program without the forms gives the same machine code as before.
 
-- [ ] **Step 1: another spelling** (section 4.1, decision 241). The state on 2026-12-27:
+- [x] **Step 1: another spelling** (section 4.1, decision 241). It is on `main` since 2026-12-29, in the common land 2f92d6ba2 with the macros. The steps:
   - [x] the parser, the notes, the printer, the side parts of a method and the messages
   - [x] the documents: the language, the guide of the agent, decision 241, and the lists of the report of the tests of Julia
   - [x] the forms in the random programs of the comparison `language` ([RandomShortForm.jl](../../test/RandomShortForm.jl)). They found that the printer lost a mark in a chain and in the place of an update, which is corrected.
@@ -388,7 +402,7 @@ report of the tests of Julia belong to each step.
   - [x] the merge with `main` b988fa84b of 2026-12-29, which has the macros, `parse_code` and the lists from rules. Section 4.6 says how the short forms work in code for a macro
   - [x] the near test files after this merge, at 9a71f5079: 43 files pass, also `ReaderProgramTest` and `TestProgramTest`, which run the tests in Giulia
   - [x] the faster notes, after a profile of `set --whole`: see below the table
-  - [ ] the exact measures again, the seed, and the complete tests on GitHub
+  - [x] the exact measures again, the seed, and the complete tests on GitHub, all in the common land
 
     These are the rows at 05c509093, before the merge and before the faster notes:
 
@@ -415,15 +429,18 @@ report of the tests of Julia belong to each step.
 
     **The compiler has 4,105 functions after the merge,** and `main` has 4,000. The build of the server had room for 4,096, so the functions of the server start at the slot 8,193 now ([ServerBuild.jl](../../src/ServerBuild.jl)).
   *Done when* the points above hold, and an edit that changes only the form compiles no function and runs no test. *Needs* the four signs `÷`, `%`, `∘` and `|>` on `main`, because both change the operators in the parser.
-- [ ] **Step 2: the last value is the result** (section 4.2, decision 242).
-  *Done when* the points above hold, each program of the tests that Giulia accepts today is still accepted, and `nth_with` works. *The work goes back to the owner* when the machine code of the compiler gets more than 2 % larger. The other way is then
-  that a call in the last place gives no result, as today, and that the message names the missing `return`. *Needs* the note of step 1.
-  *Open point, before the step starts:* what a function gives when its last value is `push!(items, x)`. Julia gives the array, and `push!` of Giulia gives no value. So a use of the result is an error in Giulia. The editor has
-  52 such places ([section 6](#6-what-the-converter-no-longer-needs)). No rule for it is decided.
-- [ ] **Step 3: a block with a value** (section 4.3, decision 243).
-  *Done when* the points above hold, the order of the steps is right for 10,000 random calls with a block as an argument, and `a > b ? a : b` in a loop needs at most 1.1 times the time of stock Julia. *Needs* step 1. It can come before step 2.
+- **Step 2 is out:** a function gives a value only with `return`, by the decision of the owner in [section 2](#2-what-is-decided).
+- [ ] **Step 3: a block with a value** (section 4.3, decision 243). The state on 2026-12-29:
+  - [x] `? :`, `if`, `try`, `begin`, `(a; b)` and an assignment as a value: the parser, the reader, the printer, the check, `parse_code` and `parse_written_code`
+  - [x] `let` and `local`, a mark before a block, and a request with these forms
+  - [x] the documents: the language, the guide of the agent, the requests, decisions 242 and 243
+  - [x] a `let` and a block with a mark directly behind `=` or `->` are the block of the function and need a `return`
+  - [x] 12,000 random texts with the forms in macros, where the reader and the parser of Julia give the same tree and the print gives the same text again
+  - [x] the merge with the common land 071be2024
+  - [x] the time of `a > b ? a : b` in two loops
+  *Done when* the points above hold, the order of the steps is right for 10,000 random calls with a block as an argument, and `a > b ? a : b` in a loop needs at most 1.1 times the time of stock Julia. *Needs* step 1.
 - [ ] **Step 4: a field that keeps its value, and the proof** (section 4.4, decision 244).
-  *Done when* the points above hold for the field, the probe counts again, and an agent brings one file of a public package into Giulia with no change of a form of this plan. The report names each other change that it needed. *Needs* steps 1 to 3,
+  *Done when* the points above hold for the field, the probe counts again, and an agent brings one file of a public package into Giulia with no change of a form of this plan. The report names each other change that it needed. *Needs* steps 1 and 3,
   and the two plans of section 4.4.
 
 **The place of this work.** It serves no step to the JSON editor, because the converter writes each of these forms in another way today. So it comes behind that work, and the session "Giulia coordinator" says when.
@@ -436,7 +453,6 @@ in Giulia again. This changes no count of the accepted methods. Each row is a la
 | After | Rules that can go |
 |---|---|
 | step 1 | the `return` of a short function; `write_comparison!`; `make_simple_place!` for `+=`; the inner loops of `write_loop!` |
-| step 2 | the goal `return` of the last statement (`write_goal!`) |
 | step 3 | the variables such as `temporary_1` in front of a statement (`keep_value!`, `write_in_order!`, `write_block_value!`); the closure around a `try` (`write_try_value!`); the names such as `x_2` for a `let` (`write_let!`); `while true` with a `break` for a condition with lines (`write_while!`); `write_chain!` |
 | step 4 | the converter drops the `const` of a field |
 
@@ -451,29 +467,13 @@ in Giulia again. This changes no count of the accepted methods. Each row is a la
 | a `break` in such a loop | the reason `break_of_two_loops`, which refuses the method | The reason can go, so these methods get accepted. |
 | `0x1f`, `2x`, `≤`, `@inbounds` and a text above a definition | none, because the converter reads the values and the calls that Julia makes of them | nothing |
 
-**How often the converter writes the `return` of step 2.** The count is of 2026-12-27, over the 1,065 files of `source/` and `package/` of the editor. It reads the lines and their indents and not the tree, so it is no exact number. It has the 8,231
-functions with `function` and the 682 closures with more than one line, and each branch of a last `if` or `try` counts alone. 415 places end with a `return` of the author, and 79 with a `throw`. The converter writes the end of the others:
-
-| The last statement in the source | Places | What the converter writes today |
-|---|---|---|
-| a call | 3,465 | `return` before it; for `push!(items, x)` (52 places) the call and then `return items`; for `print` and `show` (71) the call and then `return nothing` |
-| a name, a literal, an operation or a tuple | 2,711 | `return` before it |
-| `a ? b : c` | 1,135 | an `if` with a `return` in each branch, which needs step 3 too |
-| `nothing` | 877 | `return nothing` |
-| a macro, such as `@reference_case` | 183 | the code that the macro makes, with a `return` in each path |
-| `a && b`, `a \|\| b` | 173 | `return a && b`, or an `if` with a `return` in each branch when `b` has an effect |
-| a loop | 119 | a line `return nothing` behind it |
-| an assignment | 62 | a line `return name` behind it |
-| an `if` without `else` | 18 | an `else` with `return nothing` |
-
-A `return` without a value stands in 227 other places, and the converter writes `return nothing`.
-
-**The open point of step 2** is `push!`, which gives no value in Giulia, and its array in Julia. Without a rule for it, a function that ends with `push!(items, x)` gives no value after step 2 either, and the converter keeps its `return items`.
+**The converter keeps its goal `return`** for the last statement (`write_goal!`), because a method gives a value only with `return`.
 
 ## 7. What is not in this plan
 
 | Form | Why | Where |
 |---|---|---|
+| the last value of a function as its result | a decision of the owner, 2026-12-22 and 2026-12-29 | [decision 242](../../documentation/design/architecture-decisions.md#242-one-expression-gives-its-value-and-a-block-of-lines-gives-a-value-only-with-return) |
 | code at the top level | a decision of the owner, 2026-12-16 | [the smallest language](../done/the-smallest-language-runs-the-whole-cycle.md) |
 | a type with its own `where`, such as `Vector{T} where {T<:Item}` | It is a new kind of type, and the operators `<:` and `==` of types need it. The editor does not have it, and the packages have it 752 times. `Vector{<:Item}` works. | no plan |
 | `[f(x) for x in items]`, `1:3` as a value, `f(items...)`, `Dict`, `f.(items)`, `=>` | They need new values. | [the values of Julia](the-language-gets-the-values-of-julia.md) |
@@ -486,6 +486,4 @@ A `return` without a value stands in 227 other places, and the converter writes 
 ## 8. Risks
 
 - **Two ways to write one thing.** An agent now chooses, and two agents can write one function in two forms. A merge then sees a conflict when both changed the function, as for a comment today. The note keeps the rest of the system out of it.
-- **An agent forgets a `return` and gets no message.** Today `nothing uses this value` and `a path ends without return` find this mistake. After step 2, a wrong result type or a test finds it, as in Julia. A written result type makes it an error at the edit again.
-- **A result that nobody asked for.** A function that ends with a call then depends on the result type of this call. So an edit of that type checks the function again.
 - **The branches of today.** Many open branches change the parser, the checker or the fields. So each step starts from a `main` that has them.

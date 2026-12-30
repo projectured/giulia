@@ -5,12 +5,14 @@ function Base.:(|>)(value, f)
     return f(value)
 end
 
-function identity₆₈₇₂(value)
+function identity₆₈₇₂(value::T)::T where {T}
     return value
 end
 
+function any₆₈₇₃ end
+
 # One of two values. A call computes both of them, as in Julia.
-function ifelse₉₆₁₂(condition::Bool, first::A, other::B)::Union{A,B} where {A, B}
+function ifelse₉₆₃₁(condition::Bool, first::A, other::B)::Union{A,B} where {A, B}
     if condition
         return first
     end
@@ -231,7 +233,7 @@ function findnext₈₂₅₂(test::F, items::A, place::Int)::Union{Nothing,Int}
 end
 
 # The place of the last item at a place or before it for which the test is `true`, or `nothing`.
-function findprev₉₄₇₉(test::F, items::A, place::Int)::Union{Nothing,Int} where {F<:Function,
+function findprev₉₆₁₀(test::F, items::A, place::Int)::Union{Nothing,Int} where {F<:Function,
         A<:AbstractVector}
     next = place
     while next >= 1
@@ -404,7 +406,7 @@ function minimum₇₂₀₁(items::I)::Any where {I}
 end
 
 # The result that `choose`, which is `max` or `min`, takes from the results of a function for the items.
-function choose_item₉₆₂₉(choose::C, measure::F, items::I, init)::Any where {C, F, I}
+function choose_item₉₆₃₂(choose::C, measure::F, items::I, init)::Any where {C, F, I}
     chosen = init
     is_empty = init === use_first_item
     for item in items
@@ -422,7 +424,7 @@ function choose_item₉₆₂₉(choose::C, measure::F, items::I, init)::Any whe
 end
 
 # The smallest and the largest item, or the smallest and the largest result of a function for the items.
-function extrema₉₆₁₃(items::A) where {A<:Union{AbstractVector,NamedTuple,Tuple}}
+function extrema₉₆₃₃(items::A) where {A<:Union{AbstractVector,NamedTuple,Tuple}}
     check_not_empty(length(items))
     least = items[1]
     largest = items[1]
@@ -433,7 +435,7 @@ function extrema₉₆₁₃(items::A) where {A<:Union{AbstractVector,NamedTuple
     return (least, largest)
 end
 
-function extrema₉₆₁₃(measure::F, items::A)::Tuple{Any,Any} where {F,
+function extrema₉₆₃₃(measure::F, items::A)::Tuple{Any,Any} where {F,
         A<:Union{AbstractVector,NamedTuple,Tuple}}
     check_not_empty(length(items))
     least = measure(items[1])
@@ -446,7 +448,7 @@ function extrema₉₆₁₃(measure::F, items::A)::Tuple{Any,Any} where {F,
     return (least, largest)
 end
 
-function extrema₉₆₁₃(measure::F, items::I)::Tuple{Any,Any} where {F, I}
+function extrema₉₆₃₃(measure::F, items::I)::Tuple{Any,Any} where {F, I}
     results = Any[]
     for item in items
         push!(results, measure(item))
@@ -454,7 +456,7 @@ function extrema₉₆₁₃(measure::F, items::I)::Tuple{Any,Any} where {F, I}
     return extrema(results)
 end
 
-function extrema₉₆₁₃(items::I)::Tuple{Any,Any} where {I}
+function extrema₉₆₃₃(items::I)::Tuple{Any,Any} where {I}
     return extrema(identity, items)
 end
 

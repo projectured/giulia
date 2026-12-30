@@ -51,52 +51,52 @@ function zero₇₁₉₂(::Type{Unsigned})::UInt64
 end
 
 # The number 1 of a type of numbers. A text has the empty text, which changes no text in a `*`.
-function one₉₆₀₅(::Type{N})::N where {N<:Number}
+function one₉₆₂₂(::Type{N})::N where {N<:Number}
     return convert(N, 1)::N
 end
 
-function one₉₆₀₅(number::N)::N where {N<:Number}
+function one₉₆₂₂(number::N)::N where {N<:Number}
     return convert(N, 1)::N
 end
 
-function one₉₆₀₅(::Type{Bool})::Bool
+function one₉₆₂₂(::Type{Bool})::Bool
     return true
 end
 
-function one₉₆₀₅(number::Bool)::Bool
+function one₉₆₂₂(number::Bool)::Bool
     return true
 end
 
-function one₉₆₀₅(::Type{AbstractFloat})::Float64
+function one₉₆₂₂(::Type{AbstractFloat})::Float64
     return 1.0
 end
 
-function one₉₆₀₅(::Type{Unsigned})::UInt64
+function one₉₆₂₂(::Type{Unsigned})::UInt64
     return UInt64(1)
 end
 
-function one₉₆₀₅(::Type{S})::String where {S<:AbstractString}
+function one₉₆₂₂(::Type{S})::String where {S<:AbstractString}
     return ""
 end
 
-function one₉₆₀₅(text::S)::String where {S<:AbstractString}
+function one₉₆₂₂(text::S)::String where {S<:AbstractString}
     return ""
 end
 
 # The number as a float, or the type of this float.
-function float₉₆₀₆(number::N)::Float64 where {N<:Integer}
+function float₉₆₂₃(number::N)::Float64 where {N<:Integer}
     return Float64(number)
 end
 
-function float₉₆₀₆(number::N)::N where {N<:AbstractFloat}
+function float₉₆₂₃(number::N)::N where {N<:AbstractFloat}
     return number
 end
 
-function float₉₆₀₆(::Type{N}) where {N<:Integer}
+function float₉₆₂₃(::Type{N}) where {N<:Integer}
     return Float64
 end
 
-function float₉₆₀₆(::Type{N}) where {N<:AbstractFloat}
+function float₉₆₂₃(::Type{N}) where {N<:AbstractFloat}
     return N
 end
 
@@ -115,6 +115,8 @@ end
 function floor₂₈(::Type{Int}, number::Int)::Int
     return number
 end
+
+function eltype₇₁₉₃ end
 
 # The type that a type gives its items. A type without items has `Any`, as in Julia.
 function eltype₇₁₉₃(::Type{T}) where {T}
@@ -309,11 +311,11 @@ function sizeof₈₈₆₁(items::Vector{N})::Int where {N<:Union{Bool,Char,Flo
 end
 
 # The number with its bytes in the other order.
-function bswap₉₆₀₇(number::N)::N where {N<:Union{Bool,Int8,UInt8}}
+function bswap₉₆₂₄(number::N)::N where {N<:Union{Bool,Int8,UInt8}}
     return number
 end
 
-function bswap₉₆₀₇(number::N)::N where {N<:Union{Int,Int16,Int32,UInt16,UInt32,UInt64}}
+function bswap₉₆₂₄(number::N)::N where {N<:Union{Int,Int16,Int32,UInt16,UInt32,UInt64}}
     rest = number
     result = convert(N, 0)::N
     last_byte = convert(N, 255)::N

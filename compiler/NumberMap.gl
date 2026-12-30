@@ -50,3 +50,39 @@ function set_value!(map::NumberMap, key::Int, value::Int)
         end
     end
 end
+
+# Add a number to a list when `known` does not have it yet. A list with many numbers needs this map, because `add_number!` looks at each number of the list.
+function add_unknown_number!(numbers::Vector{Int}, known::NumberMap, number::Int)
+    if find_value(known, number) == 0
+        set_value!(known, number, 1)
+        push!(numbers, number)
+    end
+end
+
+# Some numbers for each slot, such as its callers.
+struct SlotLists
+    places::NumberMap                        # the place of a slot in `lists`, or 0
+    lists::Vector{Vector{Int}}
+end
+
+function make_slot_lists()
+    return SlotLists(make_number_map(), Vector{Int}[])
+end
+
+function add_to_slot_list!(slots::SlotLists, slot::Int, number::Int)
+    place = find_value(slots.places, slot)
+    if place == 0
+        push!(slots.lists, Int[])
+        place = length(slots.lists)
+        set_value!(slots.places, slot, place)
+    end
+    push!(slots.lists[place], number)
+end
+
+function get_slot_list(slots::SlotLists, slot::Int)
+    place = find_value(slots.places, slot)
+    if place == 0
+        return Int[]
+    end
+    return slots.lists[place]
+end

@@ -2,7 +2,7 @@
 #
 # The number of a closure is its place among the closures of the tree of its method, in the order of the text. A closure in another closure has a
 # number in the method too. The code of a closure has a slot of its own, such as `Closure {1, f(Int)}(Any)`: the type of the closure, and the types that
-# its arguments have in the text.
+# its arguments have in the text. In a list from a rule such as `(f(x) for x in items)`, the text gives `x` no type, and the slot has the type of the items.
 #
 # A closure with keywords has a code for each set of keywords that a call gives, as `Closure {1, f(Int)}(Any; size::Int)`, where each keyword has its type of the text. The code
 # gives each other keyword its default value before the block. In `Closure {1, f(Int)}(Any; ...::NamedTuple)`, only the run knows the names, and the code finds each keyword
@@ -16,11 +16,16 @@ function is_closure_slot(names::TextTable, slot::Int)
     return starts_with(text, CLOSURE_TYPE_START) && get_byte(text, ncodeunits(text)) == 41
 end
 
-# The slot of the code of a closure with a type, for a call with all values and all keywords.
-function make_closure_slot(names::TextTable, type::Int, closure::Node)
+# The slot of the code of a closure with a type, for a call with all values and all keywords. An argument has the type `item_type` when the text gives it none: `Any`, or the type of the items
+# for the closure of a list from a rule such as `(f(x) for x in items)`.
+function make_closure_slot(names::TextTable, type::Int, closure::Node, item_type::Int)
     types = Int[]
     for argument in list_placed_arguments(closure)
-        push!(types, argument.children[1].name)
+        if argument.children[1].name == NAME_ANY
+            push!(types, item_type)
+        else
+            push!(types, argument.children[1].name)
+        end
     end
     keywords = Int[]
     keyword_types = Int[]
@@ -40,6 +45,21 @@ function list_placed_arguments(closure::Node)
         end
     end
     return arguments
+end
+
+# Whether a closure of the text has the code for values of some types. A call can leave out the arguments with a default value.
+function fits_closure_slot(names::TextTable, types::Vector{Int}, closure::Node)
+    arguments = list_placed_arguments(closure)
+    if length(types) < count_required_arguments(names, closure) || length(types) > length(arguments)
+        return false
+    end
+    for index in 1:length(types)
+        written = arguments[index].children[1].name
+        if written != types[index] && written != NAME_ANY
+            return false
+        end
+    end
+    return true
 end
 
 # The slot of the code of a closure for a call with the first `count` values, from the slot for all values. The code gives each other argument its default value.
@@ -98,6 +118,105 @@ function keeps_selected_types(program::Program, slot::Int)
     end
     tree = make_closure_tree(program, slot)
     return tree.kind == NODE_FUNCTION && find_unknown_use(names, tree.children[3]) != 0
+end
+
+# ---------------------------------------------------------------------------------------------------------------- the place of a closure
+
+# In Julia, all codes of a method give a closure of its text one type. Here the type of a closure names the code that makes it, so one closure of the text can have many types. `===`, `==`,
+# `isequal` and `objectid` of two such closures follow Julia: they ask for the place of the closure in the text, for the type parameters that it uses, and for the values that it holds.
+
+# Whether the method of a closure can have more than one code: a method with type parameters, and one of `getproperty` or `setproperty!`, which can have a code for each name.
+function has_closure_place(names::TextTable, type::Int)
+    if !is_closure_type(names, type)
+        return false
+    end
+    method = get_closure_method(names, type)
+    text = get_text(names, method)
+    return is_exact_slot(names, method) || starts_with(text, GETPROPERTY_START) || starts_with(text, SETPROPERTY_START)
+end
+
+# Whether a type is that of such a closure, or has one in its braces, as in `Filter{Closure {1, f(Any) where {Int}}}`.
+function names_placed_closure(names::TextTable, type::Int)::Bool
+    if is_closure_type(names, type)
+        return has_closure_place(names, type)
+    elseif !is_union_type(names, type) && has_braces(names, type)
+        for part in get_type_arguments(names, type)
+            if names_placed_closure(names, get_part_type(names, part))
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# Whether two values of two different exact types can be the same for `===`, because the types name one closure of the text in two codes of its method.
+function can_have_same_place(program::Program, type::Int, other::Int)::Bool
+    names = program.names
+    if is_closure_type(names, type) || is_closure_type(names, other)
+        return has_closure_place(names, type) && has_closure_place(names, other) && describe_closure_type(names, type) == describe_closure_type(names, other)
+    elseif is_union_type(names, type) || is_union_type(names, other) || !has_braces(names, type) || !has_braces(names, other) || is_pointer_type(program, type) || is_pointer_type(program, other)
+        return false
+    end
+    return get_type_name(names, type) == get_type_name(names, other) && names_placed_closure(names, type) && names_placed_closure(names, other)
+end
+
+# The places of the type parameters that the text of a closure uses, among those of its method. In Julia, the type of the closure has each of them.
+function list_used_parameters(program::Program, type::Int)
+    names = program.names
+    places = Int[]
+    method = ask_tree(program, get_general_slot(names, get_closure_method(names, type)))
+    if method.kind != NODE_FUNCTION || !has_type_parameters(method)
+        return places
+    end
+    uses = scan_closures(names, method).uses
+    number = get_closure_number(names, type)
+    parameters = get_type_parameters(method)
+    for index in 1:length(parameters)
+        if number <= length(uses) && uses_parameter(names, uses[number].closure, parameters[index])
+            push!(places, index)
+        end
+    end
+    return places
+end
+
+# Whether a tree names a type parameter.
+function uses_parameter(names::TextTable, node::Node, parameter::Node)::Bool
+    if names_type_in_tree(node) && replace_parameters(names, node.name, [parameter], [NAME_NOTHING_TYPE]) != node.name
+        return true
+    end
+    for child in node.children
+        if uses_parameter(names, child, parameter)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a value of a type holds the list of the types that a selection found, in itself or in a field that lies in it: a closure of a general code that uses a type parameter.
+function holds_selected_types(program::Program, type::Int)::Bool
+    names = program.names
+    if is_plain_or_address(names, type) || is_pointer_type(program, type)
+        return false
+    end
+    layout = ask_layout(program, type)
+    if is_closure_type(names, type) && count_closure_fields(names, layout) < length(layout.field_types)
+        return true
+    end
+    for field_type in layout.field_types
+        if holds_selected_types(program, field_type)
+            return true
+        end
+    end
+    return false
+end
+
+# The number of the variables in the layout of a closure, without the list of the types of the call.
+function count_closure_fields(names::TextTable, layout::Layout)
+    count = length(layout.field_names)
+    if count > 0 && get_text(names, layout.field_names[count]) == SELECTED_TYPES_FIELD
+        return count - 1
+    end
+    return count
 end
 
 # The layout of a function without a used value. A function with a name has it, and a closure adds its variables.
@@ -320,7 +439,9 @@ end
 # Add the variables that the block of a scope assigns, when the scopes around it do not have them.
 function open_scan_scope!(scan::ClosureScan, block::Node)
     assigned = Int[]
-    collect_scope_names!(assigned, scan.names, block)
+    for statement in block.children
+        collect_scope_names!(assigned, scan.names, statement)
+    end
     for name in assigned
         if find_scan_variable(scan, name) == 0
             add_scan_variable!(scan, name, 0)
@@ -339,8 +460,10 @@ function collect_scope_names!(found::Vector{Int}, names::TextTable, node::Node)
     if node.kind == NODE_FOR || node.kind == NODE_WHILE
         collect_scope_names!(found, names, get_loop_values(node))
         return
-    elseif node.kind == NODE_TRY
+    elseif node.kind == NODE_TRY || node.kind == NODE_LET || is_let_block(node)
         return
+    elseif node.kind == NODE_LOCAL
+        collect_local_names!(found, names, node)
     elseif node.kind == NODE_CLOSURE
         if node.name != 0
             add_name!(found, node.name)
@@ -353,12 +476,6 @@ function collect_scope_names!(found::Vector{Int}, names::TextTable, node::Node)
     end
     for child in node.children
         collect_scope_names!(found, names, child)
-    end
-end
-
-function add_name!(found::Vector{Int}, name::Int)
-    if !has_number(found, name)
-        push!(found, name)
     end
 end
 
@@ -402,7 +519,7 @@ function scan_node!(scan::ClosureScan, node::Node)
             scan.scope = node.children[index].number
             open_branch!(scan)
             open_scan_scope!(scan, node.children[index])
-            if index == 2 && node.name != 0
+            if index == 2 && get_caught_name(scan.names, node) != 0
                 if find_scan_variable(scan, node.name) == 0
                     add_scan_variable!(scan, node.name, 0)
                 end
@@ -420,6 +537,30 @@ function scan_node!(scan::ClosureScan, node::Node)
             scan_node!(scan, part)
             pop!(scan.branches)
         end
+        return
+    elseif node.kind == NODE_LET
+        scan_node!(scan, make_let_block(scan.names, node))
+        return
+    elseif node.kind == NODE_LOCAL && node.name == 0
+        scan_node!(scan, make_local_block(scan.names, node))
+        return
+    elseif node.kind == NODE_LOCAL
+        # The new variable hides an older one with its name up to the end of the scope.
+        add_scan_variable!(scan, node.name, 0)
+        if length(node.children) > 0
+            scan.types[length(scan.types)] = node.children[1]
+        end
+        return
+    elseif is_let_block(node)
+        count = length(scan.visible)
+        scope = scan.scope
+        scan.scope = node.number
+        open_scan_scope!(scan, node)
+        for child in node.children
+            scan_node!(scan, child)
+        end
+        close_scan_scope!(scan, count)
+        scan.scope = scope
         return
     elseif node.kind == NODE_CLOSURE
         scan_closure!(scan, node)
@@ -662,10 +803,9 @@ function make_closure_tree(program::Program, slot::Int)
     use = scan.uses[number]
     closure = use.closure
     placed = list_placed_arguments(closure)
-    positional = get_positional_slot(names, slot)
-    count = length(get_slot_types(names, positional))
-    if count < count_required_arguments(names, closure) || count > length(placed) || !takes_slot_keywords(names, closure, slot) ||
-       make_shorter_slot(names, get_positional_slot(names, make_closure_slot(names, type, closure)), type, count) != positional
+    types = get_slot_types(names, get_positional_slot(names, slot))
+    count = length(types)
+    if !fits_closure_slot(names, types, closure) || !takes_slot_keywords(names, closure, slot)
         return make_node(NODE_NONE, 0, Node[])
     end
     value = get_number!(names, CLOSURE_VALUE)
@@ -675,7 +815,9 @@ function make_closure_tree(program::Program, slot::Int)
     for argument in placed
         place = length(arguments) + length(defaults)
         name = get_argument_name(names, argument, place)
-        if place <= count
+        if place <= count && argument.children[1].name == NAME_ANY
+            push!(arguments, make_node(NODE_TYPED_NAME, name, [make_node(NODE_NAME, types[place], Node[])]))
+        elseif place <= count
             push!(arguments, make_node(NODE_TYPED_NAME, name, [argument.children[1]]))
         else
             push!(defaults, make_placed_default(name, argument))

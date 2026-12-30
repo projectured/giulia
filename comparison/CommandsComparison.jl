@@ -28,6 +28,20 @@ const COMMAND_FUNCTIONS = raw"""
             return string("throws ", sprint(showerror, exception))
         end
     end
+    # The three variables of the comparison in the order of a loop over the environment, and whether the count and a dictionary of it agree with the loop.
+    function list_own_variables()::Vector{String}
+        found = String[]
+        dictionary = Dict{String,String}(ENV)
+        count = 0
+        for (name, value) in ENV
+            count = count + 1
+            if startswith(name, "GIULIA_") && ncodeunits(name) == 8
+                push!(found, string(name, "=", value, dictionary[name] == value))
+            end
+        end
+        push!(found, string(count == length(ENV)))
+        return found
+    end
     function read_if_there(path::String)::String
         if isfile(path)
             return repr(read(path, String))
@@ -419,7 +433,11 @@ function write_environment_case(random)
         rand(random) < 0.5 && (call = "withenv(() -> $call, $(make_pairs(1:3)))")
         rand(random) < 0.2 && (call = "withenv(() -> $call, $(make_pairs(1:2)))")
         push!(lines, add_line(call))
+        name = "\"GIULIA_$(rand(random, "ABC"))\""
+        push!(lines, rand(random, ["delete!(ENV, $name)", "ENV[$name] = $(repr(make_text(random, WORD_PIECES, 0:3)))"]), add_line(rand(random, ["list_own_variables()", "withenv(list_own_variables, $(make_pairs(1:3)))"])))
     end
+    # The process of stock Julia stays for the next functions.
+    append!(lines, ("delete!(ENV, \"GIULIA_$letter\")" for letter in "ABC"))
     return lines
 end
 

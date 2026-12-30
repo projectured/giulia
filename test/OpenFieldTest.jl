@@ -492,3 +492,23 @@ const FIELD_WRITES = [
         @test (type, write, result.outcome, result.text) == (type, write, Giulia.passed, "written")
     end
 end
+
+"A program with structs that have type parameters and a field with the same name, and a use of this field for each one."
+make_pages(count) = join("struct Page$index{A,B}\n    title::A\n    size::B\nend\nfunction read_title_$index(page::Page$index)\n    return page.title\nend\n" for index in 1:count)
+
+# Each value of the type `Page1` has the struct `Page1`. So the work for a use of its field does not grow with the number of the structs that have a field with the same name.
+@testset "the question about a field of a struct with type parameters reads no other struct" begin
+    for (name, type) in ("title(Page1)" => "Any", "title(Page1{<:Integer,Int})" => "Integer", "color(Page1)" => "")
+        read_counts = map((5, 40)) do count
+            program = ask_about(make_pages(count))
+            answer = get_answer(program, Compiler.ASK_FIELD, name)
+            question = program.questions[Compiler.get_question!(program, Compiler.ASK_FIELD, Compiler.get_number!(program.names, name))]
+            asked = [program.names.texts[program.questions[number].name] for number in question.reads[1:2:end]]
+            @test (name, filter(contains(r"Page(?!1\b)"), asked)) == (name, [])
+            @test (name, startswith(answer, "$(length(type)):$type")) == (name, true)
+            free_program!(program)
+            return length(asked)
+        end
+        @test (name, allequal(read_counts), read_counts[1] <= 10) == (name, true, true)
+    end
+end
