@@ -5042,7 +5042,7 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return NAME_NOTHING
     elseif node.name == NAME_REPR
         return find_repr_type!(checker, node)
-    elseif node.name >= NAME_SHOWN && node.name <= NAME_NEEDED_TYPE
+    elseif node.name >= NAME_SHOWN && node.name <= NAME_SHORT
         return find_shown_type!(checker, node, find_argument_types!(checker, node))
     elseif node.name == NAME_APPEND_TEXT
         check_type_of!(checker, node.children[1], get_vector_type(checker.program.names, NAME_UINT8), user)
@@ -5095,14 +5095,14 @@ function find_joined_text_type!(checker::FunctionChecker, node::Node)
 end
 
 # `show(io, x)` of a plain value is a call of `write(io, text)`, and that of each other value calls the method that `ASK_SELECTION` names. The node becomes this
-# call without its result. A `Bool` and a `Float32` show their type only where it is not known, so their print is a call too.
+# call without its result. A `Bool` and a `Float32` show their type only where it is not known, so their print is a call too, and so is that of a float to an output that can have the key `:compact`.
 function find_show_type!(checker::FunctionChecker, node::Node)
     types = find_argument_types!(checker, node)
     if has_number(types, 0) || !check_output!(checker, node.children[1], types[1], "`show` needs an `IO` first, as in `show(io, value)`, ")
         return NAME_NOTHING
     end
     part = make_shown_part(checker, node.children[2], types[2])
-    if part.kind == NODE_NONE || types[2] == NAME_BOOL || types[2] == NAME_FLOAT32
+    if part.kind == NODE_NONE || types[2] == NAME_BOOL || types[2] == NAME_FLOAT32 || types[2] == NAME_FLOAT64 && can_meet(checker.program, types[1], NAME_IO_CONTEXT)
         call = make_inner_node(node, NODE_CALL, NAME_SHOW, node.children)
         call.type = find_print_method_type!(checker, call, types)
     else
@@ -5440,11 +5440,12 @@ function find_print_type!(checker::FunctionChecker, node::Node)
         push!(part_types, NAME_STRING)
     end
     is_plain = is_subtype(checker.program, types[1], NAME_IO)
+    has_keys = can_meet(checker.program, types[1], NAME_IO_CONTEXT)
     for type in part_types
         if type == 0
             return NAME_NOTHING
         end
-        is_plain = is_plain && is_text_part(type)
+        is_plain = is_plain && is_text_part(type) && !(is_float_type(type) && has_keys)
     end
     if !is_plain
         values = [node.children[1]]

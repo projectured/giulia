@@ -1073,9 +1073,11 @@ end
 | `Base.get(io, key, default)` | the value of the key, with the type `Any`. An output without keys gives `default`. |
 | `repr(value; context = io)` | the text of `show` with the keys of `io`. `nothing` stands for no keys. |
 
-- **Two keys have a meaning for the print of the language,** as in Julia. With `:limit => true`, an array shows only its first and its last elements. `:typeinfo` is the type that the reader of the text knows already, so
+- **Three keys have a meaning for the print of the language,** as in Julia. With `:limit => true`, an array shows only its first and its last elements. `:typeinfo` is the type that the reader of the text knows already, so
   `[1.5f0]` prints as `Float32[1.5]`. The print of an array sets it for its elements.
-- **`:compact` changes nothing** in the print of the language. In Julia, a float then has fewer digits. An own `show` can read it, as each other key.
+- **With `:compact => true`, a float has at most 6 digits,** as in Julia: `1.23456789` prints as `1.23457`, `1234567.0` as `1.23457e6`, and `1.0e10` stays as it is. `show` of a `Float32` then has no `f0`, so `1.5f0` shows as `1.5`.
+  Each array, tuple, struct, dictionary, set and pair gives the key to its parts, and none sets it. A pair shows as `1=>2`. A text with `$`, `string(…)` and `repr(value)` have no output, so their floats always have all their digits.
+  An own `show` can read the key, as each other key.
 - **`get`, `take!` and `sprint` without the `Base.`** are functions of the [library](../library/library.md#what-it-has).
 
 ## The text of an exception

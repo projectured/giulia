@@ -134,8 +134,24 @@ static bool is_multiple_of_power_of_five(uint64_t x, int64_t p) {
 
 static bool is_multiple_of_power_of_two(uint64_t x, int64_t p) { return (x & (((uint64_t)1 << p) - 1)) == 0; }
 
-// `reduce_shortest` of Julia for a `Float64`: the digits and the exponent of ten of the shortest decimal that reads back as `f`.
-static uint64_t reduce_double(double f, int64_t *exponent10) {
+// The end of `reduce_shortest` of Julia for at most six digits: it takes the last digits away, rounds, and takes the zeros at the end away. `round_up` and `is_exact` say
+// what the digits behind `digits` are: whether they round it up, and whether they are all zero.
+enum { LARGEST_SHORT_DIGITS = 999999 };
+static RARE uint64_t shorten_digits(uint64_t digits, bool round_up, bool is_exact, int64_t *exponent10) {
+    while (digits > LARGEST_SHORT_DIGITS) {
+        uint64_t digit = digits % 10;
+        digits /= 10;
+        round_up = is_exact && digits % 2 == 0 ? digit > 5 : digit >= 5;
+        is_exact &= digit == 0;
+        ++*exponent10;
+    }
+    digits += round_up;
+    for (; digits % 10 == 0; digits /= 10) ++*exponent10;
+    return digits;
+}
+
+// `reduce_shortest` of Julia for a `Float64`: the digits and the exponent of ten of the shortest decimal that reads back as `f`, or with `is_short` of one with at most six digits.
+static uint64_t reduce_double(double f, bool is_short, int64_t *exponent10) {
     uint64_t uf;
     memcpy(&uf, &f, sizeof uf);
     uint64_t m = uf & 0xfffffffffffff, mf = ((uint64_t)1 << 52) | m;
@@ -143,6 +159,7 @@ static uint64_t reduce_double(double f, int64_t *exponent10) {
     if (!(ef > 0 || ef < -52 || (mf & (((uint64_t)1 << -ef) - 1)) != 0)) {
         uint64_t b = mf >> -ef;
         e10 = 0;
+        if (is_short && b > LARGEST_SHORT_DIGITS) b = shorten_digits(b, false, true, &e10);
         while (b % 10 == 0) {
             b /= 10;
             e10++;
@@ -198,7 +215,7 @@ static uint64_t reduce_double(double f, int64_t *exponent10) {
             e10++;
         }
         if (a_allzero) {
-            while (a % 10 == 0) {
+            while (a % 10 == 0 || (is_short && b >= LARGEST_SHORT_DIGITS)) {
                 b_allzero &= b_lastdigit == 0;
                 b_lastdigit = (uint8_t)(b % 10);
                 a /= 10;
@@ -228,11 +245,12 @@ static uint64_t reduce_double(double f, int64_t *exponent10) {
         roundup = b == a || roundup;
     }
     *exponent10 = e10;
+    if (is_short && b > LARGEST_SHORT_DIGITS) return shorten_digits(b, roundup, b_allzero, exponent10);
     return b + roundup;
 }
 
 // `reduce_shortest` of Julia for a `Float32`, which computes with 32 bits.
-static uint32_t reduce_single(float f, int64_t *exponent10) {
+static uint32_t reduce_single(float f, bool is_short, int64_t *exponent10) {
     uint32_t uf;
     memcpy(&uf, &f, sizeof uf);
     uint32_t m = uf & 0x7fffff, mf = ((uint32_t)1 << 23) | m;
@@ -240,6 +258,7 @@ static uint32_t reduce_single(float f, int64_t *exponent10) {
     if (!(ef > 0 || ef < -23 || (mf & (((uint32_t)1 << -ef) - 1)) != 0)) {
         uint32_t b = mf >> -ef;
         e10 = 0;
+        if (is_short && b > LARGEST_SHORT_DIGITS) b = shorten_digits(b, false, true, &e10);
         while (b % 10 == 0) {
             b /= 10;
             e10++;
@@ -302,7 +321,7 @@ static uint32_t reduce_single(float f, int64_t *exponent10) {
             e10++;
         }
         if (a_allzero) {
-            while (a % 10 == 0) {
+            while (a % 10 == 0 || (is_short && b >= LARGEST_SHORT_DIGITS)) {
                 b_allzero &= b_lastdigit == 0;
                 b_lastdigit = (uint8_t)(b % 10);
                 a /= 10;
@@ -332,6 +351,7 @@ static uint32_t reduce_single(float f, int64_t *exponent10) {
         roundup = b == a || roundup;
     }
     *exponent10 = e10;
+    if (is_short && b > LARGEST_SHORT_DIGITS) return shorten_digits(b, roundup, b_allzero, exponent10);
     return b + roundup;
 }
 
@@ -351,8 +371,8 @@ static size_t write_text(char *bytes, size_t place, const char *text) {
 
 // Write the text of a float, as `writeshortest` of Julia with `hash` and without a precision, and return its size. With `is_single`, `value`
 // is a `Float32`. `is_typed` adds `f0` or `32` to a `Float32`, as `show` does where the type is not known. `exponent_mark` is `e`, or `f`
-// for `show` of a `Float32`. The text has at most 32 bytes.
-size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark) {
+// for `show` of a `Float32`. `is_short` keeps at most six digits. The text has at most 32 bytes.
+size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark, bool is_short) {
     size_t place = 0;
     const char *type_end = is_typed && is_single ? "f0" : "";
     if (value == 0) {
@@ -367,7 +387,7 @@ size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed
     }
     pthread_once(&tables_once, make_tables);
     int64_t nexp;
-    uint64_t output = is_single ? reduce_single((float)value, &nexp) : reduce_double(value, &nexp);
+    uint64_t output = is_single ? reduce_single((float)value, is_short, &nexp) : reduce_double(value, is_short, &nexp);
     if (signbit(value)) bytes[place++] = '-';
     int64_t olength = 1;
     for (uint64_t rest = output; rest >= 10; rest /= 10) olength++;

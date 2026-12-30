@@ -2935,7 +2935,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         return add_field_call_steps!(facts, checker, node)
     elseif name == NAME_STRING_CALL
         return add_joined_text_steps!(facts, checker, node)
-    elseif name == NAME_SHOWN || name == NAME_TYPE_NAME || name == NAME_CALL_NAME || name == NAME_PART_NAME || name == NAME_ASK || name == NAME_PART || name == NAME_PART_TYPE
+    elseif name == NAME_SHOWN || name == NAME_SHORT || name == NAME_TYPE_NAME || name == NAME_CALL_NAME || name == NAME_PART_NAME || name == NAME_ASK || name == NAME_PART || name == NAME_PART_TYPE
         return add_shown_steps!(facts, checker, node)
     elseif name == NAME_NEEDED_TYPE
         add_shown_steps!(facts, checker, node)

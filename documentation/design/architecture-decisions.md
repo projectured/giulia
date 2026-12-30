@@ -7456,3 +7456,18 @@ the result still holds. For this test, the first edit needed 52 s, and each late
 - **Rejected: the store keeps each description.** The first edit then still needs 52 s, and the store grows by some hundred MB.
 - **Rejected: a lower limit for the names of one run.** Giulia then stops programs that run today, and some seconds for each request stay.
 - **Shown by:** "a result stays when its run makes types whose names have 256 KB, and with longer names the test runs again" in [GeneralAnswerServerTest.jl](../../test/GeneralAnswerServerTest.jl), in both servers, with names of 261,969 and 278,338 bytes.
+
+## 348. The key `:compact` makes the text of a float short
+
+**Built** ([FloatText.c](../../runtime/FloatText.c), [LanguagePrint.gl](../../compiler/LanguagePrint.gl), [Checker.gl](../../compiler/Checker.gl)). **The owner** said on 2026-12-30 "Yes", to the question whether a float has at most 6 digits when the output asks for `:compact`, as in Julia.
+The design is a proposal of the assistant.
+
+Before, only an own `show` could read the key, and `print(IOContext(io, :compact => true), 1.23456789)` wrote all the digits. A table of DataFrames asks for the key in each cell.
+
+- **The text is that of Julia:** at most 6 digits for a `Float64` and a `Float32` in `print` and in `show`, and no `f0` in the `show` of a `Float32`. Each kind of value gives the key to its parts, and none sets it.
+- **Only an output that can have keys is asked.** A float that goes to an `IOBuffer`, to the standard output or into a text has the same code as without this decision. A `print` with many values asks one time.
+- **The runtime makes the digits short,** between the search for the shortest digits and their text. One function writes each float, so the print of an exception and the comparison of the tests also use it.
+- **Rejected: a rule in the library,** as `show(io, value)` with `round(value; sigdigits = 6)`. The digits of Julia come from the shortest digits and not from the value, so some texts would differ in the last digit.
+- **Rejected: a refusal of the key.** A package that sets it would then need a change.
+- **Not a part of it:** the key also decides in Julia whether the name of a function has its module, and Julia throws a `TypeError` for a key whose value is no `Bool`.
+- **Shown by:** [CompactPrintTest.jl](../../test/CompactPrintTest.jl) with each kind of value and with random floats, and the random comparison `prints`, both beside stock Julia.

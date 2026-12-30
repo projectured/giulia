@@ -449,6 +449,7 @@ enum PartKind {
     PART_PRINTED_VALUE,                 // a plain value of an open type, as `print` writes it
     PART_CALL,                          // the name of the method with this slot, as a list of calls has it
     PART_CALL_TEXT,                     // a text with marks for the names of a call, as the machine wrote it for a `MethodError`
+    PART_SHORT_FLOAT64, PART_SHORT_FLOAT32, PART_SHORT_SHOWN_FLOAT32,       // the floats above with at most six digits, and without `f0`
     PART_PLACE_UNIT = 256               // times a place: the name of the part at this place of a tuple with names
 };
 typedef struct {
@@ -1326,7 +1327,7 @@ void free_answer_print(AnswerPrint *print);
 const Array *find_backtrace_calls(char **table, int64_t type, const char *place);
 // The shortest text of a float that reads back as the float, as `show` of Julia writes it with `is_typed`, and as `string` without it. A
 // `Float32` has the value of `value`, and its exponent comes after `exponent_mark`. The text has at most 32 bytes.
-size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark);
+size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark, bool is_short);
 // The 64 highest bits of 5^exponent.
 enum { LEAST_POWER_OF_FIVE = -291, MOST_POWER_OF_FIVE = 308 };
 uint64_t get_power_of_five(int64_t exponent);

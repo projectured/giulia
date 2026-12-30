@@ -901,7 +901,7 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         double number;
         memcpy(&number, value, sizeof number);
         char bytes[40];
-        put_bytes(printer, bytes, write_float_text(bytes, number, false, true, 'e'));
+        put_bytes(printer, bytes, write_float_text(bytes, number, false, true, 'e', false));
         break;
     }
     case VALUE_FLOAT32: {
@@ -909,7 +909,7 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         float number;
         memcpy(&number, value, sizeof number);
         char bytes[40];
-        put_bytes(printer, bytes, write_float_text(bytes, number, true, !is_known_type(printer, type, typeinfo), 'f'));
+        put_bytes(printer, bytes, write_float_text(bytes, number, true, !is_known_type(printer, type, typeinfo), 'f', false));
         break;
     }
     case VALUE_POINTER:

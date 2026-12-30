@@ -1464,6 +1464,9 @@ const PART_FUNCTION = 17                     # the name of the function whose ty
 const PART_PRINTED_VALUE = 18                # a plain value of an open type, as `print` writes it
 const PART_CALL = 19                         # the name of a method, by the number of its slot
 const PART_CALL_TEXT = 20                    # a text of the run process with marks for the names of a call
+const PART_SHORT_FLOAT64 = 21                # the three forms of a float for the key `:compact`: at most six digits, and no `f0` behind a `Float32`
+const PART_SHORT_FLOAT32 = 22
+const PART_SHORT_SHOWN_FLOAT32 = 23
 const PART_PLACE_UNIT = 256                  # times a place: the name of the part at this place of a tuple with names
 
 # `"$a: $b"` and `string(a, b)`. The run process joins the texts of the parts, which lie in `%parts`: for each one its kind and 8 bytes. All values
@@ -1547,6 +1550,11 @@ function add_part_words!(writer::LlvmWriter, values::Vector{Node}, words::Vector
             push!(words, write_value!(writer, value.children[1]))
             push!(kinds, make_number_text(PART_TEXT))
             push!(places, length(words))
+        elseif value.kind == NODE_CALL && value.name == NAME_SHORT
+            add_part_words!(writer, [value.children[1]], words, kinds)
+            is_short = write_value!(writer, value.children[2])
+            kind = pop!(kinds)
+            push!(kinds, add_value!(writer, ["select i1 ", is_short, ", i64 ", make_number_text(get_short_kind(kind)), ", i64 ", kind]))
         elseif is_shown_part(value)
             push!(words, write_shown_word!(writer, value))
             push!(kinds, write_shown_kind!(writer, value))
@@ -1558,6 +1566,16 @@ function add_part_words!(writer::LlvmWriter, values::Vector{Node}, words::Vector
     for index in 1:length(texts)
         words[places[index]] = write_part_word!(writer, NAME_STRING, write_made_text!(writer, texts[index], words[places[index]]))
     end
+end
+
+# The kind of a float with at most six digits, for the text of the kind that it has in full.
+function get_short_kind(kind::String)
+    if kind == make_number_text(PART_FLOAT64)
+        return PART_SHORT_FLOAT64
+    elseif kind == make_number_text(PART_FLOAT32)
+        return PART_SHORT_FLOAT32
+    end
+    return PART_SHORT_SHOWN_FLOAT32
 end
 
 # The call `%text(x)` with the value of `x`.
@@ -1605,9 +1623,9 @@ function is_whole_text(part::Node)
     return part.type == NAME_STRING && !is_shown_part(part)
 end
 
-# Whether a part of a text writes a value as `show` does, or writes a name: `%shown(x)`, `%type_name(x)`, `%call_name(slot)` or `%part_name(x, index)`.
+# Whether a part of a text writes a value as `show` does, or writes a name: `%shown(x)`, `%short(part, is_short)`, `%type_name(x)`, `%call_name(slot)` or `%part_name(x, index)`.
 function is_shown_part(part::Node)
-    return part.kind == NODE_CALL && (part.name == NAME_SHOWN || part.name == NAME_TYPE_NAME || part.name == NAME_CALL_NAME || part.name == NAME_PART_NAME)
+    return part.kind == NODE_CALL && (part.name == NAME_SHOWN || part.name == NAME_SHORT || part.name == NAME_TYPE_NAME || part.name == NAME_CALL_NAME || part.name == NAME_PART_NAME)
 end
 
 # The kind of such a part. `%shown(x, true)` stands where the type of the value is known, and there a `Bool` is `1` or `0`. For a value of an open type, it is the

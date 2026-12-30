@@ -787,13 +787,13 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     case FAULT_FLOAT: {
         char number[40];
         bool is_single = second % 2;
-        number[write_float_text(number, read_float(first), is_single, true, is_single ? 'f' : 'e')] = 0;
+        number[write_float_text(number, read_float(first), is_single, true, is_single ? 'f' : 'e', false)] = 0;
         set_fault(sprintf(fault_text, "the number %s does not fit into the type", number));
         break;
     }
     case FAULT_SQRT: {
         char number[40];
-        number[write_float_text(number, read_float(first), second, true, second ? 'f' : 'e')] = 0;
+        number[write_float_text(number, read_float(first), second, true, second ? 'f' : 'e', false)] = 0;
         set_fault(sprintf(fault_text, "`sqrt` of the negative number %s", number));
         break;
     }
@@ -1427,11 +1427,15 @@ static int64_t write_part(char *bytes, const TextPart *part) {
     if (part->kind == PART_FLOAT64 || part->kind == PART_FLOAT32) {
         double value;
         memcpy(&value, &part->word, sizeof value);
-        return write_float_text(bytes, value, part->kind == PART_FLOAT32, false, 'e');
+        return write_float_text(bytes, value, part->kind == PART_FLOAT32, false, 'e', false);
     } else if (part->kind == PART_SHOWN_FLOAT32 || part->kind == PART_KNOWN_FLOAT32) {
         double value;
         memcpy(&value, &part->word, sizeof value);
-        return write_float_text(bytes, value, true, part->kind == PART_SHOWN_FLOAT32, 'f');
+        return write_float_text(bytes, value, true, part->kind == PART_SHOWN_FLOAT32, 'f', false);
+    } else if (part->kind >= PART_SHORT_FLOAT64 && part->kind <= PART_SHORT_SHOWN_FLOAT32) {
+        double value;
+        memcpy(&value, &part->word, sizeof value);
+        return write_float_text(bytes, value, part->kind != PART_SHORT_FLOAT64, false, part->kind == PART_SHORT_SHOWN_FLOAT32 ? 'f' : 'e', true);
     } else if (part->kind == PART_SHOWN_CHARACTER) {
         return write_character_text(bytes, (uint32_t)part->word);
     } else if (part->kind >= PART_HEXADECIMAL_2 && part->kind <= PART_HEXADECIMAL_16) {
