@@ -582,7 +582,10 @@ function test_checker_finds_a_type_parameter_that_a_call_can_leave_without_a_typ
         OwnErrorCase("function f(::Type{Union{Nothing,T}}) where {T} return T end", "f(Type{Union{Nothing,#1}})", lost),
         # A second method takes exactly the calls that give T no type.
         OwnErrorCase("function f(::Type{Union{Nothing,T}}) where {T} return T end\nfunction f(::Type{Nothing}) return Int end", "f(Type{Union{Nothing,#1}})", ""),
-        OwnErrorCase("function f(::Type{Union{Nothing,T}}) where {T} return T end\nfunction f(::Type{Int}) return Int end", "f(Type{Union{Nothing,#1}})", lost)]) == ""
+        OwnErrorCase("function f(::Type{Union{Nothing,T}}) where {T} return T end\nfunction f(::Type{Int}) return Int end", "f(Type{Union{Nothing,#1}})", lost),
+        # The method itself is no second method for a T that only a keyword names.
+        OwnErrorCase("function f(item::Int; size::T = 1) where {T} return T[] end", "f(Int)",
+                     "1: the value of a keyword gives T no type in the language yet, so name T in the type of an argument before the `;`")]) == ""
 end
 
 # A method of a type in braces

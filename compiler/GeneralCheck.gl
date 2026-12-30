@@ -269,10 +269,14 @@ end
 function has_method_for_rest(program::Program, name::Int, signature::MethodSignature, index::Int)
     names = program.names
     types = Int[]
+    is_named = false
     for type in signature.types
-        push!(types, replace_parameters(names, type, [signature.parameters[index]], [make_union_type(names, Int[])]))
+        rest = replace_parameters(names, type, [signature.parameters[index]], [make_union_type(names, Int[])])
+        is_named = is_named || rest != type
+        push!(types, rest)
     end
-    return ask(program, ASK_SOURCE, get_slot!(names, name, types)) != ""
+    # When only a keyword names the type parameter, the method for these types is the same method.
+    return is_named && ask(program, ASK_SOURCE, get_slot!(names, name, types)) != ""
 end
 
 # Whether each value of a type gives a type parameter a type. A union does it when each member does, and a part that repeats does not, because a tuple can end
