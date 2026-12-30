@@ -6207,7 +6207,7 @@ static void search_on_request(char **table) {
     if (has_pages(get_machine(table))) search_memory(table, INT64_MAX);
 }
 
-volatile bool is_time_over;
+volatile bool is_time_over, is_end_asked, is_writing;
 
 // The first value of `checks_left` in a run.
 static int64_t get_first_checks(void) { return memory.checks_between_searches ? memory.checks_between_searches - 1 : CHECKS_WITHOUT_STOP; }
@@ -6224,6 +6224,7 @@ static void arrive_at_check(char **table) {
         run->checks_left = CHECKS_WITHOUT_STOP;
     }
     if (is_time_over) end_at_time_limit();
+    if (is_end_asked) end_at_asked_signal();
     if (is_stop_asked) stop_at_check(table);
 }
 

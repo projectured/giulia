@@ -7021,7 +7021,11 @@ end
 - **The rules are those of Julia:** the last action runs first, the exception of an action goes to the standard error and the others still run, and `exit` keeps its code when no action calls `exit` too.
 - **An action runs in the first task,** after the run ended. So it can wait, and the other tasks go on then.
 - **An action has no limit of its own.** Ctrl-C ends the action that runs, and the next one starts. A limit of the time ends the run together with its actions, which have the time that the run left. So an action that calls `atexit` for itself does not hold a test without an end. A signal that ends the process at once, such as `SIGKILL`, runs none.
-- **Not built: the actions after `SIGTERM`.** Julia runs them, and here the process ends at once. The handler of the signal can not call code of the program, so the run must first stop at its next check, as at Ctrl-C.
+- **The actions also run after `SIGTERM`.** The owner approved this on a branch on 2026-12-30. Stock Julia calls them in the middle of the code that runs, so no `catch` and no `finally` sees the signal. Here the run first ends at its next check, as at a time limit, and
+  the program sees no difference. A C function without an end has one second, and then the signal ends it. The process ends with the same signal, and a second signal ends it at once, as in Julia ([how it works](../package/runtime/tasks.md#the-end-by-sigterm)).
+  - *Rejected: an exception in the program, as at Ctrl-C.* A `catch` could take it, and then `kill` would not end the program.
+  - *Rejected: a call of the actions from the handler,* as Julia does it. The signal can come at any instruction, such as in a search for free memory, and an action makes values.
+  - *Not built: the same for `SIGQUIT`,* where Julia runs the actions too.
 - **Rejected: a list of actions in the library,** which `main` calls at its end. The library does not see an exception that no `catch` takes, a full stack or Ctrl-C, and it can not change the start function of the program.
 - **Rejected: `atexit` of C.** C calls such a function after the run process gave its memory back, and a function of a server ends without the end of its process.
 - **Shown by:** [EndTest.jl](../../test/EndTest.jl), which compares 13 kinds of ends of an executable with stock Julia.

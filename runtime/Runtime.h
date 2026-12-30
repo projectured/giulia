@@ -960,7 +960,7 @@ typedef void SignatureCode(char **table, const char *function, void *result, con
 
 // How a call ended. A test passes when its call is complete and gives `true`. `STOPPED` is a program that ended its run, such as
 // with `error` or with an index outside of an array. `UNMADE` is a run that called a function whose machine code the server could not make (`LateCode.c`).
-enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPPED, CRASHED, UNMADE };
+enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPPED, CRASHED, UNMADE, SIGNALLED };
 
 // The memory that one run can use. It is the same on each machine, so that a run does not depend on the machine.
 #define MEMORY_LIMIT ((size_t)4 << 30)
@@ -1004,7 +1004,10 @@ void forget_known_types(void);
 void record_made_types(void);
 bool has_unnamed_need(void);
 void take_interrupts(void);
-void end_at_interrupt(void);
+void take_end_signal(void);
+void finish_end_signal(void);
+void end_at_signal(int number);
+_Noreturn void end_at_asked_signal(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 int64_t call_end_functions(bool is_of_last_run);
 bool was_stack_full(void);
@@ -1079,6 +1082,8 @@ extern const CallStack *call_stack;     // that of the task that runs; the entri
 // `is_stop_asked` is true from Ctrl-C on until the first task gets the exception.
 extern volatile bool is_switching, is_stop_asked;
 extern volatile bool is_time_over;      // the run used its time, and it ends at its next check
+extern volatile bool is_end_asked;      // `SIGTERM` arrived, and the run ends at its next check
+extern volatile bool is_writing;        // a write of the file 1 is in work, so nobody knows how much of its text is out
 void use_test_clock(bool is_test);
 void note_outside_use(void);
 bool was_outside_used(void);
