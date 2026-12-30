@@ -143,7 +143,8 @@ Each of the seven files changes to a list of lists, or to a list with a computed
    sizes can not change, so LLVM can take the check of the row out of a loop over all rows. This is a part of step 2.
 2. **A block that can not grow,** like `Memory{T}` of Julia, in place of the `Vector{T}` in `items`. Today a program can call `push!(matrix.items, x)` and break the matrix, and a loop must read the place of the elements again after a write. This is step 6, because no program changes with it.
 
-**The limit:** the sum over all elements of a large matrix is at most 10 % slower than in Julia. Nobody measured it yet. If it is slower, step 2 stops and asks the owner.
+**The limit:** the sum over all elements of a large matrix is at most 10 % slower than in Julia. If it is slower, step 2 stops and asks the owner. It was slower, and the owner chose the copy of the read and of the write on 2026-12-30
+([decision 343](../../documentation/design/architecture-decisions.md#343-a-loop-over-an-array-holds-a-copy-of-the-read-and-of-the-write-of-an-item)). With it, the sum of a `Matrix{Float64}` needs 0.5 to 1.0 ns for one item, and Julia needs 0.41 ns. [The speed of step 2](#the-design-of-step-2) has each number.
 
 **The types are those of Julia,** because a program can see each of them:
 
@@ -181,7 +182,7 @@ The number of steps is fixed. Each step lands alone, and each start and each lan
   type only the run knows, and the print of such a type is that of Julia. [What it costs](#what-step-1-costs) stands below.
 - [ ] **Step 2: the matrix.** The library gets `Array{T,N}` with `Matrix`, and `BitMatrix`: `size`, `length`, `axes`, `getindex`, `setindex!`, the loop, `==`, `isequal`, `hash`, `copy`, `print`, `show`, `zeros`, `fill`, `falses` and `trues` with two sizes, `hcat`, and `reduce(hcat, lists)`. The
   language gets `Matrix{T}(undef, m, n)` and `:` as an index. *Done when* 10,000 random calls agree with stock Julia, the matrix code of `PivotChartView.jl`, `CellTable.jl`, `ChartDocument.jl` and `OllamaLlm.jl` runs with the results of Julia, and the sum over all elements of a large matrix is at
-  most 10 % slower than in Julia, with one check for each element. *Needs* step 1.
+  most 10 % slower than in Julia, with one check for each element. The last point changed: the measure gave 0.5 to 1.0 ns for one item against 0.41 ns in Julia, and the owner took this with decision 343. *Needs* step 1.
 - [ ] **Step 3: `CartesianIndex` and `CartesianIndices`,** as code of the library. *Done when* random calls with one, two and three dimensions agree with stock Julia. *Needs* step 2.
 - [ ] **Step 4: the list from a rule with two `for`, and the text of a matrix,** `["name" "age"; "Alice" 30]`. The parser, the printer and the notes learn both. *Done when* random rules and texts give the result of stock Julia, also with an empty list and with values of two types, `CellMatrix.jl`
   runs, and the example and the three test files with a text of a matrix run as they are. *Needs* steps 2 and 3.
@@ -331,7 +332,7 @@ If the sum is still more than 10 % slower, the work stops, and the owner decides
 - [x] *Part 1:* `Array{T,N}` and `Matrix{T}` as types, above `Vector{T}` where the number is open; `undef` as a value; the methods of `Base.Array`.
 - [x] *Part 2:* the file `matrix.gl` of the library: the size, the index with numbers, the loop, `==`, `isequal`, `hash`, `copy`, the print, `zeros`, `ones`, `fill`, `hcat` and `reduce(hcat, lists)`, and `BitMatrix` with `falses` and `trues`.
 - [x] *Part 3:* `:` and lists of places as an index, for the read and the write, in the parser, the printer and the library.
-- [ ] *Part 4:* one check for each element, and the measure against Julia.
+- [x] *Part 4:* the measure against Julia, and the copy of the read and of the write (decision 343). The second check stays, because the code without it was not faster.
 - [ ] *Part 5:* the random comparison with 10,000 calls, the code of the four files of the editor, the documents and the decision.
 
 **What the build decided and found:**
@@ -341,7 +342,7 @@ If the sum is still more than 10 % slower, the work stops, and the owner decides
 - **A list from a rule over a matrix stays out,** as `[x + 1 for x in matrix]`, because it is a matrix in Julia. The compiler refuses it, and the run stops when it alone knows the type of the values. Step 4 has the list with two `for`, so it can take this one too.
 - **`@view` belongs to other work.** It is a macro for each array, and not for matrices alone. The function `view(matrix, rows, columns)` is in the library.
 - **A view of rows and columns has the type `SubMatrix`,** where Julia writes `SubArray`. The struct `SubArray` of the library has one dimension.
-- **The printer keeps the name `Base.Array{T,2}`** in front of a method. It wrote `Matrix{T}(…)`, which the reader does not take, so the server could not store the constructors of the library.
+- **The printer keeps the name `Base.Array{T,2}`** in front of a method. It wrote `Matrix{T}(…)`, which the reader does not take, so the server could not store the constructors of the library. `main` does not have this fault: its reader refuses each method of `Array` with an error.
 
 **A fault of `main` that the tests of this step found.** Fault 394: the compiler ends with an exception for an `IOContext` around an output whose type nobody knows.
 
@@ -369,8 +370,9 @@ step use `repr(x; context = IOContext(IOBuffer(), :limit => true))`.
 - **The call is the cost, not the matrix.** `getindex` of a matrix has 51 nodes with its test of the place, and the compiler copies a function into its callers only up to 20 nodes. With the copy, the loop is near the same loop over a list.
 - **`setindex!` has two methods for this:** one takes an item of the type `T`, and the other one converts the item and calls the first. A copy with a call in it counts down for each item, which costs 1 ns more.
 - **The second check gives little.** The machine code without it has no other instructions for many items at once, so the read without a check, the first addition of section 5, is not built.
-- **The limit of 10 % is not reached.** For `Int`, Julia adds many items with one instruction, and Giulia does this for no list. The question to the owner is open: a copy limit of 64 nodes for a `getindex` or a `setindex!` of an array with an `Int` for each dimension.
-  Its price against `main`: 448 bytes more in the file of the compiler, and 0.04 % more instructions in a round of the compiler.
+- **The limit of 10 % is not reached.** For `Int`, Julia adds many items with one instruction, and Giulia does this for no list. The owner chose the copy on 2026-12-30: the limit is 64 nodes for a `getindex` or a `setindex!` of an array with an `Int` for each dimension
+  ([decision 343](../../documentation/design/architecture-decisions.md#343-a-loop-over-an-array-holds-a-copy-of-the-read-and-of-the-write-of-an-item)).
+  Its price against `main`: 448 bytes more in the file of the compiler, 0.04 % more instructions in a round of the compiler, and 7,104 bytes more in an executable with one loop over a matrix (1.1 %).
 
 **Two subjects of their own came out, and no part of step 2 waits for them:**
 
