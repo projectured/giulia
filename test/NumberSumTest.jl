@@ -36,9 +36,12 @@ const SUM_FUNCTIONS = """
     end
     """
 
-"Sums that pass the limit of the type of their numbers, sums of a mix of types, and sums of no numbers."
+"Sums that pass the limit of the type of their numbers, sums of a mix of types, sums of no numbers, and sums of a range, which Julia takes from the ends of the range."
 const LIMIT_CALLS = ["sum((-5, UInt8(3)))", "sum(Int16[30000, 30000])", "sum(UInt16[60000, 60000])", "sum(Int8[100, 100])", "sum((UInt8(200), Int32(3)))", "sum(Int8[-3, 5]; init = UInt8(0))", "sum(Int8[100, 100]; init = Int8(0))",
-                     "sum(UInt8[200, 100]; init = Int8(-1))", "sum(Int8[])", "sum(UInt16[])", "sum(Float32[])"]
+                     "sum(UInt8[200, 100]; init = Int8(-1))", "sum(Int8[])", "sum(UInt16[])", "sum(Float32[])",
+                     "sum(0x64:0xff)", "sum(0x04:0x02)", "sum(0x07:0x07)", "sum(Int32(2147483646):Int32(2147483647))", "sum(x -> x, 0x02:0x04)", "sum(1:100)", "sum(-7:9)", "sum(4:2)", "sum(1:typemax(Int))", "sum(typemin(Int):(typemin(Int) + 7))", "sum((typemax(Int) - 4):typemax(Int))",
+                     "sum(Int32(-9):Int32(40))", "sum(eachindex([5, 6, 7]))", "sum(1:3; init = 0.7)", "sum(x for x in 1:typemax(Int))", "sum((x for x in 1:3); init = 0.7)", "sum(x for x in Int32(4):Int32(2))", "sum(0x02:0x04; init = 0x01)", "sum(0x02:0x04; init = 1.5)", "sum(Any[0x02:0x04][1])", "sum(x for x in 0x02:0x04)",
+                     "sum(x for x in 0x04:0x02)", "sum((x for x in 0x02:0x04); init = 0x01)", "sum((x for x in 0x04:0x02); init = 0x01)", "sum(x for x in 0x02:0x04 if x > 0x02)", "sum(x + 0x01 for x in 0x02:0x04)"]
 
 # One program has all bodies, because each program with the library needs much memory.
 @testset "a sum has the type and the value of stock Julia for each two types of numbers" begin

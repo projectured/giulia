@@ -1370,9 +1370,8 @@ loop, we should think about that". The points below are proposals of the assista
 - [x] The towers of Hanoi in the measures, against Julia and against C, ([section 23.7](#237-the-towers-of-hanoi-in-the-measures)).
 - [x] The read of a page in the `while` loops: not built. **The owner, 2026-12-24:** the count stays ([section 23.8](#238-a-fault-in-the-design-of-the-read-and-other-forms)).
 - [x] The probe of the notes about writes and reads ([section 23.9](#239-the-probe-of-the-notes-about-writes-and-reads)). It changed nothing in the product.
-- [ ] An edit that joins cycles of calls solves the new cycle one time ([section 23.10](#2310-an-edit-that-joins-cycles-of-calls)). **The owner, 2026-12-25:** "Yes, land and push".
-- [ ] The notes in the product, now on the branch `write-notes-again` with two repairs ([section 23.11](#2311-the-notes-come-back)). **The owner, 2026-12-24:** "I agree". Built and tested; the new seed, the exact measures and
-  the land are open, and the land needs an own yes.
+- [x] An edit that joins cycles of calls solves the new cycle one time ([section 23.10](#2310-an-edit-that-joins-cycles-of-calls)). **The owner, 2026-12-25:** "Yes, land and push". On `main` since 2026-12-29 (8cba3b03f).
+- [x] The notes in the product, with two repairs ([section 23.11](#2311-the-notes-come-back)). **The owner, 2026-12-24:** "I agree", and later "Yes, I approve the land". On `main` (35abd24f, 45e9f445).
 
 **The owner, 2026-12-23,** after the results: "Yes to both". So `buffer-and-native` lands with new records for native code and with the three rows above 2 % of section 23.4, and the read of a page follows after this
 land.
@@ -1855,7 +1854,7 @@ some more pages of 4 kB moves it. Eight runs on each side in turn, with the valu
 | `main` | 128 | 240 kB | 240.8 kB | 1 | 264 kB |
 | Branch | 128 | 240 kB | 240.8 kB | 1 | 268 kB |
 
-The median of the 16 processes would be a better measure than the largest one. This is a proposal, and nothing changes it yet.
+**The row takes the median of the 16 processes since 2026-12-30,** as the owner approved on that day. Before, it took the largest one. The history of the row still has the least and the largest value.
 
 **The JSON editor gains 1.0 % of the instructions of 1,000 keys, and nothing that the time shows.** One text of the converted editor (38c3d160c916d354), compiled by both compilers with 4 processors, and two runs of each in turn:
 

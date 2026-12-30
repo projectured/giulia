@@ -179,6 +179,15 @@ function iseven₃₅(number::Int)
     return (number & 1) == 0
 end
 
+# The two questions for the other types of a whole number. `true` is odd, as in Julia.
+function isodd₃₄(number::N)::Bool where {N<:Union{Bool,Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}}
+    return (number & 1) == 1
+end
+
+function iseven₃₅(number::N)::Bool where {N<:Union{Bool,Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}}
+    return (number & 1) == 0
+end
+
 # The largest power of the base that is not above the number.
 function prevpow₇₁₇₀(base::Int, number::Int)::Int
     if number < 1
