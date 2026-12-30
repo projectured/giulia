@@ -204,6 +204,11 @@ function map_parts(change, expression)
         types = map(change, args[1:end-1])
         return Expr(head, types..., map_rule(change, args[end]))
     end
+    if head === :do && Meta.isexpr(args[1], :call)
+        # The closure of a `do` block is the first value of its call.
+        called, closure = map(change, (args[1].args[1], args[2]))
+        return Expr(:do, Expr(:call, called, change(Expr(:call, :f, args[1].args[2:end]...)).args[2:end]...), closure)
+    end
     place = findfirst(part -> Meta.isexpr(part, :parameters), args)
     place === nothing && return Expr(head, map(change, args)...)
     before, after = map(change, args[1:place-1]), map(change, args[place+1:end])

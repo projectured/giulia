@@ -1462,8 +1462,74 @@ end
 
 function make_kept_value!(parser::Parser, value::Node)::Node
     parser.kept_count = parser.kept_count + 1
-    name = get_number!(parser.names, combine_texts([KEPT_NAME_START, make_number_text(parser.kept_count)]))
-    return Node(NODE_KEPT, name, [value], value.first, value.last, value.line, 0, 0, 0)
+    return Node(NODE_KEPT, make_kept_name!(parser.names, parser.kept_count), [value], value.first, value.last, value.line, 0, 0, 0)
+end
+
+# Give the kept values in some trees the numbers of their order there. The text can have another order: the closure of a `do` block is the first value of its call. In one tree, the
+# values keep the order that they have.
+function order_kept_values!(names::TextTable, trees::Vector{Node})
+    found = Int[]
+    numbers = Int[]
+    lowest = 0
+    for tree in trees
+        count = length(found)
+        collect_kept_values!(found, names, tree)
+        for index in (count + 1):length(found)
+            number = count + 1
+            for other in (count + 1):length(found)
+                if found[other] < found[index]
+                    number = number + 1
+                end
+            end
+            push!(numbers, number)
+            if lowest == 0 || found[index] < lowest
+                lowest = found[index]
+            end
+        end
+    end
+    is_in_order = true
+    for index in 1:length(found)
+        numbers[index] = numbers[index] + lowest - 1
+        is_in_order = is_in_order && numbers[index] == found[index]
+    end
+    if !is_in_order
+        for tree in trees
+            rename_kept_values!(names, tree, found, numbers)
+        end
+    end
+end
+
+# Add the number of each kept value in a tree. The code of a `quote` has a count of its own.
+function collect_kept_values!(found::Vector{Int}, names::TextTable, node::Node)
+    if node.kind == NODE_KEPT && length(node.children) == 1
+        push!(found, get_kept_number(names, node))
+    end
+    for index in 1:length(node.children)
+        if index > 1 || node.kind != NODE_QUOTE
+            collect_kept_values!(found, names, node.children[index])
+        end
+    end
+end
+
+# Give each kept value in a tree the number that stands at the place of its own one in `found`.
+function rename_kept_values!(names::TextTable, node::Node, found::Vector{Int}, numbers::Vector{Int})
+    if node.kind == NODE_KEPT
+        node.name = make_kept_name!(names, numbers[find_number_place(found, get_kept_number(names, node))])
+    end
+    for index in 1:length(node.children)
+        if index > 1 || node.kind != NODE_QUOTE
+            rename_kept_values!(names, node.children[index], found, numbers)
+        end
+    end
+end
+
+function get_kept_number(names::TextTable, node::Node)
+    text = get_text(names, node.name)
+    return read_integer(text, ncodeunits(KEPT_NAME_START) + 1, ncodeunits(text))
+end
+
+function make_kept_name!(names::TextTable, number::Int)
+    return get_number!(names, combine_texts([KEPT_NAME_START, make_number_text(number)]))
 end
 
 # The second use of a value, after the first one of `keep_value!`. A `NODE_KEPT` in it has no value of its own.
@@ -1850,9 +1916,13 @@ function add_do_block!(parser::Parser, arguments::Vector{Node})::Vector{Node}
     if !is_keyword(get_token(parser), NAME_DO)
         return arguments
     end
+    count = parser.kept_count
     values = [parse_do!(parser)]
     for argument in arguments
         push!(values, argument)
+    end
+    if parser.kept_count > count
+        order_kept_values!(parser.names, values)
     end
     return values
 end
@@ -2075,7 +2145,7 @@ function parse_rule!(parser::Parser, element::Node)::Node
         loop = loops[index]
         condition = loop.children[2]
         if condition.kind != NODE_NONE
-            inner = make_inner_statement(condition, NODE_IF, [condition, make_inner_statement(inner, NODE_BLOCK, [inner]), make_inner_statement(condition, NODE_BLOCK, Node[])])
+            inner = make_inner_statement(condition, NODE_IF, [condition, make_inner_statement(inner, NODE_BLOCK, [inner]), make_node(NODE_BLOCK, 0, Node[])])
         end
         loop.children[2] = make_inner_statement(inner, NODE_BLOCK, [inner])
         inner = loop

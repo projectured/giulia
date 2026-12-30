@@ -109,7 +109,7 @@ function can_have_mark(reader::NoteReader, node::Node)
 end
 
 # Whether a value or a statement starts with a mark. The first value of an operation can start at the same place as the operation, and the mark is then that of the value. A value that
-# runs one time has its mark in the place where it runs.
+# runs one time has its mark in the place where it runs. The facts of a computed constant have the place of its value (`make_constant_parts`), and no mark.
 function has_mark(text::String, node::Node)
     if node.first == 0 || peek_byte(text, node.first) != 64
         return false
@@ -121,7 +121,7 @@ function has_mark(text::String, node::Node)
             return false
         end
     end
-    return node.kind != NODE_NAME && node.kind != NODE_KEPT
+    return node.kind != NODE_NAME && node.kind != NODE_KEPT && node.kind != NODE_DECLARES
 end
 
 # Whether a word starts at a place of a text and ends there.

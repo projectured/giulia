@@ -2884,11 +2884,16 @@ function check_list_call!(reader::PathReader, node::Node, assigned::Vector{Bool}
         end
     end
     values = Node[]
-    parts = [Node(NODE_SPLAT_TUPLE, 0, values, node.first, node.last, node.line, 0, 0, 0)]
+    # A mark before the call is no part of the tuple, so the tuple starts at its first value.
+    tuple = Node(NODE_SPLAT_TUPLE, 0, values, node.last, node.last, node.line, 0, 0, 0)
+    parts = [tuple]
     for child in node.children
         if child.kind == NODE_KEYWORD
             push!(parts, child)
         else
+            if length(values) == 0
+                tuple.first = child.first
+            end
             push!(values, child)
         end
     end

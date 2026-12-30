@@ -1143,6 +1143,41 @@ function test_printer_writes_statements_behind_a_sign_in_parentheses()
            "function f(a)\n    x = -(y = 1)\n    x = -((y = [1])[1])\n    return !((a;)) || -((f(a); a)) > 1\nend\n"
 end
 
+# A mark takes the rest of its line, over each `,`. So a value with a mark has parentheses before another value, and a mark before a call with a list stays before the call.
+function test_printer_writes_a_mark_that_takes_no_other_part()
+    return print_text("function f(a, b)\nx = ccall((:g, LIBC), Int, (Int, Int), @inbounds(a[1]), 2); y = @inbounds f(b..., 1)\nreturn @inline f(1; b...)\nend") ==
+           make_lines(["function f(a, b)", "    x = ccall((:g, LIBC), Int, (Int, Int), @inbounds(a[1]), 2)", "    y = @inbounds f(b..., 1)", "    return @inline f(1; b...)", "end"])
+end
+
+# Julia reads `-(a, b)` as `a - b`.
+function test_printer_writes_a_tuple_behind_a_sign_in_parentheses()
+    return print_text("function f(a, b)\nx = -((a, b)); y = -(a, b); return -((a, b)[1])\nend") == "function f(a, b)\n    x = -((a, b))\n    y = a - b\n    return -((a, b)[1])\nend\n"
+end
+
+# A mark before the only statement behind an `else` has no place before an `elseif`.
+function test_printer_keeps_a_mark_before_an_if_behind_else()
+    return print_text("function f(a, b)\nif a\ng(2)\nelse\n@inbounds if b\ng(1)\nend\nend\nend") ==
+           make_lines(["function f(a, b)", "    if a", "        g(2)", "    else", "        @inbounds if b", "            g(1)", "        end", "    end", "end"])
+end
+
+# The letters behind the last part of a list count also when its element has many lines.
+function test_printer_counts_the_sign_behind_a_list_with_a_closure()
+    return find_printer_fault("f(a, b) = g([h() do\nend for x in [0x0102 for (x, y) in a for y in b if x] if a + b for x in a if (x, y) -> 1])") == "" &&
+           find_printer_fault("@log [f() do\nend for x = [0x0102 for (x, y) in a for y in nothing if \"text\"] if list + b for x = a if (x, y) -> 1]") == ""
+end
+
+# The mark is that of the call, and not that of the constant or of the test of the list, which start at the same place.
+function test_printer_keeps_a_mark_at_the_start_of_a_part()
+    return find_printer_fault("const ENTRY = (@inline(f(1)))(2)") == "" && find_printer_fault("f(a) = [1 for x in a if (@inbounds(a[x])).b]") == "" &&
+           print_text("const SIZE = @inline f(1)") == "const SIZE = @inline f(1)\n"
+end
+
+# The closure of a `do` block is the first value of its call, also when the text has it behind the other values.
+function test_printer_moves_a_closure_with_kept_values_behind_its_call()
+    return find_printer_fault("function f(a)\nreturn g(x -> begin\nb = x < 2x <= 3x\nreturn b\nend, a <= 2a <= 3a; k = 1 < a + 1 < 3)\nend") == "" &&
+           find_printer_fault("function f(a)\nreturn quote\ng(x -> begin\nb = \$(a < 2a < 3)\nreturn b\nend, \$(a <= 2a <= 4), y < 2y < 3)\nend\nend") == ""
+end
+
 # Two values or more stand without parentheses beside a tuple of places, and with them in each other place and where the line is too short.
 function test_printer_writes_the_parentheses_of_values_only_where_they_are_needed()
     return print_text("function f(p)\n(a, b) = (1, 2); (a,) = p; c = 1, 2; return a, b\nend") ==
