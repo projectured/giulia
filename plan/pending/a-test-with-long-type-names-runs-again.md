@@ -16,8 +16,8 @@ A test that puts a `Two{T,T}` into itself 19 times makes type names of 12 MB. Th
 - [x] The run process gives no record of the test above the limit (`KEPT_NAME_LIMIT`). Both servers know a result without a record, so no file of the servers changes, and there is no new seed.
 - [x] A test in both servers with names of 261,969 bytes, whose result stays, and of 278,338 bytes, whose test runs again.
 - [x] The guides and decision 344.
-- [x] The near test files: 8 files with 3,097 checks pass, in both servers. `GeneralAnswerServerTest` uses 23 % of its limit, and 13 % without the new test, because each request describes the types of the kept result.
-- [x] The complete exact run: no row is worse than its record by more than its step, and the list of the records that are worse than those of `main` is the same as for `ten-repairs`.
+- [x] The near test files: 7 files with 2,748 checks pass. `GeneralAnswerServerTest` uses 23 % of its limit, and 13 % without the new test, because each request describes the types of the kept result.
+- [x] The complete exact run: no row is worse than its record by more than its step, and no record changes. Against the run of `ten-repairs`, the rows with instructions differ by at most 1.8 %, and four of 66 by more than 0.5 %.
 - [ ] The report says why a result is not kept, also for a full stack: the field `runs_again`. It waits for the answer of the owner. Until then, only the guides say it.
 - [ ] The land.
 
