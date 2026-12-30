@@ -59,3 +59,24 @@ The rule needs the branch `variables-of-blocks` (decision 324, fault 346). Witho
   - The merge of 859d8ce65 (faults 385 and 386) is behind these measures. The land needs one seed and one exact run behind the merge of `main`.
 - [x] **The word for the land:** "Lands: I approve" (2026-12-30, 14:09 UTC). The question named the memory of a compiler round (+2.6 %) and the memory of one of 16 programs (+20 kB, 12 %).
 - [ ] **The land** is a part of `language-repairs`, with `later-repairs`, `macro-prints` and `open-field-is-any`. That branch makes the one seed and the one exact run.
+
+## 6. Fault 420: a variable that gets the exception of a `catch` keeps its older type
+
+The fault is older than this branch. The random programs of the adversarial tests found it on 2026-12-30.
+
+```julia
+b = 5
+for index in 1:2
+    try
+        error("a long text")
+    catch b
+    end
+end
+measure(b)              # Julia: the exception. The compiler: the address of the exception as a number
+```
+
+- **The cause:** after a loop and after each part of a `try`, the check gives each variable its type from before, and then its whole type to each variable that the block gives a value (`forget_assigned_types!`). This walk
+  looked only at assignments, and not at the name of a `catch`. The same gap was in `assigns_variable` and `return_assigned_types!`, which the check of `b isa Int && (try … catch b … end)` uses.
+- **The repair:** `gives_variable` and `list_given_names` in `compiler/Node.gl` say which variables a node gives a value: an assignment, a `try` with a name, and a local function. The three walks use them.
+- **The word of the owner:** "Yes" (2026-12-30, 22:03 UTC) to a repair inside `language-repairs` that lands with that branch.
+- **The tests:** `BlockValueTest` runs 27 forms beside stock Julia, and `CheckerTest` looks at the type behind each kind of block.

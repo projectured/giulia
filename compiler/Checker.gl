@@ -2096,9 +2096,6 @@ function check_try!(checker::FunctionChecker, node::Node)::Bool
     finally_continues = check_scope!(checker, node.children[3])
     restore_types!(checker, before)
     forget_assigned_types!(checker, node)
-    if node.target != 0
-        checker.now_types[node.target] = 0
-    end
     return continues && finally_continues
 end
 
@@ -2164,15 +2161,17 @@ function join_now_types!(checker::FunctionChecker, other::Vector{Int}, can_end::
     end
 end
 
+# Give each variable that a node gives a value, outside the closures in it, its whole type.
 function forget_assigned_types!(checker::FunctionChecker, node::Node)
-    if node.kind == NODE_ASSIGNMENT
+    if gives_variable(node)
         for name in list_given_names(checker.program.names, node)
             variable = find_checked_variable(checker, name)
             if variable != 0
                 checker.now_types[variable] = 0
             end
         end
-    elseif node.kind == NODE_CLOSURE
+    end
+    if node.kind == NODE_CLOSURE
         return
     elseif is_let_block(node)
         forget_outer_types!(checker, node)

@@ -715,6 +715,338 @@ const TRY_PROGRAM = """
     end
     """
 
+# A `catch` gives its exception to a variable that has a value already, in each place where the compiler must forget the type that the variable had before.
+const CAUGHT_PROGRAM = """
+    function measure(value::Int)
+        return value
+    end
+    function measure(value::String)
+        return ncodeunits(value)
+    end
+    function measure(value::ErrorException)
+        return ncodeunits(value.msg)
+    end
+    function measure(value::Nothing)
+        return 77
+    end
+    function call_one(call::Function, value::Int)
+        return call(value)::Int
+    end
+    function join_two(first::Int, second::Int)
+        return first * 100 + second
+    end
+    function join_open(first, second)
+        return measure(first) * 100 + second
+    end
+    function open_number(value::Int)
+        return Any[value, nothing][1]
+    end
+    function read_after_while(count::Int)
+        b = 5
+        place = 0
+        while place < 2
+            place = place + 1
+            try
+                count == 0 && error("a long text")
+            catch b
+            end
+        end
+        return measure(b)
+    end
+    function read_in_next_pass(count::Int)
+        b = 5
+        result = 0
+        for index in 1:2
+            result = result * 100 + measure(b)
+            try
+                count == 0 && error("a long text")
+            catch b
+            end
+        end
+        return result
+    end
+    function read_after_if_in_loop(count::Int)
+        b = 5
+        for index in 1:2
+            if index == 2
+                try
+                    count == 0 && error("a long text")
+                catch b
+                end
+            end
+        end
+        return measure(b)
+    end
+    function read_after_if(count::Int)
+        b = 5
+        if count < 2
+            try
+                count == 0 && error("a long text")
+            catch b
+            end
+        end
+        return measure(b)
+    end
+    function read_after_catch(count::Int)
+        b = 5
+        try
+            error("one")
+        catch
+            try
+                count == 0 && error("a long text")
+            catch b
+            end
+        end
+        return measure(b)
+    end
+    function read_after_finally(count::Int)
+        b = 5
+        try
+            count = count + 0
+        finally
+            try
+                count == 0 && error("a long text")
+            catch b
+            end
+        end
+        return measure(b)
+    end
+    function read_after_let_in_loop(count::Int)
+        b = 5
+        for index in 1:2
+            let c = index
+                try
+                    count == 0 && error("a long text")
+                catch b
+                end
+            end
+        end
+        return measure(b)
+    end
+    function change_argument(b::Int)
+        for index in 1:2
+            try
+                b === 0 && error("a long text")
+            catch b
+            end
+        end
+        return measure(b)
+    end
+    function change_in_function(count::Int)
+        b = 5
+        call_one(1) do x
+            try
+                count == 0 && error("a long text")
+            catch b
+            end
+            return x
+        end
+        return measure(b)
+    end
+    function change_in_loop_in_function(count::Int)
+        b = 5
+        for index in 1:2
+            call_one(1) do x
+                for other in 1:2
+                    try
+                        count == 0 && error("a long text")
+                    catch b
+                    end
+                end
+                return x
+            end
+        end
+        return measure(b)
+    end
+    function assign_in_try_in_loop(count::Int)
+        b::Any = 5
+        for index in 1:2
+            try
+                b = 6
+                count == 0 && error("a long text")
+                b = 7
+            catch
+                b = "text"
+            end
+        end
+        return measure(b)
+    end
+    function assign_pair_in_loop(count::Int)
+        b::Any = 5
+        for index in 1:2
+            try
+                count == 0 && error("a long text")
+            catch
+                a, b = (1, "text")
+                count = a - 1
+            end
+        end
+        return measure(b)
+    end
+    function assign_pair_in_try(count::Int)
+        b::Any = 5
+        try
+            try
+                a, b = (count, "text")
+                a == 0 && error("one")
+                b = 7
+            catch
+            end
+        catch
+        end
+        return measure(b)
+    end
+    function assign_in_finally_in_loop(count::Int)
+        b::Any = 5
+        for index in 1:2
+            try
+                count = count + 0
+            finally
+                if count == 0
+                    b = "text"
+                end
+            end
+        end
+        return measure(b)
+    end
+    function assign_in_finally_in_try(count::Int)
+        b::Any = 5
+        try
+            try
+                count == 0 && error("a long text")
+            finally
+                b = "text"
+            end
+        catch
+        end
+        return measure(b)
+    end
+    function assign_in_function(count::Int)
+        b::Any = 5
+        call_one(1) do x
+            b = "text"
+            return x
+        end
+        return measure(b)
+    end
+    function assign_pair_in_function(count::Int)
+        b::Any = 5
+        for index in 1:2
+            call_one(1) do x
+                a, b = (x, "text")
+                return a
+            end
+        end
+        return measure(b)
+    end
+    function assign_in_list(count::Int)
+        b::Any = 5
+        c = [(b = "text"; x) for x in 1:2]
+        return measure(b) + length(c)
+    end
+    function assign_in_let(count::Int)
+        b::Any = 5
+        for index in 1:2
+            let a = index
+                b = "text"
+            end
+        end
+        return measure(b)
+    end
+    function read_after_test(count::Int)
+        b::Any = open_number(5)
+        if b isa Int
+            for index in 1:2
+                try
+                    count == 0 && error("a long text")
+                catch b
+                end
+            end
+            return measure(b)
+        end
+        return 0
+    end
+    function read_after_test_with_try(count::Int)
+        b::Any = open_number(5)
+        if b isa Int && (try
+                count == 0 && error("a long text")
+                true
+            catch b
+                true
+            end)
+            return measure(b)
+        end
+        return 0
+    end
+    function read_in_argument(count::Int)
+        b = 5
+        return join_two(measure(b), try
+                count == 0 && error("a long text")
+                1
+            catch b
+                measure(b)
+            end)
+    end
+    function read_as_argument(count::Int)
+        b = 5
+        return join_open(b, try
+                count == 0 && error("a long text")
+                1
+            catch b
+                measure(b)
+            end)
+    end
+    function read_in_tuple(count::Int)
+        b = 5
+        c = (b, try
+                count == 0 && error("a long text")
+                1
+            catch b
+                2
+            end, b)
+        return measure(c[1]) * 10000 + c[2] * 100 + measure(c[3])
+    end
+    function add_try_to_value(count::Int)
+        b = 5
+        return b + (try
+                count == 0 && error("a long text")
+                1
+            catch b
+                measure(b)
+            end)
+    end
+    function read_variable_of_loop(count::Int)
+        b = 5
+        for b in 1:2
+            try
+                count == 0 && error("a long text")
+            catch b
+            end
+            count == 5 && return measure(b)
+        end
+        return measure(b)
+    end
+    function read_nothing_or_number(count::Int)
+        b = nothing
+        for index in 1:2
+            try
+                count == 0 && error("a long text")
+            catch b
+            end
+        end
+        return measure(b)
+    end
+    function run_caught_names(text::String)
+        count = ncodeunits(text)
+        return string([read_after_while(count), read_in_next_pass(count), read_after_if_in_loop(count), read_after_if(count), read_after_catch(count),
+                     read_after_finally(count), read_after_let_in_loop(count), change_argument(count), change_in_function(count), change_in_loop_in_function(count),
+                     assign_in_try_in_loop(count), assign_pair_in_loop(count), assign_pair_in_try(count), assign_in_finally_in_loop(count), assign_in_finally_in_try(count),
+                     assign_in_function(count), assign_pair_in_function(count), assign_in_list(count), assign_in_let(count), read_after_test(count),
+                     read_after_test_with_try(count), read_in_argument(count), read_as_argument(count), read_in_tuple(count), add_try_to_value(count),
+                     read_variable_of_loop(count), read_nothing_or_number(count)])
+    end
+    """
+
 const BLOCK_TEXTS = ["", "a", "12", "1234", "hello world"]
 
 @testset "a block, an `if`, a `try` and an assignment give the values of stock Julia" begin
@@ -731,6 +1063,14 @@ end
     for is_direct in (false, true)
         program = compile_program(string(CALL_LIBRARY, "\n", TEXT_FUNCTIONS, TRY_PROGRAM); is_direct)
         differences = find_differences(program, TEXT_FUNCTIONS * TRY_PROGRAM, ["run_try_values" => text for text in BLOCK_TEXTS])
+        @test map(difference -> (difference[1], difference[2][2], difference[3].text), differences) == []
+    end
+end
+
+@testset "a variable that gets the exception of a `catch` loses its older type, as in stock Julia" begin
+    for is_direct in (false, true)
+        program = compile_program(string(CALL_LIBRARY, "\n", TEXT_FUNCTIONS, CAUGHT_PROGRAM); is_direct)
+        differences = find_differences(program, TEXT_FUNCTIONS * CAUGHT_PROGRAM, ["run_caught_names" => text for text in ("", "a")])
         @test map(difference -> (difference[1], difference[2][2], difference[3].text), differences) == []
     end
 end
