@@ -38,6 +38,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `replace` | a text and one pair or more, with the keyword `count` |
 | | `split` | a text and another text that stands between the parts, with the same keywords |
 | | `filter`, `count` | a function for a character, and a text |
+| | `count` | a character or a text, and the text in which it stands, with the keyword `overlap` |
 | | `contains` | the text, and what `occursin` looks for in it |
 | | `contains(part)`, `startswith(start)`, `endswith(stop)` | a value, with which the function that it gives looks into each text, as in `filter(contains("a"), names)` |
 | [library/pattern.gl](../../../library/library/pattern.gl) | `Regex` | [the text of a regular expression](#regular-expressions), alone or with a text of flags, such as `"im"` |
