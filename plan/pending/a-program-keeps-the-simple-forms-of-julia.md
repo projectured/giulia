@@ -166,7 +166,8 @@ while (line = read_line!(source)) !== nothing # an assignment gives its value
 - **`let` and `local` came with it.** For the check, a `let` is a block with the name `let` and with a `NODE_LOCAL` for each new variable. The value of `let count = count + 1` goes into a hidden variable first. A `local` stands before each use of its name in its
   scope, one time. In a request, a `let` changes a variable of the instance that it assigns, and a `local` at the top is an error.
 - **A new variable hides a thing of the program too.** The search for the uses of a thing (`Use.gl`) has the same scopes as the reader, so `let limit = 5` beside a constant `limit` is no use of it. The random programs in the store found that it had
-  none: the tests of the forms did not name a variable as a function or a constant. A rename to the name of such a variable shows the number of the thing.
+  none: the tests of the forms did not name a variable as a function or a constant. A rename to the name of such a variable shows the number of the thing. The variables of a function are the names that it
+  assigns outside the loops and the parts of a `try` that have a `local` with the name. The adversarial tests found that a second value of such a variable made it one of the function too, so that a right program was refused.
 - **A block behind `->` or `=` with lines of its own is the block of the closure or of the method,** and it gives a value only with `return`. This holds for a `begin`, an `if`, a `try` and a `let`, also with a mark. A `?` and `(a; b)` are values there.
 - **A mark can stand before a block:** `@inbounds begin` … `end` and `@inline (a; b)`. Step 1 refused both.
 - **Two forms are read as in Julia, and not as they look.** `f(a ? b : x...)` is an error that asks for parentheses, because Julia reads `x...` first. Behind a `?`, a macro without parentheses takes the `:` too, so `a ? @async(f(b)) : c` needs them.
