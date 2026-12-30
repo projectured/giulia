@@ -170,6 +170,14 @@ static int64_t choose_member(TypeMatch *match, TypeChoices *choices, int64_t way
     return choices->taken[place];
 }
 
+// Changes the choices of a search to the next ones. Returns whether there are some.
+static bool take_next_choices(TypeChoices *choices) {
+    while (choices->count > 0 && choices->taken[choices->count - 1] + 1 >= choices->ways[choices->count - 1]) choices->count--;
+    if (choices->count == 0) return false;
+    choices->taken[choices->count - 1]++;
+    return true;
+}
+
 // The types in the braces of a type, or of the type above it with the name `family`. The description of an array has the type of its elements at another place.
 typedef struct {
     int64_t count;
@@ -434,6 +442,17 @@ static bool equal_union(TypeMatch *match, TypeChoices *choices, const TypeSet *t
     return left.count == 0 || fit_type(match, choices, &left, parameter);
 }
 
+// Whether the type of a limit in two braces is below the one of the method. Such a limit gives a type parameter no type, as in Julia, so the search over the members of its unions is one of its own.
+static bool fits_inner_limit(const TypeMatch *match, const TypeSet *type, const int64_t *form) {
+    TypeChoices choices = {0};
+    while (true) {
+        TypeMatch inner_match = *match;
+        inner_match.choice_place = 0;
+        if (fit_type(&inner_match, &choices, type, form)) return true;
+        if (!take_next_choices(&choices)) return false;
+    }
+}
+
 // Whether a type in braces is the one of the method at this place, and keep what this says about the type parameters.
 static bool equal_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type, const int64_t *form) {
     check_type_stack(match->table);
@@ -460,11 +479,7 @@ static bool equal_type(TypeMatch *match, TypeChoices *choices, const TypeSet *ty
         TypeSet inner = make_type_set(match, parts.parts[index].type);
         if ((*form == TYPE_FORM_LIMIT) != parts.parts[index].is_limit) return false;
         if (*form == TYPE_FORM_LIMIT) {
-            // A limit in two braces gives a type parameter no type, as in Julia.
-            TypeMatch inner_match = *match;
-            TypeChoices inner_choices = {0};
-            inner_match.choice_place = 0;
-            if (!fit_type(&inner_match, &inner_choices, &inner, form + 1)) return false;
+            if (!fits_inner_limit(match, &inner, form + 1)) return false;
         } else if (!equal_type(match, choices, &inner, form)) {
             return false;
         }
@@ -550,8 +565,6 @@ static bool fits_method(char **table, const int64_t *method, const int64_t *type
         for (int64_t place = parameter_count - 1; place >= 0 && fits; place--) fits = close_parameter(&match, &choices, place, parameters[place]);
         if (fits && found) memcpy(found, match.equal, sizeof match.equal);
         if (fits) return true;
-        while (choices.count > 0 && choices.taken[choices.count - 1] + 1 >= choices.ways[choices.count - 1]) choices.count--;
-        if (choices.count == 0) return false;
-        choices.taken[choices.count - 1]++;
+        if (!take_next_choices(&choices)) return false;
     }
 }

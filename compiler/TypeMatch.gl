@@ -742,15 +742,23 @@ function find_parameter_types(program::Program, types::Vector{Int}, signature::M
             end
             return match.equal_types
         end
-        while length(choices) > 0 && choices[length(choices)] == choice_counts[length(choices)]
-            pop!(choices)
-            pop!(choice_counts)
-        end
-        if length(choices) == 0
+        if !take_next_choices!(choices, choice_counts)
             return Int[]
         end
-        choices[length(choices)] = choices[length(choices)] + 1
     end
+end
+
+# Change the choices of a search to the next ones. Return whether there are some.
+function take_next_choices!(choices::Vector{Int}, choice_counts::Vector{Int})
+    while length(choices) > 0 && choices[length(choices)] == choice_counts[length(choices)]
+        pop!(choices)
+        pop!(choice_counts)
+    end
+    if length(choices) == 0
+        return false
+    end
+    choices[length(choices)] = choices[length(choices)] + 1
+    return true
 end
 
 # Mark each type parameter that is the type of a `Val`, or of a tuple with one. It is `Val` itself when it stands in braces, as in `Vector{Val}`.
@@ -1106,8 +1114,7 @@ function equal_type!(match::TypeMatch, type::Int, other::Int)::Bool
     elseif !names_parameter(match, other)
         return is_same_type(program, type, other)
     elseif is_limit(names, other)
-        # A limit in two braces gives a type parameter no type, as in Julia.
-        return is_limit(names, type) && fit_type!(copy_match(match), get_limit_type(names, type), get_limit_type(names, other))
+        return is_limit(names, type) && fits_inner_limit(match, get_limit_type(names, type), get_limit_type(names, other))
     elseif is_union_type(names, other)
         return equal_union!(match, type, other)
     elseif is_open_tuple_type(names, other) && read_tuple_parts(names, other).count != 0
@@ -1130,6 +1137,23 @@ function equal_type!(match::TypeMatch, type::Int, other::Int)::Bool
         end
     end
     return true
+end
+
+# Whether the type of a limit in two braces is below the one of the method, as in `Vector{Box{<:Union{Vector{T},Set{T}}}}`. Such a limit gives a type parameter no type, as in Julia, so the search
+# over the members of its unions is one of its own.
+function fits_inner_limit(match::TypeMatch, type::Int, other::Int)::Bool
+    choices = Int[]
+    choice_counts = Int[]
+    while true
+        inner_match = copy_match(match)
+        inner_match.choices = choices
+        inner_match.choice_counts = choice_counts
+        if fit_type!(inner_match, type, other)
+            return true
+        elseif !take_next_choices!(choices, choice_counts)
+            return false
+        end
+    end
 end
 
 # The same for a union of the method: `Union{Nothing,Int}` gives the `T` of `Union{Nothing,T}` the type `Int`. The members with a type parameter get the members
