@@ -559,6 +559,9 @@ end
    - **Two rows are over the limit:** the rename of a field with 1,000 open uses (0.7 %, 0.5 M instructions) and the `set` of one function in the source of the compiler (0.7 %, 0.07 M). Their causes are not known. Each is about 0.1 ms or less.
 3. [ ] **A probe with threads,** on a branch that never lands, when the run process has threads. It checks the whole editor with 1, 2, 4 and 8 threads. **It stops and goes back to the owner** when 8 threads are less than 4 times as fast as one thread of the same program, when they need more than 1.5 times its memory, or when
    a program with one thread gets more than 2 % slower.
+   - The state of the open arenas (`memory.current`, its blocks and its room) is one for the process. Each thread needs its own state before two threads can run a `run_in_arena`.
+   - The probe runs with the arenas and with `GIULIA_ARENAS=0`, because the arenas decide how often all threads stop for a search.
+   - The machine code stays with copies of the process.
 4. [ ] **The check and the plan of the tests on many threads,** with the proof of section 8 for threads.
 
 ## 5. Design A in detail

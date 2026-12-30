@@ -939,6 +939,78 @@ fields in it.
 
 `ConstructorConvertTest` compares 25 structs with stock Julia, with seven values at each field, for known and for open types.
 
+### The uses of a method left out a call behind an error
+
+**`uses wrap(Int)` did not name `count_first`** (fault 301), although the guide says that a call with an error counts for each method:
+
+```julia
+function count_first(count::P) where {P}
+    first = find_nothing()          # no function has this name
+    return wrap(first)
+end
+function count_two()
+    return count_first(1)
+end
+```
+
+Without `count_two`, the answer had the call. `count_two` gives `count_first` an exact code for `Int`. This code stops at the error of the method and has no error of its own, and `find_definition_calls` in [Query.gl](../../compiler/Query.gl) took it as the whole truth. Now the error of the method itself counts too. A call whose
+method one of the codes knows is still a use of this method only.
+
+`compare_error_uses` in [QueryComparison.jl](../../test/QueryComparison.jl) writes a random method with an error between its calls, once with a type and twice with a type parameter. Before the repair, 106 of 240 programs had a difference, and none has one now. `GeneralAnswerServerTest` has four forms, in both servers.
+
+### The facts of a method left out its general code
+
+**`explain pass --facts` said that no exception leaves `pass`, and a run got a `MethodError` out of it** (fault 302):
+
+```julia
+function pass(value::P) where {P}
+    return wrap(value)              # `wrap` has a method for `Int` and one for `String`
+end
+```
+
+The call `pass("a")` gives `pass` an exact code for `String`, and `pass(value)` with an open value selects it in the run, which then runs its general code. The answer had only `pass(Any) where {String}`, with a yes for each fact. When only the run selected the method, each fact was "unknown", because "no call gives them types".
+
+`list_fact_slots` in [FactsAnswer.gl](../../server/FactsAnswer.gl) now takes the general code too when a run can come to it, as the search for the open uses of a field does. Its entry is `pass(Any) where {*}`. The steps that can break the condition of a struct come from the same list, so they name the general code too. The
+server in Julia has no `--facts`. `GeneralAnswerServerTest` checks the answer with both codes, with each one alone and with none.
+
+### A closure in a pair had no place in an array of pairs
+
+**`Pair{String,Function}["a" => (() -> 1)]` was an error** (fault 299): "use() gives a closure of its own to convert(Type{Pair{String,Function}}, Pair{String,Closure {1, use()}}), which needs a written result type". The `convert` of the library has one.
+
+The pair has the type `Pair{String,Closure {1, use()}}`, and its place needs another type, so the check puts the call `%placed` around the value ([PlacedValue.gl](../../compiler/PlacedValue.gl)). This made method had no written result type. Its result came from the check of its body, which needs the variables of the closure, and
+these come from the check of `use()`, which waited for the result. So the circle came from code that the compiler made, and no change of the program could end it.
+
+`make_language_result` in [LanguageMethod.gl](../../compiler/LanguageMethod.gl) gives a method of the language its written result type, as `map` over the parts of a tuple has one for the same reason. It now gives `%placed`, `%converted` and `convert` the type of the place when the type of the value names a closure. Each other call keeps
+the type from its body, which can have fewer values than the place.
+
+The rule of the language stays: an own method that takes a closure of its caller needs a written result type. `Dict{String,Function}("a" => (() -> 1))` is still an error for this reason, because this method of the library has none. `ConvertPlaceTest` compares 13 calls with stock Julia: arrays, `push!`, fields, unions, local functions, and an
+own `convert` that takes a function.
+
+### The run took a method for a tuple with names whose parts have other types
+
+**A call that selects its method in the run took a wrong method, without a message** (fault 316):
+
+```julia
+function find_kind(y::Int, x::@NamedTuple{a::Any, b::T}) where {T}
+    return "own method"
+end
+function find_kind(y, x)
+    return "other method"
+end
+find_kind(hide(1), (a = 1, b = 2))      # `hide(value)::Any` gives a value of an open type
+```
+
+Stock Julia gives "other method", because `(a = 1, b = 2)` is no `@NamedTuple{a::Any, b::Int}`. Giulia gave "own method". Without the second method, stock Julia throws a `MethodError`, and Giulia ran the method.
+
+`@NamedTuple{a::Int}` is `NamedTuple{(:a,),Tuple{Int}}`, so its parts stand in braces and are equal types. The parts of a plain tuple are only below the written types. The compiler has both rules. `fit_type` in [TypeMatch.h](../../runtime/TypeMatch.h) used the second rule for a tuple with names too, and it uses the first one now. The
+fault needed a type parameter in the type of the tuple, and another argument of an open type. The tuple could stand alone, in a plain tuple, in a union, in `x::T...`, or behind a `<:`, as in `Vector{<:@NamedTuple{a::Holder{T}}}`.
+
+`NamedTupleSelectionTest` compares 26 types of an argument with stock Julia, with a known and with an open type of the other argument. `compare_tuple_selections` in [TypeParameterComparison.jl](../../test/TypeParameterComparison.jl) writes random methods with such types, and the comparison `type-parameters` uses it: 212 of 1,010
+calls of the seeds 1 to 3 had a difference before the repair, and none of 4,085 calls of the seeds 1 to 12 has one now. The match runs only when a call meets new types, because the run keeps the answer of a selection.
+
+**Fault 320 of the same calls is open.** For a value whose type has an open part, as the result of a function with the type `@NamedTuple{a::Any, b::Int}`, the call above takes "other method", and stock Julia takes "own method". `can_named_tuples_meet` in [NamedTuple.gl](../../compiler/NamedTuple.gl) says that such a value fits no
+method with a type parameter in the tuple, so the method is not in the list of the run.
+
 ## 8. What the converter no longer needs
 
 Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.

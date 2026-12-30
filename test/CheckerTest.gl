@@ -778,6 +778,48 @@ function test_checker_refuses_a_type_with_too_many_types_in_its_braces()
                           find_wrong_overfull_type("h(x::Holder{Box{P,Int}}) where {P}", "h(Holder{Box{#1,Int}})", box, "Twice")]) == ""
 end
 
+# A type whose braces do not fit has no layout, so a caller waits for a method with such an argument, also when the method has a written result type. The method has
+# the only error.
+function find_wrong_wait_for_unfit_braces(method::String, call::String, slot::String, message::String)::String
+    checked = check_text(combine_texts(["struct Plain end\nstruct Box{T} item::T end\nstruct Bag{T<:Real} item::T end\nfunction ", method, " return 1 end\n",
+                                        "function use_it() return ", call, " end\n"]))
+    errors = describe_errors_of_slot(find_slot_errors(checked), slot)
+    check = get_slot_check(checked, "use_it()")
+    if errors != combine_texts(["1: ", message]) || length(check.errors) != 0 || !starts_with(check.blocked_by, slot)
+        return combine_texts([method, "\n=> ", errors, "; use_it() waits for ", check.blocked_by, "\n"])
+    end
+    return ""
+end
+
+function test_checker_lets_a_caller_wait_for_a_method_whose_braces_do_not_fit()
+    plain = "Plain has no type parameters, so nothing stands in braces behind it"
+    return combine_texts([
+        find_wrong_wait_for_unfit_braces("h(x::Plain{T}, y::Int)::Int where {T}", "h(Plain(), 2)", "h(Plain, Int)", plain),
+        find_wrong_wait_for_unfit_braces("h(y::Int, x::Plain{T})::Int where {T}", "h(2, Plain())", "h(Int, Plain)", plain),
+        find_wrong_wait_for_unfit_braces("h(x::Plain{T}) where {T}", "h(Plain())", "h(Plain)", plain),
+        find_wrong_wait_for_unfit_braces("h(x::Tuple{Plain{T},Int})::Int where {T}", "h((Plain(), 2))", "h(Tuple{Plain,Int})", plain),
+        find_wrong_wait_for_unfit_braces("h(x::Plain{Int})::Int", "h(Any[Plain()][1])", "h(Plain{Int})", plain)]) == ""
+end
+
+# The argument `rows::Box{Int}...` has the type `Vararg{Box{Int}}`. Its braces fit when those of `Box{Int}` do.
+function test_checker_takes_a_method_for_each_number_of_values()
+    checked = check_text(combine_texts(["struct Box{T} item::T end\nfunction count_all(values...)::Int return length(values) end\n",
+                                        "function count_rows(rows::Box{Int}...)::Int return length(rows) end\n",
+                                        "function use_it() return count_all(1, true) + count_rows(Box(1), Box(2)) + count_rows() end\n"]))
+    check = get_slot_check(checked, "use_it()")
+    return length(check.errors) == 0 && check.blocked_by == ""
+end
+
+# The call gives `T` no type, so the check takes the braces from the text of the method. There, `T` can be each type below the limit of the struct.
+function test_checker_takes_a_union_whose_braces_get_no_type()
+    checked = check_text(combine_texts(["struct Bag{T<:Real} item::T end\nstruct Box{T} item::T end\n",
+                                        "function pick(bag::Union{Nothing,Bag{T}}, other::S)::S where {T,S} return other end\n",
+                                        "function take(bag::Union{Nothing,Box{Bag{T}}}, other::S; more::Int = 1)::S where {T<:Integer,S} return other end\n",
+                                        "function use_it() return pick(nothing, 1) + take(nothing, 1) + take(nothing, 1; more = 2) end\n"]))
+    check = get_slot_check(checked, "use_it()")
+    return length(check.errors) == 0 && check.blocked_by == ""
+end
+
 # Two methods that accept the same calls are one method in Julia
 
 function make_item_types()::String

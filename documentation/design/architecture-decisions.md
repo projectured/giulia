@@ -637,8 +637,9 @@ one code for each type with a type parameter: `f(a::A) where {A<:Item}` in place
 **Built** by [decision 188](#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows). **The owner.** A method with a type parameter has an exact code for each type that the text
 of the program or its tests use, and one general code for all others. The general code reads the types while it runs.
 
-- **Why:** a program never waits for the compiler, and it needs no compiler when a user gets it. Which codes exist depends only on the
-  program and its tests.
+- **Why:** a program never waits for the compiler, and it needs no compiler when a user gets it. Which codes can exist depends only on the
+  program and its tests. Which of them the store has already also depends on what ran, and no result depends on it.
+- **The run of a test can wait** at the first call of a function, and only there ([decision 309](#309-a-test-can-wait-for-the-machine-code-of-a-function-and-set-names-only-a-missing-function-that-a-test-calls)).
 - **Rejected:** the program waits until the code exists, as in Julia. The first key press is then late.
 - **Rejected:** an error for a type that the compiler did not know. A correct Julia program then fails.
 - **Cost:** two kinds of code must give the same result, so the proof must cover both.
@@ -4771,7 +4772,8 @@ that a general code runs a condition without the check of the compiler: "Run a c
 - **Why no exact code for the types of the run:** an executable has no compiler, so it can not make a code for a type that it meets first in the run. Julia compiles such a code while the program runs.
 - **The run finds the types of the type parameters** when it selects the method, with the rules of the compiler, and gives the general code a list of them. So `Vector{T}`, `Box{T}` and `value isa T` mean the types of
   this call.
-- **The run makes a type that no text of the program names,** such as `Box{Box{Int}}` in a function that puts a value into one box more at each call. The type has a number, a description and a name as each other type.
+- **The run makes a type that none of its code names,** such as `Box{Box{Int}}` in a function that puts a value into one box more at each call. The type has a number, a description and a name as each other type.
+  A run has the code that its calls reach. So a type that only a function without a call names, or only a field of a struct, is also one that the run makes.
 - **Only a run whose program never changes makes a type:** a test, a call, a profile and an executable. An instance and `giulia run` stop there, because the number of such a type means nothing after an update.
 - **A stop is no wrong result.** A form that the general code does not have ends the run with "not in the language yet", at the place of the form and not before it.
 - **Cost for a call:** a selection in the run needs 216 instructions, also without type parameters. `Box{T}(value)` needs 596 and `value isa Box{T}` 416, measured on 2026-12-24.
@@ -5228,7 +5230,7 @@ files. The limit of the jobs is **not built** yet. **Proposals of the assistant*
 
 - **Why:** each feature of the language adds tests, so a limit for the sum breaks again and again. In two days, 14 files moved out of the sum, and it still grew from 103 to 136 % of its limit. But nobody waits for the sum.
   An agent waits for the files that its change reaches, and a land waits for the longest job.
-- **A file has 429 G instructions, and `CloneTest` and `TestProgramTest` have 490 G,** because they compile the whole compiler and grow with it. The owner set the 490 G on 2026-12-25. `ServerProgramTest` has 1,200 G: the check and the machine code of the whole server need 535 G, and each test about 1 G. The owner set this on 2026-12-29. A split of this file would pay the 535 G again for each part. Two files in place of `TestProgramTest` would need 88 % and 79 % of 429 G, because each one compiles the compiler, and nobody would wait less. The limit counts instructions in user mode, because the clock moves with the work of other sessions: the same files took 60 to 116 s on one day. Only the
+- **A file has 429 G instructions, and `CloneTest` has 490 G,** because it compiles the whole server and grows with it. The owner set the 490 G on 2026-12-25. The files that run the compiler or the server as a program copy [a prepared store](#321-the-test-files-that-hold-the-server-copy-one-prepared-store), which has a limit of its own. The limit counts instructions in user mode, because the clock moves with the work of other sessions: the same files took 60 to 116 s on one day. Only the
   owner changes a limit.
 - **The line of a file shows its share of its own limit,** so an agent sees how near it is.
 - **One job each day checks the limits on `main`,** because GitHub can not count instructions. It stops no land. A finding names the files that grew and the lands since the last check, and the session whose land made the
@@ -5970,7 +5972,8 @@ circle, the computation stops, and the loop around it finds the answer as before
 **Built** ([Code.gl](../../server/Code.gl)) by step 4 of [the plan of the check on all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md). **The owner** approved the shared list with the longest text first on 2026-12-26.
 
 - **Why:** before, each process had a fixed share of the functions, such as each eighth one. The time of a function in LLVM differs from 0.7 ms to 2.3 s, so with 8 processes the first one ended after 6.2 s and the last one after 9.9 s.
-- **The list is the order of the lengths of the texts.** The process of the request makes it before the copies, so each copy has it. The copies share one file in memory without bytes, and its place is the count of the functions that they took. The system moves the place in one step, so no two copies get the same function.
+- **The list is the order of the lengths of the texts.** The process of the request makes it before the copies, so each copy has it. The copies share one file in memory without bytes, and its place is the count of the functions that they took. No two copies get the same function, because the system moves the place in one step.
+- **The system does this only for a file that a process opened by a path.** Such a file has a lock for its place, and a file of `memfd_create` has none: in a test on Linux 7.0, 8 processes took up to 68,186 of 400,000 places two times. So `make_shared_file` in [System.gl](../../server/System.gl) opens the file in memory again, by its path in `/proc/self/fd`. Then no place was taken two times. Without `/proc`, the request ends with an error that names the path.
 - **The result does not depend on the copies.** The blocks go into the code file in the order of the request. When some functions have a fault, the answer names the first one in this order, and how many more there are. So one processor and many give the same bytes.
 - **A copy that ends early loses at most one function.** The others take the rest of the list. A new copy starts only when functions are left.
 - **What it gives,** measured on 2026-12-26 with the first `set` of the program for one key press: 5,527 definitions, 21,207 functions for LLVM, 131 tests. One run each, with a limit of 7 GB for 8 processors
@@ -5990,7 +5993,8 @@ circle, the computation stops, and the loop around it finds the answer as before
 - **The bytes are equal.** The code file is the same with 1, 4, 8 and 16 processors, and in one server it is the same with the fixed shares and with the list. With planted faults, the answer is the same with 1 and with 4 processors.
 - **Rejected: the place of the next function in memory that the copies share.** The language has no atomic values.
 - **Rejected: a message from the process of the request for each function.** It waits for the copies one after the other today, and would need a loop over the events of all of them.
-- **Shown by:** "the machine code and the fault of a request do not depend on the count of the compile processes" in [NewServerTest.jl](../../test/NewServerTest.jl).
+- **Shown by:** "the machine code and the fault of a request do not depend on the count of the compile processes" in [NewServerTest.jl](../../test/NewServerTest.jl), and
+  "processes that move the place of a shared file never get the same place" in [LanguageTest.jl](../../test/LanguageTest.jl).
 
 ## 259. The fields with a fixed size stand first in a struct that can change
 
@@ -6993,6 +6997,33 @@ The other points below are proposals of the assistant.
 - **Rejected: a task in the background that reads for all.** A monitor of an instance must also work in the next request, and no task has to run between the requests.
 - **Shown by:** [MonitorTest.jl](../../test/MonitorTest.jl), in which 200 watched folders use one file of `inotify`, and the cases with several monitors run with and without the place.
 
+## 309. A test can wait for the machine code of a function, and `set` names only a missing function that a test calls
+
+**Built** behind the variable `GIULIA_LATE_CODE`, which only the tests of Giulia use, in step 2 of [the plan](../../plan/pending/a-test-makes-only-the-machine-code-that-it-calls.md) ([LateCode.gl](../../server/LateCode.gl), [LateCode.c](../../runtime/LateCode.c)). **The owner** decided on 2026-12-29
+that the run of a test can wait for the compiler at the first call of a function, and that a program, an instance and an executable never wait. **The owner** also decided that `set` says nothing about a function that LLVM can not compile when no test calls it. The points below are proposals of the
+assistant.
+
+- **Why:** the tests of a large program reach many more functions than they call. In the whole ProjecturEd, the first run of the tests makes 108,243 functions, and the tests call 290 of them.
+- **A function that LLVM can not compile is a fault of Giulia,** and not of the program. `build`, `run` and `start` need all functions, so they still name it.
+- **All data is there before the tests start.** A run reads the description of a type without a call, so it can not ask for it. A run that finds a description later gives the type two numbers, and `isa` is then wrong.
+- **Each missing function has an entry of its own.** The table has the address of this entry in the place of the code. The entry waits for the code and then goes to its start, with each register as the call left it. So the code of the callers is the same as in an executable.
+- **The wait has a stack of its own.** So the wait does not change how deep a test can call.
+- **The processes share one state for each function,** in a common memory. Each step from one state to the next is one instruction of the processor. So signal 9 can end each process at each moment, and no function stays between two states. The language has no such instruction, so these steps are in C.
+- **The store gets only the functions that a test called,** after the last test and in the order of the request. So it does not depend on the time that a process needed ([decision 290](#290-the-store-does-not-depend-on-the-order-of-the-work)).
+- **Rejected: an address without access for each missing function, and a wait in the handler of the signal.** A test can call a C function that takes the signal `SIGSEGV` away, and the next late call then ended the process of the test.
+- **Rejected: a pipe for the questions.** A test can make processes of its own, and two of them can mix their answers.
+- **Rejected: the code of a function together with the data that it names.** The type of another function that nobody called is then not there.
+- **Shown by:** the random comparison `late-code` ([LateCodeComparison.jl](../../test/LateCodeComparison.jl)) and [LateCodeTest.jl](../../test/LateCodeTest.jl).
+
+## 310. The steady clock of a test stands still while the test waits for machine code
+
+**Built** with decision 309 ([Call.c](../../runtime/Call.c), `read_steady_time`). **The owner** decided this on 2026-12-29. A test that declares `outside_effect` has the clock of the system. `time_ns()` does not count the time in which the test waits for a function, so a test that measures a key press
+does not measure the compiler. `time()` is the time of the system. The limit of a test counts the time of the processor, so it does not count the wait either.
+
+- **A process that a test makes counts its own waits.** So the values of `time_ns()` in two processes can differ by their waits.
+- **Rejected: the wait counts.** The first run of such a test then gives another number than each later run.
+- **Shown by:** "the steady clock of a test stands still while it waits for a function" in [LateCodeTest.jl](../../test/LateCodeTest.jl).
+
 ## 313. A test process gets a folder on the disk, and its parent removes it
 
 **Built** in [ProcessFolder.jl](../../test/ProcessFolder.jl) and [Workers.jl](../../test/Workers.jl). **The owner** approved the change on 2026-12-29, a proposal of the assistant. Each process of the tests gets a folder in `/var/tmp`
@@ -7008,3 +7039,39 @@ as `TMPDIR` ([how it works](../guide/testing-guide.md#how-the-test-command-works
 - **Rejected: the tool that limits a job gives the folder.** It would help only the runs that use such a tool, and it would also delete the texts for a person.
 - **Rejected: a removal by the process itself, at a softer signal.** A process that does not answer or has no memory can not do it.
 - **Shown by:** "no temporary file of a job stays" and "the next process removes the folder of a process that a signal ended" in [WorkersTest.jl](../../test/WorkersTest.jl).
+
+## 321. The test files that hold the server copy one prepared store
+
+**Built** in [PreparedStore.jl](../../test/PreparedStore.jl) and [TestFiles.jl](../../test/TestFiles.jl). **The owner** agreed on 2026-12-29 to the change and to the limit of 600 G instructions for the store. The rest is a proposal of the assistant.
+[The testing guide](../guide/testing-guide.md#the-prepared-store) says how it works.
+
+- **Why:** `ServerProgramTest`, `TestProgramTest` and `ReaderProgramTest` each put the server or the compiler into an empty store and compiled it there. That was 1,574 G instructions together, and more than half of it was for this program. Two of the files needed a higher limit than the others.
+- **The branch `server` comes first,** and the program of the compiler tests starts with it, although this program has no store: 31 functions of `compiler/EmptyStore.gl` and `NoStore.gl` take the place of those of the server. All other machine code stays valid. A store
+  with the compiler first would not serve the tests of the server.
+- **Measured, in instructions, in three runs:** the store costs 547 G. Then `ServerProgramTest` needs 339 to 347 G in place of 861 G, `TestProgramTest` 197 G in place of 442 G, and `ReaderProgramTest` 163 G in place of 271 G. The store grows with `main`: three states of `main` on 2026-12-29 gave 547 G, 560 G and 562 G.
+- **The store and its files have the normal settings.** With `copy limit=0`, the store costs 492 G. But the servers in the tests of `server-tests` read the same variable, and six of these tests count the functions that get a copy of another one.
+- **The store stays in `build` under a key,** so a run that repeats a test does not pay for it again. A checkout keeps one store, because it needs some hundred MB.
+- **The store has a limit of its own, 600 G.** The count of the run that made it stays beside it, so each later run checks the limit too. Without a limit, the growth of the server would hide in a step that belongs to no file.
+- **A file over its limit runs one more time, and the second run counts.** In a new checkout, the first run also pays for the work of Julia to compile the tests, 17 points of the limit for `TupleTypeTest`. [The check of each day](#211-a-test-file-has-a-limit-and-the-sum-of-all-files-has-none)
+  runs all files two times for the same reason.
+- **Cost:** the first run of one of these files alone, after a change of the compiler, needs about 300 G more than before. A machine that has to make the store starts its files later.
+- **Rejected: a store with the compiler alone.** It costs 109 G without copies, but the tests of the server can not start with it, and `TestProgramTest` then still pays about 225 G for the machine code of the checker.
+- **Rejected: a store that takes the changed files as an edit.** An edit costs less than a new store. But the outcome of a test could then depend on the history of the store.
+- **Shown by:** "the parts of the files have each file one time" and "a file has a limit, and the sum of all files has none" in [WorkersTest.jl](../../test/WorkersTest.jl), and "each thing that makes the prepared store changes its key" in
+  [ServerProgramTest.jl](../../test/ServerProgramTest.jl).
+
+## 322. A name belongs to a namespace, and each definition has versions
+
+**Planned** in [the plan](../../plan/pending/a-name-belongs-to-a-namespace.md), and not built. **The owner** made the model on 2026-12-29 and 2026-12-30, one point at a time. [Names, groups and versions](names-and-versions.md) describes it. The way to build it is a
+proposal of the assistant, and the owner approved it with the plan on 2026-12-30.
+
+- **What it says:** a function has no name of its own. A namespace gives it a word, and in one namespace a word means one thing. A group is only an ordered view. A definition can stand in many of both, and has a default one of each. A version of a function covers the exact versions of its
+  methods, and it never changes. A method and a call refer to a function without a version.
+- **Why:** today a new function of an agent can take the place of a function of the library that has the same name, with no message. And the small number in `isspace₄₂` says neither what the function is nor whether two of them are related.
+- **The library has no special rule.** The owner: "I think the library shouldn't be handled specially".
+- **It takes the place of the small number of [decision 44](#44-a-name-has-its-number-only-where-the-name-is-not-enough),** when it is built. Until then, decision 44 holds.
+- **`using`, `import` and `export` are operations on the store,** and no words of the language. A text of a program has none of them, and also no `module`.
+- **Rejected: a new text always makes a new function when only the library has the name.** It is a special rule for the library.
+- **Rejected: a link that sees each new word at once,** as `using` in Julia. A word could then change its meaning without an edit. The owner: a link "can point to a version so we spare the copy".
+- **Rejected: a call that names a version of the function.** Each change of a function would then change each caller up to the start of the program.
+- **Shown by:** nothing yet. Step 1 of the plan is a probe with the modules of ProjecturEd.

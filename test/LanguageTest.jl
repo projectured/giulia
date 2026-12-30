@@ -3335,3 +3335,42 @@ end
     # Without the second part of the text, the run threw a `MethodError`, and Julia must throw one too.
     @test is_no_winner(reason * HIDDEN_WINNER_TEXT) && !is_no_winner(reason)
 end
+
+# The compile processes of the server count the functions that they took with the place of one file. Two copies must be at this step at the same moment to
+# get the same place, so the test takes many places.
+@testset "processes that move the place of a shared file never get the same place" begin
+    functions = join(read(joinpath(dirname(@__DIR__), path), String) for path in ("compiler/Text.gl", "compiler/TextTable.gl", "server/System.gl"))
+    program = functions * """
+        # Four copies of this process take the places of one file until its place is `count`. Return how many places all of them got.
+        function take_places(count::Int, file::Int)
+            outputs = Int[]
+            processes = Int[]
+            for index in 1:4
+                output = make_memory_file()
+                process = copy_process()
+                if process == 0
+                    taken = 0
+                    while take_file_place!(file, 1) < count
+                        taken = taken + 1
+                    end
+                    write_text(output, make_number_text(taken))
+                    end_process(0)
+                end
+                push!(outputs, output)
+                push!(processes, process)
+            end
+            texts = String[]
+            for index in 1:length(processes)
+                wait_for_process(processes[index])
+                push!(texts, read_memory_file(outputs[index]))
+            end
+            return join_texts(texts, "+")
+        end
+        function take_shared_places(text::String)
+            return take_places(3000000, make_shared_file())
+        end
+        """
+    (result,) = run_calls(compile_program(program), ["take_shared_places" => ""])
+    @test result.outcome == Giulia.passed
+    @test sum(parse.(Int, split(result.text, '+'))) == 3000000
+end
