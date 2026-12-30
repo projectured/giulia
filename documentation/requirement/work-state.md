@@ -124,7 +124,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 381 | in work by "Giulia team" | place 23 |
 | 325 | `new-code-in-a-program` | place 28 |
 | 346 | `variables-of-blocks` | its land |
-| 57, 252, 265, 266, 271, 327, 354, 358 | in work on branches since 2026-12-30 | their lands |
+| 57, 252, 265, 266, 271, 354, 358 | in work on branches since 2026-12-30 | their lands |
 | 323 | `compiler-says-what-it-needs` | its land |
 | 107 | no branch | no land brings it: the repair changes only the server in Julia, so the fault stays open until that server is gone |
 | 118 | `old-value-list` | place 30 |
@@ -203,7 +203,6 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 318 | `show` and the list of the callers name an exact code that nothing calls any more | a program from "Giulia type parameters" |
 | 322 | the text of an exception shows a function as its type: `width <: Int` gives `TypeError(:<:, "", Type, typeof(width))`, and Julia gives `TypeError(:<:, "", Type, width)` | a call from "Giulia text and number" |
 | 323 | a default value with a list and a loop, such as `squares = [x * x for x in items]`, takes a hint out of a later error message of the method. The repair is on `compiler-says-what-it-needs`. | a program of 5 lines from "Giulia facts" |
-| 327 | in code for a macro, `g(x) = begin` with lines prints as `function g(x)`, which means something else there. A `let` and a block with a mark such as `@inbounds` do the same. No macro runs yet, so no program gets a wrong result. The repair belongs before step 3 of the macros. | one of 21,000 random texts of "Giulia compatibility" |
 | 329 | an own function with the name and the types of a function of the library replaces the one of the library, when the library was there first. So an own `isspace` changes the result of `strip`, without a message. In the other order, both stand beside each other, as [decision 56](../design/architecture-decisions.md#56-the-library-is-our-own-code-and-only-its-hard-parts-are-copies) says. The owner decided on 2026-12-29 that the library gets no special rule. Step 3 of [the names and versions](../../plan/pending/a-name-belongs-to-a-namespace.md) closes this fault. | `OwnNameOfLibrary.jl` |
 
 **A cost, a test or a tool.**
@@ -222,12 +221,12 @@ number of parameters), 169 (a method that calls itself with deeper and deeper ty
 
 ## The next free numbers
 
-A branch can hold a number that `main` does not have yet. So ask the coordinator for a number, and do not take one from `main`. The number 290 is used: it was an operator as the name of a field, and Giulia refuses that on purpose. The number 305 is kept for a red `NewServerTest` at GitHub, if its cause is not fault 300. The number 307 is used: it was a false alarm of the comparison `own-errors` with the seed 202612290529, and no fault of the compiler.
+A branch can hold a number that `main` does not have yet. So ask the coordinator for a number, and do not take one from `main`. The number 290 is used: it was an operator as the name of a field, and Giulia refuses that on purpose. The number 305 is kept for a red `NewServerTest` at GitHub, if its cause is not fault 300. The number 307 is used: it was a false alarm of the comparison `own-errors` with the seed 202612290529, and no fault of the compiler. The number 389 is used: Julia takes `if found &&:!g(found)`, because it ends the condition behind the quoted operator, and Giulia refuses this text. The owner decided on 2026-12-30 that the parser stays as it is, and the comparison `reader` knows the difference.
 
 | Kind | Next free |
 | --- | --- |
-| fault | 383 |
-| decision | 327 |
+| fault | 390 |
+| decision | 329 |
 | kind of a question | 61 |
 | kind of a node | 73 |
 | entry of the machine | 188 |

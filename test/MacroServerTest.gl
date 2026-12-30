@@ -36,6 +36,9 @@ const METHOD_OF_SHAPE = "function Shape(x::Int)\n    return Point(x, 1)\nend"
 # The start of the call that defines `wrap`, as `show` prints it when nobody changed it.
 const DEFINING_CALL = "@wrap_at 100 begin\n    function wrap end\n\n    struct Point\n        size::Int\n        place::Int = LIMIT\n    end\n"
 
+# A `quote` with each form of a function, as `show` prints it.
+const FUNCTIONS_FOR_MACRO = "function make_forms()\n    return quote\n        x -> x + 1\n        x -> begin\n            x + 1\n        end\n        (x -> return x)\n        function (x)\n            x + 1\n        end\n        map(a) do x\n            x + 1\n        end\n        g(x) = begin\n            x + 1\n        end\n    end\nend\n"
+
 function make_macro_server()::TestServer
     server = make_test_server()
     set_main(server, MACRO_PROGRAM)
@@ -179,6 +182,20 @@ function test_edit_takes_things_out_of_macro_call()
     point = combine_texts(["\nstruct ", find_numbered_name(before, "Point"), "\n    ", find_numbered_name(before, "size"), "::Int\nend\n"])
     return check_parts(after, [point]) && find_text_place(after, "LIMIT", 1) == 0 && check_parts(old, [DEFINING_CALL]) &&
         check_parts(shape, [combine_texts(["\"slot\": \"", call, "\""])]) && check_parts(last, [combine_texts(["\nfunction ", find_numbered_name(before, "Shape"), "(x::Int)\n"])])
+end
+
+# The shown text of a call and of a `quote` with each form of a function gives the same things again.
+function test_shown_forms_of_functions_change_nothing()
+    declares(outside_effect)
+    server = make_macro_server()
+    set_main(server, FUNCTIONS_FOR_MACRO)
+    shown = show_numbered_branch(server, "main")
+    ask_server(server, ["branch", "old", "main"])
+    set_main(server, shown)
+    compared = ask_server(server, ["compare", "main", "old"])
+    last = show_numbered_branch(server, "main")
+    end_test_server(server)
+    return check_text(last, shown) && check_parts(shown, [FUNCTIONS_FOR_MACRO]) && check_parts(compared, ["\"changes\": []"])
 end
 
 # The text of a new branch with the program of `into`, after a merge of the branch `from` into it.

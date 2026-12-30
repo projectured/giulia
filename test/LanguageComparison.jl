@@ -203,7 +203,7 @@ end
 # The compiler knows these macros of Julia, so their code is code of the function around them. Julia writes a text above a definition as a call of `@doc`.
 const LANGUAGE_MACROS = [GlobalRef(Core, Symbol("@doc")); map(Symbol, ["@async", "@inline", "@inbounds", "@noinline", "@nospecialize", "@simd"])]
 
-"The words `function` and the signs `=` of the functions with a name in code for a macro, in the tree of the parser of Julia. The order of the values in a call can change, so the words are in the order of the alphabet."
+"The form of each function in code for a macro, in the tree of the parser of Julia: `function`, `->`, `do`, or `=` for one with a name. The order of the values in a call can change, so the words are in the order of the alphabet."
 list_function_forms(text) = sort!(add_function_forms!(String[], Meta.parseall(text), false))
 
 function add_function_forms!(forms, value, is_in_macro_code)
@@ -211,7 +211,9 @@ function add_function_forms!(forms, value, is_in_macro_code)
     value isa Expr || return forms
     # The value of a `$` is code of the function around the `quote`.
     is_in_macro_code = value.head !== :$ && (is_in_macro_code || value.head === :quote || value.head === :macrocall && !(value.args[1] in LANGUAGE_MACROS))
-    if is_in_macro_code && value.head in (:(=), :function) && length(value.args) == 2
+    if is_in_macro_code && (value.head in (:->, :do) || value.head === :function && length(value.args) == 2)
+        push!(forms, string(value.head))
+    elseif is_in_macro_code && value.head === :(=)
         head = value.args[1]
         while Meta.isexpr(head, (:where, :(::)))
             head = head.args[1]

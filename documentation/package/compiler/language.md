@@ -1533,7 +1533,7 @@ get_name(_, name) = name
 - **A keyword** stands behind a `;`, as in `(text; size = 1) -> size` and `draw(text; size::Int, options...) = …`. It has the rules of a keyword of a method, and its default value has the rules of the line above.
 - **One closure has one printed form.** It is `x -> value` when the block is one short statement without a comment. A longer block is `do` when
   the closure is the first value of a call, and else it is `function (x)` … `end`. A local function is
-  `name(x) = value` or `function name(x)` … `end` by the same rule.
+  `name(x) = value` or `function name(x)` … `end` by the same rule. In [code for a macro](#macros), each function keeps the form of its text.
 
 **The types.** Each closure and each function has a type of its own below `Function`, and `Function` is below `Any`. A field, an argument or an
 array takes any function with `Function`, `Vector{Function}` or `Union{Nothing, Function}`. A message names the type of a closure as
@@ -2736,6 +2736,8 @@ end
   a `$`. Two forms are errors, because only the macro knows what they do: an update whose place is a `$`, as `$name += 1`, and a `$` or a macro call as a statement in a loop with more than one variable.
 - **`f(x) = x` in code for a macro is a function in another one,** as it is in the code of a function. Write a definition as `function f(x) … end`. In a struct, a method can have both forms.
   Julia gives a macro another tree for each form, so `show` and `save` keep the form of the text, also that of `f(x) = begin … end` with many lines.
+- **A function without a name keeps its form there too:** `x -> value`, `x -> begin … end`, `function (x) … end` and a `do` block are four trees for a macro. `show` writes `x -> return value` in parentheses, because
+  Julia reads `x -> return value, other` as the return of a tuple.
 - **A program can read code from a text** with [`parse_code`](../parser/parser.md), which gives the tree of the code as a value.
 
 ## What the compiler says about a text that it rejects

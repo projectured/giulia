@@ -690,6 +690,8 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
   **Built on 2026-12-30, on the word of the owner:** the parser also takes `+(values...)`, which has the same tree in Julia. `show` writes `(+)(values...)` for both. `&(values...)` stays refused, because Julia reads it as `&` before a value.
 - **Fault 327 is repaired on the same day, on the word of the owner.** The printer wrote `@wrap g(x) = begin … end` as `@wrap (function g(x) … end)`. Both are the same local function for Giulia, but Julia gives a macro another tree. A note now keeps the
   form in all code for a macro, in both directions. A script printed 15 forms of a function at 11 places: 150 of the 165 texts keep their form and their tree, and the language refuses the other 15.
+- **Fault 383 is the same for a function without a name, and the owner chose on 2026-12-30 that it keeps its form too:** `->`, `function` or `do` ([decision 328](../../documentation/design/architecture-decisions.md#328-a-function-in-code-for-a-macro-keeps-its-written-form)).
+  A script printed about 300 closures at 43 places. The reader accepts 13,167 of these texts, and each one has the same tree in Julia after the print.
 - **A definition in a call inside of a function** is an error, because a function can not define things of the program.
 - **29 of the 32 real macros go through the reader and the printer** in their new form. Two wait for the simple forms of the other branch: `gesture_case` and `reference_case`. The new form of the last one,
   `reference_pattern_str`, is a call of the function `parse_reference_pattern` and no macro.
