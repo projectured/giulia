@@ -23,7 +23,8 @@ They come from `base/ryu/Ryu.jl` and `base/ryu/shortest.jl` of Julia 1.14, and f
   The search leaves the facts that the short text needs (`DigitSearch`), so there is one search for both texts.
 - **The digits of each float come from the function for whole numbers** (`write_digits`, now in `runtime/DigitText.h`). This is more than decision 348 asks: it changes the C code of each float, also without the key. The reason is the price.
   The question whether the output wants short floats made the print of a float to an `io::IO` 2.8 % slower. The old code found the count of the digits with one division for each digit and wrote them with a second one.
-  The proof is a comparison with stock Julia: 16,000,000 texts of random floats have no difference, half of them short, and also the 5,000,000 texts of `probe/float-copies-against-julia.jl`.
+  The proof is a comparison with stock Julia: 16,000,000 texts of random floats have no difference, half of them short, and also the 4,900,000 texts of `probe/float-copies-against-julia.jl`.
+  The random comparisons `prints` (12 rounds) and `numbers` (4 rounds) have no difference, and the 13 files of `test/adversarial` pass.
 
 ## What stays another in Julia
 
