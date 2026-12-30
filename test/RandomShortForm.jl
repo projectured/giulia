@@ -178,7 +178,8 @@ function write_form_heads(writer, place, count)
         inner = FormPlace(place.variables, [place.others; names], false)
         kind = rand(writer.random, 1:4)
         sign = rand(writer.random, (" in ", " = "))
-        list = kind == 1 ? "items" : kind == 2 ? "1:3" : kind == 3 ? "1:note_form!(log, $(next_step!(writer)), $(rand(writer.random, 0:3)))" : "$(write_form_number(writer, inner, 1)) & 3:2:5"
+        # A variable can hold a value of an open type, and a range in a `for` needs an exact one.
+        list = kind == 1 ? "items" : kind == 2 ? "1:3" : kind == 3 ? "1:note_form!(log, $(next_step!(writer)), $(rand(writer.random, 0:3)))" : "($(write_form_number(writer, inner, 1)) & 3)::Int:2:5"
         push!(heads, "$name$sign$list")
         push!(names, name)
     end

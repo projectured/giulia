@@ -97,8 +97,11 @@ function make_block_value(place, depth)
     statement() = choose(place, (() -> string(variable(), " = ", value()), () -> string(variable(), " += ", value()), () -> string("f1(", value(), ")"), () -> string(variable(), " && f2(", variable(), ")"), () -> string("g", choose(place, 1:99), "(x) = ", value()), () -> make_local(place, depth)))()
     list(separator) = join([[statement() for _ in 1:choose(place, 0:2)]; value()], separator)
     choice = choose(place, 1:13)
-    # Directly behind the `->`, the block is the one of the closure, also with a mark.
-    choice == 13 && return string("(x -> ", choose(place, ("", "@inline ", "@inbounds ")), choose(place, ("begin", make_let_head(place, depth))), "\n", list("\n"), "\nend)")
+    # Directly behind the `->`, the block is the one of the closure, also with a mark. It gives a value only with `return`, and the reader refuses most blocks without one.
+    if choice == 13
+        lines = [[statement() for _ in 1:choose(place, 0:2)]; (is_chosen(place, 0.9) ? "return " : "") * value()]
+        return string("(x -> ", choose(place, ("", "@inline ", "@inbounds ")), choose(place, ("begin", make_let_head(place, depth))), "\n", join(lines, "\n"), "\nend)")
+    end
     choice >= 11 && return string("(", make_let_head(place, depth), "\n", list("\n"), "\nend)")
     choice <= 3 && return string("(", value(), " ? ", value(), choose(place, (" : ", " :\n  ")), value(), ")")
     choice == 4 && return string("(", variable(), " ? ", choose(place, (string(variable(), " = ", value()), string("(", variable(), " = ", value(), ")"), string("(", list("; "), ")"))), " : ", value(), ")")
