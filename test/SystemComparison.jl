@@ -825,9 +825,11 @@ end
 
 """
 An answer without the number of the program, without the numbers of things, and without what depends on the work of other agents. The members of a union
-have the order of the long numbers of a store, so they are sorted.
+have the order of the long numbers of a store, so they are sorted. The server sorts the names in a list `used` with this order in them, so each such list is sorted after them.
 """
-remove_order(text) = sort_selection_names(replace(hide_numbers(remove_work(text)), r"(# |\")program\"?:? \d+" => ""))
+remove_order(text) = sort_used_names(sort_selection_names(replace(hide_numbers(remove_work(text)), r"(# |\")program\"?:? \d+" => "")))
+
+sort_used_names(text) = replace(text, r"(?<=\"used\": \[)[^\]]*(?=\])" => list -> join(sort!([name.match for name in eachmatch(r"\"(?:[^\"\\]|\\.)*\"", list)]), ", "))
 
 """
 Send the commands of an agent to a server. Each edit that makes tests without an end goes back with one more command. Return all commands, their

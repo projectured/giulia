@@ -693,6 +693,7 @@ function test_list_of_a_group_has_a_limit()
     return true
 end
 
+# When the lines of all changes do not fit, the answer has the name of each changed definition. With `--all`, it has the lines.
 function test_compare_has_a_limit()
     declares(outside_effect)
     server = make_large_query_server()
@@ -702,7 +703,15 @@ function test_compare_has_a_limit()
         push!(parts, combine_texts(["function work_", make_number_text(index), "()\n return LIMIT + 1\nend\n"]))
     end
     change_query(server, "agent-a", "set", String[], combine_texts(parts))
-    check_query_limit(server, ["compare", "main", "agent-a"], QUERY_WORK_COUNT)
+    answer = ask_server(server, ["compare", "main", "agent-a"])
+    size = count_query_characters(answer)
+    if count_text_places(answer, "\"work_") != QUERY_WORK_COUNT || count_query_entries(answer) != 0 || has_text_part(answer, "left_out") || size >= ANSWER_LIMIT + 100
+        error(combine_texts(["compare has ", make_number_text(size), " characters: ", answer]))
+    end
+    answer = ask_server(server, ["compare", "main", "agent-a", "--all"])
+    if count_query_entries(answer) != QUERY_WORK_COUNT || count_query_characters(answer) <= ANSWER_LIMIT || has_text_part(answer, "left_out")
+        error(combine_texts(["compare --all has ", make_number_text(count_query_entries(answer)), " entries"]))
+    end
     end_test_server(server)
     return true
 end
@@ -728,17 +737,18 @@ function test_the_compiler_makes_no_more_lines_than_fit()
     holder = make_holder()
     number = get_read_program(store, holder, "main")
     bound = open_read_program(store, holder, "main", number)
+    all_groups = make_group_part(Int[])
     definition_size = 20 * (28 + ncodeunits("# The comment of ÿ.") - 1)          # `ÿ` has two bytes and is one letter
-    check_query_texts(find_definitions(bound, "ÿ", Int[], definition_size - 1), QUERY_WORK_COUNT, 20)
-    check_query_texts(find_definitions(bound, "ÿ", Int[], definition_size), QUERY_WORK_COUNT, 21)
+    check_query_texts(find_definitions(bound, "ÿ", all_groups, definition_size - 1), QUERY_WORK_COUNT, 20)
+    check_query_texts(find_definitions(bound, "ÿ", all_groups, definition_size), QUERY_WORK_COUNT, 21)
     wrap = find_things(bound, "wrap(Int)")[1]
     use_size = 20 * (28 + ncodeunits("return wrap(LIMIT)"))
-    check_query_texts(find_uses(bound, wrap, Int[], use_size - 1), QUERY_WORK_COUNT, 20)
-    check_query_texts(find_uses(bound, wrap, Int[], use_size), QUERY_WORK_COUNT, 21)
+    check_query_texts(find_uses(bound, wrap, all_groups, use_size - 1), QUERY_WORK_COUNT, 20)
+    check_query_texts(find_uses(bound, wrap, all_groups, use_size), QUERY_WORK_COUNT, 21)
     box_size = find_field_references(bound, "Box.size")[1]
     field_size = 20 * (28 + ncodeunits("return wrap(Box()) + guess().size"))
-    check_query_texts(find_open_field_uses(bound, box_size, Int[], field_size - 1).unbound, div(QUERY_MEASURE_COUNT, 2), 20)
-    check_query_texts(find_open_field_uses(bound, box_size, Int[], field_size).unbound, div(QUERY_MEASURE_COUNT, 2), 21)
+    check_query_texts(find_open_field_uses(bound, box_size, all_groups, field_size - 1).unbound, div(QUERY_MEASURE_COUNT, 2), 20)
+    check_query_texts(find_open_field_uses(bound, box_size, all_groups, field_size).unbound, div(QUERY_MEASURE_COUNT, 2), 21)
     disconnect_store!(store)
     end_test_server(server)
     return true
@@ -763,10 +773,11 @@ function test_a_wrong_query_gets_the_help()
     check_query_usage(server, ["list"])
     check_query_usage(server, ["list", "main", "a", "b"])
     check_query_usage(server, ["compare", "main"])
-    check_query_usage(server, ["compare", "main", "main", "main"])
-    check_query_usage(server, ["compare", "main", "main", "--in", "shop.gl"])
+    check_query_usage(server, ["compare", "main", "main", "--in"])
+    check_query_usage(server, ["compare", "main", "main", "--names", "--counts"])
     check_query_usage(server, ["show"])
     check_text(ask_query(server, ["compare", "main", "nobody"]), "{\"error\": \"there is no branch nobody\"}")
+    check_text(ask_query(server, ["compare", "main", "main", "main"]), "{\"error\": \"the two programs have no main\"}")
     end_test_server(server)
     return true
 end

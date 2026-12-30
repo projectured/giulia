@@ -51,6 +51,12 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
         @test compare_readers(make_text.(blocks)) == (; accepted = length(blocks), rejected = 0, stricter = 0, different = 0)
         @test compare_readers(make_text.(places)) == (; accepted = 0, rejected = length(places), stricter = 0, different = 0)
     end
+    @testset "a union in a quote with values has one order, whatever stands before it" begin
+        make_text(count, members) = "macro m(name, a)\n return quote\n  f($(join(fill("\$name", count), ", ")))\n  struct Item\n   x::Union{$members}\n  end\n end\nend"
+        texts = [make_text(count, members) for count in (0, 1, 8, 12) for members in ("\$a,\$name", "\$name,\$a", "Nothing,Vector{\$name},\$a", "Int,\$(f(a, name)),Dict{\$a,Int}")]
+        @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
+        @test JuliaReader.describe_definitions(make_text(1, "\$a,\$name")) != JuliaReader.describe_definitions(make_text(1, "\$a,\$b"))
+    end
     @testset "a return, a break and a continue end with their line, also in parentheses" begin
         places = ["a || (@)", "(@)", "g = y -> (@)", "x = [@]", "x = f(@)", "x = b ? (@) : a", "x = :(@)", "x = :(a || (@))"]
         jumps = ["return b", "return", "return b, a", "return f(b)", "return b + a", "break", "continue"]
@@ -82,6 +88,12 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     # Julia reads each value here as a product of a quoted operator with `!` or `-` before it and of the name, and the language writes a product with its `*`.
     products = ["function f(items)\n $statement\nend" for statement in ("return !:.size", "return -:+size(items)", "return g(!:<size, 1)", "x = (!:*size)", "while :(x = 1) !:.size\n  g(items)\n end")]
     @test compare_readers(products) == (; accepted = 0, rejected = 0, stricter = length(products), different = 0)
+    # Behind `if`, `elseif` or `while`, Julia takes the quoted operator as the condition, and the name after it starts the block.
+    conditions = ["function f(x)\n $word:!is_empty(x)\n  return 1\n end\n return 2\nend" for word in ("if", "while ", "if x\n  return 3\n elseif")]
+    @test compare_readers(conditions) == (; accepted = 0, rejected = 0, stricter = length(conditions), different = 0)
+    # Before the `[` of a list from a rule stands a type, and Julia also takes a call there.
+    lists = ["function f(x, z)\n return typeof(x)[y for y in z]\nend", "macro m(b)\n return quote\n  typeof(\$b)[2.5 for x in c]\n end\nend"]
+    @test compare_readers(lists) == (; accepted = 0, rejected = 0, stricter = length(lists), different = 0)
     # Behind the head of a struct, `in` is an operator in the same line, and the name of a field after a new line or a `;`.
     heads = ("struct Size", "struct Size{T}", "struct Size <: Item", "mutable struct Size{T, S<:Item} <: Item{T}")
     @test compare_readers(["$head$(gap)in::IO\nend" for head in heads for gap in ("\n", ";", " ; ", " # c\n")]) == (; accepted = 16, rejected = 0, stricter = 0, different = 0)
@@ -275,6 +287,13 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     @test compare_readers(map(write_text, ("\$in", "\$(+)", "\$(in)", "\$( (in))"))) == (; accepted = 1, rejected = 1, stricter = 0, different = 0)
     stricter = ["function f(x. ..)\n return x\nend", "function f(x)\n return g(x..  .)\nend", "@m struct A\n \"a\" \"b\"\n x::Int\nend", "@m struct A\n \"a\" x::Int\nend"]
     @test compare_readers(stricter) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)
+    # The language has no definition in parentheses, and no message says it for these three.
+    enclosed = ["(const A = Int, 1)", "(# c\n const A = 1)", "(mutable struct A\n x::Int\nend)", "(abstract type A end)"]
+    @test compare_readers(enclosed) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)
+    # The statement ends with its `end`, also before a return sign in the line. An operator is no count of the parts of a tuple.
+    behind_end = ["f(a) = begin\n if a\n 1\n end$gap+ 2\nend" for gap in (" ", "\r", " \r  ")]
+    @test compare_readers(behind_end) == (; accepted = 0, rejected = 0, stricter = 3, different = 0)
+    @test compare_readers("f(x::$type) = 1" for type in ("NTuple{//,Int}", "NTuple{+,Int}", "Tuple{Vararg{Int,//}}")) == (; accepted = 0, rejected = 3, stricter = 0, different = 0)
     # No program has a macro with the name of one of Julia, and `Threads` exports two of them.
     threads = ["function f(x)\n return @spawn g(x)\nend", "function f(x)\n return @threads g(x)\nend", "macro spawn(x)\n return x\nend"]
     @test compare_readers(threads) == (; accepted = 0, rejected = 3, stricter = 0, different = 0)

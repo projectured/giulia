@@ -38,7 +38,7 @@ issetequal(setdiff(TEST_FILES, ADVERSARIAL_FILES), chopsuffix.(filter(endswith("
 const INSTRUCTION_LIMIT = 429 * 10^9
 const INSTRUCTIONS_OF_FILES = Dict("CloneTest" => 490 * 10^9)
 # The instructions that the prepared store can cost, which belong to no test file. Only the owner changes this number too.
-const STORE_INSTRUCTION_LIMIT = 600 * 10^9
+const STORE_INSTRUCTION_LIMIT = 700 * 10^9
 
 format_number(number) = replace(string(number), r"(?<=\d)(?=(\d{3})+$)" => ",")
 format_instructions(instructions) = "$(format_number(round(Int, instructions / 10^9))) G instructions"

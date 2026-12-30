@@ -3474,7 +3474,7 @@ Julia. When none of them has it, the edit is refused. The rest is **a proposal**
 ## 146. GitHub does the heavy work of the tests
 
 **Built** in steps 2 to 5 of [the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), and the run
-of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [its plan](../../plan/pending/the-tests-of-a-land-run-on-github.md). **The owner**, on
+of the night in its step 6. The land on GitHub is **built** in [its plan](../../plan/done/the-tests-of-a-land-run-on-github.md). **The owner**, on
 2026-12-20, 2026-12-22 and 2026-12-23: GitHub runs the tests of each land and the heavy random work each night, and GitHub refuses a commit on `main` without a green run. The limits of the
 test files are in [decision 211](#211-a-test-file-has-a-limit-and-the-sum-of-all-files-has-none). **Proposals of the assistant**, approved with the plans: the rest.
 
@@ -5236,7 +5236,7 @@ files. The limit of the jobs is **not built** yet. **Proposals of the assistant*
   owner changes a limit.
 - **The line of a file shows its share of its own limit,** so an agent sees how near it is.
 - **One job each day checks the limits on `main`,** because GitHub can not count instructions. It stops no land. A finding names the files that grew and the lands since the last check, and the session whose land made the
-  file too expensive makes room. All files run two times and the last run counts, because the first run of new code also pays for the work of Julia to compile it.
+  file too expensive makes room. All files run one time, and the job has 60 minutes: with two runs of all files, the check reaches a limit of 30 minutes and gives no result. The owner decided it on 2026-12-30. A file over its limit runs one more time, because the first run of new code also pays for the work of Julia to compile it.
 - **The sum stays in the table of the check and in each finding,** so that a jump is seen, such as a file that costs two times more after one land.
 - **A finding names each comparison that makes fewer rounds before a land** than at the last finding. A smaller count is allowed, but it makes the check before a land weaker.
 - **Rejected:** a limit for the sum, which was 60 s with 8 free cores. It cost decisions of the owner and work of the sessions, and made no wait shorter. A share of this old limit for each file, because the number says
@@ -7293,7 +7293,7 @@ each method. Now it goes over them once for each name, and writes down two lists
 
 ## 321. The test files that hold the server copy one prepared store
 
-**Built** in [PreparedStore.jl](../../test/PreparedStore.jl) and [TestFiles.jl](../../test/TestFiles.jl). **The owner** agreed on 2026-12-29 to the change and to the limit of 600 G instructions for the store. The rest is a proposal of the assistant.
+**Built** in [PreparedStore.jl](../../test/PreparedStore.jl) and [TestFiles.jl](../../test/TestFiles.jl). **The owner** agreed on 2026-12-29 to the change, and on 2026-12-30 to the limit of 700 G instructions for the store. The rest is a proposal of the assistant.
 [The testing guide](../guide/testing-guide.md#the-prepared-store) says how it works.
 
 - **Why:** `ServerProgramTest`, `TestProgramTest` and `ReaderProgramTest` each put the server or the compiler into an empty store and compiled it there. That was 1,574 G instructions together, and more than half of it was for this program. Two of the files needed a higher limit than the others.
@@ -7302,9 +7302,9 @@ each method. Now it goes over them once for each name, and writes down two lists
 - **Measured, in instructions, in three runs:** the store costs 547 G. Then `ServerProgramTest` needs 339 to 347 G in place of 861 G, `TestProgramTest` 197 G in place of 442 G, and `ReaderProgramTest` 163 G in place of 271 G. The store grows with `main`: three states of `main` on 2026-12-29 gave 547 G, 560 G and 562 G.
 - **The store and its files have the normal settings.** With `copy limit=0`, the store costs 492 G. But the servers in the tests of `server-tests` read the same variable, and six of these tests count the functions that get a copy of another one.
 - **The store stays in `build` under a key,** so a run that repeats a test does not pay for it again. A checkout keeps one store, because it needs some hundred MB.
-- **The store has a limit of its own, 600 G.** The count of the run that made it stays beside it, so each later run checks the limit too. Without a limit, the growth of the server would hide in a step that belongs to no file.
+- **The store has a limit of its own, 700 G.** The count of the run that made it stays beside it, so each later run checks the limit too. Without a limit, the growth of the server would hide in a step that belongs to no file.
 - **A file over its limit runs one more time, and the second run counts.** In a new checkout, the first run also pays for the work of Julia to compile the tests, 17 points of the limit for `TupleTypeTest`. [The check of each day](#211-a-test-file-has-a-limit-and-the-sum-of-all-files-has-none)
-  runs all files two times for the same reason.
+  does the same.
 - **Cost:** the first run of one of these files alone, after a change of the compiler, needs about 300 G more than before. A machine that has to make the store starts its files later.
 - **Rejected: a store with the compiler alone.** It costs 109 G without copies, but the tests of the server can not start with it, and `TestProgramTest` then still pays about 225 G for the machine code of the checker.
 - **Rejected: a store that takes the changed files as an edit.** An edit costs less than a new store. But the outcome of a test could then depend on the history of the store.

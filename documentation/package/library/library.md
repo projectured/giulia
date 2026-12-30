@@ -161,6 +161,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `ReentrantLock()`, `lock`, `unlock`, `trylock`, `islocked` | a lock; `lock(action, owned)` calls a function while the task has the lock |
 | | `LockedCondition()`, `LockedCondition(owned)` | the `Threads.Condition` of Julia, with the functions of a lock, `wait` and `notify` |
 | | `Event()`, `Event(autoreset)`, `reset` | the `Base.Event` of Julia, with `wait` and `notify` |
+| | `Semaphore(limit)`, `acquire`, `release` | the `Base.Semaphore` of Julia; `acquire(action, semaphore)` calls a function while the task has [a permit](#permits) |
 | | `Timer(delay; interval)`, `Timer(callback, delay; interval)`, `isopen`, `close` | a timer, with `wait` |
 | | `timedwait(test, timeout; pollint)` | a wait for a function that gives `true` |
 | [library/channel.gl](../../../library/library/channel.gl) | `Channel(size)`, `Channel()` | a line of values from task to task, the `Channel{Any}` of Julia, with `wait` and `fetch` |
@@ -179,8 +180,9 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/stream.gl](../../../library/library/stream.gl) | `open(path, mode)`, `open(path; read, write, create, truncate, append)`, also with a function first, `close`, `isopen`, `isreadable`, `iswritable`, `flush` | a file that stays open, an `IOStream` |
 | | `eof`, `peek`, `read(file)`, `read(file, count)`, `read(file, String)`, `read(file, UInt8)`, `read(file, Int32)`, `readline`, `readlines`, `eachline`, `readuntil` | its bytes from the position on |
 | | `write` of a text, a byte or bytes, `print(file, …)`, `println(file, …)` | what goes into it |
+| | `flush` | each `IO`, also an own type of the program, but no `IOContext` ([below](#the-writes-of-other-values)) |
 | | `position`, `seek`, `seekstart`, `seekend`, `skip`, `mark`, `reset`, `unmark`, `ismarked`, `filesize`, `truncate` | its position and its size |
-| | `eof`, `peek`, each `read`, `readline`, `readlines`, `eachline`, `readuntil`, `position`, `seek`, `seekstart`, `seekend`, `skip`, `isreadable`, `iswritable` | an `IOBuffer` ([below](#the-reads-of-a-buffer)) |
+| | `eof`, `peek`, each `read`, `readline`, `readlines`, `eachline`, `readuntil`, `position`, `seek`, `seekstart`, `seekend`, `skip`, `isreadable`, `iswritable`, `bytesavailable` | an `IOBuffer` ([below](#the-reads-of-a-buffer)) |
 | [library/write.gl](../../../library/library/write.gl) | `write(stream, 'c')`, `write(stream, first, second, others...)` | a character, and several values in one call, for each `IO`: a file, a process, `stdout`, `stderr`, `devnull`, an `IOBuffer`, an `IOContext` and an own type |
 | | `write(stream, number)`, `write(stream, :name)`, `write(stream, numbers)` | a number, a `Bool`, a symbol, and a `Vector` of numbers ([below](#the-writes-of-other-values)) |
 | [library/standard.gl](../../../library/library/standard.gl) | `stdout`, `stderr`, `devnull` with `write`, `print`, `println`, `show`, `flush` | the output of the process |
@@ -196,7 +198,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/address.gl](../../../library/library/address.gl) | `IPv4`, `IPv6`, `InetAddr`, `localhost`, `string`, `isless` | an address of a computer |
 | [library/socket.gl](../../../library/library/socket.gl) | `listen`, `listenany`, `accept`, `connect`, `getsockname`, `getpeername`, `getaddrinfo`, `getalladdrinfo`, `nagle`, `quickack` | a server and a connection, at an address with a port or at a path |
 | [library/monitor.gl](../../../library/library/monitor.gl) | `FolderMonitor` with `wait`, `take!`, `isopen` and `close`; `FileEvent` with `\|`; `make_watch_place` | the changes of a folder or of a file |
-| [library/environment.gl](../../../library/library/environment.gl) | `ENV` with `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `delete!`, `keys`; `withenv`, `homedir`, `expanduser`, `username`, `getpid`, `count_processors` | the environment of the process |
+| [library/environment.gl](../../../library/library/environment.gl) | `ENV` with `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `delete!`, `keys`, `length` and a loop; `withenv`, `homedir`, `expanduser`, `username`, `getpid`, `count_processors` | the environment of the process |
 
 The other functions of the files, such as `append_bytes!` and `throw_bounds_error`, are parts of these. Julia has no function with their names.
 
@@ -413,7 +415,7 @@ A program writes the names of the package `Dates` without the module, as `Date("
 count of days from the last day before the year 1, and a `DateTime` is the count of milliseconds from the same start.
 
 - **A period that ends on a day that does not exist** ends on the last day of the month: `Date(2026, 1, 31) + Month(1)` is `Date("2026-02-28")`.
-- **`format` and the read of a text have nine codes.** The codes `U`, `e`, `E`, `I`, `p` and `n` of Julia are an error that names the codes that are there. So no such letter goes into a text as it is. The names of the months are English.
+- **`format` and the read of a text have nine codes.** The codes `U`, `e`, `E`, `I`, `p` and `n` of Julia are an error that names the codes that are there. So no such letter goes into a text as it is. The names of the months are English. The code `y` writes only the last digits of the year, and it keeps the sign of a negative one: the year -4 is `-0004` with `yyyy`, as in Julia since 1.14.0-rc2.
 - **A `Date` with the code of an hour** is an `ArgumentError`. Julia throws a `MethodError` there.
 - **Two periods with different units compare as counts,** as in Julia: `Week(1) == Day(7)` is `true`. A count of years or months and one of days have no order, so `Month(1) < Day(31)` is an `ArgumentError`, and `==` gives `true` for them only when both counts are 0. Julia throws a `MethodError` for the order.
 - **A period that is too long for a comparison** is an `OverflowError`, as `Week(typemax(Int)) == Day(1)`. Julia throws an `InexactError`.
@@ -785,6 +787,8 @@ width[] + height[]                           # what C wrote
   So a rename of `Ref` gives an error at each call of C that takes one.
 - **`Ref{T}()` starts with zeros** when `T` is a type of numbers, an address, or a struct with only such fields. In Julia its bytes can be of any value. For another type, such as `String`,
   the call throws an `UndefRefError`. Julia throws it at the first read. The library does not use [a field without a value](../compiler/language.md#a-field-without-a-value) yet.
+- **A place can take a function of the method**, as in `later[] = () -> length(text)` with `later = Ref{Any}(nothing)`. The method `setindex!` of `Ref` says its result, the `Ref` itself, so the
+  compiler knows the result for such a function too.
 - **What is missing:** `Ref(values, 2)`, the `Ref` of an element of an array, `isassigned`, and `Ref` as an abstract type with structs of the program below it.
 
 ## The tasks
@@ -804,7 +808,7 @@ end
 
 - **The order is that of Julia with one thread.** A task that wants a lock first lets the other tasks run 40 times, and then it waits in the list. So the task that gets the lock is the same one as in Julia, and a
   comparison of random programs shows it.
-- **Two names differ,** because a definition has no module: `LockedCondition` is `Threads.Condition`, and `Event` is `Base.Event`. A program that has a struct `Event` of its own keeps it beside the one of the library.
+- **Some names differ,** because a definition has no module: `LockedCondition` is `Threads.Condition`, `Event` is `Base.Event`, and `Semaphore`, `acquire` and `release` are those of `Base`. A program that has a struct `Event` of its own keeps it beside the one of the library.
 - **An exception from outside** (`schedule(task, exception; error = true)`) ends the wait for a lock, for an event or for a timer. A task that waits for a condition takes its lock again before it gets the exception.
   A stop by a person does the same, and a lock that `lock(owned) do` took always goes back.
 - **A timer has a task of its own,** which starts at its first time. The time counts from the moment when the program makes the timer, so late timers call their functions in the order of their times, as in Julia. So a run with an open timer is no run in which each task waits. `close(timer)` ends the waits for it with an `EOFError`, and lets the other tasks run, as in Julia.
@@ -813,6 +817,30 @@ end
   only where they wait.
 - **What is missing:** the keyword `first` of `wait(condition)`, `trylock(action, owned)`, `lock` of a timer or of a channel, `Channel(f)` with the function of a task, `for value in channel`, `isfull`, and `push!`, `popfirst!`
   and `empty!` of a channel.
+
+### Permits
+
+A `Semaphore` limits how many tasks do something at the same time. Each task takes a permit before its work and gives it back at the end:
+
+```julia
+function answer_all(server::TCPServer, limit::Int)
+    permits = Semaphore(limit)
+    while isopen(server)
+        acquire(permits)                         # waits while `limit` connections are open
+        connection = accept(server)
+        @async try
+            answer(connection)
+        finally
+            release(permits)
+        end
+    end
+end
+```
+
+- **`acquire(action, semaphore)`** calls a function while the task has a permit, and gives the permit back also after an exception. Its result is that of the function.
+- **Any task can give a permit back.** The semaphore does not know which task took it. A `release` without an `acquire` before it is an error.
+- **A task that takes two permits of one semaphore** can wait for itself, because each `acquire` takes one more. A `ReentrantLock` knows its task, and a semaphore does not.
+- **What is missing:** a limit of another type than `Int`, and the macro `Base.@acquire`.
 
 ### A list in many tasks
 
@@ -891,7 +919,7 @@ end
 - **A pipe and a terminal** have no position, so `position` and `seek` throw a `SystemError`.
 - **Where stock Julia is wrong, Giulia gives the right bytes.** After a read, `truncate` of Julia to a size before the position leaves a wrong size of its buffer, so later reads give other bytes or end Julia. And `readuntil(file, byte)`
   keeps a byte from 128 on when the buffer did not have it yet. The random comparison leaves out both cases, and [StreamTest.jl](../../../test/StreamTest.jl) has them with fixed values.
-- **What is missing:** `readbytes!`, `read!`, `readavailable`, `countlines`, `fd`, the other types of numbers and `Char` in `read(file, Type)`, and the keyword `lock` of `open`.
+- **What is missing:** `readbytes!`, `read!`, `readavailable`, `bytesavailable`, `countlines`, `fd`, the other types of numbers and `Char` in `read(file, Type)`, and the keyword `lock` of `open`.
 
 ### The reads of a buffer
 
@@ -912,7 +940,8 @@ end
 - **The reads are those of an open file,** with the same results and exceptions. The value in `IOBuffer(…)` can have an open type, and it can be a `SubString`.
 - **A read and a write use one place,** as in Julia. After a `write`, a read finds nothing until a `seekstart(io)`. After a `seek`, a write takes the places of the bytes that are there.
 - **A place outside of the buffer** is the nearest one in it, for `seek` and for `skip`.
-- **What is missing:** `mark`, `reset`, `truncate`, `close`, `bytesavailable` and `copy` of a buffer.
+- **`bytesavailable(io)`** is the count of the bytes that a read can still take.
+- **What is missing:** `mark`, `reset`, `truncate`, `close` and `copy` of a buffer.
 
 ### The writes of other values
 
@@ -927,6 +956,7 @@ end
 | several values | those of each value, one after the other |
 
 - **An own type below `IO`** needs only a `write` of a byte, and gets all of these.
+- **`flush(io)`** gives `nothing` for an `IOBuffer` and for an own type, and a program can add a method for its own type. For an `IOContext` it is an error, because the library does not know the output inside. In Julia, it reaches this output. So call `flush` with the output itself.
 - **What is missing:** a `write` of a struct, of a `Vector{Bool}` or a `Vector{Char}`, and of a tuple.
 
 ### The standard streams
@@ -1097,7 +1127,11 @@ function find_editor()::String
 end
 ```
 
-- **`ENV`** has `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `delete!` and `keys`. A name that does not exist throws the `KeyError` of Julia, and a wrong name such as `""` a `SystemError`. A value gets its text as with `string`.
+- **`ENV`** has `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `delete!`, `keys` and `length`. A name that does not exist throws the `KeyError` of Julia, and a wrong name such as `""` a `SystemError`. A value gets its text as with `string`.
+- **A loop over `ENV`** gives a pair of the name and the value for each variable, in the order of the system. So `Dict{String,String}(ENV)` works. The loop sees each change that the program makes in it, as in Julia:
+  after `delete!` of a variable that the loop had, the next ones move one place forward, and the loop leaves one out.
+- **A text of another process can have an unusual form.** The first `=` ends the name, so `=A=1` is the name `""` with the value `A=1`. Bytes that belong to no character stay as they are. A name can be there twice:
+  the loop gives both, `ENV[name]` the first one, and a dictionary keeps the last one. A text without a `=` is no variable. Julia also writes a warning for it, and this library does not.
 - **It is the environment of the process:** for an executable that of the person who starts it, and for a run of the server that of the server.
 - **A change holds for this process** and for the programs that it starts.
 - **`withenv(action, "EDITOR" => "vi")`** calls `action` with other values and gives the old ones back at the end, also after an exception. The value `nothing` takes a variable away for this time. All tasks of the process see the change, as in Julia.
@@ -1108,7 +1142,7 @@ end
 - **`count_processors()`** gives the number of processors of the system, also when the process can use only some of them. Julia has it as `Sys.CPU_THREADS`. It is a function here, because each computer has its own number: the value
   goes neither into the machine code nor into a kept result of a test. It does not read the variable `JULIA_CPU_THREADS`.
 - **A test** that uses one of them needs `declares(outside_effect)`.
-- **What is missing:** a loop over `ENV`, `pop!`, and `length`.
+- **What is missing:** `ENV` is no `AbstractDict` here. So `Dict(ENV)` without types, `pairs`, `values`, `merge`, `isempty`, `get!`, `pop!` and `push!` do not take it.
 
 ### The files of a test
 

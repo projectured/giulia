@@ -657,7 +657,7 @@ function describe_tuple_type(parts)
         part === :Vararg && return ["Vararg{Any}"]
         length(part.args) == 2 && return [string("Vararg{", describe_type(part.args[2]), "}")]
         check(length(part.args) == 3 && !any(is_repeated, part.args[2:3]))
-        part.args[3] isa Symbol && return [string("Vararg{", describe_type(part.args[2]), ",", part.args[3], "}")]
+        part.args[3] isa Symbol && return [string("Vararg{", describe_type(part.args[2]), ",", describe_name(part.args[3]), "}")]
         check(part.args[3] isa Int && 0 <= part.args[3] <= 100)
         return fill(describe_type(part.args[2]), part.args[3])
     end
@@ -968,7 +968,24 @@ end
 
 const IS_IN_QUOTE = Ref(false)
 
-fill_values(text, values) = replace(text, r"(?<!\\)\$(\d+)" => mark -> values[parse(Int, mark[2:end])])
+fill_values(text, values) = sort_union_members(replace(text, r"(?<!\\)\$(\d+)" => mark -> values[parse(Int, mark[2:end])]))
+
+"A text with the members of each `Union{…}` in the order of their texts. In a quote, a member such as `\$a` is a mark for its value, and the marks have another order than the values."
+function sort_union_members(text)
+    for start in reverse(findall("Union{", text))
+        places, depth = [last(start)], 0      # the `{`, each comma between two members, and the `}`
+        for place in last(start)+1:ncodeunits(text)
+            sign = Char(codeunit(text, place))
+            depth += (sign in "{(") - (sign in "})")
+            (depth < 0 || depth == 0 && sign == ',') && push!(places, place)
+            depth < 0 && break
+        end
+        depth < 0 || continue
+        members = sort!([text[nextind(text, first):prevind(text, last)] for (first, last) in zip(places, places[2:end])])
+        text = string(text[1:first(places)], join(members, ","), text[last(places):end])
+    end
+    return text
+end
 
 "The code with a name in the place of each `\$`. A `\$` between two values is an operator."
 function replace_values!(values, code)
