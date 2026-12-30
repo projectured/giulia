@@ -10,8 +10,9 @@
 
 # With these seconds as medians, a job ends in 10 minutes also on a machine that needs 15 % more time. GitHub ends a job after 30 minutes, because one machine can be two times slower than another one.
 const LONGEST_JOB = 520
-# GitHub runs this number of jobs at the same time. So more jobs come in two or three full rounds, and else the last round has machines without work.
-const MACHINES = 20
+# GitHub runs 20 jobs at the same time. So an entry with more jobs has two full rounds of them, and never more. When the work does not fit into these jobs, they become longer and the
+# output has a warning, so that somebody sees the growth of the tests. The entry still runs.
+const MACHINES, MOST_JOBS = 20, 40
 # A job needs about 40 s before its tests, so a shorter job costs more than it gives. A longer part fits badly into the time that a job has left.
 const SHORTEST_JOB = LONGEST_PART = 300
 const NEW_WORK, NEW_FILES = 100, 2400
@@ -48,10 +49,12 @@ function fill_jobs(parts, count)
     return [(; job.works, seconds = job.seconds[]) for job in jobs]
 end
 
-"The count of jobs for some seconds: at most one job for each machine, or full rounds of them when these jobs would be too long."
-choose_job_count(seconds) = seconds <= MACHINES * LONGEST_JOB ? min(cld(seconds, SHORTEST_JOB), MACHINES) : MACHINES * cld(seconds, MACHINES * LONGEST_JOB)
+"The count of jobs for some seconds: at most one job for each machine, or two rounds of them when these jobs would be too long."
+choose_job_count(seconds) = seconds <= MACHINES * LONGEST_JOB ? min(cld(seconds, SHORTEST_JOB), MACHINES) : MOST_JOBS
 
-"The jobs for some works. No job with two works is longer than `LONGEST_JOB`. A kind without parts can need more time alone."
+is_too_long(job) = job.seconds > LONGEST_JOB && length(job.works) > 1
+
+"The jobs for some works. No job with two works is longer than `LONGEST_JOB`, unless `MOST_JOBS` jobs are too few. A kind without parts can need more time alone."
 function share_works(works, times)
     whole_kinds = list_command_kinds()
     parts = sort!(reduce(vcat, [split_work(work, get(times, work, work == "test-files" ? NEW_FILES : NEW_WORK), whole_kinds) for work in works]; init = Pair{String,Int}[]); by = last, rev = true)
@@ -59,7 +62,7 @@ function share_works(works, times)
     count = min(choose_job_count(sum(last, parts)), length(parts))
     while true
         jobs = fill_jobs(parts, count)
-        all(job -> job.seconds <= LONGEST_JOB || length(job.works) == 1, jobs) && return sort!(jobs; by = job -> job.seconds, rev = true)
+        (count >= MOST_JOBS || !any(is_too_long, jobs)) && return sort!(jobs; by = job -> job.seconds, rev = true)
         count += 1
     end
 end
@@ -68,6 +71,7 @@ if abspath(PROGRAM_FILE) == @__FILE__
     times = read_times(first(ARGS))
     jobs = share_works(ARGS[2:end], times)
     foreach(job -> println(join(job.works, ' ')), jobs)
+    any(is_too_long, jobs) && println(stderr, "::warning::the tests need more than $MOST_JOBS jobs of $LONGEST_JOB s. Make the comparison cheaper that grew the most.")
     isempty(jobs) || println(stderr, length(jobs), " jobs with ", cld(sum(job -> job.seconds, jobs), 60), " minutes of tests. The longest one has ", first(jobs).seconds, " s: ", join(first(jobs).works, ' '),
                              ". Without a time: ", join(filter(work -> !haskey(times, work), ARGS[2:end]), ' '))
 end

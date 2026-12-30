@@ -221,11 +221,12 @@ package for a kind of `compare.jl`.
 
 | | Way | The time of an entry with all kinds, an estimate |
 |---|---|---|
-| a | At most 10 minutes for each job, and as many jobs as the tests need. The jobs come in full rounds of 20. | 19 min |
+| a | At most 10 minutes for each job, and at most 40 jobs, which are two full rounds of 20 | 19 min |
 | b | Also at most 20 jobs. Then about 90 minutes of tests leave the check before a land. | 14 min |
 | c | 20 jobs with up to 15 minutes each | 18 min |
 
-The branch has way a, and the owner decides.
+The branch has way a, and the owner decides. The limit of 40 is a proposal of the coordinator of the lands, because P3 rejects a count without a limit. 40 jobs of 520 s have room for 347 minutes of tests, and all kinds need 263 minutes
+with the median times. When the tests need more, the entry still runs in 40 jobs and its page has a warning, and P5 applies.
 
 **One job builds for all jobs.** The job `build` makes the package, the server and the prepared store with [prepare-build.jl](../../test/prepare-build.jl), and packs the folder `build`. Each job with tests unpacks it. All jobs set
 `JULIA_CPU_TARGET` to `x86-64-v3`. The keys of the machine code of Giulia have the processor. So on another processor the server and the store are built again, and no job uses code that its processor does not have. A trial on this

@@ -247,6 +247,9 @@ end
     # GitHub runs 20 jobs at the same time, so the jobs fill two rounds.
     @test 20 * 520 < sum(values(seconds)) <= 2 * 20 * 520 && length(jobs) == 40
 
+    # Two rounds are the most, also when their jobs become too long.
+    @test length(share_work(works, [join("$work\t$(2count)\n" for (work, count) in seconds)])) == 40
+
     # A work without a time counts 100 s, and all files 2,400 s. A short entry has jobs of 300 s, and never more than its works.
     @test share_work(["queues", "patterns"]) == [["queues", "patterns"]] && share_work(String[]) == []
     @test sort(only.(share_work(["test-files"]))) == sort(["test-files:$part/8" for part in 1:8])

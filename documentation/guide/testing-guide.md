@@ -209,6 +209,7 @@ second of ten parts of the test files, and `proof:1/2 closures` is the first hal
 
 - **The seconds of each work come from the last runs.** Each green run keeps them in a small file, the artifact `times`, and the median of the last five counts. So nobody writes a table, and a new kind counts 100 s until its first green run.
 - **A job has about 5 minutes of tests, and at most 20 jobs run at a time.** An entry with more work gets 40 jobs, which fill two rounds, and the longest job starts first.
+  An entry never has more than 40 jobs. When they are too few, they become longer, and the page of the run has a warning. Then the session whose land added the most makes its comparison cheaper.
 - A kind of [comparison/](#the-comparison-with-stock-julia-by-commands) has no parts, so it can need more than 10 minutes alone. The page of the run names the longest job.
 - GitHub ends a job after 30 minutes, because one machine can be two times slower than another one.
 
