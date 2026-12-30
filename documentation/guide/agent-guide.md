@@ -29,8 +29,10 @@ store/giulia branches
 store/giulia branch <new branch> <branch>
 store/giulia list <branch> [<text>] [--in <group>...] [--reached-by <definition>...] [--all]
 store/giulia show <branch> [<thing>...]
+store/giulia show <branch> <definition> --version <number>
 store/giulia uses <branch> <thing>... [--in <group>...] [--reached-by <definition>...] [--all]
 store/giulia compare <branch> <branch> [<thing>...] [--in <group>...] [--reached-by <definition>...] [--names|--counts] [--all]
+store/giulia versions <branch> <definition> [--all]
 store/giulia set <branch> --from <program> [<group>] [--whole] [--all]
 store/giulia rename <branch> --from <program> <thing> <name> [--all]
 store/giulia delete <branch> --from <program> <thing> [--all]
@@ -48,8 +50,12 @@ store/giulia help [<command>]
 ```
 
 - `<thing>` is a name such as `get_total`, one method such as `'get_total(Vector{Item})'`, or a field such as `Item.price`. `show` also accepts a group such as `cart.gl`.
-- `<program>` is the number of the program that you read. It is in every answer, and in the first line of `show agent-a`. The numbers of a branch can skip, so take the number from the last
-  answer instead of counting.
+- `<program>` is the number of the program that you read. It is in the first line of `show agent-a`, and in the field `program` of `show agent-a get_total`. The numbers of a branch can skip, so
+  never count. The number belongs to the text that came with it:
+  - After an edit, use the number `program` of its answer instead, also for the definitions that you read before and did not change.
+  - If the answer has the field `merged`, someone else changed the branch in the meantime. Your number is still `program`. `show` gives you the program with all changes, and its number.
+  - An answer with `conflicts` shows the text that the branch has now, and its number.
+  - Do not use a number from `list`, `uses`, `test`, `merge` or `evaluate` for text that you read before. Your edit would overwrite the changes that someone else made since then, without a conflict.
 - `set` reads the definitions from standard input. For `merge` and for the code of `evaluate`, `-` means that the text comes from standard input.
 - Answers are JSON. Long lists are cut off, and `left_out` says how many entries are missing. Use `--all` to get all of them.
 - `--reached-by` limits an answer to the definitions that a run of the named ones can need.
@@ -66,6 +72,7 @@ store/giulia help [<command>]
 | see how two branches differ: the changed lines, or only the names or the counts when the lines do not fit | `store/giulia compare main agent-a` |
 | see the changed lines of some definitions, or of a group | `store/giulia compare main agent-a get_total Item`, `store/giulia compare main agent-a --in cart.gl` |
 | see which changes can affect the result of a function | `store/giulia compare main agent-a --reached-by get_total` |
+| list the older versions of a definition, and read one | `store/giulia versions agent-a get_total`, `store/giulia show agent-a get_total --version 2` |
 
 ## Change
 
@@ -102,7 +109,8 @@ END
 - A line such as `shop: a missing form: …` on standard error says that the program needed something that Julia has and Giulia does not have yet. The executable throws a `MissingFormError` there, which a `catch` takes. A test ends at the same place.
 - `store/giulia start agent-a work` starts an instance called `work`, which keeps variables like a REPL. `store/giulia evaluate work 'items = make_sample_cart()'` runs code in it and
   prints the value. For several lines of code, use `store/giulia evaluate work - <<'END'`. The code is stopped after 10 seconds, or after 60 seconds if you add `--time 60` at the end of
-  the command. What the code prints is in the field `output`.
+  the command. What the code prints is in the field `output`. Code can also change the program, for example with `set_text!`. It must read the definition with `get_text` in the same
+  `evaluate`, because `set_text!` takes no program number: text from an earlier answer overwrites the changes that someone else made since then.
 - After an edit, `store/giulia update work` gives the instance the new program and keeps its variables. This is refused if a variable holds a value of a struct that changed.
   `store/giulia stop work` ends the instance.
 

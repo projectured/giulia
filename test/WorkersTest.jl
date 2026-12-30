@@ -53,6 +53,13 @@ const TRIED_FILES = Dict(
             unsafe_store!(Ptr{Int}(8), 1)
         end
         """,
+    # A program that guards the memory of the machine ends a process with SIGTERM. Julia then runs the actions of `atexit`, and that of the test file ends the process with an exit code.
+    "Stopped.jl" => """
+        @testset "a signal" begin
+            @ccall(kill(getpid()::Cint, 15::Cint)::Cint)
+            sleep(1000)
+        end
+        """,
     "Filling.jl" => """
         @testset "memory" begin
             values = Any[]
@@ -104,6 +111,7 @@ const EXPECTED_ANSWERS = Dict(
     # tasks also shows the lines of the calls around it.
     "Waiting.jl" => r"over the limit of 8 s\n  in the test: a wait\n  at: Waiting\.jl:3(, Waiting\.jl:6, Waiting\.jl:4)?\nbefore the wait",
     "Crashing.jl" => "ended with the signal 11\n  in the test: a crash\n  at: Crashing.jl:3",
+    "Stopped.jl" => "$ENDED_BY_GUARD\n  the file ran again, because the try 1 $ENDED_BY_GUARD\n  the file ran again, because the try 2 $ENDED_BY_GUARD\n  in the test: a signal",
     "Filling.jl" => "over the limit of 700 MB of memory\n  in the test: memory",
     "Copying.jl" => "2 checks")
 
@@ -126,7 +134,7 @@ read_group(path) = parse(Int, read(path * ".group", String))
                 @test startswith(get(answers, name, answer), EXPECTED_ANSWERS[name])
             end
             # A machine that can not count shows no instructions.
-            @test contains(answer, r"^2 of 2 files did not pass, 0 checks, [\d.]+ s(, [\d,]+ G instructions)?$"m) && contains(answer, r"^4 of 6 files did not pass, 7 checks, [\d.]+ s(, [\d,]+ G instructions)?$"m)
+            @test contains(answer, r"^2 of 2 files did not pass, 0 checks, [\d.]+ s(, [\d,]+ G instructions)?$"m) && contains(answer, r"^5 of 7 files did not pass, 7 checks, [\d.]+ s(, [\d,]+ G instructions)?$"m)
             @test all(path -> has_no_process(read_group(path)), paths)
         end
     end
@@ -142,11 +150,22 @@ read_group(path) = parse(Int, read(path * ".group", String))
         end
     end
 
-    @testset "a process that the system ended gets another try" begin
+    @testset "a process that ended because the memory was full gets another try" begin
         mktempdir() do folder
-            run_try(count) = run_job(Job("try", `sh -c "echo x >> $folder/$count; test \$(wc -l < $folder/$count) -gt $count || kill -9 \$\$"`); time_limit = 5, memory_limit = 2^30)
-            @test [(result.fault, result.tries) for result in run_try.([1, 2, 3])] == [("", 2), ("", 3), (ENDED_BY_SYSTEM, 3)]
+            run_try(signal, count) = run_job(Job("try", `sh -c "echo x >> $folder/$signal-$count; test \$(wc -l < $folder/$signal-$count) -gt $count || kill -$signal \$\$"`); time_limit = 5, memory_limit = 2^30)
+            @testset "signal $signal" for (signal, fault) in (9 => ENDED_BY_SYSTEM, 15 => ENDED_BY_GUARD)
+                @test [(result.fault, result.old_faults) for result in run_try.(signal, [1, 2, 3])] == [("", [fault]), ("", [fault, fault]), (fault, [fault, fault])]
+            end
+            # Another signal, and an end by the runner itself, say something about the job.
+            @test [(result.fault, result.old_faults) for result in [run_try(11, 1), run_job(Job("long", `sleep 1000`); time_limit = 1, memory_limit = 2^30)]] ==
+                  [("ended with the signal 11", []), ("over the limit of 1 s", [])]
         end
+    end
+
+    @testset "the signal that a process printed is its fault, also when it does not end or has an exit code" begin
+        run_script(script) = run_job(Job("signal", `sh -c $script`); time_limit = 60, memory_limit = 2^30).fault
+        @test run_script("echo \"[\$\$] signal 11 (1): Segmentation fault\"; sleep 1000") == run_script("echo \"[\$\$] signal 11 (1): Segmentation fault\"; exit 1") == "ended with the signal 11"
+        @test run_script("echo \"[1] signal 11 (1): Segmentation fault\"; exit 1") == "failed"
     end
 
     @testset "no temporary file of a job stays" begin
@@ -201,7 +220,7 @@ read_group(path) = parse(Int, read(path * ".group", String))
             results = PieceResult[]
             process_results = run_pieces(result -> push!(results, result), pieces -> `$(make_julia_command()) $path $pieces`, 1:8; process_count = 2, piece_count = 4, time_limit = 8, memory_limit = 2^30)
             # The pieces 2 and 6 end their processes, so another process does the pieces after each of them.
-            @test length(process_results) == 4 && all(result -> result.tries == 1 && result.memory > 0, process_results)
+            @test length(process_results) == 4 && all(result -> isempty(result.old_faults) && result.memory > 0, process_results)
             sort!(results; by = result -> result.name)
             @test [result.name for result in results] == string.(1:8)
             @test [(result.name, result.fault) for result in results if !isempty(result.fault)] ==
@@ -256,7 +275,7 @@ read_group(path) = parse(Int, read(path * ".group", String))
         @test isfile(joinpath(ENV["JULIA_OBJCACHE_PATH"], "data.mdb"))
     end
     @testset "a file has a limit, and the sum of all files has none" begin
-        make_result(name, instructions) = JobResult(make_test_job(name), "", String[], "", 1.0, 0, instructions, 1)
+        make_result(name, instructions) = JobResult(make_test_job(name), "", String[], "", 1.0, 0, instructions, String[])
         @test format_share("NamesTest", INSTRUCTION_LIMIT) == format_share("CloneTest", INSTRUCTIONS_OF_FILES["CloneTest"]) == "100 % of the limit"
         @test format_share("NamesTest", INSTRUCTION_LIMIT ÷ 3) == "33 % of the limit" && keys(INSTRUCTIONS_OF_FILES) ⊆ TEST_FILES
         @test describe_sum([make_result("NamesTest", 3 * INSTRUCTION_LIMIT), make_result("CloneTest", 10^9)]) == ", 1,288 G instructions"
@@ -289,7 +308,7 @@ read_group(path) = parse(Int, read(path * ".group", String))
         ask(arguments...) = read_errors(make_test_command(arguments...))
         @test ask("--limit", "x") == ask("--unknown", 1) == ask("--limit") ==
               "the options are --processes <number>, --limit <number>, --memory <number>, --part <text>\n"
-        @test startswith(read_errors(`$(make_julia_command()) $(joinpath(@__DIR__, "run-comparisons.jl")) unknown 1`), "say a kind, and the number of its rounds or `--night`. Without both, it is the short comparison. The kinds are again, agents, ")
+        @test startswith(read_errors(`$(make_julia_command()) $(joinpath(@__DIR__, "run-comparisons.jl")) unknown 1`), "say a kind, and the number of its rounds or `--night`. Without both, it is the short comparison. The kinds are again, agent-texts, agents, ")
         answer = ask("NoTest")
         @test startswith(answer, "there is no test file NoTest. The test files are ") && contains(answer, ", WorkersTest, ")
     end

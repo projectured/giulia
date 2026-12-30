@@ -215,7 +215,7 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool, is_di
     # The memory for the types lies in the start block, so LLVM knows its place in the frame.
     keys = ""
     if !is_operation || can_select_method(program, call)
-        keys = write_key_memory!(writer, length(list_key_types(program, call)))
+        keys = write_key_memory!(writer, count_key_words(program, call))
     end
     direct = DirectCalls(Int[], Int[], 0)
     if is_direct
@@ -248,7 +248,7 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool, is_di
         write_direct_calls!(writer, call, direct, result)
         methods = make_number_text(add_slot!(checker, make_selection_slot(names, METHODS_SLOT_START, call)))
         write_selection_keys!(writer, call, keys)
-        value = write_entry_result!(writer, write_selected_entry!(writer, methods, keys, length(list_key_types(program, call))), length(types), result, is_boxed)
+        value = write_entry_result!(writer, write_selected_entry!(writer, call, methods, keys), length(types), result, is_boxed)
     end
     if is_traced && llvm_result != "void"
         add_line!(writer, ["store ", llvm_result, " ", value, ", ptr %result"])
@@ -278,12 +278,31 @@ function has_type_key(program::Program, call::Int)
     return has_braces(program.names, name) && (names_unknown_type(program.names, name) || has_parameter_method(program, find_possible_methods(program, call)))
 end
 
+# The count of the words that select the method of a call: the type at each place, and behind these types the address of each value when the types in a tuple can decide.
+function count_key_words(program::Program, call::Int)
+    count = length(list_key_types(program, call))
+    if selects_by_parts(program, call, find_possible_methods(program, call)) || asks_tuple_equality(program, call)
+        return 2 * count
+    end
+    return count
+end
+
 # The memory for the types of the values of a call, which select the method.
 function write_key_memory!(writer::LlvmWriter, count::Int)
     return add_value!(writer, ["alloca [", make_number_text(count), " x i64]"])
 end
 
-# Write the types of the values of a call into their memory: the type in a value of an open type, and the type of the call at each other place.
+# Write the address of the value at each place of a call behind the types. A written type has 0 there, because it selects itself.
+function write_key_values!(writer::LlvmWriter, keys::String, arguments::Vector{String})
+    count = length(arguments)
+    for index in 1:count
+        place = add_value!(writer, ["getelementptr i64, ptr ", keys, ", i64 ", make_number_text(count + index - 1)])
+        add_line!(writer, ["store ptr ", arguments[index], ", ptr ", place])
+    end
+end
+
+# Write the types of the values of a call into their memory: the type in a value of an open type, and the type of the call at each other place. The addresses of the values stand behind
+# them when the types in a tuple can select the method.
 function write_selection_keys!(writer::LlvmWriter, call::Int, keys::String)
     checker = writer.checker
     names = checker.program.names
@@ -306,6 +325,17 @@ function write_selection_keys!(writer::LlvmWriter, call::Int, keys::String)
             type = combine_texts(["\$", make_number_text(add_slot!(checker, get_type_slot(names, key_types[index])))])
         end
         add_line!(writer, ["store i64 ", type, ", ptr ", key])
+    end
+    if selects_by_parts(checker.program, call, find_possible_methods(checker.program, call))
+        arguments = String[]
+        for index in 1:length(key_types)
+            if index <= count && !has_number(written, index)
+                push!(arguments, combine_texts(["%a", make_number_text(index)]))
+            else
+                push!(arguments, "null")
+            end
+        end
+        write_key_values!(writer, keys, arguments)
     end
 end
 
@@ -362,10 +392,15 @@ function write_value_key!(writer::LlvmWriter, type::Int, argument::String, key::
     end
 end
 
-# The entry of the method that wins. `methods` is the number of the slot of the block in the text.
-function write_selected_entry!(writer::LlvmWriter, methods::String, keys::String, count::Int)
-    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_SELECT_METHOD), "(ptr %table, i64 \$0, i64 \$", methods, ", ptr ", keys, ", i64 ",
-        make_number_text(count), ")"])
+# The entry of the method that wins for a call. `methods` is the number of the slot of the block in the text.
+function write_selected_entry!(writer::LlvmWriter, call::Int, methods::String, keys::String)
+    program = writer.checker.program
+    helper = HELPER_SELECT_METHOD
+    if selects_by_parts(program, call, find_possible_methods(program, call))
+        helper = HELPER_SELECT_BY_PARTS
+    end
+    return add_value!(writer, ["call ptr ", use_helper!(writer, helper), "(ptr %table, i64 \$0, i64 \$", methods, ", ptr ", keys, ", i64 ",
+        make_number_text(length(list_key_types(program, call))), ")"])
 end
 
 # The call of an entry with the arguments of the slot. Return its value, which has the type `result`.
@@ -432,7 +467,7 @@ function find_direct_calls(program::Program, call::Int)
     names = program.names
     types = get_selecting_types(names, call)
     possible = find_possible_methods(program, call)
-    if length(possible) > DIRECT_CALL_LIMIT || needs_forms(program, possible) || has_type_key(program, call)
+    if length(possible) > DIRECT_CALL_LIMIT || needs_forms(program, possible) || has_type_key(program, call) || selects_by_parts(program, call, possible)
         return DirectCalls(Int[], Int[], 0)
     end
     slots = Int[]
@@ -761,9 +796,9 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
     end
     block = add_slot!(checker, make_selection_slot(names, METHODS_SLOT_START, call))
     # The memory for the types lies in the start block, so LLVM knows its place in the frame.
-    keys = add_value!(writer, ["alloca [", make_number_text(count), " x i64]"])
-    write_tuple_limit!(writer, call, methods)
+    keys = write_key_memory!(writer, count_key_words(program, call))
     takes_types = selects_by_types(program, methods)
+    arguments = String[]
     pointers = UInt8[]
     append_text!(pointers, "(ptr %table")
     for index in 1:count
@@ -771,10 +806,13 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
         append_text!(pointers, combine_texts([", ptr ", argument]))
         key = add_value!(writer, ["getelementptr i64, ptr ", keys, ", i64 ", make_number_text(index - 1)])
         write_value_key!(writer, NAME_ANY, argument, key, takes_types)
+        push!(arguments, argument)
     end
     append_text!(pointers, ")")
-    entry = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_SELECT_METHOD), "(ptr %table, i64 \$0, i64 \$", make_number_text(block), ", ptr ",
-        keys, ", i64 ", make_number_text(count), ")"])
+    if selects_by_parts(program, call, methods)
+        write_key_values!(writer, keys, arguments)
+    end
+    entry = write_selected_entry!(writer, call, make_number_text(block), keys)
     entry_call = combine_texts([entry, make_text(pointers)])
     result_type = get_result_type(checker, result)
     if has_boxed_results(program, call, result)
@@ -921,38 +959,6 @@ function compute_keyword_closure_code(program::Program, slot::Int, call::Int, is
     add_line!(writer, ["call ptr ", use_helper!(writer, HELPER_REFUSE_CALL), "(ptr %table, i64 ", make_number_text(REFUSED_KEYWORDS), ", i64 ", first, ", i64 %a2, i64 ", given, ")"])
     add_line!(writer, ["unreachable"])
     return write_slot_module(program, slot, checker, writer, "ptr", pointers, callers, is_traced)
-end
-
-# Stop the run when the call of a value has a tuple where a method needs one. The run process selects a method by the type number of a value, and all tuples have
-# one number. The checker refuses such a call of a function with a name or of a known struct, but it does not see which struct an open value holds.
-function write_tuple_limit!(writer::LlvmWriter, call::Int, methods::Vector{Int})
-    names = writer.checker.program.names
-    called_count = count_called_values(names, call)
-    is_limit = "false"
-    for place in (called_count + 1):length(get_slot_types(names, call))
-        forms = Int[]
-        for method in methods
-            for member in get_member_types(names, get_slot_types(names, method)[place])
-                if names_tuple(names, member) && !has_number(forms, get_form_type(names, member))
-                    push!(forms, get_form_type(names, member))
-                end
-            end
-        end
-        for form in forms
-            number = write_value_type_number!(writer, combine_texts(["%a", make_number_text(place + 1 - called_count)]))
-            is_tuple = add_value!(writer, ["icmp eq i64 ", number, ", ", get_type_number!(writer, form)])
-            is_limit = add_value!(writer, ["or i1 ", is_limit, ", ", is_tuple])
-        end
-    end
-    if is_limit != "false"
-        label = make_label_number!(writer)
-        add_line!(writer, ["br i1 ", is_limit, ", label %limit", label, ", label %selects", label])
-        add_label!(writer, "limit", label)
-        called = add_value!(writer, ["ptrtoint ptr %a1 to i64"])
-        add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_LANGUAGE_LIMIT), ", i64 ", called, ", i64 0)"])
-        add_line!(writer, ["unreachable"])
-        add_label!(writer, "selects", label)
-    end
 end
 
 # The code of `called length(Any)`: it calls `select length(Any)`, which selects a method or lets the language compute the call.
@@ -1277,7 +1283,7 @@ function compute_methods_block(program::Program, slot::Int)
     checker = make_slot_checker(program, slot)
     count = length(methods)
     takes_types = selects_by_types(program, methods)
-    has_forms = needs_forms(program, methods) || has_key
+    has_forms = needs_forms(program, methods) || has_key || selects_by_parts(program, call, methods)
     if !is_question && find_call_operation(program, call) != 0
         count = count + LANGUAGE_MARK
     end

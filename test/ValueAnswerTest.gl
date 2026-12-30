@@ -187,7 +187,7 @@ function test_new_closure_before_another()
     declares(outside_effect)
     server = make_closure_server()
     check_parts(set_main(server, replace_text(CLOSURE_ANSWER_PROGRAM, "make_adder(limit::Int)\n", "make_adder(limit::Int)\n    show = () -> limit\n")),
-                [combine_texts(["\"changes\": [{\"slot\": \"make_adder(Int)\", \"change\": \"changed\", \"result\": {\"old\": \"closure 1 of make_adder(Int)\", ",
+                [combine_texts(["\"changes\": [{\"slot\": \"make_adder(Int)\", \"change\": \"changed\", \"version\": {\"old\": 1, \"new\": 2}, \"function_version\": {\"old\": 1, \"new\": 2}, \"result\": {\"old\": \"closure 1 of make_adder(Int)\", ",
                                 "\"new\": \"closure 2 of make_adder(Int)\"}, \"callers\": [\"test_adder()\", \"test_cell()\", \"test_twice()\", \"test_wrong()\"]}], ",
                                 "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 7, "])])
     end_test_server(server)

@@ -1,5 +1,5 @@
 # The functions of the library that order, join and change lists: `sort`, `sortperm`, `searchsortedfirst`, `cmp`, `insert!`, `deleteat!`, `vcat`, `unique`, `only`, `foldl`, `foldr`, `reduce`, `maximum`,
-# `count`, `filter`, `ntuple`, and the short forms `!test`, `f ∘ g` and `<(x)`, and the order of tuples, texts, symbols and lists. Each function gets random calls with known and with open types, and stock Julia runs the same program with its own functions.
+# `count`, `filter`, `ntuple`, and the short forms `!test`, `f ∘ g` and `<(x)`, the order of tuples, texts, symbols and lists, and `min` and `max` of values with an order. Each function gets random calls with known and with open types, and stock Julia runs the same program with its own functions.
 
 load_helpers("SmallFunctionUse")
 
@@ -203,7 +203,7 @@ const EDIT_PROGRAM = """
     end
     """
 
-# The order of tuples, texts, symbols and lists, the items at a list of places, and the places of a tuple. The program uses `make_float` of the one above.
+# The order of tuples, texts, symbols and lists, the items at a list of places, the places of a tuple, and `min` and `max` of values with an order. The program uses `make_float` of the one above.
 const ORDER_PROGRAM = """
     function make_number(number::Int)::Any
         number % 3 == 0 && return number
@@ -333,6 +333,57 @@ const ORDER_PROGRAM = """
     function run_places(text::String)
         return join_calls(take_places, text)
     end
+
+    struct Rated
+        rank::Int
+        name::String
+    end
+    function Base.isless(a::Rated, b::Rated)::Bool
+        return a.rank < b.rank
+    end
+    function describe_choice(value::Any)::String
+        return string(value)
+    end
+    function describe_choice(value::Rated)::String
+        return value.name
+    end
+    # The smaller and the larger one of two values of one type. Two values can be equal in the order and different in their texts.
+    function choose_known(a::T, b::T)::String where {T}
+        return string(describe_choice(min(a, b)), " ", describe_choice(max(a, b)))
+    end
+    function choose_open(a::Any, b::Any)::String
+        return string(describe_choice(min(a, b)), " ", describe_choice(max(a, b)))
+    end
+    function choose_both(a::T, b::T)::String where {T}
+        return string(choose_known(a, b), " ", choose_open(a, b))
+    end
+    function choose_from_known(items::A)::String where {A}
+        return string(try_call(() -> describe_choice(minimum(items))), " ", try_call(() -> describe_choice(maximum(items))))
+    end
+    function choose_from(items::A)::String where {A}
+        return string(choose_from_known(items), " ", try_call(() -> describe_choice(minimum(open_value(items)))))
+    end
+    # Two tuples need known types, because a call with open types can not select a method with a type parameter for a tuple.
+    function choose_values(values::Vector{SubString{String}})::Vector{String}
+        first, second = read_numbers(values[1]), read_numbers(values[2])
+        a, b, c, d = read_number(values[3]), read_number(values[4]), read_number(values[5]), read_number(values[6])
+        word, text = make_word(a), make_word(b)
+        words, floats = make_words(first), make_floats(first)
+        rated, bytes, singles = Rated[], UInt8[], Float32[]
+        for (place, number) in enumerate(first)
+            push!(rated, Rated(number % 4, string("r", place)))
+            push!(bytes, UInt8(20 * number))
+            push!(singles, Float32(make_float(number)))
+        end
+        return [choose_both(word, text), choose_both(SubString(word, 1), SubString(text, 1)), choose_both(Symbol(string("s", word)), Symbol(string("s", text))), choose_both(Char(97 + a), Char(97 + b)), choose_both(a > 4, b > 4),
+                choose_both(UInt8(a), UInt8(b)), choose_both(Int8(a - 5), Int8(b - 5)), choose_both(Float32(make_float(a)), Float32(make_float(b))), choose_both(make_float(a), make_float(b)), choose_both(a, b),
+                choose_known((a % 3, word), (b % 3, text)), choose_known(((a % 2, c), 'x'), ((b % 2, d), 'y')), choose_both(first, second), choose_both(words, make_words(second)), choose_both(Rated(a % 3, "a"), Rated(b % 3, "b")),
+                choose_from(words), choose_from(floats), choose_from(rated), choose_from(bytes), choose_from(singles), choose_from_known(make_pairs(first)), choose_from((word, text)),
+                try_call(() -> minimum(number -> make_word(number), first)), try_call(() -> describe_choice(maximum(number -> Rated(number % 4, string(number)), first)))]
+    end
+    function run_choices(text::String)
+        return join_calls(choose_values, text)
+    end
     """
 
 "Up to 14 numbers from 0 to 9 for a list, and then two places, which can be outside of the list."
@@ -352,9 +403,9 @@ function draw_place_call(random)
     return (join(first, " "), join(places, " "), rand(random, 0:9, 2)...)
 end
 
-@testset "the functions that order, join and change lists, and the order of tuples, texts, symbols and lists, give the results of stock Julia" begin
+@testset "the functions that order, join and change lists, the order of tuples, texts, symbols and lists, and the smaller and the larger one of two values, give the results of stock Julia" begin
     random = MersenneTwister(1)
-    draws = ["run_orders" => draw_edit_call, "run_edits" => draw_edit_call, "run_joins" => draw_edit_call, "run_forms" => draw_edit_call, "run_values" => draw_order_call, "run_sorts" => draw_order_call, "run_places" => draw_place_call]
+    draws = ["run_orders" => draw_edit_call, "run_edits" => draw_edit_call, "run_joins" => draw_edit_call, "run_forms" => draw_edit_call, "run_values" => draw_order_call, "run_sorts" => draw_order_call, "run_places" => draw_place_call, "run_choices" => draw_order_call]
     calls = [name => text for (name, draw) in draws for text in make_call_texts(draw, random)]
     # The code points of UTF-16 for half of a character are no characters.
     characters = ["run_characters" => string(start) for start in 0:1000:1113000 if !(54000 <= start <= 57000)]

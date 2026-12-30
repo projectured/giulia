@@ -62,7 +62,7 @@ const PART_FUNCTION_PROGRAM = """
                      () -> part == wanted, () -> part == same, () -> other == part, () -> isequal(part, wanted), () -> any(is_mark, part), () -> all(is_mark, part), () -> any(is_mark, whole), () -> all(!is_mark, opened),
                      () -> isempty(part), () -> isempty(opened), () -> isascii(part), () -> uppercasefirst(part), () -> Symbol(part) == Symbol(same), () -> sprint(io -> write(io, part)), () -> sprint(io -> print(io, write(io, part))),
                      () -> isabspath(part), () -> isdirpath(part), () -> splitdir(part), () -> dirname(part), () -> basename(part), () -> splitext(part), () -> splitpath(part), () -> normpath(part), () -> joinpath(part, wanted),
-                     () -> joinpath(part, other), () -> joinpath(other, part), () -> joinpath(part, "a", wanted), () -> joinpath("a", part, "b", wanted), () -> joinpath([part, wanted]), () -> basename(opened), () -> joinpath(opened, open_value(wanted))]
+                     () -> joinpath(part, other), () -> relpath(part, other), () -> relpath(part, wanted), () -> joinpath(other, part), () -> joinpath(part, "a", wanted), () -> joinpath("a", part, "b", wanted), () -> joinpath([part, wanted]), () -> basename(opened), () -> joinpath(opened, open_value(wanted))]
             push!(texts, try_result(call))
         end
         return texts

@@ -1,8 +1,9 @@
 # The answers of `compare` in the server in the language: which changes an agent selects, the names and the counts in each group, and the form that fits.
 
 using Giulia: ANSWER_LIMIT
+using Random: MersenneTwister
 
-load_helpers("InstanceUse", "NewServerUse")
+load_helpers("ComparedPart", "InstanceUse", "NewServerUse", "ServerUse")
 
 # `print_bill` reaches a constant, a field, both methods of `round_price`, and a method that only its own operator calls. `main.gl` has functions that it does not reach.
 const BILL = """
@@ -113,7 +114,7 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
                                                 """{"group": "main.gl", "added": 1, "removed": 1, "changed": 1, "renamed": 1}]}""")
             # The names of things in one of the two branches. The name of a function means its methods, and a field means its struct.
             @test names("PRICE", "round_price") == ["PRICE", "round_price(Money)"] == names("round_price(Money)", "PRICE")
-            @test contains(compare("PRICE"), """{"changes": [{"slot": "PRICE", "change": "changed", "lines": [{"line": 1, "old": ["const PRICE = 250"], "new": ["# In cents.", "const PRICE = 300"]}]}]}""")
+            @test contains(compare("PRICE"), """{"changes": [{"slot": "PRICE", "change": "changed", "version": {"old": 1, "new": 2}, "lines": [{"line": 1, "old": ["const PRICE = 250"], "new": ["# In cents.", "const PRICE = 300"]}]}]}""")
             @test names("get_weight") == names("find_weight(Line)") == ["find_weight"] && names("test_tax") == ["test_tax()"]
             @test names("round_price(Int)") == names("Line.count") == [] && compare("Line", "--names") == """{"groups": []}"""
             # The groups of one of the two branches.
@@ -150,6 +151,24 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
                 @test ask("compare", "main", "agent-a", words...) == chomp(Giulia.write_usage("compare"))
             end
             @test ask("compare", "main", "--names") == chomp(Giulia.write_usage("compare"))
+        end
+    end
+
+    # Both branches deleted the constant `PRICE`, which `compute_line` still uses, and one of them gave it another name before. The changed name is in no group.
+    @testset "the model of a part of the changes knows a change in no group" begin
+        mktempdir() do folder
+            with_server(; draw_seed = () -> UInt64(7)) do server
+                with_new_server(folder; seed = 7) do send
+                    for (words, input) in (("set", "main", "--whole") => BILL, ("branch", "agent-a", "main") => "", ("branch", "agent-b", "main") => "", ("delete", "agent-a", "PRICE") => "",
+                                           ("rename", "agent-b", "PRICE", "COST") => "", ("delete", "agent-b", "COST") => "")
+                        @test ask_server(server, words...; input).is_good && first(send(words...; input)) == 0
+                    end
+                    groups = read_json(last(send("compare", "agent-a", "agent-b", "--names")))["groups"]
+                    @test length(groups) == 1 && groups[1]["group"] == "" && length(groups[1]["renamed"]) == 1
+                    parts = [compare_random_part(MersenneTwister(seed), server, folder, "agent-a", "agent-b", checked -> ["compute_line"]) for seed in 1:8]
+                    @test sum(part.changes for part in parts) > 0 && all(part -> part.different == 0, parts)
+                end
+            end
         end
     end
 
@@ -474,6 +493,24 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
             @test Dict(change["slot"] => change["change"] for change in lines) == changes
             @test Dict(name => key for (key, names) in only(compare("--names")["groups"]) if key != "group" for name in names) == changes
             @test only(compare("--counts")["groups"]) == Dict("group" => "main.gl", "added" => 3, "renamed" => 1, "bound" => 3, "changed" => 3)
+        end
+    end
+
+    @testset "a union whose type gets its thing is bound in each form" begin
+        take(name, type) = "function $name(x::$type)\n    return 1\nend\n\n"
+        ask_type(name, test) = "function $name(x::Int)\n    return $test\nend\n\n"
+        with_program("# group main.gl\n\n" * take("take_box", "Union{Box,Int}") * take("take_zoo", "Union{Int,Zoo}") * take("take_boxes", "Vector{Union{Box,Int}}") * ask_type("is_box", "x isa Union{Box,Int}") *
+                     ask_type("is_other", "x isa Union{Box,Int}") * ask_type("is_large", "x isa Union{Int,Zoo} && x > 1")) do ask
+            ask("branch", "agent-a", "main")
+            # The content of a union has its types in the order of their texts, and a type with a thing has a long number as its text. So `Box` moves behind `Int` when it gets its thing.
+            ask("set", "agent-a", "main.gl"; input = "struct Box\n    a::Int\nend\n\nstruct Zoo\n    a::Int\nend\n\n" * ask_type("is_other", "x isa Union{Bool,Box}") *
+                                                     ask_type("is_large", "x isa Union{Int,Zoo} && x > 2"))
+            changes = Dict("Box" => "added", "Zoo" => "added", "take_box" => "bound", "take_zoo" => "bound", "take_boxes" => "bound", "is_box" => "bound", "is_other" => "changed", "is_large" => "changed")
+            get_name(slot) = first(split(slot, '('))
+            compare(words...) = read_json(ask("compare", "main", "agent-a", words...))
+            @test Dict(get_name(change["slot"]) => change["change"] for change in compare("--all")["changes"]) == changes
+            @test Dict(get_name(slot) => key for (key, slots) in only(compare("--names")["groups"]) if key != "group" for slot in slots) == changes
+            @test only(compare("--counts")["groups"]) == Dict("group" => "main.gl", "added" => 2, "bound" => 4, "changed" => 2)
         end
     end
 

@@ -459,7 +459,8 @@ function find_shown_change!(bound::BoundProgram, changed::ChangedThings, change:
 end
 
 # Whether the texts of two definitions surely differ, although nobody printed them. The contents are the texts with numbers in place of the names of things, so the texts are
-# different when the names or the signs at the first difference of the contents are.
+# different when the names or the signs at the first difference of the contents are. But the numbers also give the types of a union their order, and a text orders them by their
+# names. So a difference in a union says nothing about the texts.
 function has_other_words(old_bound::BoundProgram, old_index::Int, bound::BoundProgram, index::Int)
     old = load_thing!(old_bound, old_index)
     thing = load_thing!(bound, index)
@@ -472,12 +473,28 @@ function has_other_words(old_bound::BoundProgram, old_index::Int, bound::BoundPr
     while place <= ncodeunits(old_content) && place <= ncodeunits(content) && get_byte(old_content, place) == get_byte(content, place)
         place = place + 1
     end
-    if place > ncodeunits(old_content) || place > ncodeunits(content)
+    if place > ncodeunits(old_content) || place > ncodeunits(content) || is_in_union(content, place)
         return false
     end
     old_word = find_shown_word(old_bound, old_content, place)
     word = find_shown_word(bound, content, place)
     return old_word != "" && word != "" && old_word != word
+end
+
+# Whether a place of a content is in the braces of a `Union{…}`, also in those of a type inside it.
+function is_in_union(content::String, place::Int)
+    closed_count = 0
+    for index in place-1:-1:1
+        byte = get_byte(content, index)
+        if byte == 125
+            closed_count = closed_count + 1
+        elseif byte == 123 && closed_count > 0
+            closed_count = closed_count - 1
+        elseif byte == 123 && index > 5 && has_text_at(content, index - 5, "Union{")
+            return true
+        end
+    end
+    return false
 end
 
 # The name or the sign at a place of a content as its text shows it, or "" for a space and for an unknown name. The printer writes the number of a thing as `var"~k3f9a2m7qd"`,
@@ -593,6 +610,7 @@ function describe_compared_thing(bound::BoundProgram, changed::ChangedThings, co
     write_text_field!(entry, "slot", compared.slot)
     if change == "renamed"
         write_text_field!(entry, "change", change)
+        write_versions!(entry, bound, changed, kind.place, change)
         write_text_field!(entry, "old_name", get_text(old_bound.program.names, old.name))
     elseif change == "moved"
         write_text_field!(entry, "change", change)
@@ -603,6 +621,7 @@ function describe_compared_thing(bound::BoundProgram, changed::ChangedThings, co
         write_number_field!(entry, "number", thing.short_number)
     elseif change == "added" || change == "removed"
         write_text_field!(entry, "change", change)
+        write_versions!(entry, bound, changed, kind.place, change)
         text = show_compared_text(bound, index)
         if change == "removed"
             text = show_compared_text(old_bound, old_index)
@@ -617,6 +636,7 @@ function describe_compared_thing(bound::BoundProgram, changed::ChangedThings, co
             compared.shown = "bound"
         end
         write_text_field!(entry, "change", compared.shown)
+        write_versions!(entry, bound, changed, kind.place, change)
         if thing.kind != KIND_GROUP && before.group != thing.group
             write_text_field!(entry, "group", show_changed_names(bound, changed, get_text(bound.program.names, load_thing!(bound, thing.group).number)))
         end

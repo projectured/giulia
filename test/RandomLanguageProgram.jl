@@ -212,8 +212,8 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     push!(parts, TYPE_TEST_FUNCTION)
     operation_count = isempty(generator.structs) ? 0 : choose(generator, 0:8)
     heads = shuffle(random, [fill(nothing, function_count); [make_operation(generator) for _ in 1:operation_count]])
-    # A call with a value of an open type selects no method by the types in a tuple, and each method must give a value.
-    closed_names = [head.name for head in heads if head !== nothing && (head.result_type == "" || any(contains("Tuple"), head.argument_types))]
+    # Each method of an operator must give a value for a call with a value of an open type.
+    closed_names = [head.name for head in heads if head !== nothing && head.result_type == ""]
     append!(generator.planned, (head.name, types) for head in heads if head !== nothing && is_comparison_name(head.name) for types in list_method_types(head))
     generator.closed_names = [closed_names; [head.name for head in heads if head !== nothing]]
     if has_parameters
@@ -378,7 +378,7 @@ make_field_description(place) = "function describe_x$place(value, depth::Int)::S
 
 """
 The descriptions of the values without one of their own. A value of an open type has the description of its type, which the call selects when the
-program runs, and `nothing` has one too. No call selects a method by the types in a tuple, so tests with `isa` find the description of a tuple.
+program runs, and `nothing` has one too. Tests with `isa` find the description of a tuple.
 A tuple of another type has the descriptions of its parts, when the program has tuples of each length.
 """
 function make_open_descriptions(generator)
@@ -1326,11 +1326,11 @@ end
 
 """
 Whether a call gets a value of an open type, so that the program selects the method when it runs and runs its general code. The function has a method with type parameters, where
-the name of a type in braces, such as `P1{Int}`, has the parts of the call. No method of the function takes a tuple, because a call selects no method by the types in a tuple yet.
+the name of a type in braces, such as `P1{Int}`, has the parts of the call.
 """
 function has_general_call(generator, callee, values)
     methods = filter(other -> first(split(other.name, '{')) == first(split(callee.name, '{')), generator.functions)
-    can_select = any(other -> other.parameters != "", methods) && !any(other -> any(is_tuple, other.argument_types), [methods; callee])
+    can_select = any(other -> other.parameters != "", methods)
     has_known_result = is_exact(callee.result_type) && !is_tuple(callee.result_type) || callee.result_type in ("", "Any")
     return can_select && has_known_result && !isempty(values) && has_open_chance(generator)
 end
