@@ -847,9 +847,7 @@ const LOST_CALLS = [(index, values) for (index, (_, calls)) in enumerate(LOST_HE
     definitions = join("function use_$index$head\n    if value === nothing\n        return \"none\"\n    end\n    return repr(value)\nend\n" for (index, (head, _)) in enumerate(LOST_HEADS))
     definitions *= "function hide(value)::Any\n    return value\nend\n"
     calls = ["use_$index($values)" for (index, values) in LOST_CALLS]
-    # The language has no selection by the types in a tuple yet, so no open value stands in the place of an argument with a tuple type.
-    open_calls = ["use_$index($(join(("hide($value)" for value in split_values(values)), ", ")))" for (index, values) in LOST_CALLS
-                  if !contains(first(LOST_HEADS[index]), "Tuple") && !contains(values, ';')]
+    open_calls = ["use_$index($(join(("hide($value)" for value in split_values(values)), ", ")))" for (index, values) in LOST_CALLS if !contains(values, ';')]
     append!(calls, open_calls)
     text, runs = make_form_program(definitions, calls)
     @test find_errors(ask_about(text)) == []
@@ -960,9 +958,7 @@ const REPEATED_CALLS = [(index, values) for (index, (_, calls)) in enumerate(REP
     definitions = "struct Couple{K,V}\n    key::K\n    value::V\nend\n" * definitions
     definitions *= "function hide(value)::Any\n    return value\nend\n"
     known_calls = ["select_$index($values)" for (index, values) in REPEATED_CALLS]
-    # The language has no selection by the types in a tuple yet, so no open value stands in the place of an argument with a tuple type. `S` and `U` are such types here.
-    open_calls = ["select_$index($(join(("hide($value)" for value in split_values(values)), ", ")))"
-                  for (index, values) in REPEATED_CALLS if !contains(first(REPEATED_HEADS[index]), r"\b[ab]::(S|U|Tuple)\b")]
+    open_calls = ["select_$index($(join(("hide($value)" for value in split_values(values)), ", ")))" for (index, values) in REPEATED_CALLS]
     calls = [known_calls; open_calls]
     text, runs = make_form_program(definitions, calls)
     @test find_errors(ask_about(text)) == []
@@ -1008,18 +1004,11 @@ const OPEN_TUPLE_FORMS = """
     """
 const OPEN_TUPLE_CALLS = ["count_alone((hide(1), 2))", "count_other((hide(1), 2))", "count_other((hide(1), 2), 4)", "count_named((hide(1), 2); count = 5)", "count_named((a = hide(1),))",
                           "string(typeof(make_items((hide(1), 2))))", "string(typeof(make_items((a = hide(1),))))", "string(get_whole((hide(1), 2)))", "string(typeof(Box((hide(1), 2))))", "make_number_text(make_inside((hide(1), 2)))",
-                          "string(is_pair((hide(1), 2), hide(3)))"]
+                          "string(is_pair((hide(1), 2), hide(3)))", "string(is_pair((hide(1), 2), (1, 2)))", "string(is_pair((hide(1), 2), (1, \"a\")))", "string(get_part((hide(1), 2)))"]
 
 @testset "a tuple with a part whose type only the run knows gives a type parameter no wrong type" begin
     text, runs = make_form_program(OPEN_TUPLE_FORMS, OPEN_TUPLE_CALLS)
     @test find_differences(text, runs) == []
-    wait_for(method, type) = "the selection of $method for a value of the type $type$NOT_IN_RUN"
-    errors = find_errors(ask_about(FORM_PROGRAM * OPEN_TUPLE_FORMS * "function use()\n return get_part((hide(1), 2))\nend"))
-    @test [message for (_, _, message) in errors] == [wait_for("get_part(Tuple{Any,Int})", "Tuple{Any,Int}")]
-    # A type parameter with two places needs a selection by the types in both tuples.
-    text, runs = make_form_program(OPEN_TUPLE_FORMS, ["string(is_pair((hide(1), 2), (1, 2)))"])
-    result = only(run_calls(compile_program(text), runs))
-    @test (result.outcome, result.text) == (Giulia.stopped, "a call that selects a method with type parameters by the types in a tuple is not in the language yet")
 end
 
 # A value that has no method for `String`, and a call that counts how often the code comes to it.
@@ -1264,10 +1253,7 @@ end
 
 @testset "what the run can not do yet is an error of the check" begin
     find_messages(definitions) = [message for (_, _, message) in find_errors(ask_about(FORM_PROGRAM * definitions))]
-    select_part = "function use_part(tuple::@NamedTuple{a::T}) where {T}\n return name_of(tuple.a)\nend\n"
     for (definitions, message) in (
-            select_part * "function use(value)\n return use_part((a = value,))\nend" =>
-                "the selection of use_part(NamedTuple{:a,Tuple{#1}}) for a value of the type NamedTuple{:a,<:Tuple{Any}}$NOT_IN_RUN",
             "function Base.push!(items::T, label::Label) where {T}\n return 1\nend\nfunction use(items::Vector{Label})\n return push!(items, Label(1))\nend" =>
                 "the call push!(Vector{Label}, Label) fits push!(Any, Label) and push!(Vector{Label}, Label), and none of them accepts fewer types; " *
                 "write a method for push!(Vector{Label}, Label), or make one of them narrower",

@@ -234,7 +234,7 @@ among the methods as in Julia.
 - **Each place that holds the value has the type `Val`.** The checker refuses `Val{:dark}` as the type of a field, of an element, of a variable, of a keyword and of a result, and behind `isa`. It also refuses `Val` and `Val{:dark}` as
   values, `typeof` of a `Val`, and an array such as `[Val(:a)]` without a written type, because Julia gives them the type with the value in its braces. Write `Val[Val(:a)]`.
 - **A type parameter can not be the type of a `Val`.** The checker refuses the call `f(Val(:dark))` of `f(x::T) where {T}`, and `Box(Val(:dark))` for a `Box{T}`, because `T` is `Val{:dark}` in Julia. A run stops there when
-  only the run knows the value. In braces, as in `Vector{Val}`, `T` can be `Val`.
+  only the run knows the value. A method whose limit is not above the `Val`, such as `f(x::P) where {P<:Period}`, does not fit, so the call takes another method. In braces, as in `Vector{Val}`, `T` can be `Val`.
 
 ### A number as a part of a type
 
@@ -268,7 +268,7 @@ end
   `f(x::Tag{<:T}) where {T}` is an error of the call with `Tag{3}`, because `T` is then the number itself.
 - **A number at the place of a type has no meaning.** Such places are `x::K`, `Box{K}(1)` and `Vector{K}(undef, 2)`. The run ends with a message for a `Tag{3}`, and no `catch` takes this end. Julia throws an exception there. The questions about a type, such as `nameof(K)`,
   do [what Julia does](#the-questions-about-a-type).
-- **A call selects no method by the types in a tuple** when only the run knows them. So `f(parts::NTuple{N,T})` takes a value of the type `Any` only after a test such as `value isa Tuple{Int,Int}`.
+- **The count of a tuple can come from the run.** `f(parts::NTuple{N,T})` takes a value of the type `Any`, because [a call selects by the types in a tuple](#tuples).
 
 ## The types
 
@@ -1605,8 +1605,7 @@ end
 - **`struct AtLeast <: Function`** is allowed. Only such a struct fits an argument `test::Function`. Each struct with a method of its call fits an argument without a type.
 - **The result.** When the compiler knows that the value is a struct, or a value of an abstract type of the program, the result has the type of the methods, and the check refuses a call that no method can take. A
   value that can also be a closure or a function with a name, such as one of the type `Any` or `Function`, gives a result of the type `Any`.
-- **Not in the language yet:** the selection of the method by the types in a tuple. When two methods take the same count of values, and one of them has a tuple type at a place, the call of an open value with a tuple there ends the
-  run. No `catch` takes this end. A test such as `reader isa Reader` before the call gives the value its type.
+- **A tuple type selects such a method too,** as in `function (reader::Reader)(pair::Tuple{Int,Any})`. The run then compares [the types in the tuple](#tuples).
 - **A command names the method as Julia does:** `show "(::AtLeast)(Int)"`. The method stands beside its struct, and a new name of the struct is the new name in the method.
 
 ## Tuples
@@ -1654,13 +1653,18 @@ A tuple is a list of values that can not change, and each part has its own type.
 
   `show_types("a")` prints `Tuple{Int64, String}` and `Box{Tuple{Int64, String}}`. The compiler knows only `Tuple{Int,Any}` for `pair`. This rule also holds for a tuple with names, for [a tuple of each length](#tuples-of-each-length), and for an operator:
   `typeof((part, 1) => 2)` is `Pair{Tuple{String, Int64}, Int64}`.
-- **Two types of a tuple end the run,** and no `catch` takes this end: the type of a tuple with a `Val` whose value only the run knows, and, in `giulia run` and in an instance, a type that no text of the program names.
+- **Three types of a tuple end the run,** and no `catch` takes this end: the type of a tuple with a `Val` whose value only the run knows; in `giulia run` and in an instance, a type that no text of the program names; and the type of a
+  tuple in a tuple, when the body of a method such as `first_type(pair::Tuple{T,Int}) where {T}` uses `T`, as for `first_type(((1, 2), 3))` with values of open types.
 - **`((a, b)) -> a` has two arguments,** as in Julia, and `((a, b),) -> a` has one. `function ((a, b))` … `end` has one, as in Julia too.
 - **One printed form.** The printer writes `a, b = b, a` and `a, b = f()` without parentheses, and each other tuple with them, such as `return (a, b)`. One place alone has parentheses: `(a,) = f()`.
-- **Not in the language yet:** `...` on the left side of `=`, names in names on the left side, and an argument of a method that is taken apart. A call selects no method by the types in a tuple that only the run knows: `use(value)` with `value::Any` is refused when a method of `use` has a
-  tuple type at this place. With a keyword, as in `use(value; size = 2)`, only the methods that have a keyword count. A method with the type `Tuple` takes each tuple and can look at `length(parts)` itself, as [the `convert` of the library](../library/library.md#the-methods-of-convert) does.
+- **Not in the language yet:** `...` on the left side of `=`, names in names on the left side, and an argument of a method that is taken apart.
+- **A call selects by the types in a tuple that only the run knows** ([decision 323](../../design/architecture-decisions.md#323-a-call-selects-by-the-types-in-a-tuple-that-only-the-run-knows)). For `(1, 2)`, `use(value)` with `value::Any` runs `use(pair::Tuple{Int,Int})`, and `use((value, 1))` does so too when `value` is
+  an `Int`. The run compares the types of the parts at each such call, because no row of a table keeps them. It does this only when these types can decide which method wins: a method has a tuple type at this place, or a type parameter that
+  another value decides too, as in `same(first::T, second::T) where {T}`. Two methods without a winner, such as `use(::Tuple{Int,Any})` and `use(::Tuple{Any,Int})` for `(1, 2)`, throw the `MethodError` of Julia.
+- **`grid[(value, 1)]` and `grid[1] = (value, 1)` select so too,** with an own `getindex` or `setindex!`. Only `hasmethod` and `invoke` with `typeof(pair)` take no such tuple yet: for `pair = (value, 1)`, the edit refuses them. They take
+  an argument `pair::Any`, whose value can be the same tuple.
 - **A keyword and a written type of an `invoke` take a tuple.** `add(1; pair = value)` with `pair::Tuple{Int,Int}`, and `invoke(use, Tuple{Tuple{Int,Int}}, value)`, test the count and each part when the
-  program runs, and throw a `TypeError` for another value.
+  program runs, and throw a `TypeError` for another value. A type parameter of the method gets the written type when this one is exact, as `Tuple{Int,Int}`.
 - **A loop over `()` runs zero times.** The compiler knows this from the type, so the body gets no check and no code, as each other [code that never runs](#the-types).
 - **Two small differences from Julia.** `a, b = "xy"` is refused, and Julia gives the two characters. `Tuple{Union{Int,Nothing}}` is not below
   `Union{Tuple{Int},Tuple{Nothing}}`.
@@ -1774,8 +1778,7 @@ The parts of a tuple can have names. The type has the names and the types of the
   `TypeError`, whose field `func` is `typeassert` and not `NamedTuple`. A name with a `,` ends the run, and so does a value with an own `iterate`, for which Julia also needs a `length`.
 - **`(; b = 1, a = 2)` prints as `(b = 1, a = 2)`,** and `(; b, a)` keeps its form. The type prints as `@NamedTuple{width::Int,height::Int}`.
 - **Not in the language yet:** `(; name => value)`, `(; width, height) = size`, `size[(:width, :height)]`, `NamedTuple(values)`, `NamedTuple{(:width,),Tuple{Int}}`, and a part of a written type
-  with the type `NamedTuple` or with a tuple type which is not exact, such as `Tuple{Int,Any}`. A call selects no method by the types in a tuple with names that only the run knows, but it
-  selects by the type `NamedTuple`. In an `invoke` and a `hasmethod`, `typeof(options)` with `options::NamedTuple` selects as a call with this value does.
+  with the type `NamedTuple` or with a tuple type which is not exact, such as `Tuple{Int,Any}`. In an `invoke` and a `hasmethod`, `typeof(options)` with `options::NamedTuple` selects as a call with this value does.
 
 ## A method with any number of values, and the elements of a list
 
@@ -2038,7 +2041,7 @@ count = call_system(:pread, file, bytes, 0)      # `bytes` has `count` elements 
 | `:poll` | the number of an open file, and the events of the C function `poll` that end the wait, such as 1 for bytes to read and 4 for room for more bytes. The result is the events that came ([below](#a-wait-for-an-open-file)). |
 | `:write` | the number of an open file, a `String` or a `Vector{UInt8}`, and the place of the first byte to write, where 0 is the first one of the value. It writes what the file takes now and gives the count of these bytes, or -11 when a file that never waits has no room. |
 | `:print_error` | a `String` for the standard error output. It goes where [a print](#a-print) goes, but to the other output. |
-| `:peekinput` | a `Vector{UInt8}`, which gets the next bytes of the standard input. They stay the next ones. The result is their count, 0 at the end of the input, or -11 when a read would wait. |
+| `:peekinput` | a `Vector{UInt8}`, which gets the next bytes of the standard input. They stay the next ones. The result is their count, 0 at the end of the input, -11 when a read would wait, or -4 when a signal came during the look. |
 | `:skipinput` | how many of these bytes the program used |
 | `:fflush` | no value. The text of the prints that an executable holds in its [buffer](../runtime/executable.md#the-output) goes out. |
 | `:outputfile` | 1 or 2. The result is the open file that a program gets as the output or the error output of this process: the same number in an executable, and a pipe to the output of the run in a run of the server. |
@@ -2926,6 +2929,7 @@ end
 | ``write an abstract type as `abstract type Name end`, …`` | another form of abstract type |
 | ``the type Type{Int} is not in the language yet: step 4 of …`` | each use of `Val{:dark}` or `Type{T}` at another place than [an argument](#a-type-that-selects-a-method), and of `Type`, `Val`, or a type with a limit in its braces as a value. The definition is right, and the checker does not know it yet. |
 | ``the selection of f(Tuple{#1,#1}) for a value of the type Any is not in the language yet: a later part of …``, and the same for an `invoke` | a value of an open type in a call that can reach a constructor of a struct with type parameters or a method of a type in braces, or a method that needs the types of the parts of a tuple for its type parameters |
+| ``the `invoke` of f(Any) with a value of an open type is not in the language yet: a later part of …; write a type that the compiler knows, as in `value::Int` or `(value::Int, 2)` `` | an `invoke` with a value of an open type, or with a tuple such as `(value, 2)`, whose written type is not exact, when the method needs the type of the value for a type parameter |
 | ``the `invoke` of f(Type), for a `Val` without its value or for the type of a type, such as `DataType`, is not in the language yet: a later part of …`` | an `invoke` whose `Tuple` has `Val` itself, when `f` has a method with `Val{…}`; and one with `typeof(x)` of a value of an open type, when `f` has a method with `Type{…}` and a value can be a type |
 | ``a `new` that leaves a field of Row{T} without a value, in a code whose types only the run knows, is not in the language yet: a later part of …`` | `new{T}(1)` with fewer values than fields for a `struct` that can not change, in a method that a call with a value of an open type reaches |
 | ``write a method of a type in braces as `function Box{T}(value) where {T}` or as `Box{T}(value) where {T} = …` `` | other braces behind the name of a method, such as `function Box{}(value)` |
@@ -3110,9 +3114,6 @@ end
 | ``get_pair() gives Tuple{Int,String}, which has no part 3`` | a written index outside of a tuple |
 | ``get_pair() gives Tuple{Int,String}, which has fewer than 3 parts`` | `a, b, c = get_pair()` |
 | ``only a tuple, a pair or an array gives its parts, value gives Int`` | `a, b = value` with another value, and `for (a, b) in values` with other elements |
-| ``only the run knows whether use(Any) fits use(Tuple{Int,Int}), …`` | a call that would select its method by the types in a tuple |
-| ``use has methods that differ only in the types of tuples, …`` | such a function as a value |
-| ``== is no value here: a call selects ==(Tuple{Int,Int}, Color) by the types in a tuple, …`` | a function of the language as a value, when it has an own method with a tuple type |
 | ``!= is no value here: ==(Any, Any) gives no value; …`` | a comparison as a value, when its call would be an error, here an own `==` without a `return` |
 | ``the parts of a tuple can not change; …`` | `pair[1] = 5` |
 | ``no space stands between an operator and the values of its call, …`` | `- (a, b)`, which Julia does not read either |
@@ -3210,7 +3211,7 @@ difference, and "no decision yet" stands where nobody accepted it.
 | In `a, b = items`, `a` keeps its old value when `iterate` throws at the second element or has none. | [A loop over a value of the program: `iterate`](#a-loop-over-a-value-of-the-program-iterate) | no decision yet |
 | `!test` is an `OppositeFunction`, whose result is a `Bool`. Julia has a `ComposedFunction`, which can also give a `missing`. | [Limits of today](#limits-of-today) | no decision yet |
 | `IOBuffer(bytes)` also shows a change of the length of `bytes`. | [An output](#an-output) | no decision yet |
-| `sort`, `unique` and a `view` of a range of floats, and `reverse` and a part of a range of `Int32`, give an array or a list. Julia gives a range. | [library.md, the ranges](../library/library.md#the-ranges) | no decision yet |
+| `sort`, `unique` and a `view` of a range of `Float64`, `Int32` or `UInt8`, and `reverse` and a part of a range of `Int32` or `UInt8`, give an array or a list. Julia gives a range. | [library.md, the ranges](../library/library.md#the-ranges) | no decision yet |
 | `prevpow` near the largest `Int` gives the right power. Julia gives a wrong one. | [library.md, the functions for collections, and `something`](../library/library.md#the-functions-for-collections-and-something) | no decision yet |
 | A search with a pattern has another result in nine cases. | [library.md, forms and results that differ from Julia](../library/library.md#forms-and-results-that-differ-from-julia) | [270](../../design/architecture-decisions.md#270-regular-expressions-have-an-own-engine-and-a-literal-has-machine-code-of-its-own) for the engine, no decision yet for the cases |
 | `addenv` keeps the order of the variables. | [library.md, commands and programs](../library/library.md#commands-and-programs) | no decision yet |
@@ -3294,7 +3295,7 @@ Each of them has a plan:
 | --- | --- |
 | `Val{:name}` and `Type{T}` as the type of a field or of an element | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
 | the run of a macro | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
-| a call that selects by the types in a tuple, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
+| the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | `@lock` and `@sync`, a channel for one type, threads and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
 | `WeakKeyDict` | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
 
@@ -3311,7 +3312,7 @@ Each of them has a plan:
 - For some pairs of methods where neither accepts fewer types, Julia finds a winner, such as for some pairs of two unions, for `Type{<:Item}` beside `DataType` or `UnionAll`, and for `Union{DataType,Type{<:Item}}` beside `Type{<:Union{Item,String}}`. A known call is then an error that names both methods and the method to write. An open call ends the run, and no `catch` takes this end.
 - `hasmethod` and `invoke` take no type in braces as the function.
 - `hasmethod` and `invoke` take no `Type{Label}` in their `Tuple{…}`. `hasmethod(f, Tuple{DataType})` gives the answer of Julia: it is `true` for a method `f(::Type{T}) where {T}`, and `false` when `f` has only `f(::Type{Label})`.
-- `list_argument_types` takes no function [that is no value](#closures-and-functions-as-values), such as one with methods that differ only in the types of tuples.
+- `list_argument_types` takes no function [that is no value](#closures-and-functions-as-values).
 - Some values that Julia changes in a place do not change here: those that are no number, no `Bool` and no `Char`, and for which neither the program nor [the library](../library/library.md#the-methods-of-convert) has a method of `convert`. A tuple of
   an `Int` for a field `Tuple{Float64}` ends the run, and no `catch` takes this end. `(a = 1,)` for a field `@NamedTuple{a::Float64}` and `C_NULL` for a field `Ptr{Int32}` are errors of the edit. Only `Ptr{Int32}[C_NULL]` changes an address.
 - In an instance, `[a, b]` with a value of an open type ends the run when no code that ran names the type of the array. Write `Any[a, b]` there.
@@ -3319,11 +3320,11 @@ Each of them has a plan:
   [the logarithms](../library/library.md#the-logarithms-and-the-power-of-10). `Float32 ^ Float32` and `exp` are not there. `Bool(x)` of a number is not in the language.
 - `exception.val` of a `DomainError` is an `Int` for each type of a whole number. Julia keeps the type, such as `Int8`.
 - `isless` and `<` of two texts, two symbols, two arrays or two tuples need [the library](../library/library.md#the-order-of-values). `isless` of two tuples with the same names has no method. Julia has it.
-- For a call without a meaning, the run selects no method by the types in a tuple, such as `Tuple{Int,Int}`, and `push!(value, item)` gives no value when only the run knows the type of `value`.
+- `push!(value, item)` gives no value when only the run knows the type of `value`.
 - The sum of a list with 16 floats or more can differ from Julia in its last bits: Giulia always adds rows of 8 floats, and stock Julia has two orders, also on one computer.
 - `enumerate(items)` and `zip(items, others)` are only the lists of a `for`, and a `zip` takes only arrays and tuples behind its first list
   ([the count and the element](#the-count-and-the-element-and-two-lists-together)).
-- A range has items of the type `Int`, `Char`, `Int32` or `Float64`. `0x01:0x03` and `1:0x03` are errors of the edit. Julia has them.
+- A range has items of the type `Int`, `Char`, `Int32`, `UInt8` or `Float64`. `Int8(1):Int8(3)` and `1:0x03` are errors of the edit. Julia has them.
 - `1:2.5` and `1:2:7.5` are errors of the edit, and Julia has them. Write `1.0:2.5` and `1.0:2:7.5`: the start or the step says that the items are of the type `Float64`. The reason is a loop over `1:count`, where `count` has an open type. Such a
   range is a `UnitRange{Int}` here, so `items[place]` in the loop keeps the type of the items. With a method for `1:2.5`, `place` could be a `Float64`, and each such loop would lose its types. When `count` is a `Float64` in the run, the run ends with
   a reason, and no `catch` takes this end.

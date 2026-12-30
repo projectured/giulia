@@ -163,7 +163,11 @@ const NUMBER_TYPE_CALLS = [
     ["$name($value)" for name in ("get_dimension", "is_flat") for value in SHAPE_VALUES];
     ["add_parts(Point((1, 2, 3)))", "add_parts(Point{0,Int}(()))", "count_both(Point((1, 2)), Point((3, 4)))", "count_both(Point((1, 2)), Point((3,)))", "count_both(Point((1, 2)), Point((1.5, 2.5)))",
      "get_counts(Two((1,), (2, 3)))", "get_counts(Two((), (2, 3)))"]]
-# A call selects no method by the types in a tuple in the run yet.
+# The same for tuples: the count and the types of their parts.
+const HIDDEN_TUPLE_CALLS = ["count_parts(hide(()))", "count_parts(hide((1, 2)))", "count_parts(hide((\"a\", \"b\", \"c\")))", "count_rest(hide((\"a\",)))", "count_rest(hide((\"a\", 1, 2, 3)))",
+                            "count_equal(hide((1, 2)), hide((3, 4)))", "count_equal((1, 2), hide((3, 4)))", "make_like(Point((1, 2)), hide((3, 4)))", "make_like(hide(Point((1, 2))), hide((3, 4)))",
+                            "name_failure(() -> count_parts(hide((1, \"a\"))))", "name_failure(() -> count_rest(hide((1, 2))))", "name_failure(() -> count_equal(hide((1, 2)), hide((3,))))",
+                            "name_failure(() -> make_like(hide(Point((1, 2))), hide((3, 4, 5))))", "name_failure(() -> make_like(hide(Point((1, 2))), hide((3.5, 4.5))))"]
 const TUPLE_CALLS = ["count_parts(())", "count_parts((1, 2))", "count_parts((\"a\", \"b\", \"c\"))", "count_rest((\"a\",))", "count_rest((\"a\", 1, 2, 3))", "count_equal((1, 2), (3, 4))",
                      "make_like(Point((1, 2)), (3, 4))", "count_element_parts([(1, 2), (3, 4)])", "count_dimensions([1, 2])", "Mixed(1, (2, 3))", "Mixed{2,Int}(1, (2, 3))", "Mixed(1.5, ())",
                      "Same((1, 2), (3, 4))", "Same{0}((), ())", "Counter{4}(3).count", "Holder(1)", "Holder{Int}(nothing)", "Point{2,Int}(hide((1, 2)))", "Point{0,Int}(hide(()))",
@@ -182,7 +186,7 @@ const TUPLE_CALLS = ["count_parts(())", "count_parts((1, 2))", "count_parts((\"a
 hide_values(calls) = [replace(call, (value => "hide($value)" for value in [POINT_VALUES; TAG_VALUES; SHAPE_VALUES])...) for call in calls]
 
 @testset "a type with a number as a part gives the values, the methods and the prints of stock Julia" begin
-    calls = ["repr($call)" for call in unique([NUMBER_TYPE_CALLS; TUPLE_CALLS; hide_values(NUMBER_TYPE_CALLS)])]
+    calls = ["repr($call)" for call in unique([NUMBER_TYPE_CALLS; TUPLE_CALLS; HIDDEN_TUPLE_CALLS; hide_values(NUMBER_TYPE_CALLS)])]
     @test length(calls) > 250
     @test find_call_differences(NUMBER_TYPES_PROGRAM, calls) == []
     text, runs = make_call_program(NUMBER_TYPES_PROGRAM, calls)

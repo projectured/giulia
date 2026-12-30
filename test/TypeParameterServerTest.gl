@@ -1,0 +1,554 @@
+# The methods with type parameters in the server: what an answer says about them, the warnings about a call that stops the run, and the errors.
+
+const LARGEST_PROGRAM = """
+    struct Label
+        size::Int
+    end
+
+    struct Box{T}
+        value::T
+    end
+
+    function get_largest(items::Vector{T}) where {T}
+        requires(length(items) > 0)
+        largest = items[1]
+        for item in items
+            if largest < item
+                largest = item
+            end
+        end
+        return largest
+    end
+
+    # The larger one of two values.
+    function pick(first::T, second::T) where {T}
+        items = [first, second]
+        return get_largest(items)
+    end
+
+    function repeat_pick(value::T, count::Int = 2; scale::Int = 1) where {T}
+        for place in 1:count * scale
+            pick(value, value)
+        end
+        return count
+    end
+
+    function wrap(value::T) where {T}
+        return Box{T}(value)
+    end
+
+    function find_label()
+        labels = [Label(1), Label(2)]
+        return get_largest(labels).size
+    end
+
+    function find_number()
+        return get_largest([1, 2]) + pick(3, 4)
+    end
+
+    function use_default()
+        count = 1
+        return repeat_pick(Label(3)) + count
+    end
+
+    function use_keyword()
+        return repeat_pick(3; scale = 2)
+    end
+
+    function use_closure()
+        compute = (value::Label) -> pick(value, value)
+        compute(Label(1))
+        return 1
+    end
+
+    function test_label()
+        return find_label() == 2
+    end
+
+    function test_number()
+        return find_number() == 6 && use_keyword() == 2
+    end
+
+    function test_default()
+        return use_default() == 3
+    end
+
+    function test_empty()
+        return get_largest(Int[]) == 1
+    end
+
+    function test_box()
+        return wrap(3).value == 3
+    end
+    """
+
+const NO_ORDER = "there is no method isless(Label, Label) for the order of two values; write `Base.isless`"
+
+const LARGEST_STOP = "get_largest(Vector{T}) with T = Label, line 5: there is no method isless(Label, Label) for the order of two values; write `Base.isless`, so the run stops there"
+
+# The lines of the errors and of the warnings of an answer, each behind its slot.
+function list_message_lines(answer::String)::String
+    lines = String[]
+    for line in split_at_text(answer, "{\"slot\": \"")
+        slot = read_value_text(line, 1)
+        middle = "\", \"line\": "
+        if has_text_at(line, ncodeunits(slot) + 1, middle) && has_text_part(line, ", \"message\": \"")
+            push!(lines, combine_texts([slot, " ", make_number_text(read_number_field(line, "line"))]))
+        end
+    end
+    return join_texts(lines, ", ")
+end
+
+# The slots of the uses of a thing.
+function list_users(server::TestServer, thing::String)::String
+    users = String[]
+    for line in split_at_text(ask_server(server, ["uses", "main", thing]), "{\"slot\": \"")
+        slot = read_value_text(line, 1)
+        if has_text_at(line, ncodeunits(slot) + 1, "\", \"lines\"")
+            push!(users, slot)
+        end
+    end
+    return join_texts(users, ", ")
+end
+
+function list_callers_of(server::TestServer, thing::String)::String
+    return read_name_list(ask_server(server, ["show", "main", thing]), "callers")
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the calls of a method
+
+# A warning stands at the call of a definition that leads to the stop, and it says each step of the way. A method for the type takes the warnings away, and they come back without it.
+function test_warnings_of_call_that_stops()
+    declares(outside_effect)
+    server = make_test_server()
+    pick = combine_texts(["pick(T, T) with T = Label, line 4: ", LARGEST_STOP])
+    answer = set_main(server, LARGEST_PROGRAM)
+    check_parts(answer, ["\"errors\": []", "\"blocked_count\": 0"])
+    check_text(list_message_lines(answer), "find_label() 3, use_closure() 2, use_default() 3")
+    check_text(show_errors(answer), combine_texts(["find_label(): ", LARGEST_STOP, "\nuse_closure(): ", pick, "\nuse_default(): repeat_pick(T, Int) with T = Label, line 3: ", pick]))
+    answer = set_main(server, "function Base.isless(a::Label, b::Label)\n    return a.size < b.size\nend")
+    check_text(show_errors(answer), "")
+    check_parts(answer, ["\"passed\": 4"])
+    check_text(list_message_lines(change_main(server, "delete", ["isless(Label, Label)"], "")), "find_label() 3, use_closure() 2, use_default() 3")
+    end_test_server(server)
+    return true
+end
+
+# A caller is a definition whose text calls the method, for each type. Another method can win for one type.
+function test_callers_of_method_with_type_parameters()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, LARGEST_PROGRAM)
+    check_text(list_callers_of(server, "get_largest"), "find_label(), find_number(), pick(#1, #1), test_empty()")
+    check_text(list_callers_of(server, "pick"), "find_number(), repeat_pick(Any, Int), use_closure()")
+    check_text(list_callers_of(server, "repeat_pick"), "use_default(), use_keyword()")
+    check_parts(ask_server(server, ["uses", "main", "wrap"]), ["\"slot\": \"test_box()\", \"lines\": [\"return wrap(3).value == 3\"]"])
+    check_text(show_errors(set_main(server, "function get_largest(items::Vector{Label})\n    return items[1]\nend")), "")
+    check_text(list_callers_of(server, "get_largest(Vector{Label})"), "find_label(), pick(#1, #1)")
+    check_text(list_users(server, "get_largest(Vector{Label})"), "pick(#1, #1), find_label()")
+    check_text(list_users(server, "get_largest(Vector)"), "pick(#1, #1), find_number(), test_empty()")
+    end_test_server(server)
+    return true
+end
+
+# The run stops in the exact code, and the answer names the calls as the text of the program has them.
+function test_explanation_of_stop_in_exact_code()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, LARGEST_PROGRAM)
+    check_parts(ask_server(server, ["explain", "main", "test_default()"]),
+                [combine_texts(["\"exception\": \"MethodError\", \"reason\": \"", NO_ORDER, "\""]), "\"call\": \"get_largest([Label(3), Label(3)])\", \"expression\": \"largest < item\"",
+                 "{\"call\": \"use_default()\", \"expression\": \"repeat_pick(Label(3))\"}"])
+    check_parts(ask_server(server, ["explain", "main", "test_empty()"]), ["the caller broke `length(items) > 0` of `get_largest(Vector{T}) with T = Int`"])
+    check_parts(ask_server(server, ["explain", "main", "test_number()"]), ["passed"])
+    end_test_server(server)
+    return true
+end
+
+# An error of the method itself blocks each definition that needs its result.
+function test_error_of_method_with_type_parameters()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, combine_texts([LARGEST_PROGRAM, "function get_largest(items::Vector{Label})\n    return items[1]\nend\n"]))
+    answer = set_main(server, "function wrap(value::T) where {T}\n    return Box{T}(valeu)\nend")
+    check_text(show_errors(answer), "wrap(Any): there is no variable or constant valeu")
+    check_text(list_message_lines(answer), "wrap(Any) 2")
+    check_parts(answer, ["\"blocked_count\": 1", "{\"test\": \"test_box()\", \"error_in\": \"wrap(Any)\"}"])
+    check_parts(ask_server(server, ["show", "main", "test_box"]), ["\"blocked_by\": \"wrap(Any)"])
+    end_test_server(server)
+    return true
+end
+
+const READ_ITEMS_PROGRAM = """
+    function change(items::Vector{Int})
+        push!(items, 1)
+        return 1
+    end
+    function change(items::Vector{String})
+        return 2
+    end
+    function read_items(items::Vector{T})::Int where {T}
+        declares(reads_only)
+        return change(items)
+    end
+    function test_texts()
+        return read_items(["a"]) == 2
+    end
+    """
+
+# An error that one type alone brings names this type, and it goes away with the last call for the type.
+function test_error_that_one_type_brings()
+    declares(outside_effect)
+    server = make_test_server()
+    warning = "read_items(Vector{T}) with T = String, line 2: the compiler finds what the method changes, so this `declares` is not needed"
+    check_text(show_errors(set_main(server, READ_ITEMS_PROGRAM)), combine_texts(["test_texts(): ", warning]))
+    answer = set_main(server, "function test_numbers()\n    return read_items([1]) == 1\nend")
+    check_text(list_message_lines(answer), "read_items(Vector) 3, test_texts() 2")
+    check_parts(answer, ["\"message\": \"with T = Int: ", "{\"test\": \"test_numbers()\", \"error_in\": \"read_items(Vector) where {Int}\"}"])
+    check_parts(ask_server(server, ["explain", "main", "test_texts()"]), ["passed"])
+    check_parts(ask_good(server, ["show", "main", "read_items"], ""), ["function read_items(items::Vector{T})::Int where {T}"])
+    # The method has a written result type, so the type of its caller stays known.
+    check_parts(ask_good(server, ["show", "main", "test_numbers"], ""), ["\"result\": \"Bool\"", "\"blocked_by\": null"])
+    check_refusal(send_request(server, ["explain", "main", "test_numbers()"], ""), "test_numbers() can not run, because read_items(Vector) where {Int} has an error")
+    check_text(show_errors(change_main(server, "delete", ["test_numbers"], "")), combine_texts(["test_texts(): ", warning]))
+    end_test_server(server)
+    return true
+end
+
+# A new name of a method or of a struct with type parameters is the new name in each use.
+function test_new_names_of_things_with_type_parameters()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, LARGEST_PROGRAM)
+    for names in [["get_largest", "find_largest"], ["Box", "Case"], ["Label", "Tag"]]
+        change_good(server, "main", "rename", names, "")
+    end
+    check_parts(ask_server(server, ["show", "main"]), ["function find_largest(items::Vector{T}) where {T}", "return Case{T}(value)", "labels = [Tag(1), Tag(2)]", "return find_largest(items)"])
+    check_parts(ask_server(server, ["test", "main", "--all"]), ["\"passed\": 2"])
+    check_parts(hide_numbers(change_main(server, "delete", ["wrap"], "")), ["\"message\": \"wrapₙ was deleted\""])
+    change_branch(server, "main", "move", ["pick", "other.gl"], "")
+    check_parts(ask_server(server, ["show", "main", "other.gl"]), ["function pick(first::T, second::T) where {T}"])
+    end_test_server(server)
+    return true
+end
+
+# --------------------------------------------------------------------------------------------------------------------- a method of a type in braces
+
+# A struct with type parameters, its methods with braces, and their callers.
+const QUEUE_PROGRAM = """
+    struct Label
+        size::Int
+    end
+    # A channel.
+    mutable struct Queue{T}
+        values::Vector{T}
+        size::Int
+    end
+    # Makes an empty channel.
+    function Queue{T}(size::Int) where {T}
+        return Queue{T}(T[], size)
+    end
+    function Queue{T}(first::T, size::Int = 4; count::Int = 1) where {T}
+        queue = Queue{T}(size)
+        for place in 1:count
+            push!(queue.values, first)
+        end
+        return queue
+    end
+    function Queue{Label}(size::String)
+        return Queue{Label}(ncodeunits(size))
+    end
+    function take!(queue::Queue{T})::T where {T}
+        requires(length(queue.values) > 0)
+        return queue.values[1]
+    end
+    function use()
+        queue = Queue{String}(3)
+        return queue.size
+    end
+    function use_label()
+        return take!(Queue{Label}(Label(3); count = 2)).size
+    end
+    function test_use()
+        return use() == 3 && use_label() == 3
+    end
+    function test_empty()
+        return take!(Queue{Label}("abc")).size == 1
+    end
+    function find_first(values::Vector{T}) where {T}
+        if values[1] < values[2]
+            return values[1]
+        end
+        return values[2]
+    end
+    function Queue{T}(values::Vector{T}, other::T) where {T}
+        push!(values, other)
+        return Queue{T}(find_first(values), 3)
+    end
+    function test_order()
+        return Queue{Label}([Label(1)], Label(2)).size == 3
+    end
+    """
+
+function make_queue_server()::TestServer
+    server = make_test_server()
+    set_main(server, QUEUE_PROGRAM)
+    return server
+end
+
+# A test whose exact code always stops has a warning and no error.
+function test_edit_with_methods_of_type_in_braces()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(set_main(server, QUEUE_PROGRAM),
+                ["\"errors\": []", "\"blocked_count\": 0",
+                 combine_texts(["{\"slot\": \"test_order()\", \"line\": 2, \"message\": \"Queue{T}(Vector{T}, T) with T = Label, line 3: find_first(Vector{T}) with T = Label, line 2: ", NO_ORDER]),
+                 "\"slot\": \"Queue{#1}(Int)\", \"change\": \"added\"", "\"slot\": \"Queue{#1}(#1, Int)\"", "\"slot\": \"Queue{#1}(Vector{#1}, #1)\"",
+                 "\"slot\": \"Queue{Label}(String)\""])
+    end_test_server(server)
+    return true
+end
+
+# A command names the method by its slot, and the answer has its callers of each type.
+function test_commands_name_method_of_type_in_braces()
+    declares(outside_effect)
+    server = make_queue_server()
+    check_parts(ask_server(server, ["show", "main", "Queue{#1}(Int)"]),
+                ["\"text\": \"# Makes an empty channel.\\nfunction Queue{T}(size::Int) where {T}\\n", "\"callers\": [\"Queue{#1}(#1, Int)\", \"Queue{Label}(String)\", \"use()\"]"])
+    check_parts(ask_server(server, ["show", "main", "Queue{Label}(String)"]), ["\"result\": \"Queue{Label}\"", "\"callers\": [\"test_empty()\"]"])
+    check_parts(ask_server(server, ["show", "main", "Queue"]), ["\"text\": \"# A channel.\\nmutable struct Queue{T}"])
+    check_parts(ask_server(server, ["uses", "main", "Queue"]),
+                ["{\"slot\": \"Queue{#1}(Int)\", \"lines\": [\"return Queue{T}(T[], size)\"]}",
+                 "{\"slot\": \"Queue{Label}(String)\", \"lines\": [\"return Queue{Label}(ncodeunits(size))\"]}", "\"use()\""])
+    check_parts(ask_server(server, ["uses", "main", "Label"]),
+                ["{\"slot\": \"Queue{Label}(String)\", \"lines\": [\"function Queue{Label}(size::String)\", \"return Queue{Label}(ncodeunits(size))\"]}"])
+    end_test_server(server)
+    return true
+end
+
+# The uses of one method are its calls, also those of an exact code. A method that no call reaches can call each method of the name.
+function test_uses_of_method_of_type_in_braces()
+    declares(outside_effect)
+    server = make_queue_server()
+    check_text(list_users(server, "Queue{#1}(Int)"), "Queue{#1}(#1, Int), Queue{Label}(String), use()")
+    check_text(list_users(server, "Queue{#1}(#1, Int)"), "use_label()")
+    check_text(list_users(server, "Queue{Label}(String)"), "test_empty()")
+    check_text(list_users(server, "Queue{#1}(Vector{#1}, #1)"), "test_order()")
+    # The call in a condition is a use, also when the exact code gives no value after an error, so that it does not know the types of the condition.
+    set_main(server, """
+        function is_small(size::Int)
+            return size < 9
+        end
+        function is_small(name::String)
+            return true
+        end
+        function get_size(size::Int, item::T) where {T}
+            provides(result -> is_small(size))
+            return get_other(size)
+        end
+        function use_size()
+            return get_size(3, "a")
+        end
+        """)
+    check_text(list_users(server, "is_small(Int)"), "get_size(Int, Any)")
+    check_text(list_users(server, "is_small(String)"), "")
+    end_test_server(server)
+    return true
+end
+
+function test_explanations_of_methods_of_type_in_braces()
+    declares(outside_effect)
+    server = make_queue_server()
+    check_parts(ask_server(server, ["explain", "main", "test_empty()"]),
+                ["the caller broke `length(queue.values) > 0` of `take!(Queue{T}) with T = Label`", "\"expression\": \"take!(Queue{Label}(\\\"abc\\\"))\""])
+    check_parts(ask_server(server, ["explain", "main", "test_order()"]),
+                [combine_texts(["\"exception\": \"MethodError\", \"reason\": \"", NO_ORDER, "\""]), "\"call\": \"Queue{Label}([Label(1), Label(2)], Label(2))\""])
+    check_parts(ask_server(server, ["explain", "main", "test_use()"]), ["passed"])
+    # An edit with another name of the type parameter changes the same method.
+    check_parts(set_main(server, "function Queue{S}(size::Int) where {S}\n    return Queue{S}(S[], size + 1)\nend"), ["\"changes\": [{\"slot\": \"Queue{#1}(Int)\", \"change\": \"changed\""])
+    check_parts(ask_server(server, ["explain", "main", "test_use()"]), ["\"first_difference\": {\"call\": \"Queue{String}(3)\", \"place\": \"result.size\", \"before\": \"3\", \"now\": \"4\""])
+    end_test_server(server)
+    return true
+end
+
+# A new name of the struct is in each method, and a new name of a type in the slots that name it. The callers of a method that is gone name the methods that stay.
+function test_edits_of_methods_of_type_in_braces()
+    declares(outside_effect)
+    server = make_queue_server()
+    change_good(server, "main", "rename", ["Queue", "Row"], "")
+    change_good(server, "main", "rename", ["Label", "Tag"], "")
+    check_parts(ask_server(server, ["show", "main", "Row{Tag}(String)"]), ["\"text\": \"function Row{Tag}(size::String)\\n    return Row{Tag}(ncodeunits(size))\\nend\""])
+    check_parts(ask_server(server, ["show", "main", "Row{#1}(Int)"]), ["function Row{T}(size::Int) where {T}\\n    return Row{T}(T[], size)\\nend\""])
+    check_parts(change_main(server, "delete", ["Row{Tag}(String)"], ""),
+                ["there is no Row{Tag}(String); Row{Tag} exists as Row{#1}(#1, Int), Row{#1}(Int), Row{#1}(Vector{#1}, #1), Row{Tag}(Vector{Tag}, Int)"])
+    check_parts(set_main(server, "function Row{T}(values, size) where {T}\n    return Row{T}(size)\nend"), ["Row{#1}(Any, Any) takes the same values as the default constructor of Row"])
+    check_parts(change_main(server, "move", ["Row{#1}(Int)", "other.gl"], ""), ["{\"slot\": \"Row{#1}(Int)\", \"change\": \"moved\", \"group\": \"other.gl\"}"])
+    # The methods go with the struct.
+    change_main(server, "delete", ["Row"], "")
+    listed = ask_good(server, ["list", "main", "--all"], "")
+    if has_text_part(listed, "Row{")
+        error(listed)
+    end
+    check_text(list_blocked_tests(ask_server(server, ["test", "main"])), "empty order use")
+    end_test_server(server)
+    return true
+end
+
+# --------------------------------------------------------------------------------------------------------- a name for a type, and a limit of a type parameter
+
+const LIMITED_BOX_PROGRAM = """
+    abstract type Item end
+    struct Label <: Item
+        size::Int
+    end
+    struct Box{T<:Item}
+        value::T
+    end
+    const Cell = Box{Label}
+    function is_same(a::T, b::T) where {T<:Item}
+        return a === b
+    end
+    function read(box::Cell)
+        return box.value.size
+    end
+    function test_cell()
+        return read(Cell(Label(1))) == 1 && is_same(Label(1), Label(1))
+    end
+    """
+
+function test_name_of_type_and_limit_of_type_parameter()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(change_good(server, "main", "set", String[], LIMITED_BOX_PROGRAM), ["\"passed\": 1, \"problems\": []"])
+    check_parts(ask_server(server, ["show", "main", "Cell"]), ["\"text\": \"const Cell = Box{Label}\""])
+    check_parts(ask_server(server, ["show", "main", "is_same(#1<:Item, #1)"]), ["where {T<:Item}"])
+    check_parts(ask_server(server, ["uses", "main", "Box"]), ["\"Cell\""])
+    check_parts(ask_server(server, ["uses", "main", "Item"]), ["\"Label\"", "\"Box\"", "\"is_same(#1<:Item, #1)\""])
+    for names in [["Box", "Case"], ["Item", "Thing"], ["Label", "Tag"]]
+        change_good(server, "main", "rename", names, "")
+    end
+    check_parts(ask_server(server, ["show", "main", "Cell"]), ["\"text\": \"const Cell = Case{Tag}\""])
+    check_parts(ask_server(server, ["test", "main"]), ["\"passed\": 1, \"problems\": []"])
+    # A type outside of the limit has its error where the program names it.
+    check_parts(set_main(server, "function make_wrong()\n    return Case{Int}(3)\nend"), ["T of Case takes only a type below Thing, and not Int"])
+    end_test_server(server)
+    return true
+end
+
+# The compiler gives the condition of `Row` the type parameters of the struct, and their limits name `Row` again. The run selects the method in `use`, whose general code has an error, so the
+# checker knows this code only as the one that blocks the call, also when the caller has an error of its own.
+function test_uses_of_struct_whose_limit_names_it()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, """
+        struct Row{T<:Row}
+            items::Vector{T}
+        end
+        maintains(Row, row -> length(row.items) < 9)
+        function draw(value::Int)
+            return 1
+        end
+        function draw(value::T) where {T}
+            return missing_value
+        end
+        function use(value)
+            return draw(value)
+        end
+        function use_wrong(value)
+            size = missing_size
+            return draw(value)
+        end
+        """)
+    check_parts(ask_server(server, ["uses", "main", "Row"]), ["{\"slot\": \"maintains(Row)\", \"lines\": [\"maintains(Row, row -> length(row.items) < 9)\"]}"])
+    check_text(list_callers_of(server, "draw(Any)"), "use(Any), use_wrong(Any)")
+    check_parts(ask_server(server, ["uses", "main", "draw(Any)"]), ["{\"slot\": \"use(Any)\", \"lines\": [\"return draw(value)\"]}", "{\"slot\": \"use_wrong(Any)\", \"lines\": [\"return draw(value)\"]}"])
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------------------ the facts
+
+function ask_facts(server::TestServer, thing::String)::String
+    return ask_good(server, ["explain", "main", thing, "--facts"], "")
+end
+
+# The facts of a method with type parameters are those of each exact code that a call reaches. Each exact code has its own depth of the calls.
+function test_facts_of_exact_codes()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, combine_texts([LARGEST_PROGRAM, "\nfunction get_other(value::T) where {T}\n    return value\nend"]))
+    largest = split_at_text(ask_facts(server, "get_largest"), "\", \"facts\"")
+    if length(largest) != 2
+        error(join_texts(largest, "\n"))
+    end
+    check_parts(ask_facts(server, "get_largest"), ["{\"method\": \"get_largest(Vector) where {Int}\", \"facts\"", "{\"method\": \"get_largest(Vector) where {Label}\", \"facts\""])
+    for facts in largest
+        check_parts(facts, ["\"call_depth\": {\"value\": 1}"])
+    end
+    check_parts(ask_facts(server, "find_number"), ["{\"method\": \"find_number()\", \"line\": 2, \"step\": \"calls get_largest(Vector) where {Int}\"}", "\"call_depth\": {\"value\": 3, "])
+    check_parts(ask_facts(server, "get_other"), ["{\"method\": \"get_other(Any)\", \"step\": \"has type parameters, and no call gives them types\"}",
+                                                "\"call_depth\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"get_other(Any)\", \"step\": \"has type parameters, "])
+    end_test_server(server)
+    return true
+end
+
+const CONDITION_OF_TYPES_PROGRAM = """
+    struct Box{T}
+        items::Vector{T}
+        count::Int
+    end
+    maintains(Box, box -> box.count <= length(box.items))
+    struct Pile{T}
+        items::Vector{T}
+    end
+    maintains(Pile{Int}, pile -> length(pile.items) < 9)
+    maintains(Pile{String}, pile -> length(pile.items) < 5)
+    function add!(box::Box{T}, item::T) where {T}
+        push!(box.items, item)
+        return box
+    end
+    function grow!(pile::Pile{T}, item::T) where {T}
+        push!(pile.items, item)
+        return nothing
+    end
+    function use()
+        add!(Box([1], 0), 2)
+        add!(Box(["a"], 0), "b")
+        grow!(Pile([1]), 2)
+        grow!(Pile(["a"]), "b")
+        grow!(Pile([1.5]), 2.5)
+        return 1
+    end
+    """
+
+# A step that can break a condition: an exact code that changes the array of a struct.
+function show_push_step(method::String, type::String, name::String)::String
+    return combine_texts(["{\"method\": \"", method, " where {", type, "}\", \"line\": 2, \"step\": \"`push!` changes an array of ", name, "\"}"])
+end
+
+# A step that can break a condition: the method `use()` makes a value.
+function show_make_step(line::String, name::String)::String
+    return combine_texts(["{\"method\": \"use()\", \"line\": ", line, ", \"step\": \"makes a value of the type ", name, "\"}"])
+end
+
+function show_condition_steps(slot::String, steps::Vector{String})::String
+    return combine_texts(["{\"condition\": \"", slot, "\", \"can_break\": [", join_texts(steps, ", "), "]}"])
+end
+
+# The facts of a struct with type parameters name each condition and the exact codes that can break it.
+function test_facts_of_struct_with_type_parameters()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], CONDITION_OF_TYPES_PROGRAM)
+    add = "add!(Box{#1}, #1)"
+    grow = "grow!(Pile{#1}, #1)"
+    box = show_condition_steps("maintains(Box)", [show_push_step(add, "Int", "Box"), show_push_step(add, "String", "Box"), show_make_step("2", "Box"), show_make_step("3", "Box")])
+    numbers = show_condition_steps("maintains(Pile{Int})", [show_push_step(grow, "Int", "Pile{Int}"), show_make_step("4", "Pile{Int}")])
+    texts = show_condition_steps("maintains(Pile{String})", [show_push_step(grow, "String", "Pile{String}"), show_make_step("5", "Pile{String}")])
+    check_parts(ask_facts(server, "Box"), [combine_texts(["\"conditions\": [", box, "]"])])
+    check_parts(ask_facts(server, "Pile"), [combine_texts(["\"conditions\": [", numbers, ", ", texts, "]"])])
+    check_parts(ask_server(server, ["show", "main", "maintains(Pile{Int})"]), ["\"text\": \"maintains(Pile{Int}, pile -> length(pile.items) < 9)\""])
+    check_parts(ask_server(server, ["uses", "main", "maintains(Box)"]), ["{\"slot\": \"add!(Box{#1}, #1)\", \"lines\": [\"push!(box.items, item)\"]}"])
+    end_test_server(server)
+    return true
+end

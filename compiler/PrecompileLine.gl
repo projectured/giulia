@@ -423,7 +423,7 @@ function write_line_function(program::Program, slot::Int, body::String)
         warning = combine_texts([get_text(names, method), " has ", make_number_text(count), " lines `precompile`, and at most ", make_number_text(LINE_CODE_LIMIT),
             " of them give it a code; this line gives none, so its calls run the general code"])
     elseif misses_run_types(program, method, call)
-        warning = "a call that has the tuple as a value of an open type, such as `Any`, runs the general code in place of this one, because the run selects a method without the types in a tuple"
+        warning = "a call that has the tuple as a value of an open type, such as `Any`, runs the general code in place of this one, because the run selects such a code without the types in a tuple"
     end
     if program.worker.needed != 0
         return ""

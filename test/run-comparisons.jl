@@ -17,6 +17,7 @@
 #              with its types, and the methods that accept the same calls are those of stock Julia; and in 30 functions with random methods, the run
 #              process selects the method of stock Julia for values of the type `Any`; and a method that surely does not win against another one does not win in Julia
 #              and in 50 functions with random methods for `Val`, a call selects the method of stock Julia, and the method gets the same value
+#              and in 50 functions with random methods for tuple types, a call with a tuple whose types only the run knows selects the method of stock Julia, with its types
 #              and 10 structs with a number as a part of their type have the values, the prints and the methods of stock Julia
 #   keyword-lists 600 calls of 60 functions, also of functions and structs that are values, with random keywords and with `options...`, with keywords from lists whose names the compiler knows, also from `map`, and from lists whose names
 #              only the run knows, also from `NamedTuple{names}(values)`: each call has the result or the exception of stock Julia
@@ -84,6 +85,8 @@
 #              gives the same answers
 #   program-merges 200 steps in the server in the language: random edits of all kinds of definitions, small merges and full merges give each part a version that the
 #              rules of `merges` allow; small merges and then a full one give the program of one full merge
+#   agent-texts 100 steps in the server in the language: three agents change their texts in one branch, each edit with the number of the answer that gave the text. A plain model that knows no numbers
+#              says when an edit is a conflict, so no edit makes the edit of another agent go away without a word
 #   git-merges 60 steps in two servers in the language that exchange four branches through git: edits, small merges and full merges give the answers of one
 #              server with all branches, each commit gives the same files in both stores, and the file `origins` names only programs of commits
 #   kills      about 90 kills of a process of a holder, each before one of its system calls, alone or at the same time as the process that made it or that it made: the agent
@@ -98,6 +101,7 @@
 #   executable-tasks 8 programs with tasks and 30 lists of calls for files as executables: each file writes what stock Julia gives
 #   builds     15 edits: a build with the kept code gives the answer and the bytes of a build after all code went away, and after an edit that breaks the
 #              start function the program from before the edit gives its file again; and most edits lead to a file
+#   build-texts 30 edits that change names, conditions, structs and the used functions, on two branches: a build that takes texts from an earlier one gives the bytes of a build without them
 #   conditions 7 edits of a program with conditions, declarations and sets in the server in the language: at each safety level, each test gives the
 #              outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no
 #              declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both;
@@ -163,6 +167,7 @@ const COMPARISONS = Dict(
     "reached-edits" => (; helper = "ReachComparison", short = 8, night = 300, compare = random -> compare_reached_edits(random, 60)),
     "small-merges" => (; helper = "SmallMergeComparison", short = 40, night = 1100, compare = random -> compare_small_merges(random, 60)),
     "program-merges" => (; helper = "ProgramMergeComparison", short = 16, night = 800, compare = random -> compare_program_merges(random, 200)),
+    "agent-texts" => (; helper = "AgentTextComparison", short = 16, night = 700, least = "conflicts" => 5, compare = random -> compare_agent_texts(random, 100)),
     "git-merges" => (; helper = "GitMergeComparison", short = 24, night = 330, compare = random -> compare_git_merges(random, 60)),
     "kills" => (; helper = "HolderKills", short = 8, night = 300, compare = random -> compare_kills(random, 8)),
     "exchange" => (; helper = "ExchangeComparison", short = 32, night = 500, compare = random -> compare_exchanges(random, 60)),
@@ -172,6 +177,7 @@ const COMPARISONS = Dict(
     "executables" => (; helper = "ExecutableComparison", short = 8, night = 300, compare = random -> compare_executables(random, 20)),
     "executable-tasks" => (; helper = "ExecutableTaskComparison", short = 8, night = 300, compare = random -> compare_executable_parts(random, 8, 15)),
     "builds" => (; helper = "ExecutableComparison", short = 20, night = 1000, least = "built" => 10, compare = random -> compare_kept_builds(random, 15)),
+    "build-texts" => (; helper = "ExecutableComparison", short = 8, night = 600, least = "built" => 10, compare = random -> compare_build_texts(random, 30)),
     "conditions" => (; helper = "ConditionComparison", short = 8, night = 440, compare = random -> compare_conditions(random, 7)),
     "again" => (; helper = "AgainComparison", short = 8, night = 250, compare = random -> compare_again(random, 50)))
 

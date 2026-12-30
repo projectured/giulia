@@ -1582,12 +1582,16 @@ function ask_merge_late(server::TestServer, number::Int, words::Vector{String}, 
     return answer
 end
 
-# An answer without the number of the program and without the tests.
+# An answer without the numbers of the programs and without the tests.
 function trim_merge_answer(text::String)::String
     start = "{\"program\": "
     if starts_with(text, start)
         place = find_text_place(text, ", ", 1)
         text = combine_texts(["{", get_text_part(text, place + 2, ncodeunits(text))])
+    end
+    if starts_with(text, "{\"merged\": ")
+        place = find_text_place(text, "}, ", 1)
+        text = combine_texts(["{", get_text_part(text, place + 3, ncodeunits(text))])
     end
     tests = find_text_place(text, ", \"tests\": ", 1)
     if tests > 0

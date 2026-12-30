@@ -135,6 +135,8 @@ server/Collect.gl
 server/ComputedTables.gl
 server/Seed.gl
 server/ExecutableSlots.gl
+server/KeptBuild.gl
+server/KeptSlots.gl
 server/Build.gl
 server/FaultPlace.gl
 server/BranchAnswer.gl

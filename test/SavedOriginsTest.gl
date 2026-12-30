@@ -1,0 +1,864 @@
+# The file `origins` of a program in git: a small merge that goes through git starts the next merge where it starts in one store.
+#
+# Each test has one or two stores that share one git repository with a folder of files. Each branch of a store is also a branch of git.
+
+# The stores of a test and the git repository that they share. It is in the folder of the first store.
+struct OriginsShare
+    folder::String                           # the git repository
+    stores::Vector{TestServer}
+end
+
+function make_origins_share(count::Int)::OriginsShare
+    stores = TestServer[]
+    for index in 1:count
+        push!(stores, make_test_server())
+    end
+    # The git of the test gets a name and an email of a test person.
+    make_repository(stores[1])
+    folder = combine_texts([stores[1].folder, "/shared"])
+    run_git(stores[1].folder, ["init", "-q", "-b", "main", folder])
+    return OriginsShare(folder, stores)
+end
+
+function end_origins_share(share::OriginsShare)
+    for store in share.stores
+        end_test_server(store)
+    end
+    return true
+end
+
+# Make the folder of a store the working folder, to which the requests go.
+function use_origins_store(share::OriginsShare, store::Int)
+    ccall((:chdir, LIBC), Int32, (Ptr{UInt8},), share.stores[store].folder)
+    return true
+end
+
+# A text without the line end at its end.
+function cut_origins_end(text::String)::String
+    size = ncodeunits(text)
+    if size > 0 && get_byte(text, size) == 10
+        return get_text_part(text, 1, size - 1)
+    end
+    return text
+end
+
+# The answer of a command that changes no program of a branch from its newest one on, without the line end.
+function ask_origins(share::OriginsShare, store::Int, words::Vector{String})::String
+    use_origins_store(share, store)
+    return cut_origins_end(ask_server(share.stores[store], words))
+end
+
+# An edit of a branch, which must have no error.
+function change_origins(share::OriginsShare, store::Int, branch::String, command::String, words::Vector{String}, input::String)::String
+    use_origins_store(share, store)
+    return change_good(share.stores[store], branch, command, words, input)
+end
+
+function set_origins(share::OriginsShare, store::Int, branch::String, input::String)::String
+    return change_origins(share, store, branch, "set", String[], input)
+end
+
+function make_origins_branch(share::OriginsShare, store::Int, branch::String, source::String)
+    check_parts(ask_origins(share, store, ["branch", branch, source]), [combine_texts(["\"branch\": \"", branch, "\""])])
+end
+
+# Whether git has a branch.
+function has_origins_branch(share::OriginsShare, branch::String)::Bool
+    return run_git(share.folder, ["branch", "--list", branch]) != ""
+end
+
+# Save a branch of a store into the folder of git and commit it, on the branch of git with the same name. `start` is where a new branch of git starts, and
+# `parents` are the other parents of the commit. Return the answer of `save`.
+function commit_origins(share::OriginsShare, store::Int, branch::String, parents::Vector{String}, start::String)::String
+    folder = share.folder
+    has_main = has_origins_branch(share, "main")
+    if has_main
+        if has_origins_branch(share, branch)
+            run_git(folder, ["checkout", "-q", branch])
+        else
+            run_git(folder, ["checkout", "-q", "-b", branch, start])
+        end
+    end
+    answer = ask_origins(share, store, ["save", branch, folder])
+    if !starts_with(answer, "{\"program\"")
+        error(answer)
+    end
+    run_git(folder, ["add", "-A"])
+    words = ["commit-tree", run_git(folder, ["write-tree"])]
+    if has_main
+        push!(words, "-p")
+        push!(words, run_git(folder, ["rev-parse", "HEAD"]))
+        for parent in parents
+            push!(words, "-p")
+            push!(words, run_git(folder, ["rev-parse", parent]))
+        end
+    end
+    push!(words, "-m")
+    push!(words, branch)
+    run_git(folder, ["reset", "-q", "--soft", run_git(folder, words)])
+    return answer
+end
+
+# The same for a commit with one parent, on a new branch of git that starts at `main`.
+function save_origins(share::OriginsShare, store::Int, branch::String)::String
+    return commit_origins(share, store, branch, String[], "main")
+end
+
+# Bring a branch of git into the branch of a store with the same name.
+function load_origins(share::OriginsShare, store::Int, branch::String)::String
+    return ask_origins(share, store, ["load", share.folder, branch, branch])
+end
+
+# A file of the last commit of a branch of git, or "".
+function read_origins_file(share::OriginsShare, branch::String, name::String)::String
+    if run_git(share.folder, ["ls-tree", "--name-only", branch, name]) == ""
+        return ""
+    end
+    return combine_texts([run_git(share.folder, ["show", combine_texts([branch, ":", name])]), "\n"])
+end
+
+function read_origins_hash(share::OriginsShare, branch::String)::String
+    return run_git(share.folder, ["show", combine_texts([branch, ":hash"])])
+end
+
+# The hash of the files in the folder of git, as `sha256sum` computes it.
+function compute_origins_folder_hash(share::OriginsShare)::String
+    command = combine_texts(["cd ", share.folder, " && LC_ALL=C && export LC_ALL && sha256sum *.gl numbers origins | sort -k 2 | sha256sum"])
+    ended = run_program(["/bin/sh", "-c", command], UInt8[])
+    if ended.code != 0
+        error(ended.message)
+    end
+    return get_text_part(ended.output, 1, 64)
+end
+
+# The first name in the file `numbers` of a line that ends with a long number, or with a long number and a group, and whose name has a part. With "" as the
+# part, the name has digits only. `group` is "" for a line without a group.
+function find_origins_name(numbers::String, part::String, group::String)::String
+    for line in split_lines(numbers)
+        end_size = 11
+        if group != ""
+            end_size = end_size + 1 + ncodeunits(group)
+        end
+        size = ncodeunits(line) - end_size
+        if size > 0 && get_byte(line, size + 1) == 32 && (group == "" || has_text_at(line, size + 12, combine_texts([" ", group])))
+            name = get_text_part(line, 1, size)
+            if part == "" && is_origins_number(name) || part != "" && has_text_part(name, part)
+                return name
+            end
+        end
+    end
+    error(combine_texts(["no line with ", part, " ", group, " in: ", numbers]))
+end
+
+function is_origins_number(text::String)::Bool
+    is_number = ncodeunits(text) > 0
+    for index in 1:ncodeunits(text)
+        is_number = is_number && get_byte(text, index) >= 48 && get_byte(text, index) <= 57
+    end
+    return is_number
+end
+
+# Whether the file `numbers` has a line with a name.
+function has_origins_name(numbers::String, name::String)::Bool
+    for line in split_lines(numbers)
+        if starts_with(line, combine_texts([name, " "]))
+            return true
+        end
+    end
+    return false
+end
+
+# The text of the file `origins` with one line for each name, and the same hash in each line.
+function make_origins_lines(names::Vector{String}, hash::String)::String
+    lines = String[]
+    for name in names
+        push!(lines, combine_texts([name, " ", hash, "\n"]))
+    end
+    sort_texts!(lines)
+    return combine_texts(lines)
+end
+
+# The names in the lines of the file `origins` of a branch, one in a line, with "?" for a name that the file `numbers` does not have.
+function list_origins_names(share::OriginsShare, branch::String)::String
+    numbers = read_origins_file(share, branch, "numbers")
+    names = String[]
+    for line in split_lines(read_origins_file(share, branch, "origins"))
+        name = get_text_part(line, 1, ncodeunits(line) - 65)
+        if !has_origins_name(numbers, name)
+            name = "?"
+        end
+        push!(names, name)
+    end
+    return join_texts(names, "\n")
+end
+
+# The hashes of the lines of the file `origins` of a branch, each one a single time, one in a line.
+function list_origins_hashes(share::OriginsShare, branch::String)::String
+    hashes = String[]
+    for line in split_lines(read_origins_file(share, branch, "origins"))
+        hash = get_text_part(line, ncodeunits(line) - 63, ncodeunits(line))
+        if find_text_place(join_texts(hashes, "\n"), hash, 1) == 0
+            push!(hashes, hash)
+        end
+    end
+    return join_texts(hashes, "\n")
+end
+
+# Whether an answer has a program and no conflict.
+function is_origins_good(answer::String)::Bool
+    return starts_with(answer, "{\"program\"") && !has_text_part(answer, "\"conflicts\"")
+end
+
+# What the function `wrap` of a branch returns, as `show` writes it.
+function read_origins_wrap(share::OriginsShare, store::Int, branch::String)::String
+    text = ask_origins(share, store, ["show", branch])
+    start = find_text_place(text, "function wrap", 1)
+    place = find_text_place(text, "return ", start) + 7
+    return get_text_part(text, place, find_text_place(text, "\n", place) - 1)
+end
+
+function make_origins_function(name::String, value::Int)::String
+    return combine_texts(["function ", name, "(x::Int)\n    return x + ", make_number_text(value), "\nend\n"])
+end
+
+# The program that each test starts with.
+function make_origins_start()::String
+    return combine_texts([make_origins_function("wrap", 1), make_origins_function("size", 1),
+                          "struct State\n    value::Int\nend\nfunction Base.length(state::State)\n    return 1\nend\n"])
+end
+
+# Give the branch `main` of the first store the first program, and commit it.
+function start_origins_main(share::OriginsShare)
+    set_origins(share, 1, "main", make_origins_start())
+    save_origins(share, 1, "main")
+end
+
+function merge_origins(share::OriginsShare, store::Int, source::String, target::String, names::Vector{String})::String
+    words = ["merge", source, target]
+    if length(names) > 0
+        push!(words, "--only")
+        for name in names
+            push!(words, name)
+        end
+    end
+    answer = ask_origins(share, store, words)
+    if !is_origins_good(answer)
+        error(combine_texts([join_texts(words, " "), ": ", answer]))
+    end
+    return answer
+end
+
+# ------------------------------------------------------------------------------------------------ a small merge through git
+
+# A branch gets `wrap` and `length` of another store, and `main` has them with a small merge. The file `origins` of `main` names the program of the other
+# branch for them, and the file `hash` is the one of all files.
+function make_origins_library(share::OriginsShare)
+    start_origins_main(share)
+    check_text(read_origins_file(share, "main", "origins"), "")
+    load_origins(share, 2, "main")
+    make_origins_branch(share, 2, "alice", "main")
+    set_origins(share, 2, "alice", combine_texts([make_origins_function("wrap", 2), make_origins_function("size", 9),
+                                                  "function Base.length(state::State)\n    return 2\nend"]))
+    save_origins(share, 2, "alice")
+    check_text(read_origins_file(share, "alice", "origins"), "")
+
+    # The library takes two definitions, and then it changes one of them.
+    load_origins(share, 1, "alice")
+    merge_origins(share, 1, "alice", "main", ["wrap", "length"])
+    check_parts(save_origins(share, 1, "main"), ["\"written\": [\"hash\", \"main.gl\", \"origins\"]"])
+    return true
+end
+
+function test_origins_name_small_merge()
+    declares(outside_effect)
+    share = make_origins_share(2)
+    make_origins_library(share)
+    # The function `wrap` and its method, the other method, and the group of the two.
+    numbers = read_origins_file(share, "main", "numbers")
+    names = [find_origins_name(numbers, "", ""), find_origins_name(numbers, "(Int)", ""), find_origins_name(numbers, "length(", ""),
+             find_origins_name(numbers, "", "main.gl")]
+    check_text(read_origins_file(share, "main", "origins"), make_origins_lines(names, read_origins_hash(share, "alice")))
+    check_text(compute_origins_folder_hash(share), read_origins_hash(share, "main"))
+    set_origins(share, 1, "main", make_origins_function("wrap", 3))
+    check_parts(save_origins(share, 1, "main"), ["\"written\": [\"hash\", \"main.gl\"], \"deleted\": []"])
+    return end_origins_share(share)
+end
+
+# The other store gets the edit of the library without a question and keeps its own ones. A merge of all definitions takes the place of the entries for some.
+function test_origins_of_small_merge_start_next_merge()
+    declares(outside_effect)
+    share = make_origins_share(2)
+    make_origins_library(share)
+    set_origins(share, 1, "main", make_origins_function("wrap", 3))
+    save_origins(share, 1, "main")
+
+    load_origins(share, 2, "main")
+    check_parts(ask_origins(share, 2, ["merge", "main", "alice", "--only", "size"]), ["\"result\": \"alice has a newer version\""])
+    answer = merge_origins(share, 2, "main", "alice", String[])
+    check_parts(answer, ["\"changes\": [{\"slot\": \"wrap(Int)\", \"change\": \"changed\""])
+    check_text(read_origins_wrap(share, 2, "alice"), "x + 3")
+    check_parts(ask_origins(share, 2, ["show", "alice"]), ["x + 9"])
+
+    commit_origins(share, 2, "alice", ["main"], "main")
+    load_origins(share, 1, "alice")
+    merge_origins(share, 1, "alice", "main", String[])
+    check_text(read_origins_file(share, "alice", "origins"), "")
+    check_text(read_origins_wrap(share, 1, "main"), "x + 3")
+    return end_origins_share(share)
+end
+
+# ------------------------------------------------------------------------------------------------ the nearest program of git
+
+# Collect the store, when the test does so, and check that the answer names what it kept.
+function collect_origins(share::OriginsShare, collects::Bool)
+    if collects
+        check_parts(ask_origins(share, 1, ["collect"]), ["\"kept\""])
+    end
+end
+
+# A line names the nearest program that git has, and a program that git has always gets the same files. A `collect` changes no file.
+function check_origins_nearest(collects::Bool)::Bool
+    share = make_origins_share(1)
+    start_origins_main(share)
+    for branch in ["alice", "bob", "carol"]
+        make_origins_branch(share, 1, branch, "main")
+    end
+    # Git has only the start behind the program of Alice, and this is behind that of Bob for all definitions.
+    set_origins(share, 1, "alice", make_origins_function("wrap", 2))
+    collect_origins(share, collects)
+    merge_origins(share, 1, "alice", "bob", ["wrap"])
+    collect_origins(share, collects)
+    save_origins(share, 1, "bob")
+    check_text(read_origins_file(share, "bob", "origins"), "")
+    # Now git has an older program of Alice, and then the last one.
+    save_origins(share, 1, "alice")
+    set_origins(share, 1, "alice", make_origins_function("wrap", 3))
+    merge_origins(share, 1, "alice", "bob", ["wrap"])
+    collect_origins(share, collects)
+    set_origins(share, 1, "bob", make_origins_function("size", 4))
+    collect_origins(share, collects)
+    save_origins(share, 1, "bob")
+    old_hash = read_origins_hash(share, "alice")
+    check_text(list_origins_hashes(share, "bob"), old_hash)
+    save_origins(share, 1, "alice")
+    # A program that git has always gets the same files. The next one gets a line with the nearer program.
+    check_parts(save_origins(share, 1, "bob"), ["\"written\": [], \"deleted\": []"])
+    set_origins(share, 1, "bob", make_origins_function("size", 5))
+    collect_origins(share, collects)
+    save_origins(share, 1, "bob")
+    check_text(list_origins_hashes(share, "bob"), read_origins_hash(share, "alice"))
+    if read_origins_hash(share, "alice") == old_hash
+        error("the last program of alice has the hash of the older one")
+    end
+    # Carol takes the function from Bob. His program has the entry about that of Alice, so one line is enough.
+    merge_origins(share, 1, "bob", "carol", ["wrap"])
+    collect_origins(share, collects)
+    save_origins(share, 1, "carol")
+    check_text(list_origins_hashes(share, "carol"), read_origins_hash(share, "bob"))
+    return end_origins_share(share)
+end
+
+function test_origins_name_nearest_program()
+    declares(outside_effect)
+    return check_origins_nearest(false)
+end
+
+function test_origins_name_nearest_program_with_collect()
+    declares(outside_effect)
+    return check_origins_nearest(true)
+end
+
+# ------------------------------------------------------------------------------------------------ a method with a text in its name
+
+function make_origins_method(text::String, value::Int)::String
+    return combine_texts(["function open_item(::Val{Symbol(\"", text, "\")}, place::Int)\n    return ", make_number_text(value), "\nend\n"])
+end
+
+# A method that takes a symbol whose text is no name, also one with a `)` and a space in it.
+function test_origins_of_method_with_symbol()
+    declares(outside_effect)
+    share = make_origins_share(2)
+    set_origins(share, 1, "main", combine_texts([make_origins_method("test-book", 1), make_origins_method("a) b", 1)]))
+    save_origins(share, 1, "main")
+    check_parts(load_origins(share, 2, "main"), ["\"errors\": []"])
+    make_origins_branch(share, 2, "alice", "main")
+    set_origins(share, 2, "alice", combine_texts([make_origins_method("test-book", 2), make_origins_method("a) b", 2)]))
+    save_origins(share, 2, "alice")
+    check_parts(load_origins(share, 1, "alice"), ["\"errors\": []"])
+    merge_origins(share, 1, "alice", "main", ["open_item(Val{Symbol(\"a) b\")}, Int)"])
+    save_origins(share, 1, "main")
+    # The lines of the function and of the group stand beside that of the method.
+    method_name = find_origins_name(read_origins_file(share, "main", "numbers"), "(Val{Symbol(\"a) b\")}, Int)", "")
+    check_text(list_origins_names(share, "main"), combine_texts(["1\n", method_name, "\n2"]))
+    check_parts(load_origins(share, 2, "main"), ["\"errors\": []"])
+    check_parts(ask_origins(share, 2, ["show", "main"]), [cut_origins_end(make_origins_method("a) b", 2)), cut_origins_end(make_origins_method("test-book", 1))])
+    return end_origins_share(share)
+end
+
+# ------------------------------------------------------------------------------------------------ a program that comes later
+
+# A store writes the same files, also when it does not have the program of a line. A load brings this program later, and a merge uses it.
+function test_origins_wait_for_program_of_load()
+    declares(outside_effect)
+    share = make_origins_share(2)
+    start_origins_main(share)
+    make_origins_branch(share, 1, "alice", "main")
+    make_origins_branch(share, 1, "bob", "main")
+    set_origins(share, 1, "alice", make_origins_function("wrap", 2))
+    change_origins(share, 1, "alice", "set", ["new.gl"], make_origins_function("fresh", 1))
+    save_origins(share, 1, "alice")
+    merge_origins(share, 1, "alice", "bob", ["wrap", "fresh"])
+    save_origins(share, 1, "bob")
+    set_origins(share, 1, "bob", make_origins_function("wrap", 3))
+    save_origins(share, 1, "bob")
+
+    load_origins(share, 2, "bob")
+    make_origins_branch(share, 2, "own", "bob")
+    set_origins(share, 2, "own", make_origins_function("size", 2))
+    commit_origins(share, 2, "own", String[], "bob")
+    lines = read_origins_file(share, "bob", "origins")
+    if lines == ""
+        error("bob has no file origins")
+    end
+    check_text(read_origins_file(share, "own", "origins"), lines)
+    load_origins(share, 2, "alice")
+    merge_origins(share, 2, "own", "alice", String[])
+    check_text(read_origins_wrap(share, 2, "alice"), "x + 3")
+    return end_origins_share(share)
+end
+
+# One load brings the program of a line before the program that has the line. So the new function has its place from there, and it did not move.
+function test_origins_load_brings_program_first()
+    declares(outside_effect)
+    share = make_origins_share(2)
+    start_origins_main(share)
+    make_origins_branch(share, 1, "alice", "main")
+    make_origins_branch(share, 1, "bob", "main")
+    change_origins(share, 1, "alice", "set", ["new.gl"], combine_texts([make_origins_function("fresh", 1), make_origins_function("other", 1)]))
+    save_origins(share, 1, "alice")
+    merge_origins(share, 1, "alice", "bob", ["fresh"])
+    save_origins(share, 1, "bob")
+    set_origins(share, 1, "alice", make_origins_function("size", 2))
+    save_origins(share, 1, "alice")
+    merge_origins(share, 1, "alice", "bob", String[])
+    commit_origins(share, 1, "bob", ["alice"], "main")
+
+    load_origins(share, 2, "bob")
+    run_git(share.folder, ["branch", "before", "bob~1"])
+    load_origins(share, 2, "before")
+    check_parts(load_origins(share, 2, "alice"), ["\"commits\": 0"])
+    answer = ask_origins(share, 2, ["compare", "before", "alice"])
+    if !has_text_part(answer, "\"changes\"") || has_text_part(answer, "moved")
+        error(answer)
+    end
+    return end_origins_share(share)
+end
+
+# ------------------------------------------------------------------------------------------------ a definition that went away
+
+# A program without a small number for a definition has a line with the long one. The group of the definition stays. Another store writes the same lines.
+function test_origins_of_deleted_definition()
+    declares(outside_effect)
+    share = make_origins_share(2)
+    start_origins_main(share)
+    make_origins_branch(share, 1, "alice", "main")
+    make_origins_branch(share, 1, "bob", "main")
+    change_origins(share, 1, "alice", "delete", ["wrap"], "")
+    save_origins(share, 1, "alice")
+    merge_origins(share, 1, "alice", "bob", ["wrap"])
+    save_origins(share, 1, "bob")
+
+    bob_numbers = read_origins_file(share, "bob", "numbers")
+    names = String[]
+    for line in split_lines(read_origins_file(share, "main", "numbers"))
+        # The lines of a function and of its method: a number, or a number with the types, and the long number.
+        size = ncodeunits(line) - 11
+        if size > 0 && get_byte(line, size + 1) == 32
+            name = get_text_part(line, 1, size)
+            long_number = get_text_part(line, size + 2, ncodeunits(line))
+            if (is_origins_number(name) || has_text_part(name, "(Int)")) && !has_text_part(bob_numbers, long_number)
+                push!(names, combine_texts(["~", long_number]))
+            end
+        end
+    end
+    check_text(make_number_text(length(names)), "2")
+    push!(names, find_origins_name(bob_numbers, "", "main.gl"))
+    check_text(read_origins_file(share, "bob", "origins"), make_origins_lines(names, read_origins_hash(share, "alice")))
+    load_origins(share, 2, "bob")
+    make_origins_branch(share, 2, "own", "bob")
+    set_origins(share, 2, "own", make_origins_function("size", 2))
+    commit_origins(share, 2, "own", String[], "bob")
+    check_text(read_origins_file(share, "own", "origins"), read_origins_file(share, "bob", "origins"))
+    return end_origins_share(share)
+end
+
+# A definition that comes back from a branch whose edits the other one has all gets no line. It did not move in the other store either.
+function test_origins_of_definition_that_comes_back()
+    declares(outside_effect)
+    share = make_origins_share(2)
+    start_origins_main(share)
+    make_origins_branch(share, 1, "alice", "main")
+    make_origins_branch(share, 1, "bob", "main")
+    set_origins(share, 1, "alice", make_origins_function("size", 2))
+    save_origins(share, 1, "alice")
+    change_origins(share, 1, "bob", "delete", ["wrap"], "")
+    merge_origins(share, 1, "alice", "bob", String[])
+    commit_origins(share, 1, "bob", ["alice"], "main")
+    check_parts(ask_origins(share, 1, ["merge", "alice", "bob", "--only", "wrap", "--replace"]), ["{\"program\""])
+    save_origins(share, 1, "bob")
+    check_text(read_origins_file(share, "bob", "origins"), "")
+    check_text(read_origins_wrap(share, 1, "bob"), "x + 1")
+    load_origins(share, 2, "bob")
+    load_origins(share, 2, "alice")
+    check_parts(ask_origins(share, 2, ["compare", "alice", "bob"]), ["\"changes\": []"])
+    return end_origins_share(share)
+end
+
+# ------------------------------------------------------------------------------------------------ the place of a definition that two parents deleted
+
+function make_origins_constants(names::Vector{String}, value::Int)::String
+    lines = String[]
+    for name in names
+        push!(lines, combine_texts(["const ", name, " = ", make_number_text(value), "\n"]))
+    end
+    return combine_texts(lines)
+end
+
+# The names `START` and a number, from the first number to the last one.
+function list_origins_constants(first::Int, last::Int)::Vector{String}
+    names = String[]
+    for index in first:last
+        push!(names, combine_texts(["START", make_number_text(index)]))
+    end
+    return names
+end
+
+# Save a branch of the first store into git, and load it into the second one.
+function share_origins_branch(share::OriginsShare, branch::String, start::String)
+    commit_origins(share, 1, branch, String[], start)
+    load_origins(share, 2, branch)
+end
+
+function share_origins_constants(share::OriginsShare, branch::String, names::Vector{String}, value::Int, start::String)
+    set_origins(share, 1, branch, make_origins_constants(names, value))
+    share_origins_branch(share, branch, start)
+end
+
+function make_origins_branches(share::OriginsShare, branch::String, source::String)
+    make_origins_branch(share, 1, branch, source)
+    make_origins_branch(share, 2, branch, source)
+end
+
+# The numbers of the first column of a query on a store, one in a line.
+function list_origins_rows(share::OriginsShare, store::Int, query::String)::Vector{Int}
+    use_origins_store(share, store)
+    connection = open_test_store(share.stores[store])
+    statement = prepare_statement(connection.database, query)
+    numbers = Int[]
+    while next_row!(statement)
+        push!(numbers, read_number_column(statement, 1))
+    end
+    disconnect_store!(connection)
+    return numbers
+end
+
+# A definition that both parents of a merge deleted comes back to its newest place. The first program of a line can also have places of its parent, and it can
+# be newer than the program that moved the definition.
+function test_origins_place_of_definition_deleted_by_both_parents()
+    declares(outside_effect)
+    share = make_origins_share(2)
+    change_origins(share, 1, "main", "set", ["other.gl"], make_origins_constants(["LEFT", "RIGHT"], 1))
+    share_origins_constants(share, "main", list_origins_constants(1, 9), 1, "main")
+    # `main` and then `first` go on with their lines, so each other branch starts one. That of `copied` takes the small change of `first` that added `BACK`.
+    make_origins_branches(share, "first", "main")
+    share_origins_constants(share, "main", ["START1"], 2, "main")
+    share_origins_constants(share, "first", ["BACK"], 1, "main~1")
+    make_origins_branches(share, "moved", "first")
+    make_origins_branches(share, "copied", "first")
+    share_origins_constants(share, "first", ["START2"], 2, "main")
+    change_origins(share, 1, "moved", "move", ["BACK", "other.gl", "LEFT"], "")
+    share_origins_branch(share, "moved", "first~1")
+    share_origins_constants(share, "copied", list_origins_constants(3, 8), 2, "first~1")
+    make_origins_branches(share, "both", "moved")
+    set_origins(share, 1, "both", make_origins_constants(["START9"], 2))
+    for branch in ["moved", "copied"]
+        change_origins(share, 1, branch, "delete", ["BACK"], "")
+        share_origins_branch(share, branch, "main")
+    end
+    commit_origins(share, 1, "both", ["moved"], "copied")
+    check_parts(load_origins(share, 2, "both"), ["\"commits\": 1, \"errors\": []"])
+    # The programs of the other store that gave `BACK` a place or took it away: `first`, `moved`, `copied`, the two that deleted it, and the merge.
+    versions = list_origins_rows(share, 2, "SELECT version FROM changes WHERE part = 2 AND thing IN (SELECT thing FROM changes WHERE part = 2 AND version = 0) ORDER BY program")
+    check_text(make_number_text(length(versions)), "6")
+    first = versions[1]
+    moved = versions[2]
+    gone = versions[4]
+    if versions[3] != first || versions[5] != gone || versions[6] != moved || first == moved || first == gone || moved == gone
+        texts = String[]
+        for version in versions
+            push!(texts, make_number_text(version))
+        end
+        error(combine_texts(["other places: ", join_texts(texts, " ")]))
+    end
+    return end_origins_share(share)
+end
+
+# ------------------------------------------------------------------------------------------------ the entries that wait
+
+function list_origins_programs(share::OriginsShare, store::Int, table::String)::Vector{Int}
+    return list_origins_rows(share, store, combine_texts(["SELECT DISTINCT program FROM ", table, " ORDER BY 1"]))
+end
+
+function has_origins_numbers(numbers::Vector{Int}, parts::Vector{Int})::Bool
+    for part in parts
+        is_there = false
+        for number in numbers
+            is_there = is_there || number == part
+        end
+        if !is_there
+            return false
+        end
+    end
+    return true
+end
+
+function count_origins_waiting(share::OriginsShare, store::Int)::Int
+    use_origins_store(share, store)
+    return count_in_store(share.stores[store], "SELECT COUNT(*) FROM waiting_origins")
+end
+
+function test_origins_of_waiting_entries()
+    declares(outside_effect)
+    share = make_origins_share(2)
+    start_origins_main(share)
+    for branch in ["alice", "bob", "carol"]
+        make_origins_branch(share, 1, branch, "main")
+    end
+    set_origins(share, 1, "alice", make_origins_function("wrap", 2))
+    save_origins(share, 1, "alice")
+    merge_origins(share, 1, "alice", "bob", ["wrap"])
+    merge_origins(share, 1, "alice", "carol", ["wrap"])
+    set_origins(share, 1, "bob", make_origins_function("size", 3))
+    save_origins(share, 1, "bob")
+    set_origins(share, 1, "carol", make_origins_function("fresh", 1))
+    save_origins(share, 1, "carol")
+    # Two programs wait for the program of Alice. A program made from both has each line one time.
+    load_origins(share, 2, "bob")
+    load_origins(share, 2, "carol")
+    load_origins(share, 2, "main")
+    merge_origins(share, 2, "carol", "bob", String[])
+    commit_origins(share, 2, "bob", ["carol"], "main")
+    lines = read_origins_file(share, "carol", "origins")
+    if lines == ""
+        error("carol has no file origins")
+    end
+    check_text(read_origins_file(share, "bob", "origins"), lines)
+    # The program of Bob is nearer than that of Alice, and his entry says where he got the definition.
+    merge_origins(share, 2, "bob", "main", ["wrap"])
+    save_origins(share, 2, "main")
+    check_text(list_origins_hashes(share, "main"), read_origins_hash(share, "bob"))
+    # Each program that the two tables name has its row in `kept`, so each `collect` keeps it.
+    saved = list_origins_programs(share, 2, "saved_origins")
+    kept = list_origins_programs(share, 2, "kept WHERE reason = 'origins'")
+    if length(kept) != length(saved) || !has_origins_numbers(saved, kept) || !has_origins_numbers(kept, saved)
+        error("the programs of kept and of saved_origins differ")
+    end
+    if !has_origins_numbers(saved, list_origins_programs(share, 2, "waiting_origins"))
+        error("a program that waits has no row in saved_origins")
+    end
+    # A commit with the lines of its parent makes no new entry.
+    set_origins(share, 1, "carol", make_origins_function("size", 4))
+    save_origins(share, 1, "carol")
+    count = count_origins_waiting(share, 2)
+    check_parts(load_origins(share, 2, "carol"), ["\"commits\": 1"])
+    if read_origins_file(share, "carol", "origins") == "" || count == 0
+        error("no entry waits")
+    end
+    check_text(make_number_text(count_origins_waiting(share, 2)), make_number_text(count))
+    return end_origins_share(share)
+end
+
+# The rows of the table `origins` of a store, one in a line.
+function show_origins_entries(share::OriginsShare, store::Int)::String
+    use_origins_store(share, store)
+    connection = open_test_store(share.stores[store])
+    statement = prepare_statement(connection.database, "SELECT program, origin, definition FROM origins ORDER BY 1, 2, 3")
+    rows = String[]
+    while next_row!(statement)
+        push!(rows, combine_texts([make_number_text(read_number_column(statement, 1)), " ", make_number_text(read_number_column(statement, 2)), " ",
+                                   make_number_text(read_number_column(statement, 3)), "\n"]))
+    end
+    disconnect_store!(connection)
+    return combine_texts(rows)
+end
+
+function change_origins_tables(share::OriginsShare, store::Int, command::String)
+    database = open_database(combine_texts([share.stores[store].folder, "/", STORE_FILE]))
+    run_commands!(database, command)
+    close_database(database)
+end
+
+# Do what the start of a server does with a store, and return the server that answers requests on it. A test has no folder with the code of its compiler,
+# so the file that names its functions names none.
+function start_origins_store_again(share::OriginsShare, store::Int)::TestServer
+    use_origins_store(share, store)
+    write_file(SEED_SOURCE_FILE, "program test\nmaker test\nblocks test\n")
+    return TestServer(share.stores[store].folder, run_preparation(), 0, 0, 0)
+end
+
+# An older version of Giulia skips the table of the entries that wait. When it loads the program of one, the entry still waits, and the start of a server
+# gives it this program.
+function test_origins_waiting_entry_after_older_server()
+    declares(outside_effect)
+    share = make_origins_share(2)
+    start_origins_main(share)
+    make_origins_branch(share, 1, "alice", "main")
+    make_origins_branch(share, 1, "bob", "main")
+    set_origins(share, 1, "alice", make_origins_function("wrap", 2))
+    save_origins(share, 1, "alice")
+    merge_origins(share, 1, "alice", "bob", ["wrap"])
+    set_origins(share, 1, "bob", make_origins_function("wrap", 3))
+    save_origins(share, 1, "bob")
+    load_origins(share, 2, "bob")
+    load_origins(share, 2, "alice")
+    entries = show_origins_entries(share, 2)
+    check_text(make_number_text(count_in_store(share.stores[2], "SELECT COUNT(*) > 1 FROM origins WHERE definition != 0")), "1")
+    check_text(make_number_text(count_origins_waiting(share, 2)), "0")
+    change_origins_tables(share, 2, "INSERT INTO waiting_origins SELECT saves.hash, origins.program, texts.text FROM origins JOIN saves ON saves.program = origins.origin JOIN texts ON texts.number = origins.definition")
+    change_origins_tables(share, 2, "DELETE FROM origins WHERE definition != 0")
+    server = start_origins_store_again(share, 2)
+    check_text(show_origins_entries(share, 2), entries)
+    check_text(make_number_text(count_origins_waiting(share, 2)), "0")
+    answer = ask_server(server, ["merge", "bob", "alice"])
+    if !is_origins_good(answer)
+        error(answer)
+    end
+    check_parts(ask_server(server, ["show", "alice"]), ["return x + 3"])
+    return end_origins_share(share)
+end
+
+# ------------------------------------------------------------------------------------------------ other programs
+
+# A branch goes back to the files of a commit that has lines, and a load into it goes well.
+function test_origins_load_after_edit_taken_back()
+    declares(outside_effect)
+    share = make_origins_share(2)
+    start_origins_main(share)
+    make_origins_branch(share, 1, "alice", "main")
+    make_origins_branch(share, 1, "bob", "main")
+    set_origins(share, 1, "alice", make_origins_function("wrap", 2))
+    save_origins(share, 1, "alice")
+    merge_origins(share, 1, "alice", "bob", ["wrap"])
+    save_origins(share, 1, "bob")
+    load_origins(share, 2, "bob")
+    set_origins(share, 2, "bob", make_origins_function("size", 5))
+    save_origins(share, 2, "bob")
+    # Bob goes back to the files of the parent of this commit, which have lines.
+    set_origins(share, 1, "bob", make_origins_function("size", 6))
+    set_origins(share, 1, "bob", make_origins_function("size", 1))
+    check_parts(load_origins(share, 1, "bob"), ["\"errors\": []"])
+    check_parts(ask_origins(share, 1, ["show", "bob"]), ["x + 5"])
+    return end_origins_share(share)
+end
+
+# A commit does not say where its files came from, when the branch has all edits of the other one. An entry that waits for these files can not take a program
+# that was made from it, so it waits, and the next program has the line.
+function test_origins_of_two_programs_with_same_files()
+    declares(outside_effect)
+    share = make_origins_share(2)
+    start_origins_main(share)
+    make_origins_branch(share, 1, "alice", "main")
+    make_origins_branch(share, 1, "bob", "main")
+    set_origins(share, 1, "alice", make_origins_function("wrap", 2))
+    save_origins(share, 1, "alice")
+    merge_origins(share, 1, "alice", "bob", ["wrap"])
+    save_origins(share, 1, "bob")
+    # Now Bob has all edits of Alice, and so her files.
+    set_origins(share, 1, "bob", make_origins_function("size", 2))
+    merge_origins(share, 1, "alice", "bob", String[])
+    set_origins(share, 1, "bob", make_origins_function("size", 1))
+    save_origins(share, 1, "bob")
+    check_text(read_origins_hash(share, "bob"), read_origins_hash(share, "alice"))
+    if read_origins_file(share, "bob~1", "origins") == ""
+        error("the parent of bob has no file origins")
+    end
+    load_origins(share, 2, "bob")
+    make_origins_branch(share, 2, "own", "bob")
+    set_origins(share, 2, "own", make_origins_function("size", 3))
+    commit_origins(share, 2, "own", String[], "bob")
+    check_text(list_origins_hashes(share, "own"), read_origins_hash(share, "alice"))
+    load_origins(share, 2, "alice")
+    set_origins(share, 2, "alice", make_origins_function("wrap", 4))
+    merge_origins(share, 2, "alice", "bob", String[])
+    check_text(read_origins_wrap(share, 2, "bob"), "x + 4")
+    return end_origins_share(share)
+end
+
+# ------------------------------------------------------------------------------------------------ a file that no save wrote
+
+# The branch `main` gets a file `origins` with a line.
+function make_origins_wrong_start(share::OriginsShare)
+    start_origins_main(share)
+    make_origins_branch(share, 1, "alice", "main")
+    set_origins(share, 1, "alice", make_origins_function("wrap", 2))
+    save_origins(share, 1, "alice")
+    merge_origins(share, 1, "alice", "main", ["wrap"])
+    save_origins(share, 1, "main")
+end
+
+# The lines of the file `origins` in the folder of git, each with its line end.
+function read_origins_folder_lines(share::OriginsShare)::Vector{String}
+    lines = String[]
+    for line in split_lines(read_file(combine_texts([share.folder, "/origins"])))
+        push!(lines, combine_texts([line, "\n"]))
+    end
+    return lines
+end
+
+# Commit each text as the file `origins`, with the hash of the files, on top of the good commit of `main`, and check that a load refuses it.
+function check_origins_refused(share::OriginsShare, texts::Vector{String})::Bool
+    for text in texts
+        write_file(combine_texts([share.folder, "/origins"]), text)
+        write_file(combine_texts([share.folder, "/hash"]), combine_texts([compute_origins_folder_hash(share), "\n"]))
+        run_git(share.folder, ["commit", "-q", "-a", "-m", "wrong"])
+        answer = load_origins(share, 2, "main")
+        if !has_text_part(answer, "are no program: the file `origins` has lines that no `giulia save` writes\"}")
+            error(combine_texts([text, "\n", answer]))
+        end
+        run_git(share.folder, ["reset", "-q", "--hard", "HEAD~1"])
+    end
+    return true
+end
+
+# A load refuses an empty file, lines in another order, and a line two times.
+function test_origins_refuse_file_with_wrong_order()
+    declares(outside_effect)
+    share = make_origins_share(2)
+    make_origins_wrong_start(share)
+    lines = read_origins_folder_lines(share)
+    if length(lines) < 2
+        error("the file origins has one line")
+    end
+    reversed = String[]
+    for index in 1:length(lines)
+        push!(reversed, lines[length(lines) + 1 - index])
+    end
+    check_origins_refused(share, ["", combine_texts(reversed), combine_texts([lines[1], combine_texts(lines)])])
+    return end_origins_share(share)
+end
+
+# A load refuses a name that the file `numbers` does not have, a long number that is too short, a hash that is too short or that has another sign, and a line
+# that is no line of the file.
+function test_origins_refuse_file_with_wrong_line()
+    declares(outside_effect)
+    share = make_origins_share(2)
+    make_origins_wrong_start(share)
+    lines = read_origins_folder_lines(share)
+    hash = read_origins_hash(share, "alice")
+    short_line = get_text_part(lines[1], 1, ncodeunits(lines[1]) - 2)
+    check_origins_refused(share, [combine_texts(["wrap ", hash, "\n"]), combine_texts(["~", lines[1]]), combine_texts([short_line, "\n"]),
+                                  combine_texts([short_line, "x\n"]), "no line\n"])
+    # The good commit still loads.
+    check_parts(load_origins(share, 2, "main"), ["\"errors\": []"])
+    return end_origins_share(share)
+end

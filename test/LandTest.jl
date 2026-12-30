@@ -1,7 +1,6 @@
 # The command that lands a branch, `.github/land.sh`, the jobs of an entry in the workflow, the start of the night run, `.github/start-night.sh`, the known causes of its differences, and the check of each day, `check-test-files.sh`. A repository in a folder stands for GitHub, and a
 # program `gh` gives the results. An entry has no result while the file `held` names a file of its branch. An entry with a file `red` did not pass, and each
-# other one is green. The command of a branch in the file `cut-off` gets no answer. For the check, a program `julia` gives the text of the file `first` in the
-# first of two runs, and of the file `answer` in the second one.
+# other one is green. The command of a branch in the file `cut-off` gets no answer. For the check, a program `julia` gives the text of the file `answer`.
 
 load_helpers("KnownDifferences")
 
@@ -26,7 +25,7 @@ const PROGRAM_OF_COUNTS = raw"""
     #!/bin/bash
     cd "$TRIED_FOLDER"
     echo run >> runs
-    if [ $(($(wc -l < runs) % 2)) = 1 ]; then cat first; else cat answer; fi
+    cat answer
     """
 
 """
@@ -317,17 +316,16 @@ end
 @testset "the check of each day" begin
     with_queue() do (; folder, run_git, add_branch, check_files)
         check_folder, runs = joinpath(folder, "checks"), joinpath(folder, "runs")
-        set_answer(lines...; name = "answer") = write(joinpath(folder, name), join(lines, '\n'), '\n')
+        set_answer(lines...) = write(joinpath(folder, "answer"), join(lines, '\n'), '\n')
         land_file(branch, file, text = "") = (run_git("checkout", "-q", "main"); add_branch(branch, file, text); run_git("merge", "-q", branch); run_git("push", "-q", "origin", "main"); run_git("rev-parse", "--short", "main"))
         read_finding(text) = read(match(r"the finding is (.*)", text)[1], String)
         make_kinds(proof, merges) = "const COMPARISONS = Dict(\n    \"proof\" => (; helper = \"One\", short = $proof, night = 300),\n    \"small-merges\" => (; helper = \"Two\", short = $merges, night = 900))\n"
 
-        # The first run of new code costs more, so only the second one counts. The sum has no limit.
+        # All files run one time, and the sum has no limit.
         commit = land_file("kinds", "test/run-comparisons.jl", make_kinds(16, 40))
-        set_answer("CloneTest  over the limit of 462 G instructions  40.0 s   103 % of the limit", "1 of 2 files did not pass, 9 checks, 49.0 s, 999,999 G instructions"; name = "first")
         set_answer("the server: 8.6 s, 145 G instructions", "CloneTest   9 checks   39.0 s   98 % of the limit", "BinderTest   293 checks   9.0 s   15 % of the limit", "2 files passed, 302 checks, 48.1 s, 123,456 G instructions")
-        @test check_files(check_folder) == (; code = 0, text = "all test files of main $commit need 123456 G instructions. All files passed\n") && countlines(runs) == 2
-        @test check_files(check_folder) == (; code = 0, text = "main is $commit, as in the last run\n") && countlines(runs) == 2
+        @test check_files(check_folder) == (; code = 0, text = "all test files of main $commit need 123456 G instructions. All files passed\n") && countlines(runs) == 1
+        @test check_files(check_folder) == (; code = 0, text = "main is $commit, as in the last run\n") && countlines(runs) == 1
         @test read(joinpath(check_folder, "counts.tsv"), String) |> contains(Regex("^\\S+\t$commit\tCloneTest\t98\n\\S+\t$commit\tBinderTest\t15\n\\S+\t$commit\tall\t123456\n\$"))
 
         # The finding also names the kind whose count became smaller before this check.
@@ -350,10 +348,10 @@ end
 
         # A store over its limit is a finding too, also when each file passed.
         commit = land_file("store", "store")
-        set_answer("the store with the server: 1.4 s, made with 612 G instructions, 102 % of the limit", "CloneTest   9 checks   39.0 s   98 % of the limit", "1 files passed, 9 checks, 48.1 s, 123,456 G instructions",
-                   "the store with the server did not pass: it is over the limit of 600 G instructions")
+        set_answer("the store with the server: 1.4 s, made with 714 G instructions, 102 % of the limit", "CloneTest   9 checks   39.0 s   98 % of the limit", "1 files passed, 9 checks, 48.1 s, 123,456 G instructions",
+                   "the store with the server did not pass: it is over the limit of 700 G instructions")
         (; code, text) = check_files(check_folder)
-        @test code == 1 && startswith(text, "all test files of main $commit need 123456 G instructions. the store with the server did not pass: it is over the limit of 600 G instructions\n")
+        @test code == 1 && startswith(text, "all test files of main $commit need 123456 G instructions. the store with the server did not pass: it is over the limit of 700 G instructions\n")
 
         land_file("signs", "signs")
         set_answer("ERROR: no build")

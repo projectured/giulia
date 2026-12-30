@@ -249,12 +249,11 @@ function write_form_block_statement!(lines, writer, place, depth, heads)
         counter = next_local!(writer)
         push!(lines, "local $counter = 0", "while ($counter += 1;) <= $(rand(random, 1:4))", block(FormPlace(place.variables, [place.others; counter], true)), "end")
     elseif kind == 10
-        # A short function whose block has lines of its own. In an index, no `begin` can stand. The function can change the variable that gets its result, and only the `::Int` gives
-        # this variable a type then. The language needs it in a program with an own `+` for a tuple, and `OpenTupleTest` fails when it does not need it any more.
+        # A short function whose block has lines of its own. In an index, no `begin` can stand.
         argument, new_name = next_local!(writer), next_local!(writer)
         inner = FormPlace([place.variables; new_name], [place.others; argument], false)
         is_let = writer.value_depth > 0 || form_chance(writer, 0.5)
-        push!(lines, "add_$new_name($argument) = $(rand(random, ("", "", "@inline ")))$(is_let ? "let" : "begin\n") $new_name = $argument + 1", block(inner), "return $(value(inner))", "end", "$name = add_$new_name($(value()))::Int")
+        push!(lines, "add_$new_name($argument) = $(rand(random, ("", "", "@inline ")))$(is_let ? "let" : "begin\n") $new_name = $argument + 1", block(inner), "return $(value(inner))", "end", "$name = add_$new_name($(value()))")
     else
         push!(lines, "$name = try", "check_form!(log, $(next_step!(writer)), $(value()))", "catch", value(), "finally", "note_form!(log, $(next_step!(writer)), 0)", "end")
     end
