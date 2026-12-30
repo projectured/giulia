@@ -317,6 +317,40 @@ end
     end
 end
 
+# NameOfBlockedTest
+#
+# The field `error_in` of a blocked test names a definition with an error, because an agent reads and edits only definitions (fault 57). It names no method that waits itself, and no slot that the
+# compiler makes, such as the one for the default values of a method.
+
+@testset "a blocked test names the definition with the error" begin
+    item = "struct Item\n    size::Int\nend\n"
+    use = "function test_first()\n    find_first(1)\n    return true\nend\n"
+    # `find_first` calls itself before it calls the method with the error.
+    calls_itself = """
+        function find_first(x::T, y = find_second(x))::Int where {T}
+            before = find_first(Item(1))
+            return 1
+        end
+        function find_second(x::T, y = 1)::Any where {T}
+            return missing_function(x)
+        end
+        """
+    # A call without the second value goes through a slot of the compiler.
+    has_default = """
+        function find_first(x::T, y::Int = 1) where {T}
+            before = find_first(Item(1))
+            return 1
+        end
+        """
+    for (text, name) in ((calls_itself, "find_second(Any, Any)"), (has_default, "find_first(Any, Int)"))
+        with_case("NameOfBlockedTest") do send, _
+            answer = last(send("set", "main", "--all"; input = item * text * use))
+            @test [error[1] for error in eachmatch(r"\"slot\": \"([^\"]*)\", \"line\": \d+, \"message\"", answer)] == [name]
+            @test [error[1] for error in eachmatch(r"\"error_in\": \"([^\"]*)\"", answer)] == [name]
+        end
+    end
+end
+
 # UsesOfHandedName
 #
 # A struct hands each name that it does not have on to another struct. `giulia uses` lists `barrier.size` under `open_uses` of `Label.size` for both forms of the own
