@@ -69,7 +69,7 @@ for step in 1:CHANGE_COUNT
         check("the task $index after the change $step, from $(RANDOM_VERSIONS[version].name)", ask_line(probe, "start $index"), EXPECTED[version].works[works[index].title])
         works[index].title = 0
     end
-    length(FAULTS) > 5 && break
+    isempty(FAULTS) || break
 end
 println(steps, " changes between ", length(RANDOM_VERSIONS), " versions in ", round(time() - started; digits = 1), " s, ", length(cells), " kept cells, ", length(works), " tasks")
 for (index, name) in enumerate(["the read of the lists", "the comparison of the structs", "the code and the lists", "the program stands still"])

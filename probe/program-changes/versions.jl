@@ -17,7 +17,7 @@ const VERSIONS = [
         """,
     # A small function that its callers copy.
     "copied" => """
-        function work_once(count::Int)
+        @noinline function work_once(count::Int)
             return count + 100
         end
         """,
@@ -44,23 +44,28 @@ const VERSIONS = [
         """,
     # The functions that wait on a stack in some commands.
     "inside" => """
-        function change_inside(state::ProbeState, number::Int)
+        @noinline function change_inside(state::ProbeState, number::Int)
             println("inside of another version")
             change_version(state, number)
             return
         end
         """,
     "held" => """
-        function hold_in_task(state::ProbeState)
-            tick = take!(state.ticks)
+        @noinline function hold_in_task(state::ProbeState)
+            tick = take!(state.holds)
             println("held in another version ", tick)
             return
         end
         """,
 ]
 
-# Versions that the process of the first one refuses, because a struct is another one.
+# Versions that the process of the first one refuses: a task that waits holds a copy of a function that changed, or a struct is another one.
 const REFUSED_VERSIONS = [
+    "step" => """
+        function get_step()
+            return 1
+        end
+        """,
     "field" => """
         struct Square <: Shape
             side::Int
@@ -124,13 +129,13 @@ const PARTS = [
         end
         """ for word in ("square ", "SQUARE of ")],
     :label => ["""
-        function make_label(title::String, count::Int)
+        @noinline function make_label(title::String, count::Int)
             $text
         end
         """ for text in ("return Cell(() -> string(title, \" \", get_size(title) + count), title)", "return Cell(() -> string(title, \"+\", count), title)",
                          "mark = string(count, \"!\")\n    return Cell(() -> string(title, \" \", get_size(title), \" \", mark), title)")],
     :work => ["""
-        function work_once(count::Int)
+        @noinline function work_once(count::Int)
             return count + $value
         end
         """ for value in (1, 100)],

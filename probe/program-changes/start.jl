@@ -42,16 +42,16 @@ with_new_server(STORE) do send
     contains(branches, "\"giulia-compiler\"") && show_step("merge", () -> send("merge", "giulia-compiler", "main", "--known", "--with-used"; limit = 120))
     show_step("set", () -> send("set", "main"; input = program, limit = 120))
     if !contains(branches, "\"library\"")
-        show_step("load the library", () -> send("load", copy_library(), "library"; limit = 120)) == "" && return
-        show_step("merge the library", () -> send("merge", "library", "main"; limit = 120)) == "" && return
+        show_step("load the library", () -> send("load", copy_library(), "library"; limit = 120)) == "" && error("the last step failed")
+        show_step("merge the library", () -> send("merge", "library", "main"; limit = 120)) == "" && error("the last step failed")
     end
-    show_step("merge", () -> send("merge", "giulia-compiler", "main", "--only", "compiler_change_program!", "compiler_open_program_changer", "run_code", "showerror", "--with-used"; limit = 120)) == "" && return
+    show_step("merge", () -> send("merge", "giulia-compiler", "main", "--only", "compiler_change_program!", "compiler_open_program_changer", "run_code", "showerror", "--with-used"; limit = 120)) == "" && error("the last step failed")
     open(joinpath(FOLDER, "programs"), "w") do file
         for (name, edit) in versions
-            show_step("branch $name", () -> send("branch", name, "main")) == "" && return
-            isempty(edit) || show_step("set $name", () -> send("set", name; input = edit, limit = 120)) == "" && return
+            show_step("branch $name", () -> send("branch", name, "main")) == "" && error("the last step failed")
+            isempty(edit) || show_step("set $name", () -> send("set", name; input = edit, limit = 120)) == "" && error("the last step failed")
             answer = show_step("build $name", () -> send("build", name, "run_probe()", joinpath(FOLDER, name); limit = 280))
-            isempty(answer) && return
+            isempty(answer) && error("the last step failed")
             println(file, name, " ", match(r"\"program\": (\d+)", answer)[1])
             flush(file)
         end

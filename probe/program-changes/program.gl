@@ -52,17 +52,17 @@ function draw_shape(shape::Shape)
     return string("[", describe_shape(shape), "]")
 end
 
-function make_label(title::String, count::Int)
+@noinline function make_label(title::String, count::Int)
     return Cell(() -> string(title, " ", get_size(title) + count), title)
 end
 
 # A cell whose closure gives the value of a constant.
-function make_mark_cell()
+@noinline function make_mark_cell()
     return Cell(() -> MARKS, "marks")
 end
 
 # A task that starts later.
-function make_work(title::String, count::Int)
+@noinline function make_work(title::String, count::Int)
     return Task(() -> string("work ", title, " ", get_size(title) + count))
 end
 
@@ -71,20 +71,26 @@ function make_shapes()
     return shapes
 end
 
-function work_once(count::Int)
+# No caller copies this function, so the task that calls it and waits does not hold its code.
+@noinline function work_once(count::Int)
     return count + 1
 end
 
+# The task that waits holds a copy of this small function.
+function get_step()
+    return 0
+end
+
 # This function waits while the change runs.
-function change_inside(state::ProbeState, number::Int)
+@noinline function change_inside(state::ProbeState, number::Int)
     println("inside")
     change_version(state, number)
     return
 end
 
-# This function waits in a task of its own until the next tick.
-function hold_in_task(state::ProbeState)
-    tick = take!(state.ticks)::Int
+# This function waits in a task of its own until the command `release`.
+@noinline function hold_in_task(state::ProbeState)
+    tick = take!(state.holds)::Int
     println("held ", tick)
     return
 end
@@ -112,6 +118,7 @@ mutable struct ProbeState
     works::Vector{Task}
     count::Int
     ticks::Channel
+    holds::Channel
     changer::CompilerProgramChanger
 end
 
@@ -141,7 +148,7 @@ function work_in_task(state::ProbeState)
         if tick == 0
             return
         end
-        state.count = work_once(state.count)
+        state.count = work_once(state.count) + get_step()
     end
 end
 
@@ -177,12 +184,15 @@ function answer_command(state::ProbeState, words::Vector{String})
     elseif words[1] == "hold"
         @async hold_in_task(state)
         yield()
+    elseif words[1] == "release"
+        put!(state.holds, 1)
+        yield()
     end
     return
 end
 
 function run_probe()
-    state = ProbeState(Cell[], Task[], 0, Channel(10), compiler_open_program_changer())
+    state = ProbeState(Cell[], Task[], 0, Channel(10), Channel(10), compiler_open_program_changer())
     @async work_in_task(state)
     yield()
     for line in eachline(stdin)

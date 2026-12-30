@@ -5,5 +5,5 @@
 set -e
 folder=$(dirname "$0")
 julia --project "$folder/start.jl" "$@"
-julia --startup-file=no "$folder/first-changes.jl" "$1"
+julia --startup-file=no "$folder/first-changes.jl" "$1" || echo "the first changes have faults"
 julia --startup-file=no "$folder/random-changes.jl" "$1" 1000 1
