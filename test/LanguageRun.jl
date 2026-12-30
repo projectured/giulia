@@ -155,14 +155,15 @@ function find_hidden_error(program, slot)
 end
 
 compile_program(text::String; settings...) = compile_program(make_stored_block, text, Dict{String,Int}(); settings...)
+compile_program(program::Compiler.Program; is_direct = false) = compile_program(make_stored_block, program, Dict{String,Int}(); is_direct)
+compile_program(get_block::Function, text::String, slot_numbers::Dict{String,Int}; is_direct = false, settings...) = compile_program(get_block, ask_about(text; settings...), slot_numbers; is_direct)
 
 """
-Compile a program with the function that gives the block of a text for LLVM. The slots in `slot_numbers` keep their numbers there, and the other slots of the
+Compile a program that `ask_about` gave, with the function that gives the block of a text for LLVM. The slots in `slot_numbers` keep their numbers there, and the other slots of the
 program get the next ones. With `is_direct`, the calls with a value of an open type call the methods themselves, as in an executable. A test asks the run
 process for the method.
 """
-function compile_program(get_block::Function, text::String, slot_numbers::Dict{String,Int}; is_direct = false, settings...)
-    program = ask_about(text; settings...)
+function compile_program(get_block::Function, program::Compiler.Program, slot_numbers::Dict{String,Int}; is_direct = false)
     errors = find_errors(program)
     isempty(errors) || error(join(("$slot, line $line: $message" for (slot, line, message) in errors), '\n'))
     number_slot!(slot) = get!(() -> length(slot_numbers) + 1, slot_numbers, slot)
