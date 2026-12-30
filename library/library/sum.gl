@@ -7,9 +7,25 @@ function sum₈₂₆₅(items::A; init::Union{Nothing,Number} = nothing)::Any w
     if init !== nothing
         return add_to(identity, items, init)
     elseif length(items) == 0
-        return widen_number(find_zero(eltype(items)))
+        return find_zero(eltype(items))
     end
     return add_part(identity, items, 1, length(items))
+end
+
+# The sum of a range comes from its start and its length, as in Julia. So a range of `UInt8` gives an `Int`, and not the `UInt64` of an array with these items. Half of the even one of
+# `count` and `count - 1` keeps the result exact when a product passes the limits of `Int`.
+function sum₈₂₆₅(range::R;
+                 init::Union{Nothing,Number} = nothing)::Any where {T<:Union{Int,Int32,UInt8},
+        R<:AbstractUnitRange{T}}
+    if init !== nothing
+        return add_to(identity, range, init)
+    end
+    count = length(range)
+    start = Int(first(range))
+    if iseven(count)
+        return count * start + (count - 1) * (count >> 1)
+    end
+    return count * start + count * ((count - 1) >> 1)
 end
 
 # The sum of the results of a function for the items.
@@ -42,19 +58,47 @@ function sum₈₂₆₅(change::F, items::I; init::Union{Nothing,Number} = noth
 end
 
 function sum₈₂₆₅(items::I; init::Union{Nothing,Number} = nothing)::Any where {I}
-    return sum(identity, items; init)
+    total::Any = init
+    is_empty = init === nothing
+    for item in items
+        if is_empty
+            total = widen_number(item)
+            is_empty = false
+        else
+            total = add_numbers(total, item)
+        end
+    end
+    if is_empty
+        return sum_no_items(identity, items)
+    end
+    return total
 end
 
-# The sum when there is no item. It needs the number 0 of the type of the results, which only these functions have in Julia.
+# The sum when there is no item. It needs the number 0 of the type of the results, which only these functions have in Julia, and `abs` and `abs2` do not change it. For another value than
+# a list, a set or the values of a dictionary, the type of the items is `Any`, which has no such number.
 function sum_no_items₉₆₃₄(change::C,
                           items::I)::Any where {C<:Union{typeof(abs2),typeof(abs),typeof(identity)},
                                                 I}
-    return widen_number(change(find_zero(eltype(items))))
+    if items isa Union{AbstractSet,AbstractVector,ValueIterator}
+        return find_zero(eltype(items))
+    elseif items isa Tuple
+        check_not_empty(0)
+    end
+    return find_exact_zero(Any)
 end
 
 function sum_no_items₉₆₃₄(change::C, items::I)::Any where {C, I}
     check_not_empty(0)
     return nothing
+end
+
+# The number 0 with exactly this type, where `find_zero` gives the type of a sum. A type that is no number has it only when the program writes a method, so the run looks for the method, and a missing one is a `MethodError`.
+function find_exact_zero₉₆₃₅(::Type{N}) where {N<:Number}
+    return zero(N)
+end
+
+function find_exact_zero₉₆₃₅(kind::Type)
+    return zero(kind)
 end
 
 function sum₈₂₆₅(items::Tuple)::Any
@@ -91,13 +135,18 @@ function widen_number₈₂₆₆(number::Union{UInt16,UInt32,UInt8})::UInt64
     return UInt64(number)
 end
 
-# The number 0 of a type. A type that is no number has it only when the program writes a method, so the run looks for the method, and a missing one is a `MethodError`.
-function find_zero₉₄₅₂(::Type{N}) where {N<:Number}
-    return zero(N)
-end
-
-function find_zero₉₄₅₂(kind::Type)
-    return zero(kind)
+# The sum of no items with the type `T`. The sum of small whole numbers is an `Int` or a `UInt64`.
+function find_zero₉₄₅₂(::Type{T})::Any where {T}
+    if T === Float32
+        return 0.0f0
+    elseif T <: AbstractFloat
+        return 0.0
+    elseif T <: Unsigned
+        return UInt64(0)
+    elseif T <: Number
+        return 0
+    end
+    return zero(T)
 end
 
 # The sum of the first two numbers, which can be small: those of a list, or the `init` of the program and the first item.

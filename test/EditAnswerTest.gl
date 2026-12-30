@@ -1,0 +1,674 @@
+# What the answer of an edit says: the changes with their callers, the errors with their lines, the warnings, and the tests that wait for a definition with an
+# error.
+#
+# Each request opens the store again, so the answer of a second edit also shows what the store keeps about the errors and the warnings of the first one.
+
+const EXAMPLE_PROGRAM = """
+    struct State
+        position::Int
+        speed::Int
+    end
+
+    function make_state()
+        return State(0, 2)
+    end
+
+    function wrap(position::Int)
+        if position < 100
+            return position
+        else
+            return 0
+        end
+    end
+
+    function advance(state::State)
+        return State(wrap(state.position + state.speed), state.speed)
+    end
+
+    function test_make_state()
+        return make_state().speed == 2
+    end
+
+    function test_wrap()
+        return wrap(100) + 0 == 0
+    end
+
+    function test_advance()
+        return advance(State(5, 2)).position == 7
+    end
+
+    function test_second_step()
+        return advance(advance(make_state())).position == 4
+    end
+    """
+
+const OTHER_FUNCTION = "function other()\n    return 1\nend\n"
+
+function make_example_server()::TestServer
+    server = make_test_server()
+    change_good(server, "main", "set", String[], EXAMPLE_PROGRAM)
+    return server
+end
+
+# The answer of an edit of a branch, which can bring errors.
+function edit_example(server::TestServer, branch::String, command::String, words::Vector{String}, input::String)::String
+    return change_branch(server, branch, command, words, input).text
+end
+
+# ------------------------------------------------------------------------------------------------ the changes
+
+# An edit that changes the type of a result names the callers and their errors, and the tests that wait for them.
+function test_answer_of_edit_with_other_result()
+    declares(outside_effect)
+    server = make_example_server()
+    check_text(ask_server(server, ["branch", "agent-a", "main"]), "{\"branch\": \"agent-a\", \"program\": 2}\n")
+    check_text(edit_example(server, "agent-a", "set", String[], "function wrap(position::Int)\n    return \"a\"\nend"), "{\"program\": 3, \"changes\": [{\"slot\": \"wrap(Int)\", \"change\": \"changed\", \"result\": {\"old\": \"Int\", \"new\": \"String\"}, \"callers\": [\"advance(State)\", \"test_wrap()\"]}], \"errors\": [{\"slot\": \"advance(State)\", \"line\": 2, \"message\": \"field position needs Int, wrap(Int) gives String\"}, {\"slot\": \"test_wrap()\", \"line\": 2, \"message\": \"`+` needs two numbers, it gets String and Int\"}], \"blocked_count\": 2, \"tests\": {\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_advance()\", \"error_in\": \"advance(State)\"}, {\"test\": \"test_second_step()\", \"error_in\": \"advance(State)\"}, {\"test\": \"test_wrap()\", \"error_in\": \"test_wrap()\"}], \"compiled_count\": 0, \"ran_count\": 0}}\n")
+    check_text(ask_server(server, ["test", "agent-a"]), "{\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_advance()\", \"error_in\": \"advance(State)\"}, {\"test\": \"test_second_step()\", \"error_in\": \"advance(State)\"}, {\"test\": \"test_wrap()\", \"error_in\": \"test_wrap()\"}], \"compiled\": [], \"ran\": []}\n")
+    check_text(ask_server(server, ["show", "agent-a", "advance(State)"]), "{\"program\": 3, \"slot\": \"advance(State)\", \"group\": \"main.gl\", \"text\": \"function advance(state::State)\\n    return State(wrap(state.position + state.speed), state.speed)\\nend\", \"result\": null, \"callers\": [\"test_advance()\", \"test_second_step()\"], \"errors\": [{\"line\": 2, \"message\": \"field position needs Int, wrap(Int) gives String\"}], \"blocked_by\": null}\n")
+    check_text(ask_server(server, ["show", "main", "State"]), "{\"program\": 2, \"slot\": \"State\", \"group\": \"main.gl\", \"text\": \"struct State\\n    position::Int\\n    speed::Int\\nend\", \"errors\": [], \"blocked_by\": null}\n")
+    check_text(hide_numbers(edit_example(server, "agent-a", "delete", ["wrap"], "")), "{\"program\": 4, \"changes\": [{\"slot\": \"wrapₙ(Int)\", \"change\": \"removed\", \"result\": {\"old\": \"String\", \"new\": null}, \"callers\": [\"advance(State)\", \"test_wrap()\"]}], \"errors\": [{\"slot\": \"advance(State)\", \"line\": 2, \"message\": \"wrapₙ was deleted\"}, {\"slot\": \"test_wrap()\", \"line\": 2, \"message\": \"wrapₙ was deleted\"}], \"blocked_count\": 2, \"tests\": {\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_advance()\", \"error_in\": \"advance(State)\"}, {\"test\": \"test_second_step()\", \"error_in\": \"advance(State)\"}, {\"test\": \"test_wrap()\", \"error_in\": \"test_wrap()\"}], \"compiled_count\": 0, \"ran_count\": 0}}\n")
+    end_test_server(server)
+    return true
+end
+
+function make_wrap_text(limit::String)::String
+    return combine_texts(["function wrap(position::Int)\n    if position < ", limit, "\n        return position\n    end\n    return 0\nend"])
+end
+
+# Both branches change `wrap`. The merge stops, and its repeat gives the definition that holds.
+function test_answers_of_merge_with_conflict()
+    declares(outside_effect)
+    server = make_example_server()
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    edit_example(server, "agent-a", "delete", ["wrap"], "")
+    edit_example(server, "main", "set", String[], make_wrap_text("60"))
+    answer = send_request(server, ["merge", "agent-a", "main"], "")
+    check_text(answer.text, "{\"program\": 4, \"conflicts\": [{\"slot\": \"wrap(Int)\", \"part\": \"content\", \"from\": null, \"into\": \"function wrap(position::Int)\\n    if position < 60\\n        return position\\n    end\\n    return 0\\nend\"}]}\n")
+    check_text(ask_good(server, ["merge", "agent-a", "main", "-"], make_wrap_text("70")), "{\"program\": 5, \"changes\": [{\"slot\": \"wrap(Int)\", \"change\": \"changed\", \"result\": {\"old\": \"Int\", \"new\": \"Int\"}}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 4, \"problems\": [], \"blocked\": [], \"compiled_count\": 3, \"ran_count\": 3}}\n")
+    ask_good(server, ["merge", "main", "agent-a"], "")
+    check_refusal(send_request(server, ["merge", "agent-a", "main", "-"], make_wrap_text("75")),
+                  "main has all edits of agent-a already, so there is no conflict to decide; `giulia set` and `giulia delete` change a definition")
+    # The branch `main` takes the definition of the other one, which deletes it.
+    edit_example(server, "agent-a", "set", String[], make_wrap_text("80"))
+    edit_example(server, "main", "set", String[], make_wrap_text("90"))
+    check_parts(ask_good(server, ["merge", "agent-a", "main", "wrap(Int)"], ""), ["{\"program\": "])
+    check_refusal(send_request(server, ["show", "main", "wrap(Int)"], ""), "the program has no wrap(Int)")
+    end_test_server(server)
+    return !answer.is_good
+end
+
+function test_answers_of_wrong_requests()
+    declares(outside_effect)
+    server = make_example_server()
+    check_text(edit_example(server, "main", "set", String[], "x = 1\ny = 2"),
+               "{\"errors\": [{\"line\": 1, \"message\": \"`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro\"}, {\"line\": 2, \"message\": \"`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro\"}]}\n")
+    check_refusal(send_request(server, ["test", "nobody"], ""), "there is no branch nobody")
+    check_text(ask_server(server, ["tset", "main"]), write_usage("giulia"))
+    check_text(ask_server(server, String[]), write_usage("giulia"))
+    check_text(ask_server(server, ["set"]), write_usage("set"))
+    check_text(ask_server(server, ["list"]), write_usage("list"))
+    end_test_server(server)
+    return true
+end
+
+# An edit gives a function another type, and it adds a caller.
+function test_answer_of_edit_with_new_caller()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], "function number()\n    return 1\nend")
+    answer = set_main(server, "function use_number()\n    return number() + 1\nend\nfunction number()\n    return true\nend")
+    end_test_server(server)
+    return check_text(answer, "{\"program\": 3, \"changes\": [{\"slot\": \"number()\", \"change\": \"changed\", \"result\": {\"old\": \"Int\", \"new\": \"Bool\"}, \"callers\": [\"use_number()\"]}, {\"slot\": \"use_number()\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": \"Int\"}, \"callers\": []}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
+end
+
+# Each of these texts has a space in front of its first line of a group, so it is no list of definitions without a group.
+function test_space_before_line_of_group()
+    declares(outside_effect)
+    server = make_test_server()
+    text = "# group motion.gl\n\nfunction double(x::Int)\n    return 2 * x\nend\n"
+    indented = combine_texts(["    ", replace_text(text, "\n", "\n    ")])
+    for input in [combine_texts([" ", text]), combine_texts(["\t", text]), combine_texts(["\n ", text]), indented]
+        for option in ["", "--whole"]
+            words = String[]
+            if option != ""
+                push!(words, option)
+            end
+            check_refusal(change_branch(server, "main", "set", words, input), "the line `# group motion.gl` has a space in front of it; write it at the start of the line")
+        end
+    end
+    change_good(server, "main", "set", String[], combine_texts(["\n", text]))
+    check_parts(ask_server(server, ["show", "main"]), [text])
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ the errors
+
+# The answer of an edit of an empty program.
+function edit_empty_program(program::String)::String
+    server = make_test_server()
+    answer = set_main(server, program)
+    end_test_server(server)
+    return answer
+end
+
+# The call with keywords has a slot that the compiler makes, and the definition of the method has the lines of the error.
+function test_error_of_method_with_keywords()
+    declares(outside_effect)
+    return check_text(edit_empty_program("function f1(a3::Int; k1::Int = 1)::Int\n    x = g(1)\n    return 1\nend\n"), "{\"program\": 2, \"changes\": [{\"slot\": \"f1(Int)\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": null}}, {\"slot\": \"main.gl\", \"change\": \"added\"}], \"errors\": [{\"slot\": \"f1(Int)\", \"line\": 2, \"message\": \"there is no function or struct g\"}], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
+end
+
+const CALLERS_OF_OPEN_CALL = "function g(x)\n    return f(x)\nend\nfunction test_g()\n    return g(1) === 1\nend\n"
+
+# The written result type keeps the result of the call of `f` known. So the function that calls it has no error, and a method with an error blocks it. The
+# entries of the method are slots that the compiler makes: no test and no function that the count names.
+function test_open_call_that_can_reach_method_with_error()
+    declares(outside_effect)
+    check_text(edit_empty_program(combine_texts(["function f(x::Int)::Union{Nothing,Int}\n    return x + :a\nend\n", CALLERS_OF_OPEN_CALL])), "{\"program\": 2, \"changes\": [{\"slot\": \"f(Int)\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": null}}, {\"slot\": \"g(Any)\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": \"Union{Nothing,Int}\"}, \"callers\": [\"test_g()\"]}, {\"slot\": \"main.gl\", \"change\": \"added\"}, {\"slot\": \"test_g()\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": \"Bool\"}, \"callers\": []}], \"errors\": [{\"slot\": \"f(Int)\", \"line\": 2, \"message\": \"`+` needs two numbers, it gets Int and Symbol\"}], \"blocked_count\": 2, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [{\"test\": \"test_g()\", \"error_in\": \"f(Int)\"}], \"compiled_count\": 0, \"ran_count\": 0}}\n")
+    # No value of a type with an error can exist, so the entries of a method with such an argument have no code.
+    return check_text(edit_empty_program(combine_texts(["struct Wrong\n    self::Wrong\nend\nfunction f(x::Wrong)::Int\n    return 1\nend\nfunction f(x::Int)::Int\n    return x\nend\n", CALLERS_OF_OPEN_CALL])), "{\"program\": 2, \"changes\": [{\"slot\": \"Wrong\", \"change\": \"added\"}, {\"slot\": \"f(Int)\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": \"Int\"}, \"callers\": []}, {\"slot\": \"f(Wrong)\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": null}}, {\"slot\": \"g(Any)\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": \"Int\"}, \"callers\": [\"test_g()\"]}, {\"slot\": \"main.gl\", \"change\": \"added\"}, {\"slot\": \"test_g()\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": \"Bool\"}, \"callers\": []}], \"errors\": [{\"slot\": \"Wrong\", \"line\": 1, \"message\": \"Wrong holds itself\"}], \"blocked_count\": 3, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [{\"test\": \"test_g()\", \"error_in\": \"Wrong\"}], \"compiled_count\": 0, \"ran_count\": 0}}\n")
+end
+
+# A field whose type is a struct with an error and with types in braces names the struct as the reason.
+function test_field_type_with_error_blocks_tests()
+    declares(outside_effect)
+    return check_text(edit_empty_program("""
+        struct Wrong{T}
+            self::Wrong
+        end
+        struct Holder
+            item::Wrong{Vector{Int}}
+        end
+        function copy_holder(holder::Holder)::Holder
+            return holder
+        end
+        function make_holder()::Holder
+            return copy_holder(make_holder())
+        end
+        function test_holder()
+            return copy_holder(make_holder()) isa Holder
+        end
+        """), "{\"program\": 2, \"changes\": [{\"slot\": \"Holder\", \"change\": \"added\"}, {\"slot\": \"Wrong\", \"change\": \"added\"}, {\"slot\": \"copy_holder(Holder)\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": null}}, {\"slot\": \"main.gl\", \"change\": \"added\"}, {\"slot\": \"make_holder()\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": null}}, {\"slot\": \"test_holder()\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": null}}], \"errors\": [{\"slot\": \"Wrong\", \"line\": 1, \"message\": \"Wrong holds itself\"}], \"blocked_count\": 3, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [{\"test\": \"test_holder()\", \"error_in\": \"Wrong\"}], \"compiled_count\": 0, \"ran_count\": 0}}\n")
+end
+
+const HOLDER_TEST = "function is_holder(x)\n    return x isa Holder\nend\nfunction test_holder()\n    return !is_holder(1)\nend\n"
+
+# A field that is an address needs only the names of its types. No value of `Holder` can exist, and `x isa Holder` needs its description all the same.
+function test_valid_struct_with_field_type_with_error()
+    declares(outside_effect)
+    ending = "], \"blocked_count\": 0, \"tests\": {\"passed\": 1, \"problems\": [], \"blocked\": [], "
+    check_parts(edit_empty_program(combine_texts(["struct Wrong\n    self::Wrong\nend\nstruct Holder\n    items::Vector{Wrong}\nend\n", HOLDER_TEST])),
+                [combine_texts(["\"errors\": [{\"slot\": \"Wrong\", \"line\": 1, \"message\": \"Wrong holds itself\"}", ending])])
+    check_parts(edit_empty_program(combine_texts(["mutable struct Wrong\n    lost::Lost\nend\nstruct Holder\n    item::Wrong\nend\n", HOLDER_TEST])),
+                [combine_texts(["\"errors\": [{\"slot\": \"Wrong\", \"line\": 2, \"message\": \"there is no type Lost\"}", ending])])
+    return check_parts(edit_empty_program(combine_texts(["abstract type Wrong <: Lost end\nstruct Holder\n    item::Wrong\nend\n", HOLDER_TEST])),
+                       [combine_texts(["\"errors\": [{\"slot\": \"Wrong\", \"line\": 1, \"message\": \"there is no abstract type Lost\"}", ending])])
+end
+
+# No check of the program asks for the methods of `Span`, because the body of its method calls no `Span`. The check with the other settings must bring them into
+# its line all the same, or the next call of `Span(Int)` finds only the fields.
+function test_struct_keeps_methods_in_check_with_other_settings()
+    declares(outside_effect)
+    server = start_test_server()
+    missing = "\"errors\": [{\"slot\": \"Span(Int)\", \"line\": 2, \"message\": \"there is no function or struct make_span\"}]"
+    check_parts(set_main(server, "struct Span\n    low::Int\n    high::Int\nend\nfunction Span(value::Int)\n    return make_span(value)\nend\n"), [missing])
+    server = start_with_other_settings(server)
+    check_parts(set_main(server, "function get_high()\n    return Span(2).high\nend\n"), [missing])
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ a struct that goes away or comes back
+
+# A struct that a whole text leaves out is the function of its methods. The last text has the struct again, but its thing is a function now.
+function test_answers_of_struct_that_whole_text_leaves_out()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", ["--whole"], "# group first.gl\n\nstruct Row\n    a::Int\nend\n\nconst A = 1\n\n# group more.gl\n\nfunction Row(a::Bool)\n    return 1\nend\n")
+    check_text(change_main(server, "set", ["first.gl", "--whole"], "const A = 1\n"), "{\"program\": 3, \"changes\": [{\"slot\": \"Row\", \"change\": \"changed\"}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
+    check_text(ask_server(server, ["show", "main", "--numbers"]), "# program 3, groups: first.gl, more.gl\n\n# group first.gl\n\nconst A₄ = 1\n\n# group more.gl\n\nfunction Row₃(a::Bool)\n    return 1\nend\n")
+    check_text(change_main(server, "set", ["first.gl"], "struct Row\n    a::Int\nend\n"), "{\"error\": \"Row is a function, and the text has a struct with this name\"}\n")
+    end_test_server(server)
+    return true
+end
+
+# A server whose branch `main` has the program 2, from which two branches start.
+function make_point_server()::TestServer
+    server = make_test_server()
+    change_good(server, "main", "set", String[], "struct Side\n    s::Int\nend\nstruct Point\n    x::Int\n    y::Side\nend\nconst quiet = restrictions(reads_only)\nkeeps(f, quiet)\nfunction f(x::Int)\n    return x\nend\n")
+    ask_good(server, ["branch", "agent", "main"], "")
+    return server
+end
+
+# A request that read the program 2 adds a method, after another one deleted the struct. So the struct comes back with the names of its fields.
+function test_method_brings_deleted_struct_back()
+    declares(outside_effect)
+    server = make_point_server()
+    edit_example(server, "agent", "delete", ["Point"], "")
+    check_text(ask_good(server, ["set", "agent", "--from", "2"], "function Point(x::Bool)\n    return Point(1, Side(2))\nend\n"), "{\"program\": 4, \"changes\": [{\"slot\": \"Point\", \"change\": \"added\"}, {\"slot\": \"Point(Bool)\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": \"Point\"}, \"callers\": []}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
+    check_text(ask_server(server, ["show", "agent", "Point"]), "{\"program\": 4, \"slot\": \"Point\", \"group\": \"main.gl\", \"text\": \"struct Point\\n    x::Int\\n    y::Side\\nend\", \"errors\": [], \"blocked_by\": null}\n")
+    check_text(ask_server(server, ["show", "agent", "--numbers"]), "# program 4, groups: main.gl\n\n# group main.gl\n\nstruct Side₁\n    s₆::Int\nend\n\nstruct Point₃\n    x₇::Int\n    y₈::Side\nend\n\nconst quiet₄ = restrictions(reads_only)\n\nkeeps(f₅, quiet)\n\nfunction f₅(x::Int)\n    return x\nend\n\nfunction Point₃(x::Bool)\n    return Point(1, Side(2))\nend\n")
+    end_test_server(server)
+    return true
+end
+
+# Only the struct that comes back uses `Side`, and only the line of the function uses `quiet`. So nothing else brings these two names.
+function test_method_brings_struct_back_whose_names_are_deleted()
+    declares(outside_effect)
+    server = make_point_server()
+    change_good(server, "agent", "set", ["--whole"], "# group main.gl\n\nconst A = 1\n")
+    check_text(ask_good(server, ["set", "agent", "--from", "2"], "function Point(x::Bool)\n    return new(1, nothing)\nend\nfunction f(x::Bool)\n    return 2\nend\n"), "{\"program\": 4, \"changes\": [{\"slot\": \"Point\", \"change\": \"added\"}, {\"slot\": \"Point(Bool)\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": null}}, {\"slot\": \"f\", \"change\": \"added\"}, {\"slot\": \"f(Bool)\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": null}}], \"errors\": [{\"slot\": \"Point\", \"line\": 3, \"message\": \"Side₁ was deleted\"}, {\"slot\": \"Point(Bool)\", \"line\": 2, \"message\": \"field y needs Side₁, nothing gives Nothing\"}, {\"slot\": \"f\", \"line\": 1, \"message\": \"quiet₄ was deleted\"}], \"blocked_count\": 1, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
+    check_text(ask_server(server, ["show", "agent", "--numbers"]), "# program 4, groups: main.gl\n\n# group main.gl\n\nstruct Point₃\n    x₇::Int\n    y₈::Side₁\n\n    function Point₃(x::Bool)\n        return new(1, nothing)\n    end\nend\n\nkeeps(f₅, quiet₄)\n\nconst A₉ = 1\n\nfunction f₅(x::Bool)\n    return 2\nend\n")
+    end_test_server(server)
+    return true
+end
+
+# A merge gives an abstract type the method of a struct with its name. Another store gets the same program from the files.
+function test_merge_gives_abstract_type_method()
+    declares(outside_effect)
+    other = make_test_server()
+    server = make_test_server()
+    make_repository(server)
+    change_good(server, "main", "set", String[], "struct Shape\n    size::Int\nend\nfunction get_shape(shape::Shape)\n    return shape\nend\n")
+    ask_good(server, ["branch", "agent", "main"], "")
+    edit_example(server, "agent", "delete", ["Shape"], "")
+    change_good(server, "agent", "set", String[], "abstract type Shape₁ end\n")
+    change_good(server, "main", "set", String[], "function Shape(good::Bool)\n    return 1\nend\n")
+    check_text(ask_good(server, ["merge", "agent", "main"], ""), "{\"program\": 6, \"changes\": [{\"slot\": \"Shape\", \"change\": \"changed\"}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
+    check_text(ask_server(server, ["show", "main", "Shape"]), "{\"program\": 6, \"slot\": \"Shape\", \"group\": \"main.gl\", \"text\": \"abstract type Shape end\", \"errors\": [], \"blocked_by\": null}\n")
+    check_text(ask_server(server, ["show", "main", "Shape(Bool)"]), "{\"program\": 6, \"slot\": \"Shape(Bool)\", \"group\": \"main.gl\", \"text\": \"function Shape(good::Bool)\\n    return 1\\nend\", \"result\": \"Int\", \"callers\": [], \"errors\": [], \"blocked_by\": null}\n")
+    check_parts(set_main(server, "function test_shape()\n    return Shape(true) == 1\nend\n"), ["\"passed\": 1, "])
+    check_text(ask_server(server, ["uses", "main", "Shape(Bool)"]), "{\"program\": 7, \"uses\": [{\"thing\": \"Shape(Bool)\", \"definitions\": [{\"slot\": \"test_shape()\", \"lines\": [\"return Shape(true) == 1\"]}]}]}\n")
+    check_text(ask_server(server, ["uses", "main", "Shape"]), "{\"program\": 7, \"uses\": [{\"thing\": \"Shape\", \"definitions\": [{\"slot\": \"get_shape(Shape)\", \"lines\": [\"function get_shape(shape::Shape)\"]}, {\"slot\": \"test_shape()\", \"lines\": [\"return Shape(true) == 1\"]}]}]}\n")
+    text = ask_server(server, ["show", "main", "--numbers"])
+    folder = save_branch(server, "main", "files")
+    run_git(folder, ["init", "-q", "-b", "main"])
+    commit_all(folder)
+    ccall((:chdir, LIBC), Int32, (Ptr{UInt8},), other.folder)
+    check_parts(ask_good(other, ["load", folder, "main"], ""), ["\"commits\": 1"])
+    check_text(read_program_text(ask_server(other, ["show", "main", "--numbers"])), read_program_text(text))
+    check_parts(change_main(other, "delete", ["Shape(Bool)"], ""), ["\"change\": \"removed\""])
+    check_parts(ask_server(other, ["show", "main", "Shape"]), ["abstract type Shape end"])
+    end_test_server(server)
+    end_test_server(other)
+    return true
+end
+
+# The text of a program behind the line with its number.
+function read_program_text(text::String)::String
+    return get_text_part(text, find_text_place(text, "\n", 1), ncodeunits(text))
+end
+
+# One branch makes a constant out of a function, and the other one gives the function a method. An agent decides about this method, which has no function then.
+function test_merge_of_method_of_constant()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], "function limit(size::Int)\n    return size\nend\nfunction get_limit()\n    return limit(1)\nend\n")
+    ask_good(server, ["branch", "agent", "main"], "")
+    edit_example(server, "agent", "delete", ["limit"], "")
+    edit_example(server, "agent", "set", String[], "const limit₁ = 3\n")
+    change_good(server, "main", "set", String[], "function limit(good::Bool)\n    return 1\nend\n")
+    check_text(ask_server(server, ["merge", "agent", "main"]), "{\"program\": 5, \"conflicts\": [{\"slot\": \"limit(Bool)\", \"part\": \"content\", \"from\": null, \"into\": \"function limit(good::Bool)\\n    return 1\\nend\"}]}\n")
+    check_text(ask_server(server, ["merge", "agent", "main", "limit(Bool)"]), "{\"program\": 6, \"changes\": [{\"slot\": \"limit\", \"change\": \"changed\"}, {\"slot\": \"limit(Bool)\", \"change\": \"removed\", \"result\": {\"old\": \"Int\", \"new\": null}, \"callers\": []}, {\"slot\": \"limit(Int)\", \"change\": \"removed\", \"result\": {\"old\": \"Int\", \"new\": null}, \"callers\": [\"get_limit()\"]}], \"errors\": [{\"slot\": \"get_limit()\", \"line\": 2, \"message\": \"limit is no function\"}], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
+    check_text(ask_server(server, ["show", "main", "--numbers"]), "# program 6, groups: main.gl\n\n# group main.gl\n\nfunction get_limit₃()\n    return limit(1)\nend\n\nconst limit₁ = 3\n")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ the definition that blocks a test
+
+# What `explain` says about a test that can not run.
+function check_blocked(server::TestServer, test::String, slot::String)::Bool
+    return check_refusal(send_request(server, ["explain", "main", test], ""), combine_texts([test, " can not run, because ", slot, " has an error"]))
+end
+
+const TESTS_WITH_DEFAULTS = """
+    function bad()
+        return nothing_here()
+    end
+    function f(a::Int; j::Int = 1, k::Int = 2)
+        return a + j + k + bad()
+    end
+    function test_keyword()
+        return f(1; k = 3) == 6
+    end
+    function h(a::Int; j::Int = nothing_here(), k::Int = 2)::Int
+        return a
+    end
+    function test_written()
+        return h(1; j = 1) == 1
+    end
+    function d(a::Int, b::Int = nothing_here())::Int
+        return a
+    end
+    function test_default()
+        return d(1) == 1
+    end
+    function f(a::Any; k::Int = 1)
+        return k
+    end
+    function test_selected()
+        items = Any[]
+        push!(items, "a")
+        return f(items[1]; k = 3) == 3
+    end
+    """
+
+# A test that calls a slot with keywords or of default values is blocked by the definition of its method.
+function test_method_with_default_value_blocks_tests()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(set_main(server, TESTS_WITH_DEFAULTS), ["\"blocked_count\": 5, "])
+    check_blocked(server, "test_selected()", "bad()")
+    check_blocked(server, "test_keyword()", "bad()")
+    check_blocked(server, "test_written()", "h(Int)")
+    check_blocked(server, "test_default()", "d(Int, Int)")
+    end_test_server(server)
+    return true
+end
+
+# Check that the answers of an edit and of the next one have some parts.
+function check_two_edits(server::TestServer, program::String, parts::Vector{String})
+    check_parts(set_main(server, program), parts)
+    check_parts(set_main(server, OTHER_FUNCTION), parts)
+end
+
+# What `show` says about the errors of a definition.
+function check_shown_end(server::TestServer, reference::String, errors::String, blocked_by::String)::Bool
+    return check_parts(ask_server(server, ["show", "main", reference]), [combine_texts(["\"errors\": [", errors, "], \"blocked_by\": ", blocked_by, "}\n"])])
+end
+
+# A call can select the default constructor of a struct with an error, and then the struct blocks its function. The compiler makes this constructor, so no question
+# asks for the answer about its slot.
+function test_struct_with_error_blocks_calls_of_its_constructor()
+    declares(outside_effect)
+    server = make_test_server()
+    check_two_edits(server, "struct Row\n    size::Missing\nend\nfunction Row()\n    return\nend\nfunction use(value)\n    return Row(value)\nend\n",
+                    ["{\"slot\": \"Row\", \"line\": 2, \"message\": \"there is no type Missing\"}", "\"blocked_count\": 1, "])
+    check_shown_end(server, "use", "", "\"Row\"")
+    end_test_server(server)
+    return true
+end
+
+# `Holder` has no error, because its field can hold a `Good`. So the type with the error blocks its constructor. `Holder` has a method, so `hold` selects between
+# the two. Without the method, `hold` changes the value in its own code, and nothing blocks it.
+function test_field_type_with_error_blocks_calls_of_constructor()
+    declares(outside_effect)
+    server = make_test_server()
+    types = "struct Loop\n    loop::Loop\nend\nstruct Good\n    size::Int\nend\nstruct Holder\n    part::Union{Good,Loop}\nend\nfunction hold(part)\n    return Holder(part)\nend\n"
+    loop = "{\"slot\": \"Loop\", \"line\": 1, \"message\": \"Loop holds itself\"}"
+    check_parts(set_main(server, types), [loop, "\"blocked_count\": 0, "])
+    check_two_edits(server, "function Holder(size::Int)\n    return Holder(Good(size))\nend\n", [loop, "\"blocked_count\": 1, "])
+    check_shown_end(server, "hold", "", "\"Loop\"")
+    end_test_server(server)
+    return true
+end
+
+# A valid method with a default value beside a method with an error gives the error, and no fault of the server.
+function test_method_with_error_beside_valid_method()
+    declares(outside_effect)
+    server = make_test_server()
+    check_two_edits(server, """
+        abstract type Shape end
+        struct Box <: Shape
+            size::Int
+        end
+        struct Ring <: Shape
+            size::Int
+        end
+        function measure(shape::Box, scale::Int = 1)
+            return no_such_function(shape, scale)
+        end
+        function measure(shape::Shape, scale::Int = 1)
+            return shape
+        end
+        function label(shape::Ring)
+            return measure(shape)
+        end
+        """, ["{\"slot\": \"measure(Box, Int)\", \"line\": 2, \"message\": \"there is no function or struct no_such_function\"}", "\"blocked_count\": 1, "])
+    check_shown_end(server, "label", "", "\"measure(Box, Int)\"")
+    check_shown_end(server, "measure(Shape, Int)", "", "null")
+    end_test_server(server)
+    return true
+end
+
+const TWO_METHODS_FOR_DEFAULT = """
+    abstract type Shape end
+    struct Box <: Shape
+        size::Int
+    end
+    function measure(shape::Box, scale::Any = 1)
+        return shape
+    end
+    function measure(shape::Shape, scale::Int)::Any
+        return shape
+    end
+    function label(shape::Box)
+        return measure(shape)
+    end
+    """
+
+# The call with the default value fits two methods. The error stands at the method with the default value, and this method blocks each caller.
+function check_error_of_default_value(program::String, blocked_count::String)::Bool
+    server = make_test_server()
+    # The order of the two methods is that of their long numbers, which each store draws.
+    message = "\"line\": 1, \"message\": \"without scale: the call measure(Box, Int) fits measure("
+    check_two_edits(server, program, [combine_texts(["\"errors\": [{\"slot\": \"measure(Box, Any)\", ", message]), combine_texts(["\"}], \"blocked_count\": ", blocked_count, ", "])])
+    check_shown_end(server, "label", "", "\"measure(Box, Any)\"")
+    check_parts(ask_server(server, ["show", "main", "measure(Box, Any)"]), [combine_texts(["\"errors\": [{", message])])
+    end_test_server(server)
+    return true
+end
+
+function test_error_of_call_with_default_value()
+    declares(outside_effect)
+    check_error_of_default_value(TWO_METHODS_FOR_DEFAULT, "1")
+    # The method calls itself without the default value, so the way to the error comes back to it.
+    return check_error_of_default_value(replace_text(TWO_METHODS_FOR_DEFAULT, "scale::Any = 1)\n    return shape", "scale::Any = 1)\n    return measure(shape)"), "2")
+end
+
+# ------------------------------------------------------------------------------------------------ the warnings
+
+const CALL_WITHOUT_WINNER = """
+    abstract type Shape end
+    struct Box <: Shape
+        size::Int
+    end
+    function combine(a::Box, b::Shape)
+        return 1
+    end
+    function combine(a::Shape, b::Box)
+        return 2
+    end
+    function combine_all(a::Shape, b::Shape)
+        return combine(a, b)
+    end
+    """
+
+# The warnings of an answer: the slot, the line and the function of the call of each one.
+function list_warnings(answer::String)::String
+    warnings = String[]
+    place = find_text_place(answer, "\"warnings\": [", 1)
+    if place == 0
+        return ""
+    end
+    place = find_text_place(answer, "{\"slot\": ", place)
+    while place > 0
+        rest = get_text_part(answer, place, ncodeunits(answer))
+        start = "\"message\": \"the call "
+        first = find_text_place(rest, start, 1) + ncodeunits(start)
+        push!(warnings, combine_texts([read_value_text(rest, 11), " ", make_number_text(read_number_field(rest, "line")), " ", get_text_part(rest, first, find_text_place(rest, "(", first) - 1)]))
+        place = find_text_place(answer, "{\"slot\": ", place + 1)
+    end
+    return join_texts(warnings, "; ")
+end
+
+# A call fits two methods without a winner. The edit gives a warning, and so does each later edit until a method for both types comes.
+function test_warning_stays_until_method_comes()
+    declares(outside_effect)
+    server = make_test_server()
+    parts = ["\"blocked_count\": 0, \"warnings\": [{\"slot\": \"combine_all(Shape, Shape)\", \"line\": 2, \"message\": \"the call combine(Shape, Shape) fits combine(",
+             " for values of the types (Box, Box), and none of them accepts fewer types, so the run stops for them; write a method for combine(Box, Box), or make one of them narrower\"}]"]
+    check_two_edits(server, CALL_WITHOUT_WINNER, parts)
+    answer = change_good(server, "main", "set", String[], "function combine(a::Box, b::Box)\n    return 3\nend\n")
+    end_test_server(server)
+    return !has_text_part(answer, "warnings")
+end
+
+# The list of the warnings has the line in the newest text of each function, and the names of now.
+function test_warning_has_line_of_newest_text()
+    declares(outside_effect)
+    server = make_test_server()
+    check_text(list_warnings(set_main(server, CALL_WITHOUT_WINNER)), "combine_all(Shape, Shape) 2 combine")
+    check_text(list_warnings(set_main(server, OTHER_FUNCTION)), "combine_all(Shape, Shape) 2 combine")
+    check_text(list_warnings(set_main(server, "function combine_all(a::Shape, b::Shape)\n    count = 1\n    return count + combine(a, b)\nend\n")), "combine_all(Shape, Shape) 3 combine")
+    change_main(server, "rename", ["combine", "join_shapes"], "")
+    check_text(list_warnings(set_main(server, replace_text(OTHER_FUNCTION, "1", "2"))), "combine_all(Shape, Shape) 3 join_shapes")
+    check_text(list_warnings(set_main(server, "# Join two shapes.\nfunction combine_all(a::Shape, b::Shape)\n    return join_shapes(a, b)\nend\n")), "combine_all(Shape, Shape) 3 join_shapes")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ the limit of an answer
+
+const LONG_NAME_COUNT = 40
+
+# A function name of 170 characters, so the names of all functions do not fit into an answer.
+function make_long_name(index::Int)::String
+    name = "compute_"
+    for count in 1:30
+        name = combine_texts([name, "long_"])
+    end
+    return combine_texts([name, "name_", make_number_text(index)])
+end
+
+# A function that 40 functions call, each with its test.
+function make_long_name_program()::String
+    texts = ["function advance(count::Int)\n    return count + 1\nend\n"]
+    for index in 1:LONG_NAME_COUNT
+        name = make_long_name(index)
+        push!(texts, combine_texts(["function ", name, "()\n    return advance(", make_number_text(index), ") + 0\nend\nfunction test_", name, "()\n    return ", name, "() == ",
+                                    make_number_text(index + 1), "\nend\n"]))
+    end
+    return join_texts(texts, "")
+end
+
+function count_text_places(text::String, part::String)::Int
+    count = 0
+    place = find_text_place(text, part, 1)
+    while place > 0
+        count = count + 1
+        place = find_text_place(text, part, place + ncodeunits(part))
+    end
+    return count
+end
+
+# How many entries of a kind an answer says that it left out. The changes and the tests of an edit have a count each.
+function read_left_out(answer::String, kind::String)::Int
+    start = "\"left_out\": {"
+    count = 0
+    place = find_text_place(answer, start, 1)
+    while place > 0
+        ending = find_text_place(answer, "}", place)
+        found = read_number_field(get_text_part(answer, place + ncodeunits(start), ending), kind)
+        if found > 0
+            count = count + found
+        end
+        place = find_text_place(answer, start, ending)
+    end
+    return count
+end
+
+# Check how many entries of a kind an answer has, and how many it left out. Each entry of the kind has the text `entry` one time.
+function check_entry_count(answer::String, entry::String, kind::String, least::Int, total::Int)::Bool
+    count = count_text_places(answer, entry)
+    left_out = read_left_out(answer, kind)
+    if count < least || count + left_out != total
+        error(combine_texts([kind, ": ", make_number_text(count), " entries and ", make_number_text(left_out), " left out"]))
+    end
+    return true
+end
+
+function check_size(answer::String, least::Int, most::Int)::Bool
+    if ncodeunits(answer) < least || ncodeunits(answer) >= most
+        error(combine_texts(["the answer has ", make_number_text(ncodeunits(answer)), " characters"]))
+    end
+    return true
+end
+
+function set_advance(server::TestServer, words::Vector{String}, result::String)::String
+    return change_branch(server, "main", "set", words, combine_texts(["function advance(count::Int)\n    return ", result, "\nend"])).text
+end
+
+const CHANGE_ENTRY = "\", \"change\": "
+const ERROR_ENTRY = ", \"message\": "
+const PROBLEM_ENTRY = "\", \"outcome\": "
+const BLOCKED_ENTRY = "\", \"error_in\": "
+const HALF_LIMIT = div(ANSWER_LIMIT, 2)
+
+# The changes and the errors of an edit have one half of the limit, and the tests have the other half. A problem that does not fit with its names has their number.
+function test_limit_of_problems_of_edit()
+    declares(outside_effect)
+    server = make_test_server()
+    first = set_main(server, make_long_name_program())
+    # The changes are the 81 definitions and their group.
+    check_entry_count(first, CHANGE_ENTRY, "changes", 10, 2 * LONG_NAME_COUNT + 2)
+    check_size(first, div(95 * HALF_LIMIT, 100), HALF_LIMIT + 300)
+    check_parts(first, ["\"tests\": {\"passed\": 40, \"problems\": []"])
+    failed = set_advance(server, String[], "count + 2")
+    check_entry_count(failed, PROBLEM_ENTRY, "problems", 10, LONG_NAME_COUNT)
+    check_entry_count(failed, "\"used_count\": 3", "problems", 10, LONG_NAME_COUNT)
+    check_size(failed, div(95 * HALF_LIMIT, 100), HALF_LIMIT + 300)
+    # An answer of the tests alone has the whole limit.
+    tested = ask_server(server, ["test", "main"])
+    check_entry_count(tested, "\"used_count\": 3", "problems", LONG_NAME_COUNT, LONG_NAME_COUNT)
+    check_size(tested, HALF_LIMIT, ANSWER_LIMIT + 300)
+    all = ask_server(server, ["test", "main", "--all"])
+    check_entry_count(all, PROBLEM_ENTRY, "problems", LONG_NAME_COUNT, LONG_NAME_COUNT)
+    check_entry_count(all, "\"used\": [\"advance(Int)\", \"compute_", "problems", LONG_NAME_COUNT, LONG_NAME_COUNT)
+    end_test_server(server)
+    return !has_text_part(tested, "left_out") && !has_text_part(all, "left_out")
+end
+
+# The names of the callers of a change do not fit, so the change has their number, and the errors get the rest of the half.
+function test_limit_of_errors_of_edit()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, make_long_name_program())
+    broken = set_advance(server, String[], "nothing")
+    check_entry_count(broken, CHANGE_ENTRY, "changes", 1, 1)
+    check_parts(broken, ["\"caller_count\": 40"])
+    check_entry_count(broken, ERROR_ENTRY, "errors", 11, LONG_NAME_COUNT)
+    blocked = ask_server(server, ["test", "main"])
+    check_entry_count(blocked, BLOCKED_ENTRY, "blocked", 10, LONG_NAME_COUNT)
+    check_parts(blocked, ["\"problems\": []"])
+    all = set_advance(server, ["--all"], "true")
+    check_entry_count(all, PROBLEM_ENTRY, "problems", LONG_NAME_COUNT, LONG_NAME_COUNT)
+    check_parts(all, [combine_texts(["\"callers\": [\"", make_long_name(1), "()\""])])
+    check_parts(set_advance(server, ["--all"], "count + 1"), ["\"errors\": []", "\"passed\": 40"])
+    end_test_server(server)
+    return !has_text_part(all, "left_out")
+end
+
+# The calls that waited have names too, so a problem that is short has their number. `--again` runs the tests again, and its answer has the same limit.
+function test_limit_of_calls_of_problems()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, make_long_name_program())
+    stopped = set_advance(server, String[], "div(count, 0)")
+    check_entry_count(stopped, "\"call_count\": 3", "problems", 10, LONG_NAME_COUNT)
+    check_size(stopped, 0, ANSWER_LIMIT + 300)
+    set_advance(server, String[], "count + 2")
+    again = ask_server(server, ["test", "main", "--again"])
+    check_entry_count(again, "\"used_count\": 3", "problems", LONG_NAME_COUNT, LONG_NAME_COUNT)
+    check_parts(again, ["\"changed\": []", "\"ran_count\": 40"])
+    check_size(again, HALF_LIMIT, ANSWER_LIMIT + 300)
+    all = ask_server(server, ["test", "main", "--again", "--all"])
+    check_entry_count(all, "\"used\": [\"advance(Int)\", \"compute_", "problems", LONG_NAME_COUNT, LONG_NAME_COUNT)
+    test = combine_texts(["test_", make_long_name(7), "()"])
+    one = ask_server(server, ["test", "main", "--again", "--all", test])
+    check_entry_count(one, PROBLEM_ENTRY, "problems", 1, 1)
+    check_parts(one, [combine_texts(["\"ran\": [\"", test, "\"]"])])
+    end_test_server(server)
+    return !has_text_part(stopped, "\"calls\": ") && !has_text_part(all, "left_out")
+end

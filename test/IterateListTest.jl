@@ -3,7 +3,7 @@
 
 load_helpers("LibraryCalls")
 
-const LIST_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl")
+const LIST_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl")
 const JULIA_LOOPS = "using Base.Iterators: take, drop, flatten, countfrom\n"
 
 const LIST_FUNCTIONS = """

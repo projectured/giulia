@@ -55,7 +55,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/number.gl](../../../library/library/number.gl) | `max`, `min` | two values of any types, in the order of `isless`, or three values of the type `Int` or of the type `Float64` |
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64`; `clamp` also a `Float64` between two numbers of the type `Int`, and `mod` also one of each type |
 | | `floor`, `ceil` | `Float64` |
-| | `fld`, `cld`, `mod1`, `fld1`, `isodd`, `iseven`, `prevpow`, `divrem`, `ndigits` | `Int` |
+| | `fld`, `cld`, `mod1`, `fld1`, `prevpow`, `divrem`, `ndigits` | `Int` |
+| | `isodd`, `iseven` | each type of a whole number, also `Bool`. Julia also takes a float. |
 | | `bswap` | each whole number and a `Bool` |
 | | `isnan`, `isinf`, `isfinite`, `isinteger`, `isone` | each number |
 | | `isapprox` | two values of the type `Float64`, `Int` or `Float32`, of which at least one is a `Float64` or both are an `Int`, with the keyword `atol`, and with a float also `rtol` and `nans` |
@@ -85,7 +86,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `copymutable` | each list, for which it gives an array with the same items |
 | | `firstindex`, `lastindex`, `collect` | a text or a part of a text |
 | | `lastindex` | a tuple |
-| [library/range.gl](../../../library/library/range.gl) | `first:last`, `first:step:last`, `UnitRange`, `StepRange`, `OneTo`, `step` | [the ranges](#the-ranges), with items of the type `Int` or `Char`, and `first:last` also of the type `Int32` |
+| [library/range.gl](../../../library/library/range.gl) | `first:last`, `first:step:last`, `UnitRange`, `StepRange`, `OneTo`, `step` | [the ranges](#the-ranges), with items of the type `Int` or `Char`, and `first:last` also of the types `Int32` and `UInt8` |
 | [library/floatrange.gl](../../../library/library/floatrange.gl) | `first:last`, `first:step:last`, `StepRangeLen` | [a first value or a step of the type `Float64`](#the-ranges-of-float64), and the other values a `Float64` or an `Int` |
 | | `range` | the start, the stop, the step and the length, each an `Int` or a `Float64` |
 | [library/range.gl](../../../library/library/range.gl) | `eachindex(items)` | each list and each tuple, and a text or a part of a text |
@@ -531,11 +532,11 @@ end
 - **`items[[1, 3, 3]]` makes a new array** with the items at these places, which can stand there two times and in each order. It first looks at all places, and a place outside of the list throws a `BoundsError` with the list of the places, as in Julia.
 - **`text[end:-1:1]` and `(1, "a", 2.5)[2:end]`** read each place of the range. The tuple with these parts has the type `Tuple`, because only the run knows how many parts it has.
 - **A loop over `first:last` with two values of the type `Int` makes no range,** and so does a loop over `eachindex` of an array. A loop over a range in a variable calls `iterate`.
-- **`first:last` with two values of the type `Int32`** is a `UnitRange{Int32}`. Its length and its places are of the type `Int`, as in Julia. `reverse` and a part of it give an array with the same items, where Julia gives a range.
+- **`first:last` with two values of the type `Int32` or `UInt8`** is a `UnitRange{Int32}` or a `UnitRange{UInt8}`, so `c in UInt8('A'):UInt8('Z')` tests a byte. Its length and its places are of the type `Int`, as in Julia. `sort`, `unique`, `reverse`, `view` and a part of it give an array with the same items, where Julia gives a range.
 - **`eachindex(text)`** gives the places where the characters of the text start, for a loop, `collect`, `length`, `first` and `last`.
 - **`range`** takes the start, the stop, the step and the length: `range(3; length = 4)`, `range(3, 10; step = 2)`, `range(3; step = 2, length = 4)` and `range(; stop = 8, length = 3)`. Its result has the type of Julia. The type of the
   call is a `Union` of the possible ranges, because the keywords decide it. `range(1, 10; length = 4)` has items of the type `Float64`, as in Julia, also for whole numbers.
-- **What is missing:** ranges of other numbers, such as `0x01:0x03`, a step for `Int32`, `range` for other types than `Int` and `Float64`,
+- **What is missing:** ranges of other numbers, such as `Int8(1):Int8(3)`, a step for `Int32` and `UInt8`, `range` for other types than `Int` and `Float64`,
   `items[range] = others`, an array or an own list as the index of a tuple or of a text, an array of the type `Bool` as an index, and `view`. When only the run knows the types, such an index ends the run, and no `catch` takes this end.
 
 ## The ranges of `Float64`
@@ -564,7 +565,7 @@ end
 - **`sum` of floats has one order of its additions on each processor** ([decision 58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia)): rows of 8 floats, as Julia on a processor with AVX-512. Up to 15 floats it is the order of
   the list. Stock Julia gives another order in some processes on the same computer, so the last bits of a long sum can differ from it.
 - **`sum(measure, items)`** adds one item after the other, and a list with more than 1,024 items in halves.
-- **A sum of small whole numbers is an `Int`, or a `UInt64` for numbers without a sign,** so `sum(UInt8[200, 100])` is `UInt64(300)`. The first two numbers of a list decide this, and the first one of a tuple and of a rule, as in Julia: `sum(Any[UInt8(1), 2])` is an `Int`, and `sum((UInt8(1), 2))` is a `UInt64`.
+- **A sum of small whole numbers is an `Int`, or a `UInt64` for numbers without a sign,** so `sum(UInt8[200, 100])` is `UInt64(300)`. The first two numbers of a list decide this, and the first one of a tuple and of a rule, as in Julia: `sum(Any[UInt8(1), 2])` is an `Int`, and `sum((UInt8(1), 2))` is a `UInt64`. The sum of a range `first:last` comes from its start and its length, as in Julia. So `sum(1:n)` needs no loop, and `sum(0x01:0x03)` and `sum(x for x in 0x01:0x03)` are an `Int`.
 - **The result of `sum` has the type `Any`,** because `init` can decide its type: `sum(Int[]; init = 0.5)` is `0.5`. Write the type where the code after it needs it: `sum(sizes)::Int`.
 - **`argmin` gives the first smallest item,** and a `NaN` is less than each other number, as in Julia.
 - **`zeros` has a method for each type,** so a call with a type that only the run knows finds it too. `fill(0x0001, 3)` makes an array for each other value.
@@ -594,10 +595,10 @@ insert!(sizes, searchsortedfirst(sizes, size), size)
 - **`reduce` and `mapreduce` join a list with more than 1,024 items in halves** when the call has no `init`, as in Julia.
 - **Each value that a loop takes** goes into `any`, `all`, `count`, `minimum`, `maximum`, `extrema`, `sum`, `foldl`, `reduce` and `mapreduce`: a set, the keys and the values of a dictionary, the parts of `eachsplit`, a range, a rule, and a value of
   the program that has only a method of `iterate`. The items join from the first one to the last one. `eltype` of a value of the program is `Any`, so `sum` of such a value without items throws a `MethodError`, as in Julia.
-- **A list without items** gives the value of Julia: `reduce(+, Int[])` is 0, `foldl(*, Float64[])` is 1.0, `&` gives `true`, `|` gives `false`, and `*` of texts and characters gives the empty text. `mapreduce` does this only with
-  `identity`, `abs` and `abs2` as its function. Each other call throws the `ArgumentError` of Julia. A program can add methods to `reduce_empty` and `mapreduce_empty`, which give these values.
+- **A list, a set, a text or the values of a dictionary without items** give the value of Julia: `reduce(+, Int[])` is 0, `foldl(*, Float64[])` is 1.0, `&` gives `true`, `|` gives `false`, and `*` of texts and characters gives the empty text. `mapreduce` does
+  this only with `identity`, `abs` and `abs2` as its function. Each other call throws the `ArgumentError` of Julia. A program can add methods to `reduce_empty` and `mapreduce_empty`, which give these values.
 - **A type is no function here:** write `foldr((step, rest) -> Path(step, rest), steps; init = nothing)` and not `foldr(Path, steps; init = nothing)`. The compiler has no call of a type that is a value yet.
-- **What is missing:** `vcat` of items without a list, for which `[a, b]` is shorter; and `foldr` for a set or a dictionary.
+- **What is missing:** `vcat` of items without a list, for which `[a, b]` is shorter; `foldr` for a set or a dictionary; and the empty text for a join of the parts of `eachsplit` when there is no part, which is a `MethodError` here.
 
 ## A function from functions
 
@@ -624,15 +625,15 @@ The language makes a call from [a rule without brackets](../compiler/language.md
 - **`Dict(rule)` takes pairs, and tuples with two parts.** When a later key or value does not fit the types of the entries before it, the dictionary gets the nearest types above all of them, as in Julia.
 - **The result has the type `Any`, `Vector`, `Set` or `Dict` for the compiler,** and the value has its exact type. A method that gives a closure of its own to another one needs a written result type there, so write the type where the
   code after it needs it: `sum(x * x for x in items)::Int`.
-- **The sum of no items** is a zero when no function of the rule changes the items, as in `sum(x for x in numbers if x > 1)`, or when `init` gives it. `foldl`, `reduce` and `mapreduce` give
-  [the value for a list without items](#one-list-from-many-values) in the same way. Else each of them throws an `ArgumentError`, as in Julia. Julia has a second
+- **The sum of no items** is a zero when no function of the rule changes the items, as in `sum(x for x in numbers if x > 1)`, or when `init` gives it. Else the function throws an `ArgumentError`, as in Julia. Julia has a second
   text for this exception when it does not know the type of the items, as in `sum(take((f(x) for x in items), 2))`, and here all of them have one text.
 - **`last(rule)` calls the function of the rule only for the last item.** With an `if`, the loop goes through all items, and Julia goes from the last one back to the first one that stays. So this call
   also takes a rule over a `take` or a `drop`, for which Julia has no method.
 - **What differs from Julia:** a generator with a function has the type `Generator{I,F}` without the name `Base` in front of it.
 - **What takes a rule too, because it takes each value with a loop:** `join`, `foreach`, `append!`, `union!`, `merge!`, `Set{T}(rule)`, `Dict{K,V}(rule)`, `IdSet{T}(rule)` and `IdDict{K,V}(rule)`.
 - **`Tuple(rule)` and `f(rule...)`** are forms of the [language](../compiler/language.md#a-rule-without-brackets). `max(rule...)` and `min(rule...)` take two or three numbers, because the library has no `max` for more of them. Use `maximum(rule)`.
-- **What is missing:** `prod`, `extrema`, `allequal`, `IdDict(rule)`, and `length` of a rule with two `for`.
+- **What is missing:** the value that `reduce(+, rule)`, `foldl(*, rule)`, `mapreduce(abs, +, rule)` and `sum(abs, rule)` have in Julia for a rule without items, which is an `ArgumentError` here when the call has no `init`; `prod`, `allequal`,
+  `IdDict(rule)`, and `length` of a rule with two `for`.
 
 ## The functions for collections, and `something`
 
@@ -1097,6 +1098,7 @@ port, server = listenany(8000)                              # the first free por
 - **`close` first lets the writes end that other tasks started,** as in Julia. So it waits for the other end to read. A read or an `accept` of another task ends at once: the read gives the end of the bytes, and the `accept` throws an `IOError`.
 - **`closewrite`** ends the writes, and the other end can still answer. A `TCPSocket` that read the last byte still takes writes. A connection through a path closes then.
 - **`accept(action, server)`** calls `action` with each connection in one task, one after the other, until the server closes.
+- **`eachline(connection)` finds each line when the loop asks for it,** as for `stdin`, for a pipe and for a program. So a loop can answer each line before the next one comes.
 - **`getaddrinfo(name)` lets the other tasks run** while a thread of the C library asks for the address. A text with the numbers of an address, and `localhost`, need no thread. A copy of the process that the system makes during a search has no such thread, and it asks again without one.
 - **A test** that uses a connection needs `declares(outside_effect)`.
 - **In an instance,** the [backup](../runtime/instance.md) holds the connections of the requests before too. So the other end sees a `close` of such a connection at the end of the request, and not at once.

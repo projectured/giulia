@@ -3,7 +3,7 @@
 
 load_helpers("LibraryCalls")
 
-const LOOP_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl", "codeunits.gl", "eachsplit.gl")
+const LOOP_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "codeunits.gl", "eachsplit.gl")
 
 const LOOP_FUNCTIONS = """
     function open_value(value)::Any

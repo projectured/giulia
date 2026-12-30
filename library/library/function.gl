@@ -5,7 +5,7 @@ function Base.:(|>)(value, f)
     return f(value)
 end
 
-function identity₆₈₇₂(value::T)::T where {T}
+function identity₆₈₇₂(value::T) where {T}
     return value
 end
 
@@ -394,7 +394,7 @@ function maximum₈₃₀₆(measure::F, items::I; init = use_first_item)::Any w
 end
 
 function maximum₈₃₀₆(items::I)::Any where {I}
-    return choose_item(max, identity, items, use_first_item)
+    return choose_item(max, items)
 end
 
 function minimum₇₂₀₁(measure::F, items::I)::Any where {F, I}
@@ -402,7 +402,7 @@ function minimum₇₂₀₁(measure::F, items::I)::Any where {F, I}
 end
 
 function minimum₇₂₀₁(items::I)::Any where {I}
-    return choose_item(min, identity, items, use_first_item)
+    return choose_item(min, items)
 end
 
 # The result that `choose`, which is `max` or `min`, takes from the results of a function for the items.
@@ -415,6 +415,23 @@ function choose_item₉₆₃₂(choose::C, measure::F, items::I, init)::Any whe
             is_empty = false
         else
             chosen = choose(chosen, measure(item))
+        end
+    end
+    if is_empty
+        check_not_empty(0)
+    end
+    return chosen
+end
+
+function choose_item₉₆₃₂(choose::C, items::I)::Any where {C, I}
+    chosen::Any = nothing
+    is_empty = true
+    for item in items
+        if is_empty
+            chosen = item
+            is_empty = false
+        else
+            chosen = choose(chosen, item)
         end
     end
     if is_empty

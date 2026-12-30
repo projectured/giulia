@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-30, 10:58. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-30, 13:42. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 44 open plans in the pictures have 247 steps: 107 are done and on `main`, and 140 are open. The port of the editor is a
+The 46 open plans in the pictures have 256 steps: 110 are done and on `main`, and 146 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 30 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
 
 ## The progress of each plan
@@ -87,7 +87,8 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 
 | Name | Plan |
 | --- | --- |
-| E | [a program has tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md) |
+| E | [a program has tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md). The design of the threads is there since 2026-12-30, with eight parts. The first one is in work: the names that Julia has with one thread, and `task_local_storage`. The others wait for the open arenas and a word of the owner. |
+| Converter | [the converter is a tool of Giulia](../../plan/pending/the-converter-is-a-tool-of-giulia.md): the general part of the converter from Julia moves from ProjecturEd to this repository, with the MIT License. The probe is done. The move waits until no open branch changes the converter. It is only in the first two pictures. |
 | Update | [a live program takes a changed struct](../../plan/pending/a-live-program-takes-a-changed-struct.md) |
 | Live copy | [an agent works on a copy of a live program](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md) |
 
@@ -110,6 +111,7 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 | Copy | [a store copies the versions of another store](../../plan/pending/a-store-copies-the-versions-of-another-store.md) |
 | Collect | [a `collect` changes no program that stays](../../plan/pending/a-collect-changes-no-program-that-stays.md). The owner wants it before the step of the copy that gives a version its name. |
 | Names and versions | [a name belongs to a namespace, and each definition has versions](../../plan/pending/a-name-belongs-to-a-namespace.md). The owner made the model on 2026-12-29 and 2026-12-30. It takes the place of the small numbers such as `wrap₄₁₂`. It is only in the first two pictures. |
+| An edit loses no edit | [an edit loses no edit of another agent](../../plan/pending/an-edit-loses-no-edit-of-another-agent.md). When two agents change the same definition, the second edit must not take the first one away with no message. It lands before the versions of the definitions. It is only in the first two pictures. |
 | Small merge | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md) |
 | Team | [a team has a common program](../../plan/pending/a-team-has-a-common-program.md) |
 | Results | [the test results go with a version](../../plan/pending/the-test-results-go-with-a-version.md) |
@@ -130,11 +132,11 @@ These plans are outside of the roadmap.
 | Profile | [a profile names the functions that cost time and memory](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md) |
 | Check on all processors | [the check of a program uses all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md) |
 | Less garbage | [the compiler makes less garbage](../../plan/pending/the-compiler-makes-less-garbage.md) |
-| Land on GitHub | [the tests of a land run on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md) |
+| Land on GitHub | [the tests of a land run on GitHub](../../plan/done/the-tests-of-a-land-run-on-github.md) |
 | Limits of the tests | [the tests have a limit for one file and for one job](../../plan/pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md) |
 | Kept answers of a test request | [the holder keeps the answers of a test request](../../plan/pending/the-holder-keeps-the-answers-of-a-test-request.md): the second request for the same test needs about 2 s in place of 10 to 16 s |
 | A test makes only the code that it calls | [a test makes only the machine code that it calls](../../plan/pending/a-test-makes-only-the-machine-code-that-it-calls.md). The owner opened it again on 2026-12-29: the first edit of the whole editor after a load needed 163 s, and its two tests used 445 of 154,642 codes. Step 2 is on `main`, and only a setting of the tests turns it on. With it, this edit needs 41 s of the processors in place of 455 s. |
-| Faster build | [a build copies what did not change](../../plan/pending/a-build-copies-what-did-not-change.md): a build of the whole editor after a small change needs at most 2 s in place of 8 s. Step 1, the probe, is done: 75 of 100 real edits need no new search, and the question which answers changed needs 0.67 s. The owner approved the start of step 2 on a branch. |
+| Faster build | [a build copies what did not change](../../plan/pending/a-build-copies-what-did-not-change.md). Steps 1 to 3 are done: a build after a small change needs 52 to 80 % fewer instructions, and it gives the same bytes as a complete build. Step 4, the known places of the code, needs a word of the owner. |
 | Tests of Julia | [the tests of Julia measure the language](../../plan/pending/the-tests-of-julia-measure-the-language.md) |
 | Simple forms | [a program keeps the simple forms of Julia](../../plan/pending/a-program-keeps-the-simple-forms-of-julia.md) |
 | Loop over an array | [a loop over an array is as fast as in Julia](../../plan/pending/a-loop-over-an-array-is-as-fast-as-in-julia.md) |
@@ -208,7 +210,9 @@ those of `main`.
 | on `main` | outside of the pictures | Done: a `set` runs only the tests that a change reaches. A `set` that no test reaches needs 1.4 s in the store with all platform tests of the editor. It needed 60 to 71 s before. |
 | `memory-joined` | Own memory 2, Kept answers of a test 2, Profile 4 | Built, and it waits for its place: a block with a memory of its own that goes away in one step at its end, the kept answers of a test, and the list of the values that stay alive. |
 | on `main` | Profile 3 and 4 | Done: `giulia profile --memory` names the functions that take the memory, and a server writes a profile of its own. In the first check of the whole editor, 42 % of all bytes are short parts of texts. The list of the values that stay alive is a proposal. |
-| `missing-and-empty-union` | More code of Julia 4 | Built on the branch: `missing`, and `Union{}` as a type and as a value. |
+| `missing-and-empty-union` | More code of Julia 4 | Built on the branch: `missing`, and `Union{}` as a type and as a value. The owner decided on 2026-12-30 that a test with `===` and the only value of a type tells the type of the variable. |
+| `edit-own-program` | An edit loses no edit 1 to 3 | Written on the branch. Its test fails on `main` in all six cases and passes with the repair. |
+| `task-storage` | E5, part 1 | In work since 2026-12-30. |
 | on `main` | Shared answers 5 and 1 | Done: the sorted rows of the table that names the readers, and the probe. Copies of the process check the whole editor at most 3.6 times faster with 8 processors, and the limit was 4. The owner decided on 2026-12-27 that threads with one memory do this work, and not copies. A probe with limits comes first, and it does not wait for the open arenas. |
 | on `main` | Own memory 1 | Done: a model of the rules, which 1.5 million random programs did not break, and a small C program for the times. There, 8 threads with own memories are 4.7 times as fast as 8 threads with one memory and one search. A search on many threads would take most of this gain away, so the owner decides after the new measurement. |
 | on `main` | D5 | Done: `rename`, `set`, `merge` and `uses` find each use of a field, also on a value of an open type. |
@@ -236,16 +240,18 @@ those of `main`.
 | on `main` | Matrices 1; A5; outside of the pictures | Done: ten branches of the language in one land. A struct takes a number as a type parameter, such as `Point{2,Int}`. A rule works without brackets, as in `sum(x * x for x in items)`. `_` is a name that nobody reads. The library has the dates and times of Julia. Two closures of one place are equal. A form that is missing is an exception that a `catch` can take. A `set` that checks the whole ProjecturEd again needs 247 s in place of 478 s, and `compare` gives short answers. It also has the repairs of 29 faults. |
 | on `main` | Simple forms 3 | `a ? b : c`, `if`, `try`, `begin` and `let` can be a value, as in Julia. One expression behind `=` or `->` is the value of a function, and a block of lines gives a value only with `return`. Step 2, a function without `return`, is out of the plan. |
 | on `main` | A5, E4 | Done: `asyncmap`, `shell_escape` and `count_processors`, which is `Sys.CPU_THREADS` of Julia. |
+| on `main` | Faster build 2 and 3 | Done: a build takes over the texts, the names and the list of the functions that did not change. Three kinds of builds need 75, 80 and 52 % fewer instructions. |
+| on `main` | A5, E4 | Done: `Semaphore`, `flush` for each stream, a loop over `ENV`, a `Ref` of a function, a range of bytes such as `UInt8('A'):UInt8('Z')`, and `eachline` of a connection in an instance. |
+| on `main` | No Julia 5 | Done: 830 more tests of the server are programs of Giulia. A conversion makes the others, and nobody writes them again by hand. |
 | on `main` | E3 | Done: a test with tasks has a clock of its own, `rand` gives the numbers of Julia from a seed that the test knows, each test has a temporary folder, and a test runs again only when a file that it read changed. A file can stay open, with `open`, `read`, `peek`, `write` and `seek` of Julia. Step 4, the processes, comes next. |
 | `old-value-list` | Update of a live program 3 | Built on the branch: the list of the old values. An instance with 5 million values stops for 7 ms in place of 255 ms. It waits for its place in the queue. |
 | `store-identifier` | Copy 2 | At rest: it gives the small number of a thing a store of its own, and the plan of the names removes the small numbers. The plan says which part of it stays. |
 | `definition-versions` | Names and versions 1 and 2 | The probe is done: in 18.5 % of the commits of ProjecturEd with code, somebody uses a word that is new in another module, so the owner decided that an edit moves the link itself. Step 2 is in work: each definition has the number of its version, `giulia versions` lists them, and `show --version` prints an older one. |
 | `choose-by-tuple-parts` | A2, part 6.2 | Built, and it waits for its place: a call selects its method by the types in a tuple that only the run knows. DataFrames.jl needs it. |
-| `build-copies-parts` | Faster build 2 and 3 | Built, and it waits for its place: a build after a small change needs 52 to 80 % fewer instructions. |
 | `new-code-in-a-program` | New code in a program 1 to 3 | Built, and it waits for its place: a program runs a new expression with given values. |
 | `late-code-for-each-test` | A test makes only the code that it calls 3 | Built. Its last measures are open. |
-| `marks-without-copies` | Less garbage 2 | In work: the first place is built, and one `set` of the compiler makes 12 % less garbage. The owner decides about three more places. |
-| `jobs-share-one-build` | Limits of the tests 2 | Built: the jobs of a land share one build. The owner decides how many jobs a land can use. |
+| `marks-without-copies` | Less garbage 2 | In work: four of the places are built. With the first one, a `set` of the compiler makes 12 % less garbage. The gain of the others is not measured yet. |
+| `jobs-share-one-build` | Limits of the tests 2 | Built: the jobs of a land share one build. The owner decided on 2026-12-30 that a land can use at most 40 test jobs of 10 minutes. A proof run at GitHub is next. |
 | on `main` | E6 | The design is approved: an instance keeps its tasks between two requests, all on one thread. It comes before the threads of E5, and the commands that its first part needs are on `main` now. |
 | on `main` | All processors 2 | Done: the probe. Copies of the process make the check of a large program at most 2.7 times faster, and the goal was 4 times. One processor must do 37.5 % of the work. The probe also found that a `set` checks a new text two times. Threads do step 3 now, by the plan "Shared answers". |
 | `simple-code-probe` | outside of the pictures | Built on the branch: step 1 of a new plan, "the code gets shorter and loses nothing". 2,245 short tests have a shorter form, and the machine code of the server is equal. |

@@ -342,11 +342,14 @@ differs_in_name((_, expected, result)) = replace(expected[2], "Base.OneTo{" => "
     end
 end
 
-"Calls with a range of `Int32`, with its places, and with values of an open type."
-const SMALL_RANGE_CALLS = [[replace(call, "T" => "Int32") for call in
+"Calls with a range of `Int32` or `UInt8`, with its places, and with values of an open type. The last ones go to the ends of the two types."
+const SMALL_RANGE_CALLS = [[replace(call, "T" => type) for type in ("Int32", "UInt8") for call in
                             ("T(2):T(5)", "typeof(T(2):T(5))", "length(T(2):T(5))", "length(T(5):T(2))", "isempty(T(3):T(2))", "last(T(3):T(1))", "typeof(length(T(1):T(2)))", "collect(T(2):T(4))", "collect(T(4):T(2))", "(T(2):T(5))[3]",
                              "typeof((T(2):T(5))[3])", "(T(2):T(5))[5]", "(T(2):T(5))[0]", "T(3) in T(2):T(5)", "6 in T(2):T(5)", "first(T(2):T(5))", "open_value(T(2)):open_value(T(4))", "open_value(T(2):T(5))[2]", "sum_items(T(1):T(100))",
-                             "sum_items(open_value(T(250):T(255)))", "T(2):T(3) == T(2):T(3)", "[2, 3] == T(2):T(3)", "reverse(T(2):T(4)) == [4, 3, 2]")]; "sum_items(Int32(2147483646):Int32(2147483647))"; "length(Int32(-2147483648):Int32(2147483647))"]
+                             "sum_items(open_value(T(250):T(255)))", "T(2):T(3) == T(2):T(3)", "[2, 3] == T(2):T(3)", "reverse(T(2):T(4)) == [4, 3, 2]",
+                             "T(5):T(2)", "T(1) in T(2):T(5)", "T(6) in T(2):T(5)", "T(3) in T(5):T(2)", "300 in T(2):T(5)", "open_value(T(3)) in open_value(T(2):T(5))", "open_value(T(6)) in T(2):T(5)")];
+                           ["sum_items(Int32(2147483646):Int32(2147483647))", "length(Int32(-2147483648):Int32(2147483647))", "sum_items(0x00:0xff)", "length(0x00:0xff)", "collect(0xff:0xff)", "0xff:0x00", "0x00 in 0x00:0xff",
+                            "[make_small(c) for c in 0x3f:0x7c]"]; ["string(count_inside($first, $last))" for (first, last) in ("0x41" => "0x5a", "0x5a" => "0x41", "0x00" => "0xff", "0xff" => "0xff", "0x00" => "0x00")]]
 
 const SMALL_RANGE_TEXT = """
     function open_value(value)::Any
@@ -359,9 +362,24 @@ const SMALL_RANGE_TEXT = """
         end
         return total
     end
+    function make_small(c::UInt8)::UInt8
+        if c in UInt8('A'):UInt8('Z')
+            return c + 0x20
+        end
+        return c
+    end
+    function count_inside(first::UInt8, last::UInt8)::Int
+        found = 0
+        for c in 0x00:0xff
+            if c in first:last
+                found = found + 1
+            end
+        end
+        return found
+    end
     """
 
-@testset "a range of `Int32` gives what that of stock Julia gives" begin
+@testset "a range of `Int32` or `UInt8` gives what that of stock Julia gives" begin
     @test compare_bodies(RANGE_LIBRARY, SMALL_RANGE_TEXT, write_body.(SMALL_RANGE_CALLS)) == []
 end
 
@@ -382,7 +400,7 @@ end
 @testset "the compiler knows the type of the result" begin
     calls = [("Int", "1:value", "UnitRange{Int}"), ("Int", "1:value:9", "StepRange{Int,Int}"), ("Char", "value:'z'", "StepRange{Char,Int}"), ("Vector{Int}", "eachindex(value)", "OneTo{Int}"), ("Vector{String}", "value[2:end]", "Vector{String}"),
              ("String", "value[2:end]", "String"), ("String", "value[end:-1:1]", "String"), ("Tuple{Int,Char}", "value[1:1]", "Tuple"), ("UnitRange{Int}", "value[2:end]", "UnitRange{Int}"), ("UnitRange{Int}", "first(value)", "Int"), ("StepRange{Char,Int}", "last(value)", "Char"), ("OneTo{Int}", "reverse(value)", "StepRange{Int,Int}"),
-             ("UnitRange{Int}", "collect(value)", "Vector{Int}")]
+             ("UnitRange{Int}", "collect(value)", "Vector{Int}"), ("UInt8", "0x01:value", "UnitRange{UInt8}"), ("UInt8", "value in 0x41:0x5a", "Bool"), ("UInt8", "collect(0x01:value)", "Vector{UInt8}")]
     program = ask_about(string(RANGE_LIBRARY, "\n", join("function f_$index(value::$type)\n return $call\nend\n" for (index, (type, call, _)) in enumerate(calls))))
     @test find_errors(program) == []
     @test [string(get_answer(program, Compiler.ASK_RESULT_TYPE, "f_$index($type)")) for (index, (type, _, _)) in enumerate(calls)] == last.(calls)

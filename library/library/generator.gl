@@ -164,7 +164,7 @@ function fold_rule₉₄₅₈(join::F, measure::G, rule::R, init)::Any where {F
     if init === use_first_item
         next = iterate(rule)
         if next === nothing
-            return fold_empty(measure, join, rule)
+            throw(ArgumentError(NO_ITEMS))
         end
         return fold_later_items(join, measure, rule, next[2], measure(next[1]))
     end
@@ -218,6 +218,18 @@ function sum₈₂₆₅(rule::R; init = use_first_item)::Any where {R<:Computed
     return add_results(identity, rule, init)
 end
 
+# `(x for x in range)` gives the items of the range themselves, so its sum is that of the range, as in Julia.
+function sum₈₂₆₅(rule::Generator{I,typeof(identity)};
+                 init = use_first_item)::Any where {T<:Union{Int,Int32,UInt8},
+        I<:AbstractUnitRange{T}}
+    if isempty(rule.iter)
+        return add_results(identity, rule, init)
+    elseif init === use_first_item
+        return sum(rule.iter)
+    end
+    return init + sum(rule.iter)
+end
+
 function sum₈₂₆₅(change::F, rule::R; init = use_first_item)::Any where {F, R<:ComputedItems}
     return add_results(change, rule, init)
 end
@@ -227,32 +239,40 @@ function add_results₉₄₆₁(change::F, rule::R, init)::Any where {F, R}
         return fold_rule(add_numbers, change, rule, init)
     end
     next = iterate(rule)
-    if next === nothing
-        return widen_number(fold_empty(change, +, rule))
-    end
-    return fold_later_items(+, change, rule, next[2], widen_number(change(next[1])))
-end
-
-# The value of a rule without items. Julia knows it only when no function of the rule changes the items, and for `max` only when the items are a list and not a rule.
-function fold_empty₉₆₃₈(change::C, join::F, rule::Generator{I,G})::Any where {C, F, I, G}
-    if rule.f === identity && join !== max
-        return fold_empty(change, join, rule.iter)
+    if next !== nothing
+        return fold_later_items(+, change, rule, next[2], widen_number(change(next[1])))
+    elseif change === identity
+        return add_nothing(rule)
     end
     throw(ArgumentError(NO_ITEMS))
 end
 
-function fold_empty₉₆₃₈(change::C, join::F, rule::Filter{G,I})::Any where {C, F, G, I}
-    if join !== max
-        return fold_empty(change, join, rule.itr)
+# The sum of a rule without items. It is known only when no function changes the items, and when they are numbers.
+function add_nothing₉₄₆₂(rule::Generator{I,F})::Any where {I, F}
+    if rule.f === identity
+        return add_nothing(rule.iter)
     end
     throw(ArgumentError(NO_ITEMS))
 end
 
-function fold_empty₉₆₃₈(change::C, join::F, rule::R)::Any where {C, F, R<:ComputedItems}
-    if has_item_type(R) && join !== max
-        return mapreduce_empty(change, join, eltype(R))
+function add_nothing₉₄₆₂(rule::Filter{F,I})::Any where {F, I}
+    return add_nothing(rule.itr)
+end
+
+function add_nothing₉₄₆₂(rule::R)::Any where {R<:ComputedItems}
+    if has_item_type(R)
+        return find_zero(eltype(R))
     end
     throw(ArgumentError(NO_ITEMS))
+end
+
+function add_nothing₉₄₆₂(items::A)::Any where {A}
+    return find_zero(eltype(items))
+end
+
+# Julia has the type of the items of a tuple from its type. Here the parts give it, and an empty tuple gives no type.
+function add_nothing₉₄₆₂(items::T)::Any where {T<:Tuple}
+    return find_zero(eltype([item for item in items]))
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ a set and a dictionary

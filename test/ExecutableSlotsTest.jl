@@ -699,7 +699,7 @@ const LIBRARY_SOURCES = [
         "    for key in keys\n        println(name_kind(key))\n    end", "settruefalseSet(Any[<5>])\nsmall\n")]
 
 # A list from a rule without brackets is a value of the library too. Its functions need more groups, whose methods of `length` and `show` an open call selects.
-const RULE_LIBRARY = string(LIBRARY, "\n", join(map(read_library_group, ["generator.gl", "iterator.gl", "sum.gl", "fold.gl", "view.gl", "range.gl", "type.gl", "reference.gl"]), "\n"))
+const RULE_LIBRARY = string(LIBRARY, "\n", join(map(read_library_group, ["generator.gl", "iterator.gl", "sum.gl", "view.gl", "range.gl", "type.gl", "reference.gl"]), "\n"))
 const RULE_SOURCE = ("a rule without brackets", "values = Any[Small(3), 2, \"a\"]\n    println(join((name_kind(value) for value in values if value !== 2), \" \"), \" \", sum(x * x for x in 1:3), \" \", collect(x for x in values if x isa Int))\n" *
         "    rules = Any[(Small(x + y) for x in 1:2 for y in 1:x), Dict(string(x) => Small(x) for x in 1:2)]\n    for value in rules[1]\n        print(name_kind(value), value, \" \")\n    end\n    println(name_kind(rules[2]), rules[2][\"2\"])",
      "small another 14 [2]\nsmall<2> small<3> small<4> dictionary<2>\n")

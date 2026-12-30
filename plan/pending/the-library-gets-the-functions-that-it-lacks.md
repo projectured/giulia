@@ -225,7 +225,6 @@ lacks, with the number of methods that wait for each name, gave the order. These
 **What is not there:**
 
 - **`zero` and `one` of an own type of numbers.** Julia calls its constructor. The language does not change an `Int` into an own type yet, so the run stops there. A program can write a method of `zero` for its type.
-- **`max` and `min` of texts, characters, symbols and tuples.** They take only numbers, so `extrema(["b", "a"])` throws a `MethodError`, as `maximum(["b", "a"])` did before.
 - **`mapreduce(abs, +, UInt8[])`** and its like, because `abs` has no method for a `UInt8`. `float(Number)`, `float(Real)` and `bswap` of a float throw a `MethodError`.
 - **The size of a terminal.** `displaysize(stdout)` gives 24 and 80 when the variables are not set, also in a terminal.
 - **`skipmissing` and `nonmissingtype`** wait for the branch with `missing`.
@@ -257,22 +256,34 @@ On the local branch `own-iterators` above `escape-keywords`, for a program with 
 
 - [x] **`any`, `all`, `count`, `minimum`, `maximum`, `extrema`, `sum`, `foldl`, `reduce` and `mapreduce`** take a set, the keys and the values of a dictionary, the parts of `eachsplit`, a range, a text, and a value of the program
   that has only a method of `iterate`. Each one has one general method beside those for a list and a tuple.
-- [x] **`sum(abs, Int[])`** is 0, as in Julia. It threw an `ArgumentError` before.
+- [x] **A set, the values of a dictionary or a list without items** gives the value of Julia: `reduce(+, Set{Int}())` is 0, `reduce(*, "")` is an empty text, `sum(abs, Int[])` is 0, and `sum(())` throws an `ArgumentError`.
 - [x] **`items[places]`, `collect(items)` and `asyncmap(f, items)`** take a list whose `length` has an open result type.
+- [x] **`identity`** has no result type. Its general code checked the result, and this check brought the print of each exception into the executable. `sort` of a list calls `identity` for each item, so a small
+  executable with `sort` has 405 KB in place of 551 KB.
 - [x] **The comparison with stock Julia:** 801 calls with known and with open values, also of a number and of `nothing`, which no loop or no fold takes. The differences are in the list below.
 
-**What is not there:** `max` and `min` take only numbers, and no `UInt8`. So `maximum(length, eachsplit(text))` works, and `maximum(eachsplit(text))` and `maximum("plan")` throw a `MethodError`. A program can not write a method of `eltype` or of
-`Base.IteratorSize`. `foldr` takes a list or a tuple. The items of a dictionary have the order in which the program added them, so `foldl(-, keys(entries))` can differ from Julia.
+**What is not there:** `max` and `min` take no `UInt8`. A program can not write a method of `eltype` or of `Base.IteratorSize`. `foldr` takes a list or a tuple. A rule without items throws an `ArgumentError` in
+`reduce(+, rule)`, `foldl(*, rule)` and `sum(abs, rule)`. The items of a dictionary have the order in which the program added them, so `foldl(-, keys(entries))` can differ from Julia.
 
-**A call with a known wrong type is no error of the edit any more,** because each of these functions has a method for any value. The exact code of the call decides:
+**A call with a known wrong type is no error of the edit any more,** because each of these functions has a method for any value. The exact code of the call decides: `sum(person)` of a struct without `iterate`,
+`maximum(nothing)`, `any(test, 5)`, `any(sizes)` and `count(sizes)` with a `Vector{Int}` get a warning. The warning names the place and says that the run stops there.
 
-- `sum(person)` of a struct without `iterate`, `maximum(nothing)` and `any(test, 5)` get a warning, which names the loop and says that the run stops there.
-- `any(sizes)`, `all(sizes)` and `count(sizes)` with a `Vector{Int}` get no warning. They call `identity(item)`, and `identity(value)` has an open result, so the exact code does not know that the item is no `Bool`. The run throws
-  the `TypeError` of Julia. `all(identity, sizes)` had no warning before either. A function with a type parameter, such as `keep(value::T)::T where {T}`, gets the warning.
+**The cost:** An executable with a value of a known type keeps its size in each fold: at most 0.8 % more. An open value costs more, because each collection can come. The table has the bytes of a small
+executable with one call.
 
-**The cost:** the load needs 0.23 % more than `escape-keywords`. An executable with a list or a tuple of a known type keeps its size, also with `items[places]` and `collect(items)`. An open value costs more, because each
-collection can come: `maximum(value)` 545 KB in place of 419 KB, `sum(value)` 591 KB in place of 541 KB, `reduce(+, value)` 607 KB in place of 546 KB, and `any(test, value)` 534 KB in place of 524 KB. Most of this is the
-loop over an open value, which an executable pays once.
+| Call with an open value | before | now | |
+| --- | --- | --- | --- |
+| `reduce(+, value)` | 440,097 | 580,257 | +31.8 % |
+| `reduce(*, value)` | 446,881 | 585,441 | +31.0 % |
+| `foldl(-, value)` | 434,273 | 568,225 | +30.8 % |
+| `foldr(-, value)` | 434,081 | 439,201 | +1.2 % |
+| `sum(value)` | 560,225 | 581,281 | +3.8 % |
+| `sum(abs, value)` | 544,993 | 570,657 | +4.7 % |
+| `minimum(value)`, `maximum(value)` | 546,401 | 566,305 | +3.6 % |
+| `any(isodd, value)`, `all(isodd, value)` | 540,065 | 551,073 | +2.0 % |
+
+The first three rows have the print of an exception of an unknown type, 107 KB, which each executable has one time. A `for` over an open value brings it too, because the loop of a `Channel` can throw such an exception. So
+these rows cost 1 to 3.4 % in a program that has such a loop already.
 
 ## Outside of this list
 

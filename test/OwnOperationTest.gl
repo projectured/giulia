@@ -1,0 +1,584 @@
+# Own methods of the functions and operators of the language, such as `==(Color, Color)`: what an edit of them compiles, which tests it runs again, and which functions an error in one of
+# them blocks.
+
+function show_method_edit(server::TestServer, text::String)::String
+    return show_edit_work(server, "set", String[], text)
+end
+
+# The tests that an answer calls blocked.
+function list_blocked_tests(answer::String)::String
+    tests = String[]
+    for line in split_at_text(answer, "{\"test\": \"test_")
+        if has_text_part(line, "()\", \"error_in\"")
+            push!(tests, get_text_part(line, 1, find_text_place(line, "()", 1) - 1))
+        end
+    end
+    return join_texts(tests, " ")
+end
+
+const OWN_OPERATION_PROGRAM = """
+    struct Color
+        red::Int
+        blue::Int
+    end
+
+    struct Order
+        color::Color
+    end
+
+    struct Stack
+        items::Vector{Int}
+    end
+
+    function make_color(red::Int)
+        return Color(red, 1)
+    end
+
+    function test_same()
+        return make_color(1) == Color(1, 1)
+    end
+
+    function test_red()
+        return make_color(3).red == 3
+    end
+
+    function test_number()
+        return 1 + 1 == 2
+    end
+
+    function test_other()
+        return [make_color(1)] != [make_color(2)]
+    end
+    """
+
+function test_edit_of_own_operation()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(set_main(server, OWN_OPERATION_PROGRAM), ["\"passed\": 4"])
+    # No test uses the length of a `Stack`, and the length of an array stays the one of the language.
+    check_text(show_method_edit(server, "function Base.length(stack::Stack)\n    return length(stack.items)\nend"), "0 0 ")
+    # The first own `==` of two colors is the one of `test_same`, and `!=` of two arrays in `test_other` calls it too.
+    check_text(show_method_edit(server, "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red\nend"), "3 2 ")
+    check_text(show_method_edit(server, "function Base.:(==)(a::Color, b::Color)\n    return a.blue == b.blue\nend"), "3 2 test_other")
+    # A test through the fallback of `<` reads the own `isless`.
+    check_text(show_method_edit(server, "function Base.isless(a::Color, b::Color)\n    return a.red < b.red\nend\nfunction test_before()\n    return make_color(1) < make_color(2)\nend"), "3 1 test_other")
+    check_text(show_method_edit(server, "function Base.isless(a::Color, b::Color)\n    return a.red > b.red\nend"), "2 1 test_before test_other")
+    end_test_server(server)
+    return true
+end
+
+const OPEN_COMPARISON_PROGRAM = """
+    function compare_open(a::Any, b::Any)::Bool
+        return a < b
+    end
+    function read_open(items::Any, places::Any)
+        return items[places]
+    end
+    function test_tuples()
+        return compare_open((1, "a"), (2, "a"))
+    end
+    function test_texts()
+        return compare_open("a", "b")
+    end
+    function test_numbers()
+        return compare_open(1, 2)
+    end
+    function test_known()
+        return isless((1, "a"), (2, "a"))
+    end
+    function test_places()
+        return length(read_open([1, 2], [1])) == 1
+    end
+    function test_place()
+        return read_open([1, 2], 1) == 1
+    end
+    """
+
+function check_missing_comparisons(answer::String)
+    check_parts(answer, ["\"slot\": \"test_known()\", \"line\": 2, \"message\": \"`isless` needs two numbers or two characters", "\"passed\": 2,"])
+    check_number(length(split_at_text(answer, "Giulia has no")), 3)
+end
+
+# Each edit runs one test: the one whose call takes the method. The result of a test that ended because the language lacks an operation stays until then.
+function test_method_for_values_of_language()
+    declares(outside_effect)
+    server = make_test_server()
+    check_missing_comparisons(change_main(server, "set", ["--all"], OPEN_COMPARISON_PROGRAM))
+    for edit in [["isless(a::Tuple, b::Tuple)\n    return length(a) == 2", "2 1 test_places test_texts test_tuples"], [":<(a::Tuple, b::Tuple)\n    return length(a) == 2", "5 1 test_places test_texts"],
+                 [":<(a::Tuple, b::Tuple)\n    return length(a) == 3", "2 1 test_places test_texts test_tuples"], ["isless(a::String, b::String)\n    return ncodeunits(a) == 1", "3 1 test_places test_tuples"],
+                 ["isless(a::String, b::String)\n    return ncodeunits(a) == 2", "2 1 test_places test_texts test_tuples"], ["getindex(items::Vector{Int}, places::Vector{Int})\n    return [items[places[1]]]", "3 1 test_texts test_tuples"],
+                 ["getindex(items::Vector{Int}, places::Vector{Int})\n    return Int[]", "2 1 test_places test_texts test_tuples"]]
+        check_text(show_method_edit(server, combine_texts(["function Base.", edit[1], "\nend"])), edit[2])
+    end
+    # The language computes a call that this method takes too.
+    check_parts(change_main(server, "set", ["--all"], "function Base.isless(a::Union{Tuple,Real}, b::Union{Tuple,Real})\n    return true\nend"), ["keeps its meaning"])
+    # Without the methods, each call has its first answer again.
+    for method in ["getindex(Vector{Int}, Vector{Int})", "isless(String, String)", "<(Tuple, Tuple)"]
+        change_main(server, "delete", [method, "--all"], "")
+    end
+    check_missing_comparisons(change_main(server, "delete", ["isless(Tuple, Tuple)", "--all"], ""))
+    end_test_server(server)
+    return true
+end
+
+const ONE_VALUE_COMPARISON_PROGRAM = """
+    struct Waiting <: Function
+        x::Any
+    end
+    function (waiting::Waiting)(value)
+        return value == waiting.x
+    end
+    struct Opposite <: Function
+        sign::Bool
+        test::Function
+    end
+    function (opposite::Opposite)(value)
+        return opposite.test(value)::Bool == opposite.sign
+    end
+    function call_with(f, value)
+        return f(value)
+    end
+    function test_number()
+        return (==(2))(1 + 1)::Bool
+    end
+    function test_text()
+        return (==("a"))("a")::Bool
+    end
+    function test_open()
+        return call_with(call_with(==, 3), 3)::Bool
+    end
+    function test_opposite()
+        return (!isodd_number)(2)::Bool
+    end
+    function isodd_number(x::Int)
+        return rem(x, 2) == 1
+    end
+    function test_two()
+        return 1 + 1 == 2 && !(1 == 2)
+    end
+    """
+
+function make_waiting_method(body::String, type::String)::String
+    return combine_texts(["function Base.:(==)(value", type, ")\n    return Waiting(", body, ")\nend\n"])
+end
+
+function make_opposite_method(sign::String)::String
+    return combine_texts(["function Base.:!(test::Function)\n    return Opposite(", sign, ", test)\nend\n"])
+end
+
+# A comparison with one value, such as `==(2)`, runs only the tests that call the method.
+function test_comparison_with_one_value()
+    declares(outside_effect)
+    server = make_test_server()
+    # Without the methods, a call with a known count is an error, and a call of a value throws in the run.
+    check_parts(set_main(server, ONE_VALUE_COMPARISON_PROGRAM), ["there is no method ==(Int); the language compares two values", "there is no method !(typeof(isodd_number)); the opposite of a function"])
+    both = combine_texts([make_waiting_method("value", ""), make_opposite_method("false")])
+    check_parts(change_good(server, "main", "set", String[], both), ["\"passed\": 5"])
+    # A method for `Int` takes the calls with an `Int`, and the comparisons of two values stay.
+    check_text(show_method_edit(server, make_waiting_method("value + 1", "::Int")), "4 2 test_number test_open")
+    # The results from before the edit are kept.
+    check_text(show_edit_work(server, "delete", ["==(Int)"], ""), "0 0 ")
+    check_text(show_method_edit(server, make_waiting_method("nothing", "")), "5 3 test_number test_open test_text")
+    check_text(show_method_edit(server, make_opposite_method("true")), "2 1 test_number test_open test_opposite test_text")
+    check_text(show_method_edit(server, both), "0 0 ")
+    # An own method for one struct leaves the call with a value of another type without a method.
+    change_main(server, "delete", ["==(Any)"], "")
+    color = combine_texts(["struct Color\n    red::Int\nend\n", make_waiting_method("value.red", "::Color"), "function test_open()\n    return call_with(call_with(==, Color(3)), 3)::Bool\nend\n"])
+    check_text(show_method_edit(server, color), "5 1 ")
+    check_parts(set_main(server, "function test_open()\n    return call_with(call_with(==, 3), 3)::Bool\nend\n"), ["Giulia has no `==` of `Int64` with 1 value yet, and Julia has one", "\"passed\": 2"])
+    end_test_server(server)
+    return true
+end
+
+const HASHED_VALUES_PROGRAM = """
+    struct Color
+        red::Int
+    end
+    struct Point
+        x::Int
+    end
+    function has_one_hash(a, b)
+        return hash(a) == hash(b)
+    end
+    function is_same(a, b)
+        return isequal(a, b)
+    end
+    function test_color()
+        return has_one_hash(Color(1), Color(1)) && !has_one_hash(Color(1), Color(2))
+    end
+    function test_point()
+        return has_one_hash(Point(1), Point(1))
+    end
+    function test_same()
+        return is_same(Color(1), Color(1)) && !is_same(Color(1), Color(2))
+    end
+    function test_same_point()
+        return is_same(Point(1), Point(1))
+    end
+    """
+
+# A new equality of a struct runs the tests that hash its values.
+function test_equality_and_hash()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(change_good(server, "main", "set", String[], HASHED_VALUES_PROGRAM), ["\"passed\": 4"])
+    equality = "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red\nend"
+    answer = set_main(server, equality)
+    check_parts(answer, ["no method fits the call hash(Color, UInt64)", "\"ran_count\": 2}"])
+    check_text(list_field_values(answer, "test"), "test_color()")
+    check_text(show_method_edit(server, "function Base.hash(color::Color, seed::UInt64)\n    return hash(color.red, seed)\nend"), "3 1 ")
+    check_text(show_method_edit(server, "function Base.hash(color::Color, seed::UInt64)\n    return hash(1, seed)\nend"), "2 1 test_color")
+    # `isequal` calls the own `==` until the struct has an own `isequal`, which hashes nothing.
+    check_text(show_method_edit(server, "function Base.isequal(a::Color, b::Color)\n    return true\nend"), "3 1 test_color test_same")
+    # A call with an exact type has the error at the edit.
+    check_text(show_method_edit(server, "function hash_color(color::Color)\n    return hash(color)\nend"), "0 0 test_color test_same")
+    check_parts(change_main(server, "delete", ["hash(Color, UInt64)"], ""),
+                ["there is no method hash(Color, UInt64), and two equal values need one hash: the program has the method ==(Color, Color)"])
+    end_test_server(server)
+    return true
+end
+
+const OPEN_EQUALITY_PROGRAM = """
+    function is_equal(a, b)
+        return a == b
+    end
+    function is_same(a, b)
+        return isequal(a, b)
+    end
+    function get_hash(a)
+        return hash(a)
+    end
+    function test_equal()
+        return is_equal(1, 1.0)
+    end
+    function test_same()
+        return is_same(1, 1.0)
+    end
+    function test_hash()
+        return get_hash(1) == get_hash(1.0)
+    end
+    function test_sum()
+        return 1 + 1 == 2
+    end
+    """
+
+# What `test --all` says about the count of the tests that pass.
+function check_passed_count(server::TestServer, count::Int)
+    check_number(read_number_field(ask_server(server, ["test", "main", "--all"]), "passed"), count)
+end
+
+function check_self_call(answer::String, has_error::Bool)
+    if has_text_part(answer, "a fault in the server") || has_error != has_text_part(answer, "==(Box{#1}, Box{#1}) calls itself and has no written result type")
+        error(answer)
+    end
+end
+
+# The run selects a method with a type parameter for a value of an open type. A `Box` can lie in a `Box`, so an own `==` that compares the values can call itself, and it needs a written
+# result type. Each `isequal` gives a `Bool` and each `hash` a `UInt64`.
+function check_open_equality(method::String, head::String, body::String, result::String, blocked_count::Int, question::String)::Bool
+    server = make_test_server()
+    text = combine_texts(["function ", head, " where {T}\n    return ", body, "\nend\n"])
+    # The method comes with a second edit, after the program ran, and then in one edit with the program.
+    check_parts(change_good(server, "main", "set", String[], combine_texts(["struct Box{T}\n    value::T\nend\n", OPEN_EQUALITY_PROGRAM])), ["\"passed\": 4"])
+    check_self_call(set_main(server, text), blocked_count > 0)
+    check_passed_count(server, 4 - blocked_count)
+    change_good(server, "main", "delete", [method], "")
+    check_passed_count(server, 4)
+    for name in ["is_equal(Any, Any)", "is_same(Any, Any)", "get_hash(Any)"]
+        change_main(server, "delete", [name], "")
+    end
+    check_self_call(set_main(server, combine_texts([text, OPEN_EQUALITY_PROGRAM])), blocked_count > 0)
+    check_passed_count(server, 4 - blocked_count)
+    # Two different arrays with equal numbers are equal only with the own method.
+    change_good(server, "main", "set", String[],
+                combine_texts(["function ", head, result, " where {T}\n    return ", body, "\nend\nfunction test_box()\n    return ", question, "\nend\n"]))
+    check_passed_count(server, 5)
+    change_good(server, "main", "delete", [method], "")
+    check_passed_count(server, 4)
+    end_test_server(server)
+    return true
+end
+
+function test_equality_with_type_parameter()
+    declares(outside_effect)
+    return check_open_equality("==(Box{#1}, Box{#1})", "Base.:(==)(a::Box{T}, b::Box{T})", "a.value == b.value", "::Bool", 2, "is_equal(Box([1]), Box([1]))")
+end
+
+function test_isequal_with_type_parameter()
+    declares(outside_effect)
+    return check_open_equality("isequal(Box{#1}, Box{#1})", "Base.isequal(a::Box{T}, b::Box{T})", "isequal(a.value, b.value)", "::Bool", 0, "is_same(Box([1]), Box([1]))")
+end
+
+function test_hash_with_type_parameter()
+    declares(outside_effect)
+    return check_open_equality("hash(Box, UInt64)", "Base.hash(a::Box{T}, seed::UInt64)", "hash(a.value, seed)", "::UInt64", 0, "get_hash(Box([1])) == get_hash(Box([1]))")
+end
+
+const SAME_NAMES_PROGRAM = """
+    struct Name
+        text::String
+        other
+    end
+    function is_same(a, b)
+        return isequal(a, b)
+    end
+    function is_other(a, b)
+        return !isequal((a, 1), b)
+    end
+    function is_known(a)
+        return isequal(a, 1)
+    end
+    function find_same(items::Vector{Any}, value)
+        return any(item -> isequal(item, value), items)
+    end
+    function test_same()
+        return is_same(Name("a", 1), Name("a", 1)) && is_other(1, 2) && is_known(1.0) && find_same(Any[2, "a"], "a")
+    end
+    function test_sum()
+        return 1 + 1 == 2
+    end
+    """
+
+const ANY_ITEM = "function any(test, items::Vector{Any})::Bool\n    for item in items\n        if test(item)::Bool\n            return true\n        end\n    end\n    return false\nend\n"
+
+function make_name_equality(type::String, value::String)::String
+    return combine_texts(["function Base.:(==)(a::Name, b::Name)", type, "\n    return ", value, "\nend\n"])
+end
+
+# An error in an own equality blocks the functions that compare a value of an open type.
+function test_error_in_own_equality()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], combine_texts([ANY_ITEM, SAME_NAMES_PROGRAM]))
+    circle = "==(Name, Name) calls itself and has no written result type"
+    for equality in [["a.txt == b.text", "a.text == b.text", "Name has no field txt"], ["a.other == b.other", "a.other == b.other", circle], ["isequal(a.other, b.other)", "isequal(a.other, b.other)", circle]]
+        answer = set_main(server, make_name_equality("", equality[1]))
+        check_parts(answer, [equality[3]])
+        check_parts(ask_server(server, ["show", "main", "==(Name, Name)"]), [equality[1]])
+        check_passed_count(server, 1)
+        change_good(server, "main", "set", String[], make_name_equality("::Bool", equality[2]))
+        check_passed_count(server, 2)
+        if has_text_part(answer, "a fault in the server")
+            error(answer)
+        end
+    end
+    end_test_server(server)
+    return true
+end
+
+const OWN_LOOP_PROGRAM = """
+    abstract type Items end
+    struct Stack <: Items
+        values::Vector{Int}
+    end
+    struct Countdown <: Items
+        first::Int
+    end
+    function Base.iterate(stack::Stack, state::Int = 1)
+        if state > length(stack.values)
+            return nothing
+        end
+        return (stack.values[state], state + 1)
+    end
+    function Base.iterate(countdown::Countdown)
+        return iterate(countdown, countdown.first)
+    end
+    function Base.iterate(countdown::Countdown, state::Int)
+        if state == 0
+            return nothing
+        end
+        return (state, state - 1)
+    end
+    function add_stack(stack::Stack)
+        sum = 0
+        for item in stack
+            sum = sum + item
+        end
+        return sum
+    end
+    function add_items(items::Items)
+        sum = 0
+        for item in items
+            sum = sum + item
+        end
+        return sum
+    end
+    function find_last(countdown::Countdown)
+        last = 0
+        for step in countdown
+            last = step
+        end
+        return last
+    end
+    function test_stack()
+        return add_stack(Stack([1, 2, 3])) == 6
+    end
+    function test_countdown()
+        return add_items(Countdown(3)) == 6
+    end
+    function test_array()
+        sum = 0
+        for item in [1, 2, 3]
+            sum = sum + item
+        end
+        return sum == 6
+    end
+    """
+
+function make_stack_step(item::String, step::Int)::String
+    return combine_texts(["function Base.iterate(stack::Stack, state::Int = 1)\n    if state > length(stack.values)\n        return nothing\n    end\n    return (", item, ", state + ", make_number_text(step), ")\nend\n"])
+end
+
+# An edit of `iterate` runs the tests with a loop over its values.
+function test_edit_of_iterate()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(change_good(server, "main", "set", String[], OWN_LOOP_PROGRAM), ["\"passed\": 3"])
+    check_text(show_method_edit(server, make_stack_step("stack.values[state]", 2)), "1 1 test_stack")
+    check_text(show_method_edit(server, "function Base.iterate(countdown::Countdown, state::Int)\n    if state == 1\n        return nothing\n    end\n    return (state, state - 1)\nend"), "1 1 test_countdown test_stack")
+    # Another type of the element is an error in the loop.
+    check_parts(set_main(server, make_stack_step("string(stack.values[state])", 1)), ["`+` needs two numbers, it gets Int and String"])
+    # A new method is the more special one for a value whose type only the run knows.
+    check_text(show_method_edit(server, combine_texts([make_stack_step("stack.values[state]", 1), "struct Short <: Items\nend\nfunction Base.iterate(short::Short)\n    return nothing\nend\n",
+                                                      "function test_short()\n    return add_items(Short()) == 0\nend"])), "5 1 test_countdown")
+    # A loop uses the methods of both calls.
+    for method in ["iterate(Countdown)", "iterate(Countdown, Int)"]
+        check_parts(ask_server(server, ["uses", "main", method]), ["for step in countdown"])
+    end
+    # The deletion of a method that a loop needs is an error of the loop.
+    check_parts(change_main(server, "delete", ["iterate(Stack, Int)"], ""), ["there is no method iterate(Stack); `for` calls it for the first element, so write `Base.iterate`"])
+    end_test_server(server)
+    return true
+end
+
+const LAST_INDEX_PROGRAM = """
+    struct Steps <: AbstractVector{Int}
+        last::Int
+    end
+    function Base.getindex(steps::Steps, place::Int)
+        return place * 10
+    end
+    function Base.lastindex(steps::Steps)
+        return steps.last
+    end
+    function open_value(value)::Any
+        return value
+    end
+    function test_known()
+        return Steps(3)[end] == 30
+    end
+    function test_before()
+        return Steps(3)[end - 1] == 20
+    end
+    function test_open()
+        return open_value(Steps(3))[end] == 30
+    end
+    function test_array()
+        return [1, 2, 3][end] == 3
+    end
+    """
+
+# An edit of `lastindex` runs the tests with an `end` in an index of its values.
+function test_edit_of_lastindex()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(change_good(server, "main", "set", String[], LAST_INDEX_PROGRAM), ["\"passed\": 4"])
+    check_text(show_method_edit(server, "function Base.lastindex(steps::Steps)\n    return steps.last + 1\nend"), "4 3 test_before test_known test_open")
+    check_parts(ask_server(server, ["uses", "main", "lastindex(Steps)"]), ["test_known", "test_before"])
+    check_parts(change_main(server, "delete", ["lastindex(Steps)"], ""), ["an `end` in an index needs an array, a text or a value with a method of `Base.lastindex`, Steps gives Steps"])
+    end_test_server(server)
+    return true
+end
+
+const OWN_SIGN_PROGRAM = """
+    struct Turn
+        angle::Int
+    end
+    function call_with(f, first, second)
+        return f(first, second)
+    end
+    function double(x::Int)
+        return x * 2
+    end
+    function test_turn()
+        return (Turn(1) ∘ Turn(2)).angle == 3
+    end
+    function test_open()
+        return (call_with(∘, Turn(1), Turn(2))::Turn).angle == 3
+    end
+    function test_pipe()
+        return (3 |> double)::Int == 6
+    end
+    function test_text()
+        return ("a" |> ncodeunits)::Int == 1
+    end
+    function test_two()
+        return 1 + 1 == 2
+    end
+    """
+
+function make_compose_method(body::String)::String
+    return combine_texts(["function Base.:∘(first::Turn, second::Turn)\n    return ", body, "\nend\n"])
+end
+
+function make_pipe_method(body::String, type::String)::String
+    return combine_texts(["function Base.:|>(value", type, ", f)\n    return ", body, "\nend\n"])
+end
+
+# An edit of a method of `∘` or `|>` runs only the tests that call it.
+function test_edit_of_sign_without_method_of_language()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(set_main(server, OWN_SIGN_PROGRAM), ["there is no method ∘(Turn, Turn); `f ∘ g` needs a method of the program", "there is no method |>(Int, typeof(double)); `value |> f` needs a method of the program"])
+    sum = make_compose_method("Turn(first.angle + second.angle)")
+    check_parts(change_good(server, "main", "set", String[], combine_texts([sum, make_pipe_method("f(value)", "")])), ["\"passed\": 5"])
+    check_text(show_method_edit(server, make_compose_method("Turn(first.angle - second.angle)")), "3 2 test_open test_turn")
+    # A method for `Int` takes the one call with an `Int`, and after its end the results from before the edit are kept.
+    check_text(show_method_edit(server, combine_texts([sum, make_pipe_method("0", "::Int")])), "2 1 test_pipe")
+    check_text(show_edit_work(server, "delete", ["|>(Int, Any)"], ""), "0 0 ")
+    check_text(show_method_edit(server, make_pipe_method("1", "")), "3 2 test_pipe")
+    for reference in ["∘", "Base.:∘", "Base.:(∘)", "∘(Turn, Turn)", "Base.:(∘)(Turn, Turn)"]
+        check_parts(ask_server(server, ["show", "main", reference]), ["function Base.:(∘)(first::Turn, second::Turn)"])
+    end
+    end_test_server(server)
+    return true
+end
+
+# An error in an own operation blocks its callers, and names its definition.
+function test_error_in_own_operation()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], OWN_OPERATION_PROGRAM)
+    check_parts(set_main(server, "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.green\nend"),
+                ["\"blocked\": [{\"test\": \"test_other()\", \"error_in\": \"==(Color, Color)\"}, {\"test\": \"test_same()\", \"error_in\": \"==(Color, Color)\"}]"])
+    check_parts(change_good(server, "main", "set", String[], "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red\nend"), ["\"passed\": 4"])
+    # The error of a method that the program does not have is in the caller.
+    set_main(server, combine_texts(["function Base.isless(a::Color, b::Color)\n    return a.red < b.red\nend\nfunction is_first(a::Color, b::Color)\n    return a < b || a >= b\nend\n",
+                                    "function test_first()\n    return is_first(make_color(1), make_color(2))\nend"]))
+    check_parts(change_main(server, "delete", ["isless"], ""), ["\"test\": \"test_first()\", \"error_in\": \"is_first(Color, Color)\""])
+    check_parts(ask_server(server, ["show", "main", "is_first"]), ["isless(Color, Color)"])
+    end_test_server(server)
+    return true
+end
+
+function make_color_methods(equal_field::String, order_field::String)::String
+    return combine_texts(["function Base.:(==)(a::Color, b::Color)\n    return a.", equal_field, " == b.red\nend\nfunction Base.isless(a::Color, b::Color)\n    return a.", order_field, " < b.red\nend\n"])
+end
+
+# An error in an own comparison blocks each comparison of open values that can reach it. `<=` is `(a < b) | (a == b)`, and the elements of two arrays can be colors.
+function test_error_in_comparison_of_open_values()
+    declares(outside_effect)
+    server = make_test_server()
+    texts = ["struct Color\n    red::Int\nend\n", make_color_methods("red", "red")]
+    for comparison in [["equal", "a == b"], ["equal_number", "a == 1"], ["equal_list", "a == [1, 2]"], ["different", "a != b"], ["less", "a < b"], ["less_equal", "a <= b"],
+                       ["greater", "a > b"], ["greater_equal", "a >= b"], ["greater_number", "a > 1"], ["before", "isless(a, b)"]]
+        name = comparison[1]
+        push!(texts, combine_texts(["function compare_", name, "(a, b)\n    return ", comparison[2], "\nend\nfunction test_", name, "()\n    return compare_", name, "(1, 2) isa Bool\nend\n"]))
+    end
+    check_text(list_blocked_tests(set_main(server, combine_texts(texts))), "")
+    check_text(list_blocked_tests(set_main(server, make_color_methods("green", "red"))), "different equal equal_list greater_equal less_equal")
+    check_text(list_blocked_tests(set_main(server, make_color_methods("red", "green"))), "before greater greater_equal greater_number less less_equal")
+    check_text(list_blocked_tests(set_main(server, make_color_methods("red", "red"))), "")
+    end_test_server(server)
+    return true
+end
