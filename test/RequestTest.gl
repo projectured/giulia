@@ -159,6 +159,18 @@ function test_request_gives_its_value_and_its_variables()
         RequestCase("point", "arguments: point; value: Point; results: -")]) == ""
 end
 
+# A name with a type is a use of the variable, as the name alone is.
+function test_request_gets_a_variable_that_it_names_with_a_type()
+    return find_wrong_request([
+        RequestCase("total::Int", "arguments: total; value: Int; results: -"),
+        RequestCase("(point::Point).x + total::Int", "arguments: total, point; value: Int; results: -"),
+        RequestCase("total = total::Int + 1", "arguments: total; value: Int; results: total::Int"),
+        RequestCase("table.rows[total::Int] = 2", "arguments: table, total; value: Int; results: -"),
+        RequestCase("length([() -> total::Int])", "arguments: total; value: Int; results: -"),
+        RequestCase("total = 2\ntotal::Int", "arguments: -; value: Int; results: total::Int"),
+        RequestCase("length([total -> total::Int + 1])", "arguments: -; value: Int; results: -")]) == ""
+end
+
 # A first assignment at the top level gives a variable another type.
 function test_request_gives_a_variable_another_type_with_a_first_assignment()
     return find_wrong_request([
@@ -202,6 +214,53 @@ function test_request_without_a_value_gives_none()
         RequestCase("if total > 0\n    total = 2\nend", "arguments: total; value: none; results: total::Int"),
         RequestCase("for index in 1:3\n    last = index\nend", "arguments: -; value: none; results: -"),
         RequestCase("add_row!(table, 5)", "arguments: table; value: none; results: -")]) == ""
+end
+
+# The last statement `test ? value : other` or `(statement; value)` gives the request the value of the path that the run takes.
+function test_request_gives_the_value_of_the_path()
+    return find_wrong_request([
+        RequestCase("total > 2 ? 1 : 2", "arguments: total; value: Int; results: -"),
+        RequestCase("total > 2 ? total : nothing", "arguments: total; value: Union{Nothing,Int}; results: -"),
+        RequestCase("total > 2 ? sum_rows(table) : total", "arguments: table, total; value: Int; results: -"),
+        RequestCase("(x = total; x + 1)", "arguments: total; value: Int; results: x::Int"),
+        RequestCase("(add_row!(table, 5); total > 2 ? 1.5 : 2.5)", "arguments: table, total; value: Float64; results: -"),
+        RequestCase("(total;)", "arguments: total; value: Int; results: -"),
+        RequestCase("(x = total)", "arguments: total; value: Int; results: x::Int"),
+        RequestCase("total > 2 ? (x = 1) : (x = 2)", "arguments: total; value: Int; results: x::Int"),
+        RequestCase("total > 2 ? error(\"no\") : 2", "arguments: total; value: Int; results: -"),
+        RequestCase("total > 2 ? 1 : \"a\"", "1: one path gives Int, the other one gives String; give a variable with a written type its value in each path")]) == ""
+end
+
+# A `let` at the end of a request gives its value. Its variables are no variables of the instance, also when they have the name of one.
+function test_request_takes_a_let()
+    return find_wrong_request([
+        RequestCase("let x = total\n    x + 1\nend", "arguments: total; value: Int; results: -"),
+        RequestCase("let total = \"a\"\n    total\nend", "arguments: -; value: String; results: -"),
+        RequestCase("let total = total\n    total = 5\n    total\nend", "arguments: total; value: Int; results: -"),
+        RequestCase("let x = 1\n    add_row!(table, x)\nend", "arguments: table; value: none; results: -"),
+        RequestCase("y = let x::Float64 = 1.5\n    x\nend\ny", "arguments: -; value: Float64; results: y::Float64"),
+        RequestCase("let\n    total = 5\nend", "arguments: total; value: Int; results: total::Int"),
+        RequestCase("let\n    local x = total\n    x\nend", "arguments: total; value: Int; results: -")]) == ""
+end
+
+# The variables at the top of a request stay in the instance, so a `local` there makes none.
+function test_request_refuses_a_local_at_its_top()
+    message = "makes a new variable of a function, a loop, a `let` or a `try`; it stands there one time, before each other use of x, and no argument has this name"
+    return find_wrong_request([
+        RequestCase("local x = 1\nx", combine_texts(["1: `x = 1`: `local x` ", message])),
+        RequestCase("if total > 0\n    local x\nend", combine_texts(["2: `x`: `local x` ", message])),
+        RequestCase("for index in 1:3\n    local x = index\nend", "arguments: -; value: none; results: -")]) == ""
+end
+
+# A path whose call gives no value gives `nothing`, and a request whose each path gives `nothing` has no value.
+function test_request_takes_a_call_without_a_value_at_the_end_of_a_path()
+    return find_wrong_request([
+        RequestCase("total > 2 ? add_row!(table, 5) : add_row!(table, 6)", "arguments: table, total; value: none; results: -"),
+        RequestCase("total > 2 ? add_row!(table, 5) : nothing", "arguments: table, total; value: none; results: -"),
+        RequestCase("total > 2 ? println(total) : nothing", "arguments: total; value: none; results: -"),
+        RequestCase("total > 2 ? add_row!(table, 5) : 1", "arguments: table, total; value: Union{Nothing,Int}; results: -"),
+        RequestCase("total > 2 ? error(\"no\") : error(\"yes\")", "arguments: total; value: none; results: -"),
+        RequestCase("(sum_rows(table); add_row!(table, 5))", "arguments: table; value: none; results: -")]) == ""
 end
 
 # A request that ends with a throw, or whose each path ends with `error`, gives no value.

@@ -53,6 +53,7 @@ compiler/CFunction.gl
 compiler/CMemory.gl
 compiler/ScopedValue.gl
 compiler/PlacedValue.gl
+compiler/BlockValue.gl
 compiler/Command.gl
 compiler/Description.gl
 compiler/SelectionCode.gl
@@ -109,6 +110,7 @@ server/CodeBlock.gl
 server/CallTable.gl
 server/FrameSizes.gl
 server/Code.gl
+server/LateCode.gl
 server/WaitingCalls.gl
 server/ProgramOutput.gl
 server/AnswerList.gl
@@ -119,6 +121,7 @@ server/LostField.gl
 server/BranchRule.gl
 server/MergeAnswer.gl
 server/MergeReport.gl
+server/QueryPart.gl
 server/QueryAnswer.gl
 server/ProgramRun.gl
 server/Explanation.gl
@@ -127,11 +130,13 @@ server/FactsAnswer.gl
 server/SavedOrigins.gl
 server/SaveAnswer.gl
 server/LoadAnswer.gl
-server/KeptBuild.gl
+server/OwnStoreBuild.gl
 server/Collect.gl
 server/ComputedTables.gl
 server/Seed.gl
 server/ExecutableSlots.gl
+server/KeptBuild.gl
+server/KeptSlots.gl
 server/Build.gl
 server/FaultPlace.gl
 server/BranchAnswer.gl

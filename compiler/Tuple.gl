@@ -7,9 +7,14 @@
 #
 # In `Tuple{Int,Vararg{String}}`, the last part repeats: a value has an `Int` and then any number of texts. `Tuple` is the type of each tuple without names, and one text
 # with `Tuple{Vararg{Any}}`. Only the run knows the count of the parts of such a type, so it is an open type, and a value of it is one pointer.
+#
+# `Tuple{Vararg{T,N}}`, which is `NTuple{N,T}`, has the type parameter `N` as the count of the part that repeats. It stands only in a definition. When `N` is a number, the type is
+# the one with so many parts, and when `N` is open, it is `Tuple{Vararg{T}}`.
 
 const TUPLE_TYPE_START = "Tuple{"
 const REPEATED_PART_NAME = "Vararg"
+# The most parts that a count in a type can give a tuple, as in `NTuple{100,Int}`.
+const COUNTED_PART_LIMIT = 100
 
 # Whether a type is that of a tuple whose count of parts the compiler knows. The parts can have names.
 function is_tuple_type(names::TextTable, type::Int)
@@ -60,6 +65,36 @@ function make_repeated_part(names::TextTable, type::Int)
     return get_number!(names, combine_texts(["Vararg{", get_text(names, type), "}"]))
 end
 
+# The part that repeats as often as `count` says: a type parameter, an unknown type that stands for one, or a number. A count that can be each number is no count.
+function make_counted_part(names::TextTable, type::Int, count::Int)
+    if count == NAME_ANY || is_limit(names, count)
+        return make_repeated_part(names, type)
+    end
+    return get_number!(names, combine_texts(["Vararg{", get_text(names, type), ",", get_text(names, count), "}"]))
+end
+
+# The count in the braces of a part that repeats, or 0 for `Vararg{Int}`.
+function get_part_count(names::TextTable, part::Int)
+    parts = get_type_arguments(names, part)
+    if length(parts) == 2
+        return parts[2]
+    end
+    return 0
+end
+
+# How often a part repeats, when the text has a number that a tuple can have, or -1.
+function get_known_count(names::TextTable, part::Int)
+    count = get_part_count(names, part)
+    if count == 0 || !is_digit(get_byte(get_text(names, count), 1))
+        return -1
+    end
+    number = read_whole_text(get_text(names, count))
+    if number > COUNTED_PART_LIMIT
+        return -1
+    end
+    return number
+end
+
 # The type of the variable of an argument: `Tuple{Vararg{Cell}}` for `cells::Cell...`, which has the type `Vararg{Cell}` in the slot of its method, and the type itself
 # for each other argument.
 function get_variable_type(names::TextTable, type::Int)
@@ -88,11 +123,20 @@ function get_value_type(names::TextTable, types::Vector{Int}, place::Int)
     return types[place]
 end
 
-# The type of a tuple with some parts in its braces. The last one can be the part that repeats.
+# The type of a tuple with some parts in its braces. The last one can be the part that repeats. `Vararg{Int,2}` is two parts.
 function make_tuple_type(names::TextTable, types::Vector{Int})
     texts = String[]
     for type in types
-        push!(texts, get_text(names, type))
+        count = -1
+        if is_repeated_part(names, type)
+            count = get_known_count(names, type)
+        end
+        if count < 0
+            push!(texts, get_text(names, type))
+        end
+        for index in 1:count
+            push!(texts, get_text(names, get_type_arguments(names, type)[1]))
+        end
     end
     if length(texts) == 1 && texts[1] == "Vararg{Any}"
         return NAME_TUPLE
@@ -104,16 +148,19 @@ end
 mutable struct TupleParts
     types::Vector{Int}                       # the types before the part that repeats
     repeated::Int                            # the type of the part that repeats, or 0
+    count::Int                               # the type parameter that says how often it repeats, or 0
 end
 
 function read_tuple_parts(names::TextTable, type::Int)
     if type == NAME_TUPLE
-        return TupleParts(Int[], NAME_ANY)
+        return TupleParts(Int[], NAME_ANY, 0)
     end
-    parts = TupleParts(get_type_arguments(names, type), 0)
+    parts = TupleParts(get_type_arguments(names, type), 0, 0)
     count = length(parts.types)
     if count > 0 && is_repeated_part(names, parts.types[count])
-        parts.repeated = get_type_arguments(names, pop!(parts.types))[1]
+        repeated = pop!(parts.types)
+        parts.repeated = get_type_arguments(names, repeated)[1]
+        parts.count = get_part_count(names, repeated)
     end
     return parts
 end
@@ -228,10 +275,12 @@ function is_tuple_subtype(program::Program, type::Int, other::Int)::Bool
     return parts.repeated == 0 || is_subtype(program, parts.repeated, others.repeated)
 end
 
-# Whether tuples with the parts `others` can have each count of parts that those with `parts` have.
+# Whether tuples with the parts `others` can have each count of parts that those with `parts` have. A type parameter as a count is one count that nobody knows here.
 function fits_part_count(parts::TupleParts, others::TupleParts)
     if others.repeated == 0
         return parts.repeated == 0 && length(parts.types) == length(others.types)
+    elseif others.count != 0
+        return parts.count == others.count && length(parts.types) == length(others.types)
     end
     return length(parts.types) >= length(others.types)
 end

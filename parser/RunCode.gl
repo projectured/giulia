@@ -482,7 +482,28 @@ function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
         add_code_text!(writer, combine_texts([" = ", value, "\n"]))
         write_kept_place!(writer, variable)
         add_code_text!(writer, value)
-    elseif head == "for" || head == "while" || head == "&&" || head == "||" || is_path_end(code)
+    elseif head == "let" && count == 2
+        write_code_let_head!(writer, code.args[1])
+        write_kept_body!(writer, variable, "", code.args[2])
+        add_code_text!(writer, "end")
+    elseif head == "local" && count > 0 && has_code_head(code.args[count], "=")
+        # The value of `local a, b = 1` is that of its last right side.
+        if count > 1
+            others = Any[]
+            for index in 1:(count - 1)
+                push!(others, code.args[index])
+            end
+            write_code_form!(writer, Code(code.head, others))
+            add_code_text!(writer, "\n")
+        end
+        assignment = code.args[count]::Code
+        value = write_named_value!(writer, variable, assignment.args[2])
+        add_code_text!(writer, "local ")
+        write_code_argument!(writer, assignment.args[1])
+        add_code_text!(writer, combine_texts([" = ", value, "\n"]))
+        write_kept_place!(writer, variable)
+        add_code_text!(writer, value)
+    elseif head == "for" || head == "while" || head == "local" || head == "&&" || head == "||" || is_path_end(code)
         write_code_form!(writer, code)
     else
         refuse_new_definition(code)
@@ -572,7 +593,7 @@ end
 function has_branches(code::Any)
     if code isa Code
         head = string(code.head)
-        return head == "if" || head == "try" || head == "block" || (head == "&&" || head == "||")
+        return head == "if" || head == "try" || head == "block" || head == "let" || head == "&&" || head == "||"
     end
     return false
 end
@@ -591,7 +612,7 @@ function is_only_value(code::Any)
         end
         return false
     end
-    for name in ["block", "toplevel", "if", "for", "while", "try", "&&", "||", "=", "macrocall", "return", "break", "continue"]
+    for name in ["block", "toplevel", "if", "for", "while", "try", "let", "local", "&&", "||", "=", "macrocall", "return", "break", "continue"]
         if head == name
             return false
         end

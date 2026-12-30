@@ -75,7 +75,7 @@ function add_loop_variables!(variables::Vector{Int}, part::Node)
     end
 end
 
-# Add the variables of each closure and of each list from a rule in a node, and those of each definition in the call of a macro.
+# Add the variables of each closure, of each list from a rule, of each `let` and of each `local` in a node, and those of each definition in the call of a macro.
 function add_inner_variables!(variables::Vector{Int}, names::TextTable, node::Node)
     if node.kind == NODE_CLOSURE
         for name in collect_closure_variables(names, node, Int[])
@@ -96,9 +96,33 @@ function add_inner_variables!(variables::Vector{Int}, names::TextTable, node::No
             part = part.children[2].children[1]
         end
         collect_variables!(variables, names, part.children[1])
+    elseif node.kind == NODE_LET
+        for variable in get_new_variables(node)
+            add_new_names!(variables, names, variable)
+        end
+        collect_value_names!(variables, names, node)
+        collect_variables!(variables, names, node.children[2])
+    elseif node.kind == NODE_LOCAL
+        collect_local_names!(variables, names, node)
     end
     for child in node.children
         add_inner_variables!(variables, names, child)
+    end
+end
+
+# Add the names of a new variable of a `let` or of a `local`.
+function add_new_names!(variables::Vector{Int}, names::TextTable, variable::Node)
+    for name in list_new_names(names, variable)
+        add_name!(variables, name)
+    end
+end
+
+# Add the names that the values of a `let` assign, as in `let size = (count = 3)`. They are variables of the `let`, as those that its block assigns.
+function collect_value_names!(variables::Vector{Int}, names::TextTable, node::Node)
+    for variable in get_new_variables(node)
+        if variable.kind == NODE_ASSIGNMENT
+            collect_variables!(variables, names, variable.children[2])
+        end
     end
 end
 
@@ -274,6 +298,7 @@ function add_restriction_uses!(uses::Vector{Use}, names::TextTable, node::Node)
     end
 end
 
+# Add the uses in a part of a definition. `variables` are the variables that the part sees. A `local` adds its names up to the end of the scope that it stands in.
 function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, variables::Vector{Int})
     if node.kind == NODE_EMPTY_ARRAY
         add_type_uses!(uses, names, node.children[1], variables)
@@ -321,6 +346,22 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
             add_type_uses!(uses, names, node.children[2], variables)
         end
         collect_block_uses!(uses, names, node.children[3], collect_closure_variables(names, node, variables))
+        return
+    elseif node.kind == NODE_LET
+        inner = copy(variables)
+        collect_value_names!(inner, names, node)
+        for variable in get_new_variables(node)
+            add_new_variable_uses!(uses, names, variable, inner)
+        end
+        collect_variables!(inner, names, node.children[2])
+        collect_block_uses!(uses, names, node.children[2], inner)
+        return
+    elseif node.kind == NODE_LOCAL
+        # The value of a `local` sees no older variable or thing with the name.
+        collect_local_names!(variables, names, node)
+        for variable in node.children
+            add_new_variable_uses!(uses, names, variable, variables)
+        end
         return
     elseif has_written_type(node)
         collect_block_uses!(uses, names, node.children[2], variables)
@@ -399,8 +440,31 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         collect_block_uses!(uses, names, node.children[1], inner)
         return
     end
-    for child in node.children
-        collect_block_uses!(uses, names, child, variables)
+    for index in 1:length(node.children)
+        count = length(variables)
+        collect_block_uses!(uses, names, node.children[index], variables)
+        if is_scope_part(node, index)
+            # The variables of each `local` in this scope end here.
+            while length(variables) > count
+                pop!(variables)
+            end
+        end
+    end
+end
+
+# Add the uses in the value and in the type of a new variable of a `let` or of a `local`, and then its names. A value sees the variables before it, and a local function sees itself too.
+function add_new_variable_uses!(uses::Vector{Use}, names::TextTable, variable::Node, variables::Vector{Int})
+    if variable.kind == NODE_ASSIGNMENT
+        collect_block_uses!(uses, names, variable.children[2], variables)
+    end
+    if has_written_type(variable)
+        add_type_uses!(uses, names, variable.children[3], variables)
+    elseif variable.kind == NODE_TYPED_NAME
+        add_type_uses!(uses, names, variable.children[1], variables)
+    end
+    add_new_names!(variables, names, variable)
+    if variable.kind == NODE_CLOSURE
+        collect_block_uses!(uses, names, variable, variables)
     end
 end
 

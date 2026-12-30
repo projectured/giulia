@@ -14,6 +14,20 @@ function Base.write(io::ByteList, byte::UInt8)
     return 1
 end
 
+# An output with a `flush` of its own.
+mutable struct CountedOutput <: IO
+    count::Int
+end
+
+function flush(io::CountedOutput)::Int
+    io.count = io.count + 1
+    return io.count
+end
+
+function flush_any(io::IO)
+    return flush(io)
+end
+
 function open_any(value)
     return IOBuffer(value)
 end
@@ -33,7 +47,7 @@ end
 
 # The buffer of a `SubString` has another type in Julia.
 function describe_buffer(io)
-    return string(position(io), " ", eof(io), " ", isreadable(io), " ", iswritable(io))
+    return string(position(io), " ", eof(io), " ", isreadable(io), " ", iswritable(io), " ", bytesavailable(io))
 end
 
 function read_all(io::IOBuffer)
@@ -83,7 +97,16 @@ const READ_TEXTS = ["", "a", "one\ntwo\nthree", "héllo\r\nwörld x yes\r\n\n en
     append!(bodies, ["io = IOBuffer()\n count = write(io, $values)\n return string(count, take!(io))" for values in
                      ("'a', \"b\"", "\"a\", 1, 'c'", "Int32(3), \"abc\", Int32(2), [1.0f0, 2.0f0]", "UInt8(1), UInt8(2), UInt8(3), UInt8(4)", "1.5, :a, true, \"x\", 'y', UInt8[1], SubString(\"abc\", 2, 3)")])
     append!(bodies, ["list = ByteList(UInt8[])\n count = write(list, 'a', \"bc\", 1)\n return string(count, list.bytes)"])
-    @test compare_bodies(BUFFER_LIBRARY, BUFFER_TEXT, bodies) == []
+    @test compare_bodies(BUFFER_LIBRARY, BUFFER_TEXT, bodies; julia_head = "import Base: flush\n") == []
+end
+
+@testset "a `flush` of each output gives what it gives in stock Julia" begin
+    bodies = write_body.(["flush(IOBuffer())", "flush_any(IOBuffer(\"abc\"))", "flush(ByteList(UInt8[]))", "flush_any(ByteList(UInt8[]))", "flush(CountedOutput(4))", "flush_any(CountedOutput(4))"])
+    push!(bodies, "io = IOBuffer()\n write(io, \"abc\")\n flush(io)\n return string(position(io), bytesavailable(io), String(take!(io)))")
+    @test compare_bodies(BUFFER_LIBRARY, BUFFER_TEXT, bodies; julia_head = "import Base: flush\n") == []
+    # Only the language knows the output inside. Julia calls `flush` of this output.
+    program = compile_program(BUFFER_LIBRARY * "\n" * BUFFER_TEXT * write_runs(write_body.(["name_exception(() -> $name(IOContext(IOBuffer(), :limit => true)))" for name in ("flush", "flush_any")])))
+    @test [result.text for result in run_calls(program, ["run_1" => "", "run_2" => ""])] == fill("`flush` can not reach the output inside an `IOContext`; call it with this output", 2)
 end
 
 @testset "a buffer of a text or of bytes gives what stock Julia reads" begin
@@ -101,5 +124,5 @@ end
                                  "write_twice(\"abcdef\", 'é')", "write_twice(\"\", \"ab\")", "read_after_print(1.5)", "read_after_print(\"a\\nb\")", "read_after_print([1, 2])"]))
     append!(bodies, ["io = IOBuffer(\"abc\")\n first = take!(io)\n push!(first, UInt8(1))\n return string(first, read(io, String), take!(io))",
                      "io = IOBuffer(\"ab\")\n read(io, UInt8)\n try\n  read(io, Int32)\n catch exception\n  return string(typeof(exception), position(io))\n end\n return \"\""])
-    @test compare_bodies(BUFFER_LIBRARY, BUFFER_TEXT * readers, bodies) == []
+    @test compare_bodies(BUFFER_LIBRARY, BUFFER_TEXT * readers, bodies; julia_head = "import Base: flush\n") == []
 end

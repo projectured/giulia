@@ -137,8 +137,9 @@ this program, and reads from the store only what the holder does not have.
   whether the memory of its program can read this state (`is_program_current` in [OpenProgram.gl](../../../server/OpenProgram.gl)). A write asks in its transaction, and begins again. The process of the tests, the
   print for a commit in git and `explain` open the program again.
 - **The answer of an edit** is made in two parts ([EditAnswer.gl](../../../server/EditAnswer.gl)). `start_change_answer` says what changed and what is wrong now,
-  before the end of the transaction. So a fault in it changes nothing. It looks for the callers of each changed method. The callers of many methods with one name are the same functions, so the
-  search reads the answer about a function one time for all changes of the edit (`ReachedLists` in [Query.gl](../../../compiler/Query.gl)). `end_change_answer` runs the tests after the transaction, because a process of its own
+  before the end of the transaction. So a fault in it changes nothing. It looks for the callers of each changed method. The callers of many methods with one name read the same questions about this
+  name, so the search goes over them once for each name, and writes down what each one calls ([decision 320](../../design/architecture-decisions.md#320-the-search-for-callers-goes-over-the-readers-of-a-name-once)). `ReachedLists` in
+  [Query.gl](../../../compiler/Query.gl) has the callers of now, and `OldReachedLists` in [ShowAnswer.gl](../../../server/ShowAnswer.gl) those from before the edit. `end_change_answer` runs the tests after the transaction, because a process of its own
   reads the program from the store. This process also counts the tests of each open use that the change leaves behind. `merge` works in the same way. `merge` and `load` make the answer before their transaction when the branch only moves
   to a program that the store has.
 - **A check names its compiler.** A request that opens a program with another compiler checks it again
@@ -151,6 +152,10 @@ this program, and reads from the store only what the holder does not have.
   longest text first, and each copy takes the next function when it is ready
   ([decision 258](../../design/architecture-decisions.md#258-the-compile-processes-take-their-work-from-one-list)). The blocks go into the code file behind the last one, in the order of the request ([Code.gl](../../../server/Code.gl), [Llvm.gl](../../../server/Llvm.gl),
   [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl), [FrameSizes.gl](../../../server/FrameSizes.gl)).
+- **The late code of the tests.** With the variable [`GIULIA_LATE_CODE`](#the-variables-of-the-environment), a request makes only the data before the tests, and a test waits for a function at its first call
+  ([runtime.md](../runtime/runtime.md#the-late-code-of-a-test), [decision 309](../../design/architecture-decisions.md#309-a-test-can-wait-for-the-machine-code-of-a-function-and-set-names-only-a-missing-function-that-a-test-calls)). The request makes the compile processes before the run process. Each one
+  takes the next function that a test called, and writes its block into a file in memory. The request waits for the end of all these processes with one call of `poll`. When a compile process ends in a function, the request says that nobody can make this function, and starts another process. After the
+  last test, it writes the blocks into the code file, in its own order ([LateCode.gl](../../../server/LateCode.gl)).
 - **A function without machine code.** When LLVM refuses the code of a function, or the process of a copy ends in it, the copy ends. It wrote the place of
   each function before it compiled it, so the request knows the function with the fault. A new copy continues with the list. The good blocks stay in the store. A test that reaches the function is in `blocked`, the
   other tests run, and the first field of the answer about the tests is `error` with the name of the function. Each other request that needs the function ends with this fault
@@ -233,7 +238,8 @@ The text of a commit in git has `failed_before` and `removed_tests` too, in the 
 `giulia explain <branch> <method> --facts` gives the facts that the compiler has about a method
 ([decision 120](../../design/architecture-decisions.md#120-a-fact-of-a-method-is-yes-no-or-unknown-and-its-summary-names-the-step-of-the-method-that-is-the-cause)).
 The name can be a method, such as `'add(Vector{Int}, Int)'`, a function, which gives each of its methods, or a struct, which gives the methods that
-make it. A fact has the value `yes`, `no` or `unknown`:
+make it. A method with type parameters has an entry for each code that a run can reach now: `pass(Any) where {String}` when a call gives it a text, and `pass(Any) where {*}`, the
+[general code](../compiler/machine-code.md), when a call selects the method while the program runs. A fact has the value `yes`, `no` or `unknown`:
 
 | Fact | What a `yes` says |
 | --- | --- |
@@ -331,8 +337,8 @@ Four steps can break a condition:
   array of a struct that can not change belong to the value too.
 - **A call that gets such an array and can change it.** The summary of the called method says whether it can. The called method itself has no such step, because it does not know the list.
 
-For a struct with type parameters, the answer has `maintains(Box)`, or one entry for each type that has a condition of its own, as `maintains(Box{Int})`. A method with type parameters has its steps in each exact
-code, as `add!(Box, Any) where {Int}`.
+For a struct with type parameters, the answer has `maintains(Box)`, or one entry for each type that has a condition of its own, as `maintains(Box{Int})`. A method with type parameters has its steps in each code
+that a run can reach, as `add!(Box, Any) where {Int}`.
 
 The compiler does not follow an array that another method gives as its result, nor an array that a tuple, a closure or another struct holds. So the list of the steps can miss one that
 goes through such a value. The facts of a method count the condition: a method with such a step calls the condition, and `throws_nothing` has a `ConditionError` in its `types`. A run at the
@@ -366,6 +372,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | `GIULIA_PROFILE`, `GIULIA_MEMORY_PROFILE` | none | the whole path of a new folder for the samples of the time or of the memory of a server from `write-seed --profile` ([profile.md](../runtime/profile.md#the-profile-of-the-server)) |
 | `GIULIA_SEED` | random | for the tests: the random keys and numbers of an edit then are those of the server in Julia. The seed of an edit is the variable plus the count of the programs that the store made. |
 | `GIULIA_ORDER_SEED` | 0 | for the tests: a number above 0 mixes the order in which a request finds its answers. The answers and the store stay the same ([store.md](store.md)). |
+| `GIULIA_LATE_CODE` | none | for the tests: the largest number of missing functions that a request makes before the tests. With more, a test waits for each function at its first call, and the store gets only the functions that a test called. 0 gives each missing function late. Without the variable, a request makes all of them before the tests. |
 | `GIULIA_START_ROUND` | set by the server | the round of the first start of a clone. A person does not set it. |
 | `GIULIA_CLONE` | set by the start | the number of the process of the server, and the folder of the `giulia` that the person started. A value with another number has no effect. |
 
@@ -384,11 +391,13 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [OpenProgram.gl](../../../server/OpenProgram.gl) | makes the store ready when the server starts, and opens a program of it for a request |
 | [Library.gl](../../../server/Library.gl) | the libraries of C that a program calls, and their versions |
 | [Llvm.gl](../../../server/Llvm.gl), [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl), [FrameSizes.gl](../../../server/FrameSizes.gl), [Code.gl](../../../server/Code.gl) | the library of LLVM; the block of machine code out of an object file; the table of its calls; the sizes of its frames for an executable; the machine code of the functions of a program in the code file |
+| [LateCode.gl](../../../server/LateCode.gl) | the machine code that the server makes only when a test calls its function |
 | [WaitingCalls.gl](../../../server/WaitingCalls.gl) | the calls that waited when a run ended, with the expression of each one, for the answers |
 | [TestRun.gl](../../../server/TestRun.gl) | runs the tests of a program with the run process, and keeps their results |
 | [ShowAnswer.gl](../../../server/ShowAnswer.gl) | what the answers say about the definitions of a program: their names, their errors, what calls them, and which can not run |
 | [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |
-| [EditAnswer.gl](../../../server/EditAnswer.gl), [MergeAnswer.gl](../../../server/MergeAnswer.gl), [MergeReport.gl](../../../server/MergeReport.gl), [QueryAnswer.gl](../../../server/QueryAnswer.gl) | the edits of a branch; `merge`; `uses`, `list` and `compare` |
+| [EditAnswer.gl](../../../server/EditAnswer.gl), [MergeAnswer.gl](../../../server/MergeAnswer.gl), [MergeReport.gl](../../../server/MergeReport.gl) | the edits of a branch; `merge` |
+| [QueryPart.gl](../../../server/QueryPart.gl), [QueryAnswer.gl](../../../server/QueryAnswer.gl) | the part of a program that a query is about: names, groups, and what a definition reaches; the answers of `uses`, `list` and `compare` |
 | [LostField.gl](../../../server/LostField.gl) | the open uses, the texts and the symbols that an edit or a merge leaves behind when a struct loses the name of a field, with the number of their tests |
 | [ProgramRun.gl](../../../server/ProgramRun.gl), [Explanation.gl](../../../server/Explanation.gl) | the programs that run; `explain` |
 | [FactsAnswer.gl](../../../server/FactsAnswer.gl) | `explain --facts`: the facts of a method, each with its cause, and the steps that can break the condition of a struct |
@@ -397,8 +406,8 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [BranchMove.gl](../../../server/BranchMove.gl), [GitBranch.gl](../../../server/GitBranch.gl), [BranchSetting.gl](../../../server/BranchSetting.gl) | the lock and the list of the moves of a branch; the commits of the git branch that follows; `branch-settings` and `branches` |
 | [BranchRule.gl](../../../server/BranchRule.gl) | the setting `tests`: the candidate, and what its tests must show |
 | [Collect.gl](../../../server/Collect.gl), [ComputedTables.gl](../../../server/ComputedTables.gl) | `collect`; the computed tables of a store, in a new store and after another version of Giulia |
-| [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl), [ExecutableSlots.gl](../../../server/ExecutableSlots.gl) | the seed; an executable; which slots an executable has |
-| [OwnStore.gl](../../../server/OwnStore.gl), [KeptBuild.gl](../../../server/KeptBuild.gl) | the store of a program that compiles new code: how the program finds it, and which builds `collect` keeps ([executable.md](../runtime/executable.md#the-own-store-of-a-program)) |
+| [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl), [KeptBuild.gl](../../../server/KeptBuild.gl), [KeptSlots.gl](../../../server/KeptSlots.gl), [ExecutableSlots.gl](../../../server/ExecutableSlots.gl) | the seed; an executable; the parts that a build takes from an earlier one; when the list of the slots stays; which slots an executable has |
+| [OwnStore.gl](../../../server/OwnStore.gl), [OwnStoreBuild.gl](../../../server/OwnStoreBuild.gl) | the store of a program that compiles new code: how the program finds it, and which builds `collect` keeps ([executable.md](../runtime/executable.md#the-own-store-of-a-program)) |
 | [FaultPlace.gl](../../../server/FaultPlace.gl) | the names of the calls that waited at its fault, for `explain-fault` |
 | [BranchAnswer.gl](../../../server/BranchAnswer.gl) | `branch` and `delete-branch` |
 | [Keeper.gl](../../../server/Keeper.gl), [Server.gl](../../../server/Server.gl), [Holder.gl](../../../server/Holder.gl), [Instance.gl](../../../server/Instance.gl), [InstanceUpdate.gl](../../../server/InstanceUpdate.gl) | the keeper; the loop of the server; the holders; the instances; an update of an instance |
@@ -422,7 +431,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [RunCodeTest.jl](../../../test/RunCodeTest.jl) | a program takes the compiler from the branch `giulia-compiler` and runs new code: the values are those of stock Julia, an error leaves the program in work, and `build` refuses the compiler of another version |
 | [OwnStoreTest.jl](../../../test/OwnStoreTest.jl) | a program finds the store that built it, also after an edit, a new build and a `collect`, and it gives the reason when there is no store or another one |
 | [BranchRuleTest.jl](../../../test/BranchRuleTest.jl) | the setting `tests`: each command that moves a branch with an edit that passes and one that is refused, what the program before decides, and other requests, a `collect` and the end of the server during the tests |
-| [BuildTest.jl](../../../test/BuildTest.jl), [ExecutableSlotsTest.jl](../../../test/ExecutableSlotsTest.jl), [ExecutableTaskTest.jl](../../../test/ExecutableTaskTest.jl), [FaultPlaceTest.jl](../../../test/FaultPlaceTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; the functions that an executable has; an executable with tasks and files; the seed; the start of a clone; a clone whose server has an error, or whose first start ends early |
+| [BuildTest.jl](../../../test/BuildTest.jl), [KeptBuildTest.jl](../../../test/KeptBuildTest.jl), [ExecutableSlotsTest.jl](../../../test/ExecutableSlotsTest.jl), [ExecutableTaskTest.jl](../../../test/ExecutableTaskTest.jl), [FaultPlaceTest.jl](../../../test/FaultPlaceTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; the parts of the last build that the next one takes; the functions that an executable has; an executable with tasks and files; the seed; the start of a clone; a clone whose server has an error, or whose first start ends early |
 
 The random comparison `kills` ends the processes of a holder at each place, alone or two at the same time. The random comparisons `servers`, `store` and `exchange` compare this server with the server in Julia
 ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).

@@ -335,9 +335,13 @@ const REFERENCE_PROGRAM = """
         add_one!(count)
         holder = Holder(Ref{Union{Nothing,Vector{String}}}(nothing))
         holder.names[] = [text]
+        # The place takes a function of its own that names a variable of this method.
+        later = Ref{Any}(nothing)
+        later[] = () -> length(text)
         same = count
         parts = [describe(count[]), describe(length(holder.names[]::Vector{String})), describe(count_tokens()), describe(count_tokens(tokens = Ref(3))), describe(same === count),
-                 describe(Ref(3) === Ref(3)), describe(count isa Ref), describe(count isa Ref{Int}), describe(count isa Ref{Cint})]
+                 describe(Ref(3) === Ref(3)), describe(count isa Ref), describe(count isa Ref{Int}), describe(count isa Ref{Cint}),
+                 describe((later[]::Function)()::Int)]
         return join_texts(parts, ",")
     end
 
@@ -446,6 +450,31 @@ const KEEPER_SOURCE = """
         text = join(("push!(powers, prevpow($base, $number))" for (base, number) in pairs), "\n")
         program = compile_program("$(read_library_group("number.gl"))\nfunction run_powers(text::String)\n powers = Int[]\n $text\n return string(powers)\nend")
         @test only(run_calls(program, ["run_powers" => ""])).text == string(Int[find_power(base, number) for (base, number) in pairs])
+    end
+    @testset "`isodd` and `iseven` answer for each type of a whole number, also when only the run knows the type" begin
+        types = (Bool, Int8, Int16, Int32, Int, UInt8, UInt16, UInt32, UInt64)
+        numbers = Any[number for type in types for number in [typemin(type); typemax(type); type === Bool ? type[] : type.(1:4); type <: Signed ? type.(-4:-1) : type[]]]
+        # The language reads the smallest `Int` only as a difference, and `repr` of a number without a sign has the digits that give its type.
+        write_whole(number) = number isa Union{Bool,Unsigned} ? repr(number) : number === typemin(Int) ? "(-$(typemax(Int)) - 1)" : "$(number isa Int ? "Int" : typeof(number))($number)"
+        text = join(("push!(answers, isodd($number))\n push!(answers, iseven($number))" for number in write_whole.(numbers)), "\n ")
+        program = compile_program("""
+            $(read_library_group("number.gl"))
+            function run_known(text::String)
+             answers = Bool[]
+             $text
+             return string(answers)
+            end
+            function run_open(text::String)
+             answers = Bool[]
+             for number in Any[$(join(write_whole.(numbers), ", "))]
+              push!(answers, isodd(number))
+              push!(answers, iseven(number))
+             end
+             return string(answers)
+            end
+            """)
+        expected = string(Bool[ask(number) for number in numbers for ask in (isodd, iseven)])
+        @test [answer.text for answer in run_calls(program, ["run_known" => "", "run_open" => ""])] == [expected, expected]
     end
     @testset "a store loads the library, and a program with a function of an equal name takes it" begin
         mktempdir() do folder

@@ -22,11 +22,24 @@
 
 # The slots of an executable: `reached` holds all of them, with the slots that the run starts with in front, and `ended` those that stand for the values whose text can be in the
 # reason of the end of the run. `left_out` has the slots that a code of the executable names and that it does not hold.
+#
+# The next build can keep these lists when each code still names what it brought (`find_kept_slots!`). So `kept`, `named`, `made` and `outer` hold the lists of `ExecutableLists` with the reason of
+# each entry: the slot whose code brought it first, or `REASON_OTHER`. The methods that an open call selects and the types of their results have no reason of their own, because they stay as long as
+# the code of the call does not change.
 struct ExecutableSlots
     reached::Vector{Int}
     ended::Vector{Int}
     left_out::Vector{Int}
+    table_count::Int                         # when the slots come from a kept build, the number of the slots in the table of its file, else 0
+    kept::NumberMap
+    named::NumberMap
+    types::Vector{Int}                       # the types in `outer`, which has each type of `made` too
+    made::NumberMap
+    outer::NumberMap
+    can_stay::Bool                           # false when other bodies of functions can change the lists although each code still names what it brought
 end
+
+const REASON_OTHER = 1                       # the number of a word of the language, so no slot has it
 
 # A method that an open call can select. The program needs its slot when it can make a value for each open place of the call that the method takes there.
 struct SelectableMethod
@@ -69,13 +82,14 @@ end
 # `kept` has the slots whose code the program can run. `named` has the types and the lists of methods whose number a code needs, also when the program never makes such a value.
 mutable struct ExecutableLists
     kept::Vector{Int}
-    kept_places::NumberMap
+    kept_reasons::NumberMap                  # for each entry of `kept`, its reason, as `ExecutableSlots` has it
     named::Vector{Int}
-    named_places::NumberMap
+    named_reasons::NumberMap
     made::Vector{Int}                        # the types of the values that the program can make
-    made_places::NumberMap
+    made_reasons::NumberMap
     outer::Vector{Int}                       # the types whose inner types count as made: those of `made`, and the open types that stand in them or that the code names
-    outer_places::NumberMap
+    outer_reasons::NumberMap
+    reason::Int                              # the reason of what comes into the lists now
     waiting_methods::Vector{WaitingMethod}
     searches::Vector{PlaceSearch}
     search_places::NumberMap                 # the number of a search by `get_search_key!`
@@ -89,6 +103,7 @@ mutable struct ExecutableLists
     direct_names::Vector{Vector{Int}}        # the answers of `list_direct_names!`
     direct_places::NumberMap                 # the place in `direct_names` of a slot
     valid_places::NumberMap                  # the slots that `can_write_end!` knows: each of them and of the slots that they reach has a code
+    can_stay::Bool                           # as in `ExecutableSlots`
 end
 
 # What the program needs because of one kept slot. A step can ask a question that has no answer yet, and it then starts again. So it keeps its finds apart from the lists until it has
@@ -102,8 +117,8 @@ struct SlotNeeds
 end
 
 function add_kept!(lists::ExecutableLists, slot::Int)
-    if find_value(lists.kept_places, slot) == 0
-        set_value!(lists.kept_places, slot, 1)
+    if find_value(lists.kept_reasons, slot) == 0
+        set_value!(lists.kept_reasons, slot, lists.reason)
         push!(lists.kept, slot)
     end
 end
@@ -111,10 +126,11 @@ end
 # A type or a list of types whose number a code needs. A description names the types of its parts and the types above it.
 function add_named!(program::Program, lists::ExecutableLists, slot::Int)
     waiting = [slot]
+    reason = lists.reason
     while length(waiting) > 0
         next = pop!(waiting)
-        if find_value(lists.named_places, next) == 0
-            set_value!(lists.named_places, next, 1)
+        if find_value(lists.named_reasons, next) == 0
+            set_value!(lists.named_reasons, next, reason)
             push!(lists.named, next)
             direct = list_direct_names!(program, lists, next)
             add_new_slots!(direct, lists.seen_places, lists.seen)
@@ -124,6 +140,7 @@ function add_named!(program::Program, lists::ExecutableLists, slot::Int)
                 end
             end
         end
+        reason = REASON_OTHER
     end
 end
 
@@ -139,9 +156,13 @@ function list_direct_names!(program::Program, lists::ExecutableLists, slot::Int)
     return lists.direct_names[place]
 end
 
+function is_type_of_values(program::Program, type::Int)
+    return type == NAME_TUPLE || type == NAME_NAMED_TUPLE || !is_open_type(program, type)
+end
+
 # An abstract type has no value of its own, and no type below it counts as made. But a type can stand in its braces.
 function add_made!(program::Program, lists::ExecutableLists, type::Int)
-    if type == NAME_TUPLE || type == NAME_NAMED_TUPLE || !is_open_type(program, type)
+    if is_type_of_values(program, type)
         add_made_type!(lists, type)
     else
         add_outer!(lists, type)
@@ -151,16 +172,16 @@ end
 # `Tuple` and `NamedTuple` stand for all tuples, because the value has the types of its parts. The name of a struct with type parameters, and `Vector`, stand for each type
 # with this name, and `Vector{<:Item}` stands for each array of items.
 function add_made_type!(lists::ExecutableLists, type::Int)
-    if find_value(lists.made_places, type) == 0
-        set_value!(lists.made_places, type, 1)
+    if find_value(lists.made_reasons, type) == 0
+        set_value!(lists.made_reasons, type, lists.reason)
         push!(lists.made, type)
     end
     add_outer!(lists, type)
 end
 
 function add_outer!(lists::ExecutableLists, type::Int)
-    if find_value(lists.outer_places, type) == 0
-        set_value!(lists.outer_places, type, 1)
+    if find_value(lists.outer_reasons, type) == 0
+        set_value!(lists.outer_reasons, type, lists.reason)
         push!(lists.outer, type)
     end
 end
@@ -249,7 +270,7 @@ end
 # that only the run knows. So this entry waits for the first one.
 function add_called_entries!(program::Program, lists::ExecutableLists, type::Int)
     names = program.names
-    if has_type(program, type) && find_value(lists.named_places, get_type_slot(names, type)) != 0
+    if has_type(program, type) && find_value(lists.named_reasons, get_type_slot(names, type)) != 0
         for slot in list_direct_names!(program, lists, get_type_slot(names, type))
             if has_slot_start(names, slot, CALLED_SLOT_START) && has_keyword_part(names, get_inner_slot(names, slot))
                 push!(lists.waiting_entries, slot)
@@ -263,7 +284,7 @@ end
 
 # Move the entries for calls with keywords into the lists when the code of a kept slot has such a call. This code names the type of an empty tuple with names (`write_keyword_call!`).
 function add_keyword_entries!(program::Program, lists::ExecutableLists)
-    if find_value(lists.made_places, make_type_of_values(program, Int[], Int[])) != 0
+    if find_value(lists.made_reasons, make_type_of_values(program, Int[], Int[])) != 0
         for slot in lists.waiting_entries
             add_kept!(lists, slot)
         end
@@ -779,6 +800,8 @@ function read_kept_slot!(program::Program, lists::ExecutableLists, slot::Int)
     if has_slot_start(program.names, slot, ENDED_SLOT_START)
         if can_write_end!(program, lists, slot)
             push!(lists.waiting_ends, slot)
+        else
+            lists.can_stay = false           # another body can make the code of the function valid
         end
         return
     end
@@ -788,6 +811,7 @@ function read_kept_slot!(program::Program, lists::ExecutableLists, slot::Int)
     while !has_each_answer!(program)
         needs = find_slot_needs(program, slot, direct)
     end
+    lists.reason = slot
     for kept in needs.kept
         add_kept!(lists, kept)
     end
@@ -800,6 +824,7 @@ function read_kept_slot!(program::Program, lists::ExecutableLists, slot::Int)
     for name in needs.made_names
         add_made_type!(lists, name)
     end
+    lists.reason = REASON_OTHER
     for method in needs.methods
         add_waiting_method!(program, lists, method)
     end
@@ -845,6 +870,9 @@ function add_end_texts!(program::Program, lists::ExecutableLists)
     ended = waiting
     for slot in waiting
         if get_inner_slot(names, slot) == NAME_ANY
+            if length(lists.ended) > 0
+                lists.can_stay = false       # the functions that wrote the other values stay, but not when another body names `ended Any` earlier
+            end
             ended = [slot]
             lists.ended = Int[]
         end
@@ -863,9 +891,9 @@ end
 # The slots that an executable needs when its run starts with some slots: a function, and the types of its arguments.
 function find_executable_slots(program::Program, starts::Vector{Int})
     names = program.names
-    lists = ExecutableLists(Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), WaitingMethod[], PlaceSearch[],
+    lists = ExecutableLists(Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), REASON_OTHER, WaitingMethod[], PlaceSearch[],
                             make_number_map(), make_number_map(), MadeTypes(Vector{Int}[], make_number_map(), 0), Int[], Int[], Int[], Int[], make_number_map(),
-                            Vector{Int}[], make_number_map(), make_number_map())
+                            Vector{Int}[], make_number_map(), make_number_map(), true)
     for slot in starts
         if is_type_slot(names, slot)
             add_named!(program, lists, slot)
@@ -906,5 +934,5 @@ function find_executable_slots(program::Program, starts::Vector{Int})
     add_new_slots!(lists.named, places, reached)
     left_out = Int[]
     add_new_slots!(lists.seen, places, left_out)
-    return ExecutableSlots(reached, lists.ended, left_out)
+    return ExecutableSlots(reached, lists.ended, left_out, 0, lists.kept_reasons, lists.named_reasons, lists.outer, lists.made_reasons, lists.outer_reasons, lists.can_stay)
 end

@@ -35,6 +35,10 @@ function find_type_question_type!(checker::FunctionChecker, node::Node)
             return 0
         end
         return NAME_SYMBOL
+    elseif asks_open_value(checker, node.name, type)
+        return find_open_question_type!(checker, node)
+    elseif tests_kind_of_type(node.name) && type != 0 && runs_exact_code(checker) && !can_be_type(program, type)
+        return NAME_BOOL                     # the answer for the 3 of a `Tag{3}` is `false`
     elseif !check_type_value!(checker, node, node.children[1], type)
         return 0
     end
@@ -57,6 +61,30 @@ function find_type_question_type!(checker::FunctionChecker, node::Node)
         return get_type_of_type(program, find_type_without_braces(program.names, asked_type))
     end
     return NAME_BOOL
+end
+
+# Whether a question can have an answer for a value: the value can be a type, and `nameof` also takes a function.
+function can_answer(program::Program, name::Int, type::Int)
+    return can_be_type(program, type) || name == NAME_NAMEOF && can_meet(program, type, NAME_FUNCTION_TYPE)
+end
+
+# Whether the code tests in the run that the value of a question is a type, as for a value of the type `Any`. An exact code also does so for a value that is never a type in `fieldcount` and `fieldtype`,
+# because Julia throws a `TypeError` with the name of the function there, which no stop has.
+function asks_open_value(checker::FunctionChecker, name::Int, type::Int)
+    if type == 0 || is_subtype(checker.program, type, NAME_TYPE_TYPE)
+        return false
+    end
+    return can_answer(checker.program, name, type) || runs_exact_code(checker) && (name == NAME_FIELDCOUNT || name == NAME_FIELDTYPE)
+end
+
+# The type of a question about such a value. The code calls the method of the language for each value, such as `language nameof(Any)`, which tests the value in the run (`QUESTION_METHODS`).
+function find_open_question_type!(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    types = [NAME_ANY]
+    if takes_field_name(node.name)
+        push!(types, NAME_SYMBOL)
+    end
+    return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, node.name, types)))
 end
 
 # The answer of `get_type_without_braces`: the name of a type, and `Tuple` or `NamedTuple` for the type of a tuple.
@@ -92,7 +120,7 @@ function check_subtype_side!(checker::FunctionChecker, node::Node, side::Node)
         return find_type!(checker, side.name, side) != 0
     end
     type = find_value_type!(checker, side)
-    if node.name == NAME_SUBTYPE && type != 0 && can_be_type(program, type)
+    if (node.name == NAME_SUBTYPE || node.name == NAME_SUBTYPES) && type != 0 && can_be_type(program, type)
         return true
     end
     return check_type_value!(checker, node, side, type)
@@ -227,6 +255,8 @@ function find_type_list_type!(checker::FunctionChecker, node::Node)
         return get_vector_type(program.names, NAME_DATA_TYPE)
     elseif !check_subtype_side!(checker, node, asked)
         return 0
+    elseif asks_open_value(checker, node.name, asked.type)
+        return find_open_question_type!(checker, node)
     end
     type = get_question_type(program, asked)
     if type != 0 && !is_own_abstract_type(program, type)
@@ -302,7 +332,9 @@ function find_type_answer(checker::FunctionChecker, node::Node)
     requires(node.name == NAME_SUBTYPE || tests_kind_of_type(node.name))
     program = checker.program
     type = get_question_type(program, node.children[1])
-    if node.name == NAME_SUBTYPE
+    if tests_kind_of_type(node.name) && !can_be_type(program, node.children[1].type)
+        return ANSWER_NO
+    elseif node.name == NAME_SUBTYPE
         other = get_question_type(program, node.children[2])
         if other == NAME_ANY && !needs_type_test(program, node.children[1])
             return ANSWER_YES
@@ -434,6 +466,8 @@ const TYPE_QUESTION_NUMBER = 14              # the number of a type in the progr
 const TYPE_QUESTION_NEEDED = 15              # the type without `Nothing` for a union with it, and else the type itself
 const TYPE_QUESTION_OF_VALUE = 16            # the number of the exact type of a value of an open type, also of a tuple
 const TYPE_QUESTION_SELECTED = 17            # the types of the type parameters of a call, when one of them stands for a tuple in the place of an open type
+const TYPE_QUESTION_SAME = 18                # whether a type is the type `other`, for two types that can name one closure of the text in two codes of its method
+const TYPE_QUESTION_SAME_OF_VALUES = 19      # whether two values of open types have one type
 
 function write_type_question_call!(writer::LlvmWriter, node::Node)::String
     requires(asks_type(node.name))

@@ -408,7 +408,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 
 - [x] **Step 2: the program finds its store.** The build writes the number of [section 4.3](#43-how-do-the-file-and-the-store-prove-that-they-fit), and `collect` keeps the program of a build. *Done when* tests show the three
   cases: the right store, no store, and a store of another build, also after an edit and after a `collect`. *Needs* step 1.
-  **Done on 2026-12-29** on the branch, not landed. [OwnStore.gl](../../server/OwnStore.gl) has the side of the program and [KeptBuild.gl](../../server/KeptBuild.gl) the side of the build.
+  **Done on 2026-12-29** on the branch, not landed. [OwnStore.gl](../../server/OwnStore.gl) has the side of the program and [OwnStoreBuild.gl](../../server/OwnStoreBuild.gl) the side of the build.
   [OwnStoreTest.jl](../../test/OwnStoreTest.jl) builds a program from these files and lets a process look at its store: after the build, after an edit and a `collect`, after a new build at the same path, after a move of the file, without the store, with another
   store in the folder, and with a store that has no table `builds`. Three planted faults make the test fail: `collect` does not keep the builds, `collect` keeps each build, and the number of the last slot grows.
   The near files pass: `BuildTest` without its container part, `CollectTest`, `StoreFormTest`, `NewServerTest`, `CollectBesideRunTest`, `DocumentationTest` and `FaultPlaceTest`. All files together did not run.
@@ -488,8 +488,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   - [x] *A given value is a variable of the request,* as a variable of an instance is, so it has its exact type, also when this is the type of a closure. `make_boxed_request_text` is the second form of a request: each argument comes as the
     address of a value with the number of its type before it, and the code of the request takes it out of its box. So the text needs no line for a variable any more, and the open point about a closure that gives no value is solved
     for each function that the code gets by its name.
-  - [x] *A limit of the language is an exception after the first new code* (`is_limit` in [Machine.c](../../runtime/Machine.c)), and the run process also writes it to the error output. Else a call through a list, such as
-    `cell.compute(3)` with a function without a value, ends the program with the unsaved work of the person. Decision 131 says why it is no exception in other programs: a `catch` could hide a wrong result without a message.
+  - [x] *A missing form is an exception:* a call through a list, such as `cell.compute(3)` with a function without a value, must not end the program with the unsaved work of the person. The branch first had a rule of its own for this, which gave an `ErrorException` after the first new code. Since
+    2026-12-30 `main` has [decision 317](../../documentation/design/architecture-decisions.md) of the owner for each executable, and a program with new code is one. So the rule of the branch is gone, and the exception is a `MissingFormError`.
   - [x] *A value that nothing uses* gets a variable, because the language refuses it and Julia does not.
   - [x] *The hook and the stop:* `run_code(code, names; hook)`. The program calls `hook()` at a check about each 10 ms, and an exception of the hook stops the code. The hook throws, and it does not give `true`, because a function
     that only draws then needs no `return`. The stop goes to the task that runs the code, and Ctrl-C goes to the first task. A thread asks for the checks and not a signal of a timer, because a signal ends each wait of a C library.
@@ -514,13 +514,14 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - The cases stand in [RequestTest.gl](../../test/RequestTest.gl), [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl) and [RunCodeTest.jl](../../test/RunCodeTest.jl), and they pass.
     - The owner said "Yes, land together" on 2026-12-29 to the question "May the repair of fault 325 also cover the default value of an argument, and land on `main` of Giulia with a push, together with steps 1 to 3 of `new-code-in-a-program`, when all tests
       pass?"
-  - **What it can not do:** the last value in a closure with more than one statement needs `return`.
+  - [ ] *The forms of `language-joined`,* written on 2026-12-30 at the merge of `main` and not tested in a program yet: `a ? b : c`, `(a; b)`, `let`, `local`, an assignment as a value, and a list from a rule without brackets. `CodeWriter.gl` writes them, and `run_code` gives the value of a
+    `let` and of a `local`. A local function with one expression gets the short form `f(x) = x + 1`, because the long one needs `return` for its value.
+  - **What it can not do:** the last value in a closure with more than one statement needs `return`. Finished code with `x -> (y = 2x; y + 1)` has a value since `language-joined`, and new code has none, because the tree of this text is that of a block of lines. This is open: a way for the
+    owner to decide.
   - **What Giulia itself does not have.** Finished code has the same limits, and other plans close them:
 
     | Example | What is missing |
     | --- | --- |
-    | `1 + (flag ? 1 : 2)` | a condition as a value inside of an expression |
-    | `(sleep(1.0); 2)` | more than one statement between parentheses |
     | `V .* A` | an operator with a point |
     | `a ⊻ b` | the operator |
     | `map(f, [1, 2])` | a method of `map` for a `Vector` |

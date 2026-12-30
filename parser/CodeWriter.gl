@@ -1,8 +1,8 @@
 # The text of a `Code` for the compiler. `parse_code` of the text gives the same tree again. The text is for no person: each operation has its parentheses, and the comments and the lines of
 # the first text are gone.
 #
-# A tree can also have the forms of `Meta.parse` of Julia: `a + b + c`, `a < b < c`, `a += 1`, `elseif`, `do`, `0x1f`, `x -> x`, `function (x) … end`, `for i in a, j in b` and a mark such as
-# `@inbounds`. `parse_code` of the text then gives the tree of the language.
+# A tree can also have the forms of `Meta.parse` of Julia: `a + b + c`, `a < b < c`, `a += 1`, `elseif`, `do`, `0x1f`, `x -> x`, `function (x) … end`, `f(x) = x`, `for i in a, j in b` and a mark
+# such as `@inbounds`. `parse_code` of the text then gives the tree of the language.
 
 mutable struct CodeWriter
     bytes::Vector{UInt8}
@@ -45,7 +45,7 @@ function has_julia_form(writer::CodeWriter, value::Any)::Bool
         return true
     elseif (head == "->" || head == "function") && count == 2 && is_julia_closure(value)
         return true
-    elseif head == "for" && count == 2 && has_code_head(value.args[1], "block")
+    elseif head == "for" && count == 2 && has_code_head(value.args[1], "block") || head == "=" && count == 2 && is_code_signature(value.args[1])
         return true
     end
     for part in value.args
@@ -58,6 +58,14 @@ end
 
 function has_code_head(value::Any, head::String)::Bool
     return value isa Code && string(value.head) == head
+end
+
+# Whether the left side of an `=` is the head of a function, as in `f(x)::Int = x`.
+function is_code_signature(value::Any)::Bool
+    if (has_code_head(value, "::") || has_code_head(value, "where")) && length((value::Code).args) > 1
+        return is_code_signature((value::Code).args[1])
+    end
+    return has_code_head(value, "call")
 end
 
 # Whether the arguments of a closure do not have the form of the language, or the closure starts with `function`.
@@ -169,7 +177,8 @@ function is_closed_form(value::Any)
     elseif head == "quote"
         return length(value.args) == 1 && !(value.args[1] isa Code)
     end
-    return head == "tuple" || head == "vect" || head == "ref" || head == "." || head == "curly" || head == "string" || head == "comprehension" || head == "typed_comprehension" || head == "\$"
+    return head == "tuple" || head == "vect" || head == "ref" || head == "." || head == "curly" || head == "string" || head == "comprehension" || head == "typed_comprehension" || head == "generator" ||
+           head == "flatten" || head == "\$"
 end
 
 # Write a value of an expression.
@@ -837,6 +846,53 @@ function write_code_body!(writer::CodeWriter, start::String, block::Any)
     return
 end
 
+# Whether an `if` is `test ? value : other`. Its parts are no blocks.
+function is_conditional_code(code::Code)
+    return code.head == Symbol("if") && length(code.args) == 3 && !(has_code_head(code.args[2], "block") && (has_code_head(code.args[3], "block") || has_code_head(code.args[3], "elseif")))
+end
+
+function write_code_conditional!(writer::CodeWriter, code::Code)
+    write_code_value!(writer, code.args[1])
+    add_code_text!(writer, " ? ")
+    write_code_path!(writer, code.args[2])
+    add_code_text!(writer, " : ")
+    write_code_path!(writer, code.args[3])
+    return
+end
+
+# A value, or a statement that ends the path, as in `is_done && return`.
+function write_code_path!(writer::CodeWriter, value::Any)
+    if has_code_head(value, "return") || has_code_head(value, "break") || has_code_head(value, "continue")
+        write_code_form!(writer, value)
+    else
+        write_code_value!(writer, value)
+    end
+    return
+end
+
+# `let` and its new variables. One variable stands alone in the tree, and a block holds none or more of them.
+function write_code_let_head!(writer::CodeWriter, variables::Any)
+    add_code_text!(writer, "let")
+    if variables isa Code && variables.head == :block
+        write_code_variables!(writer, variables.args)
+    else
+        write_code_variables!(writer, Any[variables])
+    end
+    return
+end
+
+# The new variables of a `let` or of a `local`, such as `count`, `count::Int = 1`, `(a, b) = pair` or a function.
+function write_code_variables!(writer::CodeWriter, variables::Vector{Any})
+    for index in 1:length(variables)
+        if index > 1
+            add_code_text!(writer, ",")
+        end
+        add_code_text!(writer, " ")
+        write_code_form!(writer, variables[index])
+    end
+    return
+end
+
 function write_code_if!(writer::CodeWriter, code::Code)
     add_code_text!(writer, "if ")
     write_code_value!(writer, code.args[1])
@@ -975,12 +1031,7 @@ function write_code_choice!(writer::CodeWriter, code::Code)
     end
     write_code_value!(writer, code.args[1])
     add_code_text!(writer, combine_texts([" ", string(code.head), " "]))
-    other = code.args[2]
-    if other isa Code && (other.head == Symbol("return") || other.head == Symbol("break") || other.head == Symbol("continue"))
-        write_code_form!(writer, other)
-    else
-        write_code_value!(writer, other)
-    end
+    write_code_path!(writer, code.args[2])
     return
 end
 
@@ -1053,7 +1104,30 @@ function write_code_signature!(writer::CodeWriter, signature::Any)
     return
 end
 
+# Whether the body of a function is one expression, as in `f(x) = x + 1`. A `return` with a value, a loop, or a block of lines is another body.
+function has_expression_body(code::Code)::Bool
+    if code.head != Symbol("function") || length(code.args) != 2 || !(code.args[1] isa Code) || !has_code_head(code.args[2], "block") || length((code.args[2]::Code).args) != 1
+        return false
+    end
+    value = (code.args[2]::Code).args[1]
+    if value isa Code && !is_conditional_code(value)
+        head = string(value.head)
+        for other in ["return", "if", "for", "while", "try", "let", "local", "block", "=", "function"]
+            if head == other
+                return false
+            end
+        end
+    end
+    return true
+end
+
 function write_code_method!(writer::CodeWriter, code::Code)
+    if has_expression_body(code)
+        write_code_signature!(writer, code.args[1])
+        add_code_text!(writer, " = ")
+        write_code_value!(writer, (code.args[2]::Code).args[1])
+        return
+    end
     add_code_text!(writer, combine_texts([string(code.head), " "]))
     write_code_signature!(writer, code.args[1])
     if length(code.args) == 2
@@ -1167,8 +1241,21 @@ function write_code_statement!(writer::CodeWriter, code::Code)
     elseif head == "block"
         write_code_body!(writer, "begin", code)
         add_code_text!(writer, "end")
+    elseif is_conditional_code(code)
+        write_code_conditional!(writer, code)
     elseif head == "if" && (count == 2 || count == 3)
         write_code_if!(writer, code)
+    elseif head == "let" && count == 2
+        write_code_let_head!(writer, code.args[1])
+        write_code_body!(writer, "", code.args[2])
+        add_code_text!(writer, "end")
+    elseif head == "local" && count > 0
+        add_code_text!(writer, head)
+        write_code_variables!(writer, code.args)
+    elseif head == "generator" || head == "flatten"
+        add_code_text!(writer, "(")
+        write_code_rule!(writer, code)
+        add_code_text!(writer, ")")
     elseif head == "for" && count == 2
         write_code_for!(writer, code)
     elseif head == "while" && count == 2

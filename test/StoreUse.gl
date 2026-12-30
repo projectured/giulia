@@ -1,0 +1,149 @@
+# The helpers of the tests that look into the files of a store.
+
+# The first number that a query gives in the newest state of the store.
+function count_in_store(server::TestServer, query::String)::Int
+    store = open_test_store(server)
+    number = read_first_number(store.database, query)
+    disconnect_store!(store)
+    return number
+end
+
+# Check that the bytes of each block in the code file are those of its row, and that no block has a place of another one.
+function check_blocks(server::TestServer)::Bool
+    store = open_test_store(server)
+    file = check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_READ), "open the code file")
+    statement = prepare_statement(store.database, "SELECT answer, place, size, hash FROM code ORDER BY place")
+    last = 0
+    while next_row!(statement)
+        answer = make_number_text(read_number_column(statement, 1))
+        start = read_number_column(statement, 2) - BLOCK_START_SIZE
+        size = read_number_column(statement, 3) + BLOCK_START_SIZE
+        if start < last
+            error(combine_texts(["the block of the answer ", answer, " has a place of another block"]))
+        end
+        if compute_stored_hash(make_text(read_at(file, start, size))) != read_number_column(statement, 4)
+            error(combine_texts(["the block of the answer ", answer, " has other bytes"]))
+        end
+        last = start + size
+    end
+    end_rows!(statement)
+    close_file(file)
+    disconnect_store!(store)
+    if last == 0
+        error("the store has no block")
+    end
+    return true
+end
+
+function send_signal(process::Int, signal::Int)
+    ccall((:kill, LIBC), Int32, (Int32, Int32), Int32(process), Int32(signal))
+end
+
+# End a server, and start another one for the same store whose compiler has other settings. Such a compiler has another number in the store.
+function start_with_other_settings(server::TestServer)::TestServer
+    send_signal(server.process, 9)
+    wait_for_process(server.process)
+    set_environment("GIULIA_SETTINGS", "copy limit=0")
+    store = open_test_store(server)
+    start_writing!(store)
+    compiler = store_compiler_hash!(store, "test with other settings")
+    end_writing!(store)
+    disconnect_store!(store)
+    ccall((:memcpy, LIBC), Int, (Int, Ptr{UInt8}, Int), server.compiler, [compiler], 8)
+    return start_server_process(server, make_memory_file())
+end
+
+function change_tables(server::TestServer, command::String)
+    database = open_database(combine_texts([server.folder, "/", STORE_FILE]))
+    run_commands!(database, command)
+    close_database(database)
+end
+
+function get_code_size(server::TestServer)::Int
+    store = open_test_store(server)
+    file = check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_READ), "open the code file")
+    size = get_file_size(file)
+    close_file(file)
+    disconnect_store!(store)
+    return size
+end
+
+function run_in_store(commands::String)
+    database = open_database(STORE_FILE)
+    run_commands!(database, "PRAGMA busy_timeout = 20000")
+    run_commands!(database, commands)
+    close_database(database)
+end
+
+# Do what the start of a server does with the store in the working folder. A server reads the functions of its compiler from the file `source` of its code. A test has no folder
+# with this code, so the file comes from the folder of the store. It names no function, as `make_test_server` does it, and its compiler has another number than that one.
+function start_on_store(folder::String)::TestServer
+    return start_with_compiler(folder, "")
+end
+
+# Compare the tables that must be there before the first request with a slow reading of the programs. `contents` says what each definition says, because only the compiler can read one.
+function check_ready_tables()::Bool
+    database = open_database(STORE_FILE)
+    run_commands!(database, STORE_DEFINITIONS)
+    statement = prepare_statement(database, "SELECT thing, owner, uses, members, open_names, open_fields FROM definitions JOIN contents USING (content, requires, provides, declares, keeps)")
+    while next_row!(statement)
+        thing = read_number_column(statement, 1)
+        add_expected_users!(database, "expected_users", thing, [read_number_column(statement, 2)])
+        for column in 3:5
+            add_expected_users!(database, "expected_users", thing, read_numbers_column(statement, column))
+        end
+        add_expected_users!(database, "expected_field_users", thing, read_numbers_column(statement, 6))
+    end
+    for query in list_table_differences()
+        count = read_first_number(database, query)
+        if count != 0
+            error(combine_texts([make_number_text(count), " differences: ", query]))
+        end
+    end
+    count = read_first_number(database, "SELECT COUNT(*) FROM expected_users")
+    close_database(database)
+    if count == 0
+        error("no definition has a user")
+    end
+    return true
+end
+
+# The parts that each thing has in each program, from the changes of the program and of all programs before it. The parent of a program has a smaller number.
+const STORE_DEFINITIONS = "
+CREATE TEMP TABLE ancestors AS WITH RECURSIVE steps(program, ancestor) AS (SELECT number, number FROM programs
+    UNION ALL SELECT steps.program, programs.parent FROM steps JOIN programs ON number = ancestor WHERE parent != 0) SELECT * FROM steps;
+CREATE TEMP TABLE part_values AS SELECT ancestors.program, thing, part, version, MAX(ancestor) FROM ancestors JOIN main.changes ON changes.program = ancestor GROUP BY 1, 2, 3;
+CREATE TEMP TABLE definitions AS SELECT DISTINCT thing, content, requires, provides, declares, keeps FROM (SELECT thing, SUM(version * (part = 3)) AS content,
+    SUM(version * (part = 5)) AS requires, SUM(version * (part = 6)) AS provides, SUM(version * (part = 7)) AS declares, SUM(version * (part = 8)) AS keeps
+    FROM part_values GROUP BY program, thing) WHERE content != 0;
+CREATE TEMP TABLE expected_users (used INTEGER, user INTEGER);
+CREATE TEMP TABLE expected_field_users (name INTEGER, user INTEGER);"
+
+# Write a row for each number in a list of a definition: the thing uses what the number names.
+function add_expected_users!(database::Int, table::String, thing::Int, used::Vector{Int})
+    for number in used
+        if number != 0
+            run_commands!(database, combine_texts(["INSERT INTO ", table, " VALUES (", make_number_text(number), ", ", make_number_text(thing), ")"]))
+        end
+    end
+end
+
+# Each query gives one row for each difference of a table with the slow reading.
+function list_table_differences()::Vector{String}
+    return [make_difference_query("SELECT content, requires, provides, declares, keeps FROM contents", "SELECT DISTINCT content, requires, provides, declares, keeps FROM definitions"),
+            make_difference_query("SELECT used, user FROM users", "SELECT used, user FROM expected_users"),
+            make_difference_query("SELECT name, user FROM field_users", "SELECT name, user FROM expected_field_users"),
+            make_difference_query("SELECT IFNULL((SELECT text FROM texts WHERE number = container), '') || ' ' || key, thing FROM places",
+                                  "SELECT (SELECT text FROM texts WHERE number = version), thing FROM changes WHERE part = 2 AND version != 0"),
+            make_difference_query("SELECT item FROM lists WHERE list = 1", "SELECT thing FROM definitions JOIN contents USING (content, requires, provides, declares, keeps) WHERE kind = 31")]
+end
+
+function make_difference_query(found::String, expected::String)::String
+    return combine_texts(["SELECT (SELECT COUNT(*) FROM (", found, " EXCEPT ", expected, ")) + (SELECT COUNT(*) FROM (", expected, " EXCEPT ", found, "))"])
+end
+
+# The same with the lines of some functions of the compiler: the name, a tab and the hash of the code of each one.
+function start_with_compiler(folder::String, lines::String)::TestServer
+    write_file(SEED_SOURCE_FILE, combine_texts(["program test\nmaker test\nblocks test\n", lines]))
+    return TestServer(folder, run_preparation(), 0, 0, 0)
+end

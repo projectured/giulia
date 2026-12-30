@@ -1,0 +1,972 @@
+# The command `giulia explain`: the first call that gives something else than in the last program where the test passed, and the end of a run that gives no result.
+
+function test_report_of_example()
+    declares(outside_effect)
+    server = make_test_server()
+    text = make_example_text()
+    answer = explain_edit(server, text, "test_advance()", replace_text(text, "position < 100", "position < 7"))
+    set_checked_program(server, text)
+    passed = ask_server(server, ["explain", "main", "test_advance()"])
+    end_test_server(server)
+    check_text(passed, "{\"test\": \"test_advance()\", \"outcome\": \"passed\"}\n")
+    # The first call, the place, both values, and the calls around it.
+    return check_text(answer, combine_texts([
+        "{\"test\": \"test_advance()\", \"outcome\": \"failed\", \"passed_in\": 2, \"first_difference\": {\"call\": \"wrap(7)\", \"place\": \"result\", \"before\": \"7\", \"now\": \"0\", ",
+        "\"callers\": [{\"call\": \"advance(State(5, 2))\", \"expression\": \"wrap(state.position + state.speed)\"}, {\"call\": \"test_advance()\", \"expression\": \"advance(State(5, 2))\"}]}}\n"]))
+end
+
+const TABLE_PROGRAM = """
+    mutable struct Table
+        names::Vector{String}
+        counts::Vector{Int}
+        last::String
+    end
+    function find_place(table::Table, name::String)
+        for index in 1:length(table.names)
+            if table.names[index] == name
+                return index
+            end
+        end
+        return 0
+    end
+    function count_name!(table::Table, name::String)
+        place = find_place(table, name)
+        if place == 0
+            push!(table.names, name)
+            push!(table.counts, 0)
+            place = length(table.names)
+        end
+        table.counts[place] = table.counts[place] + 1
+        table.last = name
+    end
+    function make_table(names::Vector{String})
+        table = Table(String[], Int[], "")
+        for name in names
+            count_name!(table, name)
+        end
+        return table
+    end
+    function test_count()
+        table = make_table(["a", "b", "a", "c"])
+        return length(table.names) == 3 && table.counts[1] == 2 && table.counts[2] == 1 && table.counts[3] == 1
+    end
+    function test_place()
+        table = make_table(["a", "b", "a", "c"])
+        return find_place(table, "b") == 2 && table.last == "c"
+    end
+    """
+
+# A place in an object that the call changed.
+function test_report_of_changed_object()
+    declares(outside_effect)
+    return check_differences(TABLE_PROGRAM, [
+        ExplainedEdit("test_count()", replace_text(TABLE_PROGRAM, "table.counts[place] + 1", "table.counts[1] + 1"), "count_name!(Table([\"a\"], [1], \"a\"), \"b\") | table.counts[2] | 1 | 2"),
+        ExplainedEdit("test_count()", replace_text(TABLE_PROGRAM, "push!(table.counts, 0)", "push!(table.counts, 0)\n push!(table.counts, 7)"),
+                      "count_name!(Table(String[], Int[], \"\"), \"a\") | length(table.counts) | 1 | 2; element 2 is 7"),
+        ExplainedEdit("test_count()", replace_text(TABLE_PROGRAM, "Table(String[], Int[], \"\")", "Table([\"x\"], [1], \"\")"),
+                      "make_table([\"a\", \"b\", \"a\", \"c\"]) | result.names[1] | \"a\" | \"x\""),
+        ExplainedEdit("test_place()", replace_text(TABLE_PROGRAM, "table.last = name", "table.last = \"x\""), "count_name!(Table(String[], Int[], \"\"), \"a\") | table.last | \"a\" | \"x\"")])
+end
+
+# Other edits make more objects, give a name to a part, and add a field and a function. None of them changes a result, so only the edit that matters is in the report.
+function test_report_without_harmless_edits()
+    declares(outside_effect)
+    server = make_test_server()
+    harmless = replace_text(TABLE_PROGRAM, "table = Table(String[], Int[], \"\")", "other = [1, 2, 3]\n    table = Table(String[], Int[], \"\", other)")
+    harmless = replace_text(replace_text(harmless, "last::String\n", "last::String\n    other::Vector{Int}\n"), "return 0", "return give(0)")
+    harmless = combine_texts([replace_text(harmless, "place = length(table.names)", "count = length(table.names)\n        place = count"), "function give(x::Int)\n    return x\nend\n"])
+    check_text(explain_edit(server, TABLE_PROGRAM, "test_count()", harmless), "{\"test\": \"test_count()\", \"outcome\": \"passed\"}\n")
+    answer = explain_edit(server, TABLE_PROGRAM, "test_count()", replace_text(harmless, "counts[place] + 1", "counts[place] + 2"))
+    # The first edit makes a difference without an effect, and the second one does not.
+    both = replace_text(replace_text(TABLE_PROGRAM, "push!(table.counts, 0)", "push!(table.counts, 9)\n        table.counts[length(table.counts)] = 0"), "return index\n", "return 1\n")
+    second = explain_edit(server, TABLE_PROGRAM, "test_place()", both)
+    end_test_server(server)
+    check_parts(read_difference(answer), ["count_name!(", " | table.counts[1] | 1 | 2"])
+    return check_text(read_difference(second), "find_place(Table([\"a\", \"b\", \"c\"], [2, 1, 1], \"c\"), \"b\") | result | 2 | 1")
+end
+
+const CELL_PROGRAM = """
+    mutable struct Cell{T}
+        value::T
+        size::Int8
+        next::Union{Nothing,Cell{T}}
+        place::Int
+    end
+    function change_cell!(cell::Cell, place::Int)
+        cell.place = place + 1
+        cell.size = 3
+        return nothing
+    end
+    function test_cell()
+        cell = Cell{Tuple{Int8,Int}}((Int8(1), 2), Int8(0), nothing, 5)
+        change_cell!(cell, 7)
+        return cell.place == 8 && cell.size == 3 && cell.value === (Int8(1), 2)
+    end
+    """
+
+# A field of a struct with a type parameter, whose fields have another order in memory.
+function test_report_of_field_in_other_order()
+    declares(outside_effect)
+    call = "change_cell!(Cell{Tuple{Int8,Int}}((Int8(1), 2), Int8(0), nothing, 5), 7)"
+    server = make_test_server()
+    check_text(read_difference(explain_edit(server, CELL_PROGRAM, "test_cell()", replace_text(CELL_PROGRAM, "place + 1", "place + 2"))), combine_texts([call, " | cell.place | 8 | 9"]))
+    check_text(read_difference(explain_edit(server, CELL_PROGRAM, "test_cell()", replace_text(CELL_PROGRAM, "size = 3", "size = 4"))), combine_texts([call, " | cell.size | Int8(3) | Int8(4)"]))
+    # The struct has another order in memory in each of the two programs.
+    answer = explain_edit(server, CELL_PROGRAM, "test_cell()", replace_text(replace_text(CELL_PROGRAM, "value::T", "value::Tuple{Int8,Int}"), "place + 1", "place + 2"))
+    end_test_server(server)
+    return check_parts(read_difference(answer), [" | cell.place | 8 | 9"])
+end
+
+# C writes the exponent of the number into the `Ref`.
+const SPLIT_PROGRAM = """
+    const LIBM = "libm.so.6"
+    mutable struct Ref{T}
+        x::T
+    end
+    function split_number!(exponent::Ref{Cint}, number::Float64)
+        ccall((:frexp, LIBM), Cdouble, (Cdouble, Ptr{Cint}), number, exponent)
+        return nothing
+    end
+    function test_exponent()
+        declares(outside_effect)
+        exponent = Ref{Cint}(0)
+        split_number!(exponent, 40.0)
+        return exponent.x == Cint(6)
+    end
+    """
+
+function test_report_of_value_that_c_wrote()
+    declares(outside_effect)
+    return check_differences(SPLIT_PROGRAM, [ExplainedEdit("test_exponent()", replace_text(SPLIT_PROGRAM, "number, exponent)", "number * 2.0, exponent)"),
+                                                            "split_number!(Ref{Int32}(Int32(0)), 40.0) | exponent.x | Int32(6) | Int32(7)")])
+end
+
+const LETTER_PROGRAM = """
+    const LIBC = "libc.so.6"
+    const LIBC_abs_is_pure = true
+    struct Pair
+        first::Vector{Int}
+        second::Vector{Int}
+    end
+    function add_letters!(bytes::Vector{UInt8}, count::Int)
+        for index in 1:count
+            push!(bytes, UInt8(97 + rem(index, 26)))
+        end
+    end
+    function write_letters(count::Int)
+        bytes = UInt8[]
+        add_letters!(bytes, count)
+        return String(copy(bytes))
+    end
+    function test_letters()
+        text = write_letters(200)
+        return codeunit(text, 100) == UInt8(119) && ncodeunits(text) == 200
+    end
+    function make_pair()
+        array = [1, 2]
+        return Pair(array, array)
+    end
+    function test_pair()
+        pair = make_pair()
+        push!(pair.first, 3)
+        return length(pair.second) == 3
+    end
+    function get_absolute(number::Int32)
+        return ccall((:abs, LIBC), Int32, (Int32,), number)
+    end
+    function test_absolute()
+        return get_absolute(Int32(0 - 5)) == Int32(5)
+    end
+    """
+
+# A text, a list of bytes, and an object with two names. The report shows a long text around the place.
+function test_report_of_place_in_text()
+    declares(outside_effect)
+    server = make_test_server()
+    bytes = read_difference(explain_edit(server, LETTER_PROGRAM, "test_letters()", replace_text(LETTER_PROGRAM, "rem(index, 26)", "rem(index, 25)")))
+    changed = replace_text(LETTER_PROGRAM, "return String(copy(bytes))", "bytes[150] = UInt8(48)\n    pop!(bytes)\n    return String(copy(bytes))")
+    text = read_difference(explain_edit(server, LETTER_PROGRAM, "test_letters()", changed))
+    pair = read_difference(explain_edit(server, LETTER_PROGRAM, "test_pair()", replace_text(LETTER_PROGRAM, "Pair(array, array)", "Pair(array, copy(array))")))
+    end_test_server(server)
+    check_parts(bytes, ["add_letters!(UInt8[], 200) | bytes, at byte 25 | b\"bcdefghijklmnopqrstuvwxyzabc", "\"… | b\"bcdefghijklmnopqrstuvwxyabcd"])
+    check_parts(text, ["write_letters(200) | result, at byte 150 | …\"", " | …\""])
+    return check_text(pair, "make_pair() | result.second | [1, 2] | [1, 2] in another object")
+end
+
+# `use_queue!` lets the array grow after `drop_items!`, so both runs of a report must ask for the same memory there.
+const DROP_PROGRAM = """
+    function drop_items!(queue::Vector{Int}, count::Int)
+        for index in 1:count
+            popfirst!(queue)
+        end
+    end
+    function use_queue!(queue::Vector{Int}, count::Int)
+        for number in 1:count
+            push!(queue, number)
+            push!(queue, number + 100)
+            popfirst!(queue)
+        end
+        return copy(queue)
+    end
+    function sum_items(items::Vector{Int})
+        sum = 0
+        for item in items
+            sum = sum + item
+        end
+        return sum
+    end
+    function run_queue()
+        queue = [5, 6, 7, 8, 9]
+        drop_items!(queue, 3)
+        return 1000 * queue[1] + sum_items(use_queue!(queue, 30))
+    end
+    function test_queue()
+        return run_queue() == 10320
+    end
+    """
+
+const DROP_LOOP = "        popfirst!(queue)\n    end\nend\nfunction use"
+const MOVE_LOOP = "        for place in 2:length(queue)\n            queue[place - 1] = queue[place]\n        end\n        pop!(queue)\n    end\nend\nfunction use"
+
+# An array that dropped its first elements.
+function test_report_of_array_without_first_elements()
+    declares(outside_effect)
+    # The array has the same elements in another way, so only the function after it gives something else.
+    in_another_way = replace_text(replace_text(DROP_PROGRAM, DROP_LOOP, MOVE_LOOP), "sum = 0", "sum = 1")
+    check_differences(DROP_PROGRAM, [
+        ExplainedEdit("test_queue()", in_another_way, "sum_items([15, 115, 16, 116, 17, 117, 18, 118, … 24 more]) | result | 2320 | 2321"),
+        ExplainedEdit("test_queue()", replace_text(DROP_PROGRAM, "popfirst!(queue)\n    end\nend", "pop!(queue)\n    end\nend"), "drop_items!([5, 6, 7, 8, 9], 3) | queue[1] | 8 | 5"),
+        ExplainedEdit("test_queue()", replace_text(DROP_PROGRAM, "return copy(queue)", "queue[1] = 0\n    return copy(queue)"), "use_queue!([8, 9], 30) | queue[1] | 15 | 0")])
+    # The array of the old program dropped 7 elements, and that of the new one 3.
+    long_program = replace_text(replace_text(DROP_PROGRAM, "[5, 6, 7, 8, 9]", "[-2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]"), "drop_items!(queue, 3)", "drop_items!(queue, 7)")
+    long_program = replace_text(long_program, "10320", "7561")
+    two_ways = "        if index <= 3\n            popfirst!(queue)\n        else\n            for place in 2:length(queue)\n                queue[place - 1] = queue[place]\n            end\n            pop!(queue)\n        end\n    end\nend\nfunction use"
+    return check_differences(long_program, [ExplainedEdit("test_queue()", replace_text(replace_text(long_program, DROP_LOOP, two_ways), "sum = 0", "sum = 1"),
+                                                           "sum_items([113, 14, 114, 15, 115, 16, 116, 17, … 27 more]) | result | 2561 | 2562")])
+end
+
+const KNOT_PROGRAM = """
+    mutable struct Knot
+        number::Int
+    end
+    function set_number!(reference::WeakRef, number::Int)
+        knot = reference.value
+        if knot isa Knot
+            knot.number = number + 1
+        end
+    end
+    function test_reference()
+        knot = Knot(1)
+        set_number!(WeakRef(knot), 4)
+        return knot.number == 5
+    end
+    """
+
+# A run for a report has no search for free memory, so each weak reference still names its value there.
+function test_report_of_value_behind_weak_reference()
+    declares(outside_effect)
+    return check_differences(KNOT_PROGRAM, [ExplainedEdit("test_reference()", replace_text(KNOT_PROGRAM, "number + 1", "number + 2"), "set_number!(WeakRef(Knot(1)), 4) | reference.value.number | 5 | 6")])
+end
+
+const DEEP_PROGRAM = """
+    function add_up(count::Int)::Int
+        if count == 0
+            return 0
+        end
+        return div(2 * add_up(count - 1), 2) + count
+    end
+    function halve(number::Int)
+        while number > 10
+            number = div(number, 2)
+        end
+        return number
+    end
+    function test_sum()
+        return add_up(10) == 55
+    end
+    function test_large_sum()
+        return add_up(20) == 210
+    end
+    function test_half()
+        return halve(40) == 10
+    end
+    """
+
+function test_report_of_recursion()
+    declares(outside_effect)
+    server = make_test_server()
+    first = explain_edit(server, DEEP_PROGRAM, "test_sum()", replace_text(DEEP_PROGRAM, "return 0", "return 1"))
+    inner = explain_edit(server, DEEP_PROGRAM, "test_sum()", replace_text(DEEP_PROGRAM, "return div(2 * add_up", "if count == 7\n        return 1\n    end\n    return div(2 * add_up"))
+    long = explain_edit(server, DEEP_PROGRAM, "test_large_sum()", replace_text(DEEP_PROGRAM, "return 0", "return 1"))
+    end_test_server(server)
+    check_text(read_difference(first), "add_up(0) | result | 0 | 1")
+    # The innermost call that gives something else, and the calls around it.
+    check_text(read_difference(inner), "add_up(7) | result | 28 | 1")
+    check_parts(inner, ["\"callers\": [{\"call\": \"add_up(8)\", ", "{\"call\": \"add_up(10)\", ", "{\"call\": \"test_sum()\", \"expression\": \"add_up(10)\"}]"])
+    # A long list of calls has a limit.
+    return !has_text_part(inner, "more_callers") && check_parts(long, ["{\"call\": \"add_up(9)\", \"expression\": \"add_up(count - 1)\"}], \"more_callers\": 12}"])
+end
+
+function test_report_of_long_list_of_calls()
+    declares(outside_effect)
+    server = make_test_server()
+    set_checked_program(server, combine_texts([DEEP_PROGRAM, "function test_many()\n    for number in 1:20\n        halve(number)\n    end\n    return false\nend\n"]))
+    answer = ask_server(server, ["explain", "main", "test_many()"])
+    end_test_server(server)
+    return check_parts(answer, ["\"last_calls\": [{\"call\": \"halve(11)\", \"result\": \"5\"}, ", "{\"call\": \"halve(20)\", \"result\": \"10\"}], \"more_calls\": 10}\n"])
+end
+
+# A call with keywords has two calls in the report, and the expressions of its method.
+function test_report_of_callers_with_keywords()
+    declares(outside_effect)
+    server = make_test_server()
+    result = explain_edit(server, KEYWORD_PROGRAM, "test_grow()", replace_text(KEYWORD_PROGRAM, "+ halve(by)", "- halve(by)"))
+    ended = explain_edit(server, KEYWORD_PROGRAM, "test_grow()", replace_text(KEYWORD_PROGRAM, "sizes[2]", "sizes[3]"))
+    shrink = "function shrink(size::Int, by::Int = 4)\n    return size - by\nend\nfunction test_shrink()\n    return shrink(9) == 5\nend\n"
+    default = explain_edit(server, shrink, "test_shrink()", replace_text(shrink, "size - by", "size + by"))
+    end_test_server(server)
+    check_text(read_difference(result), "grow(1, 5, 0) | result | 8 | 4")
+    check_parts(result, ["\"callers\": [{\"call\": \"grow(1, 5)\", \"expression\": null}, {\"call\": \"test_grow()\", \"expression\": \"grow(1; by = 5)\"}]"])
+    check_parts(ended, ["\"call\": \"grow(1, 5, 0)\", \"expression\": \"sizes[3]\""])
+    check_text(read_difference(default), "shrink(9, 4) | result | 5 | 13")
+    return check_parts(default, ["\"callers\": [{\"call\": \"shrink(9)\", \"expression\": null}, "])
+end
+
+const AROUND_PROGRAM = """
+    function call_around(action::Function, lines::Vector{String})
+        push!(lines, "before")
+        return action()
+    end
+    function test_around()
+        lines = String[]
+        call_around(() -> push!(lines, "inside"), lines)
+        return lines[length(lines)] == "inside" && length(lines) == 2
+    end
+    """
+
+# A call that passes on that a block gave no value.
+function test_report_of_call_without_value()
+    declares(outside_effect)
+    server = make_test_server()
+    # Both runs come back from the call without a value, and the array differs.
+    both = explain_edit(server, AROUND_PROGRAM, "test_around()", replace_text(AROUND_PROGRAM, "push!(lines, \"before\")", "push!(lines, \"before\")\n    push!(lines, \"again\")"))
+    # Only one of them gives a value.
+    one = explain_edit(server, AROUND_PROGRAM, "test_around()", replace_text(AROUND_PROGRAM, "return action()", "return length(lines)"))
+    end_test_server(server)
+    return check_parts(read_difference(both), [" | length(lines) | 2 | 3; element 3 is \"inside\""]) && check_parts(read_difference(one), [" | result | no value | 1"])
+end
+
+const PLACES_PROGRAM = """
+    function fill_places()
+        places = Vector{String}(undef, 2)
+        places[1] = "one"
+        return places
+    end
+    function read_place(places::Vector{String})
+        return places[1]
+    end
+    function test_places()
+        read_place(fill_places())
+        return true
+    end
+    """
+
+# An element that only one run wrote is `#undef` in the other one.
+function test_report_of_element_without_value()
+    declares(outside_effect)
+    server = make_test_server()
+    for element in [["String", "\"one\""], ["Any", "1"], ["Vector{Int}", "[1]"]]
+        program = replace_text(replace_text(PLACES_PROGRAM, "Vector{String}", combine_texts(["Vector{", element[1], "}"])), "\"one\"", element[2])
+        answer = explain_edit(server, program, "test_places()", replace_text(program, "places[1] = ", "places[2] = "))
+        check_text(read_difference(answer), combine_texts(["fill_places() | result[1] | ", element[2], " | #undef"]))
+    end
+    end_test_server(server)
+    return true
+end
+
+const POINT_PROGRAM = """
+    struct Point
+        x::Int
+        label::String
+    end
+    mutable struct Cell
+        count::Int
+        value::String
+        point::Point
+        function Cell()
+            cell = new()
+            cell.count = 1
+            return cell
+        end
+    end
+    function fill_cell()
+        cell = Cell()
+        cell.value = "one"
+        return cell
+    end
+    function has_value_alone(cell::Cell)
+        return isdefined(cell, :value) && !isdefined(cell, :point)
+    end
+    function test_cell()
+        return has_value_alone(fill_cell())
+    end
+    """
+
+# A field that only one run wrote is `#undef` in the other one.
+function test_report_of_field_without_value()
+    declares(outside_effect)
+    return check_differences(POINT_PROGRAM, [
+        ExplainedEdit("test_cell()", replace_text(POINT_PROGRAM, "cell.value = \"one\"", "cell.point = Point(2, \"b\")"), "fill_cell() | result.value | \"one\" | #undef"),
+        ExplainedEdit("test_cell()", replace_text(POINT_PROGRAM, "cell.value = \"one\"", "cell.value = \"one\"\n    cell.point = Point(2, \"b\")"), "fill_cell() | result.point | #undef | Point(2, \"b\")")])
+end
+
+const TYPE_VALUE_PROGRAM = """
+    struct Holder
+        type::Type
+    end
+    function pick(::Int, y::Int)
+        return y
+    end
+    function name_type(type::Type, count::Int)
+        return string(type, count)
+    end
+    function count_items(::Type{T}, holder::Holder) where {T}
+        if holder.type === T
+            return 1
+        end
+        return 0
+    end
+    function get_tone(::Val{K}, count::Int) where {K}
+        return count
+    end
+    function make_tone(count::Int)
+        return Val(:dark)
+    end
+    function test_made_tone()
+        return string(make_tone(1)) == "Val{:dark}()"
+    end
+    function test_tone()
+        return get_tone(Val(:dark), 3) == 3
+    end
+    function test_pick()
+        return pick(1, 2) == 2
+    end
+    function test_name()
+        return name_type(String, 3) == "String3"
+    end
+    function test_count()
+        return count_items(Int, Holder(Int)) == 1
+    end
+    """
+
+# An argument without a name, and a type as a value.
+function test_report_of_types_as_values()
+    declares(outside_effect)
+    return check_differences(TYPE_VALUE_PROGRAM, [
+        ExplainedEdit("test_pick()", replace_text(TYPE_VALUE_PROGRAM, "return y", "return y + 1"), "pick(1, 2) | result | 2 | 3"),
+        ExplainedEdit("test_name()", replace_text(TYPE_VALUE_PROGRAM, "string(type, count)", "string(count, type)"), "name_type(String, 3) | result | \"String3\" | \"3String\""),
+        ExplainedEdit("test_count()", replace_text(TYPE_VALUE_PROGRAM, "return 1\n", "return 2\n"), "count_items(Int, Holder(Int)) | result | 1 | 2"),
+        ExplainedEdit("test_tone()", replace_text(TYPE_VALUE_PROGRAM, "return count\n", "return count + 1\n"), "get_tone(Val{:dark}(), 3) | result | 3 | 4"),
+        ExplainedEdit("test_made_tone()", replace_text(TYPE_VALUE_PROGRAM, "return Val(:dark)", "return Val(:light)"), "make_tone(1) | result | Val{:dark}() | Val{:light}()")])
+end
+
+const CODE_PROGRAM = """
+    function get_code(exception::Any)
+        return 1
+    end
+    function test_codes()
+        zero = 0
+        try
+            div(1, zero)
+        catch exception
+            return get_code(exception) + get_code(BoundsLike(DomainError(3, "far"), 5)) == 2
+        end
+        return false
+    end
+    struct BoundsLike
+        exception::DomainError
+        place::Int
+    end
+    """
+
+# An exception of the language as an argument.
+function test_report_of_exception_as_argument()
+    declares(outside_effect)
+    check_differences(CODE_PROGRAM, [ExplainedEdit("test_codes()", replace_text(CODE_PROGRAM, "return 1", "return 7"), "get_code(DivideError()) | result | 1 | 7")])
+    changed = replace_text(replace_text(CODE_PROGRAM, "return 1", "if exception isa BoundsLike\n        return exception.place\n    end\n    return 1"), "== 2", "== 6")
+    return check_differences(changed, [ExplainedEdit("test_codes()", replace_text(changed, "return exception.place", "return 0"), "get_code(BoundsLike(DomainError(3, \"far\"), 5)) | result | 5 | 0")])
+end
+
+function test_report_of_run_that_stops()
+    declares(outside_effect)
+    server = make_test_server()
+    outside = explain_edit(server, TABLE_PROGRAM, "test_count()", replace_text(TABLE_PROGRAM, "1:length(table.names)", "0:length(table.names)"))
+    # The call that stops can be another one than the call that differs.
+    other = explain_edit(server, TABLE_PROGRAM, "test_count()", replace_text(TABLE_PROGRAM, "return 0", "return 5"))
+    stack = explain_edit(server, DEEP_PROGRAM, "test_sum()", replace_text(DEEP_PROGRAM, "if count == 0", "if count == 11"))
+    # The C function `abort` is an effect outside of the program, so the test declares it.
+    letters = replace_text(LETTER_PROGRAM, "function test_absolute()\n", "function test_absolute()\n    declares(outside_effect)\n")
+    aborted = explain_edit(server, letters, "test_absolute()", replace_text(letters, "    return ccall((:abs", "    ccall((:abort, LIBC), Cvoid, ())\n    return ccall((:abs"))
+    end_test_server(server)
+    reason = "the index 0 is outside, the number of elements is 0"
+    check_text(read_difference(outside), combine_texts(["find_place(Table(String[], Int[], \"\"), \"a\") | null | 0 | ", reason]))
+    check_parts(outside, [combine_texts(["\"ended\": {\"exception\": \"BoundsError\", \"reason\": \"", reason, "\", \"call\": \"find_place(Table(String[], Int[], \\\"\\\"), \\\"a\\\")\", \"expression\": \"table.names[index]\""])])
+    check_parts(read_difference(other), [" | result | 0 | 5"])
+    check_parts(other, ["\"ended\": {\"exception\": \"BoundsError\", \"reason\": \"the index 5 is outside, the number of elements is 0\", \"call\": \"count_name!("])
+    check_parts(stack, ["\"outcome\": \"stack_full\"", "\"exception\": \"StackOverflowError\", \"reason\": \"the stack is full\""])
+    check_text(read_difference(stack), "add_up(0) | null | 0 | the stack is full")
+    check_parts(aborted, ["\"outcome\": \"crashed\""])
+    return check_text(read_difference(aborted), "get_absolute(Int32(-5)) | null | Int32(5) | Aborted")
+end
+
+function test_report_of_run_without_end()
+    declares(outside_effect)
+    server = make_test_server()
+    answer = explain_edit(server, DEEP_PROGRAM, "test_half()", replace_text(DEEP_PROGRAM, "div(number, 2)", "div(number, 1)"))
+    end_test_server(server)
+    check_parts(answer, ["{\"test\": \"test_half()\", \"outcome\": \"time_over\", \"passed_in\": 2", "\"call\": \"halve(40)\", \"expression\": \"number ÷ 1\""])
+    return check_text(read_difference(answer), "halve(40) | null | 10 | the run did not end in its time")
+end
+
+const READ_AT_PROGRAM = """
+    function read_at(values::Vector{Int}; place::Int = 5)
+        next = place + 1
+        return values[next]
+    end
+    function test_read()
+        return read_at([1, 2]) == 1
+    end
+    """
+
+# The body of a method with keywords has a slot of its own, and the report has the text of the method. The code for a call without the keyword is one that the compiler makes, so it
+# has no text.
+function test_report_of_end_in_method_with_keyword()
+    declares(outside_effect)
+    server = make_test_server()
+    set_checked_program(server, READ_AT_PROGRAM)
+    answer = ask_server(server, ["explain", "main", "test_read()"])
+    end_test_server(server)
+    return check_parts(answer, ["\"ended\": {\"exception\": \"BoundsError\", \"reason\": \"the index 6 is outside, the number of elements is 2\", \"call\": \"read_at(",
+                                "\"expression\": \"values[next]\"", "{\"call\": \"test_read()\", \"expression\": \"read_at([1, 2])\"}"])
+end
+
+const PART_PROGRAM = """
+    abstract type Near end
+    abstract type Thing end
+    struct Item
+        size::Int
+        note::Int
+    end
+    struct Part <: Thing
+        size::Int
+    end
+    function get_size(value::Any)
+        return value.size
+    end
+    function is_near(value::Any)
+        return value isa Near
+    end
+    function add_part(x::Int)
+        if is_near(Part(x))
+            return x
+        end
+        return x + 1
+    end
+    function test_sum()
+        return add_part(get_size(Item(1, 2))::Int) == 2
+    end
+    """
+
+# A struct has another supertype, so a function that did not change gives something else.
+function test_report_of_function_without_change()
+    declares(outside_effect)
+    return check_differences(PART_PROGRAM, [
+        ExplainedEdit("test_sum()", replace_text(PART_PROGRAM, "abstract type Thing end", "abstract type Thing <: Near end"), "is_near(Part(1)) | result | false | true")])
+end
+
+# A field has another place. The value `Item(1, 2)` then has another meaning, so the call of `get_size` in the program from before is not the same call.
+function test_report_of_moved_field()
+    declares(outside_effect)
+    server = make_test_server()
+    changed = replace_text(PART_PROGRAM, "    size::Int\n    note::Int\n", "    note::Int\n    size::Int\n")
+    answer = explain_edit(server, PART_PROGRAM, "test_sum()", changed)
+    end_test_server(server)
+    return check_parts(answer, ["\"first_difference\": null, \"note\": \"the two runs differ, and no changed function did it\"",
+                                "\"last_calls\": [{\"call\": \"get_size(Item(1, 2))\", \"result\": \"2\"}, {\"call\": \"add_part(2)\", \"result\": \"3\"}]"])
+end
+
+# The run ends inside of the call that differs. The report has the calls around this one a single time, as its callers.
+function test_callers_of_end_inside_difference()
+    declares(outside_effect)
+    server = make_test_server()
+    program = """
+        function check_value(x::Int)
+            if x > 1
+                error("too large")
+            end
+            return x
+        end
+        function get_inner(x::Int)
+            return x
+        end
+        function get_outer(x::Int)
+            return get_inner(x + 1) + 1
+        end
+        function test_outer()
+            return get_outer(1) == 3
+        end
+        """
+    answer = explain_edit(server, program, "test_outer()", replace_text(program, "get_inner(x::Int)\n    return x\n", "get_inner(x::Int)\n    return check_value(x)\n"))
+    end_test_server(server)
+    return check_parts(answer, ["\"first_difference\": {\"call\": \"get_inner(2)\"", "\"ended\": {", "\"call\": \"check_value(2)\"", "\"more_callers\": 2"])
+end
+
+function test_report_of_new_test()
+    declares(outside_effect)
+    server = make_test_server()
+    set_checked_program(server, make_example_text())
+    wrong = "function test_new()\n    return advance(make_state()).position == 3\nend\n"
+    set_main(server, wrong)
+    first = ask_server(server, ["explain", "main", "test_new()"])
+    # The test passes, and then it changes back.
+    set_main(server, replace_text(wrong, "3", "2"))
+    set_main(server, wrong)
+    second = ask_server(server, ["explain", "main", "test_new()"])
+    end_test_server(server)
+    check_parts(first, ["\"passed_in\": null, \"last_calls\": [{\"call\": \"make_state()\", \"result\": \"State(0, 2)\"}, {\"call\": \"advance(State(0, 2))\", \"result\": \"State(2, 2)\"}]"])
+    check_text(read_difference(second), "test_new() | result | true | false")
+    return check_parts(second, ["\"last_calls\": [{\"call\": \"make_state()\""])
+end
+
+const SHARE_PROGRAM = """
+    function get_share(part::Int, whole::Int)
+        requires(0 <= part && part <= whole)
+        provides(share -> 0 <= share && share <= 100)
+        return div(part * 100, whole)
+    end
+    function test_report()
+        return get_share(500, 100) == 5
+    end
+    """
+
+# A broken condition, with the names of now.
+function test_report_of_broken_condition()
+    declares(outside_effect)
+    server = make_test_server()
+    set_checked_program(server, SHARE_PROGRAM)
+    caller = ask_server(server, ["explain", "main", "test_report()"])
+    changed = replace_text(SHARE_PROGRAM, "    return div(part * 100, whole)", "    if part > 40\n        return 500\n    end\n    return div(part * 100, whole)")
+    set_checked_program(server, replace_text(changed, "get_share(500, 100) == 5", "get_share(50, 100) == 50"))
+    result = ask_server(server, ["explain", "main", "test_report()"])
+    # A new name compiles nothing, and the next reason has it.
+    set_checked_program(server, SHARE_PROGRAM)
+    change_main(server, "rename", ["get_share", "compute_share"], "")
+    renamed = ask_server(server, ["test", "main"])
+    end_test_server(server)
+    reason = "the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`"
+    check_parts(caller, [combine_texts(["\"reason\": \"", reason, "\", \"calls\": [{\"method\": \"get_share(Int, Int)\", \"expression\": \"requires(0 <= part && part <= whole)\"}, {\"method\": \"test_report()\", \"expression\": \"get_share(500, 100)\"}], \"passed_in\": null, "]),
+                         combine_texts(["\"ended\": {\"exception\": \"ConditionError\", \"reason\": \"", reason, "\", \"call\": \"get_share(500, 100)\", \"expression\": \"requires(0 <= part && part <= whole)\", ",
+                                        "\"callers\": [{\"call\": \"test_report()\", \"expression\": \"get_share(500, 100)\"}]}"])])
+    check_parts(result, ["\"ended\": {\"exception\": \"ConditionError\", \"reason\": \"`get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500\", \"call\": \"get_share(50, 100)\", \"expression\": \"provides(share -> 0 <= share && share <= 100)\", "])
+    return check_parts(renamed, ["\"reason\": \"the caller broke `0 <= part && part <= whole` of `compute_share(Int, Int)`\"", "\"compiled\": []"])
+end
+
+const SECOND_VALUE_PROGRAM = """
+    function get_second(values::Vector{Int}, place::Int)
+        requires(place >= 1)
+        requires(values[place] > 0)
+        return values[place]
+    end
+    function test_second()
+        return get_second([50], 2) == 50
+    end
+    """
+
+# A fault in a condition names this condition.
+function test_report_of_fault_in_condition()
+    declares(outside_effect)
+    server = make_test_server()
+    set_checked_program(server, SECOND_VALUE_PROGRAM)
+    answer = ask_server(server, ["explain", "main", "test_second()"])
+    end_test_server(server)
+    return check_parts(answer, [combine_texts(["\"ended\": {\"exception\": \"BoundsError\", \"reason\": \"the index 2 is outside, the number of elements is 1, in the `requires` `values[place] > 0` of `get_second(Vector{Int}, Int)`\", ",
+                                               "\"call\": \"get_second([50], 2)\", \"expression\": \"values[place]\""])])
+end
+
+const LIST_STRUCT_PROGRAM = """
+    mutable struct List
+        items::Vector{Int}
+        count::Int
+    end
+    maintains(List, list -> list.count <= length(list.items))
+    function add!(list::List)
+        push!(list.items, 7)
+        list.count = list.count + 1
+        return list.count
+    end
+    function test_add()
+        return add!(List([5], 1)) == 2
+    end
+    """
+
+# The runs for a report of the good program check the same values as those of the other one, and none of them is broken.
+function test_report_of_broken_condition_of_struct()
+    declares(outside_effect)
+    server = make_test_server()
+    in_method = explain_edit(server, LIST_STRUCT_PROGRAM, "test_add()", replace_text(LIST_STRUCT_PROGRAM, "+ 1", "+ 2"))
+    in_call = explain_edit(server, LIST_STRUCT_PROGRAM, "test_add()", replace_text(LIST_STRUCT_PROGRAM, "[5], 1", "[5], 2"))
+    end_test_server(server)
+    condition = " broke `list.count <= length(list.items)` of `List`, with list = "
+    # The check runs at the end of the method, so the call has the values from there, and no expression.
+    check_parts(in_method, [combine_texts(["\"ended\": {\"exception\": \"ConditionError\", \"reason\": \"`add!(List)`", condition, "List([5, 7], 3)\", \"call\": \"add!(List([5, 7], 3))\", \"expression\": null"])])
+    # The call of the struct has an expression.
+    return check_parts(in_call, [combine_texts(["\"reason\": \"`test_add()`", condition, "List([5], 2)\", \"call\": \"test_add()\", \"expression\": \"List([5], 2)\""])])
+end
+
+# Each of two branches passes, and their merge does not.
+function test_report_after_merge()
+    declares(outside_effect)
+    server = make_test_server()
+    set_checked_program(server, make_example_text())
+    ask_server(server, ["branch", "a", "main"])
+    ask_server(server, ["branch", "b", "main"])
+    change_branch(server, "a", "set", String[], "function make_state()\n    return State(98, 2)\nend\n")
+    change_branch(server, "b", "set", String[], "function test_start()\n    return advance(make_state()).position == 2\nend\n")
+    ask_server(server, ["merge", "a", "main"])
+    ask_server(server, ["merge", "b", "main"])
+    answer = ask_server(server, ["explain", "main", "test_start()"])
+    end_test_server(server)
+    return check_text(read_difference(answer), "make_state() | result.position | 0 | 98")
+end
+
+const STEP_PROGRAM = """
+    mutable struct Log
+        steps::Vector{Int}
+    end
+    function add_step!(log::Log, step::Int)
+        push!(log.steps, step)
+        yield()
+        push!(log.steps, step + 1)
+    end
+    function get_last(steps::Vector{Int})
+        return steps[length(steps)]
+    end
+    function add_last!(log::Log)
+        last = get_last(log.steps)
+        yield()
+        push!(log.steps, last)
+    end
+    function run_steps()
+        log = Log(Int[])
+        tasks = Task[]
+        for start in 1:3
+            task = Task(() -> add_step!(log, 10 * start))
+            push!(tasks, task)
+            schedule(task)
+        end
+        for task in tasks
+            wait(task)
+        end
+        return log.steps
+    end
+    function test_steps()
+        steps = run_steps()
+        return length(steps) == 6 && steps[1] == 10 && steps[4] == 11 && steps[6] == 31
+    end
+    function test_last()
+        log = Log([4, 5])
+        schedule(Task(() -> push!(log.steps, 9)))
+        add_last!(log)
+        return log.steps[4] == 5
+    end
+    """
+
+function test_report_of_tasks()
+    declares(outside_effect)
+    both = replace_text(replace_text(STEP_PROGRAM, "steps[length(steps)]", "steps[1]"), "last = get_last(log.steps)", "last = 0 + get_last(log.steps)")
+    check_differences(STEP_PROGRAM, [
+        ExplainedEdit("test_steps()", replace_text(STEP_PROGRAM, "step + 1", "step + 2"), "add_step!(Log(Int[]), 10) | log.steps[4] | 11 | 12"),
+        ExplainedEdit("test_steps()", replace_text(STEP_PROGRAM, "log.steps, step)", "log.steps, step + 5)"), "add_step!(Log(Int[]), 10) | log.steps[1] | 10 | 15"),
+        ExplainedEdit("test_steps()", replace_text(STEP_PROGRAM, "    yield()\n", ""), "add_step!(Log(Int[]), 10) | null | the call gives way to another task | nothing"),
+        ExplainedEdit("test_steps()", replace_text(STEP_PROGRAM, "10 * start", "11 * start"), "closure 1 of run_steps()() | log.steps[1] | 10 | 11"),
+        # Both functions change. The wrong value of the first one shows only after the wait of the second one.
+        ExplainedEdit("test_last()", both, "get_last([4, 5]) | result | 5 | 4")])
+    server = make_test_server()
+    answer = explain_edit(server, STEP_PROGRAM, "test_steps()", replace_text(STEP_PROGRAM, "step + 1", "step + 2"))
+    end_test_server(server)
+    # The calls of a task start with the function of the task.
+    return check_parts(answer, ["\"callers\": [{\"call\": \"closure 1 of run_steps()()\", \"expression\": \"add_step!(log, 10 * start)\"}]}}"])
+end
+
+# The box is empty at the start and at the end of `fill_box!`. Only the other task sees the value.
+const BOX_PROGRAM = """
+    mutable struct Box
+        value::Int
+    end
+    function fill_box!(box::Box, value::Int)
+        box.value = value + 1
+        yield()
+        box.value = 0
+        return nothing
+    end
+    function empty_box!(box::Box, results::Vector{Int})
+        while box.value == 0
+            yield()
+        end
+        push!(results, box.value)
+        return nothing
+    end
+    function run_box()
+        box = Box(0)
+        results = Int[]
+        consumer = Task(() -> empty_box!(box, results))
+        producer = Task(() -> fill_box!(box, 4))
+        schedule(consumer)
+        schedule(producer)
+        wait(consumer)
+        wait(producer)
+        return results[1]
+    end
+    function test_box()
+        return run_box() == 5
+    end
+    """
+
+const START_PROGRAM = """
+    function start_work!(results::Vector{Int}, count::Int)
+        amount = count * 2
+        task = Task(() -> push!(results, amount))
+        schedule(task)
+        return nothing
+    end
+    function wait_for_one(first::Task, second::Task)
+        wait(first)
+        return nothing
+    end
+    function add_late!(steps::Vector{Int})
+        yield()
+        push!(steps, 2)
+    end
+    function test_start()
+        results = Int[]
+        start_work!(results, 3)
+        yield()
+        return results[1] == 6 && length(results) == 1
+    end
+    function test_wait()
+        steps = Int[]
+        first = Task(() -> push!(steps, 1))
+        second = Task(() -> add_late!(steps))
+        schedule(first)
+        schedule(second)
+        wait_for_one(first, second)
+        return length(steps) == 1
+    end
+    """
+
+function test_report_of_values_between_tasks()
+    declares(outside_effect)
+    # The first change has no effect, and only the second one matters.
+    both = replace_text(replace_text(BOX_PROGRAM, "box.value = value + 1", "sum = 1 + value\n    box.value = sum"), "results[1]", "results[1] + 1")
+    check_differences(BOX_PROGRAM, [ExplainedEdit("test_box()", replace_text(BOX_PROGRAM, "value + 1", "value + 2"), "fill_box!(Box(0), 4) | box.value | 5 | 6"),
+                                    ExplainedEdit("test_box()", both, "run_box() | result | 5 | 6")])
+    return check_differences(START_PROGRAM, [
+        ExplainedEdit("test_start()", replace_text(START_PROGRAM, "count * 2", "count * 3"), "start_work!(Int[], 3) | a Task in the memory.code.amount | 6 | 9"),
+        ExplainedEdit("test_start()", replace_text(START_PROGRAM, "schedule(task)", "schedule(task)\n    schedule(Task(() -> push!(results, 1)))"), "start_work!(Int[], 3) | the number of the tasks that can run | 1 | 2"),
+        ExplainedEdit("test_wait()", replace_text(START_PROGRAM, "    wait(first)", "    wait(second)"),
+                      "wait_for_one(Task(:runnable), Task(:runnable)) | what the call waits for | Task(:runnable) | Task(:runnable) in another object")])
+end
+
+const NOTICE_PROGRAM = """
+    function send(condition::Base.Condition, value::Int)
+        if value > 2
+            notify(condition, value * 2)
+        end
+        return nothing
+    end
+    function run_send(value::Int)
+        condition = Base.Condition()
+        schedule(Task(() -> send(condition, value)))
+        return wait(condition)::Int
+    end
+    function test_send()
+        return run_send(5) == 10
+    end
+    """
+
+function test_report_of_notified_tasks()
+    declares(outside_effect)
+    check_differences(NOTICE_PROGRAM, [ExplainedEdit("test_send()", replace_text(NOTICE_PROGRAM, "value * 2", "value * 3"), "send(Base.Condition(), 5) | the values that the tasks get[1] | 10 | 15")])
+    server = make_test_server()
+    waiting = explain_edit(server, NOTICE_PROGRAM, "test_send()", replace_text(NOTICE_PROGRAM, "value > 2", "value > 7"))
+    # An exception ends the run in the task.
+    ended = explain_edit(server, NOTICE_PROGRAM, "test_send()", replace_text(NOTICE_PROGRAM, "    if value > 2", "    value > 4 && error(\"too large\")\n    if value > 2"))
+    end_test_server(server)
+    check_text(read_difference(waiting), "send(Base.Condition(), 5) | the number of the tasks that can run | 1 | 0")
+    # When each task waits, the report says where the test itself waits.
+    check_parts(waiting, ["\"ended\": {\"reason\": \"each task waits for another one\", \"call\": \"run_send(5)\", \"expression\": \"wait(condition)\", \"callers\": [{\"call\": \"test_send()\", \"expression\": \"run_send(5)\"}]}"])
+    return check_text(read_difference(ended), "send(Base.Condition(), 5) | null | nothing | too large")
+end
+
+const PROCESSOR_CLOCK_PROGRAM = """
+    const LIBC = "libc.so.6"
+    const LIBC_clock_is_pure = false
+    const LIMIT = -1
+    function test_time()
+        declares(outside_effect)
+        return ccall((:clock, LIBC), Int, ()) > LIMIT
+    end
+    """
+
+const C_RANDOM_PROGRAM = """
+    const LIBC = "libc.so.6"
+    const LIBC_rand_is_pure = false
+    function is_first(number::Int32)
+        return number == Int32(1804289383)
+    end
+    function test_random()
+        declares(outside_effect)
+        return is_first(ccall((:rand, LIBC), Int32, ()))
+    end
+    """
+
+# A C function that gives something else each time. `rand` gives the next number of the process to the second run.
+function test_report_of_c_function_with_other_values()
+    declares(outside_effect)
+    server = make_test_server()
+    time = explain_edit(server, PROCESSOR_CLOCK_PROGRAM, "test_time()", replace_text(PROCESSOR_CLOCK_PROGRAM, "LIMIT = -1", "LIMIT = 4611686018427387904"))
+    random = explain_edit(server, C_RANDOM_PROGRAM, "test_random()", replace_text(C_RANDOM_PROGRAM, "1804289383", "1"))
+    end_test_server(server)
+    check_text(read_difference(time), "test_time() | result | true | false")
+    return check_parts(random, ["\"first_difference\": null, \"note\": \"the two runs differ, and no changed function did it; these functions of C can give something else each time: ccall((:rand, LIBC))\""])
+end
+
+const RANDOM_DRAW_PROGRAM = """
+    function draw_from(values::Vector{String}, last::Int)
+        first = length(rand(2))
+        if last == 0
+            return rand(first:last)
+        end
+        return ncodeunits(rand(values)) + length(rand(values, first))
+    end
+
+    function test_range()
+        return draw_from(["one"], 0) > 0
+    end
+
+    function test_values()
+        return draw_from(String[], 1) > 0
+    end
+    """
+
+# The report of a test names the call of `rand` that ended the run.
+function test_explained_random_draw()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, RANDOM_DRAW_PROGRAM)
+    range = ask_server(server, ["explain", "main", "test_range()"])
+    values = ask_server(server, ["explain", "main", "test_values()"])
+    end_test_server(server)
+    check_parts(range, ["\"exception\": \"ArgumentError\"", "\"call\": \"draw_from([\\\"one\\\"], 0)\", \"expression\": \"rand(first:last)\""])
+    return check_parts(values, ["\"exception\": \"ArgumentError\"", "\"call\": \"draw_from(String[], 1)\", \"expression\": \"rand(values)\""])
+end

@@ -142,22 +142,68 @@ function find_old_made_method(program::Program, slot::Int)
     return 0
 end
 
+# As `ReachedLists`, for the functions before an edit.
+struct OldReachedLists
+    reached::ReachedLists
+    known_names::NumberMap                   # has a name, plus 1, when `callers` has what the readers of its questions called
+    callers::SlotLists                       # for each slot of a known name, the functions that called it; one can be there more than once
+    known_lists::NumberMap                   # has the name of a list of methods, plus 1, when `made_slots` has the slots whose trees read this list
+    made_slots::SlotLists                    # for each method of a known list, the slots that the compiler made from it
+end
+
+function make_old_reached_lists(program::Program)
+    return OldReachedLists(make_reached_lists(program), make_number_map(), make_slot_lists(), make_number_map(), make_slot_lists())
+end
+
+# The slot that the compiler made from a method, for a reader whose tree a question of the store has, or 0. `reader` is the number of the reader in the store.
+function find_old_made_slot!(program::Program, reader::Int)
+    if rem(reader, KIND_ROOM) != ASK_TREE
+        return 0
+    end
+    slot = load_name!(program, div(reader, KIND_ROOM))
+    if is_closure_slot(program.names, slot) || read_old_answer(program, ASK_TREE, slot) == ""
+        return 0
+    end
+    return slot
+end
+
+# Write down which slots the compiler made from each method of a list before the edit.
+function add_old_made_slots!(old::OldReachedLists, list_name::Int)
+    if find_value(old.known_lists, list_name + 1) != 0
+        return
+    end
+    set_value!(old.known_lists, list_name + 1, 1)
+    program = old.reached.program
+    for reader in list_stored_readers(program, get_question!(program, ASK_METHODS, list_name))
+        slot = find_old_made_slot!(program, reader)
+        if slot != 0
+            method = find_old_made_method(program, slot)
+            if method != 0 && get_list_name(program.names, find_function_name(program, method)) == list_name
+                add_to_slot_list!(old.made_slots, method, slot)
+            end
+        end
+    end
+end
+
 # Add the slots that the compiler made from a method before an edit that changed or removed it. The code of such a slot that only throws an error, as for a keyword that the
 # method does not have, does not call the method, so the search from the method to its callers does not find it.
-function add_old_code_slots!(slots::Vector{Int}, program::Program, method::Int)
-    names = program.names
+function add_old_code_slots!(slots::Vector{Int}, old::OldReachedLists, method::Int)
+    program = old.reached.program
     old_tree = read_old_answer(program, ASK_TREE, method)
     if old_tree == "" || find_question_text!(program, ASK_TREE, method) == old_tree
         return
     end
-    methods = get_question!(program, ASK_METHODS, get_list_name(names, find_function_name(program, method)))
-    for read in [get_question!(program, ASK_TREE, method), methods]
-        for reader in list_stored_readers(program, read)
-            slot = load_name!(program, div(reader, KIND_ROOM))
-            if rem(reader, KIND_ROOM) == ASK_TREE && slot != method && !is_closure_slot(names, slot) && read_old_answer(program, ASK_TREE, slot) != "" &&
-               find_old_made_method(program, slot) == method
-                add_number!(slots, slot)
-            end
+    for reader in list_stored_readers(program, get_question!(program, ASK_TREE, method))
+        slot = find_old_made_slot!(program, reader)
+        if slot != 0 && slot != method && find_old_made_method(program, slot) == method
+            add_number!(slots, slot)
+        end
+    end
+    list_name = get_list_name(program.names, find_function_name(program, method))
+    add_old_made_slots!(old, list_name)
+    for slot in get_slot_list(old.made_slots, method)
+        if slot != method
+            add_number!(slots, slot)
         end
     end
 end
@@ -194,64 +240,64 @@ function list_stored_readers(program::Program, read::Int)
 end
 
 # The definitions that called the method in a slot before the edit, as `find_method_callers!` gives those of now.
-function list_old_calling_definitions!(reached::ReachedLists, slot::Int)
-    callers = make_method_callers!(reached, slot)
-    add_old_code_slots!(callers.slots, reached.program, slot)
+function list_old_calling_definitions!(old::OldReachedLists, slot::Int)
+    callers = make_method_callers!(old.reached, slot)
+    add_old_code_slots!(callers.slots, old, slot)
     place = 1
     while place <= length(callers.slots)
-        for caller in list_old_callers!(reached, callers.slots[place])
-            note_old_caller!(callers, reached.program, caller)
+        for caller in list_old_callers!(old, callers.slots[place])
+            note_old_caller!(callers, old.reached.program, caller)
         end
         place = place + 1
     end
     return callers.definitions
 end
 
-# The slots of the functions that called the function in a slot before the edit.
-function list_old_callers!(reached::ReachedLists, slot::Int)
-    program = reached.program
-    link = program.store
-    callers = Int[]
-    for read in list_call_questions!(program, slot)
+# The number of the answer about a body before the edit, for a reader with a number of the store, or 0 for each other question and for the body of a closure.
+function find_old_body_answer!(program::Program, reader::Int)
+    if !is_body_kind(rem(reader, KIND_ROOM)) || is_closure_slot(program.names, load_name!(program, div(reader, KIND_ROOM)))
+        return 0
+    end
+    return read_state(program.store, reader).answer
+end
+
+# Write down what the functions that read the questions about a name called before the edit.
+function add_old_name_readers!(old::OldReachedLists, name::Int)
+    if find_value(old.known_names, name + 1) != 0
+        return
+    end
+    set_value!(old.known_names, name + 1, 1)
+    program = old.reached.program
+    for read in list_name_questions!(program, name)
         for reader in list_stored_readers(program, read)
-            if is_body_kind(rem(reader, KIND_ROOM))
-                state = read_state(link, reader)
+            answer = find_old_body_answer!(program, reader)
+            if answer != 0
                 caller = load_name!(program, div(reader, KIND_ROOM))
-                if state.answer != 0 && has_number(list_reached_slots!(reached, state.answer), slot) && !has_number(callers, caller) && !is_closure_slot(program.names, caller)
-                    push!(callers, caller)
+                for slot in list_reached_slots!(old.reached, answer)
+                    if get_called_name!(old.reached, slot) == name
+                        add_to_slot_list!(old.callers, slot, caller)
+                    end
                 end
             end
         end
     end
-    return callers
 end
 
-# Some numbers for each slot, such as its callers.
-struct SlotLists
-    places::NumberMap                        # the place of a slot in `lists`, or 0
-    lists::Vector{Vector{Int}}
-end
-
-function make_slot_lists()
-    return SlotLists(make_number_map(), Vector{Int}[])
-end
-
-function add_to_slot_list!(slots::SlotLists, slot::Int, number::Int)
-    place = find_value(slots.places, slot)
-    if place == 0
-        push!(slots.lists, Int[])
-        place = length(slots.lists)
-        set_value!(slots.places, slot, place)
+# The slots of the functions that called the function in a slot before the edit.
+function list_old_callers!(old::OldReachedLists, slot::Int)
+    program = old.reached.program
+    add_old_name_readers!(old, get_called_name!(old.reached, slot))
+    callers = make_distinct_numbers()
+    for reader in list_stored_readers(program, get_question!(program, ASK_RESULT_TYPE, slot))
+        answer = find_old_body_answer!(program, reader)
+        if answer != 0 && has_number(list_reached_slots!(old.reached, answer), slot)
+            add_number!(callers, load_name!(program, div(reader, KIND_ROOM)))
+        end
     end
-    push!(slots.lists[place], number)
-end
-
-function get_slot_list(slots::SlotLists, slot::Int)
-    place = find_value(slots.places, slot)
-    if place == 0
-        return Int[]
+    for caller in get_slot_list(old.callers, slot)
+        add_number!(callers, caller)
     end
-    return slots.lists[place]
+    return callers.numbers
 end
 
 # The callers of each slot whose code the compiler makes without a tree, such as `type State` and `called ::(State, Any)`, and those of `language %placed(Type, Any)`, which changes the value of a place

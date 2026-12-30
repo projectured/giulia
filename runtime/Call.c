@@ -7,6 +7,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
 #include <time.h>
@@ -127,9 +128,76 @@ static void note_time_limit(int number) {
 // Ends a run whose time is over.
 void end_at_time_limit(void) { end_run(TIME_OVER); }
 
-// Handles a place without access. A write into the value of a computed constant ends the run. When the place is the end of the stack, the run goes on at the
-// last `try` that waits, as `jump_to_handler` of `Machine.c` does: the return of this function gives the processor the registers of the handler. A C function that needs more than the reserve can be in the
-// middle of its work, so it ends the run.
+// The call of a function whose code is not there yet
+//
+// Each such function has a small entry of its own, which the table gives in the place of the code. It takes the number of the function to `enter_late_call`, which waits
+// for the code and goes to its start with each register as the call left it. A test can take each signal away from this process, so no signal has a part in this. The wait
+// has a stack of its own, so a call at the end of the stack of a task needs no byte more than one of a function whose code is there.
+enum { LATE_ENTRY_SIZE = 16 };
+static const char *(*find_late_code)(int64_t index);
+static const char *late_stack_end __attribute__((used));
+static int64_t late_time;               // the nanoseconds that this process waited for late code
+
+// Gives the code for a call, or ends the run when nobody can make it.
+__attribute__((used)) static const char *wait_for_late_call(int64_t index) {
+    int error = errno;
+    int64_t start = read_steady_time();
+    const char *code = find_late_code(index);
+    if (!code) end_run(UNMADE);
+    late_time += read_steady_time() - start;
+    errno = error;
+    return code;
+}
+
+// The number of the function is in `r11`. No argument of a function of the program is in `rax`, `r10` or `r11`, or in more of a vector register than `fxsave` keeps.
+__attribute__((visibility("hidden"))) extern const char enter_late_call[];
+__asm__(".pushsection .text\n"
+        ".type enter_late_call, @function\n"
+        "enter_late_call:\n"
+        "\tmovq %rsp, %r10\n"
+        "\tmovq late_stack_end(%rip), %rsp\n"
+        "\tpushq %r10\n"
+        "\tpushq %rdi\n\tpushq %rsi\n\tpushq %rdx\n\tpushq %rcx\n\tpushq %r8\n\tpushq %r9\n"
+        "\tsubq $520, %rsp\n"           // 512 bytes for the vector registers, at a multiple of 16
+        "\tfxsaveq (%rsp)\n"
+        "\tmovq %r11, %rdi\n"
+        "\tcall wait_for_late_call\n"
+        "\tmovq %rax, %r11\n"
+        "\tfxrstorq (%rsp)\n"
+        "\taddq $520, %rsp\n"
+        "\tpopq %r9\n\tpopq %r8\n\tpopq %rcx\n\tpopq %rdx\n\tpopq %rsi\n\tpopq %rdi\n"
+        "\tpopq %rsp\n"
+        "\tjmp *%r11\n"
+        ".popsection\n");
+
+size_t compute_late_entry_size(int64_t count) { return (count + 1) * LATE_ENTRY_SIZE; }
+
+// The first entry goes to `enter_late_call`, which can be too far away for a short jump, and each other one goes there with its number.
+const char *get_late_entry(const char *entries, int64_t index) { return entries + (index + 1) * LATE_ENTRY_SIZE; }
+
+// Writes the entries of `count` functions to a place without access. `find` gives the code for the number of a function, or NULL when nobody can make it.
+void make_late_entries(char *entries, int64_t count, const char *(*find)(int64_t index)) {
+    size_t size = compute_late_entry_size(count);
+    const char *target = enter_late_call;
+    find_late_code = find;
+    late_stack_end = (char *)map_memory(SIGNAL_STACK_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE) + SIGNAL_STACK_SIZE;
+    if (mprotect(entries, size, PROT_READ | PROT_WRITE) < 0) fail("cannot write the entries of the late functions");
+    memcpy(entries, (unsigned char[]){0xff, 0x25, 0, 0, 0, 0}, 6);      // jmp *0(%rip), and then the address
+    memcpy(entries + 6, &target, sizeof target);
+    for (int64_t index = 0; index < count; index++) {
+        char *entry = (char *)get_late_entry(entries, index);
+        int32_t number = (int32_t)index, distance = (int32_t)(entries - (entry + 11));
+        memcpy(entry, (unsigned char[]){0x41, 0xbb}, 2);                // movl $number, %r11d
+        memcpy(entry + 2, &number, sizeof number);
+        entry[6] = (char)0xe9;                                          // jmp entries
+        memcpy(entry + 7, &distance, sizeof distance);
+    }
+    if (mprotect(entries, size, PROT_READ | PROT_EXEC) < 0) fail("this system lets no process write the entries of the late functions");
+}
+
+// Handles a place without access. A write into the value of a computed constant ends the run. When the
+// place is the end of the stack, the run goes on at the last `try` that waits, as `jump_to_handler` of `Machine.c` does: the return of this function gives the
+// processor the registers of the handler. A C function that needs more than the reserve can be in the middle of its work, so it ends the run.
 static void handle_full_stack(int number, siginfo_t *information, void *context) {
     const char *address = information->si_addr;
     greg_t *registers = ((ucontext_t *)context)->uc_mcontext.gregs;
@@ -226,11 +294,11 @@ int64_t read_processor_time(void) {
     return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
 }
 
-// The nanoseconds of a clock that nobody sets.
+// The nanoseconds of a clock that nobody sets. It stands still while the run waits for late code, so a test sees only its own time.
 int64_t read_steady_time(void) {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
-    return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+    return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec - late_time;
 }
 
 // Lets the thread sleep until a time of this clock, until one of some open files is ready, or until a signal. A sleep uses no processor time, so the limit of

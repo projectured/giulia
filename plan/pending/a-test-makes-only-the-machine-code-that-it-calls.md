@@ -1,6 +1,6 @@
 # A test makes only the machine code that it calls
 
-> **Status (2026-12-29): opened again by the owner, and changed for the server of today.** The owner answered all three questions of [section 7](#7-the-answers-of-the-owner) with yes. Steps 2 to 4 are not built, and step 2 starts only with the word of the owner.
+> **Status (2026-12-29): opened again by the owner, and changed for the server of today.** The owner answered all three questions of [section 7](#7-the-answers-of-the-owner) with yes. The owner approved the start of step 2 on a branch on 2026-12-29: "yes, repair fault 315 first, then start step 2". Step 2 is built, and only the variable `GIULIA_LATE_CODE` turns it on ([what step 2 found](#82-what-step-2-found)). With it, the first edit of the whole ProjecturEd needs 15 % of the time and 9 % of the processor time. Steps 3 and 4 are not built, and each one needs a word of the owner.
 >
 > - **The reason to open it again** is a measure with the whole ProjecturEd: the first edit after its load needed 163.5 s, because two tests compiled 154,641 codes, and 290 functions of them ran ([the measure](a-build-copies-what-did-not-change.md#6-the-first-edit-after-a-load)).
 > - **[Section 1.1](#11-what-changed-on-2026-12-29) says what is different now.** The sections 5, 6, 8 and 9 have the new form.
@@ -277,15 +277,15 @@ These parts of decision 42 do not change:
 
 Each call goes through a table with one address for each function. The table also has all that a call needs to wait:
 
-1. The place of a missing function gets an address without access. Each missing function has its own one.
-2. The call jumps to this address, and the processor sends a signal. The run process has a handler for this signal already, which finds a full stack (`handle_full_stack` in [Call.c](../../runtime/Call.c)). The address says which function is missing.
-3. The handler looks into the common memory. When the code is ready, it takes it. Else it writes the wish and waits.
-4. The handler writes the address of the code into the table, and the run goes on at the start of the function. The next call finds the code without a signal.
+1. The place of a missing function gets the address of an entry. This is a machine code of 16 bytes, and each missing function has its own one.
+2. The call goes to this entry, and the entry gives the number of the function to `enter_late_call` in [Call.c](../../runtime/Call.c). This code keeps the registers of the call and goes to a stack of its own.
+3. It looks into the common memory. When the code is ready, it takes it. Else it writes the wish and waits.
+4. It writes the address of the code into the table and goes to the start of the function. The next call finds the code itself.
 
-- **The code of the callers does not change,** because the signal keeps all registers. So a test runs the same code as today, and as an executable ([decision 67](../../documentation/design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)).
+- **The code of the callers does not change,** because the entry keeps all registers. So a test runs the same code as today, and as an executable ([decision 67](../../documentation/design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)).
 - **A process that a test makes can ask too.** The tests of the server do this. Each process waits for its word of the common memory, so two of them never mix their answers, as they could with one pipe. When the request ends, a process that still waits ends too.
-- **The first process of the tests takes the ready codes into its table before it starts the next test.** So the next test has no signal for them.
-- **`find_block` in [WaitingCalls.c](../../runtime/WaitingCalls.c) reads each address of the table as the start of a code.** So the addresses without access must lie before the code, or this function must know them.
+- **The first process of the tests takes the ready codes into its table before it starts the next test.** So the next test does not ask for them.
+- **`find_block` in [WaitingCalls.c](../../runtime/WaitingCalls.c) reads each address of the table as the start of a code.** So the entries must lie before the code, or this function must know them.
 
 ### 6.2 All data is ready before the tests start
 
@@ -316,7 +316,7 @@ end
 
 **So the request makes all missing data before the tests, as today.** The data is 30 % of the codes of the whole ProjecturEd and 4 % of the time of LLVM. A code is data when its text for LLVM has no function.
 
-**This was the largest risk of the plan.** One part of it stays as a guard: a place of the table that has neither a code nor data gets an address without access too. So a mistake ends the test with a clear fault, and never with a wrong value.
+**This was the largest risk of the plan.** One part of it stays as a guard: a place of the table that has neither a code nor data keeps the address 0, where nobody has access. So a mistake ends the test with a clear fault, and never with a wrong value.
 
 ### 6.3 The store gets only the codes that a test called
 
@@ -340,7 +340,7 @@ After the last test, the request writes codes into the store: only those that a 
 - **They start after the search for the reached codes,** as copies of the request. So each one has the program and the texts for LLVM in its memory. Today the request writes the numbers of the slots into each text before the copies start, in one process. In the new form, a compile process does this for the function that it takes.
 - **The order of their work:** first a wish, then the functions that a called function can call, by their distance from it. The depth is 2. Step 3 measures 1, 2 and 4.
 - **Each function has one process.** The shared list of today does not keep this promise: in the measure, 858 of 154,642 codes were made two times, which cost 5.8 s of the processor. The system call `lseek` does not move the place of a shared file in one step on Linux 7.0. The result stays correct, because both codes are equal.
-  The common memory uses one instruction of the processor for this step.
+  The common memory uses one instruction of the processor for this step. The shared list gets the lock of a file that a path opens (fault 315).
 - **They stop when the last test ends.** So a program whose tests call few functions needs few codes, and not all.
 - **The threads of the search for free memory change nothing.** They live only during one step of a search, so a copy of the request never misses one. The later threads of the check end before the copies start. This is a rule for [the plan of these threads](the-processors-share-the-answers-of-a-check.md).
 
@@ -385,7 +385,7 @@ Four steps. Each one lands alone, after its own word of the owner, and step 1 do
 - [x] **Step 1: the probe.** Done on 2026-12-26. The numbers are in sections 2 and 3. The gain is just above the limit below, and the owner stopped the plan after this step. The probe was a copy of the source, and no branch has it. It counts, without a change of the compiler, how many of the new codes run after an edit: 100 random edits of one function and 20 edits of a struct, in the program for one key press and in the compiler as a program. It also writes down the order in which each test calls its functions for the first time, and
   calculates section 3 again with this order.
   *Done when* the plan has these numbers. If the best form then saves less than 2 s of the first `set` with 8 processors, or less than 15 s of the processor, the plan goes back to the owner.
-- [ ] **Step 2: a run of tests asks for a missing function.** The address without access, the common memory, the file in memory for the late codes, and all data before the run. The compile processes make only the wishes. Only a setting of the tests of Giulia uses it.
+- [x] **Step 2: a run of tests asks for a missing function.** The entry for each missing function, the common memory, the file in memory for the late codes, and all data before the run. The compile processes make only the wishes. Only a setting of the tests of Giulia uses it.
   *Done when:*
   - A random comparison finds no difference between a run with all code and a run that starts with no function: the results, the functions that ran, the selections, the kept results, and the bytes of the store. It also stops a run with signal 9 at random moments, and puts a fault into LLVM for one function.
   - The tests of the server in Giulia pass with the setting, because they make processes of their own.
@@ -418,6 +418,58 @@ Four steps. Each one lands alone, after its own word of the owner, and step 1 do
 - An edit of one function is at most 2 % slower in the exact measures.
 - The answer and the store have the same bytes with 1, 4 and 16 processors.
 - The first edit of the tests of the server in Giulia is not slower. Its new time comes into this plan.
+
+### 8.2 What step 2 found
+
+The setting is the variable `GIULIA_LATE_CODE` of the server: the largest number of missing functions that a request makes before the tests. Without it, all is as before. The design of [section 6](#6-how-it-works) holds. These points are new, and they are proposals of the assistant:
+
+- **The common memory is in C** ([LateCode.c](../../runtime/LateCode.c)), because the language has no operation that changes a number in one step for all processes. The server calls these functions like those of a library.
+- **A late call uses no signal.** In the first form, the table had an address without access for a missing function, and the handler of `SIGSEGV` waited for the code. A test of the server in Giulia takes this signal away with a C function, and then its next late call ended the process. So each missing function has an entry of its own now ([section 6.1](#61-how-a-call-finds-that-the-code-is-missing)).
+- **A wish is one change of the state of the function,** and not an entry in a list. In the first form, signal 9 between two steps of a list could lose a wish, and the test waited without an end. The list is there too, but only as the fast way: a compile process without work looks at all states after a second.
+- **A test that calls a function without machine code has an outcome of its own,** and the server reports it as `blocked` by this function. This also holds when only a process that the test made called it.
+- **The request collects the numbers of all slots that a late function names** when it writes them into the store. The compile processes take them from this list. The list of the reached functions is not enough by its construction.
+- **The run process writes its answers into a file in memory** and not into a pipe. So the request can wait for the ends of all processes with one call.
+- **The shared list of the compile processes had fault 315,** which is repaired on a branch of its own.
+
+**The checks.** All of them use the setting 0, so each missing function comes late:
+
+| Check | Result |
+|---|---|
+| random comparison `late-code`, 40 rounds with the seeds 3000 to 3039 | no difference. Signal 9 ended 14 runs of tests, 10 compile processes beside the tests and 91 other processes of a request. 104 times, LLVM could not make one function. In 165 builds, the executable had the same bytes |
+| 40 rounds with the seeds 2000 to 2039, before a late call had an entry of its own | no difference |
+| the 338 tests of the server in Giulia, on the branch `server-tests` together with this one | 332 pass. The 6 others compare the number of the compiled functions, which is smaller now |
+| 23 test files of the server in Julia | 13 pass. 10 differ only in the number or the list of the compiled functions. One more check in `NewServerTest` ends a compile process that has no work yet |
+| the program of [section 6.2](#62-all-data-is-ready-before-the-tests-start) | a test in [LateCodeTest.jl](../../test/LateCodeTest.jl) |
+
+So step 3 must change the expected numbers in these 6 tests and in the 10 files. When `server-tests` is on `main`, the list `test/server-groups` also needs `server/LateCode.gl`.
+
+**The time of one wait.** A test calls a chain of 400 functions, each one for the first time. One wait is the time from the call to the start of the function, and it has the work of LLVM in it:
+
+| | 2 processors | 1 processor |
+|---|---|---|
+| a function with one call and one sum | 2.1 ms | 2.2 ms |
+| a function with five more steps | 4.2 ms | 3.7 ms |
+| the whole `set` of these 800 functions with late code | 2.20 s | 2.91 s |
+| the same `set` with all code before the tests | 1.60 s | 2.81 s |
+
+This chain is the worst case: the tests call all functions, and each one only after the one before it. So one compile process works, and the others wait. The functions that the free processors make ahead in step 3 are for this case.
+
+**The whole ProjecturEd.** One job on 2026-12-29 with 8 GB and 3 processors loaded the program, made the first executable, and then made the first edit four times, each time from a copy of the same store. The order was late, all, all, late. The edit changes `get_document_title(TaskStream)`, and 2 tests reach it.
+The computer was busy, so the time on the clock is rough. The numbers are the means of two runs:
+
+| The first edit | All code before the tests | Late code | Share | Limit of step 3 |
+|---|---|---|---|---|
+| time | 164.7 s | 25.0 s | 15 % | 20 % |
+| time of the processor | 454.6 s | 41.4 s | 9 % | 12 % |
+| largest memory of all processes together | 7.5 GB | 4.0 GB | 53 % | 100 % |
+| codes for the tests in the store after it | 154,643 | 46,619 | 30 % | |
+
+So all three limits of step 3 hold, and the plan does not go back to the owner here.
+
+**A point for step 3: a later edit must not pay for the functions that nobody called.** After the first edit, 108,024 functions still have no code. Then `giulia test application --again` needs 4.0 s in place of 2.8 s, and 4.4 s of the processor in place of 2.9 s, although the store has the code of each function that the tests call. The code of the server gives a cause: each request finds the texts of all functions without code again and prepares them. This cause is not measured, so step 3 starts with a measure of the parts of such a request.
+The rule of [section 6.5](#65-a-small-edit-stays-as-it-is) does not help, because it counts all functions without code, and there are always more than 16 of them. A proposal of the assistant for step 3: the exchange gets only the slots, and a compile process reads the text of a function from the store when a test calls it. And step 3
+gets one more limit: the second edit of the whole ProjecturEd is at most 2 % slower than with all code.
+When a compile process reads a text itself, a name in it can be new for the table of names of this process. The work on one function runs in an arena then. A write from the arena into an older value keeps the result right, but the garbage of this function can then wait for the next search of the process. So a process that finds new names in most texts reads them before it enters the arena.
 
 ## 9. The risks
 

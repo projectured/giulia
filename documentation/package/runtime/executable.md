@@ -71,10 +71,57 @@ build compiled, the size, the C libraries, the safety level and the processor:
 {"program": 2, "file": "/home/…/count-words", "functions": 17, "compiled": 17, "size": 229025, "libraries": ["libc.so.6"], "safety": 2, "processor": "znver5"}
 ```
 
+### The parts of the last build
+
+The whole editor has about 130,000 functions. The search for them needs more than 4 s, and the texts of their names and of their conditions need more than 2 s. So the store keeps three parts of a build: the list of the functions with a reason for each one, their names, and the texts of their
+conditions. The next build makes only what changed ([KeptBuild.gl](../../../server/KeptBuild.gl), [decision 315](../../design/architecture-decisions.md#315-a-build-keeps-the-list-the-names-and-the-texts-of-its-functions-for-the-next-build)). The file has the same bytes as without them.
+
+A kept build has the same start function, the same safety level and the same server. A build takes that of its own branch, or else the newest one of another branch. It compares the two programs, which can be any two programs of the store:
+
+| What the comparison finds | The list | The texts |
+| --- | --- | --- |
+| a method with another body, and the same name and the same slot | stays, or grows | the build makes those of this method again |
+| a new function with its methods | stays, or grows | the others stay |
+| a new method of an old function, or another new definition whose name no other definition has | a new search | the others stay |
+| a deleted definition whose name no other definition had | a new search | the others stay |
+| any change of a group | stays | all stay |
+| a new name of a definition, another content of a struct or of a constant, another slot of a method | a new search | the build makes all again |
+| a name that two definitions have | as above | the build makes all again |
+
+**The list** stays when each changed code still names what it brought ([KeptSlots.gl](../../../server/KeptSlots.gl)). The store has the reason of each slot and of each type in the list: the first slot whose code named it. The build asks for the code of each function of the list, and reads those that changed:
+
+```julia
+function show_title(stream)
+    title = trim(stream.name)          # show_title is the reason of trim
+    return write_title(title)          # write_title has another reason: show_window named it before
+end
+```
+
+| What the edit does with `show_title` | The list |
+| --- | --- |
+| it does not call `write_title` any more | stays, because the reason of `write_title` is still there |
+| it calls a new function `shorten` | gets `shorten`, and what the code of `shorten` calls |
+| it does not call `trim` any more | a new search, because perhaps no other code needs `trim` |
+| it makes a value of a type that is not in the list, or it has a new open call | a new search, because each open call can then need more methods |
+| it gives a value of another type | a new search, because an open call of `show_title` counts the type of its result as made |
+
+- **The code of an open call can change too.** It has a copy of each small method, so another body of such a method changes it. The methods of the call stay, because no method came or went. The list stays when the code names the same slots outside of the file as before.
+- **A method that becomes too large for a copy** leaves the code of the open call. The names of its body were in this code, which can be their reason, so this edit can need a new search. The next edits of the method do not.
+- **Another code of a block of methods or of the description of a type needs a new search.** They have rules of their own ([the methods in the file](#the-methods-in-the-file)).
+- **Two lists never stay.** In the first one, the build left out the function for the text of a value, because it can reach an own `show` with an error: another body can repair this `show`. In the second one, the slot `ended Any` came after other slots `ended …`, whose functions the file then has too.
+- **The reasons cost nothing in a search.** The maps that say whether a list has a slot hold them.
+
+**The texts** of a function stay only with its code. The entry of a function has the number of the answer with its code, so a function whose code changed gets new texts. The kept functions have the order of the numbers of their slots, so a build walks one time through them and through its own.
+
+- **Two more changes make all texts again:** the code looks for a field by its name, or it writes the names of calls, and the other program did not; or the file has the conditions of other structs.
+- **Two kinds of functions get new texts in each build:** a function that can break the condition of a struct, because this text comes from another definition too, and a function that a macro defines, because its text is in the call of the macro.
+
+**`collect` deletes the kept builds.** It moves the changes of a deleted program to a program that stays, so the comparison would miss them. The next build makes all parts again.
+
 ## The own store of a program
 
 A program that compiles new code reads its definitions from the store that built it. The numbers of the functions and of the types in its file hold only in this store. So the file and
-the store must prove that they fit. [OwnStore.gl](../../../server/OwnStore.gl) has the side of the program, and [KeptBuild.gl](../../../server/KeptBuild.gl) has the side of the build.
+the store must prove that they fit. [OwnStore.gl](../../../server/OwnStore.gl) has the side of the program, and [OwnStoreBuild.gl](../../../server/OwnStoreBuild.gl) has the side of the build.
 
 - **In the file,** the build writes a part between the code and the end: the path of the folder of the store, its size, the number of the build, and the 8 bytes `giulia:s`. The number is a
   hash of all bytes before the part. Only a program that calls `open_own_store` gets the part, and each other file has no byte more. The run process does not know the part: the program
@@ -210,6 +257,7 @@ the largest size that the system gives. The other half is for the stack, the C l
 | an exception or another value that the program throws | 1, `label: there is no label b`, which is the text of [`showerror`](../compiler/language.md#the-text-of-an-exception), also of an own method. When `showerror` itself throws, the line is `label: NoLabel, and its text failed with DomainError`. |
 | a broken condition | 1, ``share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)` ``, with the names of the program of the build, and for a `provides` with a value, ``share: `get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500``. The value has the text of `show`, also of an own method. |
 | a broken declaration, at the safety level 2 | 1, ``sum: `sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid` ``, with the names of the program of the build. A method that declares `same_result` gives ``… declares `same_result`, and its run called the function `objectid` ``, or `` `getproperty(WeakRef, :value)` `` for a read of the value of a `WeakRef`. A method that declares what it changes gives ``… declares `reads_only`, and its run changed the argument `sources` ``, or ``… changed the memory of the run with `GC.gc` ``. A method that declares `makes_nothing` gives ``… declares `makes_nothing`, and its run made a value``. A method with a measure gives ``… declares `ends`, and its measure is less than 0``, or ``… is not smaller than the measure of the call of `count_down(Int, Int)` that it runs in``. A method with a depth gives ``… declares `ends`, and more calls of it than its depth `50` wait inside each other``. A `while` with a measure gives ``… declares `ends` for a `while`, and its measure `high - low` is less than 0``, or ``… is not smaller than at the pass before``. A method that declares its exceptions gives ``… declares `throws, DivideError`, and its run threw `Refused` `` |
+| a form that Giulia does not have yet, when no `catch` takes the `MissingFormError` | 1, ``editor: Giulia has no `getindex` of `Int64` and `Int64` yet, and Julia has one`` ([below](#a-form-that-giulia-does-not-have-yet)) |
 | a wait for a task that failed, when no `catch` takes the exception | 1, `modes: no file`, which is the text of the exception inside of the task |
 | no task can ever run again | 1, `modes: each task waits for another one` ([tasks.md](tasks.md#the-line)) |
 | a full stack that no `catch` takes, or the end of the region | 1, `count-words: the stack is full`, or `count-words: the run used 268435456 bytes of memory` |
@@ -228,6 +276,26 @@ sends names the source. After a fault, the line also has [the calls that waited]
 An executable has the clock and the random numbers of the system, and a test has those of a test ([tasks.md](tasks.md#the-line)). The run ends when the start
 function ends, also while other tasks sleep or wait. A task that fails says nothing when no task waits for it, as in Julia.
 [ExecutableTaskTest.jl](../../../test/ExecutableTaskTest.jl) shows both.
+
+## A form that Giulia does not have yet
+
+A run can come to a form that Julia has and that Giulia does not have yet. In a test, this ends the run, and no `catch` takes the end. In an executable, it throws a
+[`MissingFormError`](../compiler/language.md#a-form-that-giulia-does-not-have-yet), so a program with a `catch` goes on ([decision 317](../../design/architecture-decisions.md#317-a-missing-form-is-an-exception-in-an-executable)).
+
+When a `catch`, a `finally` or a task takes the exception, the process writes the text and the calls that waited to its error output, and the program goes on:
+
+```text
+editor: a missing form: Giulia has no `getindex` of `Int64` and `Int64` yet, and Julia has one
+editor: made from program 12 of main; calls 512:1a 77:3f 3:120
+```
+
+- **`giulia explain-fault` gives the names of these calls** and their expressions, as for a fault that ended the run. When the input has several faults, the command takes the last one.
+- **The process writes each place one time.** A place is the call that came to the form, together with the text. After 1,000 places, one more line says that the process writes no more of them.
+- **An end behind a `finally` or a `rethrow()`** has the lines of the end too, so the text is there two times.
+- **With the variable `GIULIA_MISSING_FORM=stop`,** a missing form ends the run as in a test. The random comparisons with stock Julia set it. Without it, a program could go another way than in stock Julia, and the comparison would show a false difference.
+
+The run process has one switch for this rule: `throw_missing_forms` of [Machine.c](../../../runtime/Machine.c), which only [Executable.c](../../../runtime/Executable.c) calls. The code of the program is the same as in a test. When a missing form or a full stack comes in the
+middle of the work on [new types](runtime.md), the process first takes away the types that are not complete.
 
 ## The calls that waited at a fault
 

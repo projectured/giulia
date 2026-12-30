@@ -20,7 +20,7 @@ This document says what `run_code` does, how a program gets it, and how it works
 | `run_code(code, [:principal, :rate], Any[1000.0, 0.06])` | only the run knows the names |
 | `run_code(code)` | the code needs no value |
 
-- **The value is that of the code in Julia.** A block has the value of its last statement, an `if` that of its branch, an assignment that of its right side, and a loop has `nothing`. A call that gives no value, such as `println(1)`, has the value `nothing` too.
+- **The value is that of the code in Julia.** A block and a `let` have the value of their last statement, an `if` that of its branch, an assignment that of its right side, and a loop has `nothing`. A call that gives no value, such as `println(1)`, has the value `nothing` too.
 - **A given value wins over a name of the program and of the language.** With `pi = 3`, the code `pi * 2` gives 6. This is a rule of `run_code` only: in the text
   of a program, `println` always means the function of the language. A program can use it to catch what new code prints:
 
@@ -126,8 +126,8 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
 - **The type of a closure that new code made** has the text of this code in its name, and that of each closure that it uses. When the name has more than 2,000 bytes, the variable gets the type `Any`.
 - **The hook** gets its time at [a check of the code](../../design/architecture-decisions.md#59-a-thread-stops-at-a-check). After 10 ms, a thread asks for a check by a write into the word that each check reads, and it asks
   again each millisecond until a check calls the hook. A signal would also end the wait of a C function. Without a hook, there is no such thread, and the code has no other cost.
-- **A limit of the language is an exception** after the first new code, because new code must not end the program. An example is a call that gives no value, when only the run finds the function. The exception is an
-  `ErrorException`. Julia has no exception there, so a `catch` could hide a wrong result. For this reason, the program also writes the limit to the error output.
+- **A form that Giulia does not have yet** throws a `MissingFormError`, as in [each executable](../../design/architecture-decisions.md#317-a-missing-form-is-an-exception-in-an-executable), so new code does not end the program. An example is a call that gives no value, when only the run finds
+  the function. Julia has no exception there, so a `catch` could hide a wrong result. For this reason, the program also writes the text to the error output.
 
 | File | What it does |
 | --- | --- |
@@ -141,9 +141,10 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
 - `run_code` refuses a definition: a `function`, a `macro`, a `struct`, an `abstract type` and a `const`. A closure, such as `x -> x + 1`, is no definition.
 - A variable of the code can have no type, as in `x::Int = 3`.
 - `y = println(x)` is an error, because the call gives no value. In Julia, `y` is `nothing`.
-- When only the run finds the called function, as in `cell.compute(3)`, and it gives no value, the code throws an `ErrorException`. In Julia, the value is `nothing`
+- When only the run finds the called function, as in `cell.compute(3)`, and it gives no value, the code throws a `MissingFormError`. In Julia, the value is `nothing`
   ([decision 131](../../design/architecture-decisions.md#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)).
-- The last value in a closure with more than one statement needs `return`, as in the program itself.
+- The last value in a closure with more than one statement needs `return`, also in `x -> (y = 2x; y + 1)`. A `Code` does not say whether the statements stood in parentheses or in lines, and a block of lines needs it in the program itself
+  ([decision 242](../../design/architecture-decisions.md#242-one-expression-gives-its-value-and-a-block-of-lines-gives-a-value-only-with-return)).
 - A keyword of a closure can not have the name of a given value that is also a name of the language, such as `length`: `run_code` throws a `CodeException`.
 - The code can call a function of [the library](../library/library.md) only when the store of the program has it.
 - Without a hook, only Ctrl-C stops new code that does not end.

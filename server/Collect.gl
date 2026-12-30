@@ -53,6 +53,8 @@ function answer_collect(store::Store)
     collect_readers!(store)
     collect_code!(store, work)
     collect_results!(store, work)
+    # A program that stays can have the changes of a program that is gone, so the texts of a kept build do not belong to its program any more.
+    run_commands!(store.database, "DELETE FROM kept_builds")
     after = count_collected_rows(store)
     unused = count_unused_code(store)
     # An instance knows only the places of the file that it got at its start. So the file stays while an instance lives, and a later `collect` writes the new one.

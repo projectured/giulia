@@ -110,6 +110,23 @@ end
 
     # The limit of the system is one for the numbers, not for the count of the files: a new file gets the lowest free number, and that must be below the limit. So files with
     # larger numbers, such as those of a request that ends just now, change nothing in what the server can open.
+    @testset "a command without an answer shows what the threads of the server do" begin
+        mktempdir() do folder
+            server = start_new_server(folder)
+            run(`kill -STOP $(getpid(server))`)
+            try
+                path, output = mktemp()
+                message = redirect_stdout(() -> try run_client(folder, ["show", "main"], devnull, 1) catch exception; exception.msg end, output)
+                close(output)
+                @test message == "the command show main got no answer in time"
+                @test contains(read(path, String), Regex("look 2, server $(getpid(server)), thread $(getpid(server)) giulia: state T, "))
+            finally
+                kill(server, Base.SIGKILL)
+                wait(server)
+            end
+        end
+    end
+
     @testset "an agent gets the reason when the server can open no more files" begin
         mktempdir() do folder
             check_server_files(folder, devnull) do send, server
@@ -132,6 +149,19 @@ end
                 @test first(send("branches")) == 0
                 foreach(free -> send("delete-branch", "side-$free"), 1:8)
             end
+        end
+    end
+end
+
+# The type of a closure of a request has the text of the request in it, so the reason of a fault that names the type is as long as the request.
+@testset "an agent gets the whole reason for a closure of a request with $(length(text)) letters" for text in ("x"^10, "x"^170, "x"^400)
+    program = "function find_one(test::F, value::Int)::Int where {F<:Function}\n    if test(value)\n        return value\n    end\n    return 0\nend\n"
+    mktempdir() do folder
+        with_new_server(folder) do send
+            @test first(send("set", "main"; input = program)) == 0 && first(send("start", "main", "work")) == 0
+            reason = "closure 1 of a request(Any) gives no value; a block of lines gives a value only with `return`"
+            @test contains(last(send("evaluate", "work", "-"; input = "find_one(number -> error(\"$text\"), 1)")), "\"$reason\"")
+            @test contains(last(send("evaluate", "work", "-"; input = "find_one(number -> number > 0, 1) # $text")), "\"value\": \"1\"")
         end
     end
 end

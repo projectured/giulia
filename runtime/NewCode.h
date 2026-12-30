@@ -67,7 +67,6 @@ void keep_scoped_value(void) {
 // Puts the machine code of a function behind the other new code, and gives its address.
 int64_t add_new_code(const char *bytes, int64_t size) {
     if (!new_code.code) new_code.code = map_memory(NEW_CODE_SPACE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_NORESERVE);
-    has_new_code = true;
     int64_t place = (new_code.size + 63) / 64 * 64;
     if (place + size > (int64_t)NEW_CODE_SPACE) fail("the new code of the program is too large");
     memcpy(new_code.code + place, bytes, size);

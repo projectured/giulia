@@ -34,10 +34,14 @@ end
 "The number of the program in the answer of an edit."
 read_edit_program(answer) = parse(Int, match(r"\"program\": (\d+)", answer)[1])
 
-"What a file gives for a call: the exit code, or the number of its signal as a negative number, the output and the error output."
-function run_executable(path, arguments...)
+"""
+What a file gives for a call: the exit code, or the number of its signal as a negative number, the output and the error output. A missing form ends the file as it ends a test.
+With `missing_form = nothing`, a `catch` takes it, as in a file that a person runs.
+"""
+function run_executable(path, arguments...; missing_form = "stop")
     output, errors = IOBuffer(), IOBuffer()
-    process = run(pipeline(ignorestatus(`$path $arguments`); stdout = output, stderr = errors))
+    command = addenv(`$path $arguments`, "GIULIA_MISSING_FORM" => missing_form)
+    process = run(pipeline(ignorestatus(command); stdout = output, stderr = errors))
     return (process.termsignal != 0 ? -process.termsignal : process.exitcode, String(take!(output)), String(take!(errors)))
 end
 
@@ -288,7 +292,8 @@ function compare_kept_builds(random, edit_count)
             end
             database = Giulia.open_database(joinpath(folder, "store.sqlite"))
             Giulia.run_commands!(database, "PRAGMA busy_timeout = 10000")
-            delete_code() = Giulia.run_query!(database, "DELETE FROM code")
+            # Without the kept texts too, the next build makes each part of the file.
+            delete_code() = foreach(table -> Giulia.run_query!(database, "DELETE FROM $table"), ("code", "kept_builds"))
             try
                 current = 1
                 send("set", "main"; input = programs[current].text)
@@ -334,4 +339,208 @@ function compare_kept_builds(random, edit_count)
         end
     end
     return (; built, compiled, refused, different)
+end
+
+"""
+The pieces of a program whose names and conditions are in its file. Each piece has the slots that a random edit can delete, the use of the piece in the start function,
+and the forms of its text, in which `N` is a number from 1 to 3.
+"""
+const TEXT_PIECES = [
+    (; slots = ["get_share(Int, Int)"], use = "get_share(size, 9)", forms = [
+        "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole + N)\n    provides(r -> r <= 100 * N)\n    return part * N\nend\n",
+        "function get_share(part::Int, whole::Int)\n    requires(part <= whole * N)\n    return part * N\nend\n",
+        "function get_share(part::Int, whole::Int)\n    return split_text(part) * N\nend\n"]),
+    (; slots = ["maintains(Point)", "make_point(Int)"], use = "make_point(size).x", forms = [
+        """
+        struct Point
+            x::Int
+            y::Int
+        end
+        maintains(Point, point -> point.x < 9 * N)
+        function make_point(x::Int)
+            return Point(x, N)
+        end
+        """,
+        """
+        struct Point
+            y::Int
+            x::Int
+            z::Int
+        end
+        maintains(Point, moved -> moved.x < 7 * N)
+        function make_point(x::Int)
+            later = () -> Point(N, x, 1)
+            return later()
+        end
+        """]),
+    # Only the start function can break this condition. The condition is too large for a copy in its callers, so an edit of it changes no code of the start function.
+    (; slots = ["maintains(Level)"], use = "Level(size).number", forms = [
+        "struct Level\n    number::Int\nend\nmaintains(Level, level -> level.number < 9 * N && level.number + 1 < 20 * N && level.number + 2 < 30 * N && level.number + 3 < 40 * N && level.number + 4 < 50 * N)\n",
+        "maintains(Level, held -> held.number + N < 90 && held.number * 2 < 80 && held.number * 3 < 70 && held.number * 4 < 60 && held.number * 5 < 55 + N)\n"]),
+    # Two branches with a definition each have two definitions of one name after a merge.
+    (; slots = ["add_one(Int)"], use = "count_down(size)", forms = [
+        "function add_one(size::Int)\n    requires(size < 40 * N)\n    return size + 1\nend\nfunction count_calls(size::Int)\n    return add_one(size)\nend\n",
+        "function add_one(size::Int)\n    requires(size < 30 * N)\n    return size + 1\nend\nfunction get_share(part::Int, whole::Int)\n    return add_one(part)\nend\n"]),
+    (; slots = ["area(Shape)", "area(Square)"], use = "area(make_shape(size))", forms = [
+        """
+        abstract type Shape end
+        struct Square <: Shape
+            side::Int
+        end
+        struct Circle <: Shape
+            size::Int
+        end
+        function make_shape(size::Int)::Shape
+            if size == N
+                return Square(size)
+            end
+            return Circle(size)
+        end
+        function area(shape::Square)
+            return shape.side * N
+        end
+        function area(shape::Circle)
+            return shape.size * 3
+        end
+        """,
+        "function area(shape::Shape)\n    return N\nend\n",
+        "function area(shape::Union{Nothing,Circle})\n    requires(shape !== nothing)\n    return N\nend\n"]),
+    (; slots = ["read_size(Any)"], use = "read_size(Any[Sized(N)][1])", forms = [
+        "struct Sized\n    size::Int\nend\nfunction read_size(value::Any)\n    return value.size::Int + N\nend\n",
+        "struct Sized\n    size::Int\n    other::Int\nend\nfunction Sized(size::Int)\n    return Sized(size, N)\nend\nfunction read_size(value::Any)\n    return value.size::Int\nend\n"]),
+    (; slots = ["count_calls(Int)"], use = "count_calls(size)", forms = [
+        """
+        function count_calls(size::Int)
+            try
+                return [1, 2][size + N]
+            catch
+                return ncodeunits(string(catch_backtrace()))
+            end
+        end
+        """,
+        "function count_calls(size::Int)\n    return size + N\nend\n"]),
+    (; slots = ["LIMIT", "make_limit(Int)"], use = "LIMIT", forms = [
+        "const LIMIT = make_limit(N)\nfunction make_limit(size::Int)\n    requires(size > 0)\n    return size + N\nend\n",
+        "const LIMIT = N\n"]),
+    (; slots = ["split_text(Int)", "cut_text(Int)"], use = "split_text(size) + cut_text(size)", forms = [
+        "function split_text(size::Int)\n    requires(size < 10 * N)\n    return size + N\nend\nfunction cut_text(size::Int)\n    requires(size < 20 * N)\n    return size * N\nend\n",
+        "function split_text(size::Int)\n    requires(cut_text(size) < 90 * N)\n    return size\nend\n"]),
+    (; slots = ["count_down(Int)"], use = "count_down(size)", forms = [
+        """
+        function count_down(size::Int)
+            declares(no_outside_effect)
+            declares(throws, DivideError)
+            while size > 0
+                size = size - N
+            end
+            return size
+        end
+        """,
+        """
+        function count_down(size::Int)
+            declares(ends, measure = size + N)
+            if size <= 0
+                return 0
+            end
+            return count_down(size - N)
+        end
+        """]),
+    (; slots = ["wrap(T)"], use = "wrap(size).value + wrap(\"a\").count", forms = [
+        "struct Box{T}\n    value::T\n    count::Int\nend\nfunction wrap(value::T) where {T}\n    requires(N > 0)\n    return Box{T}(value, N)\nend\n",
+        "struct Box{T}\n    count::Int\n    value::T\nend\nmaintains(Box, box -> box.count < 5)\nfunction wrap(value::T) where {T}\n    return Box{T}(N, value)\nend\n"])]
+
+const TEXT_NAMES = ["get_share", "Point", "make_point", "Shape", "Square", "area", "Sized", "count_calls", "LIMIT", "split_text", "cut_text", "wrap", "Box", "moved", "helper"]
+const TEXT_START = "start_parts(Vector{String})"
+
+"The names and the slots of the definitions in the text of `show`. A name that two definitions have comes with its number."
+function read_shown_definitions(text)
+    names = [name[1] for name in eachmatch(r"^(?:function|struct|const|abstract type) ([^\s({]+)"m, text)]
+    slots = ["$(name[1])($(join((last(split(argument, "::")) for argument in split(name[2], ", ")), ", ")))" for name in eachmatch(r"^function ([^\s({]+)\(([^()]*)\)"m, text)]
+    return (; names, slots)
+end
+
+"""
+Make random edits of a program whose file has many names and conditions, on two branches, and build after each one: a new body or another form of a piece, another set of
+the pieces that the start function uses, a new name, also one that another definition has, a definition that goes away, a new one, and a merge of the other branch. After an edit that breaks the start function,
+the branch gets its last program with a file again, or it starts again from the first program.
+Between two builds, `collect` can run, and the safety level can change. After each build, delete the kept texts and build again: both builds must give the same answer and
+the same bytes. Return how many builds gave a file, how many did not, and how many differ.
+"""
+function compare_build_texts(random, edit_count)
+    built = refused = different = 0
+    write_piece(piece) = replace(rand(random, piece.forms), r"\bN\b" => _ -> string(rand(random, 1:3)))
+    function write_start()
+        uses = [replace(piece.use, r"\bN\b" => "2") for piece in TEXT_PIECES if rand(random) < 0.8]
+        return "function start_parts(arguments::Vector{String})::Int\n    size = length(arguments)\n    total = 0\n" * join("    total = total + $use\n" for use in uses) * "    return total\nend\n"
+    end
+    write_program() = "# group main.gl\n" * join(replace(first(piece.forms), r"\bN\b" => "2") for piece in TEXT_PIECES if piece.slots != ["add_one(Int)"]) * write_start()
+    mktempdir() do folder
+        with_new_server(folder) do send
+            path = joinpath(folder, "file")
+            function build(branch, level)
+                code, answer = send("build", branch, TEXT_START, path, "--safety", level)
+                return (; code, answer = forget_compiled(answer), bytes = code == 0 ? read(path) : UInt8[])
+            end
+            # No edit changes the branch `main`.
+            send("set", "main"; input = write_program())
+            foreach(branch -> send("branch", branch, "main"), ("first", "second"))
+            good = Dict{String,String}()     # the text of the last program of each branch that gave a file
+            database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+            Giulia.run_commands!(database, "PRAGMA busy_timeout = 10000")
+            try
+                for _ in 1:edit_count
+                    branch = rand(random, ("first", "first", "second"))
+                    edits = String[]
+                    for _ in 1:rand(random, (1, 1, 1, 2))
+                        choice = rand(random)
+                        code, answer = if choice < 0.1
+                            send("set", branch; input = write_piece(only(piece for piece in TEXT_PIECES if piece.slots == ["add_one(Int)"])))
+                        elseif choice < 0.4
+                            send("set", branch; input = write_piece(rand(random, TEXT_PIECES)))
+                        elseif choice < 0.55
+                            send("set", branch; input = write_start())
+                        elseif choice < 0.70
+                            send("rename", branch, rand(random, read_shown_definitions(last(send("show", branch))).names), rand(random, TEXT_NAMES))
+                        elseif choice < 0.74
+                            send("delete", branch, rand(random, rand(random, TEXT_PIECES).slots))
+                        elseif choice < 0.79
+                            send("delete", branch, rand(random, read_shown_definitions(last(send("show", branch))).slots))
+                        elseif choice < 0.89
+                            # A merge of all edits often has a conflict. One of a single definition can bring a second one of the same name.
+                            other = branch == "first" ? "second" : "first"
+                            only_one = rand(random) < 0.7 ? ["--only", rand(random, read_shown_definitions(last(send("show", other))).names)] : String[]
+                            send("merge", other, branch, only_one...)
+                        elseif choice < 0.95
+                            send("set", branch; input = "function $(rand(random, TEXT_NAMES))(text::String)\n    return $(rand(random, 1:9))\nend\n")
+                        else
+                            send("collect")
+                        end
+                        push!(edits, "$branch, $choice: $code $(first(answer, 200))")
+                    end
+                    level = rand(random, ("2", "2", "2", "1"))
+                    kept = build(branch, level)
+                    Giulia.run_query!(database, "DELETE FROM kept_builds")
+                    new = build(branch, level)
+                    if kept != new
+                        different += 1
+                        println("A build without the kept texts differs, at the level $level.\n$(join(edits, '\n'))\nkept: $(kept.answer)\nnew:  $(new.answer)\n$(last(send("show", branch)))\n")
+                    end
+                    if new.code == 0
+                        built += 1
+                        good[branch] = last(send("show", branch))
+                    else
+                        refused += 1
+                        if !haskey(good, branch) || rand(random, Bool) || first(send("set", branch, "--whole"; input = good[branch])) != 0
+                            send("delete-branch", branch)
+                            send("branch", branch, "main")
+                            delete!(good, branch)
+                        end
+                    end
+                end
+            finally
+                Giulia.close_database!(database)
+            end
+        end
+    end
+    return (; built, refused, different)
 end

@@ -1,0 +1,403 @@
+# The files of a program in git: what `giulia save` writes, and what it refuses.
+
+# The answer of `giulia save` for a branch, with `<folder>` in the place of the folder.
+function save_main(server::TestServer, folder::String)::String
+    return replace_text(ask_server(server, ["save", "main", folder]), folder, "<folder>")
+end
+
+# A new folder in the folder of the store, for the files of `giulia save`.
+function make_save_folder(server::TestServer, name::String)::String
+    return combine_texts([server.folder, "/", name])
+end
+
+# The files of a folder with their paths, in the order of the paths.
+function list_save_files(folder::String)::Vector{OtherFile}
+    files = list_files_below(folder, "")
+    for place in 2:length(files)
+        later = place
+        while later > 1 && is_text_before(files[later].path, files[later - 1].path)
+            moved = files[later]
+            files[later] = files[later - 1]
+            files[later - 1] = moved
+            later = later - 1
+        end
+    end
+    return files
+end
+
+# The paths of the files of a folder, with a space between two.
+function list_save_paths(folder::String)::String
+    paths = String[]
+    for file in list_save_files(folder)
+        push!(paths, file.path)
+    end
+    return join_texts(paths, " ")
+end
+
+# Whether a byte is a lower case letter or a digit.
+function is_save_number_byte(byte::Int)::Bool
+    return (byte >= 97 && byte <= 122) || (byte >= 48 && byte <= 57)
+end
+
+# The text of a file `numbers` with `…` in the place of each long number, which comes from chance. A long number is a space, a letter and nine letters or digits.
+function hide_save_numbers(text::String)::String
+    bytes = UInt8[]
+    place = 1
+    while place <= ncodeunits(text)
+        is_long = get_byte(text, place) == 32 && place + 10 <= ncodeunits(text) && get_byte(text, place + 1) >= 97 && get_byte(text, place + 1) <= 122
+        if is_long
+            for offset in 2:10
+                if !is_save_number_byte(get_byte(text, place + offset))
+                    is_long = false
+                end
+            end
+        end
+        if is_long && place + 11 <= ncodeunits(text) && is_save_number_byte(get_byte(text, place + 11))
+            is_long = false
+        end
+        if is_long
+            append_text!(bytes, " …")
+            place = place + 11
+        else
+            append_byte!(bytes, get_byte(text, place))
+            place = place + 1
+        end
+    end
+    return make_text(bytes)
+end
+
+# Whether each line of a file `numbers` that has one small number without types in parentheses names the long number that the store has for it, each long number
+# is in only one line, and the lines are those of the things of the program.
+function check_save_long_numbers(server::TestServer, numbers::String)::Bool
+    store = open_test_store(server)
+    bound = open_program(store, find_branch(store, "main"))
+    load_things!(bound)
+    lines = split_lines(numbers)
+    found = String[]
+    for number in 1:length(bound.short_places)
+        index = bound.short_places[number]
+        if index != 0
+            long = get_text(bound.program.names, load_thing!(bound, index).number)
+            long = get_text_part(long, 2, ncodeunits(long))
+            start = combine_texts([make_number_text(number), " ", long])
+            count = 0
+            for line in lines
+                if starts_with(line, start) && (ncodeunits(line) == ncodeunits(start) || has_text_at(line, ncodeunits(start) + 1, " "))
+                    count = count + 1
+                end
+            end
+            if count != 1
+                error(combine_texts(["the file `numbers` has not the line ", start, " one time:\n", numbers]))
+            end
+            for other in found
+                if other == long
+                    error(combine_texts(["two things have the long number ", long]))
+                end
+            end
+            push!(found, long)
+        end
+    end
+    disconnect_store!(store)
+    if length(found) == 0
+        error("the file `numbers` has no long number")
+    end
+    return true
+end
+
+const SAVE_MOTION = "# How a body moves.\n\nconst LIMIT = 100\nconst STEP = 1\n\n# Keep a position below the limit.\nfunction wrap(position::Int)\n    return rem(position, LIMIT)   # or 0\nend\n\nfunction wrap(state::State)\n    return State(wrap(state.position), state.speed)\nend"
+
+const SAVE_STATE = "struct State\n    position::Int\n    speed::Int\nend\nfunction wrap(states::Vector{State})\n    return wrap(states[1])\nend"
+
+# Change the branch `main`, also with an edit that leaves errors, but not with a refused one.
+function change_save(server::TestServer, command::String, words::Vector{String}, input::String)::Bool
+    answer = change_branch(server, "main", command, words, input)
+    if !answer.is_good
+        error(combine_texts([command, ": ", answer.text]))
+    end
+    return true
+end
+
+# The store of the tests of the files of a program: the groups `motion.gl` and `model/state.gl`.
+function make_save_server()::TestServer
+    server = make_test_server()
+    change_save(server, "set", ["motion.gl"], SAVE_MOTION)
+    change_save(server, "set", ["model/state.gl"], SAVE_STATE)
+    return server
+end
+
+# `save` writes one file for each group, the file `numbers` and the file `hash`. The line of a function is in the file of its first method.
+function test_save_files_of_program()
+    declares(outside_effect)
+    server = make_save_server()
+    folder = make_save_folder(server, "out")
+    check_text(save_main(server, folder), "{\"program\": 3, \"written\": [\"hash\", \"model/state.gl\", \"motion.gl\", \"numbers\"], \"deleted\": []}\n")
+    check_text(list_save_paths(folder), "hash model/state.gl motion.gl numbers")
+    check_text(read_file(combine_texts([folder, "/model/state.gl"])), "struct State₆\n    position₇::Int\n    speed₈::Int\nend\n\nfunction wrap₄(states::Vector{State})\n    return wrap(states[1])\nend\n")
+    check_text(read_file(combine_texts([folder, "/motion.gl"])), "# How a body moves.\n\nconst LIMIT₂ = 100\nconst STEP₃ = 1\n\nfunction wrap₄ end\n\n# Keep a position below the limit.\nfunction wrap₄(position::Int)\n    return position % LIMIT                  # or 0\nend\n\nfunction wrap₄(state::State)\n    return State(wrap(state.position), state.speed)\nend\n")
+    numbers = read_file(combine_texts([folder, "/numbers"]))
+    check_text(hide_save_numbers(numbers), "1 … motion.gl\n2 …\n3 …\n4 …\n4(6) …\n4(Int) …\n4(Vector{6}) …\n5 … model/state.gl\n6 …\n7 …\n8 …\n")
+    check_save_long_numbers(server, numbers)
+    end_test_server(server)
+    return true
+end
+
+# A person can check the file `hash` with the commands of the system.
+function test_save_hash_of_files()
+    declares(outside_effect)
+    server = make_save_server()
+    folder = make_save_folder(server, "out")
+    save_main(server, folder)
+    command = ["/bin/sh", "-c", "cd \"\$0\" && LC_ALL=C sha256sum model/*.gl *.gl numbers | LC_ALL=C sort -k 2 | LC_ALL=C sha256sum", folder]
+    ended = run_program(command, UInt8[])
+    check_text(combine_texts([get_text_part(ended.output, 1, 64), "\n"]), read_file(combine_texts([folder, "/hash"])))
+    end_test_server(server)
+    return ended.code == 0
+end
+
+# A function of the language has no number: the lines of its methods come first in the file `numbers`, each with its name. A new name of a struct changes no line.
+function test_save_methods_of_language_function()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], "struct Color\n    red::Int\nend\nfunction Base.length(color::Color)\n    return 1\nend\nfunction Base.:(==)(a::Color, b::Color)\n    return a.red == b.red\nend\nfunction Base.:(==)(a::Color, red::Int)\n    return a.red == red\nend")
+    folder = make_save_folder(server, "out")
+    save_main(server, folder)
+    numbers = read_file(combine_texts([folder, "/numbers"]))
+    check_text(hide_save_numbers(numbers), "==(1, 1) …\n==(1, Int) …\nlength(1) …\n1 …\n2 … main.gl\n3 …\n")
+    check_parts(read_file(combine_texts([folder, "/main.gl"])), ["function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red\nend\n"])
+    change_good(server, "main", "rename", ["Color", "Paint"], "")
+    save_main(server, folder)
+    check_text(read_file(combine_texts([folder, "/numbers"])), numbers)
+    end_test_server(server)
+    return true
+end
+
+# The file `main.gl` of a saved program, without the numbers of its things.
+function show_save_file(server::TestServer)::String
+    folder = make_save_folder(server, "out")
+    save_main(server, folder)
+    return replace_text(hide_numbers(read_file(combine_texts([folder, "/main.gl"]))), "ₙ", "")
+end
+
+const SAVE_FIRST_METHOD = "function f(x::Int)\n    return 1\nend\n"
+const SAVE_SECOND_METHOD = "function f(x::Bool)\n    return 2\nend\n"
+
+function make_save_server_with_two_methods()::TestServer
+    server = make_test_server()
+    change_good(server, "main", "set", String[], combine_texts(["const A = 1\n\n", SAVE_FIRST_METHOD, "\n", SAVE_SECOND_METHOD]))
+    return server
+end
+
+# The line `function f end` is in a file only when the first method of `f` does not stand before the other parts of `f`: a move of a method or of a constant changes it.
+function test_save_line_of_function_after_move()
+    declares(outside_effect)
+    server = make_save_server_with_two_methods()
+    check_text(show_save_file(server), combine_texts(["const A = 1\n\n", SAVE_FIRST_METHOD, "\n", SAVE_SECOND_METHOD]))
+    change_good(server, "main", "move", ["f(Int)", "main.gl", "f(Bool)"], "")
+    check_text(show_save_file(server), combine_texts(["const A = 1\n\n", SAVE_SECOND_METHOD, "\n", SAVE_FIRST_METHOD]))
+    change_good(server, "main", "move", ["A", "main.gl", "f"], "")
+    check_text(show_save_file(server), combine_texts([SAVE_SECOND_METHOD, "\n", SAVE_FIRST_METHOD, "\nconst A = 1\n"]))
+    change_good(server, "main", "move", ["f(Bool)", "main.gl"], "")
+    check_text(show_save_file(server), combine_texts([SAVE_FIRST_METHOD, "\nconst A = 1\n\n", SAVE_SECOND_METHOD]))
+    change_good(server, "main", "move", ["f(Int)", "main.gl"], "")
+    check_text(show_save_file(server), combine_texts(["function f end\n\nconst A = 1\n\n", SAVE_SECOND_METHOD, "\n", SAVE_FIRST_METHOD]))
+    end_test_server(server)
+    return true
+end
+
+# The comment and the `keeps` of a function stand at its line, which goes away only when the first method is first again.
+function test_save_line_of_function_with_comment()
+    declares(outside_effect)
+    server = make_save_server_with_two_methods()
+    change_good(server, "main", "move", ["A", "main.gl", "f"], "")
+    change_good(server, "main", "move", ["f(Bool)", "main.gl"], "")
+    change_good(server, "main", "move", ["f(Int)", "main.gl"], "")
+    change_good(server, "main", "set", String[], "# What f does.\nfunction f end")
+    check_text(show_save_file(server), combine_texts(["# What f does.\nfunction f end\n\nconst A = 1\n\n", SAVE_SECOND_METHOD, "\n", SAVE_FIRST_METHOD]))
+    change_good(server, "main", "set", String[], "keeps(f, ends)")
+    check_text(show_save_file(server), combine_texts(["keeps(f, ends)\n\nconst A = 1\n\n", SAVE_SECOND_METHOD, "\n", SAVE_FIRST_METHOD]))
+    change_good(server, "main", "delete", ["A"], "")
+    check_text(show_save_file(server), combine_texts(["keeps(f, ends)\n\n", SAVE_SECOND_METHOD, "\n", SAVE_FIRST_METHOD]))
+    change_good(server, "main", "set", String[], "function f end")
+    check_text(show_save_file(server), combine_texts([SAVE_SECOND_METHOD, "\n", SAVE_FIRST_METHOD]))
+    change_good(server, "main", "delete", ["f(Int)"], "")
+    change_good(server, "main", "delete", ["f(Bool)"], "")
+    check_text(show_save_file(server), "function f end\n")
+    end_test_server(server)
+    return true
+end
+
+# A field and a use have their numbers where a name is not enough, and two groups with one name have their numbers in the names of their files.
+function test_save_name_that_is_not_enough()
+    declares(outside_effect)
+    server = make_test_server()
+    change_save(server, "set", String[], "struct P\n x::Int\n y::Int\nend\nfunction sum(p::P)\n return p.x + p.y\nend\nfunction gone()\n return 1\nend\nfunction use()\n return gone()\nend")
+    change_save(server, "rename", ["P.y", "x"], "")
+    change_save(server, "delete", ["gone"], "")
+    change_save(server, "set", ["a.gl"], "const A = 1")
+    change_save(server, "set", ["b.gl"], "const B = 1")
+    change_save(server, "rename", ["b.gl", "a.gl"], "")
+    folder = make_save_folder(server, "out")
+    save_main(server, folder)
+    check_text(read_file(combine_texts([folder, "/main.gl"])), "struct P₁\n    x₆::Int\n    x₇::Int\nend\n\nfunction sum₃(p::P)\n    return p.x₆ + p.x₇\nend\n\nfunction use₅()\n    return gone₄()\nend\n")
+    check_text(list_save_paths(folder), "a₁₀.gl a₈.gl hash main.gl numbers")
+    check_text(read_file(combine_texts([folder, "/a₈.gl"])), "const A₉ = 1\n")
+    check_parts(hide_save_numbers(read_file(combine_texts([folder, "/numbers"]))), ["\n4 …\n", "\n8 … a₈.gl\n"])
+    end_test_server(server)
+    return true
+end
+
+# A second `save` writes only the files that changed, and deletes the file of a group that is not there any more, with its empty folder.
+function test_save_only_changed_files()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], make_example_text())
+    change_good(server, "main", "set", ["model/other.gl"], "const OTHER = 1")
+    folder = make_save_folder(server, "out")
+    check_text(save_main(server, folder), "{\"program\": 3, \"written\": [\"hash\", \"main.gl\", \"model/other.gl\", \"numbers\"], \"deleted\": []}\n")
+    check_text(save_main(server, folder), "{\"program\": 3, \"written\": [], \"deleted\": []}\n")
+    change_good(server, "main", "set", String[], "const OTHER = 2")
+    check_text(save_main(server, folder), "{\"program\": 4, \"written\": [\"hash\", \"model/other.gl\"], \"deleted\": []}\n")
+    change_good(server, "main", "rename", ["State", "Body"], "")
+    check_text(save_main(server, folder), "{\"program\": 5, \"written\": [\"hash\", \"main.gl\"], \"deleted\": []}\n")
+    change_good(server, "main", "move", ["OTHER", "main.gl"], "")
+    change_good(server, "main", "delete", ["model/other.gl"], "")
+    check_text(save_main(server, folder), "{\"program\": 7, \"written\": [\"hash\", \"main.gl\", \"numbers\"], \"deleted\": [\"model/other.gl\"]}\n")
+    check_text(list_save_paths(folder), "hash main.gl numbers")
+    check_text(run_program(["/bin/sh", "-c", "test -d \"\$0/model\" && echo there || echo gone", folder], UInt8[]).output, "gone\n")
+    # `collect` keeps the programs that are in git.
+    ask_good(server, ["collect"], "")
+    check_text(make_number_text(count_in_store(server, "SELECT COUNT(*) FROM (SELECT DISTINCT program FROM saves JOIN programs ON programs.number = saves.program)")), "4")
+    end_test_server(server)
+    return true
+end
+
+const SAVE_REFUSAL_END = "; take the change back with git, or bring it into a branch with `giulia set`\"}\n"
+
+# The store of the tests of a folder with work of a person: `const A = 1`, and the file `main.gl` in the folder that no `save` wrote.
+function make_save_server_with_work()::TestServer
+    server = make_test_server()
+    change_good(server, "main", "set", String[], "const A = 1")
+    make_folder(make_save_folder(server, "out"))
+    write_file(make_save_folder(server, "out/main.gl"), "const B = 1\n")
+    return server
+end
+
+# `save` refuses a folder with files of a person that no `save` wrote, and it takes files of other kinds and folders such as `.git`.
+function test_save_folder_with_other_files()
+    declares(outside_effect)
+    server = make_save_server_with_work()
+    folder = make_save_folder(server, "out")
+    path = combine_texts([folder, "/main.gl"])
+    make_folder(combine_texts([folder, "/.git"]))
+    write_file(combine_texts([folder, "/.git/c.gl"]), "const C = 1\n")
+    write_file(combine_texts([folder, "/README.md"]), "#\n")
+    check_text(save_main(server, folder), "{\"error\": \"no `giulia save` wrote the files in <folder>: main.gl; use a folder without such files\"}\n")
+    check_text(read_file(path), "const B = 1\n")
+    delete_file(path)
+    check_text(save_main(server, folder), "{\"program\": 2, \"written\": [\"hash\", \"main.gl\", \"numbers\"], \"deleted\": []}\n")
+    check_text(read_file(combine_texts([folder, "/.git/c.gl"])), "const C = 1\n")
+    check_text(read_file(combine_texts([folder, "/README.md"])), "#\n")
+    end_test_server(server)
+    return true
+end
+
+# `save` refuses a folder whose files changed after the last `save`, and another store does not know what the files had.
+function test_save_folder_with_changed_files()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], "const A = 1")
+    folder = make_save_folder(server, "out")
+    path = combine_texts([folder, "/main.gl"])
+    save_main(server, folder)
+    text = combine_texts(["# mine\n", read_file(path)])
+    write_file(path, text)
+    write_file(combine_texts([folder, "/new.gl"]), "")
+    change_good(server, "main", "set", String[], "const A = 2")
+    check_text(save_main(server, folder), combine_texts(["{\"error\": \"the files in <folder> changed after the last `giulia save`: main.gl, new.gl", SAVE_REFUSAL_END]))
+    check_text(read_file(path), text)
+    other = make_test_server()
+    answer = send_request(other, ["save", "main", folder], "")
+    check_refusal(answer, combine_texts(["the files in ", folder, " changed after the last `giulia save`; take the change back with git, or bring it into a branch with `giulia set`"]))
+    check_text(read_file(path), text)
+    end_test_server(other)
+    end_test_server(server)
+    return true
+end
+
+# A folder after a merge of git that stopped, or after a `save` that did not end, gets the files again. Another text in the file `hash` does not.
+function test_save_folder_after_stopped_merge()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], "const A = 1")
+    folder = make_save_folder(server, "out")
+    path = combine_texts([folder, "/main.gl"])
+    hash = combine_texts([folder, "/", HASH_FILE])
+    save_main(server, folder)
+    change_good(server, "main", "set", String[], "const A = 2")
+    save_main(server, folder)
+    a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    for marks in [combine_texts(["<<<<<<< HEAD\n", a, "\n=======\n", b, "\n>>>>>>> other\n"]), UNFINISHED_HASH]
+        write_file(hash, marks)
+        write_file(path, "<<<<<<< HEAD\n")
+        check_text(save_main(server, folder), "{\"program\": 3, \"written\": [\"hash\", \"main.gl\"], \"deleted\": []}\n")
+        check_text(read_file(path), "const A₁ = 2\n")
+    end
+    write_file(hash, "no hash\n")
+    check_parts(save_main(server, folder), ["changed after the last"])
+    delete_file(hash)
+    check_parts(save_main(server, folder), ["no `giulia save` wrote"])
+    end_test_server(server)
+    return true
+end
+
+# A folder that can not have the files.
+function test_save_folder_that_can_not_be_written()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], "const A = 1")
+    folder = make_save_folder(server, "out")
+    make_folder(folder)
+    write_file(combine_texts([folder, "/README.md"]), "#\n")
+    check_parts(ask_server(server, ["save", "main", combine_texts([folder, "/README.md/sub"])]), ["can not have the files"])
+    end_test_server(server)
+    return true
+end
+
+# The command finds the folder of the agent: a relative folder is one in the working folder of the program `giulia`.
+function test_save_folder_of_agent()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, make_example_text())
+    agent = make_save_folder(server, "agent")
+    make_folder(agent)
+    ccall((:chdir, LIBC), Int32, (Ptr{UInt8},), agent)
+    check_parts(ask_server(server, ["save", "main", "program"]), ["\"program\": 2, \"written\": [\"hash\", \"main.gl\", \"numbers\"]"])
+    ccall((:chdir, LIBC), Int32, (Ptr{UInt8},), server.folder)
+    folder = combine_texts([agent, "/program"])
+    check_text(list_save_paths(folder), "hash main.gl numbers")
+    second = make_save_folder(server, "second")
+    ask_server(server, ["save", "main", second])
+    for name in ["hash", "main.gl", "numbers"]
+        check_text(read_file(combine_texts([folder, "/", name])), read_file(combine_texts([second, "/", name])))
+    end
+    end_test_server(server)
+    return true
+end
+
+# The files of a program that a merge of one definition made have the file `origins`: the group and the constant of this merge, each with the hash of the files of the source.
+function test_save_file_of_origins()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], "const A = 1\nconst B = 1")
+    ask_good(server, ["branch", "agent", "main"], "")
+    change_good(server, "agent", "set", String[], "const A = 2\nconst B = 2")
+    agent = save_branch(server, "agent", "agent")
+    ask_good(server, ["merge", "agent", "main", "--only", "A"], "")
+    folder = make_save_folder(server, "out")
+    check_parts(save_main(server, folder), ["\"written\": [\"hash\", \"main.gl\", \"numbers\", \"origins\"]"])
+    hash = read_file(combine_texts([agent, "/hash"]))
+    check_text(read_file(combine_texts([folder, "/origins"])), combine_texts(["1 ", hash, "2 ", hash]))
+    end_test_server(server)
+    return true
+end

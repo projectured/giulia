@@ -1,0 +1,573 @@
+# The form of the data that somebody made. It only grows, so each later version of the server reads the stores of this one. The start of a server makes the computed tables of a store
+# again when they are from another version. `check_ready_tables` compares them with a slow reading of the programs.
+
+# The rows of a query that gives one text, with a comma between them.
+function list_in_store(query::String)::String
+    database = open_database(STORE_FILE)
+    statement = prepare_statement(database, query)
+    rows = String[]
+    while next_row!(statement)
+        push!(rows, read_text_column(statement, 1))
+    end
+    close_database(database)
+    return join_texts(rows, ", ")
+end
+
+function make_wrap(value::Int)::String
+    return combine_texts(["function wrap(x::Int)\n    return x + ", make_number_text(value), "\nend"])
+end
+
+function make_own_function(name::String)::String
+    return combine_texts(["function ", name, "(x::Int)\n    return x\nend"])
+end
+
+# Edit a branch and return the number of its new program.
+function edit_store_branch(server::TestServer, branch::String, input::String)::Int
+    return read_number_field(change_good(server, branch, "set", String[], input), "program")
+end
+
+# The text of the program of a branch without the line that has its number.
+function show_store_branch(server::TestServer, branch::String)::String
+    text = ask_server(server, ["show", branch, "--numbers"])
+    return get_text_part(text, find_byte(text, 10), ncodeunits(text))
+end
+
+function show_store_branches(server::TestServer, branches::Vector{String})::String
+    texts = String[]
+    for branch in branches
+        push!(texts, show_store_branch(server, branch))
+    end
+    return join_texts(texts, "\n---\n")
+end
+
+# How many programs a `collect` deleted, and how many it kept.
+function collect_store_programs(server::TestServer)::String
+    answer = ask_good(server, ["collect"], "")
+    kept = get_text_part(answer, find_text_place(answer, "\"kept\"", 1), ncodeunits(answer))
+    return combine_texts([make_number_text(read_number_field(answer, "programs")), " ", make_number_text(read_number_field(kept, "programs"))])
+end
+
+const PROGRAM_ROWS = "SELECT number || ' ' || parent || ' ' || line FROM programs ORDER BY number"
+
+# ------------------------------------------------------------------------------------------------------------------- the computed tables
+
+# Give the store computed tables that this version of the server can not use: another number, a table less, other columns, and wrong rows.
+const SPOIL_TABLES = "DROP TABLE users; ALTER TABLE places RENAME COLUMN key TO other_key; CREATE INDEX places_by_thing ON places (thing);
+    UPDATE contents SET uses = NULL, slot = 0; DELETE FROM lists; DELETE FROM field_users; UPDATE states SET answer = 1; DROP INDEX changes_by_program;
+    PRAGMA user_version = 2000000000"
+
+# What each definition says, with the texts in the place of the numbers that a start can change.
+const CONTENT_ROWS = "SELECT texts.text || ' ' || requires || ' ' || provides || ' ' || declares || ' ' || keeps || ' ' || kind || ' ' || slots.text || ' ' ||
+    owner || ' ' || IFNULL(HEX(uses), '') || ' ' || IFNULL(HEX(members), '') || ' ' || IFNULL(LENGTH(open_names), 0) || ' ' || IFNULL(LENGTH(open_fields), 0)
+    FROM contents JOIN texts ON texts.number = content LEFT JOIN texts AS slots ON slots.number = contents.slot ORDER BY 1"
+
+# Start with spoiled tables, and check the new ones.
+function start_with_spoiled_tables(server::TestServer)::TestServer
+    before = list_in_store(CONTENT_ROWS)
+    run_in_store(SPOIL_TABLES)
+    started = start_on_store(server.folder)
+    check_text(list_in_store(CONTENT_ROWS), before)
+    check_ready_tables()
+    return started
+end
+
+function list_code_files()::String
+    names = String[]
+    for entry in list_folder(".")
+        if starts_with(entry.name, "code-")
+            push!(names, entry.name)
+        end
+    end
+    sort_texts!(names)
+    return join_texts(names, " ")
+end
+
+const SHAPE_TEXT = """
+    abstract type Shape end
+    mutable struct Row <: Shape
+        width::Int
+    end
+    const LIMIT = 9
+    function share(row::Row)
+        return row.width
+    end
+    function test_share()
+        return share(Row(1)) == 1
+    end
+    function find_width(value)
+        return value.width
+    end
+    function test_width()
+        return find_width(Row(1)) == 1
+    end
+    const LIBC = "libc.so.6"
+    const LIBC_abs_is_pure = true
+    function is_even(x::Int)::Bool
+        return x == 0 || is_odd(x - 1)
+    end
+    function is_odd(x::Int)::Bool
+        return x != 0 && is_even(x - 1)
+    end
+    function test_cycle()
+        return is_even(Int(ccall((:abs, LIBC), Int32, (Int32,), Int32(-4))))
+    end
+    """
+
+# A definition with the first ones of its four side parts.
+function make_share(count::Int)::String
+    texts = ["function share(row::Row, x::Int)\n"]
+    sides = ["requires(x > 0)", "provides(result -> result >= 0)", "declares(reads_only)", "keeps(no_outside_effect)"]
+    for index in 1:count
+        push!(texts, combine_texts(["    ", sides[index], "\n"]))
+    end
+    push!(texts, "    return row.width + LIMIT + x + missing_name(row.missing_field)\nend\n")
+    return combine_texts(texts)
+end
+
+# A store also has the old programs. In each of them one part of a definition changed: a side part, the content, or the name of a group. One definition has the slot of another one
+# that went away.
+function make_store_with_old_programs()::TestServer
+    server = make_test_server()
+    set_main(server, make_example_text())
+    ask_good(server, ["branch", "other", "main"], "")
+    change_branch(server, "other", "set", String[], make_wrap(7))
+    change_main(server, "set", ["shape.gl"], combine_texts([SHAPE_TEXT, make_share(4)]))
+    for count in [3, 2, 1, 0]
+        set_main(server, make_share(count))
+    end
+    change_main(server, "delete", ["share(Row,Int)"], "")
+    set_main(server, make_share(4))
+    change_main(server, "delete", ["share(Row,Int)"], "")
+    change_main(server, "rename", ["shape.gl", "form.gl"], "")
+    change_main(server, "rename", ["form.gl", "shape.gl"], "")
+    return server
+end
+
+# The answers of the commands that read the computed tables.
+function read_store_answers(server::TestServer)::String
+    texts = String[]
+    for words in [["show", "main"], ["show", "main", "--numbers"], ["show", "other"], ["list", "main"], ["list", "main", "shape.gl"], ["uses", "main", "wrap"], ["uses", "main", "Row.width"],
+                  ["compare", "main", "other"], ["explain", "main", "is_even(Int)", "--facts"]]
+        push!(texts, ask_server(server, words))
+    end
+    return join_texts(texts, "---\n")
+end
+
+# A server throws the computed tables of another version away and makes them again. It keeps all that somebody made.
+function test_store_form_with_tables_of_other_version()
+    declares(outside_effect)
+    server = make_store_with_old_programs()
+    ask_good(server, ["test", "main"], "")
+    ask_server(server, ["test", "other"])
+    answers = read_store_answers(server)
+    server = start_with_spoiled_tables(server)
+    check_text(read_store_answers(server), answers)
+    check_text(list_code_files(), "code-2")
+    # The compiler and the tests do all work again. An edit works as before.
+    check_parts(ask_good(server, ["test", "main"], ""), ["\"passed\": 7, \"problems\": []"])
+    check_parts(ask_server(server, ["explain", "other", "test_wrap()"]), ["\"passed_in\": 2"])
+    change_good(server, "main", "set", String[], make_own_function("own"))
+    check_parts(ask_good(server, ["merge", "main", "other"], ""), ["\"errors\": []"])
+    check_parts(ask_server(server, ["show", "other"]), ["function own("])
+    end_test_server(server)
+    return true
+end
+
+# The next start with the same version changes nothing. A `collect` makes the table of the open uses again, and the next server reads it.
+function test_store_form_with_tables_of_same_version()
+    declares(outside_effect)
+    server = make_store_with_old_programs()
+    ask_good(server, ["collect"], "")
+    counts = "SELECT (SELECT COUNT(*) FROM states) || ' ' || (SELECT COUNT(*) FROM records) || ' ' || (SELECT MAX(number) FROM texts)"
+    server = start_on_store(server.folder)
+    before = list_in_store(counts)
+    server = start_on_store(server.folder)
+    check_text(list_in_store(counts), before)
+    check_text(list_code_files(), "code-1")
+    check_parts(ask_server(server, ["uses", "main", "Row.width"]), ["\"open_uses\": [{\"field\": \"Row.width\", \"definitions\": [{\"slot\": \"find_width(Any)\""])
+    end_test_server(server)
+    return true
+end
+
+# Another code of one function makes another compiler, and the same code gets the number of the compiler from before.
+function test_store_form_of_compilers()
+    declares(outside_effect)
+    server = make_test_server()
+    lines = "get_first(Int)\t12ab\n\nget_second(Int)\t34cd\n"
+    first = read_words(start_with_compiler(server.folder, lines).compiler, 12)
+    second = read_words(start_with_compiler(server.folder, replace_text(lines, "34cd", "34ce")).compiler, 12)
+    third = read_words(start_with_compiler(server.folder, lines).compiler, 12)
+    check_text(list_in_store("SELECT number || ' ' || LENGTH(hash) FROM compilers ORDER BY number"), "1 4, 2 64, 3 64")
+    names = combine_texts(["SELECT number FROM texts WHERE text = 'get_first(Int)' OR text = 'get_second(Int)' ORDER BY number"])
+    check_text(list_in_store(names), join_texts([make_number_text(first[7]), make_number_text(first[11])], ", "))
+    is_good = first[1] == 2 && second[1] == 3 && third[1] == 2 && first[2] == 3 && first[9] == 0 && first[10] == 0
+    is_good = is_good && first[8] == second[8] && first[12] != second[12] && first[12] == third[12]
+    # The parts of a build that a server kept belong to one server.
+    is_good = is_good && first[6] != second[6] && first[6] == third[6]
+    end_test_server(server)
+    return is_good
+end
+
+# A store of a version before the table `kept` is refused, and nothing in it changes.
+function test_store_form_that_is_too_old()
+    declares(outside_effect)
+    server = make_test_server()
+    run_in_store("DROP TABLE kept; PRAGMA user_version = 106")
+    reason = ""
+    try
+        prepare_store(make_memory_file())
+    catch exception
+        if exception isa ErrorException
+            reason = exception.msg
+        end
+    end
+    check_text(reason, "the store has the form 106, which this version of Giulia can not read; use the version that made it, or a new folder")
+    check_text(list_in_store("SELECT COUNT(*) FROM sqlite_master WHERE name = 'kept'"), "0")
+    end_test_server(server)
+    return true
+end
+
+# The first start changes the mode of the new file, and SQLite refuses this while another program reads the file.
+function test_store_form_of_first_start_beside_reader()
+    declares(outside_effect)
+    folder = make_test_folder("/tmp")
+    open_llvm()
+    ready = make_pipe()
+    ending = make_memory_file()
+    process = copy_process()
+    if process == 0
+        database = open_database(STORE_FILE)
+        run_commands!(database, "BEGIN; SELECT COUNT(*) FROM sqlite_master")
+        write_text(ready[2], "ready\n")
+        wait_some_time(100)
+        write_text(ending, "ended")
+        run_commands!(database, "COMMIT")
+        end_process(0)
+    end
+    close_file(ready[2])
+    check_text(read_line_bytes(ready[1]), "ready")
+    server = start_on_store(folder)
+    check_text(read_memory_file(ending), "ended")
+    wait_for_process(process)
+    change_good(server, "main", "set", String[], make_own_function("own"))
+    end_test_server(server)
+    return true
+end
+
+# An edit that changes a struct and a method of its name changes the list of its fields and methods two times. The fields keep the order of the text.
+function test_store_form_of_struct_fields()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], "struct First\nend\nstruct Second\nend\nstruct Row\n a::Int\n b::First\n c::Int\nend\nfunction Row(value::First)\n return 1\nend")
+    check_parts(change_main(server, "bind", ["First", "Second"], ""), ["\"slot\": \"Row(Second)\""])
+    end_test_server(start_with_spoiled_tables(server))
+    return true
+end
+
+function make_box(type::String)::String
+    return combine_texts(["struct Box\n    item::", type, "\nend\n"])
+end
+
+const BOX_USES = """
+
+    function measure(item::Int)
+        return item
+    end
+    function measure(item::String)
+        return length(item)
+    end
+    function measure_box(box::Box)
+        return measure(box.item) == 4
+    end
+    function test_box()
+        return measure_box(Box(4))
+    end
+    """
+
+# After a start with tables of another version, no program has a check. The first edit checks the newest program, where `measure_box` calls `measure(Any)`. The edit from the older
+# program checks that one, which does not need this call, but the record of `measure_box` names it.
+function test_store_form_with_open_call()
+    declares(outside_effect)
+    server = make_test_server()
+    older = edit_store_branch(server, "main", combine_texts([make_box("Int"), BOX_USES]))
+    edit_store_branch(server, "main", make_box("Any"))
+    server = start_with_spoiled_tables(server)
+    edit_store_branch(server, "main", "const LIMIT = 1")
+    check_parts(ask_good(server, ["set", "main", "--from", make_number_text(older)], "const LARGEST = 2"), ["\"errors\": []"])
+    check_parts(ask_good(server, ["test", "main"], ""), ["\"passed\": 1, \"problems\": []"])
+    end_test_server(server)
+    return true
+end
+
+# --------------------------------------------------------------------------------------------------------------- the values that never change
+
+# A store keeps these values, and a later version compares them with its own ones. So a difference here is a fault of the change, and never of the test.
+function test_store_form_of_first_values()
+    declares(outside_effect)
+    set_environment("GIULIA_SEED", "1")
+    server = make_test_server()
+    set_main(server, combine_texts(["# group shape.gl\n\n", make_wrap(1)]))
+    check_text(list_in_store("SELECT text || ' ' || hash FROM texts WHERE text IN ('wrap', 'shape.gl') ORDER BY text"), "shape.gl 3726348124973122998, wrap 5332377580816010833")
+    check_text(list_in_store("SELECT things.text FROM changes JOIN texts AS names ON names.number = changes.version JOIN texts AS things ON things.number = changes.thing
+        WHERE changes.part = 1 AND names.text = 'shape.gl'"), "~qfpbcaybf7")
+    end_test_server(server)
+    return true
+end
+
+# A program goes on with the line of its parent when no other program did it before.
+function test_store_form_of_lines()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, make_wrap(1))
+    set_main(server, make_wrap(2))
+    ask_good(server, ["branch", "other", "main"], "")
+    change_branch(server, "other", "set", String[], make_wrap(3))
+    set_main(server, make_wrap(4))
+    set_main(server, make_wrap(5))
+    change_branch(server, "other", "set", String[], make_wrap(6))
+    check_text(list_in_store(PROGRAM_ROWS), "1 0 1, 2 1 1, 3 2 1, 4 3 1, 5 3 5, 6 5 5, 7 4 1")
+    check_text(list_in_store("SELECT line || ' ' || start || ' ' || start_line FROM lines ORDER BY line"), "1 0 0, 5 3 1")
+    check_text(list_in_store("SELECT changes.program FROM changes JOIN programs ON programs.number = changes.program WHERE changes.line != programs.line"), "")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ the pieces of a line
+
+function make_part_functions(first::Int, last::Int, value::Int)::String
+    texts = String[]
+    for index in first:last
+        push!(texts, combine_texts(["function part_", make_number_text(index), "(x::Int)\n    return x + ", make_number_text(value), "\nend\n"]))
+    end
+    return combine_texts(texts)
+end
+
+function find_line_start(program::Int)::String
+    return list_in_store(combine_texts(["SELECT start || ' ' || start_line FROM lines WHERE line = ", make_number_text(program)]))
+end
+
+# The rows with the text of a function that a program has.
+function count_function_rows(program::Int)::String
+    return list_in_store(combine_texts(["SELECT COUNT(*) FROM changes JOIN texts ON texts.number = version WHERE program = ", make_number_text(program), " AND part = 3 AND text LIKE '%return%'"]))
+end
+
+# The numbers that the functions of a program add, in their order.
+function list_added_numbers(text::String)::String
+    numbers = String[]
+    start = "return x + "
+    place = find_text_place(text, start, 1)
+    while place > 0
+        first = place + ncodeunits(start)
+        place = find_text_place(text, "\n", first)
+        push!(numbers, get_text_part(text, first, place - 1))
+        place = find_text_place(text, start, place)
+    end
+    return join_texts(numbers, " ")
+end
+
+struct LinePieces
+    shared::Int                              # the program that `early` keeps
+    large::Int                               # the first program of the line of `large`
+end
+
+# Without this, a branch gets one more piece of a line for each merge while others work, until the next `collect`.
+function make_line_pieces(server::TestServer)::LinePieces
+    # The line has two versions of `part_3`, and the newest one holds.
+    edit_store_branch(server, "main", make_part_functions(1, 12, 0))
+    start = combine_texts([make_number_text(edit_store_branch(server, "main", make_part_functions(3, 3, 8))), " 1"])
+    # `main` goes on with its line, so `first` starts one, which has only its own changes.
+    ask_good(server, ["branch", "first", "main"], "")
+    edit_store_branch(server, "main", make_part_functions(1, 1, 1))
+    shared = edit_store_branch(server, "first", make_part_functions(2, 2, 2))
+    check_text(find_line_start(shared), start)
+    # `early` keeps the first program of `first` and goes on with its line. No branch keeps the second one after `first` and `third` go away.
+    ask_good(server, ["branch", "early", "first"], "")
+    edit_store_branch(server, "early", make_part_functions(12, 12, 12))
+    edit_store_branch(server, "first", make_part_functions(11, 11, 11))
+    # `second` and `third` start from `first`, which goes on. The piece of `first` is small, so they take its changes, and they go on from its start.
+    ask_good(server, ["branch", "second", "first"], "")
+    ask_good(server, ["branch", "third", "first"], "")
+    edit_store_branch(server, "first", make_part_functions(3, 3, 3))
+    second = edit_store_branch(server, "second", make_part_functions(4, 4, 4))
+    third = edit_store_branch(server, "third", make_part_functions(2, 2, 5))
+    check_text(find_line_start(second), start)
+    check_text(find_line_start(third), start)
+    check_text(count_function_rows(second), "3")
+    check_text(count_function_rows(third), "2")
+    # A program with more changes than half of all rows before it takes all of them, and its line goes on from nothing.
+    ask_good(server, ["branch", "large", "second"], "")
+    edit_store_branch(server, "second", make_part_functions(5, 5, 6))
+    large = edit_store_branch(server, "large", make_part_functions(6, 40, 7))
+    check_text(find_line_start(large), "0 0")
+    check_text(count_function_rows(large), "40")
+    return LinePieces(shared, large)
+end
+
+const PIECE_BRANCHES = ["main", "first", "early", "second", "third", "large"]
+const KEPT_PIECE_BRANCHES = ["main", "early", "second", "large"]
+
+function check_added_numbers(server::TestServer, branch::String, expected::String)::Bool
+    return check_text(list_added_numbers(ask_server(server, ["show", branch])), expected)
+end
+
+function test_store_form_of_small_pieces()
+    declares(outside_effect)
+    server = make_test_server()
+    make_line_pieces(server)
+    check_parts(ask_server(server, ["compare", "main", "second"]), ["part_5"])
+    if has_text_part(ask_server(server, ["compare", "third", "first"]), "part_4")
+        error("the branches `third` and `first` have the same `part_4`")
+    end
+    check_added_numbers(server, "main", "1 0 8 0 0 0 0 0 0 0 0 0")
+    check_added_numbers(server, "early", "0 2 8 0 0 0 0 0 0 0 0 12")
+    check_added_numbers(server, "first", "0 2 3 0 0 0 0 0 0 0 11 0")
+    check_added_numbers(server, "third", "0 5 8 0 0 0 0 0 0 0 11 0")
+    check_added_numbers(server, "second", "0 2 8 4 6 0 0 0 0 0 11 0")
+    check_added_numbers(server, "large", "0 2 8 4 0 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7")
+    end_test_server(server)
+    return true
+end
+
+# A `collect` deletes the parent of the first program of `second`. So this program has the changes since the one that `early` keeps, and its line goes on from there.
+function check_collected_pieces(server::TestServer, pieces::LinePieces)
+    ask_good(server, ["delete-branch", "first"], "")
+    ask_good(server, ["delete-branch", "third"], "")
+    texts = show_store_branches(server, KEPT_PIECE_BRANCHES)
+    ask_good(server, ["collect"], "")
+    check_text(show_store_branches(server, KEPT_PIECE_BRANCHES), texts)
+    shared = make_number_text(pieces.shared)
+    check_text(list_in_store(combine_texts(["SELECT DISTINCT parent || ' ' || start FROM programs JOIN lines ON lines.line = number WHERE parent = ", shared])), combine_texts([shared, " ", shared]))
+    check_text(list_in_store("SELECT lines.line FROM lines LEFT JOIN programs ON programs.number = start WHERE start != 0 AND programs.line IS NOT start_line"), "")
+    check_text(list_in_store("SELECT line FROM lines ORDER BY line"), list_in_store("SELECT number FROM programs WHERE line = number ORDER BY number"))
+    for branch in KEPT_PIECE_BRANCHES
+        numbers = list_added_numbers(ask_server(server, ["show", branch]))
+        edit_store_branch(server, branch, make_part_functions(1, 1, 9))
+        check_added_numbers(server, branch, combine_texts(["9", get_text_part(numbers, 2, ncodeunits(numbers))]))
+    end
+end
+
+function test_store_form_of_pieces_after_start()
+    declares(outside_effect)
+    server = make_test_server()
+    pieces = make_line_pieces(server)
+    texts = show_store_branches(server, PIECE_BRANCHES)
+    server = start_on_store(server.folder)
+    check_text(show_store_branches(server, PIECE_BRANCHES), texts)
+    check_collected_pieces(server, pieces)
+    end_test_server(server)
+    return true
+end
+
+# A server of an older version made no table `lines`. Each line then goes on from the parent of its first program.
+function test_store_form_without_lines()
+    declares(outside_effect)
+    server = make_test_server()
+    pieces = make_line_pieces(server)
+    texts = show_store_branches(server, PIECE_BRANCHES)
+    run_in_store("DROP TABLE lines; PRAGMA user_version = 2000000000")
+    server = start_on_store(server.folder)
+    check_text(show_store_branches(server, PIECE_BRANCHES), texts)
+    check_text(find_line_start(pieces.large), list_in_store(combine_texts(["SELECT number || ' ' || line FROM programs WHERE number = (SELECT parent FROM programs WHERE number = ",
+                                                                            make_number_text(pieces.large), ")"])))
+    check_collected_pieces(server, pieces)
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------- the data of other versions
+
+const TEST_OF_WRAP = "\nfunction test_wrap()\n    return wrap(1) == 2\nend"
+
+# A copy from another store can say that an old program was made from a newer one.
+function test_store_form_of_newer_origin()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, combine_texts([make_wrap(1), TEST_OF_WRAP]))
+    ask_good(server, ["branch", "other", "main"], "")
+    program = make_number_text(read_number_field(set_main(server, make_wrap(2)), "program"))
+    origin = make_number_text(edit_store_branch(server, "other", make_own_function("own")))
+    run_in_store(combine_texts(["INSERT INTO origins VALUES (", program, ", ", origin, ", 0)"]))
+    texts = show_store_branches(server, ["main", "other"])
+    check_parts(ask_good(server, ["merge", "other", "main"], ""), [combine_texts(["{\"program\": ", program, ", \"changes\": []"])])
+    check_parts(ask_server(server, ["explain", "main", "test_wrap()"]), [combine_texts(["\"passed_in\": ", origin])])
+    # The two programs are behind the same branches as the ones before them. A program never counts its changes from one with a larger number.
+    check_text(collect_store_programs(server), "2 2")
+    check_text(list_in_store(PROGRAM_ROWS), combine_texts([program, " 0 ", program, ", ", origin, " 0 ", origin]))
+    check_text(list_in_store("SELECT program || ' ' || origin || ' ' || definition FROM origins"), combine_texts([program, " ", origin, " 0"]))
+    check_text(show_store_branches(server, ["main", "other"]), texts)
+    main_text = show_store_branch(server, "main")
+    ask_good(server, ["delete-branch", "other"], "")
+    check_text(collect_store_programs(server), "1 1")
+    check_text(list_in_store("SELECT program FROM origins"), "")
+    check_text(show_store_branch(server, "main"), main_text)
+    end_test_server(server)
+    return true
+end
+
+# A program whose parent goes away counts its changes from an older program, which can have a definition that an edit between the two deleted.
+function test_store_form_of_deletion_before_collect()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, "const A = 1\nconst B = 1")
+    ask_good(server, ["branch", "old", "main"], "")
+    change_good(server, "main", "delete", ["B"], "")
+    set_main(server, "const C = 1")
+    texts = show_store_branches(server, ["main", "old"])
+    check_text(collect_store_programs(server), "2 2")
+    check_text(show_store_branches(server, ["main", "old"]), texts)
+    end_test_server(server)
+    return true
+end
+
+# `collect` keeps each program in the table `kept`, whatever the reason is.
+function test_store_form_of_unknown_reason()
+    declares(outside_effect)
+    server = make_test_server()
+    old = make_number_text(edit_store_branch(server, "main", make_wrap(1)))
+    run_in_store(combine_texts(["INSERT INTO kept VALUES (", old, ", 'a reason of a newer version')"]))
+    edit_store_branch(server, "main", make_wrap(2))
+    new = make_number_text(edit_store_branch(server, "main", make_wrap(3)))
+    check_text(collect_store_programs(server), "2 2")
+    check_text(list_in_store("SELECT number FROM programs ORDER BY number"), combine_texts([old, ", ", new]))
+    run_in_store("DELETE FROM kept")
+    check_text(collect_store_programs(server), "1 1")
+    end_test_server(server)
+    return true
+end
+
+# The versions of parts that this server does not know stay with their things, also when their program goes away.
+function test_store_form_of_unknown_parts()
+    declares(outside_effect)
+    server = make_test_server()
+    program = make_number_text(edit_store_branch(server, "main", make_wrap(3)))
+    for part in ["9", "100", "255"]
+        run_in_store(combine_texts(["INSERT INTO changes SELECT thing, ", part, ", program, line, thing FROM changes WHERE part = 1 AND program = ", program,
+                                     " AND version = (SELECT number FROM texts WHERE text = 'wrap')"]))
+    end
+    thing = list_in_store("SELECT DISTINCT thing FROM changes WHERE part = 255")
+    edit_store_branch(server, "main", make_own_function("own"))
+    last = make_number_text(edit_store_branch(server, "main", make_own_function("other")))
+    check_text(collect_store_programs(server), "3 1")
+    rows = String[]
+    for part in ["9", "100", "255"]
+        push!(rows, join_texts([thing, part, last, thing], " "))
+    end
+    check_text(list_in_store("SELECT thing || ' ' || part || ' ' || program || ' ' || version FROM changes WHERE part > 8 ORDER BY part"), join_texts(rows, ", "))
+    check_parts(ask_server(server, ["show", "main"]), ["return x + 3", "function other("])
+    end_test_server(server)
+    return true
+end
+
+# A new branch never has the number of an old one, also when it has its name.
+function test_store_form_of_branch_numbers()
+    declares(outside_effect)
+    server = make_test_server()
+    rows = "SELECT name || ' ' || number FROM branches ORDER BY number"
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    check_text(list_in_store(rows), "main 1, agent-a 2")
+    ask_good(server, ["delete-branch", "agent-a"], "")
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    check_text(list_in_store(rows), "main 1, agent-a 3")
+    end_test_server(server)
+    return true
+end

@@ -1,5 +1,5 @@
 # Ranges: `start:stop` and `start:step:stop` as values. A range holds its ends and no items. It is a list, so the functions of `list.gl` and of `array.gl` take it. The names and the
-# results are those of Julia, for the items of the types `Int` and `Char`.
+# results are those of Julia, for the items of the types `Int` and `Char`, and for `start:stop` also of the types `Int32` and `UInt8`.
 
 abstract type AbstractRange₇₂₀₅{T} <: AbstractVector{T} end
 
@@ -85,6 +85,10 @@ end
 
 function Base.:(:)(start::Int32, stop::Int32)::UnitRange{Int32}
     return UnitRange{Int32}(start, stop)
+end
+
+function Base.:(:)(start::UInt8, stop::UInt8)::UnitRange{UInt8}
+    return UnitRange{UInt8}(start, stop)
 end
 
 function Base.:(:)(start::Char, stop::Char)::StepRange{Char,Int}
@@ -218,6 +222,46 @@ function Base.iterate(range::R,
         return nothing
     end
     return (item + Int32(1), item + Int32(1))
+end
+
+function Base.in(item::Int32, range::R)::Bool where {R<:AbstractUnitRange{Int32}}
+    return first(range) <= item && item <= last(range)
+end
+
+# The same for a range of `UInt8`. A loop stops at the last item before it adds 1, so it also ends at `0xff`.
+function isempty₆(range::R)::Bool where {R<:AbstractUnitRange{UInt8}}
+    return last(range) < first(range)
+end
+
+function Base.length(range::R)::Int where {R<:AbstractUnitRange{UInt8}}
+    return Int(last(range)) - Int(first(range)) + 1
+end
+
+function Base.getindex(range::R, place::Int)::UInt8 where {R<:AbstractUnitRange{UInt8}}
+    if place < 1 || place > length(range)
+        throw(BoundsError(range, place))
+    end
+    return UInt8(Int(first(range)) + place - 1)
+end
+
+function Base.iterate(range::R)::Union{Nothing,Tuple{UInt8,UInt8}} where {R<:AbstractUnitRange{UInt8}}
+    if isempty(range)
+        return nothing
+    end
+    item = first(range)::UInt8
+    return (item, item)
+end
+
+function Base.iterate(range::R,
+                      item::UInt8)::Union{Nothing,Tuple{UInt8,UInt8}} where {R<:AbstractUnitRange{UInt8}}
+    if item == last(range)
+        return nothing
+    end
+    return (item + UInt8(1), item + UInt8(1))
+end
+
+function Base.in(item::UInt8, range::R)::Bool where {R<:AbstractUnitRange{UInt8}}
+    return first(range) <= item && item <= last(range)
 end
 
 # The state of a loop over a range is the item of the last pass.
@@ -500,6 +544,8 @@ end
 function sort₈₂₉₄(items::UnitRange{Int})::UnitRange{Int}
     return items
 end
+
+function unique₈₃₀₀ end
 
 # The items of a range differ.
 function unique₈₃₀₀(items::UnitRange{Int})::UnitRange{Int}

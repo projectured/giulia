@@ -35,7 +35,7 @@
 # The system computed the data of the other tables, so a new version can change their form. `ComputedTables.gl` makes them again.
 #
 #   slots      the number in the program table for a slot
-#   builds     the files of `giulia build` whose programs compile new code (`KeptBuild.gl`)
+#   builds     the files of `giulia build` whose programs compile new code (`OwnStoreBuild.gl`)
 #   contents   what a content says: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that
 #              no thing had, and whether it has a use of a field without a number
 #   users      which thing used another one, or a name, in any program; a method uses its function, and a struct its fields
@@ -102,6 +102,9 @@ CREATE TABLE runs (number INTEGER PRIMARY KEY AUTOINCREMENT, test INTEGER NOT NU
 CREATE UNIQUE INDEX runs_by_test ON runs (test, slots);
 -- Each result is that of a run whose machine code and names came from one state of the store.
 CREATE TABLE results (run INTEGER, codes BLOB, outcome INTEGER NOT NULL, can_be_old INTEGER NOT NULL, ending BLOB NOT NULL, reason TEXT NOT NULL, PRIMARY KEY (run, codes)) WITHOUT ROWID;
+-- The parts of the last builds of executables. `build` is the hash of the start function and the safety level, and `server` that of the server that made them. The table has few columns, because each
+-- process that opens the store reads the text of all tables.
+CREATE TABLE kept_builds (branch INTEGER NOT NULL, build INTEGER NOT NULL, server INTEGER NOT NULL, program INTEGER NOT NULL, lists BLOB NOT NULL, texts BLOB NOT NULL);
 CREATE TABLE libraries (path TEXT PRIMARY KEY, size INTEGER NOT NULL, seconds INTEGER NOT NULL, nanoseconds INTEGER NOT NULL, version INTEGER NOT NULL) WITHOUT ROWID;"
 
 const LIST_GROUPS = 1                        # things that were a group
@@ -245,12 +248,17 @@ const QUERY_COUNT_LINE_CHANGES = 131
 const QUERY_TAKE_CHANGES = 132
 const QUERY_LINE_STARTS = 133
 const QUERY_BLOCK_SIZE = 134
-const QUERY_LAST_BUILD = 135
-const QUERY_ADD_BUILD = 136
-const QUERY_LAST_BUILDS = 137
-const QUERY_SLOT_NAME = 138
-const QUERY_COMPILER_HASH = 139
-const QUERY_COUNT = 139
+const QUERY_KEPT_BUILD = 135
+const QUERY_DELETE_KEPT_BUILD = 136
+const QUERY_ADD_KEPT_BUILD = 137
+const QUERY_DROP_KEPT_BUILDS = 138
+const QUERY_COUNT_KEPT_BUILD = 139
+const QUERY_LAST_BUILD = 140
+const QUERY_ADD_BUILD = 141
+const QUERY_LAST_BUILDS = 142
+const QUERY_SLOT_NAME = 143
+const QUERY_COMPILER_HASH = 144
+const QUERY_COUNT = 144
 
 mutable struct Store
     connection::Int                          # the agent that waits for the answer
@@ -263,6 +271,7 @@ mutable struct Store
     machine::Int                             # the number of the text that says what makes the machine code and what runs it
     general_machine::Int                     # the same for the code of each x86-64 processor, which a seed has
     maker::Int                               # the same without the processor, for the results of the tests
+    server::Int                              # the hash of the program of this server, for the parts of the builds
     part_numbers::Vector{Int}                # for each function of the compiler, the number of its name
     part_versions::NumberMap                 # the hash of the version of each function, by the number of its name
     marks::Int                               # the address of the marks of these functions
@@ -278,7 +287,7 @@ mutable struct Store
 end
 
 function make_store()
-    return Store(0, 0, Int[], 0, Int[], false, 0, 0, 0, 0, Int[], make_number_map(), 0, UInt8[], false, Int[], Int[], LibraryVersion[], make_branch_move(), "/", make_number_map(), make_number_map())
+    return Store(0, 0, Int[], 0, Int[], false, 0, 0, 0, 0, 0, Int[], make_number_map(), 0, UInt8[], false, Int[], Int[], LibraryVersion[], make_branch_move(), "/", make_number_map(), make_number_map())
 end
 
 # The statement of a query, ready for its values. A function reads all rows of a statement before it calls another one that can need the same query.
@@ -320,7 +329,7 @@ function open_store()
 end
 
 function connect_to_store()
-    return Store(0, open_store(), make_zeros(QUERY_COUNT), 0, Int[], false, 0, 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), UInt8[], false, Int[], Int[], LibraryVersion[],
+    return Store(0, open_store(), make_zeros(QUERY_COUNT), 0, Int[], false, 0, 0, 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), UInt8[], false, Int[], Int[], LibraryVersion[],
                  make_branch_move(), "/", make_number_map(), make_number_map())
 end
 

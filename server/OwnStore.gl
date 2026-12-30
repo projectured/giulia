@@ -1,5 +1,5 @@
 # The store of a program that compiles new code. The numbers of the functions and of the types in an executable hold only in the store that built it. So `giulia build` writes the folder of
-# this store and a number of the build into the file of such a program, and the store keeps a row with the same number (`KeptBuild.gl`). The program compares both before each new code.
+# this store and a number of the build into the file of such a program, and the store keeps a row with the same number (`OwnStoreBuild.gl`). The program compares both before each new code.
 #
 # The part of the file with these facts lies between the code and the end. Only a program that calls `open_own_store` has it:
 #   the folder    the path of the folder of the store

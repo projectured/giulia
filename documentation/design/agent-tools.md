@@ -55,9 +55,11 @@ size of a file, which do not exist in Giulia. Section 10.1 of the plan has the c
   thing, so `uses` finds no comment, no other thing with the same name and no part of a longer word.
 - **A line in an answer is the line that `show` prints.** So an agent finds it again in the text that it changes.
 - **An answer is short.** The entries of an answer have at most 10,000 characters together, and the answer says how many entries it left
-  out ([decision 133](architecture-decisions.md#133-the-lists-of-an-answer-share-its-room)). `compare` gives only the changed lines of a definition. `show` has no limit, because an agent that changes a cut text and sends it back loses the
+  out ([decision 133](architecture-decisions.md#133-the-lists-of-an-answer-share-its-room)). `compare` gives only the changed lines of a definition. When these do not fit, it gives the names of all changed definitions, and when
+  the names do not fit, their number in each group ([decision 225](architecture-decisions.md#225-a-comparison-of-two-branches-is-complete-in-the-form-that-fits)). `show` has no limit, because an agent that changes a cut text and sends it back loses the
   rest.
 - **A group limits a query.** A group is what a file is in git, so `--in motion.gl` asks what an agent asked of one file before.
+- **A definition limits a query too.** `--reached-by print_invoice` takes the definitions that a run of `print_invoice` can need. So `compare` answers which changes can give a function another result.
 
 ## Change the program
 

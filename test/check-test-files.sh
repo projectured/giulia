@@ -2,11 +2,11 @@
 # check-test-files.sh <folder>, in a checkout of Giulia: runs all test files of `main` with their limits, one time each day. A land does not check the limit
 # of instructions, because GitHub can not count them.
 #
-# The folder keeps a checkout of `main`, the counts of each check in `counts.tsv`, and the findings. All files run two times and the last run counts, because
-# the first run of new code also pays for the work of Julia to compile it. When a file did not pass, also because it needs more than its limit, the script
-# writes a finding: the files that grew and the lands since the last check, and the comparisons that make fewer rounds than at the last finding, because such a
-# change makes the check before a land weaker. The sum of all files has no limit. The exit code is 0 when all files passed and also when `main` did
-# not move, 1 with a finding, and 2 when the script can not run.
+# The folder keeps a checkout of `main`, the counts of each check in `counts.tsv`, and the findings. All files run one time. A file over its limit runs one
+# more time in the same command, because the first run of new code also pays for the work of Julia to compile it. When a file did not pass, also because it
+# needs more than its limit, the script writes a finding: the files that grew and the lands since the last check, and the comparisons that make fewer rounds
+# than at the last finding, because such a change makes the check before a land weaker. The sum of all files has no limit. The exit code is 0 when all files
+# passed and also when `main` did not move, 1 with a finding, and 2 when the script can not run.
 set -euo pipefail
 
 fail() { echo "$1" >&2; exit 2; }
@@ -24,12 +24,12 @@ cd "$folder/main"
 
 # Each file has a line such as `StoreTest   16,918 checks   3.2 s   7 % of the limit`, and the line with the results ends with `7,100 G instructions`. Three
 # files at the same time can use 13 GB by their limits, so the job needs 14 GB: a test whose own process the system ends does not pass.
-for _ in 1 2; do julia --project test/runtests.jl --part 1/1 --processes 3 > "$folder/run.txt" 2>&1 || true; done
+julia --project test/runtests.jl --part 1/1 --processes 3 > "$folder/run.txt" 2>&1 || true
 total=$(sed -nE 's/^.* checks, .* s, ([0-9,]+) G instructions$/\1/p' "$folder/run.txt" | tr -d ,)
 [ -n "$total" ] || fail "the run gave no count of the instructions: $folder/run.txt"
 day=$(date +%F)
 { sed -nE 's/^(\w+Test) .* ([0-9]+) % of the limit$/\1\t\2/p' "$folder/run.txt"; printf 'all\t%s\n' "$total"; } | sed "s/^/$day\t$commit\t/" >> "$history"
-failed=$(grep -E ' files did not pass, ' "$folder/run.txt" || true)
+failed=$(grep -E ' files did not pass, |^the store .* did not pass: ' "$folder/run.txt" | paste -sd' ' || true)
 echo "all test files of main $commit need $total G instructions. ${failed:-All files passed}"
 [ -n "$failed" ] || exit 0
 

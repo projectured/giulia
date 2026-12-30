@@ -199,14 +199,19 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     "tools.double(rho)", "tools.greet(name)", "begin\n    length = 7\n    length + 1\nend",
     "0x1f + byte", "1 < 0x02 < count", "begin\n    total = 0\n    for i in 1:2:9\n        total += i\n    end\n    total\nend", "\"\$(\"a\")b\$count\"",
     # A value that nothing uses.
-    "begin\n    count\n    count + 1\n    name\nend", "begin\n    count > 1 && count < 4\n    flag && name\n    if flag\n        count\n    else\n        name\n    end\n    for i in 1:1\n    end\nend", "begin\n    (count, name)\n    double(3)\n    rho * 2\nend", "x -> x"]
+    "begin\n    count\n    count + 1\n    name\nend", "begin\n    count > 1 && count < 4\n    flag && name\n    if flag\n        count\n    else\n        name\n    end\n    for i in 1:1\n    end\nend", "begin\n    (count, name)\n    double(3)\n    rho * 2\nend",
+    # A condition, a block and an assignment as a value, and new variables.
+    "1 + (flag ? 1 : 2)", "flag ? count : name", "count > 5 ? 1 : count > 2 ? \"some\" : nothing", "(greet(name); 2)", "x = (greet(name); count + 1)", "[flag ? 1 : 2, (x = count; x * 2)]", "sum_with(x -> x > 1 ? 0.5 : rho, 3)", "\"\$(flag ? 1 : 2)\"",
+    "let x = count, y = 2\n    x * y\nend", "let\n    count = 7\n    count + 1\nend", "begin\n    let count = count + 1, f(x) = x * 2\n        println(f(count))\n    end\n    count\nend", "let x = count\n    println(x)\nend", "1 + (let x = count\n    x * 2\nend)",
+    "let x = 1\n    if flag\n        count\n    else\n        name\n    end\nend", "let length = 2\n    length + 1\nend", "begin\n    local x = count\n    x + 1\nend", "local x = count", "local x, y = 1, 2", "a = b = count", "begin\n    a = (b = 2) + 1\n    a * b\nend",
+    "begin\n    let x = count\n        x\n    end\n    name\nend", "sum_with(x -> let y = x * 2\n    return y\nend, 3)", "sum_with(x -> begin\n    twice(y) = y * 2\n    return twice(x)\nend, 3)", "x -> x"]
 
 "Texts with an empty list from a rule, and what the program gives. By decision 288 the list has the type that the compiler knows, and stock Julia takes the type of its own analysis."
 const EMPTY_LIST_TEXTS = ["[x + 0.5 for x in Any[]]" => "Float64[]"]
 
 "Texts whose tree has a short form when `parse_written_code` reads them, as the trees of `Meta.parse` have."
 const SHORT_FORM_TEXTS = ["1 < count < 4", "count + 1 + count", "count * 2 * rho + 1", "begin\n    x = 1\n    x += count\n    x\nend", "begin\n    list[1] *= 2\n    list[1]\nend",
-    "if count > 5\n    1\nelseif count > 2\n    name\nelse\n    3\nend", "sum_with(3) do x\n    x * rho\nend", "0x1f + byte", "1 < next_number(numbers) < 3"]
+    "if count > 5\n    1\nelseif count > 2\n    name\nelse\n    3\nend", "sum_with(3) do x\n    x * rho\nend", "0x1f + byte", "1 < next_number(numbers) < 3", "let f(x) = x * 2, y = count\n    f(y)\nend", "flag ? count : name"]
 
 "Texts that throw an exception, and what the program says about it."
 const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTable` not defined", "foo + 1" => "! UndefVarError UndefVarError: `foo` not defined", "foo(count)" => "! UndefVarError UndefVarError: `foo` not defined",
@@ -218,7 +223,7 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
     "show(count)" => "! CodeException CodeException(1, \"`show(count)`: `show` needs 2 values", "x -> begin\n    y = x + 1\n    y * y\nend" => "! CodeException CodeException(1, \"`y * y`: nothing uses this value",
     "1 + shout(count)" => "! CodeException CodeException(1, \"closure ", "begin\n    greet(string(count))\n    count = \"a\"\nend" => "! CodeException ",
     # Only the run finds the function here.
-    "1 + functions[2](count)" => "! ErrorException the called function gives no value, and the place of its call needs one",
+    "1 + functions[2](count)" => "! MissingFormError the called function gives no value, and the place of its call needs one",
     "greet(count)" => "! CodeException CodeException(1, \"there is no greet(Int); greet exists as greet(String)\")",
     "function f(x)\n    return x\nend" => "! CodeException CodeException(1, \"`run_code` can not run a definition, and this code has a `function`\")",
     "begin\n    const A = 1\n    A\nend" => "! CodeException CodeException(1, \"`run_code` can not run a definition, and this code has a `const`\")"]

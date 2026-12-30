@@ -219,6 +219,10 @@ function make_box_and_drop_text()::String
     return "struct Box\n size::Int\nend\nfunction drop(x::Int)\nend\n"
 end
 
+function make_no_value_message(call::String)::String
+    return combine_texts([call, " gives no value; a block of lines gives a value only with `return`"])
+end
+
 function make_open_value_message(user::String, name::String)::String
     return combine_texts([user, " needs a value of an exact type, ", name, " gives Any; test it with `isa` first"])
 end
@@ -246,8 +250,8 @@ end
 # A function that gives no value, and the type of a value.
 function test_checker_finds_the_errors_of_calls_without_a_value_and_of_types_of_values()
     return find_first_wrong_body(make_box_and_drop_text(), [
-        make_body_error_case("Int", "g = () -> drop(k)\ny = g()\nreturn y", 3, "Closure {1, f(Int)}() gives no value"),
-        make_body_error_case("Int", "g = drop\ny = g(k)\nreturn y", 3, "drop(Int) gives no value"),
+        make_body_error_case("Int", "g = () -> drop(k)\ny = g()\nreturn y", 3, make_no_value_message("Closure {1, f(Int)}()")),
+        make_body_error_case("Int", "g = drop\ny = g(k)\nreturn y", 3, make_no_value_message("drop(Int)")),
         make_body_error_case("Int", "return k::String", 2, "k gives Int, which is never a String"),
         make_body_error_case("Any", "return k::Strin", 2, "there is no type Strin")]) == ""
 end
@@ -776,6 +780,48 @@ function test_checker_refuses_a_type_with_too_many_types_in_its_braces()
                           find_wrong_overfull_type("h(x::Holder{<:Box{Int,Int}})", "h(Holder{<:Box{Int,Int}})", box, "Twice"),
                           find_wrong_overfull_type("h(x::Holder{<:Box{P,Int}}) where {P}", "h(Holder{<:Box{#1,Int}})", box, "Twice"),
                           find_wrong_overfull_type("h(x::Holder{Box{P,Int}}) where {P}", "h(Holder{Box{#1,Int}})", box, "Twice")]) == ""
+end
+
+# A type whose braces do not fit has no layout, so a caller waits for a method with such an argument, also when the method has a written result type. The method has
+# the only error.
+function find_wrong_wait_for_unfit_braces(method::String, call::String, slot::String, message::String)::String
+    checked = check_text(combine_texts(["struct Plain end\nstruct Box{T} item::T end\nstruct Bag{T<:Real} item::T end\nfunction ", method, " return 1 end\n",
+                                        "function use_it() return ", call, " end\n"]))
+    errors = describe_errors_of_slot(find_slot_errors(checked), slot)
+    check = get_slot_check(checked, "use_it()")
+    if errors != combine_texts(["1: ", message]) || length(check.errors) != 0 || !starts_with(check.blocked_by, slot)
+        return combine_texts([method, "\n=> ", errors, "; use_it() waits for ", check.blocked_by, "\n"])
+    end
+    return ""
+end
+
+function test_checker_lets_a_caller_wait_for_a_method_whose_braces_do_not_fit()
+    plain = "Plain has no type parameters, so nothing stands in braces behind it"
+    return combine_texts([
+        find_wrong_wait_for_unfit_braces("h(x::Plain{T}, y::Int)::Int where {T}", "h(Plain(), 2)", "h(Plain, Int)", plain),
+        find_wrong_wait_for_unfit_braces("h(y::Int, x::Plain{T})::Int where {T}", "h(2, Plain())", "h(Int, Plain)", plain),
+        find_wrong_wait_for_unfit_braces("h(x::Plain{T}) where {T}", "h(Plain())", "h(Plain)", plain),
+        find_wrong_wait_for_unfit_braces("h(x::Tuple{Plain{T},Int})::Int where {T}", "h((Plain(), 2))", "h(Tuple{Plain,Int})", plain),
+        find_wrong_wait_for_unfit_braces("h(x::Plain{Int})::Int", "h(Any[Plain()][1])", "h(Plain{Int})", plain)]) == ""
+end
+
+# The argument `rows::Box{Int}...` has the type `Vararg{Box{Int}}`. Its braces fit when those of `Box{Int}` do.
+function test_checker_takes_a_method_for_each_number_of_values()
+    checked = check_text(combine_texts(["struct Box{T} item::T end\nfunction count_all(values...)::Int return length(values) end\n",
+                                        "function count_rows(rows::Box{Int}...)::Int return length(rows) end\n",
+                                        "function use_it() return count_all(1, true) + count_rows(Box(1), Box(2)) + count_rows() end\n"]))
+    check = get_slot_check(checked, "use_it()")
+    return length(check.errors) == 0 && check.blocked_by == ""
+end
+
+# The call gives `T` no type, so the check takes the braces from the text of the method. There, `T` can be each type below the limit of the struct.
+function test_checker_takes_a_union_whose_braces_get_no_type()
+    checked = check_text(combine_texts(["struct Bag{T<:Real} item::T end\nstruct Box{T} item::T end\n",
+                                        "function pick(bag::Union{Nothing,Bag{T}}, other::S)::S where {T,S} return other end\n",
+                                        "function take(bag::Union{Nothing,Box{Bag{T}}}, other::S; more::Int = 1)::S where {T<:Integer,S} return other end\n",
+                                        "function use_it() return pick(nothing, 1) + take(nothing, 1) + take(nothing, 1; more = 2) end\n"]))
+    check = get_slot_check(checked, "use_it()")
+    return length(check.errors) == 0 && check.blocked_by == ""
 end
 
 # Two methods that accept the same calls are one method in Julia
@@ -2001,7 +2047,19 @@ function test_checker_takes_a_function_without_a_value_only_as_a_statement()
     procedure = "function put(list::Vector{Int}, x::Int)\n if x < 1\n return\n end\n push!(list, x)\nend\n"
     return find_first_wrong_case([
         make_valid_case(combine_texts([procedure, "function f()\n put([1], 2)\nend"])),
-        make_error_case(combine_texts([procedure, "function f()\n x = put([1], 2)\nend"]), "f()", 2, "put(Vector{Int}, Int) gives no value")]) == ""
+        make_error_case(combine_texts([procedure, "function f()\n x = put([1], 2)\nend"]), "f()", 2, make_no_value_message("put(Vector{Int}, Int)"))]) == ""
+end
+
+function test_checker_names_the_return_of_a_block_without_a_value()
+    texts = ["width(x::Int) = let y = x\n    wrap(y)\nend\n", "width(x::Int) = begin\n    wrap(x)\nend\n", "width(x::Int) = @inbounds begin\n    wrap(x)\nend\n", "function width(x::Int)\n    wrap(x)\nend\n"]
+    cases = CheckCase[]
+    for text in texts
+        program = combine_texts(["wrap(x::Int) = x + 1\n", text, "function f()\n x = width(1)\n return x\nend"])
+        push!(cases, make_error_case(program, "f()", 2, make_no_value_message("width(Int)")))
+        push!(cases, make_valid_case(replace_text(program, "    wrap(", "    return wrap(")))
+        push!(cases, make_valid_case(replace_text(program, "x = width(1)\n return x", "width(1)")))
+    end
+    return find_first_wrong_case(cases) == ""
 end
 
 # A call with a value of an open type gives no value when one of its methods can come back without one
@@ -4825,8 +4883,11 @@ function find_first_wrong_statement(statements::Vector{StatementCase})::String
     return find_first_wrong_case(cases)
 end
 
+# The type of `y` grows after a read of it, so the first case has two passes of the check, and the second one sees the tree that the first one changed.
 function test_checker_finds_the_errors_of_arrays_and_loops()
+    second_pass = "\n y = nothing\n for z in v\n  if y === nothing\n   x = z\n  end\n  y = z\n end"
     return find_first_wrong_statement([
+        StatementCase(combine_texts(["Int[1] = 2", second_pass]), "Int is a type, so this is an array with its elements, and no place for a value"),
         StatementCase("v[1] = \"a\"", "the element is Int, the value gives String"),
         StatementCase("y = Int[1, \"a\"]", "this array needs Int, the value gives String"),
         StatementCase("y = Nobody[1]", "there is no variable or constant Nobody"), StatementCase("y = v[1.0]", "an index needs Int, the value gives Float64"),

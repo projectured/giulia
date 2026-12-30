@@ -32,9 +32,24 @@ function add_found_text!(found::FoundTexts, index::Int, lines::Vector{String})
     push!(found.texts, FoundText(index, lines))
 end
 
-# Whether a query asks for a group. An empty list asks for each one.
-function is_group_chosen(groups::Vector{Int}, group::Int)
-    return length(groups) == 0 || has_number(groups, group)
+# The definitions that a query is about: those of some groups that also have a mark.
+struct SearchedPart
+    groups::Vector{Int}                      # an empty list means each group
+    has_marks::Bool                          # without marks, each definition of the groups counts
+    marks::Vector{Int}                       # 1 at the place of each thing with a mark; a thing behind the end has none
+end
+
+function make_group_part(groups::Vector{Int})
+    return SearchedPart(groups, false, Int[])
+end
+
+function is_group_chosen(part::SearchedPart, group::Int)
+    return length(part.groups) == 0 || has_number(part.groups, group)
+end
+
+# Whether a query is about a thing of a chosen group.
+function is_thing_chosen(part::SearchedPart, index::Int)
+    return !part.has_marks || index <= length(part.marks) && part.marks[index] == 1
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- uses
@@ -49,13 +64,13 @@ end
 
 # The definitions that use a thing, with the lines of each use. The call of a function counts for each of its methods, unless the compiler
 # knows which one it calls.
-function find_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_limit::Int)
+function find_uses(bound::BoundProgram, index::Int, part::SearchedPart, size_limit::Int)
     used = index
     slot = 0
     if load_thing!(bound, index).kind == NODE_FUNCTION
         used = load_thing!(bound, index).owner
         if is_language_thing(load_thing!(bound, used))
-            return find_method_uses(bound, index, groups, size_limit)
+            return find_method_uses(bound, index, part, size_limit)
         end
         # The name of a type is not only the name of its methods: it stands in types too, and a struct has its default constructor.
         if length(load_members!(bound, used)) > 1 || is_type_thing(load_thing!(bound, used))
@@ -64,7 +79,7 @@ function find_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_li
     end
     thing = load_thing!(bound, used)
     searched = SearchedName(thing.number, is_used_as_field(bound, used), slot)
-    return find_name_uses(bound, load_users!(bound, used), searched, groups, size_limit)
+    return find_name_uses(bound, load_users!(bound, used), searched, part, size_limit)
 end
 
 # The questions that the answer about the body of each caller of a function read: its result type, or only the methods of its name when the caller has an obstacle
@@ -121,16 +136,21 @@ function is_program_function(names::TextTable, slot::Int)
     return !is_closure_slot(names, slot) && !is_request_method(names, slot)
 end
 
-# The slots that the functions of some answers reach, for a search that comes to the same answers many times: the callers of each method with one name read the methods of
-# this name. An answer can get another number after a write, so the lists live only as long as the search.
+# What a search for the callers of some methods knows. The callers of each method with one name read the same questions about this name, so the search goes over them once for each name and
+# writes down what they call. An answer can get another number after a write, so the lists live only as long as the search.
 struct ReachedLists
     program::Program
     places::NumberMap                        # the place of an answer in `lists`, or 0
-    lists::Vector{Vector{Int}}
+    lists::Vector{Vector{Int}}               # the slots that the function of an answer reaches
+    known_names::NumberMap                   # has a name, plus 1, when `callers` and `made_slots` have what the readers of its questions call
+    callers::SlotLists                       # for each slot of a known name, the functions that call it; one can be there more than once
+    made_slots::SlotLists                    # for each method of a known name, the slots that the compiler makes from it and that a function calls
+    called_names::NumberMap                  # for a slot, the name that `find_called_name` gives, plus 1
+    made_methods::NumberMap                  # for a slot, the method that the compiler makes it from, plus 1
 end
 
 function make_reached_lists(program::Program)
-    return ReachedLists(program, make_number_map(), Vector{Int}[])
+    return ReachedLists(program, make_number_map(), Vector{Int}[], make_number_map(), make_slot_lists(), make_slot_lists(), make_number_map(), make_number_map())
 end
 
 function list_reached_slots!(reached::ReachedLists, answer::Int)
@@ -143,18 +163,78 @@ function list_reached_slots!(reached::ReachedLists, answer::Int)
     return reached.lists[place]
 end
 
+function get_called_name!(reached::ReachedLists, slot::Int)
+    name = find_value(reached.called_names, slot)
+    if name == 0
+        name = find_called_name(reached.program, slot) + 1
+        set_value!(reached.called_names, slot, name)
+    end
+    return name - 1
+end
+
+# The method that the compiler makes a slot from, or 0 for a slot of the program and for that of a closure.
+function get_made_method!(reached::ReachedLists, slot::Int)
+    method = find_value(reached.made_methods, slot)
+    if method == 0
+        method = 1
+        names = reached.program.names
+        if has_made_tree(names, slot) && !is_closure_slot(names, slot)
+            method = find_made_method(reached.program, slot) + 1
+        end
+        set_value!(reached.made_methods, slot, method)
+    end
+    return method - 1
+end
+
+# Whether a question is one about a body, with an answer that holds.
+function is_checked_body(program::Program, question::Int)
+    return is_body_kind(program.questions[question].kind) && get_question_state(program, question) == STATE_VALID
+end
+
+# Write down what the functions call that read the questions about a name (`list_name_questions!`).
+function add_name_readers!(reached::ReachedLists, name::Int)
+    if find_value(reached.known_names, name + 1) != 0
+        return
+    end
+    set_value!(reached.known_names, name + 1, 1)
+    program = reached.program
+    seen = make_number_map()
+    for read in list_name_questions!(program, name)
+        for reader in load_readers!(program, read)
+            if is_checked_body(program, reader)
+                question = program.questions[reader]
+                is_function = is_program_function(program.names, question.name)
+                for slot in list_reached_slots!(reached, question.answer)
+                    if is_function && get_called_name!(reached, slot) == name
+                        add_to_slot_list!(reached.callers, slot, question.name)
+                    end
+                    if find_value(seen, slot) == 0
+                        set_value!(seen, slot, 1)
+                        method = get_made_method!(reached, slot)
+                        if method != 0 && get_called_name!(reached, method) == name
+                            add_to_slot_list!(reached.made_slots, method, slot)
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
 # The slots of the functions that call the function in a slot now.
 function list_callers!(reached::ReachedLists, slot::Int)
     program = reached.program
+    add_name_readers!(reached, get_called_name!(reached, slot))
     callers = Int[]
-    for read in list_call_questions!(program, slot)
-        for reader in load_readers!(program, read)
-            question = program.questions[reader]
-            if is_body_kind(question.kind) && get_question_state(program, reader) == STATE_VALID && has_number(list_reached_slots!(reached, question.answer), slot) &&
-               !has_number(callers, question.name) && is_program_function(program.names, question.name)
-                push!(callers, question.name)
-            end
+    known = make_number_map()
+    for reader in load_readers!(program, get_question!(program, ASK_RESULT_TYPE, slot))
+        question = program.questions[reader]
+        if is_checked_body(program, reader) && has_number(list_reached_slots!(reached, question.answer), slot) && is_program_function(program.names, question.name)
+            add_unknown_number!(callers, known, question.name)
         end
+    end
+    for caller in get_slot_list(reached.callers, slot)
+        add_unknown_number!(callers, known, caller)
     end
     return callers
 end
@@ -175,14 +255,21 @@ end
 # an error before its call asks for none of them, so the answers about the callers name the slots that only such callers reach.
 function list_code_slots!(reached::ReachedLists, method::Int)
     program = reached.program
-    slots = [method]
-    for read in list_call_questions!(program, method)
-        for reader in load_readers!(program, read)
-            question = program.questions[reader]
-            if is_body_kind(question.kind) && get_question_state(program, reader) == STATE_VALID
-                add_called_code!(slots, reached, question.answer, method)
+    add_name_readers!(reached, get_called_name!(reached, method))
+    slots = Int[]
+    known = make_number_map()
+    add_unknown_number!(slots, known, method)
+    for reader in load_readers!(program, get_question!(program, ASK_RESULT_TYPE, method))
+        if is_checked_body(program, reader)
+            for slot in list_reached_slots!(reached, program.questions[reader].answer)
+                if get_made_method!(reached, slot) == method
+                    add_unknown_number!(slots, known, slot)
+                end
             end
         end
+    end
+    for slot in get_slot_list(reached.made_slots, method)
+        add_unknown_number!(slots, known, slot)
     end
     place = 1
     while place <= length(slots)
@@ -190,22 +277,12 @@ function list_code_slots!(reached::ReachedLists, method::Int)
             question = program.questions[reader]
             if (question.kind == ASK_TREE || question.kind == ASK_RESULT_TYPE) && question.name != method && !is_closure_slot(program.names, question.name) &&
                find_made_method(program, question.name) == method
-                add_number!(slots, question.name)
+                add_unknown_number!(slots, known, question.name)
             end
         end
         place = place + 1
     end
     return slots
-end
-
-# Add the slots that the compiler makes from a method and that the function with an answer about its body calls.
-function add_called_code!(slots::Vector{Int}, reached::ReachedLists, answer::Int, method::Int)
-    program = reached.program
-    for slot in list_reached_slots!(reached, answer)
-        if has_made_tree(program.names, slot) && !has_number(slots, slot) && !is_closure_slot(program.names, slot) && find_made_method(program, slot) == method
-            push!(slots, slot)
-        end
-    end
 end
 
 # Whether a caller of a method is a slot of default values of the same function. The last call of its code selects a method for all values, which can be another one than the
@@ -249,7 +326,7 @@ end
 
 # The definitions that call a method of a function of the language. A content does not name such a method, as in `a + b`, so the answers of the compiler
 # about the callers find them. The steps that can break the condition of a struct call the condition, as `maintains(List)`.
-function find_method_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_limit::Int)
+function find_method_uses(bound::BoundProgram, index::Int, part::SearchedPart, size_limit::Int)
     callers = find_method_callers!(make_reached_lists(bound.program), load_thing!(bound, index).slot)
     users = Int[]
     for caller in callers.definitions
@@ -258,7 +335,7 @@ function find_method_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, 
         end
     end
     found = make_found_texts(size_limit)
-    for user in sort_by_groups(bound, users, groups)
+    for user in sort_by_groups(bound, users, part)
         nodes = find_calling_nodes(bound, user, callers.slots)
         if length(nodes) > 0 && is_full(found)
             add_found_text!(found, user, String[])
@@ -373,7 +450,8 @@ function find_definition_calls(bound::BoundProgram, definition::Int)
         has_unknown = has_unknown || calls.has_error
     end
     calls = find_code_calls(program, slot)
-    has_unknown = has_unknown || length(lists) == 0 && (calls.has_error || has_type_parameters(ask_tree(program, slot)))
+    # An exact code stops at an error of the definition and has no error of its own, so the error of the definition counts also when a call gives it an exact code.
+    has_unknown = has_unknown || calls.has_error || length(lists) == 0 && has_type_parameters(ask_tree(program, slot))
     for list in calls.lists
         push!(lists, list)
     end
@@ -412,16 +490,16 @@ function note_call!(lists::Vector{Vector{Int}}, number::Int, slot::Int)
 end
 
 # The definitions with a name that has no thing yet.
-function find_unbound_uses(bound::BoundProgram, reference::String, groups::Vector{Int}, size_limit::Int)
+function find_unbound_uses(bound::BoundProgram, reference::String, part::SearchedPart, size_limit::Int)
     name = get_number!(bound.program.names, reference)
-    return find_name_uses(bound, get_named_things!(bound, name).users, SearchedName(name, false, 0), groups, size_limit)
+    return find_name_uses(bound, get_named_things!(bound, name).users, SearchedName(name, false, 0), part, size_limit)
 end
 
-function find_name_uses(bound::BoundProgram, users::Vector{Int}, searched::SearchedName, groups::Vector{Int}, size_limit::Int)
+function find_name_uses(bound::BoundProgram, users::Vector{Int}, searched::SearchedName, part::SearchedPart, size_limit::Int)
     found = make_found_texts(size_limit)
     # Each user uses the thing with the number. Only the checker knows the method.
     is_sure = searched.slot == 0
-    for user in sort_by_groups(bound, users, groups)
+    for user in sort_by_groups(bound, users, part)
         if is_full(found) && is_sure
             add_found_text!(found, user, String[])
         else
@@ -484,11 +562,11 @@ const OBJECT_UNKNOWN = 2
 const REPORTED_USE = -1                      # in place of the type of an object: the check reports the use itself, as an error or as a place where the run stops
 const HIDDEN_USE = -2                        # in the same place: the check knows no type of the object, and an error here or in a function that this one calls can be the reason
 
-function find_open_field_uses(bound::BoundProgram, field::FieldReference, groups::Vector{Int}, size_limit::Int)
+function find_open_field_uses(bound::BoundProgram, field::FieldReference, part::SearchedPart, size_limit::Int)
     types = list_name_types(bound.program, field.name, load_thing!(bound, field.type).number)
     open = make_found_texts(size_limit)
     unbound = make_found_texts(size_limit)
-    for user in sort_by_groups(bound, load_field_users!(bound, field.name), groups)
+    for user in sort_by_groups(bound, load_field_users!(bound, field.name), part)
         nodes = find_used_nodes(bound, user, SearchedName(field.name, true, 0))
         slot = load_thing!(bound, user).slot
         codes = list_checked_codes(bound, slot)
@@ -567,7 +645,7 @@ function find_lost_field_uses(bound::BoundProgram, field::FieldReference, users:
         return uses
     end
     types = list_name_types(bound.program, field.name, type)
-    for user in sort_by_groups(bound, users, Int[])
+    for user in sort_by_groups(bound, users, make_group_part(Int[]))
         nodes = find_used_nodes(bound, user, SearchedName(field.name, true, 0))
         codes = list_checked_codes(bound, load_thing!(bound, user).slot)
         objects = find_object_types(bound, codes, true)
@@ -597,7 +675,7 @@ end
 # `getfield`.
 function find_name_texts(bound::BoundProgram, name::Int, things::Vector{Int})
     uses = DefinitionUses[]
-    for index in sort_by_groups(bound, things, Int[])
+    for index in sort_by_groups(bound, things, make_group_part(Int[]))
         slot = load_thing!(bound, index).slot
         nodes = Int[]
         if slot != 0
@@ -1002,14 +1080,14 @@ function add_name_receivers!(receivers::Vector{NameReceiver}, program::Program, 
     end
 end
 
-# The things of some groups in the order of the program.
-function sort_by_groups(bound::BoundProgram, things::Vector{Int}, groups::Vector{Int})
+# Those of some things that a query is about, in the order of the program.
+function sort_by_groups(bound::BoundProgram, things::Vector{Int}, part::SearchedPart)
     sorted = Int[]
     for group in list_group_files(bound)
-        if is_group_chosen(groups, group.index)
+        if is_group_chosen(part, group.index)
             members = Int[]
             for index in things
-                if load_thing!(bound, index).group == group.index
+                if load_thing!(bound, index).group == group.index && is_thing_chosen(part, index)
                     push!(members, index)
                 end
             end
@@ -1168,14 +1246,18 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------- lists
 
-# The definitions and the comments of some groups that contain a text, with the lines that contain it.
-function find_definitions(bound::BoundProgram, part::String, groups::Vector{Int}, size_limit::Int)
+# The definitions and the comments of groups that contain a text, with the lines that contain it.
+function find_definitions(bound::BoundProgram, text::String, part::SearchedPart, size_limit::Int)
     found = make_found_texts(size_limit)
     for group in list_group_files(bound)
-        if is_group_chosen(groups, group.index)
-            add_lines_with!(found, group.index, show_group_comment(bound, group.index), part)
+        if is_group_chosen(part, group.index)
+            if is_thing_chosen(part, group.index)
+                add_lines_with!(found, group.index, show_group_comment(bound, group.index), text)
+            end
             for index in list_definitions!(bound, group.index)
-                add_lines_with!(found, index, show_own_definition(bound, index), part)
+                if is_thing_chosen(part, index)
+                    add_lines_with!(found, index, show_own_definition(bound, index), text)
+                end
             end
         end
     end

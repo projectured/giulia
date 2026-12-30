@@ -1,0 +1,495 @@
+# The report of a test that does not pass when the edit reaches it through a value of an open type, a call that selects its method, a tuple, an address or a field that the run finds
+# by its name. Each case has the first call that gives something else, the place in it, and the value before and now.
+
+const SHAPE_PROGRAM = """
+    abstract type Shape end
+    struct Box <: Shape
+        side::Int
+    end
+    struct Ring <: Shape
+        size::Int
+    end
+    function area(box::Box)
+        return box.side * box.side
+    end
+    function area(ring::Ring)
+        return 3 * ring.size
+    end
+    function area(shape::Shape)
+        return 5
+    end
+    function total(shapes::Vector{Shape})
+        sum = 0
+        for shape in shapes
+            sum = sum + area(shape)
+        end
+        return sum
+    end
+    function make_shapes()
+        shapes = Shape[]
+        push!(shapes, Box(2))
+        push!(shapes, Ring(1))
+        return shapes
+    end
+    function test_total()
+        return total(make_shapes()) == 7
+    end
+    function pick(shapes::Vector{Shape}, index::Int)::Shape
+        return shapes[index]
+    end
+    function test_pick()
+        return pick(make_shapes(), 2) === Ring(1)
+    end
+    function kind_of(shapes::Vector{Shape}, index::Int)
+        return typeof(shapes[index])
+    end
+    function test_kind()
+        return kind_of(make_shapes(), 2) === typeof(Ring(1))
+    end
+    mutable struct Holder
+        item::Shape
+    end
+    function choose!(holder::Holder, shapes::Vector{Shape})
+        holder.item = shapes[2]
+        return holder
+    end
+    function test_choose()
+        holder = Holder(Box(0))
+        choose!(holder, make_shapes())
+        return holder.item === Ring(1)
+    end
+    function mark!(holder::Holder, shape::Shape)
+        holder.item = shape
+        return 0
+    end
+    function mark!(holder::Holder, box::Box)
+        holder.item = box
+        return 0
+    end
+    function test_mark()
+        holder = Holder(Box(0))
+        mark!(holder, make_shapes()[2])
+        return holder.item === Ring(1)
+    end
+    function corner(ring::Ring)
+        return 1
+    end
+    function count_corners(shapes::Vector{Shape})
+        count = 0
+        for shape in shapes
+            if hasmethod(corner, Tuple{typeof(shape)})
+                count = count + 1
+            end
+        end
+        return count
+    end
+    function test_corners()
+        return count_corners(make_shapes()) == 1
+    end
+    function grow(shape::Shape; by::Int = 1)
+        return by
+    end
+    function grow(ring::Ring; by::Int = 1, more::Int = 2)
+        return ring.size + by + more
+    end
+    function test_grow()
+        shapes = make_shapes()
+        return grow(shapes[1]; by = 4) + grow(shapes[2]; by = 5) == 12
+    end
+    function add_area(shape::Shape, item::Any)
+        return area(shape)
+    end
+    function add_area(ring::Ring, item::Int)
+        return item + invoke(add_area, Tuple{Shape, Any}, ring, item)
+    end
+    function test_next()
+        shape = make_shapes()[2]
+        return add_area(shape, 1) + invoke(add_area, Tuple{typeof(shape), Any}, shape, 1) == 7
+    end
+    function make_items()
+        items = Any[]
+        push!(items, 1)
+        push!(items, "a")
+        return items
+    end
+    function test_items()
+        return make_items()[1] === 1
+    end
+    """
+
+function test_report_of_selected_methods()
+    declares(outside_effect)
+    return check_differences(SHAPE_PROGRAM, [
+        # A changed method that a call selects.
+        ExplainedEdit("test_total()", replace_text(SHAPE_PROGRAM, "3 * ring.size", "4 * ring.size"), "area(Ring(1)) | result | 3 | 4"),
+        # A result of an open type with another type, and an element of an open type with another value.
+        ExplainedEdit("test_pick()", replace_text(SHAPE_PROGRAM, "return shapes[index]", "return shapes[1]"), "pick([Box(2), Ring(1)], 2) | result | Ring(1) | Box(2)"),
+        ExplainedEdit("test_total()", replace_text(SHAPE_PROGRAM, "push!(shapes, Ring(1))", "push!(shapes, Ring(2))"), "make_shapes() | result[2].size | 1 | 2"),
+        # A field of an open type that the call writes.
+        ExplainedEdit("test_choose()", replace_text(SHAPE_PROGRAM, "holder.item = shapes[2]", "holder.item = shapes[1]"), "choose!(Holder(Box(0)), [Box(2), Ring(1)]) | holder.item | Ring(1) | Box(2)"),
+        # A number and a text in a box.
+        ExplainedEdit("test_items()", replace_text(SHAPE_PROGRAM, "push!(items, 1)", "push!(items, 2)"), "make_items() | result[1] | 1 | 2")])
+end
+
+function test_report_of_other_values_of_open_type()
+    declares(outside_effect)
+    return check_differences(SHAPE_PROGRAM, [
+        ExplainedEdit("test_items()", replace_text(SHAPE_PROGRAM, "push!(items, 1)", "push!(items, \"1\")"), "make_items() | result[1] | 1 | \"1\""),
+        # A type as a value.
+        ExplainedEdit("test_kind()", replace_text(SHAPE_PROGRAM, "typeof(shapes[index])", "typeof(shapes[1])"), "kind_of([Box(2), Ring(1)], 2) | result | Ring | Box"),
+        # A place in an argument of a call that selects, which a new method that wins writes.
+        ExplainedEdit("test_mark()", combine_texts([SHAPE_PROGRAM, "function mark!(holder::Holder, ring::Ring)\n    holder.item = Box(1)\n    return 0\nend\n"]), "mark!(Holder(Box(0)), Ring(1)) | argument 1.item | Ring(1) | Box(1)"),
+        # A call with a keyword selects a changed method, and a new method.
+        ExplainedEdit("test_grow()", replace_text(SHAPE_PROGRAM, "ring.size + by + more", "ring.size + by - more"), "grow(Ring(1), 5, 2) | result | 8 | 4"),
+        ExplainedEdit("test_grow()", combine_texts([SHAPE_PROGRAM, "function grow(box::Box; by::Int = 1)\n    return 2 * by\nend\n"]), "grow(Box(2), 4) | result | 4 | 8")])
+end
+
+function test_report_of_new_methods()
+    declares(outside_effect)
+    return check_differences(SHAPE_PROGRAM, [
+        # A method that an `invoke` names, and a new method that an `invoke` with `typeof` of a value of an open type selects.
+        ExplainedEdit("test_next()", replace_text(SHAPE_PROGRAM, "return area(shape)", "return 2 * area(shape)"), "add_area(Ring(1), 1) | result | 3 | 6"),
+        ExplainedEdit("test_next()", combine_texts([SHAPE_PROGRAM, "function add_area(ring::Ring, item::Any)\n    return 9\nend\n"]), "add_area(Ring(1), 1) | result | 3 | 9"),
+        # A new method that changes the answer of `hasmethod` in the run.
+        ExplainedEdit("test_corners()", combine_texts([SHAPE_PROGRAM, "function corner(box::Box)\n    return 4\nend\n"]), "count_corners([Box(2), Ring(1)]) | result | 1 | 2")])
+end
+
+# `area(Ring(1))` gives 5 without its own method: after an edit that deletes the method, and after one that brings it back.
+function test_report_of_deleted_method()
+    declares(outside_effect)
+    server = make_test_server()
+    set_checked_program(server, SHAPE_PROGRAM)
+    check_parts(change_main(server, "delete", ["area(Ring)"], ""), ["\"errors\": []"])
+    check_text(read_difference(ask_server(server, ["explain", "main", "test_total()"])), "area(Ring(1)) | result | 3 | 5")
+    with_ring = replace_text(SHAPE_PROGRAM, "== 7", "== 9")
+    without_ring = replace_text(with_ring, "function area(ring::Ring)\n    return 3 * ring.size\nend\n", "")
+    answer = explain_edit(server, without_ring, "test_total()", with_ring)
+    end_test_server(server)
+    return check_text(read_difference(answer), "area(Ring(1)) | result | 5 | 3")
+end
+
+# A new method changes the call that selects, and the method that it selects calls a changed function.
+function test_report_of_function_behind_selected_method()
+    declares(outside_effect)
+    program = combine_texts([replace_text(SHAPE_PROGRAM, "return 3 * ring.size", "return triple(ring.size)"),
+                             "function triple(number::Int)\n    return 3 * number\nend\nstruct Dot <: Shape\n    size::Int\nend\n"])
+    changed = combine_texts([replace_text(program, "3 * number", "4 * number"), "function area(dot::Dot)\n    return 0\nend\n"])
+    server = make_test_server()
+    answer = explain_edit(server, program, "test_total()", changed)
+    end_test_server(server)
+    check_text(read_difference(answer), "triple(1) | result | 3 | 4")
+    return check_parts(answer, ["\"callers\": [{\"call\": \"area(Ring(1))\", \"expression\": \"triple(ring.size)\"}, {\"call\": \"total([Box(2), Ring(1)])\", \"expression\": \"area(shape)\"}, {\"call\": \"test_total()\", \"expression\": \"total(make_shapes())\"}]"])
+end
+
+function test_report_of_callers_of_selected_method()
+    declares(outside_effect)
+    server = make_test_server()
+    total = explain_edit(server, SHAPE_PROGRAM, "test_total()", replace_text(SHAPE_PROGRAM, "3 * ring.size", "4 * ring.size"))
+    # An `invoke` is a call of the method that its types select.
+    next = explain_edit(server, SHAPE_PROGRAM, "test_next()", replace_text(SHAPE_PROGRAM, "return area(shape)", "return 2 * area(shape)"))
+    end_test_server(server)
+    # A call that waits for the method that it selects is no caller of its own.
+    check_parts(total, ["\"callers\": [{\"call\": \"total([Box(2), Ring(1)])\", \"expression\": \"area(shape)\"}, {\"call\": \"test_total()\", \"expression\": \"total(make_shapes())\"}]"])
+    return check_parts(next, ["\"callers\": [{\"call\": \"add_area(Ring(1), 1)\", \"expression\": \"invoke(add_area, Tuple{Shape, Any}, ring, item)\"}, {\"call\": \"test_next()\", \"expression\": \"add_area(shape, 1)\"}]"])
+end
+
+const KEYWORD_PROGRAM = """
+    function halve(size::Int)
+        return div(size, 2)
+    end
+    function grow(size::Int; by::Int = 1, more::Int = halve(size))
+        sizes = [size, by]
+        return sizes[2] + size + halve(by) + more
+    end
+    function test_grow()
+        return grow(1; by = 5) == 8
+    end
+    """
+
+function test_report_of_keywords()
+    declares(outside_effect)
+    return check_differences(KEYWORD_PROGRAM, [
+        # A changed function that a default value calls, and a run that ends in the body of a function with keywords.
+        ExplainedEdit("test_grow()", replace_text(KEYWORD_PROGRAM, "div(size, 2)", "div(size + 4, 2)"), "halve(1) | result | 0 | 2"),
+        ExplainedEdit("test_grow()", replace_text(KEYWORD_PROGRAM, "sizes[2]", "sizes[3]"), "grow(1, 5, 0) | null | 8 | the index 3 is outside, the number of elements is 2")])
+end
+
+const ADDRESS_PROGRAM = """
+    struct Pair
+        first::Cint
+        next::Ptr{Pair}
+    end
+    function find_place(start::Ptr{Cvoid}, count::Int)
+        return Pair(Cint(count), Ptr{Pair}(start + 8 * count))
+    end
+    function test_place()
+        return Int(find_place(C_NULL, 2).next) == 16
+    end
+    """
+
+function test_report_of_addresses()
+    declares(outside_effect)
+    return check_differences(ADDRESS_PROGRAM, [
+        # An address as an argument, and in a field of a result.
+        ExplainedEdit("test_place()", replace_text(ADDRESS_PROGRAM, "8 * count", "4 * count"), "find_place(Ptr{Nothing}(0x0000000000000000), 2) | result.next | Ptr{Pair}(0x0000000000000010) | Ptr{Pair}(0x0000000000000008)")])
+end
+
+const NAMED_FIELD_PROGRAM = """
+    struct Box
+        size::Int
+        weight::Int
+    end
+    struct Ring
+        size::Int
+    end
+    mutable struct Holder
+        item::Any
+    end
+    function get_size(value)
+        return value.size
+    end
+    function put_item!(holder, item)
+        holder.item = item
+        return 0
+    end
+    function test_sizes()
+        return get_size(Ring(5)) + get_size(Box(1, 2)) == 6
+    end
+    function test_put()
+        holder = Holder(1)
+        put_item!(holder, Box(3, 4))
+        return holder.item === Box(3, 4)
+    end
+    function corner(ring::Ring)
+        return ring.size
+    end
+    function has_corner(value)
+        return hasmethod(corner, Tuple{typeof(value)})
+    end
+    function test_corner()
+        return has_corner(Ring(5)) && !has_corner(Box(1, 2))
+    end
+    """
+
+function test_report_of_written_field()
+    declares(outside_effect)
+    return check_differences(NAMED_FIELD_PROGRAM, [
+        # A write into a field that the run finds by its name.
+        ExplainedEdit("test_put()", replace_text(NAMED_FIELD_PROGRAM, "holder.item = item", "holder.item = item.size"), "put_item!(Holder(1), Box(3, 4)) | holder.item | Box(3, 4) | 3")])
+end
+
+# A new method that changes the answer of `hasmethod`, in a function whose copy the test holds.
+function test_report_of_new_method_for_hasmethod()
+    declares(outside_effect)
+    server = make_test_server()
+    answer = explain_edit(server, NAMED_FIELD_PROGRAM, "test_corner()", combine_texts([NAMED_FIELD_PROGRAM, "function corner(box::Box)\n    return 4\nend\n"]))
+    end_test_server(server)
+    return check_text(read_difference(answer), "has_corner(Box(1, 2)) | result | false | true")
+end
+
+# A new name of a field changes no code, and the test holds a copy of the function that finds the field by its name.
+function test_report_of_renamed_field()
+    declares(outside_effect)
+    server = make_test_server()
+    set_checked_program(server, NAMED_FIELD_PROGRAM)
+    change_main(server, "rename", ["Box.size", "width"], "")
+    ask_server(server, ["test", "main"])
+    check_text(read_difference(ask_server(server, ["explain", "main", "test_sizes()"])), "get_size(Box(1, 2)) | null | 1 | a value of Box has no field size")
+    change_main(server, "rename", ["Box.weight", "size"], "")
+    ask_server(server, ["test", "main"])
+    answer = ask_server(server, ["explain", "main", "test_sizes()"])
+    end_test_server(server)
+    return check_text(read_difference(answer), "get_size(Box(1, 2)) | result | 1 | 2")
+end
+
+const TUPLE_TEST_PROGRAM = """
+    mutable struct Counter
+        total::Int
+    end
+    function split_number(number::Int)
+        return (div(number, 10), rem(number, 10))
+    end
+    function test_split()
+        high, low = split_number(47)
+        return high == 4 && low == 7
+    end
+    function make_items(text::String)
+        items = Any[]
+        push!(items, (UInt8(1), text, (2, 3.5)))
+        push!(items, ())
+        return items
+    end
+    function test_items()
+        return make_items("a")[1] === (UInt8(1), "a", (2, 3.5))
+    end
+    function add_first!(pairs::Vector{Tuple{Counter,Int}})
+        for (counter, number) in pairs
+            counter.total = counter.total + number
+        end
+        return length(pairs)
+    end
+    function test_first()
+        counter = Counter(1)
+        add_first!([(counter, 2)])
+        return counter.total == 3
+    end
+    function add_open!(items::Vector{Any}, number::Int)
+        pair = items[1]
+        if pair isa Tuple{Int,Counter}
+            pair[2].total = number
+        end
+        return nothing
+    end
+    function test_open()
+        counter = Counter(1)
+        items = Any[]
+        push!(items, (5, counter))
+        add_open!(items, 4)
+        return counter.total == 4
+    end
+    function add_counter(counters::Tuple{Vararg{Counter}}, counter::Counter)::Tuple{Vararg{Counter}}
+        return (counters..., counter)
+    end
+    function test_counters()
+        return add_counter((Counter(1), Counter(2)), Counter(3))[3].total == 3
+    end
+    function catch_index(numbers::Vector{Int}, index::Int)
+        try
+            return numbers[index]
+        catch exception
+            return exception
+        end
+    end
+    function test_index()
+        exception = catch_index([1, 2], 3)
+        return exception isa BoundsError && exception.i === (3,)
+    end
+    """
+
+function test_report_of_tuples()
+    declares(outside_effect)
+    return check_differences(TUPLE_TEST_PROGRAM, [
+        # A part of a tuple in a result, and a tuple as an argument.
+        ExplainedEdit("test_split()", replace_text(TUPLE_TEST_PROGRAM, "rem(number, 10)", "rem(number, 9)"), "split_number(47) | result[2] | 7 | 2"),
+        ExplainedEdit("test_first()", replace_text(TUPLE_TEST_PROGRAM, "counter.total + number", "number"), "add_first!([(Counter(1), 2)]) | pairs[1][1].total | 3 | 2"),
+        # A part of a tuple in a place of an open type, a tuple with another count of parts, and an object that such a tuple holds.
+        ExplainedEdit("test_items()", replace_text(TUPLE_TEST_PROGRAM, "(2, 3.5)))\n", "(2, 4.5)))\n"), "make_items(\"a\") | result[1][3][2] | 3.5 | 4.5"),
+        ExplainedEdit("test_items()", replace_text(TUPLE_TEST_PROGRAM, "text, (2, 3.5)))\n", "text))\n"), "make_items(\"a\") | result[1] | (UInt8(1), \"a\", (2, 3.5)) | (UInt8(1), \"a\")"),
+        ExplainedEdit("test_open()", replace_text(TUPLE_TEST_PROGRAM, "total = number", "total = number + 1"), "add_open!([(5, Counter(1))], 4) | items[1][2].total | 4 | 5"),
+        # A tuple whose count of parts only the run knows, the tuple in a field of an exception, and a tuple that the run throws.
+        ExplainedEdit("test_counters()", replace_text(TUPLE_TEST_PROGRAM, "(counters..., counter)", "(counters..., Counter(4))"), "add_counter((Counter(1), Counter(2)), Counter(3)) | result[3] | Counter(3) | Counter(4)"),
+        ExplainedEdit("test_index()", replace_text(TUPLE_TEST_PROGRAM, "numbers[index]", "numbers[index + 1]"), "catch_index([1, 2], 3) | result.i[1] | 3 | 4"),
+        ExplainedEdit("test_split()", replace_text(TUPLE_TEST_PROGRAM, "return (div(number, 10)", "if number > 40\n throw((number, \"a\"))\n end\n return (div(number, 10)"), "split_number(47) | null | (4, 7) | (47, \"a\")")])
+end
+
+const NAMED_TUPLE_TEST_PROGRAM = """
+    mutable struct Counter
+        total::Int
+    end
+    function make_size(number::Int)
+        return (width = number, height = 2 * number)
+    end
+    function test_size()
+        size = make_size(3)
+        return size.width == 3 && size.height == 6
+    end
+    function make_options(text::String)
+        options = NamedTuple[]
+        push!(options, (name = text, size = (width = 1, height = 2.5)))
+        push!(options, (;))
+        return options
+    end
+    function test_options()
+        options = make_options("a")
+        return options[1] === (name = "a", size = (width = 1, height = 2.5)) && options[2] === (;)
+    end
+    function make_note(value)::@NamedTuple{value}
+        return (value = value,)
+    end
+    function make_notes()
+        notes = Any[]
+        push!(notes, make_note(1))
+        return notes
+    end
+    function test_notes()
+        return make_notes()[1] isa @NamedTuple{value}
+    end
+    function add_steps!(rows::Vector{@NamedTuple{counter::Counter,step::Int}})
+        for row in rows
+            row.counter.total = row.counter.total + row.step
+        end
+        return length(rows)
+    end
+    function test_steps()
+        counter = Counter(1)
+        add_steps!([(counter = counter, step = 2)])
+        return counter.total == 3
+    end
+    function add_open!(items::Vector{Any}, number::Int)
+        item = items[1]
+        if item isa @NamedTuple{step::Int,counter::Counter}
+            item.counter.total = number
+        end
+        return nothing
+    end
+    function test_open()
+        counter = Counter(1)
+        items = Any[]
+        push!(items, (step = 5, counter = counter))
+        add_open!(items, 4)
+        return counter.total == 4
+    end
+    function hold_value(value)
+        return (first = value, second = 1)
+    end
+    function test_hold()
+        return hold_value(Counter(4)).second == 1
+    end
+    """
+
+function test_report_of_tuples_with_names()
+    declares(outside_effect)
+    return check_differences(NAMED_TUPLE_TEST_PROGRAM, [
+        # The same for tuples with names. A tuple with other names, a tuple without parts and a tuple with another written type of a part are other values.
+        ExplainedEdit("test_size()", replace_text(NAMED_TUPLE_TEST_PROGRAM, "height = 2 * number", "height = 3 * number"), "make_size(3) | result.height | 6 | 9"),
+        ExplainedEdit("test_steps()", replace_text(NAMED_TUPLE_TEST_PROGRAM, "+ row.step", "+ 1"), "add_steps!([(counter = Counter(1), step = 2)]) | rows[1].counter.total | 3 | 2"),
+        ExplainedEdit("test_options()", replace_text(NAMED_TUPLE_TEST_PROGRAM, "height = 2.5)))\n    push!", "height = 4.5)))\n    push!"), "make_options(\"a\") | result[1].size.height | 2.5 | 4.5"),
+        ExplainedEdit("test_options()", replace_text(NAMED_TUPLE_TEST_PROGRAM, "(name = text", "(title = text"), "make_options(\"a\") | result[1] | (name = \"a\", size = (width = 1, height = 2.5)) | (title = \"a\", size = (width = 1, height = 2.5))"),
+        ExplainedEdit("test_options()", replace_text(NAMED_TUPLE_TEST_PROGRAM, "push!(options, (;))", "push!(options, (a = text,))"), "make_options(\"a\") | result[2] | NamedTuple() | (a = \"a\",)"),
+        ExplainedEdit("test_notes()", replace_text(NAMED_TUPLE_TEST_PROGRAM, "make_note(1))", "(value = 1,))"), "make_notes() | result[1].value | 1 | 1 of another type"),
+        ExplainedEdit("test_open()", replace_text(NAMED_TUPLE_TEST_PROGRAM, "total = number", "total = number + 1"), "add_open!([(step = 5, counter = Counter(1))], 4) | items[1].counter.total | 4 | 5"),
+        ExplainedEdit("test_hold()", replace_text(NAMED_TUPLE_TEST_PROGRAM, "second = 1)", "second = 2)"), "hold_value(Counter(4)) | result.second | 1 | 2")])
+end
+
+const NEW_TASK_PROGRAM = """
+    function start_writer(steps::Vector{Int}, count::Int)
+        task = Task(() -> push!(steps, count))
+        schedule(task)
+        return task
+    end
+    function add_more!(steps::Vector{Int})
+        if steps[1] > 3
+            extra = Task(() -> push!(steps, 0))
+            schedule(extra)
+            wait(extra)
+        end
+        return nothing
+    end
+    function test_more()
+        steps = Int[]
+        wait(start_writer(steps, 3))
+        add_more!(steps)
+        return length(steps) == 1
+    end
+    """
+
+# The function of a task gives something else, and then a function without a change starts a task that only the new program runs. The function of a task has no caller, so the
+# report has the calls of the test in the new program.
+function test_report_of_new_task()
+    declares(outside_effect)
+    server = make_test_server()
+    answer = explain_edit(server, NEW_TASK_PROGRAM, "test_more()", replace_text(NEW_TASK_PROGRAM, "push!(steps, count)", "push!(steps, count + 1)"))
+    end_test_server(server)
+    check_text(read_difference(answer), "closure 1 of start_writer(Vector{Int}, Int)() | steps[1] | 3 | 4")
+    return !has_text_part(answer, "\"ended\"") && check_parts(answer, ["{\"call\": \"add_more!([4])\", \"result\": \"nothing\"}]"])
+end

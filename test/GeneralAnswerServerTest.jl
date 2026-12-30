@@ -1,0 +1,208 @@
+# The answers about a method with type parameters when a call gives it an exact code: `uses` of a call behind an error, and the facts of the code that a run selects.
+
+load_helpers("NamedProgram", "NewServerUse", "ServerUse")
+
+const TWO_WRAPS = """
+    function wrap(value::Int)
+        return value
+    end
+    function wrap(value::String)
+        return 0
+    end
+    """
+
+@testset "a call behind an error counts for each method, also when a call gives the method an exact code" begin
+    # Each body has an error in its first line. `count_two` gives `count_first` an exact code, which stops at the error and has no error of its own.
+    bodies = [["first = find_nothing()", "return wrap(first)"], ["first = missing_name", "return wrap(count)"], ["wrap(1)", "return wrap(missing_name)"], ["return wrap(find_nothing())"]]
+    call = "function count_two()\n    return count_first(1)\nend\n"
+    with_both_servers() do ask
+        find_lines(method) = [String(line[1]) for found in eachmatch(r"\{\"slot\": \"count_first\([^)]*\)\", \"lines\": \[(.*?)\]\}", ask("uses", method)) for line in eachmatch(r"\"([^\"]*)\"", found[1])]
+        ask("set"; input = TWO_WRAPS * call)
+        for body in bodies, head in ("count_first(count::P) where {P}", "count_first(count::Int)")
+            ask("set"; input = "function $head\n    $(join(body, "\n    "))\nend\n")
+            text_lines = [line for line in body if contains(line, "wrap(")]
+            # The method of the call before the error is known. With the type of the argument, the method of `wrap(count)` is known too.
+            is_known(line) = line == "wrap(1)" || line == "return wrap(count)" && !contains(head, "{P}")
+            @test (body, head, find_lines("wrap(Int)")) == (body, head, text_lines)
+            @test (body, head, find_lines("wrap(String)")) == (body, head, filter(!is_known, text_lines))
+            ask("delete", contains(head, "{P}") ? "count_first(Any)" : "count_first(Int)")
+        end
+        # Without an error, the exact code knows the method.
+        ask("set"; input = "function count_first(count::P) where {P}\n    return wrap(count)\nend\n")
+        @test find_lines("wrap(Int)") == ["return wrap(count)"] && isempty(find_lines("wrap(String)"))
+    end
+end
+
+# `use_text` and `fill_text!` give each method an exact code. `use_open` and `fill_open!` select it in the run, which then runs its general code.
+const SELECTED_PROGRAM = """
+    function pass(value::P) where {P}
+        return wrap(value)
+    end
+    function use_text()
+        return pass("a")
+    end
+    function use_open(values::Vector{Any})
+        total = 0
+        for value in values
+            total = total + pass(value)
+        end
+        return total
+    end
+    mutable struct List
+        items::Vector{Any}
+        count::Int
+    end
+    maintains(List, list -> list.count <= length(list.items))
+    function add!(list::List, item::T) where {T}
+        push!(list.items, item)
+        list.count = list.count + 1
+        return nothing
+    end
+    function fill_text!(list::List)
+        return add!(list, "a")
+    end
+    function fill_open!(list::List, values::Vector{Any})
+        for value in values
+            add!(list, value)
+        end
+        return nothing
+    end
+    function test_open()
+        return use_open(Any[1, "a"]) == 1
+    end
+    function test_number()
+        return use_open(Any[1.5]) == 1
+    end
+    """
+
+# The same program, whose methods with type parameters have a keyword. The slot of such a method has the keyword, and its body has a slot of its own.
+const KEYWORD_PROGRAM = replace(SELECTED_PROGRAM, "pass(value::P)" => "pass(value::P; count::Int = 1)", "pass(\"a\")" => "pass(\"a\"; count = 2)",
+                                "add!(list::List, item::T)" => "add!(list::List, item::T; count::Int = 1)", "add!(list, \"a\")" => "add!(list, \"a\"; count = 1)")
+
+@testset "the facts of a method name its general code when a call selects it in the run" for (program, pass, add) in ((SELECTED_PROGRAM, "pass(Any)", "add!(List, Any)"),
+                                                                                                                       (KEYWORD_PROGRAM, "pass(Any; count::Int)", "add!(List, Any; count::Int)"))
+    with_new_server(mktempdir()) do send
+        ask(command, arguments...; options...) = last(send(command, "main", arguments...; options...))
+        "The codes of a method, each one with the fact that no exception leaves it."
+        list_codes(method) = [String(found[1]) => String(found[2]) for found in eachmatch(r"\"method\": \"([^\"]*)\", \"facts\": .*?\"throws_nothing\": \{\"value\": \"(\w+)\"", ask("explain", method, "--facts"))]
+        "The codes that can break the condition of a struct."
+        list_breakers(type) = unique(String(found[1]) for found in eachmatch(r"\"method\": \"([^\"]*)\"", ask("explain", type, "--facts")))
+        answer = ask("set"; input = TWO_WRAPS * program)
+        # The exact code throws nothing, and the general code does.
+        @test contains(answer, "\"test\": \"test_number()\"") && contains(answer, "MethodError") && !contains(answer, "\"test\": \"test_open()\"")
+        @test list_codes("pass") == ["$pass where {*}" => "unknown", "$pass where {String}" => "yes"]
+        @test contains(ask("explain", "pass", "--facts"), "{\"method\": \"$pass where {*}\", \"line\": 2, \"step\": \"calls select wrap(Any)\"}")
+        @test list_breakers("List") == ["$add where {*}", "$add where {String}"]
+        # When only the run selects the method, the general code is the only one.
+        ask("delete", "use_text"), ask("delete", "fill_text!")
+        @test list_codes("pass") == ["$pass where {*}" => "unknown"] && list_breakers("List") == ["$add where {*}"]
+        # When no call selects it, no run comes to the general code.
+        foreach(name -> ask("delete", name), ("test_open", "test_number", "use_open", "fill_open!"))
+        @test list_codes("pass") == ["pass(Any)" => "unknown"] && contains(ask("explain", "pass", "--facts"), "has type parameters, and no call gives them types")
+        ask("set"; input = "function use_text()\n    return pass(\"a\")\nend\nfunction fill_text!(list::List)\n    return add!(list, \"a\")\nend\n")
+        @test list_codes("pass") == ["$pass where {String}" => "yes"] && list_breakers("List") == ["$add where {String}"]
+    end
+end
+
+# A field whose type names the type parameter `T` of its struct, and a value that it can have when `T` is `Int`.
+const FIELDS_OF_PARAMETER = ["T" => "3", "Vector{T}" => "[3]", "Union{Nothing,T}" => "3", "Tuple{T,Int}" => "(3, 1)", "@NamedTuple{size::T}" => "(size = 3,)", "Lid{T}" => "Lid(3)", "Vector{Lid{T}}" => "[Lid(3)]"]
+
+# The arguments and the types of a method that calls the constructor of a type in braces with a list, this call, and the arguments that give the values `\$value, 4` to the constructor.
+const LIST_CALLS_OF_TYPE = [("::Type{T}, items...", "T", "Crate{T}(items...)", "Int, \$value, 4"), ("value::T, items...", "T", "Crate{T}(items...)", "1, \$value, 4"),
+                            ("::Type{T}, first, items...", "T", "Crate{T}(first, items...)", "Int, \$value, 4"), ("value::T, items::Tuple{Any,Int}", "T", "Crate{T}(items...)", "1, (\$value, 4)"),
+                            ("lid::Lid{T}, items...", "T", "Crate{T}(items...)", "Lid(1), \$value, 4"), ("value::T, items...", "T", "Couple{T,Int}(items...)", "1, \$value, 4"),
+                            ("value::T, items...", "T", "Given{T}(items...)", "1, \$value, 4"), ("::Type{T}, value, count", "T", "Crate{T}(value, count)", "Int, \$value, 4")]
+
+@testset "an edit takes a list for the constructor of a type with a type parameter of the method: a field $field" for (field, value) in FIELDS_OF_PARAMETER
+    # The language has no selection of a method such as `Given{T}(::Tuple{T,Int}, ::Int)` in the run yet, and says so.
+    calls = filter(((_, _, call, _),) -> !startswith(call, "Given") || !startswith(field, r"Tuple|@NamedTuple"), LIST_CALLS_OF_TYPE)
+    methods = ["function make_$index($arguments) where {$parameters}\n    return $call.count\nend\nfunction test_$index()\n    return make_$index($(replace(given, "\$value" => value))) == 4\nend\n"
+               for (index, (arguments, parameters, call, given)) in enumerate(calls)]
+    program = """
+        struct Lid{T}
+            size::T
+        end
+        struct Crate{T}
+            value::$field
+            count::Int
+        end
+        struct Couple{T,S}
+            value::$field
+            count::S
+        end
+        struct Given{T}
+            value::$field
+            count::Int
+            function Given{T}(value::$field, count::Int) where {T}
+                return new{T}(value, count)
+            end
+        end
+        $(join(methods))"""
+    julia = Module()
+    include_string(julia, program)
+    @test all(index -> @invokelatest(@invokelatest(getglobal(julia, Symbol("test_", index)))()), eachindex(methods))
+    with_both_servers() do ask
+        # No test is there yet, and the check of the methods alone names the types.
+        @test contains(ask("set"; input = replace(program, r"function test_\d+\(\)\n.*\nend\n" => "")), "\"errors\": []")
+        @test contains(ask("set"; input = join(filter(startswith("function test_"), split(join(methods), r"(?<=\nend\n)")))), "\"passed\": $(length(methods)), \"problems\": []")
+    end
+end
+
+# The constructors of `Object` in the package JSON. Without a pair, `pairs` gives no types to `K` and `V`. The compiler does not see that such a call selects `Object()`, so the program has an error.
+const OBJECT_PROGRAM = """
+    struct Pair{A,B}
+        first::A
+        second::B
+    end
+    mutable struct Object{K,V}
+        key::Union{Nothing,K}
+        value::Union{Nothing,V}
+        child::Union{Nothing,Object{K,V}}
+        function Object{K,V}() where {K,V}
+            return new{K,V}(nothing, nothing, nothing)
+        end
+        function Object{K,V}(object::Object{K,V}, key, value) where {K,V}
+            next = new{K,V}(key, value, nothing)
+            object.child = next
+            return next
+        end
+    end
+    function Object()
+        return Object{Any,Any}()
+    end
+    function Object(pairs::Pair{K,V}...) where {K,V}
+        return Object{K,V}(pairs...)
+    end
+    function Object{K,V}(pairs::Pair...) where {K,V}
+        object = Object{K,V}()
+        root = object
+        for (key, value) in pairs
+            object = Object{K,V}(object, key, value)
+        end
+        return root
+    end
+    """
+
+@testset "the call of a type in braces with a list has an error with its reason when only the list gives the types" begin
+    with_both_servers() do ask
+        answer = ask("set"; input = OBJECT_PROGRAM)
+        @test contains(answer, "a call can leave K without a type, and this place uses it") && !contains(answer, "a fault in the server")
+        # With an argument before the list, each call of the method gives the types.
+        ask("delete", "Object(Vararg{Pair{#1,#2}})")
+        answer = ask("set"; input = """
+            function Object(pair::Pair{K,V}, pairs::Pair{K,V}...) where {K,V}
+                root = Object{K,V}()
+                object = Object{K,V}(root, pair.first, pair.second)
+                for next in pairs
+                    object = Object{K,V}(object, next.first, next.second)
+                end
+                return root
+            end
+            function test_object()
+                object = Object(Pair("a", 1), Pair("b", 2)).child
+                return object isa Object{String,Int} && object.key == "a" && object.value == 1 && object.child.key == "b" && object.child.child === nothing
+            end
+            """)
+        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 1, \"problems\": []")
+    end
+end
