@@ -5,14 +5,22 @@ function Base.:(|>)(value, f)
     return f(value)
 end
 
-function identity₆₈₇₂(value::T)::T where {T}
+function identity₆₈₇₂(value::T) where {T}
     return value
 end
 
 function any₆₈₇₃ end
 
-# Whether the test is `true` for an item of the list. The items after the first one of them get no test.
-function any₆₈₇₃(test::F, items::A)::Bool where {F, A<:AbstractVector}
+# One of two values. A call computes both of them, as in Julia.
+function ifelse₉₆₃₁(condition::Bool, first::A, other::B)::Union{A,B} where {A, B}
+    if condition
+        return first
+    end
+    return other
+end
+
+# Whether the test is `true` for an item of a value that a `for` loop takes. The items after the first one of them get no test.
+function any₆₈₇₃(test::F, items::I)::Bool where {F, I}
     for item in items
         if test(item)
             return true
@@ -169,26 +177,8 @@ function Base.:(!)(opposite::OppositeFunction{F})::F where {F}
     return opposite.test
 end
 
-function any₆₈₇₃(test::F, items::I)::Bool where {F, I<:Union{NamedTuple,Tuple}}
-    for item in items
-        if test(item)
-            return true
-        end
-    end
-    return false
-end
-
-function all₇₁₈₂ end
-
-# Whether the test is `true` for each item of the list. The items after the first one without it get no test.
-function all₇₁₈₂(test::F, items::A)::Bool where {F, A<:AbstractVector}
-    for item in items
-        test(item) || return false
-    end
-    return true
-end
-
-function all₇₁₈₂(test::F, items::I)::Bool where {F, I<:Union{NamedTuple,Tuple}}
+# Whether the test is `true` for each item. The items after the first one without it get no test.
+function all₇₁₈₂(test::F, items::I)::Bool where {F, I}
     for item in items
         test(item) || return false
     end
@@ -340,7 +330,7 @@ function filter₇₁₂₄(test::F, items::A)::Vector{T} where {F, T, A<:Abstra
 end
 
 # The number of the items for which the test is `true`.
-function count₈₃₀₄(test::F, items::A)::Int where {F, A<:Union{AbstractVector,Tuple}}
+function count₈₃₀₄(test::F, items::I)::Int where {F, I}
     total = 0
     for item in items
         if test(item)
@@ -350,17 +340,17 @@ function count₈₃₀₄(test::F, items::A)::Int where {F, A<:Union{AbstractVe
     return total
 end
 
-function count₈₃₀₄(items::A)::Int where {A<:AbstractVector{Bool}}
+function count₈₃₀₄(items::I)::Int where {I}
     return count(identity, items)
 end
 
 # Whether one of the values is `true`.
-function any₆₈₇₃(values::A)::Bool where {A<:Union{AbstractVector{Any},AbstractVector{Bool},Tuple}}
+function any₆₈₇₃(values::I)::Bool where {I}
     return any(identity, values)
 end
 
 # Whether each of the values is `true`.
-function all₇₁₈₂(values::A)::Bool where {A<:Union{AbstractVector{Any},AbstractVector{Bool},Tuple}}
+function all₇₁₈₂(values::I)::Bool where {I}
     return all(identity, values)
 end
 
@@ -396,6 +386,95 @@ function find_largest₈₃₀₇(measure::F, items::A, first::Int, start)::Any 
         largest = max(largest, measure(items[place]))
     end
     return largest
+end
+
+# The items of each other value that a `for` loop takes, such as a set, the values of a dictionary, or a value of the program with its own `iterate`.
+function maximum₈₃₀₆(measure::F, items::I; init = use_first_item)::Any where {F, I}
+    return choose_item(max, measure, items, init)
+end
+
+function maximum₈₃₀₆(items::I)::Any where {I}
+    return choose_item(max, items)
+end
+
+function minimum₇₂₀₁(measure::F, items::I)::Any where {F, I}
+    return choose_item(min, measure, items, use_first_item)
+end
+
+function minimum₇₂₀₁(items::I)::Any where {I}
+    return choose_item(min, items)
+end
+
+# The result that `choose`, which is `max` or `min`, takes from the results of a function for the items.
+function choose_item₉₆₃₂(choose::C, measure::F, items::I, init)::Any where {C, F, I}
+    chosen = init
+    is_empty = init === use_first_item
+    for item in items
+        if is_empty
+            chosen = measure(item)
+            is_empty = false
+        else
+            chosen = choose(chosen, measure(item))
+        end
+    end
+    if is_empty
+        check_not_empty(0)
+    end
+    return chosen
+end
+
+function choose_item₉₆₃₂(choose::C, items::I)::Any where {C, I}
+    chosen::Any = nothing
+    is_empty = true
+    for item in items
+        if is_empty
+            chosen = item
+            is_empty = false
+        else
+            chosen = choose(chosen, item)
+        end
+    end
+    if is_empty
+        check_not_empty(0)
+    end
+    return chosen
+end
+
+# The smallest and the largest item, or the smallest and the largest result of a function for the items.
+function extrema₉₆₃₃(items::A) where {A<:Union{AbstractVector,NamedTuple,Tuple}}
+    check_not_empty(length(items))
+    least = items[1]
+    largest = items[1]
+    for place in 2:length(items)
+        least = min(least, items[place])
+        largest = max(largest, items[place])
+    end
+    return (least, largest)
+end
+
+function extrema₉₆₃₃(measure::F, items::A)::Tuple{Any,Any} where {F,
+        A<:Union{AbstractVector,NamedTuple,Tuple}}
+    check_not_empty(length(items))
+    least = measure(items[1])
+    largest = least
+    for place in 2:length(items)
+        value = measure(items[place])
+        least = min(least, value)
+        largest = max(largest, value)
+    end
+    return (least, largest)
+end
+
+function extrema₉₆₃₃(measure::F, items::I)::Tuple{Any,Any} where {F, I}
+    results = Any[]
+    for item in items
+        push!(results, measure(item))
+    end
+    return extrema(results)
+end
+
+function extrema₉₆₃₃(items::I)::Tuple{Any,Any} where {I}
+    return extrema(identity, items)
 end
 
 # A tuple with the results of a function for the numbers from 1 to a count.

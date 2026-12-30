@@ -25,14 +25,14 @@ const ANGLE_ARGUMENTS = [
     "degrees" => "return FUNCTION(Float64(a >> 52) * 0.25)",
     "a number near 1" => "return FUNCTION(1.0 + Float64(a) / 9.2e19)",
     "a whole number" => "return FUNCTION(a >> (b & 63))"]
-const ANGLE_FUNCTIONS = ["sin", "cos", "atan", "sind", "cosd", "tand", "rad2deg", "deg2rad", "cbrt", "log", "eps"]
+const ANGLE_FUNCTIONS = ["sin", "cos", "atan", "sind", "cosd", "tand", "rad2deg", "deg2rad", "cbrt", "log", "log2", "eps"]
 const PAIR_ARGUMENTS = [
     "two hard values" => "values = $ANGLE_LIST\nreturn FUNCTION(values[Int(reinterpret(UInt64, a) % UInt64($(length(ANGLE_FLOATS)))) + 1], values[Int(reinterpret(UInt64, b) % UInt64($(length(ANGLE_FLOATS)))) + 1])",
     "any bits" => "return FUNCTION(reinterpret(Float64, a), reinterpret(Float64, b))",
     "two numbers of one size" => "return FUNCTION(Float64(a) / 1.0e12, Float64(b) / 1.0e12)",
     "a number and a much smaller one" => "return FUNCTION(Float64(a) / 1.0e12, Float64(b) / 1.0e20)"]
 
-const ALONE_IN_JULIA = join("$name(arguments...) = Base.invokelatest(Base.$name, arguments...)::Float64\n" for name in ("sin", "cos", "atan", "sind", "cosd", "tand", "cbrt", "log", "hypot"))
+const ALONE_IN_JULIA = join("$name(arguments...) = Base.invokelatest(Base.$name, arguments...)::Float64\n" for name in ("sin", "cos", "atan", "sind", "cosd", "tand", "cbrt", "log", "log2", "hypot"))
 
 @testset "random angles have the bits of stock Julia" begin
     cases = [[NumberCase(["Int", "Int"], replace(body, "FUNCTION" => name); result_type = "Float64") for name in ANGLE_FUNCTIONS for (kind, body) in ANGLE_ARGUMENTS if name != "eps" || kind != "a whole number"];
