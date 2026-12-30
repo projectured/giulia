@@ -5227,7 +5227,7 @@ answer on 2026-12-24: it names the function, only the tests that reach it have n
 
 **Built** in step 1 of [the plan of the limits](../../plan/pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md) ([TestFiles.jl](../../test/TestFiles.jl),
 [check-test-files.sh](../../test/check-test-files.sh)). **The owner**, on 2026-12-24: one test file has a limit, and one job on GitHub has a limit of 10 minutes of tests, in place of a limit for the sum of all
-files. The limit of the jobs is **built** in step 2 ([share-work.jl](../../.github/share-work.jl)). **Proposals of the assistant**, approved with the plan: the rest.
+files. The limit of the jobs is **built** in step 2 ([share-work.jl](../../.github/share-work.jl)), and **the owner** set at most 40 jobs for an entry on 2026-12-30. **Proposals of the assistant**, approved with the plan: the rest.
 
 - **Why:** each feature of the language adds tests, so a limit for the sum breaks again and again. In two days, 14 files moved out of the sum, and it still grew from 103 to 136 % of its limit. But nobody waits for the sum.
   An agent waits for the files that its change reaches, and a land waits for the longest job.

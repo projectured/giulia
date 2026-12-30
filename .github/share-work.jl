@@ -10,8 +10,8 @@
 
 # With these seconds as medians, a job ends in 10 minutes also on a machine that needs 15 % more time. GitHub ends a job after 30 minutes, because one machine can be two times slower than another one.
 const LONGEST_JOB = 520
-# GitHub runs 20 jobs at the same time. So an entry with more jobs has two full rounds of them, and never more. When the work does not fit into these jobs, they become longer and the
-# output has a warning, so that somebody sees the growth of the tests. The entry still runs.
+# GitHub runs 20 jobs at the same time. So an entry with more jobs has two full rounds of them, and never more. The output has a warning when the work needs more
+# than 90 % of their time, so that somebody makes a comparison cheaper before they are full. When they are full, the jobs become longer, and the entry still runs.
 const MACHINES, MOST_JOBS = 20, 40
 # A job needs about 40 s before its tests, so a shorter job costs more than it gives. A longer part fits badly into the time that a job has left.
 const SHORTEST_JOB = LONGEST_PART = 300
@@ -71,7 +71,8 @@ if abspath(PROGRAM_FILE) == @__FILE__
     times = read_times(first(ARGS))
     jobs = share_works(ARGS[2:end], times)
     foreach(job -> println(join(job.works, ' ')), jobs)
-    any(is_too_long, jobs) && println(stderr, "::warning::the tests need more than $MOST_JOBS jobs of $LONGEST_JOB s. Make the comparison cheaper that grew the most.")
-    isempty(jobs) || println(stderr, length(jobs), " jobs with ", cld(sum(job -> job.seconds, jobs), 60), " minutes of tests. The longest one has ", first(jobs).seconds, " s: ", join(first(jobs).works, ' '),
+    minutes, most_minutes = cld(sum(job -> job.seconds, jobs; init = 0), 60), div(MOST_JOBS * LONGEST_JOB, 60)
+    minutes > 0.9 * most_minutes && println(stderr, "::warning::the tests need $minutes minutes, and $MOST_JOBS jobs have $most_minutes. Make the comparison cheaper that grew the most.")
+    isempty(jobs) || println(stderr, length(jobs), " jobs with ", minutes, " minutes of tests. The longest one has ", first(jobs).seconds, " s: ", join(first(jobs).works, ' '),
                              ". Without a time: ", join(filter(work -> !haskey(times, work), ARGS[2:end]), ' '))
 end

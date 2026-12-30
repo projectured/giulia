@@ -53,13 +53,13 @@ The owner approved the other decisions with the plan, on 2026-12-24. The questio
 |---|---|---|
 | P1 | The limit of a file is a count of its own: 429 G instructions, and 462 G for `CloneTest`. The owner set 490 G for `CloneTest` on 2026-12-25, when the shared entry of repairs needed 462.8 G, and on the same day for `TestProgramTest`, which needed 425 G on `main`. The line of a file shows its share of this limit. | A share of a budget that has no meaning any more. |
 | P2 | The tests of one job take at most 10 minutes. The workflow shares the kinds of comparisons between the jobs with a table of their seconds. The daily check computes the median of the last five runs for each kind and for each part of the test files, and it writes a finding when a job of a land with all kinds needs more than 10 minutes with these numbers. GitHub stops a job after 25 minutes, and not after 20: a job needs up to 2.5 minutes before its tests, and one machine can be two times slower than another one. | A red job after 10 minutes. Then a good branch leaves the queue by chance, because its machine is slow. Also a limit of 8 minutes with the stop at 20: the comparisons of today fill 84 to 95 % of it, so the next features break it again. With 10 minutes they fill 67 to 76 %. |
-| P3 | An entry has at most 20 jobs with tests, because GitHub gives 20 machines at a time. | No limit for the count. Then more jobs hide the growth, and the entries wait for each other. |
+| P3 | An entry has at most 40 jobs with tests, in two rounds of 20, because GitHub gives 20 machines at a time. The owner set 40 in place of 20 on 2026-12-30: "Yes on CI", to the question if a land can use at most 40 test jobs of 10 minutes in place of 20. | No limit for the count. Then more jobs hide the growth, and the entries wait for each other. |
 | P4 | The daily check still computes the sum and keeps it in its table. The sum alone is never a finding. | No sum. Then nobody sees a jump, such as a file that costs two times more after one land. |
-| P5 | When the work does not fit into 20 jobs of 10 minutes, the session whose land added the most makes the rounds of a comparison cheaper. A smaller count of rounds stays possible, as [the testing guide](../../documentation/guide/testing-guide.md#the-random-comparisons) says today, but it makes the check before a land weaker. So each finding names every count that became smaller since the check before, and the owner sees it. | An entry that waits, or a decision of the owner for each feature. |
+| P5 | When the work does not fit into 40 jobs of 10 minutes, the session whose land added the most makes the rounds of a comparison cheaper. A smaller count of rounds stays possible, as [the testing guide](../../documentation/guide/testing-guide.md#the-random-comparisons) says today, but it makes the check before a land weaker. So each finding names every count that became smaller since the check before, and the owner sees it. | An entry that waits, or a decision of the owner for each feature. |
 | P6 | Two test programs with equal functions use one compiled function. A probe measures the gain first, and the owner decides after it. | The build without a probe. The gain is only an estimate today. |
 
 **P2 and P3 together are the limit for the growth.** Decision 146 rejected "a limit for each file only, because a file that reaches it is split, and the whole still grows". A split file now goes into the same
-20 jobs. So all tests of one entry can use at most 200 minutes of machine time, and today they use 120 to 133. With the medians of the
+20 jobs. So all tests of one entry can use at most 200 minutes of machine time, and on 2026-12-24 they used 120 to 133. Since 2026-12-30 the count is 40, and section 10 has the numbers. With the medians of the
 three complete runs of 2026-12-24, 3 jobs of test files and 17 jobs of comparisons are enough, and the longest one has 7:22 minutes of tests.
 
 ## 4. What an agent sees
@@ -93,10 +93,10 @@ The plan has five steps, and no step adds another one.
   - [x] **Part 2: one build for all jobs.** A probe first: one job builds the package, and the others take the files. Julia makes these files for the processor of the machine, and the machines of GitHub differ. So all
     jobs set `JULIA_CPU_TARGET` to one general x86-64 processor. When a machine does not accept the files, it builds again, and the plan gets the reason. This part saves about 30 minutes of machine time, so other entries
     wait less. It does not make one entry shorter, because all jobs wait for the build.
-  - [ ] **Part 3: the limits P2 and P3.** At most 20 jobs with tests, and the longest job starts first. The workflow plans a job with up to 520 s in place of 450 s. The medians of the daily check also correct its table of seconds. The check
+  - [ ] **Part 3: the limits P2 and P3.** At most 40 jobs with tests, and the longest job starts first. The workflow plans a job with up to 520 s in place of 450 s. The medians of the daily check also correct its table of seconds. The check
     reads them from the logs of the jobs, because GitHub gives them nowhere else.
 
-  *Done when* five entries with all kinds have at most 20 jobs with tests, no job needs more than 10 minutes with the medians of these entries, and the machine time outside of the tests is at most 20 minutes for each entry. Without part 2 this
+  *Done when* five entries with all kinds have at most 40 jobs with tests, no job needs more than 10 minutes with the medians of these entries, and the machine time outside of the tests is at most 20 minutes for each entry. Without part 2 this
   last number is 40 minutes.
 - [ ] **Step 3: the probe of equal functions.** It changes nothing on `main`. Most of a test file with a program is the work of LLVM, and some files compile the same functions many times: in `ArrayLibraryTest` of the branch `array-functions`,
   four programs share their base, and 22 of 24 s are the compile. A process keeps each compiled function by its text for LLVM (`CODE_BLOCKS` in [LanguageRun.jl](../../test/LanguageRun.jl)). But the text has the numbers of the
@@ -123,7 +123,7 @@ No step changes the compiler, the server or the seed.
 
 ## 7. The risks
 
-- **The work grows until the 20 jobs are full.** The comparisons of today can grow by 30 to 50 %. Then P5 applies, or the owner decides about more time for a job.
+- **The work grows until the 40 jobs are full.** The tests of 2026-12-30 can grow by about 25 to 30 %. Then P5 applies, or the owner decides about more time for a job.
 - **A slow machine of GitHub gives a wrong finding.** So P2 takes medians of five runs, and it stops no land.
 - **A shared folder hides a fault of the compiler.** A test then uses a function that an older compiler made. So the name of a kept function has the version of the compiler and its settings, and the night runs
   without the folder.
@@ -217,7 +217,7 @@ branch with own `==` and `hash` (bead666e):
 The longest works are a part of the test files with 581 to 694 s and once 1,160 s, then `language` with 516 s, `compiler` with 492 s, `library` with 463 s and `reader` with 453 s. These are medians, and they contain the build of the
 package for a kind of `compare.jl`.
 
-**P2 and P3 can not hold together.** 20 jobs of 10 minutes have room for 200 minutes of tests, and the tests of all kinds need 229 to 289. Three ways exist:
+**P2 and 20 jobs do not hold together.** 20 jobs of 10 minutes have room for 200 minutes of tests, and the tests of all kinds need 229 to 289. Three ways exist:
 
 | | Way | The time of an entry with all kinds, an estimate |
 |---|---|---|
@@ -225,8 +225,9 @@ package for a kind of `compare.jl`.
 | b | Also at most 20 jobs. Then about 90 minutes of tests leave the check before a land. | 14 min |
 | c | 20 jobs with up to 15 minutes each | 18 min |
 
-The branch has way a, and the owner decides. The limit of 40 is a proposal of the coordinator of the lands, because P3 rejects a count without a limit. 40 jobs of 520 s have room for 347 minutes of tests, and all kinds need 263 minutes
-with the median times. When the tests need more, the entry still runs in 40 jobs and its page has a warning, and P5 applies.
+The owner chose way a on 2026-12-30: "Yes on CI". 40 jobs of 520 s have room for 347 minutes of tests, and all kinds need 263 minutes
+with the median times. The page of an entry has a warning when its tests need more
+than 90 % of this room, and then P5 applies. An entry that needs more than all of the room still runs in 40 jobs, and they are longer.
 
 **One job builds for all jobs.** The job `build` makes the package, the server and the prepared store with [prepare-build.jl](../../test/prepare-build.jl), and packs the folder `build`. Each job with tests unpacks it. All jobs set
 `JULIA_CPU_TARGET` to `x86-64-v3`. The keys of the machine code of Giulia have the processor. So on another processor the server and the store are built again, and no job uses code that its processor does not have. A trial on this

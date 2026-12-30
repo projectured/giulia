@@ -216,9 +216,9 @@ read_state(run_git) = (; files = split(run_git("ls-tree", "--name-only", "origin
 end
 
 "The jobs of some works at GitHub, each one with its works. `runs` has the lines of the last runs with the seconds of their works, the oldest run first."
-share_work(works, runs = String[]) = mktempdir() do folder
+share_work(works, runs = String[]; messages = devnull) = mktempdir() do folder
     foreach((number, lines) -> write(joinpath(folder, "$(number + 8).tsv"), lines), eachindex(runs), runs)
-    return split.(readlines(pipeline(`$(Base.julia_cmd()) --startup-file=no $SHARE_COMMAND $folder $works`; stderr = devnull)))
+    return split.(readlines(pipeline(`$(Base.julia_cmd()) --startup-file=no $SHARE_COMMAND $folder $works`; stderr = messages)))
 end
 
 @testset "the jobs of an entry make each round of its comparisons one time" begin
@@ -247,8 +247,12 @@ end
     # GitHub runs 20 jobs at the same time, so the jobs fill two rounds.
     @test 20 * 520 < sum(values(seconds)) <= 2 * 20 * 520 && length(jobs) == 40
 
-    # Two rounds are the most, also when their jobs become too long.
-    @test length(share_work(works, [join("$work\t$(2count)\n" for (work, count) in seconds)])) == 40
+    # Two rounds are the most, also when their jobs become too long. A warning comes when the tests need more than 90 % of the time of these jobs.
+    for (seconds_of_all, has_warning) in ((0.88 * 40 * 520, false), (0.92 * 40 * 520, true), (2 * 40 * 520, true))
+        messages, factor = IOBuffer(), seconds_of_all / sum(values(seconds))
+        @test length(share_work(works, [join("$work\t$(round(Int, factor * count))\n" for (work, count) in seconds)]; messages)) == 40
+        @test startswith(String(take!(messages)), "::warning::the tests need ") == has_warning
+    end
 
     # A work without a time counts 100 s, and all files 2,400 s. A short entry has jobs of 300 s, and never more than its works.
     @test share_work(["queues", "patterns"]) == [["queues", "patterns"]] && share_work(String[]) == []
