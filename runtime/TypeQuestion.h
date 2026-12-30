@@ -99,7 +99,7 @@ static int64_t find_type_without_braces(char **table, int64_t type, int64_t arra
     return (int64_t)table[family ? family : type];
 }
 
-static int64_t find_name_symbol(char **table, const char *name, int64_t count) {
+static RARE int64_t find_name_symbol(char **table, const char *name, int64_t count) {
     _Alignas(Text) char room[sizeof(Text) + count + 1];
     Text *text = (Text *)room;
     text->count = count;

@@ -309,7 +309,7 @@ static void name_call_part(char **table, TextPart *part, int64_t text_type) {
 }
 
 // Makes a part a text: the name of a function, which is a part of the name `typeof(width)` of its type. The function `:` is `Colon()` in a text, as in Julia.
-static void name_function_part(char **table, TextPart *part, int64_t text_type, int64_t type) {
+static RARE void name_function_part(char **table, TextPart *part, int64_t text_type, int64_t type) {
     static const char START[] = "typeof(";
     name_part(table, part, type);
     const Text *name = (const Text *)part->word;

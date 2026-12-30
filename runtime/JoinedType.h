@@ -36,7 +36,7 @@ static int64_t get_element_type(const TypeDescription *description) {
 }
 
 // The nearest type above two different types with the same name before their braces.
-static int64_t join_braces(char **table, int64_t type, int64_t other) {
+static RARE int64_t join_braces(char **table, int64_t type, int64_t other) {
     const BracesPart *braces = find_braces_part((const TypeDescription *)table[type]), *others = find_braces_part((const TypeDescription *)table[other]);
     for (int64_t index = 0; index < braces->count; index++)
         if (!braces->parts[index].is_limit && !others->parts[index].is_limit && braces->parts[index].type == others->parts[index].type) stop_join(table, type, other);
@@ -44,14 +44,14 @@ static int64_t join_braces(char **table, int64_t type, int64_t other) {
 }
 
 // The word of the number of dimensions of such a type, or 0 when it leaves the number open.
-static int64_t get_dimensions(const TypeDescription *description) {
+static RARE int64_t get_dimensions(const TypeDescription *description) {
     const BracesPart *braces = find_braces_part(description);
     if (!braces || braces->family == FAMILY_VECTOR) return PART_VALUE_NUMBER_START + 1;
     return braces->parts[1].is_limit ? 0 : braces->parts[1].type;
 }
 
 // The nearest type above two different types of arrays, or 0 when it is above the next types in the lists.
-static int64_t join_array_types(char **table, int64_t type, int64_t other, const int64_t *types) {
+static RARE int64_t join_array_types(char **table, int64_t type, int64_t other, const int64_t *types) {
     const TypeDescription *description = (const TypeDescription *)table[type], *other_description = (const TypeDescription *)table[other];
     const BracesPart *braces = find_braces_part(description), *other_braces = find_braces_part(other_description);
     bool is_vector = !braces || braces->family == FAMILY_VECTOR, is_other_vector = !other_braces || other_braces->family == FAMILY_VECTOR;
