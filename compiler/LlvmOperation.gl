@@ -950,7 +950,7 @@ function write_question!(writer::LlvmWriter, node::Node)::String
     helper = HELPER_HAS_METHOD
     if selects_by_parts(program, call, methods)
         helper = HELPER_HAS_METHOD_BY_PARTS
-        write_key_values!(writer, "%question", values)
+        write_key_values!(writer, "%question", length(values), values)
     end
     return add_value!(writer, ["call i1 ", use_helper!(writer, helper), "(ptr %table, i64 ", block, ", i64 ", block, ", ptr %question, i64 ",
         make_number_text(length(types)), ")"])

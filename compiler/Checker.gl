@@ -5955,17 +5955,16 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
     if is_run && (!check_no_written_union!(checker, node, "an invoke", "write one member of ") || !check_invoked_values!(checker, node, written_types))
         return 0
     end
-    selecting_types = copy(written_types)
+    # The types of the call when the run process selects the method or finds its type parameters.
+    run_types = copy(written_types)
     for index in 1:length(written_types)
         value = call.children[index]
         member = members[index]
         is_open = is_open_type(program, written_types[index])
         if member.kind == NODE_NAME && is_val_in_braces(names, member.name)
             has_error = !check_invoked_val!(checker, value, types[index], member.name) || has_error
-            if is_run
-                # The run selects by the value, which is the written `Val` after its test.
-                selecting_types[index] = NAME_VAL
-            end
+            # The run selects by the value, which is the written `Val` after its test.
+            run_types[index] = NAME_VAL
         elseif member.kind == NODE_CALL && is_open && !(value.kind == NODE_NAME && value.name == member.children[1].name)
             variable = get_text(names, member.children[1].name)
             add_check_error!(checker, value, combine_texts(["the value for `typeof(", variable, ")` of a value of an open type is `", variable, "` itself in an `invoke`"]))
@@ -5974,19 +5973,18 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
             add_check_error!(checker, value, combine_texts(["the `invoke` needs ", get_text(names, written_types[index]), " here, ", describe_value(checker, value),
                 " gives ", get_text(names, types[index])]))
             has_error = true
-        elseif member.kind == NODE_NAME && is_run && !is_exact_type(program, written_types[index])
-            selecting_types[index] = get_number!(names, combine_texts([WRITTEN_TYPE_START, get_text(names, written_types[index])]))
+        elseif member.kind == NODE_NAME && !is_exact_type(program, written_types[index])
+            run_types[index] = get_number!(names, combine_texts([WRITTEN_TYPE_START, get_text(names, written_types[index])]))
         end
     end
     if has_error
         return 0
     end
-    slot = add_call_keywords(program, call, get_slot!(names, call.name, selecting_types), types)
-    if is_run && !check_tuple_selection!(checker, node, slot)
-        return 0
-    elseif is_run
-        return keep_call_type!(call, find_select_type!(checker, call, slot))
+    run_slot = add_call_keywords(program, call, get_slot!(names, call.name, run_types), types)
+    if is_run
+        return find_invoked_run_type!(checker, node, run_slot)
     end
+    slot = add_call_keywords(program, call, get_slot!(names, call.name, written_types), types)
     value_types = Int[]
     for index in 1:length(written_types)
         if !is_exact_type(program, types[index]) && is_exact_type(program, written_types[index])
@@ -6005,11 +6003,24 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
     if invoked == 0
         return keep_call_type!(call, find_called_type!(checker, call, slot))
     elseif leaves_parameter_open(program, invoked, value_types)
-        add_check_error!(checker, node, combine_texts(["the `invoke` of ", get_text(names, get_shown_method(names, get_general_slot(names, invoked))), " with a value of an open type",
-            NOT_IN_RUN_YET, "; write a type that the compiler knows, as in `value::Int` or `(value::Int, 2)`"]))
-        return 0
+        # The written types select the method, and only the run knows which types the values give to its type parameters.
+        if find_known_method(program, run_slot) == 0 && !check_no_written_union!(checker, node, "an invoke", "write one member of ")
+            return 0
+        elseif !check_invoked_values!(checker, node, written_types)
+            return 0
+        end
+        return find_invoked_run_type!(checker, node, run_slot)
     end
     return keep_call_type!(call, find_method_result_type!(checker, call, invoked))
+end
+
+# The type of an `invoke` whose method or type parameters the run process finds. `slot` is the slot of its call.
+function find_invoked_run_type!(checker::FunctionChecker, node::Node, slot::Int)
+    if !check_tuple_selection!(checker, node, slot)
+        return 0
+    end
+    call = node.children[1]
+    return keep_call_type!(call, find_select_type!(checker, call, slot))
 end
 
 # Check that a value of an `invoke` can be the written `Val{:dark}`. The code compares the value with it, because each `Val` has the same type in a place.
