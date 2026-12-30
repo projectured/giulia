@@ -296,6 +296,9 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     closures = ["@m (x -> begin\n y = x\n y\nend) b", "f(a) = :(map(x -> x, a))", "f(a) = quote\n map(a) do x\n  y = x\n  y\n end\nend", "@m @n(function (x)\n x\nend)", "f(a) = map(x -> begin\n y = x\n return y\nend, a)"]
     @test all(text -> find_printer_fault(text) === nothing, closures)
     @test map(list_function_forms, closures) == [["->"], ["->"], ["->", "do"], ["function"], []]
+    # The printer gives a tuple that nobody uses to `_`, also in the last line of a method and of a closure.
+    tuples = ["function f(x::Vector{Int})\n Tuple(x)\nend", "function f(x::Vector{Int})\n g = function (y)\n  h(y)\n  Tuple(x)\n end\n return g\nend", "function f(x::Vector{Int})\n if h(x)\n  Tuple(x)\n end\nend"]
+    @test map(find_printer_fault, tuples) == [nothing, nothing, nothing]
     write_text(value) = "function f(x)\n return \"a$value b\"\nend"
     @test compare_readers(map(write_text, ("\$in", "\$(+)", "\$(in)", "\$( (in))"))) == (; accepted = 1, rejected = 1, stricter = 0, different = 0)
     stricter = ["function f(x. ..)\n return x\nend", "function f(x)\n return g(x..  .)\nend", "@m struct A\n \"a\" \"b\"\n x::Int\nend", "@m struct A\n \"a\" x::Int\nend"]
