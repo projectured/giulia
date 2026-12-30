@@ -15,6 +15,8 @@ folder=$(cd "$1" && pwd)
 image=${2:-ubuntu:22.04}
 
 podman run --rm --pull never --network none -v "$folder:/files:ro,z" "$image" sh -c '
+    # The comparison ends a file at a missing form, so this run does it too.
+    export GIULIA_MISSING_FORM=stop
     # The files get the names that they had on the machine that built them, because a file names itself in its messages.
     cp -r /files /tmp/run && chmod +x /tmp/run/* && cd /tmp/run
     tab=$(printf "\t")

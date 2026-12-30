@@ -218,12 +218,12 @@ end
 
 # A count of permits. Julia calls it `Base.Semaphore`. At most `limit` tasks have a permit at a time, and `acquire` waits until one is free. Any task can give a
 # permit back with `release`.
-mutable struct Semaphore₉₆₀₅
-    limit₉₆₀₈::Int
-    taken₉₆₀₉::Int
-    freed₉₆₁₀::LockedCondition
+mutable struct Semaphore₉₆₁₆
+    limit₉₆₁₉::Int
+    taken₉₆₂₀::Int
+    freed₉₆₂₁::LockedCondition
 
-    function Semaphore₉₆₀₅(limit::Int)
+    function Semaphore₉₆₁₆(limit::Int)
         if limit <= 0
             throw(ArgumentError("Semaphore size must be > 0"))
         end
@@ -231,7 +231,7 @@ mutable struct Semaphore₉₆₀₅
     end
 end
 
-function acquire₉₆₀₆(semaphore::Semaphore)::Nothing
+function acquire₉₆₁₇(semaphore::Semaphore)::Nothing
     lock(semaphore.freed)
     try
         while semaphore.taken >= semaphore.limit
@@ -245,7 +245,7 @@ function acquire₉₆₀₆(semaphore::Semaphore)::Nothing
 end
 
 # Call a function while the task has a permit.
-function acquire₉₆₀₆(action::Function, semaphore::Semaphore)
+function acquire₉₆₁₇(action::Function, semaphore::Semaphore)
     acquire(semaphore)
     try
         return action()
@@ -254,7 +254,7 @@ function acquire₉₆₀₆(action::Function, semaphore::Semaphore)
     end
 end
 
-function release₉₆₀₇(semaphore::Semaphore)::Nothing
+function release₉₆₁₈(semaphore::Semaphore)::Nothing
     lock(semaphore.freed)
     try
         if semaphore.taken <= 0

@@ -176,7 +176,7 @@ end
 const LIST_ARRAY_ERRORS = [
     "return items[places...]" => "an index with the elements of a list, such as `items[places...]`, is not in the language yet",
     "return String[places...]" => "",
-    "return [nothing...]" => "`...` needs a tuple, a pair, an array, a text, a character or a number, nothing gives Nothing",
+    "return [nothing...]" => "`...` needs a tuple, a pair, an array, a text, a character, a number or a value with an `iterate`, nothing gives Nothing",
     "return Int[\"a\", places...]" => "this array needs Int, the value gives String"]
 
 @testset "the errors of an array with a list" begin

@@ -12,10 +12,10 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | Command | Description |
 | --- | --- |
 | **Read a program** | |
-| `giulia list <branch> [<text>] [--in <group>...] [--all]` | List the groups, the definitions in some groups, or the definitions that contain a text. |
+| `giulia list <branch> [<text>] [--in <group>...] [--reached-by <definition>...] [--all]` | List the groups, the definitions in some groups, or the definitions that contain a text. |
 | `giulia show <branch> [<thing>...] [--numbers]` | Print the whole program, a group, or single definitions with their result types and callers. With `--numbers`, print the number of every definition and field. |
-| `giulia uses <branch> <thing>... [--in <group>...] [--all]` | List every definition that uses a thing, with the lines of the uses. |
-| `giulia compare <branch> <branch> [--all]` | Show how the second branch differs from the first, with the lines that changed. |
+| `giulia uses <branch> <thing>... [--in <group>...] [--reached-by <definition>...] [--all]` | List every definition that uses a thing, with the lines of the uses. |
+| `giulia compare <branch> <branch> [<thing>...] [--in <group>...] [--reached-by <definition>...] [--names\|--counts] [--all]` | Show how the second branch differs from the first, in the whole program or in a part of it: with the lines that changed, with only the names, or with only the counts ([details](#a-comparison-of-two-branches)). |
 | **Change a program** | |
 | `giulia set <branch> --from <program> [<group>] [--all]` | Store the definitions from standard input in a branch. New definitions go to the end of their group. |
 | `giulia set <branch> --from <program> [<group>] --whole [--all]` | The same, but the input is the whole program or the whole group: definitions that are not in it are deleted. |
@@ -88,7 +88,7 @@ Answers are JSON, except for the text of a whole program or group, and the help.
 The entries of an answer are limited to 10,000 characters in total, so that an agent can read all of it ([decision 133](../design/architecture-decisions.md#133-the-lists-of-an-answer-share-its-room)). To
 get every entry, use `--all`. The field `left_out` tells you how many entries are missing:
 
-- **For a query,** which has only one kind of entry, `left_out` is a number: `"left_out": 418`.
+- **For a query,** which has only one kind of entry, `left_out` is a number: `"left_out": 418`. `compare` switches to a shorter [form](#a-comparison-of-two-branches) before it leaves anything out.
 - **For an edit, a merge or `test`,** including `--only` and `--again`, which have several lists, `left_out` has a number for each incomplete list: `"left_out": {"problems": 57}`.
 
 In the answer to an edit that can run tests, one half of the space is for the changes, errors, warnings, equal names, open uses and texts, and the other half is for the test results. For a merge with
@@ -185,6 +185,66 @@ If someone else changed the same part of a definition in the meantime, the edit 
 - `part` is the part that both sides changed: `name`, `place`, `content`, `requires`, `provides`, `declares`, `keeps`, or `struct`. `struct` means that one field is in two different structs; the texts are
   then those of the structs.
 - If an edit would give several things the same name, the answer lists them under `same_names`. This includes two fields of one struct, such as `["Point.top₁₂", "Point.top₁₃"]`.
+
+### A part of the program
+
+`uses`, `list` and `compare` take a part of the program. With both options, the part has what is in both:
+
+- **`--in <group>...`** takes the definitions of some groups.
+- **`--reached-by <definition>...`** takes the definitions that a run of these definitions can need: they, what they use, what this uses, and so on. This holds for functions, structs, fields and constants. Only the server
+  in the language has this option.
+
+```
+giulia list main --reached-by advance
+{"program": 2, "definitions": [{"slot": "State", "kind": "struct"}, {"slot": "wrap(Int)", "result": "Int", "comment": "The point stays on the screen."}, {"slot": "advance(State)", "result": "State"}]}
+```
+
+No definition that a run can need is missing. So the part can have more than one run uses:
+
+- A call whose method only the run selects reaches each method that it can select.
+- A function that is a value, as `measure` in `map(measure, items)`, comes with all its methods, because the code that gets the value can call each one.
+- A struct and an abstract type come with their methods, also those of the call of a value, such as `(limit::AtLeast)(value::Int)`.
+- A function that asks for `subtypes(T)` reaches the types below `T`.
+- A definition with an error, or one that calls such a definition, reaches all methods of each function that its text names. It also reaches each definition that can be the reason of the error although no text names it: each own
+  method of a function of the language, because `value[2]` does not name `getindex`; each struct with a field that the part reads from a value of an open type; and each scoped value.
+
+The name of a function means all its methods, and a field means its struct. A name in a comment is no use.
+
+### A comparison of two branches
+
+`compare` says for each thing one of these changes: `added` and `removed`, with the whole text; `changed`, with the lines; `bound`, when the text is equal and a name in it means another thing;
+`renamed`, `moved` and `renumbered`. `line` is the line in the first branch. The definitions that only use a renamed thing are not in the answer. A removed
+thing has the name of the first branch. The line of a function is in the answer only when its methods do not say the same change, or when its comment changed. A struct
+has a text of its own, so it is in the answer also when its methods changed in the same way.
+
+**The answer has one of three forms** ([decision 225](../design/architecture-decisions.md#225-a-comparison-of-two-branches-is-complete-in-the-form-that-fits)). Without an option, it is the first one that fits into
+[the limit](#the-limit-of-an-answer) completely:
+
+| Form | The answer has | Named by |
+| --- | --- | --- |
+| the lines | `changes`: an entry for each change, with its lines | |
+| the names | `groups`: for each group the names of the changed things under `added`, `removed`, `changed`, `bound`, `renamed`, `moved` and `renumbered` | `--names` |
+| the counts | `groups` with the same fields, and a number in place of each list | `--counts` |
+
+```
+giulia compare main agent-a --names
+{"old_program": 2, "program": 3, "groups": [{"group": "motion.gl", "added": ["test_wrap()"], "changed": ["wrap(Int)"]}]}
+giulia compare main agent-a --counts
+{"old_program": 2, "program": 3, "groups": [{"group": "motion.gl", "added": 1, "changed": 1}]}
+```
+
+A thing is in its group of the second branch, and a removed one in its group of the first branch. A form that a command names stays, also when it does not fit. Then `left_out` says how many names or groups are missing.
+`--all` takes the limit away: alone, it gives all lines, and with `--names` all names.
+
+**A command can ask for a part of the changes.** The answer has a change when one of the two branches has the thing in the part:
+
+| The agent knows | Command |
+| --- | --- |
+| the names | `giulia compare main agent-a wrap State.speed` |
+| the group | `giulia compare main agent-a --in motion.gl` |
+| the function that gives another result | `giulia compare main agent-a --reached-by advance` |
+
+So an agent that gets only names or counts asks again for the lines of the part that it needs. A moved thing is in both of its groups, and a renamed one has both of its names. The server in Julia gives only the lines, for all things.
 
 ## The edits by text
 
@@ -480,6 +540,18 @@ The names come from the store, so use the store that built the file. If its prog
 file that you give to others, because the command needs it.
 
 If the program caught the error and threw it again, the calls between the first one and the `catch` are unknown; `unknown_calls_after` is the number of calls before that gap.
+
+If the program needs something that Julia has and Giulia does not have yet, a `MissingFormError` is thrown there. The program can catch it and continue, but the message is written to standard error in any case, once for each place:
+
+```
+$ ./editor 2> error.txt
+$ cat error.txt
+editor: a missing form: Giulia has no `getindex` of `Int64` and `Int64` yet, and Julia has one
+editor: made from program 12 of main; calls 512:1a 77:3f 3:120
+```
+
+`explain-fault` explains the last message of its input. To explain an earlier one, give it only the two lines of that message. In a test, the same place ends the run, and no `catch` takes the error. To end the executable there as well, set the environment variable
+`GIULIA_MISSING_FORM` to `stop`.
 
 A function whose last action is a call may be missing, because it is no longer active during that call. In this program, `run_editor` is not listed when `open_window` stops:
 

@@ -100,6 +100,22 @@ find_broken_tests(answer) = [String(name[1]) for name in eachmatch(r"\"test\": \
     end
 end
 
+# The run finds the type and the name of the field here, and no use in the text has the name. So the key of the kept result is the only thing that knows the field.
+@testset "a test that asks for a field of a struct with type parameters runs again: $title" for (title, old, check, new) in [
+        ("the field gets another type", "struct Case{T}\n    content::T\n    count::Int\nend\n", "fieldtype(hide(Case)::Type, hide(:count)::Symbol) === Int", "struct Case{T}\n    content::T\n    count::String\nend\n"),
+        ("the field gets another name", "struct Case{T}\n    content::T\n    count::Int\nend\n", "hasfield(hide(Case)::Type, hide(:count)::Symbol)", "struct Case{T}\n    content::T\n    number::Int\nend\n"),
+        ("the field is new", "struct Case{T}\n    content::T\nend\n", "!hasfield(hide(Case)::Type, hide(:count)::Symbol)", "struct Case{T}\n    content::T\n    count::Int\nend\n"),
+        ("the type parameter gets another limit", "struct Case{T<:Number}\n    content::T\nend\n", "fieldtype(hide(Case)::Type, hide(:content)::Symbol) === Number", "struct Case{T<:Integer}\n    content::T\nend\n"),
+        ("the type leaves one of two parameters open", "struct Case{S,T}\n    content::T\n    count::Int\nend\n", "fieldtype(hide(Case{Int})::Type, hide(:count)::Symbol) === Int", "struct Case{S,T}\n    content::T\n    count::String\nend\n")]
+    with_both_servers() do ask
+        program = "$(old)function hide(value)::Any\n    return value\nend\nfunction test_case()\n    return $check\nend\n"
+        @test contains(ask("set"; input = program), "\"tests\": {\"passed\": 1, \"problems\": []")
+        @test contains(ask("set"; input = new), "\"test\": \"test_case()\", \"outcome\": \"failed\"")
+        # The old definition gives the kept result of the first run.
+        @test contains(ask("set"; input = old), "\"tests\": {\"passed\": 1, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}")
+    end
+end
+
 const FIELD_NUMBER_STORE_PROGRAM = """
     struct Box
         size::Int

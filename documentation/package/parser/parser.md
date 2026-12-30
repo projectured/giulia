@@ -150,4 +150,4 @@ giulia merge giulia-parser main --only parse_code --with-used
 - The names of the parser are names of the program, because the language has no modules.
 
 [ParseCodeTest.jl](../../../test/ParseCodeTest.jl) and [WrittenCodeTest.jl](../../../test/WrittenCodeTest.jl) compare the trees with those of the parser of Julia, and [ParseCodeTest.gl](../../../test/ParseCodeTest.gl) calls the functions in a
-program of Giulia.
+program of Giulia. [ParserMergeTest.jl](../../../test/ParserMergeTest.jl) shows that a merge of the parser gives each store the same things.
