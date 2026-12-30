@@ -28,7 +28,7 @@ julia --project test/runtests.jl --part 1/1 --processes 3 > "$folder/run.txt" 2>
 total=$(sed -nE 's/^.* checks, .* s, ([0-9,]+) G instructions$/\1/p' "$folder/run.txt" | tr -d ,)
 [ -n "$total" ] || fail "the run gave no count of the instructions: $folder/run.txt"
 day=$(date +%F)
-{ sed -nE 's/^(\w+Test) .* ([0-9]+) % of the limit$/\1\t\2/p' "$folder/run.txt"; printf 'all\t%s\n' "$total"; } | sed "s/^/$day\t$commit\t/" >> "$history"
+{ sed -nE 's/^([A-Z]\w+) .* ([0-9]+) % of the limit$/\1\t\2/p' "$folder/run.txt"; printf 'all\t%s\n' "$total"; } | sed "s/^/$day\t$commit\t/" >> "$history"
 failed=$(grep -E ' files did not pass, |^the store .* did not pass: ' "$folder/run.txt" | paste -sd' ' || true)
 echo "all test files of main $commit need $total G instructions. ${failed:-All files passed}"
 [ -n "$failed" ] || exit 0
@@ -54,7 +54,7 @@ finding=$folder/finding-$day-$commit.md
     done
   fi
   [ -z "$fewer" ] || printf '\n## The comparisons with fewer rounds before a land\n\n| Kind | Before | Now |\n|---|---|---|\n%s\n' "$fewer"
-  printf '\n## The run\n\n```\n%s\n```\n' "$(grep -vE '^\w+Test .* checks .* % of the limit$' "$folder/run.txt" | tail -40)"
+  printf '\n## The run\n\n```\n%s\n```\n' "$(grep -vE '^[A-Z]\w+ .* checks .* % of the limit$' "$folder/run.txt" | tail -40)"
 } > "$finding"
 notify-send "The test files of Giulia" "$failed: $finding" 2> /dev/null || true
 echo "the finding is $finding"
