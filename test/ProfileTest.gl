@@ -38,6 +38,13 @@ const REPORT_PROGRAM = """
     function test_report()
         return count_words(make_line()) == 0
     end
+    function test_reports()
+        count = 0
+        for round in 1:10
+            count = count + count_words(make_line())
+        end
+        return count == 0
+    end
     function test_sleep()
         sleep(3600)
         return count_words(make_line()) == 0
@@ -224,18 +231,28 @@ end
 
 # ------------------------------------------------------------------------------------------------ the time
 
+# A run needs about 6 ms, so the profile has all its samples long before its time ends.
 function test_profile_names_function_with_most_time()
     declares(outside_effect)
-    answer = profile_program(REPORT_PROGRAM, ["test_report"])
+    answer = profile_program(REPORT_PROGRAM, ["test_reports"])
     check_amount(answer, "runs", 11, 1000000)
     check_amount(answer, "samples", 1000, 1000000)
     check_amount(answer, "unknown", 0, 1)
     check_amount(answer, "code", 81, 100)
     check_amount(answer, "own", 81, 100)
     check_parts(hide_amounts(answer),
-                ["{\"program\": n, \"function\": \"test_report()\", \"runs\": n, \"samples\": n, \"processor_ms\": n, \"waiting_ms\": n, \"where\": {\"code\": n, \"machine\": n, \"search\": n, \"c_functions\": n, \"unknown\": n}, \"methods\": [{\"method\": \"find_word(String, String)\", \"own\": n, \"with_calls\": n}",
-                 "\"calls\": [{\"share\": n, \"calls\": [{\"method\": \"find_word(String, String)\"}, {\"method\": \"count_words(String)\", \"expression\": \"find_word(text, word)\"}, {\"method\": \"test_report()\", \"expression\": \"count_words(make_line())\"}]}"])
+                ["{\"program\": n, \"function\": \"test_reports()\", \"runs\": n, \"samples\": n, \"processor_ms\": n, \"waiting_ms\": n, \"where\": {\"code\": n, \"machine\": n, \"search\": n, \"c_functions\": n, \"unknown\": n}, \"methods\": [{\"method\": \"find_word(String, String)\", \"own\": n, \"with_calls\": n}",
+                 "\"calls\": [{\"share\": n, \"calls\": [{\"method\": \"find_word(String, String)\"}, {\"method\": \"count_words(String)\", \"expression\": \"find_word(text, word)\"}, {\"method\": \"test_reports()\", \"expression\": \"count_words(make_line())\"}]}"])
     return !has_text_part(answer, "\"end\"") && ncodeunits(answer) < 4096
+end
+
+# A run that is shorter than the step between two samples has samples too, because the next run goes on with the step. Each run is a process of its own, so the count of the samples follows the load of the machine.
+function test_profile_of_short_function()
+    declares(outside_effect)
+    answer = profile_program(REPORT_PROGRAM, ["test_report", "--time", "1"])
+    check_amount(answer, "runs", 11, 1000000)
+    check_amount(answer, "samples", 10, 1000000)
+    return check_parts(answer, ["{\"program\": 2, \"function\": \"test_report()\", ", "\"methods\": [{\"method\": \"find_word(String, String)\", "])
 end
 
 # The time in a function of C counts for its caller, and the answer names the end of a run that stopped.

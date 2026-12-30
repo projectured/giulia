@@ -1201,6 +1201,8 @@ The number of parts is fixed. Each part ends with its tests green, the documents
       half as many of the other files, and `put_apart` puts three other files behind each of them. The computed work of the four jobs is 2,138, 1,997, 1,584 and 2,358 s.
     - *One more test failed when four files ran at the same time.* `test_input_of_executable` reads the input with `:peekinput`, which gives -4 when a signal comes during the look. The library looks again, but the program of this test
       took it for the end of the input. 3 of 8,000 signals gave this fault with the old program, and none of 8,000 with the new one. `OutsideTest.jl` had the same program.
+    - *The profile of a very short function gave fewer samples than the test wanted.* Each run is a new process, so 2,477 runs used the 10 s of the profile with 794 samples. The test with 1,000 samples now has a function that needs 6 ms, and
+      a second test asks that a function shorter than the step of the samples has samples too.
     - *The runner hid the causes:* `explain` got no answer in 30 s, and the test file ended with this error. Now the outcome of each test that does not pass comes first (`explain_test`).
   - **Six more files have tests in Giulia:** what an update of an instance keeps and refuses (`InstanceUpdateTest`, 59 tests, from the second half of `InstanceCommandTest.jl`), the uses of a field that only the run finds (`FieldUseTest`, 70,
     from the first half of `FieldNameServerTest.jl`), own operations (`OwnOperationTest`, 13, `OperationErrorTest`, 13, and `CallMethodTest`, 13, from `OperationServerTest.jl`), and the short forms (`ShortFormServerTest`, 2). A constant that
