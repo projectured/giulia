@@ -180,6 +180,8 @@ to run Julia programs." The compatibility goes one way: "We don't want giulia pr
   such as `fix_address!`.
 - A program of Giulia can use these names, and it does not need to run in stock Julia. The tests give stock Julia the same names, so that the
   comparison stays.
+- **The measure** is the share of the checks in the tests of Julia for the language that pass in Giulia with the text of Julia. A report of [each night](../guide/testing-guide.md#the-tests-of-julia-in-each-night)
+  has it, with the checks that do not pass any more.
 - Today Giulia accepts a part of Julia and rejects the rest with an error. A Julia program that Giulia accepts must give the result of stock Julia.
   The part has abstract types, `Any`, unions and `nothing`. A call with values of exact types gets its method as in Julia
   ([decision 101](../design/architecture-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)). A call with a value of an open type

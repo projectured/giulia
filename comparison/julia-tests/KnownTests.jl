@@ -15,12 +15,17 @@ end
 @test add_points(Point(1, 2), Point(3, 4)) === Point(4, 6)      # passes
 @test_throws DivideError div(1, 0)                              # passes
 
-# The language has no `let`. A call of C depends on the library of the system, so it is no part of the language.
-@test (let count = 2; count + 1; end) == 3                      # refused
+# The language has no `BigInt`, by a decision. A call of C depends on the library of the system, so it is no part of the language.
+@test big(2) + 1 == 3                                           # refused
 @test ccall(:abs, Cint, (Cint,), -1) == 1                       # implementation
 
-# `NamedTuple` has the type `UnionAll` in Julia, and the type `DataType` in Giulia. When a new version of Giulia has the answer of Julia, this check needs another difference.
-@test !(NamedTuple isa DataType)                                # differs
+struct Level <: Signed
+    size::Int
+end
+
+# Julia prints each own number as an integer, and stops for this one. Giulia prints it as a struct (language.md, "The print of a value"). When a new version of Giulia has the answer of
+# Julia, this check needs another difference.
+@test_throws ErrorException show(IOBuffer(), Level(1))          # differs
 
 @testset "the checks of a set share its variables" begin
     items = [3, 1]
