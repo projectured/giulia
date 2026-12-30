@@ -57,4 +57,5 @@ The rule needs the branch `variables-of-blocks` (decision 324, fault 346). Witho
     with 44,105,566 against 43,866,418 (+0.55 %). The second value is the one of `main`. The first comes with `variables-of-blocks`: the four rounds do 49 searches for free memory, and `main` does 50, so a search starts at another
     moment. The source of the compiler is not longer.
   - The merge of 859d8ce65 (faults 385 and 386) is behind these measures. The land needs one seed and one exact run behind the merge of `main`.
-- [ ] **Before the land:** a word of the owner.
+- [x] **The word for the land:** "Lands: I approve" (2026-12-30, 14:09 UTC). The question named the memory of a compiler round (+2.6 %) and the memory of one of 16 programs (+20 kB, 12 %).
+- [ ] **The land** is a part of `language-repairs`, with `later-repairs`, `macro-prints` and `open-field-is-any`. That branch makes the one seed and the one exact run.
