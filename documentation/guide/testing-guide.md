@@ -186,7 +186,9 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 2. GitHub runs all test files, and the comparisons that `--compare` names: [random comparisons](#the-random-comparisons) and kinds of
    [comparison/](#the-comparison-with-stock-julia-by-commands), in one list. For a branch that changes only documents, it runs only their check.
    With a name that is no comparison, such as `all`, the command ends before it pushes, and prints all names.
-3. When all are green, `main` moves to exactly this commit, and the checkout of `main` follows.
+3. The first job that does not pass ends the command, which prints the failure. So correct one fault, and the next run can show another one. When the fault is one of the machine at GitHub, such as
+   a download that ended, start the command again.
+4. When all are green, `main` moves to exactly this commit, and the checkout of `main` follows.
 
 | Exit code | What it means | What you do |
 |---|---|---|
@@ -195,7 +197,9 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 | 2 | the branch has a conflict with `main`, it is there already, or it has commits of another branch that left the queue | do what the message says, for example merge `main` into the branch by hand, and start again |
 | 3 | GitHub gave no result | look at the state of GitHub, and start again |
 
-- **A red branch leaves the queue,** and the branches behind it enter again without it. So they need the time of two runs.
+- **A red branch leaves the queue,** and the branches behind it enter again without it. So they need the time of two runs. The command also stops the run of
+  an entry that left the queue. GitHub refuses this for a login that can only read. Then the command says so, the jobs that work go on to their end, and each later job ends at its first step.
+- **An entry can be red before the entry in front of it has a result.** The command then ends too, and names the entry in front. When that one does not pass either, the fault can be there: start your command again.
 - **A branch that has commits of a red branch does not enter again by itself.** It would bring the fault to `main`, tested only with its own comparisons. The command stops and names the red branch and
   the commits. Merge the repair into your branch, and start the command again. The command also stops when the other branch left without a result and is not back in the queue. Commits that are on `main`, or in an
   entry in front of yours, or in a green entry stop nothing.
@@ -212,14 +216,22 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 A fault that only another machine shows would reach a user, such as a library that only one machine has. So GitHub runs the tests on a clean
 machine, with the newest official build of Julia 1.14 and only the needs that the [setup guide](setup-guide.md) names. The workflow is
 [tests.yml](../../.github/workflows/tests.yml). Its first job checks the documents and decides which tests the commit needs. The job `build` makes the package and
-the server one time ([prepare-build.jl](../../test/prepare-build.jl)), and each other job takes them. Then the jobs with the tests run at the same time.
+the server one time ([prepare-build.jl](../../test/prepare-build.jl)), and the other jobs take them. The jobs with the tests are in three groups:
+
+| Group | What it has | When it starts |
+| --- | --- | --- |
+| `early` | the kinds of [comparison/](#the-comparison-with-stock-julia-by-commands), which do not use the build | beside the job `build` |
+| `first` | the test files, because most faults are there | after the job `build` |
+| `second` | the random comparisons | when all test files passed |
+
+When all jobs of an entry fit on 20 machines, the random comparisons are in the group `first` too, and nothing waits. A job that does not pass ends the other jobs of its group.
 
 **A job has at most 10 minutes of tests.** [share-work.jl](../../.github/share-work.jl) shares the test files and the comparisons between the jobs. The name of a job says what it runs: `test-files:2/10` is the
 second of ten parts of the test files, and `proof:1/2 closures` is the first half of the rounds of `proof` and all of `closures`.
 
 - **The seconds of each work come from the last runs.** Each green run keeps them in a small file, the artifact `times`, and the median of the last five counts. So nobody corrects a table, and a new kind counts 100 s until its first green run.
   When GitHub gives no times, for example because it does not answer, the older ones in [times.tsv](../../.github/times.tsv) count.
-- **A job has about 5 minutes of tests, and at most 20 jobs run at a time.** An entry with more work gets 40 jobs, which fill two rounds.
+- **A job has about 5 minutes of tests, and at most 20 jobs run at a time.** An entry with more work gets 40 jobs, which fill two rounds. GitHub starts jobs in an order of its own, so only the groups put the test files first.
   An entry never has more than 40 jobs. The page of the run has a warning when the tests need more than 90 % of their time. Then the session whose land added the most makes its comparison cheaper.
 - A kind of [comparison/](#the-comparison-with-stock-julia-by-commands) has no parts, so it can need more than 10 minutes alone. The page of the run names the longest job.
 - GitHub ends a job after 30 minutes, because one machine can be two times slower than another one.

@@ -1,9 +1,13 @@
-# Shares the tests of a run between jobs, so that no job needs more than 10 minutes for its tests:
+# Shares the tests of a run between jobs, so that no job needs more than 10 minutes for its tests, and a run shows a fault early:
 #
 #   julia .github/share-work.jl <folder of times> [test-files] <kind>...
 #
-# `test-files` stands for all test files, and each kind for a random comparison or for a comparison with stock Julia by commands. The output has a line for each job, the
-# longest one first. GitHub does not start them in this order. A line has the works of the job, such as `proof:1/2 closures`, and `proof:1/2` is the first of two parts of its rounds.
+# `test-files` stands for all test files, and each kind for a random comparison or for a comparison with stock Julia by commands. The output has a line for each group of jobs, such
+# as `first=["test-files:1/12","test-files:2/12 closures"]`. A job has some works, and `test-files:1/12` is the first of twelve parts of its files or rounds. The groups:
+#
+# - `early` has the comparisons by commands. They do not use the build, so they run beside it.
+# - `first` has the test files, because most faults are there.
+# - `second` has the random comparisons, which wait for the jobs of `first`. When all jobs fit on the machines at the same time, they are in `first`, and nothing waits.
 #
 # The folder has the times of the last runs, a file `<run>.tsv` for each one. Its lines are such as `proof	550`: the seconds of all parts of a work together. The median of the
 # last five times counts, so one slow machine changes nothing. A work without such a time has the one in `.github/times.tsv`, for example when GitHub gives no answer about the last
@@ -11,7 +15,7 @@
 
 # With these seconds as medians, a job ends in 10 minutes also on a machine that needs 15 % more time. GitHub ends a job after 30 minutes, because one machine can be two times slower than another one.
 const LONGEST_JOB = 520
-# GitHub runs 20 jobs at the same time. So an entry with more jobs has two full rounds of them, and never more. The output has a warning when the work needs more
+# GitHub runs 20 jobs at the same time, and starts them in an order of its own. So an entry with more jobs has two full rounds of them, and never more. The output has a warning when the work needs more
 # than 90 % of their time, so that somebody makes a comparison cheaper before they are full. When they are full, the jobs become longer, and the entry still runs.
 const MACHINES, MOST_JOBS = 20, 40
 # A job needs about 40 s before its tests, so a shorter job costs more than it gives. A longer part fits badly into the time that a job has left.
@@ -41,41 +45,59 @@ function split_work(work, seconds, whole_kinds)
     return ["$work:$part/$count" => cld(seconds, count) for part in 1:count]
 end
 
-"Give each part to the job with the least time, the longest part first. Return the works and the seconds of each job."
-function fill_jobs(parts, count)
-    jobs = [(; works = String[], seconds = Ref(0)) for _ in 1:count]
+make_jobs(count) = [(; works = String[], seconds = Ref(0)) for _ in 1:count]
+
+is_too_long(job) = job.seconds[] > LONGEST_JOB && length(job.works) > 1
+
+"""
+Give each part to the job of a group with the least time, the longest part first. A part that makes a job too long goes to the next group that has room for it. When no group has room, the
+shortest job of all takes it. Return the groups.
+"""
+function fill_groups!(groups, parts)
     for (work, seconds) in parts
-        job = argmin(job -> job.seconds[], jobs)
+        shortest_jobs = [argmin(job -> job.seconds[], jobs) for jobs in groups if !isempty(jobs)]
+        place = findfirst(job -> isempty(job.works) || job.seconds[] + seconds <= LONGEST_JOB, shortest_jobs)
+        job = place === nothing ? argmin(job -> job.seconds[], shortest_jobs) : shortest_jobs[place]
         push!(job.works, work)
         job.seconds[] += seconds
     end
-    return [(; job.works, seconds = job.seconds[]) for job in jobs]
+    return groups
 end
 
-"The count of jobs for some seconds: at most one job for each machine, or two rounds of them when these jobs would be too long."
-choose_job_count(seconds) = seconds <= MACHINES * LONGEST_JOB ? min(cld(seconds, SHORTEST_JOB), MACHINES) : MOST_JOBS
-
-is_too_long(job) = job.seconds > LONGEST_JOB && length(job.works) > 1
-
-"The jobs for some works. No job with two works is longer than `LONGEST_JOB`, unless `MOST_JOBS` jobs are too few. A kind without parts can need more time alone."
-function share_works(works, times)
-    whole_kinds = list_command_kinds()
-    parts = sort!(reduce(vcat, [split_work(work, get(times, work, NEW_WORK), whole_kinds) for work in works]; init = Pair{String,Int}[]); by = last, rev = true)
-    isempty(parts) && return fill_jobs(parts, 0)
-    count = min(choose_job_count(sum(last, parts)), length(parts))
-    while true
-        jobs = fill_jobs(parts, count)
-        (count >= MOST_JOBS || !any(is_too_long, jobs)) && return sort!(jobs; by = job -> job.seconds, rev = true)
-        count += 1
+"The jobs of one group for some parts: about 300 s for each job, and more jobs when one would be too long, but not more than `most`."
+function share_parts(parts, most)
+    isempty(parts) && return make_jobs(0)
+    least = min(cld(sum(last, parts), SHORTEST_JOB), length(parts), most)
+    for count in least:most
+        jobs = only(fill_groups!([make_jobs(count)], parts))
+        (count == most || !any(is_too_long, jobs)) && return jobs
     end
+end
+
+"The groups of jobs for some works. No job with two works is longer than `LONGEST_JOB`, unless `MOST_JOBS` jobs have no more room. A kind without parts can need more time alone."
+function share_works(works, times)
+    command_kinds = list_command_kinds()
+    make_parts(works) = sort!(reduce(vcat, [split_work(work, get(times, work, NEW_WORK), command_kinds) for work in works]; init = Pair{String,Int}[]); by = last, rev = true)
+    commands, files = make_parts(filter(in(command_kinds), works)), make_parts(filter(==("test-files"), works))
+    others = make_parts(filter(work -> work != "test-files" && !(work in command_kinds), works))
+    early = share_parts(commands, div(MACHINES, 2))
+    # In a job with test files, they come first too.
+    first = share_parts([files; others], MACHINES - length(early))
+    any(is_too_long, first) || return (; early, first, second = make_jobs(0))
+    first = share_parts(files, MACHINES)
+    early, second = make_jobs(min(MACHINES - length(first), length(commands))), make_jobs(min(MOST_JOBS - MACHINES, length(others)))
+    fill_groups!([early, second, first], commands)
+    fill_groups!([second, first], others)
+    return (; early, first, second)
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__
     times = read_times(first(ARGS))
-    jobs = share_works(ARGS[2:end], times)
-    foreach(job -> println(join(job.works, ' ')), jobs)
-    minutes, most_minutes = cld(sum(job -> job.seconds, jobs; init = 0), 60), div(MOST_JOBS * LONGEST_JOB, 60)
+    groups = share_works(ARGS[2:end], times)
+    foreach(((name, jobs),) -> println(name, "=[", join(["\"$(join(job.works, ' '))\"" for job in jobs], ','), ']'), pairs(groups))
+    jobs = sort!(reduce(vcat, groups); by = job -> job.seconds[], rev = true)
+    minutes, most_minutes = cld(sum(job -> job.seconds[], jobs; init = 0), 60), div(MOST_JOBS * LONGEST_JOB, 60)
     minutes > 0.9 * most_minutes && println(stderr, "::warning::the tests need $minutes minutes, and $MOST_JOBS jobs have $most_minutes. Make the comparison cheaper that grew the most.")
-    isempty(jobs) || println(stderr, length(jobs), " jobs with ", minutes, " minutes of tests. The longest one has ", first(jobs).seconds, " s: ", join(first(jobs).works, ' '),
-                             ". New works: ", join(filter(work -> !haskey(times, work), ARGS[2:end]), ' '))
+    isempty(jobs) || println(stderr, length(jobs), " jobs with ", minutes, " minutes of tests: ", join(["$(length(jobs)) $name" for (name, jobs) in pairs(groups)], ", "), ". The longest one has ",
+                             first(jobs).seconds[], " s: ", join(first(jobs).works, ' '), ". New works: ", join(filter(work -> !haskey(times, work), ARGS[2:end]), ' '))
 end
