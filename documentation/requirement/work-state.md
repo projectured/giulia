@@ -45,6 +45,7 @@ The places 1 to 12 landed on 2026-12-28 and 2026-12-29. After them came `cheaper
 | `merge-brings-reached-methods` | some merges in a program of 10,000 functions | up to 0.4 s |
 | `open-field-is-any`, a part of `language-repairs` | the read of a field of an open type in a loop | 13 ns in place of 2 ns. Julia needs 35 ns. |
 | `language-repairs` | the read of a field of an open type through a function with `@noinline` | 2.9 % more instructions |
+| `language-repairs` | the report of a failed test with 100 reads of a field of an open type, and the rename of a field with 1000 such reads | 9.6 % and 3.0 % more instructions |
 | `open-field-names` | a loop over the names of the fields, and a small executable with such a loop | 33 % more instructions, and 1.2 % |
 
 ## The branches in work
