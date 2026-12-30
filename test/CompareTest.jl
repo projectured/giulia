@@ -1,8 +1,9 @@
 # The answers of `compare` in the server in the language: which changes an agent selects, the names and the counts in each group, and the form that fits.
 
 using Giulia: ANSWER_LIMIT
+using Random: MersenneTwister
 
-load_helpers("InstanceUse", "NewServerUse")
+load_helpers("ComparedPart", "InstanceUse", "NewServerUse", "ServerUse")
 
 # `print_bill` reaches a constant, a field, both methods of `round_price`, and a method that only its own operator calls. `main.gl` has functions that it does not reach.
 const BILL = """
@@ -150,6 +151,24 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
                 @test ask("compare", "main", "agent-a", words...) == chomp(Giulia.write_usage("compare"))
             end
             @test ask("compare", "main", "--names") == chomp(Giulia.write_usage("compare"))
+        end
+    end
+
+    # Both branches deleted the constant `PRICE`, which `compute_line` still uses, and one of them gave it another name before. The changed name is in no group.
+    @testset "the model of a part of the changes knows a change in no group" begin
+        mktempdir() do folder
+            with_server(; draw_seed = () -> UInt64(7)) do server
+                with_new_server(folder; seed = 7) do send
+                    for (words, input) in (("set", "main", "--whole") => BILL, ("branch", "agent-a", "main") => "", ("branch", "agent-b", "main") => "", ("delete", "agent-a", "PRICE") => "",
+                                           ("rename", "agent-b", "PRICE", "COST") => "", ("delete", "agent-b", "COST") => "")
+                        @test ask_server(server, words...; input).is_good && first(send(words...; input)) == 0
+                    end
+                    groups = read_json(last(send("compare", "agent-a", "agent-b", "--names")))["groups"]
+                    @test length(groups) == 1 && groups[1]["group"] == "" && length(groups[1]["renamed"]) == 1
+                    parts = [compare_random_part(MersenneTwister(seed), server, folder, "agent-a", "agent-b", checked -> ["compute_line"]) for seed in 1:8]
+                    @test sum(part.changes for part in parts) > 0 && all(part -> part.different == 0, parts)
+                end
+            end
         end
     end
 
@@ -462,18 +481,20 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
 
     @testset "each form gives a definition the same change" begin
         make(name, value) = "function $name(x::Int)\n    return $value\nend\n"
-        with_program("# group main.gl\n\n" * make("wrap", "x") * make("turn", "x") * make("use_wrap", "wrap(x)") * make("use_later", "later(x)") * make("use_both", "wrap(x) + 1") * make("use_none", "x + 1") * make("use_other", "wrap(x)") * make("use_text", "ncodeunits(\"a \$LATER\")")) do ask
+        # `Area` is an unknown name in the first program and a struct in the second one. The stored text of a union has its types in the order of their numbers, so the order changes too.
+        unions = "struct Row\n    sizes::Vector{Union{Area,Int}}\nend\nfunction use_union(x::Int)\n    y::Union{Area,Int} = x\n    return y\nend\n"
+        with_program("# group main.gl\n\n" * unions * make("wrap", "x") * make("turn", "x") * make("use_wrap", "wrap(x)") * make("use_later", "later(x)") * make("use_both", "wrap(x) + 1") * make("use_none", "x + 1") * make("use_other", "wrap(x)") * make("use_text", "ncodeunits(\"a \$LATER\")")) do ask
             ask("branch", "agent-a", "main")
             # `later` and `LATER` get a thing, and `wrap` gets another one. So the first difference of each caller is in the place of a name.
             ask("rename", "agent-a", "wrap", "old_wrap")
-            ask("set", "agent-a"; input = "const LATER = 1\n" * make("later", "x") * make("wrap", "x + 2") * make("use_wrap", "wrap(x)") * make("use_both", "turn(x) + 1") * make("use_none", "x + 10") * make("use_other", "x"))
-            changes = Dict("later(Int)" => "added", "wrap(Int)" => "added", "old_wrap" => "renamed", "use_wrap(Int)" => "bound", "use_later(Int)" => "bound", "use_text(Int)" => "bound", "LATER" => "added",
+            ask("set", "agent-a"; input = "struct Area\nend\n$(unions)const LATER = 1\n" * make("later", "x") * make("wrap", "x + 2") * make("use_wrap", "wrap(x)") * make("use_both", "turn(x) + 1") * make("use_none", "x + 10") * make("use_other", "x"))
+            changes = Dict("later(Int)" => "added", "wrap(Int)" => "added", "old_wrap" => "renamed", "use_wrap(Int)" => "bound", "use_later(Int)" => "bound", "use_text(Int)" => "bound", "LATER" => "added", "Area" => "added", "Row" => "bound", "use_union(Int)" => "bound",
                            "use_both(Int)" => "changed", "use_none(Int)" => "changed", "use_other(Int)" => "changed")
             compare(form) = read_json(ask("compare", "main", "agent-a", form, "--all"))
             lines = read_json(ask("compare", "main", "agent-a"))["changes"]
             @test Dict(change["slot"] => change["change"] for change in lines) == changes
             @test Dict(name => key for (key, names) in only(compare("--names")["groups"]) if key != "group" for name in names) == changes
-            @test only(compare("--counts")["groups"]) == Dict("group" => "main.gl", "added" => 3, "renamed" => 1, "bound" => 3, "changed" => 3)
+            @test only(compare("--counts")["groups"]) == Dict("group" => "main.gl", "added" => 4, "renamed" => 1, "bound" => 5, "changed" => 3)
         end
     end
 

@@ -396,6 +396,22 @@ end
     end
 end
 
+# The same holds for each type that is below the other one only because a union in the braces of the other one has more members. Another narrower part lets the union win.
+@testset "a union with `$member` beside `$other`" for (member, other, value, other_value, has_winner) in [
+        ("Box{<:Item}", "Box{<:Union{Item,String}}", "Box(Label(1))", "Box(\"a\")", false), ("Vector{<:Item}", "Vector{<:Union{Item,String}}", "[Label(1)]", "[\"a\"]", false),
+        ("AbstractVector{<:Item}", "AbstractVector{<:Union{Item,String}}", "[Label(1)]", "[\"a\"]", false), ("Box{<:Vector{<:Item}}", "Box{<:Vector{<:Union{Item,String}}}", "Box([Label(1)])", "Box([\"a\"])", false),
+        ("Tuple{Item,Int}", "Tuple{Union{Item,String},Int}", "(Label(1), 1)", "(\"a\", 1)", false), ("Tuple{Vararg{Item}}", "Tuple{Vararg{Union{Item,String}}}", "(Label(1), Label(2))", "(\"a\",)", false),
+        ("Box{<:Integer}", "Box{<:Union{Real,String}}", "Box(1)", "Box(\"a\")", true), ("Box{Label}", "Box{<:Union{Item,String}}", "Box(Label(1))", "Box(\"a\")", true),
+        ("Vector{<:Item}", "AbstractVector{<:Union{Item,String}}", "[Label(1)]", "[\"a\"]", true), ("Tuple{Item,Int}", "Tuple{Union{Item,String},Integer}", "(Label(1), 1)", "(\"a\", 1)", true)]
+    methods = "$(TYPE_METHODS)function pick(::Union{Nothing,$member})\n    return \"the union\"\nend\nfunction pick(::$other)\n    return \"the other\"\nend\n"
+    values = has_winner ? ["nothing", other_value, value] : ["nothing", other_value]
+    # No call selects a method by the types in a tuple that only the run knows.
+    changes = startswith(member, "Tuple") ? [""] : ["", "hide"]
+    @test find_call_differences(methods, ["pick($change($value))" for value in values for change in changes]) == []
+    messages = last.(find_errors(ask_about("$(methods)function run(text::String)\n    return pick($value)\nend\n")))
+    @test length(messages) == (has_winner ? 0 : 1) && all(contains("and none of them accepts fewer types"), messages)
+end
+
 # The run process reads a type in a value of an open type as the word of a type, and not as the number of a tuple type.
 @testset "a type and a `Val` that only the run knows, beside a method with a tuple type" begin
     program = """

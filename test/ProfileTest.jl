@@ -297,10 +297,11 @@ const MEMORY_PROGRAM = """
     mktempdir() do folder
         with_new_server(folder; seed = 1) do send
             send("set", "main"; input = REPORT_PROGRAM)
-            profile(arguments...) = last(send("profile", "main", arguments...))
+            profile(arguments...; options...) = last(send("profile", "main", arguments...; options...))
             read_numbers(answer, name) = [parse(Int, found[1]) for found in eachmatch(Regex("\"$name\": (\\d+)"), answer)]
             @testset "a function that does almost all work is the first one" begin
-                answer = profile("test_report")
+                # The 1,000 samples end the profile. A busy machine with few ticks gives less than 100 samples in a second, so 10 s are too short for them there.
+                answer = profile("test_report", "--time", "60"; limit = 90)
                 @test startswith(answer, "{\"program\": 2, \"function\": \"test_report()\", \"runs\": ")
                 @test only(read_numbers(answer, "runs")) > 10
                 @test only(read_numbers(answer, "samples")) >= 1000
