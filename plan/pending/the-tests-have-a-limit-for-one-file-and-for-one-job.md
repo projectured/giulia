@@ -93,8 +93,7 @@ The plan has five steps, and no step adds another one.
   - [x] **Part 2: one build for all jobs.** A probe first: one job builds the package, and the others take the files. Julia makes these files for the processor of the machine, and the machines of GitHub differ. So all
     jobs set `JULIA_CPU_TARGET` to one general x86-64 processor. When a machine does not accept the files, it builds again, and the plan gets the reason. This part saves about 30 minutes of machine time, so other entries
     wait less. It does not make one entry shorter, because all jobs wait for the build.
-  - [ ] **Part 3: the limits P2 and P3.** At most 40 jobs with tests, and the longest job starts first. The workflow plans a job with up to 520 s in place of 450 s. The medians of the daily check also correct its table of seconds. The check
-    reads them from the logs of the jobs, because GitHub gives them nowhere else.
+  - [x] **Part 3: the limits P2 and P3.** At most 40 jobs with tests. A program plans a job with up to 520 s in place of 450 s, and it takes the seconds of each work from the last runs.
 
   *Done when* five entries with all kinds have at most 40 jobs with tests, no job needs more than 10 minutes with the medians of these entries, and the machine time outside of the tests is at most 20 minutes for each entry. Without part 2 this
   last number is 40 minutes.
@@ -115,7 +114,7 @@ No step changes the compiler, the server or the seed.
 |---|---|---|---|
 | 1 | the longest tests of a job in an entry with all kinds | 9:46 and 7:30 | 10 min, with the medians of five runs |
 | 2 | the jobs with tests of such an entry | 24 | 20 |
-| 3 | from the push to the end, when no other entry runs | 15 min | 12 min, because no job waits for a machine and the longest one starts first |
+| 3 | from the push to the end, when no other entry runs | 15 min | 12 min was the plan. With 40 jobs it is about 25 min (section 10). |
 | 4 | the machine time outside of the tests | 44 and 53 min | 20 min |
 | 5 | the test files over their limit | 0 on `main` | 0 |
 | 6 | the instructions of all test files | 7,100 G | no limit. After step 4, 20 % less than before it. |
@@ -214,14 +213,14 @@ branch with own `==` and `hash` (bead666e):
 | from the start of the first job to the end of the last one | 21 to 36 min |
 | jobs with more than 10 minutes of tests | 1 to 6 |
 
-The longest works are a part of the test files with 581 to 694 s and once 1,160 s, then `language` with 516 s, `compiler` with 492 s, `library` with 463 s and `reader` with 453 s. These are medians, and they contain the build of the
-package for a kind of `compare.jl`.
+The longest works are a part of the test files with 581 to 694 s and once 1,160 s, then `language` with 516 s, `compiler` with 492 s, `library` with 463 s and `reader` with 453 s. These are medians. A kind
+of `compare.jl` uses no package, so its job never built it.
 
 **P2 and 20 jobs do not hold together.** 20 jobs of 10 minutes have room for 200 minutes of tests, and the tests of all kinds need 229 to 289. Three ways exist:
 
 | | Way | The time of an entry with all kinds, an estimate |
 |---|---|---|
-| a | At most 10 minutes for each job, and at most 40 jobs, which are two full rounds of 20 | 19 min |
+| a | At most 10 minutes for each job, and at most 40 jobs, which are two full rounds of 20 | 19 min. The second proof run showed that this was wrong: it is about 25 min. |
 | b | Also at most 20 jobs. Then about 90 minutes of tests leave the check before a land. | 14 min |
 | c | 20 jobs with up to 15 minutes each | 18 min |
 
@@ -229,8 +228,8 @@ The owner chose way a on 2026-12-30: "Yes on CI". 40 jobs of 520 s have room for
 with the median times. The page of an entry has a warning when its tests need more
 than 90 % of this room, and then P5 applies. An entry that needs more than all of the room still runs in 40 jobs, and they are longer.
 
-**One job builds for all jobs.** The job `build` makes the package, the server and the prepared store with [prepare-build.jl](../../test/prepare-build.jl), and packs the folder `build`. Each job with tests unpacks it. All jobs set
-`JULIA_CPU_TARGET` to `x86-64-v3`. The keys of the machine code of Giulia have the processor. So on another processor the server and the store are built again, and no job uses code that its processor does not have. A trial on this
+**One job builds for all jobs.** The job `build` makes the package and the server with [prepare-build.jl](../../test/prepare-build.jl), and packs the folder `build`. Each job with tests unpacks it. All jobs set
+`JULIA_CPU_TARGET` to `x86-64-v3`. The keys of the machine code of Giulia have the processor. So on another processor the server is built again, and no job uses code that its processor does not have. A trial on this
 machine with the official Julia 1.14.0-rc2:
 
 | | Without the packed build | With it |
@@ -253,16 +252,39 @@ The job `build` needed 222 s: 128 s for the package, 33 s for the server and 59 
 
 **The jobs share the tests by the times of the last runs.** [share-work.jl](../../.github/share-work.jl) takes the place of the table of seconds in the workflow, so no person corrects a table when a file or a kind grows. Each green run
 keeps the seconds of its works in the artifact `times` for 90 days, and the next run takes the median of the last five times of each work. A work with more than 300 s is divided into parts. The kinds of `compare.jl` have no parts,
-because each one makes its rounds in three processes. With the times of the nine entries, all kinds give 40 jobs, and the longest one is `language` with 629 s, which contains the build of the package. The test files alone give 10 jobs.
+because each one makes its rounds in three processes. All kinds give 40 jobs, and the longest one is `language` with 629 s, the median of 11 runs. The test files alone give 10 jobs.
 
-**A run that finds no recorded times takes them from a file.** [times.tsv](../../.github/times.tsv) has the medians of nine runs. The first proof run on 2026-12-30 had no such file, so each kind counted 100 s. It got 20 jobs, and
+**A run that finds no recorded times takes them from a file.** [times.tsv](../../.github/times.tsv) has the medians of the runs of three days. The first proof run on 2026-12-30 had no such file, so each kind counted 100 s. It got 20 jobs, and
 some of them had about 27 minutes of tests, such as `agents field-renames library questions`, near the end of a job after 30 minutes. A land would get such jobs each time when GitHub gives no answer about the last runs. With the file,
-the same run has 40 jobs, and the longest one has 416 s. A recorded time always goes before the file, so nobody has to correct the file when the times change slowly.
+the same run has 40 jobs, and the longest one has 629 s. A recorded time always goes before the file, so nobody has to correct the file when the times change slowly.
+
+**The second proof run** had all kinds and was green in all 40 jobs, on 2026-12-30. At its start, 19 other jobs of the account ran. The other run is the entry before it with all kinds, `language-joined`, with 37 jobs:
+
+| | Without the shared build | With it |
+|---|---|---|
+| the tests | 283 min of machine time | 284 min |
+| the build of the package in the jobs | 63 min | 1 min, and 5 min for the job `build` |
+| the libraries, the downloads and the rest | 17 min | 20 min |
+| all jobs together | 363 min | 310 min |
+| from the start of the first job to the end of the last one | 31.9 min | 29.8 min |
+| the longest tests | 959 s | 691 s |
+| jobs with more than 10 minutes of tests | 4 | 3 |
+| the wait of a job for a machine | 186 s as the median, 925 s at most | 366 s and 804 s |
+| the same jobs alone on 20 machines, calculated | 27.1 min | 26.4 min |
+
+- **The gain is machine time, 15 % of it.** So the next entries wait less. One entry alone is not faster, because the tests wait 5.4 minutes for the job `build`. The estimate of 19 minutes forgot this wait, and it took the longest job
+  first. GitHub starts the jobs of a run in an order of its own: `language`, the first one of the list, began after 341 s.
+- **The prepared store is not in the shared build.** The job `build` needed 67 s for it, and all jobs waited. Only one job uses it, and this job made it again in 77 s. The probable cause is another processor. Without it, the tests start
+  about one minute earlier.
+- **The three long jobs** are `language` with 691 s, `library` with 662 s and the part of the test files with the prepared store and `servers` with 622 s. `language` and `library` have no parts. Their medians are 629 s and 582 s. The medians
+  of the next five entries decide if `language` gets parts.
+- **The general processor costs nothing.** One round of `language` on this machine needed 154.5 s with `x86-64-v3` and 154.9 s with the code for its own processor.
 
 **The libraries.** [install-libraries.sh](../../.github/install-libraries.sh) gives a try of the download 60 s, and the next try goes on with the files that are complete.
 
 **Rejected:**
 
+- **The first 20 jobs do not wait for the job `build`,** and make the package by themselves. An entry then ends about 3 minutes earlier, and needs about 44 minutes more machine time, which is most of the gain.
 - **A cache of GitHub in place of an artifact.** A cache belongs to a branch, and each entry of the queue has a branch of its own. So an entry finds only the cache of `main`, whose build is never the build of the entry.
 - **The times come from the logs of the jobs,** as part 3 planned it. Then the program reads the log of each job of the last runs, and finds its times in the text of the output. One small file for each run needs neither.
 - **The times of a pull request from another repository.** Its workflow can write any number, so the program takes only the artifacts of this repository.

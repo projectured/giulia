@@ -84,8 +84,8 @@ jobs:
       - name: The check of the documents
         run: julia test/DocumentationTest.jl
 
-  # One job makes the package, the server and the prepared store in the folder `build`, and each other job takes this folder. The keys of the machine code have the processor. So a
-  # job on another processor makes the server and the store again, and never uses code that its processor does not have.
+  # One job makes the package and the server in the folder `build`, and each other job takes this folder. The keys of the machine code have the processor. So a job on another
+  # processor makes the server again, and never uses code that its processor does not have.
   build:
     needs: documents
     if: ${{ !cancelled() && needs.documents.outputs.work != '' && needs.documents.outputs.work != '[]' }}

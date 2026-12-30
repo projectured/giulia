@@ -1,13 +1,13 @@
-# The seconds of each work for a run that finds no times of the last runs. share-work.jl reads this file. They are medians of nine runs, and nobody has to correct them.
+# The seconds of each work for a run that finds no times of the last runs. share-work.jl reads this file. They are medians of the runs of three days, and nobody has to correct them.
 again	140
 agents	135
 binder	229
 builds	372
 closures	249
-code	273
+code	359
 collect	261
-commands	177
-compiler	392
+commands	268
+compiler	488
 conditions	165
 exchange	104
 executable-tasks	47
@@ -22,22 +22,22 @@ histories	82
 instances	78
 keyword-lists	150
 kills	119
-language	416
+language	629
 late-code	89
-library	363
+library	582
 list-arguments	51
 list-rules	121
 loads	298
 memory	567
 merges	201
-names	87
+names	155
 numbers	50
 obstacles	103
 operations	146
 orders	271
 own-errors	65
 patterns	105
-printer	253
+printer	358
 prints	315
 program-merges	40
 programs	181
@@ -48,7 +48,7 @@ questions	875
 queues	50
 reached	110
 reached-edits	36
-reader	353
+reader	442
 repeats	79
 reports	241
 scopes	135
@@ -58,8 +58,8 @@ store	110
 structs	73
 tasks	153
 test-files	2732
-tests	85
+tests	163
 texts	131
 type-parameters	541
-types	235
+types	414
 work-orders	95

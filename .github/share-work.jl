@@ -2,8 +2,8 @@
 #
 #   julia .github/share-work.jl <folder of times> [test-files] <kind>...
 #
-# `test-files` stands for all test files, and each kind for a random comparison or for a comparison with stock Julia by commands. The output has a line for each job, and the
-# longest job comes first. A line has the works of the job, such as `proof:1/2 closures`, and `proof:1/2` is the first of two parts of its rounds.
+# `test-files` stands for all test files, and each kind for a random comparison or for a comparison with stock Julia by commands. The output has a line for each job, the
+# longest one first. GitHub does not start them in this order. A line has the works of the job, such as `proof:1/2 closures`, and `proof:1/2` is the first of two parts of its rounds.
 #
 # The folder has the times of the last runs, a file `<run>.tsv` for each one. Its lines are such as `proof	550`: the seconds of all parts of a work together. The median of the
 # last five times counts, so one slow machine changes nothing. A work without such a time has the one in `.github/times.tsv`, for example when GitHub gives no answer about the last

@@ -211,15 +211,15 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 
 A fault that only another machine shows would reach a user, such as a library that only one machine has. So GitHub runs the tests on a clean
 machine, with the newest official build of Julia 1.14 and only the needs that the [setup guide](setup-guide.md) names. The workflow is
-[tests.yml](../../.github/workflows/tests.yml). Its first job checks the documents and decides which tests the commit needs. The job `build` makes the package, the
-server and the prepared store one time ([prepare-build.jl](../../test/prepare-build.jl)), and each other job takes them. Then the jobs with the tests run at the same time.
+[tests.yml](../../.github/workflows/tests.yml). Its first job checks the documents and decides which tests the commit needs. The job `build` makes the package and
+the server one time ([prepare-build.jl](../../test/prepare-build.jl)), and each other job takes them. Then the jobs with the tests run at the same time.
 
 **A job has at most 10 minutes of tests.** [share-work.jl](../../.github/share-work.jl) shares the test files and the comparisons between the jobs. The name of a job says what it runs: `test-files:2/10` is the
 second of ten parts of the test files, and `proof:1/2 closures` is the first half of the rounds of `proof` and all of `closures`.
 
 - **The seconds of each work come from the last runs.** Each green run keeps them in a small file, the artifact `times`, and the median of the last five counts. So nobody corrects a table, and a new kind counts 100 s until its first green run.
   When GitHub gives no times, for example because it does not answer, the older ones in [times.tsv](../../.github/times.tsv) count.
-- **A job has about 5 minutes of tests, and at most 20 jobs run at a time.** An entry with more work gets 40 jobs, which fill two rounds, and the longest job starts first.
+- **A job has about 5 minutes of tests, and at most 20 jobs run at a time.** An entry with more work gets 40 jobs, which fill two rounds.
   An entry never has more than 40 jobs. The page of the run has a warning when the tests need more than 90 % of their time. Then the session whose land added the most makes its comparison cheaper.
 - A kind of [comparison/](#the-comparison-with-stock-julia-by-commands) has no parts, so it can need more than 10 minutes alone. The page of the run names the longest job.
 - GitHub ends a job after 30 minutes, because one machine can be two times slower than another one.
