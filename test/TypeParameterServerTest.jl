@@ -141,7 +141,7 @@ const NO_ORDER = "there is no method isless(Label, Label) for the order of two v
         @test !contains(ask("set"; input = reading), "\"with T = ")
         answer = ask("set"; input = "function test_numbers()\n    return read_items([1]) == 1\nend")
         @test [(slot, line, first(split(message, ": "))) for (slot, line, message) in get_warnings(answer) if startswith(message, "with ")] == [("read_items(Vector)", 3, "with T = Int")]
-        @test contains(answer, "{\"test\": \"test_numbers()\", \"error_in\": \"read_items(Vector) where {Int}\"}") && contains(ask("explain", "test_texts()"), "passed")
+        @test contains(answer, "{\"test\": \"test_numbers()\", \"error_in\": \"read_items(Vector)\"}") && contains(ask("explain", "test_texts()"), "passed")
         ask("show", "read_items"), ask("show", "test_numbers"), ask("explain", "test_numbers()")
         @test !contains(ask("delete", "test_numbers"), "\"with T = ")
         ask("rename", "get_largest", "find_largest"), ask("rename", "Box", "Case"), ask("rename", "Label", "Tag")
@@ -450,7 +450,7 @@ end
         @test contains(answer, "\"errors\": [{\"slot\": \"repeat_free(Any, Int)\", \"line\": 5, \"message\": \"$message\"}]")
         @test contains(ask("show", "repeat_free"), "\"errors\": [{\"line\": 5, \"message\": \"$message\"}]")
         @test contains(ask("show", "test_repeat"), "\"blocked_by\": \"repeat_free(Any, Int) where {Int}\"")
-        @test contains(ask("explain", "test_repeat()"), "test_repeat() can not run, because repeat_free(Any, Int) where {Int} has an error")
+        @test contains(ask("explain", "test_repeat()"), "test_repeat() can not run, because repeat_free(Any, Int) has an error")
         # A traced run shows a value with types inside each other.
         small, large = ask("explain", "test_small()"), ask("explain", "test_large()")
         @test contains(small, "\"outcome\": \"failed\"") && contains(large, "\"outcome\": \"stopped\", \"reason\": \"a call of grow(T, Int) with T = Box{Box{Box{Box{Box{Box{Box{Box{Int}}}}}}}}, which has more than 8 types")
@@ -492,7 +492,7 @@ end
         message = "with T = Nothing: again(Any) calls itself and has no written result type"
         @test contains(answer, "\"errors\": [{\"slot\": \"again(Any)\", \"line\": 2, \"message\": \"$message\"}]")
         @test contains(ask("show", "again"), "\"errors\": [{\"line\": 2, \"message\": \"$message\"}]")
-        @test contains(ask("explain", "test_again()"), "can not run, because again(Any) where {Nothing} has an error")
+        @test contains(ask("explain", "test_again()"), "can not run, because again(Any) has an error")
         # The same through a second method.
         answer = ask("set"; input = """
             function go(value::T) where {T}
@@ -562,7 +562,7 @@ end
                 """)
             message = "{\"slot\": \"walk(Any)\", \"line\": 2, \"message\": \"with T = Box{Int}: walk(Any) calls itself and has no written result type\"}"
             @test (caller, count("walk(Any) calls itself", answer), contains(answer, message)) == (caller, 1, true)
-            @test (caller, contains(ask("explain", "test_walk()"), "test_walk() can not run, because walk(Any) where {Box{Int}} has an error")) == (caller, true)
+            @test (caller, contains(ask("explain", "test_walk()"), "test_walk() can not run, because walk(Any) has an error")) == (caller, true)
         end
         # The circle goes through a call that selects its method when the program runs. `climb(value)` calls itself with a larger type each time.
         answer = ask("set"; input = """
@@ -607,7 +607,7 @@ end
         for method in ("measure(Any)", "measure(Int, Any)", "measure(Bool)")
             @test (method, contains(ask("show", method), "\"errors\": [], \"blocked_by\": \"measure\"")) == (method, true)
         end
-        @test ask("explain", "test_measure()") == "{\"error\": \"test_measure() can not run, because keeps measure has an error\"}\n"
+        @test ask("explain", "test_measure()") == "{\"error\": \"test_measure() can not run, because measure has an error\"}\n"
         ask("set"; input = "keeps(measure, reads_only)")
         @test contains(ask("test"), "\"passed\": 1, \"problems\": []")
     end
@@ -1331,6 +1331,98 @@ end
         plain = "struct Row\n    items::Vector{Int}\n    function Row(items::Vector{Int}, more::Int = 1)\n        return new(items)\n    end\nend\n"
         answer = ask("set", "--whole"; input = "# group main.gl\n" * plain * method)
         @test contains(answer, "Row has no type parameters") && !contains(answer, found)
+    end
+end
+
+# The name is that of a definition in the list of the errors: the first one in the order of the names that the test can reach.
+@testset "a blocked test names a definition with an error, in both servers" begin
+    row = "struct Item\n    size::Int\nend\nstruct Row{T}\n    items::Vector{T}\nend\nfunction open_it(value)::Any\n    return value\nend\n"
+    find_names(answer) = [String(found[1]) for found in eachmatch(r"\"error_in\": \"([^\"]*)\"", answer)]
+    cases = [
+        # The error is behind a default value of a method that calls itself and has no error.
+        ("find_second(Any, Any)", """
+            function find_first(x::T, y = find_second(x))::Int where {T}
+                before = find_first(Item(1))
+                return 1
+            end
+            function find_second(x::T, y = 1)::Any where {T}
+                return missing_function(x)
+            end
+            function test_name()
+                find_first(1)
+                return true
+            end
+            """),
+        # The small code that computes a default value.
+        ("find_first(Any, Int)", """
+            function find_first(x::T, y::Int = 1) where {T}
+                before = find_first(Item(1))
+                return 1
+            end
+            function test_name()
+                find_first(1)
+                return true
+            end
+            """),
+        # A general code, which only a call that selects its method reaches.
+        ("get_item(Row, Int)", """
+            keeps(get_item, no_outside_effect)
+            function get_item(row::Row{T}, place::Int)::Int where {T}
+                return row.items[place]
+            end
+            function test_name()
+                return get_item(open_it(Row([1, 2])), 2) == 2
+            end
+            """),
+        # Two definitions with an error. The first call is that of the second name.
+        ("draw_first()", """
+            function draw_first()::Int
+                return lost_first
+            end
+            function draw_second()::Int
+                return lost_second
+            end
+            function draw_both()
+                return draw_second() + draw_first()
+            end
+            function test_name()
+                return draw_both() == 1
+            end
+            """),
+        # A function with an error of its own does not run, so the test does not reach the first name.
+        ("draw_late()", """
+            function draw_first()::Int
+                return lost_first
+            end
+            function draw_late()::Int
+                return draw_first() + lost_late
+            end
+            function test_name()
+                return draw_late() == 1
+            end
+            """),
+        # The error of a struct, and one of a function with a later name.
+        ("Case", """
+            struct Case
+                size::Missing
+            end
+            function make_case()::Int
+                return length(Case[])
+            end
+            function test_name()
+                return make_case() + zero_of() == 1
+            end
+            function zero_of()::Int
+                return lost_zero
+            end
+            """),
+    ]
+    for (name, text) in cases
+        with_both_servers() do ask
+            answer = ask("set"; input = row * text)
+            @test find_names(answer) == [name] && contains(answer, "{\"slot\": \"$name\", \"line\": ")
+            @test find_names(ask("test")) == [name]
+        end
     end
 end
 

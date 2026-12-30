@@ -3057,8 +3057,14 @@ What the language has for open values then does the work: a field by its name, a
   - *The same for a value of a struct with a call (fault 100),* as in `chosen = open_it(Taker(2))` and `chosen(row)`. The repair of fault 177 covers it, except for a closure that makes the value, as in `chosen = () -> open_it(Taker(2))`. The
     search for the functions that reach an error stopped at the code of the closure, so the answer to the edit counted no blocked function, and the test ended with "a fault in the server". The code of a closure is a part of its function, so the
     search in the server (`list_made_callers`) goes on through it.
-  - *Open: the name in `error_in` (fault 57).* The tests of the faults 97 and 119 have two checks that fail, because the server in Giulia names a code that the compiler makes, as in `"error_in": "default get_item(Row) where {_}"`. The errors
-    themselves are right, and the same in a new program and after edits.
+  - *The name in `error_in` (fault 57)* was that of a code that the compiler makes, as in `"error_in": "default get_item(Row) where {_}"`, or that of a method without an error, when the method calls itself. Now both servers follow
+    proposal 6 of `the-compiler-names-all-and-never-picks-one.md`: the name is the first definition in the alphabet that has an error and that the test can reach. The list of the errors in the same answer has this name.
+    `find_error_definition` gives the definition for a slot, and `compute_obstacles` in the server and `find_obstacles` in `src/Program.jl` search from the definitions in the order of their names. The search from another definition ends at
+    a function with an error of its own, because no run passes this function. *Rejected:* search through such a function too. The compiler does not know each call of it, so the comparison `obstacles` found a branch that named another
+    definition than a new branch with the same text (seed 2009). The comparison now also checks that each name is in the list of the errors.
+  - *The cost of the repairs of the faults 100 and 57,* measured on 2026-12-30 with the source of the compiler, 1,000 more tests and 1,000 functions with a closure. An edit with an error in `combine_texts`, which blocks 3,627 functions,
+    needs 495.7 million instructions before, the same with the repair of fault 100, and 480.5 million with both. An edit with an error in the call of a struct, which blocks 2 functions, needs 794.5, 805.1 and 805.1 million. `CloneTest` needs
+    110 % of its limit in place of 94 % with the repair of fault 100, and the same with both, until git has a new seed.
   - *The source of the compiler calls no function that the compiler makes,* such as `==` of two arrays, because its own build knows only the slots of definitions. The build names such a call now.
   - *What the merge with the branch `tuples-of-each-length` must do,* from its session on 2026-12-24: `select_method` gives a function that throws the `MethodError` when no method fits, so `find_winner` gives -2 for
     two methods without a winner, and `stop_selection` is `write_selection_reason`. The number of the methods in a block is `methods[0] & (LANGUAGE_MARK - 1)`, and the bit 34 is `CALLED_MARK`. `Tuple` is an abstract
