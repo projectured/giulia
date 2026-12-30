@@ -3,7 +3,7 @@
 
 load_helpers("LibraryCalls")
 
-const COMPUTED_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl")
+const COMPUTED_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl")
 
 const COMPUTED_BODIES = [
     # The functions for each collection whose items a loop computes.
@@ -11,7 +11,7 @@ const COMPUTED_BODIES = [
     "return string(any(isodd, drop([1, 2], 1)), count(isodd, take(countfrom(), 5)), isempty(drop([1], 1)), 3 in flatten([[1], [3]]), maximum(length, partition([1, 2, 3], 2)), foldl(-, take(countfrom(2), 3)))",
     # The type of the items comes from the collection behind the loop, and it gives the sum of no items.
     "return string(eltype(take([1, 2], 1)), eltype(drop([2.5], 1)), eltype(flatten([[\"a\"]])), eltype(countfrom(1)), eltype(typeof(take(drop([true], 0), 1))), eltype(flatten(Any[1])), eltype(open_value(take([1], 1))))",
-    "return string(eltype(x for x in [1] if x > 1), eltype(x for x in [1]), sum(take(Int[], 2)), sum(flatten([Float64[]])), sum(x for x in drop([UInt8(3)], 1) if x > 1))",
+    "return string(eltype(x for x in [1] if x > 1), eltype(x for x in [1]), sum(take(Int[], 2)), sum(flatten([Float64[]])), sum(x for x in drop([UInt8(3)], 1) if x > 1), mapreduce(abs, +, take([1, -2, 3], 2)))",
     "return string(isempty((1, 2)), isempty(()), isempty(5), isempty('a'), isempty((a = 1,)), isempty(x for x in (1, 2.5)), isempty(x for x in (1, 2.5) if x > 3), isempty(x for x in 3), isempty(open_value(())))"]
 
 const COMPUTED_FUNCTIONS = """

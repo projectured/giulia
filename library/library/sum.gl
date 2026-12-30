@@ -33,9 +33,72 @@ function sum₈₂₆₅(change::F, items::A; init::Union{Nothing,Number} = noth
         A<:AbstractVector}
     if init !== nothing
         return add_to(change, items, init)
+    elseif length(items) == 0
+        return sum_no_items(change, items)
     end
-    check_not_empty(length(items))
     return add_part(change, items, 1, length(items))
+end
+
+# The items of each other value that a `for` loop takes, from the first one to the last one.
+function sum₈₂₆₅(change::F, items::I; init::Union{Nothing,Number} = nothing)::Any where {F, I}
+    total::Any = init
+    is_empty = init === nothing
+    for item in items
+        if is_empty
+            total = widen_number(change(item))
+            is_empty = false
+        else
+            total = add_numbers(total, change(item))
+        end
+    end
+    if is_empty
+        return sum_no_items(change, items)
+    end
+    return total
+end
+
+function sum₈₂₆₅(items::I; init::Union{Nothing,Number} = nothing)::Any where {I}
+    total::Any = init
+    is_empty = init === nothing
+    for item in items
+        if is_empty
+            total = widen_number(item)
+            is_empty = false
+        else
+            total = add_numbers(total, item)
+        end
+    end
+    if is_empty
+        return sum_no_items(identity, items)
+    end
+    return total
+end
+
+# The sum when there is no item. It needs the number 0 of the type of the results, which only these functions have in Julia, and `abs` and `abs2` do not change it. For another value than
+# a list, a set or the values of a dictionary, the type of the items is `Any`, which has no such number.
+function sum_no_items₉₆₃₄(change::C,
+                          items::I)::Any where {C<:Union{typeof(abs2),typeof(abs),typeof(identity)},
+                                                I}
+    if items isa Union{AbstractSet,AbstractVector,ValueIterator}
+        return find_zero(eltype(items))
+    elseif items isa Tuple
+        check_not_empty(0)
+    end
+    return find_exact_zero(Any)
+end
+
+function sum_no_items₉₆₃₄(change::C, items::I)::Any where {C, I}
+    check_not_empty(0)
+    return nothing
+end
+
+# The number 0 with exactly this type, where `find_zero` gives the type of a sum. A type that is no number has it only when the program writes a method, so the run looks for the method, and a missing one is a `MethodError`.
+function find_exact_zero₉₆₃₅(::Type{N}) where {N<:Number}
+    return zero(N)
+end
+
+function find_exact_zero₉₆₃₅(kind::Type)
+    return zero(kind)
 end
 
 function sum₈₂₆₅(items::Tuple)::Any

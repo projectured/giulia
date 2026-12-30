@@ -1,4 +1,4 @@
-# The functions of the library that take a type: `typemax`, `typemin`, `zero`, `ceil(Int, x)`, `floor(Int, x)`, `eltype`, `keytype`, `valtype`, `ndims`, `sizeof` and `unsigned`, and those whose result has a type that
+# The functions of the library that take a type: `typemax`, `typemin`, `zero`, `ceil(Int, x)`, `floor(Int, x)`, `eltype`, `keytype`, `valtype`, `ndims`, `sizeof`, `one`, `float`, `bswap` and `unsigned`, and those whose result has a type that
 # the arguments decide: `oftype` and `prod`. The program calls each one with a type of the text and with a type that only the run knows, and stock Julia runs the same program with its own functions.
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "LibraryCalls")
@@ -134,13 +134,16 @@ const KEYED_VALUES = ["Dict(\"a\" => 1.5)", "IdDict{Any,Int}()", "[1, 2]", "Any[
 const DIMENSION_VALUES = ["[1]", "Row([1.5])", "1:0", "3", "2.5", "true", "UInt8(3)", "'c'", "Vector{Int}", "Row{Int}", "AbstractMatrix{Bool}", "Int", "Real", "Char"]
 const WHOLE_TYPES = ["Int8", "Int16", "Int32", "Int", "UInt8", "UInt16", "UInt32", "UInt64"]
 const WHOLE_NUMBERS = [[string(type, "(", number, ")") for type in WHOLE_TYPES for number in (0, 1, 100)]; "Int8(-128)"; "Int16(-32768)"; "Int32(-2147483648)"; "typemin(Int)"; "typemax(Int)"; "true"; "false"]
+const GENERAL_TYPES = ["Number", "Real", "Integer", "Signed", "Unsigned", "AbstractFloat"]
+const FLOAT_VALUES = ["2.5", "-0.0", "0.0 / 0.0", "Float32(1.5)", "Float64", "Float32", "Bool"]
 const FACTOR_LISTS = ["Int[]", "Int32[]", "UInt8[]", "Bool[]", "[7]", "Int32[7]", "UInt8[7]", "Int8[-7]", "UInt16[9]", "[true]", "[2, 3, -4]", "Int8[100, 100, -100]", "Int16[30000, 30000]", "Int32[2000000000, 2, 3]", "UInt8[200, 200]",
                       "UInt32[4000000000, 4000000000, 3]", "[true, true]", "[true, false]", "[4611686018427387904, 2, 3]", "collect(1:30)", "1:12", "Row([5, 6])", "fill(3, 2000)", "(4,)", "(UInt8(4),)", "(true,)", "(2, 3)", "(-2, UInt8(3))", "(UInt8(200), Int32(3))",
                       "(Int32(2000000000), Int32(4))", "(true, Int8(100), Int8(100))", "(true, true)", "(1.5, 2, true)", "(2, 1.5)", "()"]
 # Three factors for each pair of types: the first product has one of each type, and the second one has the result of the first one.
 const FACTOR_PAIRS = ["($first, $second, $second)" for first in ["$type(100)" for type in WHOLE_TYPES] ∪ ["true", "Float32(1.5)", "2.5"] for second in ["$type(101)" for type in WHOLE_TYPES] ∪ ["false", "Float32(0.5)", "-3.25"]]
 const VALUE_CALLS = [write_both_calls("keytype", KEYED_VALUES); write_both_calls("valtype", KEYED_VALUES); write_both_calls("ndims", DIMENSION_VALUES); write_both_calls("sizeof", [WHOLE_TYPES; "Bool"; "Char"; "Float32"; "Float64"; "[1, 2]"; "UInt8[]"; "UInt8[1, 2, 3]"; "['a']"; "[true, false]"; "[1.5]"]); write_both_calls("unsigned", [WHOLE_NUMBERS; WHOLE_TYPES; "Bool"]);
-                     write_both_calls("isone", [WHOLE_NUMBERS; "1.0"; "1.5"; "0.0 / 0.0"; "Float32(1)"]); write_both_calls("prod", FACTOR_LISTS); ["prod(open_value($factors))" for factors in FACTOR_PAIRS];
+                     write_both_calls("isone", [WHOLE_NUMBERS; "1.0"; "1.5"; "0.0 / 0.0"; "Float32(1)"]); write_both_calls("prod", FACTOR_LISTS);
+                     write_both_calls("zero", [WHOLE_NUMBERS; WHOLE_TYPES; GENERAL_TYPES; FLOAT_VALUES]); write_both_calls("one", [WHOLE_NUMBERS; WHOLE_TYPES; GENERAL_TYPES; FLOAT_VALUES; "\"ab\""; "String"]); write_both_calls("float", [WHOLE_NUMBERS; WHOLE_TYPES; FLOAT_VALUES]); write_both_calls("bswap", WHOLE_NUMBERS); ["prod(open_value($factors))" for factors in FACTOR_PAIRS];
                      ["oftype($first, $second)" for (one, other) in ("3" => "2.0", "3" => "true", "3" => "UInt8(7)", "2.5" => "300", "UInt8(1)" => "7", "Int32(1)" => "-1", "\"b\"" => "\"a\"", "Any[1]" => "[1]", "[1.5]" => "[2]")
                       for (first, second) in ((one, other), ("open_value($one)", "open_value($other)"))]]
 # Each of these calls throws. Stock Julia writes the methods that it has into the next lines of the text of a `MethodError`.
