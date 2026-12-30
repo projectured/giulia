@@ -6099,11 +6099,25 @@ function check_empty_fields!(checker::FunctionChecker, node::Node, name::Int, la
     return true
 end
 
+# Whether the text of `new` in a method of `Array` says a number of dimensions whose arrays are structs. An array with one dimension is a `Vector`, which has no fields.
+function check_new_dimensions!(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    type = find_new_name(checker, node)
+    if !is_array_type(names, type) && (get_type_name(names, type) != NAME_ARRAY || !has_open_dimensions(names, type) && !names_unknown_type(names, get_type_arguments(names, type)[2]))
+        return true
+    end
+    add_check_error!(checker, node, "`new` in a method of `Array` needs a whole number other than 1 for the dimensions, as in `new{T,2}(items, size)`; `Vector{T}(undef, count)` makes an array with one dimension")
+    return false
+end
+
 # `new(...)` in a method of a struct makes a value of the struct from its fields, and `new{T}(...)` a value of `Box{T}` in a method of `Box`. It can leave the last fields
 # empty.
 function find_new_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
+    if !checker.is_request && checker.tree.name != 0 && !check_new_dimensions!(checker, node)
+        return 0
+    end
     if !checker.is_request && checker.tree.name != 0 && is_struct(ask_tree(program, checker.tree.name)) && is_run_type(checker, find_new_name(checker, node))
         return find_run_struct_type!(checker, node, find_new_name(checker, node))
     end

@@ -5253,6 +5253,18 @@ function test_checker_finds_the_errors_of_inner_methods()
         make_error_case("function f()\n return new(1)\nend", "f()", 2, "`new` makes a value only in a method of a struct")]) == ""
 end
 
+# A method of `Array` makes the struct of an array with a known number of dimensions. An array with one dimension is a `Vector`, which has no fields.
+function test_checker_needs_the_dimensions_of_a_new_array()
+    fault = "`new` in a method of `Array` needs a whole number other than 1 for the dimensions, as in `new{T,2}(items, size)`; `Vector{T}(undef, count)` makes an array with one dimension"
+    grid = "struct Init end\nfunction Base.Array{T,2}(init::Init, items::Vector{T}, size::Tuple{Int,Int}) where {T}\n return "
+    return find_first_wrong_case([
+        make_valid_case(combine_texts([grid, "new{T,2}(items, size)\nend\nfunction f()\n return Array{Int,2}(Init(), [1], (1, 1))\nend"])),
+        make_valid_case(combine_texts([grid, "new(items, size)\nend\nfunction f()\n return Array{Int,2}(Init(), [1], (1, 1))\nend"])),
+        make_error_case(combine_texts([grid, "new{T,1}(items, size)\nend"]), "Matrix{#1}(Init, Vector{#1}, Tuple{Int,Int})", 2, fault),
+        make_error_case("struct Init end\nfunction Base.Array{T,N}(init::Init, items::Vector{T}, size::Tuple{Vararg{Int,N}}) where {T,N}\n return new{T,N}(items, size)\nend",
+                        "Array{#1,#2}(Init, Vector{#1}, Tuple{Vararg{Int,#2}})", 2, fault)]) == ""
+end
+
 # `new` can leave the last fields empty. In a struct that can not change, no such field can be or hold an address.
 function test_checker_takes_a_call_of_new_with_fewer_values()
     label = "struct Label\n text::String\nend\n"
