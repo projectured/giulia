@@ -36,6 +36,7 @@ Each repair is one commit with a test that fails without it.
 | 369 | `C{Vector{Int}}` was a function value when `C` has no type parameters and a constructor `C{P}(x)`. A test then ended with "a fault in the server". | the value has an error that names the reason |
 | 374 | a call with a list had no value when a method of another callable struct only throws | the made tree counts a method that never comes back as one with a value |
 | 377 | a refused method for `Type{Int}` did not block the call `registry[Int]`, which then ran another method | a refused method that can take the values blocks the call |
+| 381 | `giulia compare --names` called a definition changed when only the order of the types in a stored union differs | `has_other_words` compares the two printed texts there |
 | 379 | `pair isa Tuple{Int,Int}` with a part `Union{Int,Nothing}` stopped the server with "the index 0 is outside" | an open part has only the test for an open type |
 
 ## 3. The checks
@@ -46,7 +47,8 @@ Each repair is one commit with a test that fails without it.
 - [x] The rule of 362 against `Base.morespecific` of stock Julia: 1,164 pairs of a union and a type, all equal.
 - [x] The near files of the eleven repairs together: 21 files with the first ten, 5,419 checks, and the 10 files that the repair of fault 100 reaches, 4,268 checks. The comparisons `obstacles` with seeds 1 to 3 and
   `histories` with seeds 1 and 2 have no difference.
-- [ ] The later commits of two other sessions: a correction of fault 374 (a method with a default value counts as one that never comes back only when each method that the call can select never comes back), and the
-  repair of fault 381, which the user approved on 2026-12-30, 10:46, "Land all and push". Each comes with its near files.
+- [ ] The later commits of two other sessions are merged: a correction of fault 374 (77e73f9ff: a call with a default value has a certain end only when each method that it can select has it), and the repair of fault
+  381 (2bd535854), which the user approved on 2026-12-30, 10:46, "Land all and push". The near files of both passed on their branches. `ListCallServerTest` and `CompareTest` run again after the merge of `main`.
+- [ ] A new seed. The repair of fault 100 adds a function to the server, so `CloneTest` uses 110 % of its limit with the old seed, and 94 % before the repair.
 - [ ] One seed on `main` with the branches before this land, all tests, and the exact measures against the record of `main`.
 - [ ] The number of the calls in the converted ProjecturEd and IDE that the repairs of 362 and 377 stop. A search in the text found none for 377.
