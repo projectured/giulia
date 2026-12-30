@@ -33,6 +33,8 @@ const TEXT_BEFORE_FIELD = r"\"[ \t]+(#=.*?=#[ \t]*)?[\w\"]"
 # Behind `!` or `-`, Julia reads a quoted operator and the name after it as a product: `!:.size` is `(!:.) * size`. In the language, a product has its `*`, so the value ends before the name.
 const NAME_BEHIND_QUOTED_OPERATOR = r"[!-]\s*:(\.\.?|[-+*/÷%∘<>=!&|^~]+)(?=[\p{L}_])"
 const VALUE_ENDS_BEFORE_NAME = r"^(a new line or `;` is missing between two statements|(`,` or )?`\)` is missing|`:[^\w\s]+[\p{L}_].*`: this is not in the language)$"s
+# In `if found && :!g(found)`, Julia ends the condition behind the quoted operator, and `g(found)` is the first statement of the block. In the language, a new line or a `;` ends a condition.
+const CALL_BEHIND_QUOTED_OPERATOR = r"^`(:(?:\.\.?|[-+*/÷%∘<>=!&|^~]+)[\p{L}_][\w!]*\().*`: this is not in the language$"s
 
 # A variable can have the name of a question, and a call of it then calls this variable. The parser of Julia does not know the variables, so its tree has
 # the question.
@@ -66,6 +68,12 @@ const ENCLOSED_DEFINITION = r"^`\(.*the top level holds only"s
 # Some of these definitions get another message, because their first word is no value.
 const ENCLOSED_DEFINITION_TEXT = r"\((\s|#[^\n]*\n)*(const|mutable\s+struct|abstract\s+type)\b"
 
+"Whether each message is about a quoted operator at the end of a condition, with a call behind it in the same line."
+function ends_with_quoted_operator(text, messages)
+    calls = [match(CALL_BEHIND_QUOTED_OPERATOR, message) for message in messages]
+    return !isempty(calls) && all(call -> call !== nothing && any(line -> occursin(r"\b(if|elseif|while)\b", first(split(line, call[1]))) && occursin(call[1], line), split(text, '\n')), calls)
+end
+
 is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages) ||
                               any(message -> occursin(CALLED_SYMBOL, message) && endswith(message, "this is not in the language"), messages) ||
                               any(message -> occursin(ENCLOSED_DEFINITION, message), messages) || occursin(ENCLOSED_DEFINITION_TEXT, text) ||
@@ -74,7 +82,8 @@ is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> o
                               occursin(CONDITION_WITHOUT_LEVEL, text) && any(contains("a value is missing before `)`"), messages) ||
                               occursin(DECLARATION_WITH_SEMICOLON, text) && any(contains("is missing in a `declares`"), messages) ||
                               occursin(TEXT_BEFORE_FIELD, text) && any(contains("is missing between two statements"), messages) ||
-                              occursin(NAME_BEHIND_QUOTED_OPERATOR, text) && any(contains(VALUE_ENDS_BEFORE_NAME), messages)
+                              occursin(NAME_BEHIND_QUOTED_OPERATOR, text) && any(contains(VALUE_ENDS_BEFORE_NAME), messages) ||
+                              ends_with_quoted_operator(text, messages)
 find_messages(text) = Compiler.read_definitions(text, Compiler.make_names()).error_messages
 
 """
@@ -189,6 +198,9 @@ has_same_description(text, printed) = any((false, true)) do has_local_functions
     return describe(text) == describe(printed)
 end
 
+# The compiler knows these macros of Julia, so their code is code of the function around them. Julia writes a text above a definition as a call of `@doc`.
+const LANGUAGE_MACROS = [GlobalRef(Core, Symbol("@doc")); map(Symbol, ["@async", "@inline", "@inbounds", "@noinline", "@nospecialize", "@simd"])]
+
 "The words `function` and the signs `=` of the functions with a name in code for a macro, in the tree of the parser of Julia. The order of the values in a call can change, so the words are in the order of the alphabet."
 list_function_forms(text) = sort!(add_function_forms!(String[], Meta.parseall(text), false))
 
@@ -196,7 +208,7 @@ function add_function_forms!(forms, value, is_in_macro_code)
     value isa QuoteNode && return add_function_forms!(forms, value.value, true)
     value isa Expr || return forms
     # The value of a `$` is code of the function around the `quote`.
-    is_in_macro_code = value.head !== :$ && (is_in_macro_code || value.head in (:quote, :macrocall))
+    is_in_macro_code = value.head !== :$ && (is_in_macro_code || value.head === :quote || value.head === :macrocall && !(value.args[1] in LANGUAGE_MACROS))
     if is_in_macro_code && value.head in (:(=), :function) && length(value.args) == 2
         head = value.args[1]
         while Meta.isexpr(head, (:where, :(::)))
