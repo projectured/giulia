@@ -76,12 +76,13 @@ function copy_inner₉₀₆₀(value::T, copies::IdDict{Any,Any})::T where {T}
 end
 
 # The method for each value without a method of its own: a struct, an exception or a closure. No constructor runs. A program can write a method for its own struct,
-# which takes an `IdDict` too. A struct that can change goes into `copies` before its fields, so a value that holds itself has a copy that holds itself.
+# which takes an `IdDict` too. A struct that can change goes into `copies` before its fields, so a value that holds itself has a copy that holds itself. The fields of a
+# matrix never change, and the list of its elements goes into `copies`.
 function deepcopy_internal₈₇₈₆(value, copies::IdDict)
     known = copies::IdDict{Any,Any}
     if isbits(value)
         return value
-    elseif ismutable(value)
+    elseif ismutable(value) && !(value isa Array)
         if haskey(known, value)
             return known[value]
         end

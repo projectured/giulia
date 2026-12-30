@@ -377,6 +377,8 @@ function check_list_places₇₂₁₆(items::A, places::R)::Nothing where {A<:A
     return nothing
 end
 
+function get_named_places₇₂₁₇ end
+
 # The places in a `BoundsError`. Its text in Julia writes the places of a list as `1:3`.
 function get_named_places₇₂₁₇(places::P)::P where {P<:AbstractVector{Int}}
     return places

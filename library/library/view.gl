@@ -6,6 +6,8 @@ struct SubArray₈₈₉₆{T, P, I} <: AbstractVector{T}
     indices₈₈₉₉::I
 end
 
+function view₈₈₉₇ end
+
 function view₈₈₉₇(items::P, places::I)::SubArray{T,P,I} where {T, P<:AbstractVector{T},
         I<:AbstractVector{Int}}
     checkbounds(items, places)

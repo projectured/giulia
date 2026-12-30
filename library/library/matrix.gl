@@ -1,0 +1,947 @@
+# Arrays with two dimensions. `Matrix{T}` is a struct that the compiler knows, with the elements column after column and the size.
+
+# An exception for lists and matrices whose sizes do not fit.
+struct DimensionMismatch₉₆₆₁ <: Exception
+    msg₉₆₉₃::AbstractString
+end
+
+function Base.showerror(io::IO, exception::DimensionMismatch)::Nothing
+    print(io, "DimensionMismatch: ", exception.msg)
+    return nothing
+end
+
+# The value `undef`, for a new array whose elements have no value yet.
+struct UndefInitializer₉₆₆₂
+end
+
+const undef₉₆₆₃ = UndefInitializer()
+
+# The elements that a new array takes without a copy.
+struct ArrayItems₉₆₆₄{T}
+    items₉₆₉₄::Vector{T}
+end
+
+# The count of the elements of a matrix with a size.
+function count_elements₉₆₆₅(size::Tuple{Int,Int})::Int
+    height, width = size
+    if height < 0 || width < 0 || height > 0 && width > typemax(Int) ÷ height
+        throw(ArgumentError("invalid Array dimensions"))
+    end
+    return height * width
+end
+
+function Base.Array{T,2}(::UndefInitializer, size::Tuple{Int,Int}) where {T}
+    return new{T,2}(Vector{T}(undef, count_elements(size)), size)
+end
+
+function Base.Array{T,2}(::UndefInitializer, height::Int, width::Int) where {T}
+    return Matrix{T}(undef, (height, width))
+end
+
+# A copy of a matrix, with the type `T` of the elements.
+function Base.Array{T,2}(matrix::A) where {T, A<:AbstractMatrix}
+    result = Matrix{T}(undef, size(matrix))
+    for place in 1:length(matrix)
+        result[place] = matrix[place]
+    end
+    return result
+end
+
+function Base.Array{T,2}(held::ArrayItems{T}, size::Tuple{Int,Int}) where {T}
+    return new{T,2}(held.items, size)
+end
+
+# ------------------------------------------------------------------------------------------------------------- the size
+function size₇₁₇₂(matrix::Matrix{T})::Tuple{Int,Int} where {T}
+    return matrix.size
+end
+
+function size₇₁₇₂(matrix::A, dimension::Int)::Int where {A<:AbstractMatrix}
+    if dimension > 2
+        return 1
+    end
+    return size(matrix)[dimension]
+end
+
+function Base.length(matrix::A)::Int where {A<:AbstractMatrix}
+    height, width = size(matrix)
+    return height * width
+end
+
+function eltype₇₁₉₃(::Type{A})::Type where {T, A<:AbstractMatrix{T}}
+    return T
+end
+
+function eltype₇₁₉₃(items::A)::Type where {T, A<:AbstractMatrix{T}}
+    return T
+end
+
+function isempty₆(matrix::A)::Bool where {A<:AbstractMatrix}
+    return length(matrix) == 0
+end
+
+function axes₉₆₆₆(items::A)::Tuple{OneTo{Int}} where {A<:AbstractVector}
+    return (OneTo(length(items)),)
+end
+
+function axes₉₆₆₆(matrix::A)::Tuple{OneTo{Int},OneTo{Int}} where {A<:AbstractMatrix}
+    height, width = size(matrix)
+    return (OneTo(height), OneTo(width))
+end
+
+function axes₉₆₆₆(items::A, dimension::Int)::OneTo{Int} where {A<:AbstractVector}
+    if dimension > 1
+        return OneTo(1)
+    end
+    return axes(items)[dimension]
+end
+
+function axes₉₆₆₆(matrix::A, dimension::Int)::OneTo{Int} where {A<:AbstractMatrix}
+    if dimension > 2
+        return OneTo(1)
+    end
+    return axes(matrix)[dimension]
+end
+
+function Base.eachindex(matrix::Matrix{T})::OneTo{Int} where {T}
+    return OneTo(length(matrix.items))
+end
+
+function Base.lastindex(matrix::A)::Int where {A<:AbstractMatrix}
+    return length(matrix)
+end
+
+function Base.lastindex(matrix::A, dimension::Int)::Int where {A<:AbstractMatrix}
+    return size(matrix, dimension)
+end
+
+# ------------------------------------------------------------------------------------------------------------- one element
+function Base.getindex(matrix::Matrix{T}, row::Int, column::Int)::T where {T}
+    height, width = matrix.size
+    if row < 1 || row > height || column < 1 || column > width
+        throw(BoundsError(matrix, (row, column)))
+    end
+    return matrix.items[(column - 1) * height + row]
+end
+
+function Base.getindex(matrix::Matrix{T}, place::Int)::T where {T}
+    if place < 1 || place > length(matrix.items)
+        throw(BoundsError(matrix, (place,)))
+    end
+    return matrix.items[place]
+end
+
+# The row and the column of a place, column after column.
+function find_row_and_column₉₆₆₇(matrix::A, place::Int)::Tuple{Int,Int} where {A<:AbstractMatrix}
+    height, width = size(matrix)
+    if place < 1 || place > height * width
+        throw(BoundsError(matrix, (place,)))
+    end
+    return ((place - 1) % height + 1, (place - 1) ÷ height + 1)
+end
+
+function Base.getindex(matrix::A, place::Int)::T where {T, A<:AbstractMatrix{T}}
+    row, column = find_row_and_column(matrix, place)
+    return matrix[row, column]
+end
+
+# As in Julia, an item that does not fit the type stops the write before a place outside does.
+function Base.setindex!(matrix::Matrix{T}, item::T, row::Int, column::Int)::Matrix{T} where {T}
+    height, width = matrix.size
+    if row < 1 || row > height || column < 1 || column > width
+        throw(BoundsError(matrix, (row, column)))
+    end
+    matrix.items[(column - 1) * height + row] = item
+    return matrix
+end
+
+function Base.setindex!(matrix::Matrix{T}, item::T, place::Int)::Matrix{T} where {T}
+    if place < 1 || place > length(matrix.items)
+        throw(BoundsError(matrix, (place,)))
+    end
+    matrix.items[place] = item
+    return matrix
+end
+
+# An item of another type is converted before the test of the place, as in Julia.
+function Base.setindex!(matrix::Matrix{T}, item::S, row::Int, column::Int)::Matrix{T} where {T, S}
+    matrix[row, column] = convert(T, item)
+    return matrix
+end
+
+function Base.setindex!(matrix::Matrix{T}, item::S, place::Int)::Matrix{T} where {T, S}
+    matrix[place] = convert(T, item)
+    return matrix
+end
+
+function Base.setindex!(matrix::A, item::S, place::Int)::A where {S, A<:AbstractMatrix}
+    row, column = find_row_and_column(matrix, place)
+    matrix[row, column] = item
+    return matrix
+end
+
+function Base.iterate(matrix::A, place::Int = 1)::Union{Nothing,Tuple{T,Int}} where {T,
+        A<:AbstractMatrix{T}}
+    if place > length(matrix)
+        return nothing
+    end
+    return (matrix[place], place + 1)
+end
+
+# ------------------------------------------------------------------------------------------------------------- rows, columns and lists of places
+#
+# The places that an index means in a list with a count of places: `:` is each one.
+function find_places₉₆₆₈(count::Int, places::Colon)::UnitRange{Int}
+    return 1:count
+end
+
+function find_places₉₆₆₈(count::Int, places::P)::P where {P<:AbstractVector{Int}}
+    return places
+end
+
+function has_places₉₆₆₉(count::Int, place::Int)::Bool
+    return place >= 1 && place <= count
+end
+
+function has_places₉₆₆₉(count::Int, places::R)::Bool where {R<:AbstractRange{Int}}
+    return isempty(places) ||
+           first(places) >= 1 && first(places) <= count && last(places) >= 1 &&
+           last(places) <= count
+end
+
+function has_places₉₆₆₉(count::Int, places::P)::Bool where {P<:AbstractVector{Int}}
+    for place in places
+        if place < 1 || place > count
+            return false
+        end
+    end
+    return true
+end
+
+function get_named_places₇₂₁₇(place::Int)::Int
+    return place
+end
+
+# Check that a matrix has each place of an index for the rows and of one for the columns.
+function check_matrix_places₉₆₇₀(matrix::A, rows::I, columns::J)::Nothing where {A<:AbstractMatrix,
+        I, J}
+    height, width = size(matrix)
+    if !has_places(height, rows) || !has_places(width, columns)
+        throw(BoundsError(matrix, (get_named_places(rows), get_named_places(columns))))
+    end
+    return nothing
+end
+
+function check_array_places₉₆₇₁(items::A, places::P)::Nothing where {A<:AbstractArray, P}
+    if !has_places(length(items), places)
+        throw(BoundsError(items, (get_named_places(places),)))
+    end
+    return nothing
+end
+
+function check_read_places₉₆₇₂(matrix::A, places::P)::Nothing where {A<:AbstractMatrix, P}
+    return check_array_places(matrix, places)
+end
+
+# Julia reads the places of such a range one after the other, so the error names the first place outside, which the read of this place finds.
+function check_read_places₉₆₇₂(matrix::Matrix{T}, places::StepRange{Int,Int})::Nothing where {T}
+    return nothing
+end
+
+# A part of a column, as `matrix[:, 1]`.
+function Base.getindex(matrix::A, rows::I, column::Int)::Vector{T} where {T, A<:AbstractMatrix{T},
+        I<:Union{AbstractVector{Int},Colon}}
+    places = find_places(size(matrix, 1), rows)
+    check_matrix_places(matrix, places, column)
+    result = Vector{T}(undef, length(places))
+    index = 0
+    for row in places
+        index = index + 1
+        result[index] = matrix[row, column]
+    end
+    return result
+end
+
+# A part of a row, as `matrix[1, :]`.
+function Base.getindex(matrix::A, row::Int, columns::J)::Vector{T} where {T, A<:AbstractMatrix{T},
+        J<:Union{AbstractVector{Int},Colon}}
+    places = find_places(size(matrix, 2), columns)
+    check_matrix_places(matrix, row, places)
+    result = Vector{T}(undef, length(places))
+    index = 0
+    for column in places
+        index = index + 1
+        result[index] = matrix[row, column]
+    end
+    return result
+end
+
+# Some rows of some columns, as `matrix[1:2, :]`.
+function Base.getindex(matrix::A, rows::I, columns::J)::Matrix{T} where {T, A<:AbstractMatrix{T},
+        I<:Union{AbstractVector{Int},Colon}, J<:Union{AbstractVector{Int},Colon}}
+    height, width = size(matrix)
+    row_places = find_places(height, rows)
+    column_places = find_places(width, columns)
+    check_matrix_places(matrix, row_places, column_places)
+    result = Matrix{T}(undef, length(row_places), length(column_places))
+    index = 0
+    for column in column_places, row in row_places
+        index = index + 1
+        result[index] = matrix[row, column]
+    end
+    return result
+end
+
+# The elements at some places, column after column, as `matrix[:]` and `matrix[1:3]`.
+function Base.getindex(matrix::A, places::P)::Vector{T} where {T, A<:AbstractMatrix{T},
+        P<:Union{AbstractVector{Int},Colon}}
+    found = find_places(length(matrix), places)
+    check_read_places(matrix, found)
+    result = Vector{T}(undef, length(found))
+    index = 0
+    for place in found
+        index = index + 1
+        result[index] = matrix[place]
+    end
+    return result
+end
+
+# A new list with all items of a list, and a range gives a range.
+function Base.getindex(items::A, places::Colon) where {A<:AbstractVector}
+    return items[1:length(items)]
+end
+
+# The items or the places for a write into a target. A list can be the target itself, or the target can be a view of it. Then the write needs a copy, because it changes the list.
+# A `Matrix` holds its elements alone, and a range changes with no write.
+function get_own_items₉₆₇₃(target::Vector{T}, items::Vector{T})::Vector{T} where {T}
+    return target === items ? copy(items) : items
+end
+
+function get_own_items₉₆₇₃(target::Vector{T}, items::Vector{S})::Vector{S} where {T, S}
+    return items
+end
+
+function get_own_items₉₆₇₃(target::Matrix{T}, items::Vector{S})::Vector{S} where {T, S}
+    return items
+end
+
+function get_own_items₉₆₇₃(target::A, items::R)::R where {A<:AbstractArray, R<:AbstractRange}
+    return items
+end
+
+function get_own_items₉₆₇₃(target::A, items::X)::Vector{T} where {A<:AbstractArray, T,
+        X<:AbstractArray{T}}
+    result = Vector{T}(undef, length(items))
+    for place in 1:length(items)
+        result[place] = items[place]
+    end
+    return result
+end
+
+function check_written_count₉₆₇₄(items::A, count::Int)::Nothing where {A<:AbstractArray}
+    if length(items) != count
+        throw(DimensionMismatch(string("tried to assign ", length(items), " elements to ", count,
+                                       " destinations")))
+    end
+    return nothing
+end
+
+# Check the places and the count of the items of a write. When both are wrong, the error is the one of Julia: a `Vector` and a `Matrix` check the count first, but not for the copy of an
+# array with the same type of elements to places that follow one another.
+function check_written_places₉₆₇₅(target::A, items::X, places::P)::Nothing where {A<:AbstractArray,
+        X<:AbstractArray, P}
+    check_array_places(target, places)
+    check_written_count(items, length(places))
+    return nothing
+end
+
+function check_written_places₉₆₇₅(target::Array{T,N}, items::X, places::P)::Nothing where {T, N,
+        X<:AbstractArray, P}
+    check_written_count(items, length(places))
+    check_array_places(target, places)
+    return nothing
+end
+
+function check_written_places₉₆₇₅(target::Array{T,N}, items::Array{T,M},
+                                  places::P)::Nothing where {T, N, M, P<:AbstractUnitRange{Int}}
+    check_array_places(target, places)
+    check_written_count(items, length(places))
+    return nothing
+end
+
+# The items of a list fill the columns one after the other. A matrix must have the same size.
+function check_written_shape₉₆₇₆(items::A, height::Int,
+                                 width::Int)::Nothing where {A<:AbstractVector}
+    if length(items) != height * width
+        stop_at_shape(string(length(items), "-element"), height, width)
+    end
+    return nothing
+end
+
+function check_written_shape₉₆₇₆(items::A, height::Int,
+                                 width::Int)::Nothing where {A<:AbstractMatrix}
+    if size(items) != (height, width)
+        stop_at_shape(string(size(items, 1), "×", size(items, 2)), height, width)
+    end
+    return nothing
+end
+
+function stop_at_shape₉₆₇₇(text::String, height::Int, width::Int)::Nothing
+    throw(DimensionMismatch(string("tried to assign ", text, " array to ", height, "×", width,
+                                   " destination")))
+end
+
+function stop_at_one_item₉₆₇₈()::Nothing
+    throw(ArgumentError("indexed assignment with a single value to possibly many locations is not supported; perhaps use broadcasting `.=` instead?"))
+end
+
+function Base.setindex!(matrix::A, items::X, rows::I, column::Int)::A where {A<:AbstractMatrix,
+        X<:AbstractArray, I<:Union{AbstractVector{Int},Colon}}
+    places = find_places(size(matrix, 1), rows)
+    check_matrix_places(matrix, places, column)
+    check_written_count(items, length(places))
+    written = get_own_items(matrix, items)
+    index = 0
+    for row in places
+        index = index + 1
+        matrix[row, column] = written[index]
+    end
+    return matrix
+end
+
+function Base.setindex!(matrix::A, item::S, rows::I, column::Int)::A where {A<:AbstractMatrix, S,
+        I<:Union{AbstractVector{Int},Colon}}
+    check_matrix_places(matrix, find_places(size(matrix, 1), rows), column)
+    stop_at_one_item()
+    return matrix
+end
+
+function Base.setindex!(matrix::A, items::X, row::Int, columns::J)::A where {A<:AbstractMatrix,
+        X<:AbstractArray, J<:Union{AbstractVector{Int},Colon}}
+    places = find_places(size(matrix, 2), columns)
+    check_matrix_places(matrix, row, places)
+    check_written_count(items, length(places))
+    written = get_own_items(matrix, items)
+    index = 0
+    for column in places
+        index = index + 1
+        matrix[row, column] = written[index]
+    end
+    return matrix
+end
+
+function Base.setindex!(matrix::A, item::S, row::Int, columns::J)::A where {A<:AbstractMatrix, S,
+        J<:Union{AbstractVector{Int},Colon}}
+    check_matrix_places(matrix, row, find_places(size(matrix, 2), columns))
+    stop_at_one_item()
+    return matrix
+end
+
+function Base.setindex!(matrix::A, items::X, rows::I, columns::J)::A where {A<:AbstractMatrix,
+        X<:AbstractArray, I<:Union{AbstractVector{Int},Colon}, J<:Union{AbstractVector{Int},Colon}}
+    row_places = find_places(size(matrix, 1), rows)
+    column_places = find_places(size(matrix, 2), columns)
+    check_matrix_places(matrix, row_places, column_places)
+    check_written_shape(items, length(row_places), length(column_places))
+    written = get_own_items(matrix, items)
+    index = 0
+    for column in column_places, row in row_places
+        index = index + 1
+        matrix[row, column] = written[index]
+    end
+    return matrix
+end
+
+function Base.setindex!(matrix::A, item::S, rows::I, columns::J)::A where {A<:AbstractMatrix, S,
+        I<:Union{AbstractVector{Int},Colon}, J<:Union{AbstractVector{Int},Colon}}
+    check_matrix_places(matrix, find_places(size(matrix, 1), rows),
+                        find_places(size(matrix, 2), columns))
+    stop_at_one_item()
+    return matrix
+end
+
+# The places of a list, or those of a matrix column after column.
+function Base.setindex!(target::A, items::X, places::P)::A where {A<:AbstractArray,
+        X<:AbstractArray, P<:Union{AbstractVector{Int},Colon}}
+    found = find_places(length(target), places)
+    check_written_places(target, items, found)
+    written = get_own_items(target, items)
+    index = 0
+    for place in get_own_items(target, found)
+        index = index + 1
+        target[place] = written[index]
+    end
+    return target
+end
+
+function Base.setindex!(target::A, item::S, places::P)::A where {A<:AbstractArray, S,
+        P<:Union{AbstractVector{Int},Colon}}
+    check_array_places(target, find_places(length(target), places))
+    stop_at_one_item()
+    return target
+end
+
+# ------------------------------------------------------------------------------------------------------------- a part without a copy
+#
+# A part of a column and a part of a row are lists of places, column after column.
+function view₈₈₉₇(matrix::A, rows::I, column::Int) where {T, A<:AbstractMatrix{T},
+        I<:Union{AbstractVector{Int},Colon}}
+    height = size(matrix, 1)
+    places = find_places(height, rows)
+    check_matrix_places(matrix, places, column)
+    return make_view(matrix, move_places(places, (column - 1) * height))
+end
+
+function view₈₈₉₇(matrix::A, row::Int, columns::J) where {T, A<:AbstractMatrix{T},
+        J<:Union{AbstractVector{Int},Colon}}
+    height, width = size(matrix)
+    places = find_places(width, columns)
+    check_matrix_places(matrix, row, places)
+    return make_view(matrix, spread_places(places, height, row - height))
+end
+
+function move_places₉₆₇₉(places::R, start::Int)::UnitRange{Int} where {R<:AbstractUnitRange{Int}}
+    return (start + first(places)):(start + last(places))
+end
+
+function move_places₉₆₇₉(places::P, start::Int) where {P<:AbstractVector{Int}}
+    return spread_places(places, 1, start)
+end
+
+function spread_places₉₆₈₀(places::R, distance::Int,
+                           start::Int)::StepRange{Int,Int} where {R<:AbstractRange{Int}}
+    return find_part(start + first(places) * distance, step(places) * distance, length(places))
+end
+
+function spread_places₉₆₈₀(places::P, distance::Int,
+                           start::Int)::Vector{Int} where {P<:AbstractVector{Int}}
+    return [start + place * distance for place in places]
+end
+
+function make_view₉₆₈₁(matrix::A, places::I)::SubArray{T,A,I} where {T, A<:AbstractMatrix{T}, I}
+    return SubArray{T,A,I}(matrix, places)
+end
+
+function view₈₈₉₇(matrix::A, places::P) where {T, A<:AbstractMatrix{T}, P<:AbstractVector{Int}}
+    check_array_places(matrix, places)
+    return make_view(matrix, places)
+end
+
+function view₈₈₉₇(items::A, places::Colon) where {A<:AbstractArray}
+    return view(items, 1:length(items))
+end
+
+# Some rows of some columns of a matrix, without a copy. A read gives the element that the matrix has now, and a write changes the matrix.
+struct SubMatrix₉₆₈₂{T, P, I, J} <: AbstractMatrix{T}
+    parent₉₆₉₅::P
+    rows₉₆₉₆::I
+    columns₉₆₉₇::J
+end
+
+function view₈₈₉₇(matrix::A, rows::I, columns::J) where {T, A<:AbstractMatrix{T},
+        I<:Union{AbstractVector{Int},Colon}, J<:Union{AbstractVector{Int},Colon}}
+    height, width = size(matrix)
+    row_places = find_places(height, rows)
+    column_places = find_places(width, columns)
+    check_matrix_places(matrix, row_places, column_places)
+    return make_matrix_part(matrix, row_places, column_places)
+end
+
+function make_matrix_part₉₆₉₉(matrix::A, rows::I, columns::J)::SubMatrix{T,A,I,J} where {T,
+        A<:AbstractMatrix{T}, I, J}
+    return SubMatrix{T,A,I,J}(matrix, rows, columns)
+end
+
+function size₇₁₇₂(part::SubMatrix{T,P,I,J})::Tuple{Int,Int} where {T, P, I, J}
+    return (length(part.rows), length(part.columns))
+end
+
+function Base.getindex(part::SubMatrix{T,P,I,J}, row::Int, column::Int)::T where {T, P, I, J}
+    check_matrix_places(part, row, column)
+    return part.parent[part.rows[row], part.columns[column]]
+end
+
+function Base.setindex!(part::SubMatrix{T,P,I,J}, item::S, row::Int,
+                        column::Int)::SubMatrix{T,P,I,J} where {T, P, I, J, S}
+    check_matrix_places(part, row, column)
+    part.parent[part.rows[row], part.columns[column]] = item
+    return part
+end
+
+# ------------------------------------------------------------------------------------------------------------- all elements
+function collect₇₁₂₅(matrix::A)::Matrix{T} where {T, A<:AbstractMatrix{T}}
+    return copy_matrix(matrix)
+end
+
+# The values of `(f(x) for x in matrix)` have the rows and the columns of the matrix.
+function collect₇₁₂₅(rule::Generator{I,F})::Matrix where {I<:AbstractMatrix, F}
+    return shape_items([rule.f(rule.iter[place]) for place in 1:length(rule.iter)], size(rule.iter))
+end
+
+function shape_items₉₆₈₃(items::Vector{T}, size::Tuple{Int,Int})::Matrix{T} where {T}
+    return Matrix{T}(ArrayItems{T}(items), size)
+end
+
+# A matrix with another type of the elements, as a field, an array and a dictionary with the type `Matrix{T}` take it.
+function Base.convert(::Type{Matrix{T}}, matrix::A)::Matrix{T} where {T, A<:AbstractMatrix}
+    result = Matrix{T}(undef, size(matrix))
+    for place in 1:length(matrix)
+        result[place] = matrix[place]
+    end
+    return result
+end
+
+function Base.convert(::Type{Matrix{T}}, matrix::Matrix{T})::Matrix{T} where {T}
+    return matrix
+end
+
+function copy_matrix₉₆₈₄(matrix::A)::Matrix{T} where {T, A<:AbstractMatrix{T}}
+    result = Matrix{T}(undef, size(matrix))
+    for place in 1:length(matrix)
+        result[place] = matrix[place]
+    end
+    return result
+end
+
+function Base.copy(matrix::Matrix{T})::Matrix{T} where {T}
+    return Matrix{T}(ArrayItems{T}(copy(matrix.items)), matrix.size)
+end
+
+function Base.copy(matrix::A)::Matrix{T} where {T, A<:AbstractMatrix{T}}
+    return copy_matrix(matrix)
+end
+
+function Base.:(==)(matrix::A, other::B)::Bool where {A<:AbstractMatrix, B<:AbstractMatrix}
+    if size(matrix) != size(other)
+        return false
+    end
+    for place in 1:length(matrix)
+        if matrix[place] != other[place]
+            return false
+        end
+    end
+    return true
+end
+
+function Base.isequal(matrix::A, other::B)::Bool where {A<:AbstractMatrix, B<:AbstractMatrix}
+    if size(matrix) != size(other)
+        return false
+    end
+    for place in 1:length(matrix)
+        if !isequal(matrix[place], other[place])
+            return false
+        end
+    end
+    return true
+end
+
+# A matrix is equal to no list, also when both have the same elements.
+function Base.:(==)(matrix::A, items::B)::Bool where {A<:AbstractMatrix, B<:AbstractVector}
+    return false
+end
+
+function Base.:(==)(items::A, matrix::B)::Bool where {A<:AbstractVector, B<:AbstractMatrix}
+    return false
+end
+
+function Base.isequal(matrix::A, items::B)::Bool where {A<:AbstractMatrix, B<:AbstractVector}
+    return false
+end
+
+function Base.isequal(items::A, matrix::B)::Bool where {A<:AbstractVector, B<:AbstractMatrix}
+    return false
+end
+
+function Base.hash(matrix::Matrix{T}, seed::UInt64)::UInt64 where {T}
+    return hash(matrix.items, hash(matrix.size, seed))
+end
+
+function Base.hash(matrix::A, seed::UInt64)::UInt64 where {T, A<:AbstractMatrix{T}}
+    return hash(copy_matrix(matrix), seed)
+end
+
+function Base.in(item::X, matrix::A)::Bool where {X, A<:AbstractMatrix}
+    for other in matrix
+        if other == item
+            return true
+        end
+    end
+    return false
+end
+
+function fill!₈₂₈₉(matrix::Matrix{T}, item::S)::Matrix{T} where {T, S}
+    fill!(matrix.items, item)
+    return matrix
+end
+
+# ------------------------------------------------------------------------------------------------------------- a new matrix
+function fill₈₂₃₉(item::T, height::Int, width::Int)::Matrix{T} where {T}
+    return Matrix{T}(ArrayItems{T}(fill(item, count_elements((height, width)))), (height, width))
+end
+
+function fill₈₂₃₉(item::T, size::Tuple{Int,Int})::Matrix{T} where {T}
+    return fill(item, size[1], size[2])
+end
+
+function zeros₈₂₄₀(height::Int, width::Int)::Matrix{Float64}
+    return fill(0.0, height, width)
+end
+
+function zeros₈₂₄₀(::Type{T}, height::Int, width::Int)::Matrix{T} where {T}
+    return fill(convert(T, 0), height, width)
+end
+
+function zeros₈₂₄₀(size::Tuple{Int,Int})::Matrix{Float64}
+    return fill(0.0, size[1], size[2])
+end
+
+function zeros₈₂₄₀(::Type{T}, size::Tuple{Int,Int})::Matrix{T} where {T}
+    return fill(convert(T, 0), size[1], size[2])
+end
+
+function ones₈₂₉₀(height::Int, width::Int)::Matrix{Float64}
+    return fill(1.0, height, width)
+end
+
+function ones₈₂₉₀(::Type{T}, height::Int, width::Int)::Matrix{T} where {T}
+    return fill(convert(T, 1), height, width)
+end
+
+function ones₈₂₉₀(size::Tuple{Int,Int})::Matrix{Float64}
+    return fill(1.0, size[1], size[2])
+end
+
+function ones₈₂₉₀(::Type{T}, size::Tuple{Int,Int})::Matrix{T} where {T}
+    return fill(convert(T, 1), size[1], size[2])
+end
+
+# ------------------------------------------------------------------------------------------------------------- lists beside each other
+#
+# A function, so that `reduce(hcat, lists)` can ask for it.
+function hcat₉₆₈₅ end
+
+# A list is a column.
+function hcat₉₆₈₅(items::Vector{T}, others::Vector{T}...)::Matrix{T} where {T}
+    lists = [items]
+    for other in others
+        if length(other) != length(items)
+            throw(DimensionMismatch("vectors must have same lengths"))
+        end
+        push!(lists, other)
+    end
+    return join_columns(lists)
+end
+
+# One matrix from lists with the same length.
+function join_columns₉₆₈₆(lists::Vector{Vector{T}})::Matrix{T} where {T}
+    height = length(lists[1])
+    items = T[]
+    for list in lists
+        append!(items, list)
+    end
+    return Matrix{T}(ArrayItems{T}(items), (height, length(lists)))
+end
+
+function reduce₈₃₁₈(join::typeof(hcat), lists::Vector{Vector{T}})::Matrix{T} where {T}
+    if length(lists) == 0
+        throw(ArgumentError("reducing over an empty collection is not allowed; consider supplying `init` to the reducer"))
+    end
+    for list in lists
+        if length(list) != length(lists[1])
+            throw(DimensionMismatch(string("number of rows of each array must match (got ",
+                                           [length(other) for other in lists], ")")))
+        end
+    end
+    return join_columns(lists)
+end
+
+# ------------------------------------------------------------------------------------------------------------- the text
+function summary₈₃₃₈(io::IO, matrix::A)::Nothing where {A<:AbstractMatrix}
+    height, width = size(matrix)
+    print(io, height, "×", width, " ", typeof(matrix))
+    return nothing
+end
+
+# As in Julia, `[1 2; 3 4]`, `Float32[1.0 2.0]`, and `[1; 2;;]` for one column. Where the text around the matrix says its type, the text has no type before the `[`.
+function Base.show(io::IO, matrix::A)::Nothing where {T, A<:AbstractMatrix{T}}
+    inner = enter_container(io, matrix)
+    if !(inner isa IOContext)
+        return nothing
+    elseif length(matrix) == 0
+        show_empty(io, matrix)
+        return nothing
+    end
+    is_known = Base.get(io, :typeinfo, Any) == typeof(matrix)
+    if !is_known && is_shown_by_value(T[])
+        show_elements(inner, matrix)
+        return nothing
+    elseif !is_known
+        name = repr(T[])
+        print(io, name[1:(end - 2)])
+    end
+    type = T
+    show_elements(IOContext(inner, :typeinfo => type), matrix)
+    return nothing
+end
+
+# The rows or the columns that a print shows, and 0 for those that it leaves out.
+function find_shown_places₉₆₈₇(io::IO, count::Int)::Vector{Int}
+    if count > 4 && Base.get(io, :limit, false) === true
+        return [1, 2, 0, count - 1, count]
+    end
+    return collect(1:count)
+end
+
+function show_elements₉₆₈₈(io::IO, matrix::A)::Nothing where {A<:AbstractMatrix}
+    height, width = size(matrix)
+    print(io, "[")
+    for row in find_shown_places(io, height)
+        if row == 0
+            print(io, "… ; ")
+            continue
+        end
+        separator = ""
+        for column in find_shown_places(io, width)
+            if column == 0
+                separator = " … "
+                continue
+            end
+            print(io, separator)
+            if isassigned(matrix, row, column)
+                show(io, matrix[row, column])
+            else
+                print(io, "#undef")
+            end
+            separator = " "
+        end
+        if row < height
+            print(io, "; ")
+        end
+    end
+    print(io, width == 1 ? ";;]" : "]")
+    return nothing
+end
+
+function show_empty₉₆₈₉(io::IO, matrix::A) where {A<:AbstractMatrix}
+    summary(io, matrix)
+end
+
+function show_empty₉₆₈₉(io::IO, matrix::Matrix{T}) where {T}
+    print(io, typeof(matrix), "(undef, ", matrix.size[1], ", ", matrix.size[2], ")")
+end
+
+# Whether an element has a value.
+function isassigned₇₁₇₉(matrix::A, row::Int, column::Int)::Bool where {A<:AbstractMatrix}
+    height, width = size(matrix)
+    return row >= 1 && row <= height && column >= 1 && column <= width
+end
+
+function isassigned₇₁₇₉(matrix::A, place::Int)::Bool where {A<:AbstractMatrix}
+    return place >= 1 && place <= length(matrix)
+end
+
+function isassigned₇₁₇₉(matrix::Matrix{T}, place::Int)::Bool where {T}
+    return isassigned(matrix.items, place)
+end
+
+function isassigned₇₁₇₉(matrix::Matrix{T}, row::Int, column::Int)::Bool where {T}
+    height, width = matrix.size
+    return row >= 1 && row <= height && column >= 1 && column <= width &&
+           isassigned(matrix.items, (column - 1) * height + row)
+end
+
+# ------------------------------------------------------------------------------------------------------------- a matrix of `true` and `false`
+mutable struct BitMatrix₉₆₉₀ <: AbstractMatrix{Bool}
+    held₉₆₉₈::Matrix{Bool}
+end
+
+function check_flag_dimension₉₆₉₁(count::Int, dimension::Int)::Nothing
+    if count < 0
+        throw(ArgumentError(string("dimension size must be ≥ 0, got ", count, " for dimension ",
+                                   dimension)))
+    end
+    return nothing
+end
+
+function make_flags₉₆₉₂(flag::Bool, height::Int, width::Int)::BitMatrix
+    check_flag_dimension(height, 1)
+    check_flag_dimension(width, 2)
+    return BitMatrix(fill(flag, height, width))
+end
+
+function falses₈₈₂₀(height::Int, width::Int)::BitMatrix
+    return make_flags(false, height, width)
+end
+
+function falses₈₈₂₀(size::Tuple{Int,Int})::BitMatrix
+    return make_flags(false, size[1], size[2])
+end
+
+function trues₈₈₂₁(height::Int, width::Int)::BitMatrix
+    return make_flags(true, height, width)
+end
+
+function trues₈₈₂₁(size::Tuple{Int,Int})::BitMatrix
+    return make_flags(true, size[1], size[2])
+end
+
+function size₇₁₇₂(flags::BitMatrix)::Tuple{Int,Int}
+    return flags.held.size
+end
+
+function Base.eachindex(flags::BitMatrix)::OneTo{Int}
+    return OneTo(length(flags))
+end
+
+function Base.getindex(flags::BitMatrix, row::Int, column::Int)::Bool
+    height, width = flags.held.size
+    if row < 1 || row > height || column < 1 || column > width
+        throw(BoundsError(flags, (row, column)))
+    end
+    return flags.held[row, column]
+end
+
+function Base.setindex!(flags::BitMatrix, flag::S, row::Int, column::Int)::BitMatrix where {S}
+    height, width = flags.held.size
+    if row < 1 || row > height || column < 1 || column > width
+        throw(BoundsError(flags, (row, column)))
+    end
+    flags.held[row, column] = flag
+    return flags
+end
+
+function Base.copy(flags::BitMatrix)::BitMatrix
+    return BitMatrix(copy(flags.held))
+end
+
+function fill!₈₂₈₉(flags::BitMatrix, flag::S)::BitMatrix where {S}
+    fill!(flags.held, flag)
+    return flags
+end
+
+# A part of a matrix of `true` and `false` is one too.
+function Base.getindex(flags::BitMatrix, rows::I,
+                       column::Int)::BitVector where {I<:Union{AbstractVector{Int},Colon}}
+    check_matrix_places(flags, find_places(size(flags, 1), rows), column)
+    return BitVector(flags.held[rows, column])
+end
+
+function Base.getindex(flags::BitMatrix, row::Int,
+                       columns::J)::BitVector where {J<:Union{AbstractVector{Int},Colon}}
+    check_matrix_places(flags, row, find_places(size(flags, 2), columns))
+    return BitVector(flags.held[row, columns])
+end
+
+function Base.getindex(flags::BitMatrix, rows::I,
+                       columns::J)::BitMatrix where {I<:Union{AbstractVector{Int},Colon},
+        J<:Union{AbstractVector{Int},Colon}}
+    check_matrix_places(flags, find_places(size(flags, 1), rows),
+                        find_places(size(flags, 2), columns))
+    return BitMatrix(flags.held[rows, columns])
+end
+
+function Base.getindex(flags::BitMatrix,
+                       places::P)::BitVector where {P<:Union{AbstractVector{Int},Colon}}
+    check_array_places(flags, find_places(length(flags), places))
+    return BitVector(flags.held[places])
+end
