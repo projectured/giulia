@@ -188,6 +188,17 @@ const HOLDER_PROGRAM = """
         table = make_table(2000)
         return sum_rows(table.rows, 100) > 0 && length(table.rows) == 2000
     end
+    @noinline function make_bytes(count::Int)
+        return Vector{UInt8}(undef, count)
+    end
+    function test_register()
+        table = make_table(2000)
+        sum = 0
+        for index in 1:100
+            sum = sum + length(make_bytes(100000))
+        end
+        return sum == 10000000 && length(table.rows) == 2000
+    end
     function test_nothing()
         return 1 + 1 == 2
     end
@@ -220,6 +231,8 @@ const HOLDERS = [
     "arena" => ("String", "Vector{Row}[…].text", "a value of test_arena()"),
     # A hundred calls wait with the same table. The outermost one holds it.
     "depth" => ("String", "Vector{Row}[…].text", "a value of test_depth()"),
+    # The table is in a register, which the inner call does not use.
+    "register" => ("String", "Vector{Row}[…].text", "a value of test_register()"),
 ]
 
 @testset "the values that stay alive, and what holds them" begin

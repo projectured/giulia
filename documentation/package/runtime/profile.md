@@ -90,6 +90,7 @@ instance:    a copy of its process makes the search and the list; the instance t
 - **The cost.** The searches of a program whose living bytes grow all the time cost together about nine times the last one. A run of 0.4 s with 4 million living values needs 6 s, and most programs need less than two times their time. The list needs 16 bytes for each living value.
 - **The walk goes to the nearest values first,** and gives each value the group of its way. An index of an array makes no other way. A value whose type is on its way already belongs to the group of the first value of this type, so a list has one group and not one for each member.
 - **A value on the stack belongs to a call.** The run process reads the stack from the outermost call to the innermost one. A function saves a register of its caller in its own frame, and the walk gives this value to the call that uses the register.
+  The C code of the machine changes the registers too. So the process that makes the list writes 23 bytes of code before each entry of the machine, and this code notes the registers of the call.
 - **A run with `--live` opens no arenas.** A block of `run_in_arena` is then the plain call of its function, because the two runs must take the same bytes. So `taken_bytes` has no copies of the results of blocks. An instance has no open arena between two requests, and its list has the values that came out of one.
 
 ## How it works
@@ -170,7 +171,7 @@ only two registers that each call can change. No page is open for a write and fo
 
 | File | What it does |
 | --- | --- |
-| [Samples.c](../../../runtime/Samples.c), [Samples.h](../../../runtime/Samples.h) | the timer, a sample, the sum of equal lists, the entries of the C functions, the samples of the memory, and the files of the processes of a server |
+| [Samples.c](../../../runtime/Samples.c), [Samples.h](../../../runtime/Samples.h) | the timer, a sample, the sum of equal lists, the entries of the C functions, the notes of the registers for `--live`, the samples of the memory, and the files of the processes of a server |
 | [ProfileRun.c](../../../runtime/ProfileRun.c) | `giulia run-profile`: the runs of the function, each in a new copy of the process |
 | [LiveValue.h](../../../runtime/LiveValue.h) | the moment with the most living bytes, and the list of the living values of a run or of an instance |
 | [Server.c](../../../runtime/Server.c) | `start_profile`: the two settings of a server |
@@ -182,7 +183,7 @@ only two registers that each call can change. No page is open for a write and fo
 
 [ProfileTest.jl](../../../test/ProfileTest.jl) checks the answers. It also runs small programs with a process that stops after each instruction ([StepSamples.c](../../../test/StepSamples.c)). At each stop, this process compares the list of a sample
 with the calls and the returns that ran. [SeedTest.jl](../../../test/SeedTest.jl) checks the profile of a small server, and that its code has the same bytes with and without the tables. `probe/profile.jl step` does the same with each function of the language program, and its other cases compare the shares with `perf` and measure the cost.
-[LiveProfileTest.jl](../../../test/LiveProfileTest.jl) checks `--live` with ten functions that each keep one kind of value too long.
+[LiveProfileTest.jl](../../../test/LiveProfileTest.jl) checks `--live` with thirteen functions that each keep one kind of value too long.
 
 ## Limits of today
 

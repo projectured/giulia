@@ -380,6 +380,9 @@ The command works for a function of a branch (`runtime/LiveValue.h`, `server/Liv
 - **A walk needs 16 bytes for each value and not 32,** because the way belongs to the group of the value.
 - **A list or a tree has one group.** A value whose type is already on its way belongs to the group of the first value of this type there, with a way such as `Link.next….text`. Without this, a list with 4,000 members has 4,000 ways.
 - **A start names the call that holds the value, and not the call whose frame has the word.** A function saves the registers of its callers in its own frame. The run process reads from the code which register a frame saved, and gives its value to the call that uses the register.
+- **Changed: how the list gets the registers** (2026-12-30). The first form read them with the descriptions of the C compiler for each frame. Since 1c661307e, `giulia` has no such descriptions, so the list got no registers and gave
+  a value that only a register holds to the innermost call. No test saw it, because in each of the ten programs a frame also saved the register. Now the process that makes the list writes some code before each entry of the machine, and this code notes the
+  registers. `test_register` of `LiveProfileTest` has the case.
 - **Changed: when a search of the first run comes.** A search after each 1/32 of the taken bytes made a run of 0.4 s need 8.6 s. Now the next search comes when 1/8 more than the most living bytes can live. So the moment of the answer has at least 8/9 of the most bytes, or at most 1/256 of the
   taken bytes less.
 

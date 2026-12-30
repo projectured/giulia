@@ -364,37 +364,6 @@ static void follow_live_starts(LiveSearch *search, const char *const *low, const
             if (!has_bit(search->walk.seen, bit)) follow_live_value(search, START_STACK, 0, memory.region + bit * 8 + HEADER_SIZE);
 }
 
-// --------------------------------------------------------------------------------------------------------------------------- the registers
-
-typedef struct {
-    const char *values[SAVED_REGISTER_COUNT];
-    const char *instruction;
-} RegisterNote;
-
-static uintptr_t (*read_frame_register)(void *context, int number);
-static uintptr_t (*read_frame_place)(void *context);
-static int (*see_c_frames)(int (*see)(void *context, void *argument), void *argument);
-
-// The C compiler describes its own frames, and `libgcc_s.so.1` can go through them. The machine does not need this library, so a system without it gives the values of these registers to the innermost
-// call.
-static void find_frame_functions(void) {
-    void *library = dlopen("libgcc_s.so.1", RTLD_LAZY);
-    if (!library) return;
-    *(void **)&read_frame_register = dlsym(library, "_Unwind_GetGR");
-    *(void **)&read_frame_place = dlsym(library, "_Unwind_GetIP");
-    *(void **)&see_c_frames = dlsym(library, "_Unwind_Backtrace");
-}
-
-// Each call writes over the last one. The last frame is that of the code, which no description names.
-static int note_registers(void *context, void *argument) {
-    static const int NUMBERS[SAVED_REGISTER_COUNT] = {3, 6, 12, 13, 14, 15};           // of `rbx`, `rbp` and `r12` to `r15` for a debugger
-    RegisterNote *note = argument;
-    note->instruction = (const char *)read_frame_place(context);
-    if (note->instruction != *entry_stack) return 0;
-    for (int index = 0; index < SAVED_REGISTER_COUNT; index++) note->values[index] = (const char *)read_frame_register(context, NUMBERS[index]);
-    return 0;
-}
-
 // ------------------------------------------------------------------------------------------------------------------------------- the list
 
 static void add_live_word(LiveSearch *search, int64_t word) {
@@ -456,7 +425,6 @@ static __attribute__((noinline)) void write_live_values(char **table, LiveReport
         types.variable_count = held->variable_count;
         types.variables = held->variables;
     }
-    RegisterNote note = {0};
     const char *const *low = __builtin_frame_address(0);
     LiveSearch search = {.walk = {.actions = &LIVE_ACTIONS, .table = table, .old = &types, .sees_texts = true, .seen = make_bits(), .constants = get_machine(table)->constant_values},
                          .node_room = 1 << 16, .place_room = 1 << 12, .reached = make_bits(), .starts = make_bits(), .held_starts = make_bits(), .words = report->words};
@@ -466,9 +434,8 @@ static __attribute__((noinline)) void write_live_values(char **table, LiveReport
     if (held) {
         follow_live_starts(&search, NULL, NULL);
     } else {
-        if (see_c_frames && read_frame_register && read_frame_place) see_c_frames(note_registers, &note);
         add_waiting_calls(&report->calls, *entry_stack - 1, true, entry_stack + 1, NULL);
-        follow_live_starts(&search, low, note.instruction == *entry_stack ? note.values : NULL);
+        follow_live_starts(&search, low, noted_registers.entry == entry_stack ? noted_registers.values : NULL);
     }
     write_live_groups(&search);
     report->word_count = search.word_count;
@@ -529,7 +496,7 @@ void list_held_values(char **table, const OldTypes *held, LiveReport *report) {
 
 // Lets the run that starts now note its moment with the most living bytes in the report, or, when the report has this moment, make the list there.
 void start_live_watch(char **table, LiveReport *report, bool makes_list) {
-    if (makes_list) find_frame_functions();
+    if (makes_list) start_register_notes(get_machine(table));
     live_watch.report = report;
     live_watch.makes_list = makes_list;
     live_watch.start = count_memory(table);

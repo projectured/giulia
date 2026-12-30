@@ -7093,8 +7093,10 @@ holds them. `giulia profile <instance> --live` does the same for the variables o
 - **Two runs of the function.** The first one finds the moment, and the second one stops there. Both take the same values, so a count of the taken bytes names the moment and no clock does. **Rejected: a list at each search,** because one list needs more time than the search.
 - **A search comes when 1/8 more bytes can live, and not after equal parts of the taken bytes.** With a search after each 1/32 of the taken bytes, a run of 0.4 s needed 8.6 s, and now it needs 6 s.
 - **A value on the stack belongs to the outermost call that has it.** A call often gives its table to the calls inside of it, so the innermost call would be the answer for each value. **Rejected: the call whose frame has the word,** because a function saves the registers of its callers in its own frame.
+- **Some code before each entry of the machine notes the registers,** only in the process that makes the list. **Rejected: the descriptions of the C compiler for each frame** (`.eh_frame`), because `giulia` has none
+  ([decision 171](#171-a-small-build-leaves-out-the-names-for-a-debugger)), and they need 65 kB, which is 6.9 % of `giulia`. Without the registers, a value that only a register holds belongs to the innermost call, which can be a wrong one.
 - **A copy of the process of an instance makes the list.** So the instance keeps its pages as they are, and a fault of the walk does not end it.
-- **Shown by:** [LiveProfileTest.jl](../../test/LiveProfileTest.jl). Ten functions each keep one kind of value too long, and the first three rows name the cause of each one. The sum of the types is the number of living bytes.
+- **Shown by:** [LiveProfileTest.jl](../../test/LiveProfileTest.jl). Thirteen functions each keep one kind of value too long, and the first three rows name the cause of each one. The sum of the types is the number of living bytes.
 
 ## 305. The connections are code of the library, and not names of `call_system`
 

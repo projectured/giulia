@@ -1301,11 +1301,19 @@ typedef struct {
     int64_t words[LIVE_WORD_ROOM];
 } LiveReport;
 void start_live_watch(char **table, LiveReport *report, bool makes_list);
+void start_register_notes(Machine *run);
 int64_t end_live_watch(char **table);
 void list_held_values(char **table, const OldTypes *held, LiveReport *report);
 
 // The frame of a function of the program on a stack. The words of the frame lie between the stack pointer and the return address.
 enum { SAVED_REGISTER_COUNT = 6 };      // `rbx`, `rbp` and `r12` to `r15`, which each function gives back as it got them
+// The registers of the code when it called the machine the last time: `rbx`, `rbp` and `r12` to `r15`, and the place on the stack with the address behind the call, as in `entry_stack`. Only a process that lists its living
+// values notes them (`Samples.c`).
+typedef struct {
+    const char *values[SAVED_REGISTER_COUNT];
+    const char *const *entry;
+} NotedRegisters;
+extern __attribute__((visibility("hidden"))) NotedRegisters noted_registers;
 typedef struct {
     int64_t slot;                       // of the method, or 0 for made code, which belongs to its caller
     int64_t distance;                   // the words of the frame
