@@ -7352,3 +7352,19 @@ proposal of the assistant, and the owner approved it with the plan on 2026-12-30
   with code would need a command.
 - **Rejected: a call that names a version of the function.** Each change of a function would then change each caller up to the start of the program.
 - **Shown by:** nothing yet. Step 1 of the plan is a probe with the modules of ProjecturEd.
+
+## 334. A merge follows the uses through what both programs have
+
+**Built** in [QueryPart.gl](../../server/QueryPart.gl) and [MergeReport.gl](../../server/MergeReport.gl). **The owner** chose the way on 2026-12-30. The section
+[What a definition of both programs reaches](../package/compiler/program.md#what-a-definition-of-both-programs-reaches) describes it. It adds to [decision 149](#149-a-small-merge-says-what-it-leaves-out).
+
+- **What it says:** `giulia merge … --only test_a --with-used` also brings the methods that the test reaches through a function that the target has already. Without `--with-used`, the answer names them under `missing`.
+- **Why:** the target has `order(a, b)` with the call `isless(a, b)`, and only the source has `isless(Own, Own)`. The merge brought the test and the struct, and its answer named no error. The test then failed, or it gave another result without a
+  message, because the `==` of the language took the place of an own `==`. In 26 of 32 programs of this kind, the test had another result after the merge. Now it has the same one in all 32.
+- **A method waits for the types of its arguments.** A call with values of any type can select each method of a function. Without this rule, one test with `order` would bring each own `isless` of the source with its struct.
+- **The search goes over the source.** When the target has another version of a function on the way, the search still follows the version of the source.
+- **It runs only when it can find something:** when the source has a method of a function or of a type of the target, or a definition that a text of the target names, and the target does not have it.
+- **Rejected: the whole search of `--reached-by`.** It is right for a question, where one definition too many makes the answer longer. A merge would bring definitions that the test never uses.
+- **Rejected: a special rule for a function of the language as a value,** as in `sort(items; lt = isless)`. It repairs only one form of the fault.
+- **Price:** a method can come that the test never calls, when the search reaches its types in another place. The answer lists it.
+- **Shown by:** [ReachedMethodMergeTest.jl](../../test/ReachedMethodMergeTest.jl), whose programs also have a method that must stay away.

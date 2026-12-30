@@ -44,7 +44,7 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | `giulia branch <new branch> <branch>` | Create a branch from another one. |
 | `giulia branches` | List the branches with their program, their settings, the known results of their tests, their newest commit, and the commits that are waiting. |
 | `giulia merge <from> <into> [<thing>...] [-] [--all]` | Bring the changes of one branch into another. |
-| `giulia merge <from> <into> [<thing>...] --only <definition>... [--with-used] [--replace] [-] [--all]` | Bring only the changes to the named definitions. With `--with-used`, also bring what they use. With `--replace`, overwrite changes made in the other branch. |
+| `giulia merge <from> <into> [<thing>...] --only <definition>... [--with-used] [--replace] [-] [--all]` | Bring only the changes to the named definitions. With `--with-used`, also bring what they use, and the methods that they reach through functions that both branches have. With `--replace`, overwrite changes made in the other branch. |
 | `giulia merge <from> <into> [<thing>...] --known [--with-used] [-] [--all]` | Bring only the changes to definitions that both branches have. |
 | `giulia branch-settings <branch> [git=<repository>:<branch>:<folder>]` | Show the settings of a branch, or let a git branch follow it ([details](#a-git-branch-that-follows)). `git=` removes the setting. |
 | `giulia branch-settings <branch> tests=no-worse\|all-pass` | Set what the tests must show before the branch accepts a change ([details](#a-branch-whose-tests-must-pass)). `tests=` removes the setting. |
