@@ -298,6 +298,14 @@ const PRINT_FUNCTIONS = """
             write(io, string(length(value)::Int, "-element ", type_name(value)))
         elseif ask(1, value, 0) == 11
             write(io, string(count_items(value), "-element ", type_name(value)))
+        elseif ask(10, value, 0) > 0
+            for dimension in 1:ask(10, value, 0)
+                if dimension > 1
+                    write(io, "×")
+                end
+                write(io, string(ask(10, value, dimension)))
+            end
+            write(io, string(" ", type_name(value)))
         else
             write(io, string(type_name(value)))
         end
@@ -352,7 +360,7 @@ const PRINT_FUNCTIONS = """
         while place <= ncodeunits(name) && codeunit(name, place) != 123
             place = place + 1
         end
-        if place == 7 && has_bytes(name, 1, "Vector", 1, 6)
+        if place == 7 && (has_bytes(name, 1, "Vector", 1, 6) || has_bytes(name, 1, "Matrix", 1, 6))
             return "Array"
         end
         bytes = UInt8[]
@@ -1331,6 +1339,8 @@ function is_implicit_type(program::Program, type::Int)::Bool
     names = program.names
     if is_vector_type(names, type)
         return is_implicit_type(program, get_element_type(names, type))
+    elseif get_type_name(names, type) == NAME_ARRAY && !leaves_part_open(program, type)
+        return is_implicit_type(program, get_type_arguments(names, type)[1])
     elseif is_pair_type(program, type) || is_dictionary_type(program, type)
         parts = get_type_arguments(names, type)
         return is_implicit_type(program, parts[1]) && is_implicit_type(program, parts[2])

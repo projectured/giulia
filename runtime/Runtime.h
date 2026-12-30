@@ -862,10 +862,19 @@ static inline bool is_entry_type(char **table, int64_t type, const JuliaPart *pa
     return name->count > 7 && (memcmp(name->bytes, "Dict{", 5) == 0 || memcmp(name->bytes, "IdDict{", 7) == 0);
 }
 
+// The number of the dimensions of an array with a size, such as 2 for a `Matrix{Int}`, or 0 for a value of each other type, also for a `Vector{Int}`.
+static inline int64_t count_dimensions(const TypeDescription *description) {
+    return is_array_struct(description) && find_julia_part(description)->kind == VALUE_STRUCT ? find_braces_part(description)->parts[1].type - PART_VALUE_NUMBER_START : 0;
+}
+
+// The size of such an array in each dimension, which is its second field.
+static inline const int64_t *get_array_size(const JuliaPart *part, const char *value) { return (const int64_t *)(value + part->fields[2]); }
+
 // Whether the print of an array does not show the type of its elements, because each element shows it, as `typeinfo_implicit` of Julia says.
 static inline bool is_implicit_type(char **table, int64_t type, RecordName *record) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     if (part->kind == VALUE_ARRAY) return is_implicit_type(table, part->count, record);
+    if (count_dimensions((const TypeDescription *)table[type])) return is_implicit_type(table, part->fields[1], record);
     if (is_entry_type(table, type, part, record)) return is_implicit_type(table, part->fields[1], record) && is_implicit_type(table, part->fields[3], record);
     if (part->kind != VALUE_TUPLE && part->kind != VALUE_NAMED_TUPLE)
         return part->kind == VALUE_INT || part->kind == VALUE_FLOAT64 || part->kind == VALUE_CHAR || part->kind == VALUE_SYMBOL || part->kind == VALUE_TEXT || has_one_value(table, type);

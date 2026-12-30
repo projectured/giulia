@@ -5265,6 +5265,21 @@ function test_checker_needs_the_dimensions_of_a_new_array()
                         "Array{#1,#2}(Init, Vector{#1}, Tuple{Vararg{Int,#2}})", 2, fault)]) == ""
 end
 
+# A list from a rule with the elements of a matrix is a matrix in Julia. A loop with an `if` and two loops make a list, as in Julia, and the run tests a value of an unknown type.
+function test_checker_refuses_a_list_from_a_rule_over_a_matrix()
+    grid = "struct Grid <: AbstractMatrix{Int}\n height::Int\nend\nfunction Base.iterate(grid::Grid, place::Int = 1)\n return place > 2 ? nothing : (place, place + 1)\nend\n"
+    fault = "a list from a rule with the elements of a matrix is a matrix in Julia, and this is not in the language yet; write a loop that fills a `Matrix{T}(undef, size(matrix))`"
+    return find_first_wrong_case([
+        make_error_case(combine_texts([grid, "f() = [x + 1 for x in Grid(2)]"]), "f()", 1, fault),
+        make_error_case(combine_texts([grid, "f() = Int[x for x in Grid(2)]"]), "f()", 1, fault),
+        make_error_case(combine_texts([grid, "f() = [place for (place, x) in enumerate(Grid(2))]"]), "f()", 1, fault),
+        make_valid_case(combine_texts([grid, "f() = [x + 1 for x in Grid(2) if x > 1]"])),
+        make_valid_case(combine_texts([grid, "f() = [x + 1 for x in Grid(2) for y in 1:2]"])),
+        make_valid_case(combine_texts([grid, "f() = [x for y in 1:2 for x in Grid(2)]"])),
+        make_valid_case("f(items::Any) = [x for x in items]\ng() = f(Any[1])"),
+        make_valid_case("f(items::AbstractVector{Int}) = [x for x in items]\ng() = f([1])")]) == ""
+end
+
 # `new` can leave the last fields empty. In a struct that can not change, no such field can be or hold an address.
 function test_checker_takes_a_call_of_new_with_fewer_values()
     label = "struct Label\n text::String\nend\n"

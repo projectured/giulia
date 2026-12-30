@@ -91,6 +91,7 @@ end
 # closure are the variables that it uses, and a function has none. The braces hide the slot from the functions that read the types in a slot.
 const CLOSURE_TYPE_START = "Closure {"
 const NAMED_FUNCTION_TYPE_START = "Typeof {"
+const COLON_FUNCTION_TYPE = "Typeof {:}"     # the type of the function `:`, which Julia prints as `Colon`
 
 function is_closure_type(names::TextTable, type::Int)
     return starts_with(get_text(names, type), CLOSURE_TYPE_START)
@@ -249,7 +250,7 @@ function find_called_type_end(text::String, first::Int)
 end
 
 # A text in which each type of a function is as a person reads it: `closure 1 of f(Int)` for `Closure {1, f(Int)}`, `closure 1 of a request` for a closure of a
-# request, `typeof(width)` for `Typeof {width}`, and `@NamedTuple{width::Int}` for `NamedTuple{:width,Tuple{Int}}`. Each slot of a method of a value is as
+# request, `typeof(width)` for `Typeof {width}`, `Colon` for `Typeof {:}`, and `@NamedTuple{width::Int}` for `NamedTuple{:width,Tuple{Int}}`. Each slot of a method of a value is as
 # Julia writes it. A text of a program, such as that of an `error`, can have the start of such a type without its end.
 function show_function_types(text::String)
     text = show_value_slots(text)
@@ -289,6 +290,9 @@ function show_function_types(text::String)
                 end
                 index = index + 2
             end
+        elseif has_text_at(text, index, COLON_FUNCTION_TYPE)
+            append_text!(bytes, "Colon")
+            index = index + ncodeunits(COLON_FUNCTION_TYPE)
         elseif has_text_at(text, index, NAMED_FUNCTION_TYPE_START)
             append_text!(bytes, "typeof(")
             push!(ends, ")")

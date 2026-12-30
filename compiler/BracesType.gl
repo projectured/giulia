@@ -695,7 +695,7 @@ function needs_type_form(program::Program, type::Int)::Bool
     elseif is_union_type(names, type) || is_tuple_type(names, type)
         parts = get_type_arguments(names, type)
     else
-        return type == NAME_VECTOR || get_type_name(names, type) == NAME_ABSTRACT_ARRAY || has_braces(names, type) && leaves_part_open(program, type)
+        return type == NAME_VECTOR || type == NAME_ARRAY || get_type_name(names, type) == NAME_ABSTRACT_ARRAY || has_braces(names, type) && leaves_part_open(program, type)
     end
     for part in parts
         if needs_type_form(program, part)

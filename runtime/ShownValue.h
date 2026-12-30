@@ -11,7 +11,8 @@ enum ValueQuestion {
     ASK_IS_INSTANCE,                    // whether the type whose description is at the address `index` is that of the tuple, or above it
     ASK_HAS_IDENTITY,                   // `ismutable(value)`
     ASK_IS_BITS,                        // `isbits(value)`
-    ASK_KNOWS_ITEMS                     // whether the type whose description is at the address `index` is one above that of the list, and says the type of its items
+    ASK_KNOWS_ITEMS,                    // whether the type whose description is at the address `index` is one above that of the list, and says the type of its items
+    ASK_SIZE                            // the size of a `Matrix` in the dimension `index`, or the number of its dimensions at 0, which is 0 for each other value
 };
 enum ValueForm {
     FORM_PLAIN = 1,                     // `shown(value)` is its whole print
@@ -193,6 +194,7 @@ static int64_t describe_value(char **table, int64_t question, const char *value,
     case ASK_HAS_IDENTITY: return has_identity(part);
     case ASK_IS_BITS: return is_bits_value(table, value);
     case ASK_KNOWS_ITEMS: return knows_items(table, (const TypeDescription *)index, description);
+    case ASK_SIZE: return index == 0 ? count_dimensions(description) : get_array_size(part, value)[index - 1];
     default: fail("the code asks an unknown question about a value");
     }
 }
