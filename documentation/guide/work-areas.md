@@ -351,7 +351,7 @@ ProjecturEd is the test of all other areas: a feature that works in small progra
   - merges: nothing gets lost, and each place that both sides changed is in the report;
   - git, which holds each program as a text that people read and that gives the same program back;
   - programs and test results that go from one store to another, and the common program of a team.
-- **Signals:** the comparisons `merges`, `small-merges`, `program-merges`, `git-merges`, `git-moves`, `exchange` and `loads`.
+- **Signals:** the comparisons `merges`, `small-merges`, `program-merges`, `agent-texts`, `git-merges`, `git-moves`, `exchange` and `loads`.
 - **Reads:** [program.md](../package/compiler/program.md), [git.md](../package/server/git.md), [the roadmap](../../plan/pending/the-roadmap.md),
   [GR-VERSIONS](../requirement/accepted-requirements.md#gr-versions), [GR-FIXED-MEANING](../requirement/accepted-requirements.md#gr-fixed-meaning).
 

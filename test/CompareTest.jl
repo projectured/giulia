@@ -496,6 +496,24 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
         end
     end
 
+    @testset "a union whose type gets its thing is bound in each form" begin
+        take(name, type) = "function $name(x::$type)\n    return 1\nend\n\n"
+        ask_type(name, test) = "function $name(x::Int)\n    return $test\nend\n\n"
+        with_program("# group main.gl\n\n" * take("take_box", "Union{Box,Int}") * take("take_zoo", "Union{Int,Zoo}") * take("take_boxes", "Vector{Union{Box,Int}}") * ask_type("is_box", "x isa Union{Box,Int}") *
+                     ask_type("is_other", "x isa Union{Box,Int}") * ask_type("is_large", "x isa Union{Int,Zoo} && x > 1")) do ask
+            ask("branch", "agent-a", "main")
+            # The content of a union has its types in the order of their texts, and a type with a thing has a long number as its text. So `Box` moves behind `Int` when it gets its thing.
+            ask("set", "agent-a", "main.gl"; input = "struct Box\n    a::Int\nend\n\nstruct Zoo\n    a::Int\nend\n\n" * ask_type("is_other", "x isa Union{Bool,Box}") *
+                                                     ask_type("is_large", "x isa Union{Int,Zoo} && x > 2"))
+            changes = Dict("Box" => "added", "Zoo" => "added", "take_box" => "bound", "take_zoo" => "bound", "take_boxes" => "bound", "is_box" => "bound", "is_other" => "changed", "is_large" => "changed")
+            get_name(slot) = first(split(slot, '('))
+            compare(words...) = read_json(ask("compare", "main", "agent-a", words...))
+            @test Dict(get_name(change["slot"]) => change["change"] for change in compare("--all")["changes"]) == changes
+            @test Dict(get_name(slot) => key for (key, slots) in only(compare("--names")["groups"]) if key != "group" for slot in slots) == changes
+            @test only(compare("--counts")["groups"]) == Dict("group" => "main.gl", "added" => 2, "bound" => 4, "changed" => 2)
+        end
+    end
+
     @testset "the answer has the most exact form that fits" begin
         work(name, count, value) = join("function $(name)_$index()\n    return $value\nend\n\n" for index in 1:count)
         long_name = "work_with_a_name_" * repeat("long_", 20)

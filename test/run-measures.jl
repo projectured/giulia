@@ -195,13 +195,14 @@ function run_command(folder, arguments...; input = "")
     return String(take!(answer))
 end
 
-# An agent knows the number of the program from the answer to its edit before. A new store has the program 1.
+# The newest program of the branch of each store, from the answer to the edit before. A new store has the program 1.
 const PROGRAM_NUMBERS = Dict{String,String}()
 
 "Send an edit of the branch `main`. Without `from`, the edit is from the last program."
 function send_edit(folder, command, parameters...; input = "", from = get(PROGRAM_NUMBERS, folder, "1"))
     answer = run_command(folder, command, "main", "--from", from, parameters...; input)
-    found = match(r"^\{\"program\": (\d+)", answer)
+    # The answer of a merged edit has the program of the agent first, and then the one of the branch.
+    found = match(r"^\{\"program\": (?:\d+, \"merged\": \{\"program\": )?(\d+)", answer)
     found === nothing && error(first(answer, 1000))
     PROGRAM_NUMBERS[folder] = found[1]
     return answer

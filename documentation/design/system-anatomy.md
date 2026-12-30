@@ -79,7 +79,8 @@ An agent sends `giulia set agent-a --from 7 < text`. These steps follow:
 1. **The reader** makes a tree of each definition, or an error ([language.md](../package/compiler/language.md)).
 2. **The binder** finds the thing that each name means, and writes its number. The result is an edit of program 7: new things, and new
    versions of parts ([program.md](../package/compiler/program.md)).
-3. **When the branch has a newer program,** the compiler merges the edit into it. A conflict refuses the edit, and nothing changes.
+3. **When the branch has a newer program,** the compiler merges the edit into it. A conflict refuses the edit, and nothing changes. The store then
+   gets program 7 with the edit too, and the answer gives its number for the next edit.
 4. **The questions.** The compiler marks each answer that read something that the edit changed. It answers these questions again, from the
    edit upwards, and it stops at an answer that is equal to the old one ([questions.md](../package/compiler/questions.md#after-an-edit)).
 5. **The store** gets the new program, and the branch moves to it. From here on, the edit is safe: a test without an end loses no edit.

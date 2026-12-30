@@ -696,7 +696,15 @@ this name. The answers of the server follow from it, as a proposal: they write `
 - **A request takes effect completely, or not at all.** This is a rule of the **owner**. So the merge of a request refuses some edits that a merge of two branches
   takes, for example when both moved a thing. [program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) has the table.
 - **The program must be in the history of the branch.** Otherwise the edit is refused, also when `giulia collect` deleted the program.
+- **The answer gives the number that fits to the texts of the agent.** The owner agreed to this. After a merged edit, the store also has the program of `--from` with this
+  edit alone, and the merged program was made from it and from the one of the branch. `program` in the answer is this program, and `merged` names the one of the branch.
+  - **Why:** the number of the merged program says that the agent read the edits of the others. Her next edit then takes them away without a conflict, or deletes their
+    new definitions with `--whole`.
+  - **Rejected:** a field that only names the program of the other agent. The agent must then read each definition again, and she loses the edit when she does not.
+  - **Rejected:** the server refuses the edit until the agent read the change. This needs a name for each agent, and the server still can not know which text she has in mind.
+  - **What the agent must know:** a text keeps the number of the answer that gave it. The number of `list`, `uses`, `test`, `merge` or `evaluate` does not fit to an older text.
 - **Shown by:** [MergeTest.jl](../../test/MergeTest.jl), with random edits from older programs: no use meant another thing than in the program of its text.
+  [MergedEditTest.jl](../../test/MergedEditTest.jl) and the comparison `agent-texts`: no edit takes the edit of another agent away without a conflict.
 
 ## 46. A place is a group and a key between two others
 
