@@ -124,7 +124,7 @@ or removes one.
 | `readers` | which question read another one, in any program: a stored question, or a setting ([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)) |
 | `build_readers` | the same for the answers without a state that the file of a program with the compiler needs. An edit inside of such a program finds the code that it changes with it, and no edit in the server reads it ([decision 347](../../design/architecture-decisions.md#347-a-program-with-the-compiler-has-a-list-of-what-its-code-read)). |
 | `lists` | what a request must find without a name, in any program: the groups, the questions with an error, the questions with a warning, the slots that can be tests, the files of libraries, and one item for each `collect` |
-| `compilers` | the hash of all functions and settings of a compiler |
+| `compilers` | the hash of all functions and settings of a compiler, and these settings. A program that compiles new code or [edits itself](../parser/program-edit.md) uses the settings of the server that built it, and not those of its own environment. |
 | `code` | the answer `ASK_CODE` or `ASK_CALLER` of a block, the text of its machine, which has the processor, and its place, its size and its hash in the code file |
 | `code_file` | the number of the code file |
 | `runs` | a test, and one set of slots that ran for it, with its selections |

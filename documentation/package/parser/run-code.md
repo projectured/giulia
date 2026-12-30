@@ -101,7 +101,7 @@ The language has no modules, so the names of the compiler are names of the progr
 | `function add_text!` | `compiler_add_text!` |
 | `const LIBC` | `COMPILER_LIBC` |
 
-Only the names that a program uses have none: `Code`, `CodeException`, `UndefVarError`, `parse_code`, `parse_written_code`, `convert_julia_code`, `write_code_text`, `run_code`, `open_own_store` and `COMPILER_HASH`. The list is `NAMES_FOR_PROGRAMS` in [ParserBranch.gl](../../../server/ParserBranch.gl).
+Only the names that a program uses have none: `Code`, `CodeException`, `UndefVarError`, `parse_code`, `parse_written_code`, `convert_julia_code`, `write_code_text`, `run_code`, `open_own_store`, [`edit_program`, `ProgramEdit`, `EditException`](program-edit.md) and `COMPILER_HASH`. The list is `NAMES_FOR_PROGRAMS` in [ParserBranch.gl](../../../server/ParserBranch.gl).
 
 - The prefix goes to **each** name that the files define, because a program can define any name. A list of the names that meet today is not enough.
 - A field and a variable with the name of a definition get the prefix too. So the server needs no types to write the names, and each use still finds its own definition.
@@ -123,6 +123,7 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
 3. The program keeps the machine code under the text, the names and the types. The same code with other numbers compiles nothing.
 4. A function that the file does not have waits for its first call. Then the program takes its machine code from the store, or compiles it.
 
+- **The settings of the compiler,** such as `copy limit`, are those of the server that built the program. The environment of the process does not change them.
 - **The compiler stays open in the process,** from the first new code to the end. It forgets the program that it read when the texts of its names and answers have more than 30 MB, which stands for about 50 MB of memory. The machine code stays.
 - **The numbers of functions and types** are those of the store that built the program. What the store did not have at the first new code gets a number of the process ([executable.md](../runtime/executable.md#the-own-store-of-a-program)).
 - **The type of a closure that new code made** has the text of this code in its name, and that of each closure that it uses. When the name has more than 2,000 bytes, the variable gets the type `Any`.

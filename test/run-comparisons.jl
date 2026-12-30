@@ -88,6 +88,8 @@
 #              server with all branches, each commit gives the same files in both stores, and the file `origins` names only programs of commits
 #   kills      about 90 kills of a process of a holder, each before one of its system calls, alone or at the same time as the process that made it or that it made: the agent
 #              gets one answer, the store has the whole edit or nothing of it, one process at most did the request, and the server goes on
+#   own-edits  200 edits of a program that edits itself with `edit_program`: each version has the definitions and the answers of the check of `giulia set` with the same text, and a refused text
+#              has an error there too; and while the program and other agents edit one branch, no edit goes away
 #   exchange   60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange
 #   git-moves  40 steps in the server in the language: moves of a branch that a git branch follows, commits of other writers, and kills of git, of the clients and of
 #              the server: git has one commit for each move, in their order, with the files of the program and its text, and the setting `tests` lets each of these moves
@@ -166,6 +168,7 @@ const COMPARISONS = Dict(
     "program-merges" => (; helper = "ProgramMergeComparison", short = 16, night = 800, compare = random -> compare_program_merges(random, 200)),
     "git-merges" => (; helper = "GitMergeComparison", short = 24, night = 330, compare = random -> compare_git_merges(random, 60)),
     "kills" => (; helper = "HolderKills", short = 8, night = 300, compare = random -> compare_kills(random, 8)),
+    "own-edits" => (; helper = "ProgramEditUse", short = 4, night = 100, least = "versions" => 50, compare = random -> compare_own_edits(random, 200, 30)),
     "exchange" => (; helper = "ExchangeComparison", short = 32, night = 500, compare = random -> compare_exchanges(random, 60)),
     "git-moves" => (; helper = "GitBranchComparison", short = 16, night = 700, compare = random -> compare_followed_moves(random, 40)),
     "reports" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_random_reports(random, 3)),
@@ -202,7 +205,7 @@ const OUTPUT_OF_A_ROUND = 200_000
 # its edits make, 25 to 32 MB for each one, so a round has only 75 edits, and the process needs up to 5.6 GB. A fault that needs a longer chain of edits
 # does not show here. A process of `harmless` and a round of `instances` need up to 4.6 GB. With these numbers, a runner of GitHub, which has 16 GB, has two
 # processes. The kinds with the number 4 start servers that build programs or many holders, up to 4.3 GB in a process, and a runner has three processes: with four, `builds` left 318 MB.
-const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 5.5, "questions" => 6.5, "instances" => 5.5, "builds" => 4, "git-merges" => 4, "kills" => 4)
+const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 5.5, "questions" => 6.5, "instances" => 5.5, "builds" => 4, "git-merges" => 4, "kills" => 4, "own-edits" => 3)
 find_process_count(kind::String) = find_process_count(get(MEMORY_OF_KINDS, kind, 1) * MEMORY_OF_A_PROCESS)
 
 "Do a round, and say what it counted. A round that throws has a fault."

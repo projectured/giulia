@@ -107,7 +107,7 @@ layer. `ASK_FUNCTION` adds the errors of the rules that need facts, and each rea
 | `ASK_CALL_NODES` | the number of the expression of each call in the text of `ASK_CODE` of a function, one in each line. Nobody asks it before somebody reads a list of calls ([The table of the calls](machine-code.md#the-table-of-the-calls)). It is empty for a function whose tree the compiler makes: a method of default values, and the small code of a method with keywords. |
 | `ASK_CALLER` | the text for LLVM of the code that calls a function of a signature from outside |
 | `ASK_REQUEST` | the answer about the code of a request of an instance: the variables that it gets and gives back, its value with the slot of its type, whose description the print reads, the offsets in its blocks, and its text for LLVM, or its errors |
-| `ASK_COMPILER_PART`, `ASK_COMPILER_PARTS` | the version of one function of the compiler, which is an input; the versions of a set of them |
+| `ASK_COMPILER_PART`, `ASK_COMPILER_PARTS` | the version of one function of the compiler, which is an input; the versions of a set of them. An answer that [a program made](../parser/program-edit.md) names the whole compiler as its one part. |
 
 The slot of a method has the name of its function and the types of its arguments, such as `wrap(Int)`. A method with type parameters has one
 slot for its definition, such as `wrap(#1, #1)`, and one for each of its exact codes, such as `wrap(#1, #1) where {Int}`. The compiler makes the tree of an exact code from the definition. `ASK_BODY` of

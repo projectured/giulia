@@ -7376,3 +7376,14 @@ proposal of the assistant, and the owner approved it with the plan on 2026-12-30
 - **Rejected: each program makes the list in its memory** at its first edit. Each process then needs at least 13 MB more, and reads all records.
 - **Rejected: an edit compares the code of all functions,** as a build does. This needs 8.0 s for the editor.
 - **Shown by:** "the store knows what the code of a program with an own store read" in [OwnStoreTest.jl](../../test/OwnStoreTest.jl).
+
+## 349. An edit from inside of a program goes into a branch that its agent can name
+
+**Built** on a branch ([ProgramEdit.gl](../../parser/ProgramEdit.gl), [program-edit.md](../package/parser/program-edit.md)). **The owner** said on 2026-12-30 "The agent can give a name, if not than option A is fine", to the question which name the
+branch of a program gets. Option A is the name of the file with a number.
+
+- **`edit_program(text; branch = "gradient")` makes the branch `gradient`.** Without a name, the branch is `editor-1` for the file `editor`, and `editor-2` for its next process.
+- **A name that a branch has already is refused** (a proposal of the assistant). The process would else add its versions to the work of somebody else because of a wrong name.
+- **The name counts for the first edit** (a proposal of the assistant). A later edit with another name is refused, and the text names the branch of the program. An edit with the same name is good, so an agent can give the name each time.
+- **Rejected: the process gives a random name.** Nobody can say then which program a branch belongs to.
+- **Shown by:** "the branch of a program" in [ProgramEditTest.jl](../../test/ProgramEditTest.jl).

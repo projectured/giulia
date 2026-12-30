@@ -158,3 +158,4 @@ parser/JuliaCode.gl
 parser/NewCode.gl
 parser/RunCode.gl
 parser/ProgramChange.gl
+parser/ProgramEdit.gl

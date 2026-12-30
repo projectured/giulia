@@ -80,11 +80,12 @@ The assistant read these points in the code and in the documents. Nobody tried t
 An edit is that of `giulia set`: the text of new and changed definitions. The first edit makes a branch from the program of the build, and each later edit adds a version to it. So the branches of other agents do
 not change, and `giulia show`, `compare` and `build` work with the new versions. A `build` of the last version makes an executable that keeps the change.
 
-The names of the two functions are proposals:
+The names of the two functions are proposals. The agent can give the name of the branch
+([decision 349](../../documentation/design/architecture-decisions.md#349-an-edit-from-inside-of-a-program-goes-into-a-branch-that-its-agent-can-name)):
 
 ```julia
-version = edit_program(text)       # checks all callers and writes the version, or throws the errors
-change_program(version)            # the process changes to this version
+edit = edit_program(text; branch = "gradient")       # checks all callers and writes the version, or throws the errors
+change_program(edit.version)                         # the process changes to this version
 ```
 
 ### 4.2 Which functions are modified
@@ -309,7 +310,7 @@ same table. A second table exists only for a version that left an old closure be
 process also keeps the values of the constants that changed. *Origin:* the owner asked on 2026-12-30 whether one version in memory is enough, because the store can always bring back the others.
 
 **How an edit finds the functions of the file that it changes.** *Status:* decided by the owner on 2026-12-30, "I agree, it's way A"
-([decision 347](../../documentation/design/architecture-decisions.md#347-a-program-with-the-compiler-has-a-list-of-what-its-code-read)). The build, `collect` and the walk are built. `edit_program` does not use the walk yet.
+([decision 347](../../documentation/design/architecture-decisions.md#347-a-program-with-the-compiler-has-a-list-of-what-its-code-read)). The build, `collect` and the walk are built. `edit_program` writes the version, and it does not use the walk yet.
 
 - **The problem.** The file has code that no check asks for: the code that selects a method in the run (`ASK_DIRECT_CODE`), and the code of slots that only the compiler makes. The store keeps these answers as records
   without a state ([decision 292](../../documentation/design/architecture-decisions.md#292-a-build-keeps-its-answers-as-records)), and `readers` has no row for them. So nothing leads from a changed method to them.
@@ -347,8 +348,28 @@ with another answer it looks at the readers in `build_readers`, and it stops at 
 walk compares the two texts, which come from the records or from the compiler.
 
 *Shown by* the probe of step 1 on 2026-12-30: 1,000 random changes between 24 versions of the small program. At each change, the codes of the walk are those that a comparison of all functions of both versions finds.
-The control shows that the comparison finds a fault: when the table has no rows, the walk misses 8 codes at the change 23 (three slots of the calls that select their method in the run, and 5 closures). The walk needs
+The control [without-readers.jl](../../probe/program-changes/without-readers.jl) shows that the comparison finds a fault: when the table has no rows, the walk misses 8 codes at the change 23 (three slots of the calls that
+select their method in the run, and 5 closures). The walk needs
 4.6 ms (median) and 15.4 ms at most, with two programs that the process opened new for each change. The walk in the complete editor is not measured yet.
+
+**The edit writes its version.** *Status:* built ([ProgramEdit.gl](../../parser/ProgramEdit.gl), [program-edit.md](../../documentation/package/parser/program-edit.md)). It gives no list of the modified functions yet, and it writes no code.
+
+- **The name of the branch.** *Status:* decided by the owner on 2026-12-30, "The agent can give a name, if not than option A is fine". The two refusals of a name are proposals of the assistant.
+- **`from` and `taken`** are proposals of the assistant. Step 2 asks that no edit goes away when another agent edits the same store. The process has a line of its own, so after a conflict it needs a way to take the edits of the other
+  agent. `from` says in which program the caller read the text, and `taken` names the definitions whose old text the caller must not use any more.
+- **An edit that gives an error in any definition is refused** (section 4). `giulia set` writes such a version.
+- **A branch with the setting `tests` or `git` is refused** (a proposal of the assistant). A program can not run the tests of a branch and can not make its commits.
+- **The settings of the compiler** come from the store. The table `compilers` has them in a new column, and `run_code` uses them too. Before, both took them from the environment of the process, so the code could be other code than that of the server.
+- **The record of an answer** names the whole compiler as the part that made it, because a program does not count which functions of the compiler ran. The next version of the compiler computes these answers again.
+
+*Shown by* two random comparisons on 2026-12-30, with the small program of the tests:
+
+| Comparison | Result |
+|---|---|
+| 1,500 random edits against `giulia set` with the same texts | 1,042 new versions, all with the same definitions and the same answers of the check; 43 edits without a change; 415 refused edits, and each one gives an error in another store too |
+| 795 edits of the program and of two agents on one branch, while a third one edits another branch | 73 conflicts, 48 edits that took those of others, 0 lost edits. When the program does not look at `taken`, 28 edits are lost, so the comparison finds a loss. |
+
+An edit needs 10.7 ms (median) and 278 ms at most in this program. The time in the complete editor is not measured yet. The comparisons are the kind `own-edits` of [run-comparisons.jl](../../test/run-comparisons.jl), with 200 edits for each round.
 
 ## 7. Not in this plan
 

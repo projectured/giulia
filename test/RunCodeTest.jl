@@ -379,5 +379,6 @@ end
 
 @testset "the files of the branch giulia-compiler" begin
     read_paths(name) = readlines(joinpath(dirname(@__DIR__), name))
-    @test read_paths("parser/compiler-groups") == [read_paths("server/groups"); filter(startswith("parser/"), read_paths("parser/groups")); "parser/NewCode.gl"; "parser/RunCode.gl"; "parser/ProgramChange.gl"]
+    @test read_paths("parser/compiler-groups") == [read_paths("server/groups"); filter(startswith("parser/"), read_paths("parser/groups")); "parser/NewCode.gl"; "parser/RunCode.gl"; "parser/ProgramChange.gl";
+                                                      "parser/ProgramEdit.gl"]
 end
