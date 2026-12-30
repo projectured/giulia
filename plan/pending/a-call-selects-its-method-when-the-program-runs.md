@@ -4557,3 +4557,17 @@ Each step is a branch of its own, and it starts and lands only with a word of th
 - The run brought 437 lists for all 100 methods with type parameters. The trial had 122 of them. Step 4 measures all.
 - Up to 1.2 ms of a draw goes into the look ups that are left. Most of them are in methods without a type parameter, which the exact codes of this design do not reach.
 - The whole editor has more types than the JSON editor. Its count of codes is not known.
+
+## 23. A type that only the run knows: the forms after step 4.5
+
+Written on 2026-12-30. The packages that a table needs have texts that compute a type and use it. "Giulia converter" sent five of them, and each one ran on the branch of [step 4.5](#the-design-of-step-45-a-type-is-a-function) against stock Julia. One of them works:
+`K = keytype(inner)`, `V = valtype(inner)` and then `Kept{K, V, F, D}(default, inner)`. The others need the forms below. This section has no decision and no design. The work needs a word of the user first.
+
+| Nr. | The form | What Giulia says on the branch |
+|---|---|---|
+| 1 | `promote_type(S, T)` as a function, also as a value, as in `mapreduce(eltype, promote_type, columns)` and `promote_type(S, T) <: T` | "there is no function or struct promote_type". The same text with an own function of two types works |
+| 2 | an array of a type that only the run knows: `Vector{S}(undef, count)` with `S = typeof(value)`. The text has `similar(Vector{S}, count)`, and the language has no `similar` | "`undef`: write `Vector{T}(undef, count)` for an array with `count` elements, and `T[]` for an empty array" |
+| 3 | a type of an array as a value that is called: `make_array_type(T, 1)(undef, count)`, where the function gives `Array{T, N}` | the same text |
+| 4 | a computed type in the braces of a type that `convert` takes: `convert(AbstractArray{nonmissingtype(T)}, x)` | "`nonmissingtype(T)`: a type is `Int`, …". With a variable `S` in the braces: "S is a variable here" |
+
+Forms 2 and 3 need the same thing: the run makes an array from a type value, as `T[]` does in a general code. Form 4 needs `convert` with a type that only the run knows, which step 4.5 left out.
