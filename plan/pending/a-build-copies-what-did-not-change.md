@@ -1,6 +1,6 @@
 # A build copies what did not change
 
-> **Status (2026-12-29):** approved by the owner on the same day: the plan, step 1, and the store as the only source of a build. Step 1 is done, and both of its limits hold. Steps 2 to 4 each start and land only with the word of the owner.
+> **Status (2026-12-29):** approved by the owner on the same day: the plan, step 1, and the store as the only source of a build. Step 1 is done, and both of its limits hold. Steps 2 to 4 each start and land only with the word of the owner. **On 2026-12-30** the owner decided that step 4 does not start now.
 > The owner approved step 2 on its branch on the same day (18:22, in the window of the coordinator), without a land.
 > The details below are proposals of the assistant. Those of [section 3.1](#31-what-the-store-keeps) came after the approval.
 
@@ -227,6 +227,12 @@ Each step lands after its own word of the owner, and step 1 does not land. **Ste
   - **Two faults that these edits showed.** The code did not have the rule of [section 3.2](#32-when-the-list-of-the-functions-stays) for the result type of a function. And the type of the result of a method had this method as its reason, so each later edit of the method led to a new search. Both are
     corrected. No comparison found a file with other bytes.
   - **The functions for the texts of values** lie in the order of the numbers of their types in the file. Before, they had the order of the search.
+  - **On top of the joined land of the language (c8574b3c6), 2026-12-30.** The merge had conflicts only in the list of the decisions and in that of the test files. The seed grew by 0.7 % to 6,181,975 bytes. 24 rounds of `build-texts` and 12 of `builds` found no difference, and 7 test files with 2,174 checks pass.
+    - 20 new edits of the whole editor, at a load of 22: all files have the same bytes. 11 kept the list, with 3.0 s in the median (2.3 to 4.2 s). 9 searched again, 6.5 to 12.8 s. A complete build needed 12.4 s. The computer was busier than in the run above, so the two runs can not be compared; a build that keeps
+      the list needs 24 % of a complete one here and 22 % there.
+    - The exact rows, in instructions: a build after an edit of one function 1,371 M → 349 M, without an edit 1,273 M → 249 M, without an edit and with 2000 methods behind open calls 308 M → 149 M.
+    - The short requests need 0.9 to 1.8 % more than on c8574b3c6. Against the records on `main`, which are from 2026-12-25 to 12-27, `show main wrap` is 2.2 % worse, `show main wrap State work_1` 2.2 % and `uses main wrap` 2.3 %, because c8574b3c6 itself is 0.9 to 1.5 % over them. The land waits for the word
+      of the owner about these three rows.
 - [ ] **Step 4: the known places of the code.** The kept build knows the place of each block, so the build does not ask the store for each one, and it reads the blocks together. *Done when* the same builds need 0.3 s less than after step 3. If the gain is smaller, the step does not land.
 
 **What each of the steps 2 to 4 must show:**
