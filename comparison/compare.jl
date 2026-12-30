@@ -30,8 +30,9 @@
 #              in stock Julia read, print and check them in the same way, and make the same text for LLVM
 #   commands   in each round 18 random functions that start programs, connect them, talk to them and stop them, and that talk to themselves through a port or a path: the words, the
 #              results, the ends and the exceptions of stock Julia
-#   julia-tests    the tests of Julia for the language: which share of the checks passes with the text that Julia has. It runs alone and only by its name, needs 7 to 9 minutes, and
-#              writes `report.md` and `record.tsv` into `build/julia-tests`, or into the folder behind `--folder`. `--only core:3153` shows one check of `core.jl`
+#   julia-tests    the tests of Julia for the language: which share of the checks passes with the text that Julia has. It runs alone and only by its name, needs 20 to 45 minutes by an estimate, and
+#              writes `report.md` and `record.tsv` into `build/julia-tests`, or into the folder behind `--folder`. `--only core:3153` shows one check of `core.jl`.
+#              A night gives its date with `--night`, and the folder with the record of the night before with `--before`
 #
 # It starts a server of its own with a new store from the seed, which takes about 30 s. The exit code is 1 when a comparison found a difference, and a line for each
 # round with one has the command that repeats it.
@@ -58,7 +59,7 @@ const COMPARISONS = (
     code = (; file = "CodeComparison", compare_chosen = () -> compare_chosen_code(), rounds = 2, land = (14, 14), compare = random -> compare_random_code(random, 20)),
     compiler = (; file = "CompilerComparison", compare_chosen = () -> compare_chosen_compilers(), rounds = 1, land = (7, 8), compare = random -> compare_compilers(random, 20)),
     commands = (; file = "CommandsComparison", compare_chosen = () -> nothing, rounds = 2, land = (4, 4), compare = random -> compare_random_commands(random, 1)),
-    var"julia-tests" = (; file = "JuliaTestsComparison", compare_chosen = () -> compare_julia_tests(TESTS_FOLDER, ONLY_TEST), rounds = 0, land = (0, 0), compare = nothing))
+    var"julia-tests" = (; file = "JuliaTestsComparison", compare_chosen = () -> compare_julia_tests(TESTS_FOLDER, ONLY_TEST; night = NIGHT_OF_TESTS, before = TESTS_BEFORE, time_limit = TIME_LIMIT), rounds = 0, land = (0, 0), compare = nothing))
 const KINDS = map(string, keys(COMPARISONS))
 "The kinds that run when the arguments name none. The tests of Julia give a number and no yes or no."
 const DEFAULT_KINDS = filter(!=("julia-tests"), KINDS)
@@ -74,6 +75,7 @@ const NO_CHOSEN_PROGRAMS, ROUNDS_OF_A_LAND = "--rounds-only", "--land"
 const REST_ARGUMENTS = filter(!in((NO_CHOSEN_PROGRAMS, ROUNDS_OF_A_LAND)), ARGS)
 const TESTS_FOLDER = abspath(take_option!(REST_ARGUMENTS, "--folder", joinpath(ROOT_FOLDER, "build", "julia-tests"), String))
 const ONLY_TEST = take_option!(REST_ARGUMENTS, "--only", nothing, String)
+const NIGHT_OF_TESTS, TESTS_BEFORE = take_option!(REST_ARGUMENTS, "--night", nothing, String), take_option!(REST_ARGUMENTS, "--before", nothing, abspath)
 
 "The kinds, the count of the rounds or `nothing`, the first seed, the seconds for each kind or `nothing`, and the number of processes."
 function read_arguments(arguments)

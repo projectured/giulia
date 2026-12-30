@@ -9,24 +9,24 @@ end
 
 # The opposite of another order.
 struct ReverseOrdering₉₆₅₃{Fwd<:Ordering} <: Ordering
-    fwd₉₆₆₆::Fwd
+    fwd₉₆₆₈::Fwd
 end
 
 # The order of the results of the function `by` for two values.
 struct By₉₆₅₄{T, O} <: Ordering
-    by₉₆₆₇::T
-    order₉₆₆₈::O
+    by₉₆₆₉::T
+    order₉₆₇₀::O
 end
 
 # The order that a function of two values gives.
 struct Lt₉₆₅₅{T} <: Ordering
-    lt₉₆₆₉::T
+    lt₉₆₇₁::T
 end
 
 # The order of the places of the list `data`, by the items there. Two places with equal items have the order of their numbers.
 struct Perm₉₆₅₆{O<:Ordering, V<:AbstractVector} <: Ordering
-    order₉₆₇₀::O
-    data₉₆₇₁::V
+    order₉₆₇₂::O
+    data₉₆₇₃::V
 end
 
 const DirectOrdering₉₆₅₇ = Union{ForwardOrdering,ReverseOrdering{ForwardOrdering}}
@@ -110,7 +110,7 @@ function combine_order₉₆₆₂(lt::L, by::F, order::O) where {L, F, O<:Order
     throw(ErrorException("Passing both lt= and order= arguments is ambiguous; please pass order=Forward or order=Reverse (or leave default)"))
 end
 
-function order_by₉₆₆₄(by::F, order::O) where {F, O<:Ordering}
+function order_by₉₆₆₃(by::F, order::O) where {F, O<:Ordering}
     if by isa typeof(identity)
         return order
     end
@@ -118,17 +118,17 @@ function order_by₉₆₆₄(by::F, order::O) where {F, O<:Ordering}
 end
 
 # The type of the values that an order compares when it sorts a list.
-function ordtype₉₆₆₅(order::ReverseOrdering{O}, items::A)::Type where {O<:Ordering,
+function ordtype₉₆₆₄(order::ReverseOrdering{O}, items::A)::Type where {O<:Ordering,
         A<:AbstractVector}
     return ordtype(order.fwd, items)
 end
 
-function ordtype₉₆₆₅(order::Perm{O,V}, items::A)::Type where {O<:Ordering, V<:AbstractVector,
+function ordtype₉₆₆₄(order::Perm{O,V}, items::A)::Type where {O<:Ordering, V<:AbstractVector,
         A<:AbstractVector}
     return ordtype(order.order, order.data)
 end
 
-function ordtype₉₆₆₅(order::By{T,O}, items::A)::Type where {T, O, A<:AbstractVector}
+function ordtype₉₆₆₄(order::By{T,O}, items::A)::Type where {T, O, A<:AbstractVector}
     try
         return typeof(order.by(items[1]))
     catch
@@ -136,20 +136,20 @@ function ordtype₉₆₆₅(order::By{T,O}, items::A)::Type where {T, O, A<:Abs
     end
 end
 
-function ordtype₉₆₆₅(order::O, items::A)::Type where {O<:Ordering, T, A<:AbstractVector{T}}
+function ordtype₉₆₆₄(order::O, items::A)::Type where {O<:Ordering, T, A<:AbstractVector{T}}
     return T
 end
 
 # The order that the keywords of a sort describe. The body of a method with keywords knows only their written types, so the functions and the order are open values here. Everything around
 # them has an exact type, so only their own calls select a method in the run.
-struct KeywordOrder₉₆₇₂ <: Ordering
-    is_less₉₆₇₅
-    by₉₆₇₆
-    is_reversed₉₆₇₇::Bool
-    order₉₆₇₈::Union{Nothing,Ordering}
+struct KeywordOrder₉₆₆₅ <: Ordering
+    is_less₉₆₇₄
+    by₉₆₇₅
+    is_reversed₉₆₇₆::Bool
+    order₉₆₇₇::Union{Nothing,Ordering}
 end
 
-function make_keyword_order₉₆₇₃(lt, by, rev, order::Ordering)::KeywordOrder
+function make_keyword_order₉₆₆₆(lt, by, rev, order::Ordering)::KeywordOrder
     if rev === true
         return make_keyword_order(lt, by, nothing, ReverseOrdering(order)::Ordering)
     elseif order isa ForwardOrdering
@@ -175,7 +175,7 @@ function lt₉₆₆₀(order::KeywordOrder, a::A, b::B)::Bool where {A, B}
 end
 
 # Whether the keywords describe the order `Forward`, or `Reverse` with `rev = true`. Each sort has exact code for these two, without a call of a value.
-function is_usual_order₉₆₇₄(lt, by, order::Ordering)::Bool
+function is_usual_order₉₆₆₇(lt, by, order::Ordering)::Bool
     return lt isa typeof(isless) && by isa typeof(identity) && order isa ForwardOrdering
 end
 

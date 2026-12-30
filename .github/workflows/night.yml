@@ -1,5 +1,5 @@
 # Runs each random comparison and each comparison with stock Julia by commands with many rounds, the tests with random faults in the compiler, and the start of a
-# clone with a frequent search for free memory. The
+# clone with a frequent search for free memory. It also measures how much of the language of Julia Giulia has. The
 # testing guide says what a fault of a night means. A job that finds a difference opens an issue, or adds a comment to the open issue of its kind.
 name: night
 # The title tells a run of all jobs from a run by hand, and `start-night.sh` looks for it.
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       kind:
-        description: 'One kind of comparison, `faults` or `clone`. Empty runs all.'
+        description: 'One kind of comparison, `faults`, `clone` or `julia-tests`. Empty runs all.'
       count:
         description: 'The number of rounds, or of faults in each part of the compiler. Empty takes the number of a night.'
       seed:
@@ -31,6 +31,7 @@ jobs:
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
       seed: ${{ steps.plan.outputs.seed }}
+      has_julia_tests: ${{ steps.plan.outputs.has_julia_tests }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,16 +50,20 @@ jobs:
           EVENT: ${{ github.event_name }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          has_julia_tests=true
           others=$({ sed -nE 's/^    ([a-z]+) = \(; file.*/\1/p' comparison/compare.jl; echo faults; echo clone; } | jq -cRn '[inputs | {name: ., kind: ., skipped: 0}]')
           if [ "$EVENT" = schedule ] && night=$(.github/start-night.sh --find) && [ -n "$night" ]; then
             echo "The run $night is the night run of this day." | tee -a "$GITHUB_STEP_SUMMARY"
+            jobs='[]' has_julia_tests=false
+          elif [ "$KIND" = julia-tests ]; then
             jobs='[]'
           elif [ -n "$KIND" ]; then
+            has_julia_tests=false
             jobs=$(jq -cn --arg kind "$KIND" '[{name: $kind, kind: $kind, skipped: 0}]')
           else
             jobs=$(julia test/run-comparisons.jl jobs | jq -c --argjson others "$others" '. + $others')
           fi
-          { echo "jobs=$jobs"; echo "seed=${SEED:-$(date -u +%Y%m%d)0000}"; } | tee -a "$GITHUB_OUTPUT"
+          { echo "jobs=$jobs"; echo "seed=${SEED:-$(date -u +%Y%m%d)0000}"; echo "has_julia_tests=$has_julia_tests"; } | tee -a "$GITHUB_OUTPUT"
 
   work:
     needs: plan
@@ -136,6 +141,58 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/report-night-fault.sh "$KIND" output.txt "$JOB"
+
+  # The tests of Julia for the language, one time and with no seed. The report has the share that passes, and what changed since the night before. The job is red for a check that gives another
+  # result than in Julia without a known cause, and for one that passed in the night before and does not pass now.
+  julia-tests:
+    needs: plan
+    if: ${{ needs.plan.outputs.has_julia_tests == 'true' }}
+    name: julia-tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 80
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '~1.14.0-rc1'
+      - name: The libraries
+        run: .github/install-libraries.sh
+      - name: The record of the night before
+        shell: bash
+        run: .github/find-julia-tests.sh build/night-before | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The build
+        run: julia --project -e 'include("test/Workers.jl"); build_package()'
+      # The run ends itself after 60 minutes. The step ends before its job, so that a run that hangs still gives its issue.
+      - name: The tests
+        id: tests
+        shell: bash
+        timeout-minutes: 70
+        run: |
+          julia --project=comparison comparison/compare.jl julia-tests --night "$(date -u +%F)" --before build/night-before --time 3600 2>&1 | tee output.txt
+      - name: The summary
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        shell: bash
+        run: head -c 900000 "$([ -f build/julia-tests/report.md ] && echo build/julia-tests/report.md || echo output.txt)" >> "$GITHUB_STEP_SUMMARY"
+      # The next night compares with this record. So a run by hand and a run of another branch keep none, and a run that ended before its last check has none.
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && !inputs.kind && !inputs.count && !inputs.seed && hashFiles('build/julia-tests/night.tsv') != '' }}
+        with:
+          name: julia-tests
+          path: build/julia-tests
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+      - name: The issue
+        if: ${{ !cancelled() && steps.tests.outcome != 'success' && steps.tests.outcome != 'skipped' }}
+        run: .github/report-night-fault.sh julia-tests output.txt julia-tests
 
   # A round whose cause has a line in `test/known-differences.tsv` is not red. This job says how many there are, and which line nobody needs any more.
   known:

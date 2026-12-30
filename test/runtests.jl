@@ -55,5 +55,5 @@ println(FAULT_COUNT == 0 ? "$(length(RESULTS)) files passed" : "$FAULT_COUNT of 
         round(TIME; digits = 1), " s", describe_sum(RESULTS))
 any(result -> result.instructions === nothing, RESULTS) && println("this machine can not count instructions, so no file has a limit for them")
 IS_STORE_WITHIN_LIMIT || println("the store with the server did not pass: it is over the limit of $(format_instructions(STORE_INSTRUCTION_LIMIT))")
-CHOSEN_FILES == LOCAL_FILES && println("GitHub runs $(join(FILES_ONLY_ON_GITHUB, ", ", " and ")) at each land, and this run did not. `--part 1/1` runs all files")
+CHOSEN_FILES == LOCAL_FILES && println("GitHub runs $(join(setdiff(FILES_ONLY_ON_GITHUB, ADVERSARIAL_FILES), ", ")) and the files of test/adversarial at each land, and this run did not. `--part 1/1` runs all files")
 exit(FAULT_COUNT == 0 && IS_STORE_WITHIN_LIMIT ? 0 : 1)
