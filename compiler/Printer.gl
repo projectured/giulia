@@ -1710,18 +1710,21 @@ function print_statement_list!(printer::Printer, node::Node, rest::Int)
     print!(printer, "(")
     column = get_next_column(printer)
     count = length(node.children)
-    is_assignment = is_enclosed_assignment(node)
     for index in 1:count
-        size = 1
+        has_sign = index < count || count == 1 && !is_enclosed_assignment(node)
+        size = 0
         if index == count
             size = rest + 1
+        end
+        if has_sign
+            size = size + 1
         end
         if index == 1
             print_first_value!(printer, node.children[index], false, size, "", column)
         else
             print_next_value!(printer, node.children[index], false, size, " ", column)
         end
-        if index < count || count == 1 && !is_assignment
+        if has_sign
             print!(printer, ";")
         end
     end

@@ -1225,6 +1225,19 @@ function test_printer_breaks_a_quote_with_a_constant_in_a_part_of_a_macro_call()
     return find_printer_fault("@n quote\nfunction Entry end\nstruct Item{T}\n\$b # note\nend\nend @wrap_at(a - 1, abstract type Item end, 1) x = ((x, y; size = 2, options...) -> :(const Entry = ScopedValue(\$c)))\n") == ""
 end
 
+# The `;` behind a single value counts in the length of its line. The name gives the last line of the call each length around the limit.
+function test_printer_counts_the_sign_behind_a_single_value()
+    name = "last_value"
+    for size in 1:25
+        name = combine_texts([name, "a"])
+        text = combine_texts(["function f(a)\n x = (find_the_place(first_value_of_a_call, second_value_of_a_call, ", name, ");)\n return x\nend"])
+        if find_printer_fault(text) != ""
+            return false
+        end
+    end
+    return true
+end
+
 function test_printer_starts_a_new_line_behind_an_arrow()
     name = "find_the_place_of_each_value_in_the_list"
     return print_text(combine_texts(["function f()\n return g(value -> ", name, ".", name, ")\nend"])) ==
