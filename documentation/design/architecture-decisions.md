@@ -3473,7 +3473,7 @@ Julia. When none of them has it, the edit is refused. The rest is **a proposal**
 ## 146. GitHub does the heavy work of the tests
 
 **Built** in steps 2 to 5 of [the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), and the run
-of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [its plan](../../plan/pending/the-tests-of-a-land-run-on-github.md). **The owner**, on
+of the night in its step 6. The land on GitHub is **built** in [its plan](../../plan/done/the-tests-of-a-land-run-on-github.md). **The owner**, on
 2026-12-20, 2026-12-22 and 2026-12-23: GitHub runs the tests of each land and the heavy random work each night, and GitHub refuses a commit on `main` without a green run. The limits of the
 test files are in [decision 211](#211-a-test-file-has-a-limit-and-the-sum-of-all-files-has-none). **Proposals of the assistant**, approved with the plans: the rest.
 
