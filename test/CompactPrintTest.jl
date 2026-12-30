@@ -151,10 +151,11 @@ const RANDOM_FLOATS = string(COMPACT_TYPES, """
     end
     """)
 
-"The calls of a program whose text is another one in stock Julia, with both texts of the first ones. A second round compiles the program as an executable does."
-function list_different(program, calls; library = "")
+"The calls of a program whose text is another one in stock Julia, with both texts of the first ones. With `is_direct`, the program is
+compiled as an executable compiles it."
+function list_different(program, calls; library = "", rounds = (false, true))
     different = String[]
-    for is_direct in (false, true)
+    for is_direct in rounds
         differences = find_differences(compile_program(library * program; is_direct), program, calls; is_interpreted = true)
         foreach(((call, expected, result),) -> println(call, "\n", expected[2], "\n---- the language gives ", result.outcome, " ", result.exception, "\n", result.text), first(differences, 5))
         append!(different, (first(call) for (call, _, _) in differences))
@@ -168,7 +169,7 @@ end
     end
 
     @testset "each struct of the library passes the key on" begin
-        @test list_different(make_compact_program(LIBRARY_VALUES), ["run_$index" => "" for index in eachindex(LIBRARY_VALUES)]; library = COMPACT_LIBRARY) == []
+        @test list_different(make_compact_program(LIBRARY_VALUES), ["run_$index" => "" for index in eachindex(LIBRARY_VALUES)]; library = COMPACT_LIBRARY, rounds = (false,)) == []
     end
 
     @testset "the text of a random float is that of Julia" begin

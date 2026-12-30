@@ -1457,16 +1457,16 @@ const PART_HEXADECIMAL_16 = 10
 const PART_SHOWN_FLOAT32 = 11                # `1.0f0`
 const PART_KNOWN_FLOAT32 = 12                # `1.0`, where the type is known
 const PART_SHOWN_CHARACTER = 13
-const PART_SHOWN_VALUE = 14                  # a plain value of an open type, as `show` writes it
-const PART_TYPE = 15                         # the name of a type that is a value
-const PART_VALUE_TYPE = 16                   # the name of the type of a value of an open type
-const PART_FUNCTION = 17                     # the name of the function whose type is this one
-const PART_PRINTED_VALUE = 18                # a plain value of an open type, as `print` writes it
-const PART_CALL = 19                         # the name of a method, by the number of its slot
-const PART_CALL_TEXT = 20                    # a text of the run process with marks for the names of a call
-const PART_SHORT_FLOAT64 = 21                # the three forms of a float for the key `:compact`: at most six digits, and no `f0` behind a `Float32`
-const PART_SHORT_FLOAT32 = 22
-const PART_SHORT_SHOWN_FLOAT32 = 23
+const PART_SHORT_FLOAT64 = 14                # the three forms of a float for the key `:compact`: at most six digits, and no `f0` behind a `Float32`
+const PART_SHORT_FLOAT32 = 15
+const PART_SHORT_SHOWN_FLOAT32 = 16
+const PART_SHOWN_VALUE = 17                  # a plain value of an open type, as `show` writes it
+const PART_TYPE = 18                         # the name of a type that is a value
+const PART_VALUE_TYPE = 19                   # the name of the type of a value of an open type
+const PART_FUNCTION = 20                     # the name of the function whose type is this one
+const PART_PRINTED_VALUE = 21                # a plain value of an open type, as `print` writes it
+const PART_CALL = 22                         # the name of a method, by the number of its slot
+const PART_CALL_TEXT = 23                    # a text of the run process with marks for the names of a call
 const PART_PLACE_UNIT = 256                  # times a place: the name of the part at this place of a tuple with names
 
 # `"$a: $b"` and `string(a, b)`. The run process joins the texts of the parts, which lie in `%parts`: for each one its kind and 8 bytes. All values

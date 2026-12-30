@@ -442,6 +442,8 @@ enum PartKind {
     PART_HEXADECIMAL_2, PART_HEXADECIMAL_4, PART_HEXADECIMAL_8, PART_HEXADECIMAL_16,
     PART_SHOWN_FLOAT32, PART_KNOWN_FLOAT32,     // as `1.0f0`, and as `1.0` where the type is known
     PART_SHOWN_CHARACTER,
+    PART_SHORT_FLOAT64, PART_SHORT_FLOAT32, PART_SHORT_SHOWN_FLOAT32,       // the floats above with at most six digits, and without `f0`
+    // The machine makes the text of each of the next ones before it joins the texts.
     PART_SHOWN_VALUE,                   // a plain value of an open type
     PART_TYPE,                          // the name of the type at an address of a description
     PART_VALUE_TYPE,                    // the name of the type of a value of an open type, or the name of a function
@@ -449,7 +451,6 @@ enum PartKind {
     PART_PRINTED_VALUE,                 // a plain value of an open type, as `print` writes it
     PART_CALL,                          // the name of the method with this slot, as a list of calls has it
     PART_CALL_TEXT,                     // a text with marks for the names of a call, as the machine wrote it for a `MethodError`
-    PART_SHORT_FLOAT64, PART_SHORT_FLOAT32, PART_SHORT_SHOWN_FLOAT32,       // the floats above with at most six digits, and without `f0`
     PART_PLACE_UNIT = 256               // times a place: the name of the part at this place of a tuple with names
 };
 typedef struct {
