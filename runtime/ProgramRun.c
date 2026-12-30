@@ -72,7 +72,7 @@ static void end_line(void) {
 // Ends the line of a step. It is the last step when a person stopped it, also when the step ended before the stop arrived.
 static void end_step_line(void) {
     end_line();
-    if (has_stop_ended_run()) end_at_interrupt();
+    if (has_stop_ended_run()) end_at_signal(SIGINT);
 }
 
 // The bytes are those of `STATE_TYPES` in `src/ProgramRun.jl`.
@@ -169,10 +169,12 @@ static void print_json_bytes(const char *bytes, int64_t size) {
 
 // The line of one text of the program.
 static void print_text(const char *field, const char *bytes, int64_t size) {
+    is_writing = true;
     printf("{\"step\": %" PRId64 ", \"%s\": \"", called_step, field);
     print_json_bytes(bytes, size);
     fputs("\"}", stdout);
     end_line();
+    is_writing = false;
 }
 
 static void print_output(const char *bytes, int64_t size) { print_text("output", bytes, size); }
@@ -245,6 +247,7 @@ static void end_step(void) {
     int64_t code = call_end_functions(true);
     SERVER_PROGRAMS.take_outputs((const Machine *)program.table[0]);
     if (code >= 0) exit((int)code);
+    finish_end_signal();
 }
 
 // Calls a function of the program. The text of the programs that it started comes before the text about the step. An `exit` ends the program with its code.
@@ -252,7 +255,7 @@ static enum Outcome call_step(int64_t caller, int64_t slot, char *result, const 
     enum Outcome outcome = call_function(&program, caller, slot, result, state, header.time_limit);
     SERVER_PROGRAMS.take_outputs((const Machine *)program.table[0]);
     int64_t code = take_exit_code();
-    if (code >= 0) {
+    if (code >= 0 || outcome == SIGNALLED) {
         end_step();
         exit((int)code);
     }
@@ -275,6 +278,7 @@ _Noreturn void run_program(int connection, const char *folder) {
     if (header.search_threads) set_search_threads(header.search_threads);
     set_output(print_output, print_error_output, NULL);
     take_interrupts();
+    take_end_signal();
 
     char *state = allocate(header.state_size, 1), *next_state = allocate(header.state_size, 1);
     enum Outcome outcome = call_step(header.make_caller, header.make_slot, state, NULL);

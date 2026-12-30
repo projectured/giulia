@@ -300,8 +300,8 @@ function list_old_callers!(old::OldReachedLists, slot::Int)
     return callers.numbers
 end
 
-# The callers of each slot whose code the compiler makes without a tree, such as `type State` and `called ::(State, Any)`, and those of `language %placed(Type, Any)`, which changes the value of a place
-# that only the run finds. No question leads from such a slot back to its callers, so they come from the answers about each function of the program.
+# The callers of each slot whose code the compiler makes without a tree, such as `type State` and `called ::(State, Any)`, those of the code of a closure, and those of `language %placed(Type, Any)`,
+# which changes the value of a place that only the run finds. No question leads from such a slot back to its callers, so they come from the answers about each function of the program.
 mutable struct MadeCallers
     is_known::Bool
     callers::SlotLists
@@ -326,15 +326,15 @@ function find_made_callers!(made::MadeCallers, bound::BoundProgram)
     end
     while length(waiting) > 0
         slot = pop!(waiting)
-        is_made = has_made_code(names, slot)
-        if is_made
+        is_between = is_between_functions(names, slot)
+        if has_made_code(names, slot)
             called_slots = read_code_slots(program, find_question_text!(program, ASK_CODE, slot))
         else
             called_slots = read_reached_slots(program, find_question_text!(program, ASK_FUNCTION, slot))
         end
         for called in called_slots
             if called != slot && !is_c_slot(names, called)
-                if is_made || has_made_code(names, called) || called == change_slot
+                if is_between || is_between_functions(names, called) || called == change_slot
                     add_to_slot_list!(made.callers, called, slot)
                 end
                 if find_value(seen, called) == 0
@@ -344,6 +344,11 @@ function find_made_callers!(made::MadeCallers, bound::BoundProgram)
             end
         end
     end
+end
+
+# Whether a slot stands between a function and what the function reaches: a slot without a tree, or the code of a closure, which is a part of its function.
+function is_between_functions(names::TextTable, slot::Int)
+    return has_made_code(names, slot) || is_closure_slot(names, slot)
 end
 
 # The slots without a definition that the definitions of a program need now, directly or through each other. An edit can leave the answer about another one in the store, with
@@ -436,7 +441,7 @@ function list_needed_made_slots(program::Program, slot::Int)
     return needed
 end
 
-# The functions that reach a slot through slots whose code the compiler makes.
+# The functions that reach a slot through slots whose code the compiler makes and through their closures.
 function list_made_callers(made::MadeCallers, names::TextTable, slot::Int)
     callers = Int[]
     waiting = [slot]
@@ -445,7 +450,7 @@ function list_made_callers(made::MadeCallers, names::TextTable, slot::Int)
         for caller in get_slot_list(made.callers, pop!(waiting))
             if find_value(seen, caller) == 0
                 set_value!(seen, caller, 1)
-                if has_made_code(names, caller)
+                if is_between_functions(names, caller)
                     push!(waiting, caller)
                 else
                     push!(callers, caller)
@@ -717,15 +722,26 @@ function show_exact_messages(bound::BoundProgram, messages::Vector{ExactMessage}
     return shown
 end
 
+# The definition that a person reads and edits for an error in a slot. The list of the errors names the same one.
+function find_error_definition(program::Program, slot::Int)
+    if is_made_slot(program.names, slot)
+        definition = find_message_definition(program, slot)
+        if definition != 0
+            return definition
+        end
+    end
+    return get_shown_slot(program.names, slot)
+end
+
 # The definition whose error stops a function that is not valid. A slot that the compiler makes stands for the definition that blocks it. The call with the default
 # values at the end of `default f(Int)` can have an error that no definition on the way has. The walk then ends at the method with these default values: the way
-# has no other slot, or it comes back to a slot.
+# has no other slot, or it comes back to a slot. A method that calls itself can be its own obstacle, and then the walk ends at a method without an error.
 function find_error_slot(bound::BoundProgram, slot::Int)
     names = bound.program.names
     visited = Int[]
     while true
         if is_exact_slot(names, slot) && count_errors(bound, slot, true) > 0
-            return slot
+            return find_error_definition(bound.program, slot)
         end
         definition = find_answered_obstacle(bound.program, slot)
         if definition != 0
@@ -733,23 +749,19 @@ function find_error_slot(bound::BoundProgram, slot::Int)
         end
         is_function = find_function_name(bound.program, slot) != 0
         if has_number(visited, slot) || count_errors(bound, slot, is_function) > 0
-            return slot
+            return find_error_definition(bound.program, slot)
         end
         push!(visited, slot)
         obstacle = ask_errors(bound, slot, is_function).obstacle
         if obstacle == 0
-            definition = find_made_definition(bound.program, slot)
-            if definition != 0
-                return definition
-            end
-            return slot
+            return find_error_definition(bound.program, slot)
         end
         slot = obstacle
     end
 end
 
 # The functions that can not run, each with the definition whose error stops it. A function can not run when a run of it can reach a function that is
-# not valid. When it can reach more than one, the first one in the order of the names counts.
+# not valid. When it can reach more than one definition with an error, the first one in the order of the names counts, and a definition with an error of its own names itself.
 struct Obstacles
     slots::Vector{Int}
     error_slots::NumberMap
@@ -781,30 +793,90 @@ function make_kept_obstacles()
 end
 
 function compute_obstacles(bound::BoundProgram, faults::Vector{Fault})
-    obstacles = Obstacles(Int[], make_number_map())
-    names = String[]
+    program = bound.program
+    listed = make_number_map()                # the definitions in the list of the errors
+    own_definitions = Int[]                   # for each fault, the definition that a person reads for its slot
+    has_own_error = Bool[]                    # whether this definition has the error, so that no walk has to find it
     for fault in faults
-        if fault.is_function
-            push!(obstacles.slots, fault.slot)
-            push!(names, show_name(bound, fault.slot))
-            set_value!(obstacles.error_slots, fault.slot, find_error_slot(bound, fault.slot))
+        is_made = is_made_slot(program.names, fault.slot)
+        own_definition = get_shown_slot(program.names, fault.slot)
+        if is_made
+            own_definition = find_error_definition(program, fault.slot)
+        end
+        push!(own_definitions, own_definition)
+        push!(has_own_error, fault.has_errors && !is_made)
+        if fault.has_errors
+            set_value!(listed, own_definition, 1)
         end
     end
+    # Each definition where the walk from a function that is not valid ends, with these functions.
+    definitions = Int[]
+    names = String[]
+    stopped_slots = Vector{Int}[]
+    places = make_number_map()
+    error_definitions = make_number_map()     # for a function with an error in its own text, the definition with this text
+    for index in 1:length(faults)
+        fault = faults[index]
+        if fault.is_function
+            definition = own_definitions[index]
+            if !has_own_error[index]
+                definition = find_error_slot(bound, fault.slot)
+            end
+            place = find_value(places, definition)
+            if place == 0
+                push!(definitions, definition)
+                push!(names, show_name(bound, definition))
+                push!(stopped_slots, [fault.slot])
+                set_value!(places, definition, length(definitions))
+            else
+                push!(stopped_slots[place], fault.slot)
+            end
+            if definition == own_definitions[index] && find_value(listed, definition) != 0
+                set_value!(error_definitions, fault.slot, definition)
+            end
+        end
+    end
+    obstacles = Obstacles(Int[], make_number_map())
     search = make_caller_search(bound)
-    for index in compute_text_order(names)
-        error_slot = find_value(obstacles.error_slots, obstacles.slots[index])
-        waiting = [obstacles.slots[index]]
-        while length(waiting) > 0
-            for caller in list_reaching_callers!(search, pop!(waiting))
-                if find_value(obstacles.error_slots, caller) == 0
-                    set_value!(obstacles.error_slots, caller, error_slot)
-                    push!(obstacles.slots, caller)
-                    push!(waiting, caller)
-                end
+    order = compute_text_order(names)
+    # A walk that ended at a definition without an error counts only for a function that no definition with an error reaches.
+    for has_error in [true, false]
+        for place in order
+            if (find_value(listed, definitions[place]) != 0) == has_error
+                add_stopped_functions!(obstacles, search, error_definitions, stopped_slots[place], definitions[place])
             end
         end
     end
     return obstacles
+end
+
+# Add the functions in `slots` and each function that reaches one of them, when no definition before stops them.
+function add_stopped_functions!(obstacles::Obstacles, search::CallerSearch, error_definitions::NumberMap, slots::Vector{Int}, definition::Int)
+    waiting = Int[]
+    for slot in slots
+        if find_value(obstacles.error_slots, slot) == 0
+            add_stopped_function!(obstacles, error_definitions, waiting, slot, definition)
+        end
+    end
+    while length(waiting) > 0
+        for caller in list_reaching_callers!(search, pop!(waiting))
+            # Most callers of a method with an error call more than one of them, so this test stands in front of the call.
+            if find_value(obstacles.error_slots, caller) == 0
+                add_stopped_function!(obstacles, error_definitions, waiting, caller, definition)
+            end
+        end
+    end
+end
+
+# Add a function that no definition stops yet to those that a definition stops, and to those whose callers the search looks for. No run passes a function with an error of its own, and the compiler does not know
+# each call of it. So the search from another definition ends there.
+function add_stopped_function!(obstacles::Obstacles, error_definitions::NumberMap, waiting::Vector{Int}, slot::Int, definition::Int)
+    error_definition = find_value(error_definitions, slot)
+    if error_definition == 0 || error_definition == definition
+        set_value!(obstacles.error_slots, slot, definition)
+        push!(obstacles.slots, slot)
+        push!(waiting, slot)
+    end
 end
 
 # Add the errors of the slots that the compiler makes from a method, each one in the order of `make_error_key`. The own check of the method does not find them.

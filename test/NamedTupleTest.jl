@@ -832,6 +832,8 @@ end
 # The bodies that the checker accepts, with the type that it finds. The type has a limit when only the run knows the type of a part.
 const GOOD_BODIES = [
     "return (a = x, b = 1.5)" => "NamedTuple{:a,:b,Tuple{Int,Float64}}",
+    "return use((width = get_open(x),))" => "Int",
+    "value = get_open(x)\nif value isa NamedTuple\nreturn use(value)\nend\nreturn 0" => "Int",
     "return (; x)" => "NamedTuple{:x,Tuple{Int}}",
     "return (;)" => "NamedTuple{Tuple{}}",
     "return typeof((a = get_open(x),))" => "DataType",
@@ -885,11 +887,6 @@ const WRONG_BODIES = [
     "return Shape((note = 1, width = 2))" => ["field size needs @NamedTuple{width::Int,note}, the value gives @NamedTuple{note::Int,width::Int}"],
     "return Shape((width = \"a\", note = 2))" => ["field size needs @NamedTuple{width::Int,note}, the value gives @NamedTuple{width::String,note::Int}"],
     "return Shape((1, 2))" => ["field size needs @NamedTuple{width::Int,note}, the value gives Tuple{Int,Int}"],
-    "return use((width = get_open(x),))" =>
-        ["only the run knows whether use(@NamedTuple{width::Any}) fits use(@NamedTuple{width::Int}), and a call selects no method by the types in a tuple yet; " *
-         "test value 1 with `isa @NamedTuple{width::Int}` first"],
-    "value = get_open(x)\nif value isa NamedTuple\nreturn use(value)\nend\nreturn 0" =>
-        ["only the run knows whether use(NamedTuple) fits use(@NamedTuple{width::Int}), and a call selects no method by the types in a tuple yet; test value 1 with `isa @NamedTuple{width::Int}` first"],
     "return [(a = x,), (a = \"a\",)]" => ["write `Any[...]` for an array with values of the types @NamedTuple{a::Int}, @NamedTuple{a::String}; Julia gives it a type that is not in the language yet"],
     "value = (1, 2)\nif x > 1\nvalue = (a = 1, b = 2)\nend\nreturn value" => ["value is Tuple{Int,Int}, the value gives @NamedTuple{a::Int,b::Int}; write `value::Any = …` at its first value"],
     "return @NamedTuple{a::Tuple{Int,Any}}[]" => ["a part with the type Tuple{Int,Any} in the type of a tuple with names is not in the language yet; write `Any`"],

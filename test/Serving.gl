@@ -279,6 +279,15 @@ function read_number_field(answer::String, name::String)::Int
     return number
 end
 
+# The program that the branch has after a request. An edit that the server merged gives the program for the next edit of the agent first.
+function read_branch_number(answer::String)::Int
+    merged = find_text_place(answer, "\"merged\": {", 1)
+    if merged > 0
+        return read_number_field(get_text_part(answer, merged, ncodeunits(answer)), "program")
+    end
+    return read_number_field(answer, "program")
+end
+
 # The text up to the next `"` that ends a value in JSON, from a place on. The signs `\` stay as they are in the answer.
 function read_value_text(answer::String, first::Int)::String
     place = first

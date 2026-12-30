@@ -116,7 +116,7 @@ All other choices are proposals of the assistant. The owner approved them with t
 | 3 | **`blocked_by` in the answer of `show` is a list,** and an empty one when nothing blocks the definition. Today it is one name or `null`. | Two fields, one for the first name and one for the others. |
 | 4 | **A run that stops names each method that fits and that no other one beats.** Today it names two of them. | Two names and the count of the others: this picks two. |
 | 5 | **A warning about a call without a winner names each list of types** for which no method wins, with the limit of proposal 1 when it is shown. Today it names the first list. | The first list. |
-| 6 | **A test that can not run still names one definition with an error** in `error_in`: the first one in the alphabet that the test can reach. The server finds it when it shows the answer, so no kept answer has it, and it is the same one in each store. | All definitions with an error that the test can reach. After an edit of a base function, each of 1,000 tests then has a long list. |
+| 6 | **A test that can not run still names one definition with an error** in `error_in`: the first one in the alphabet that the test can reach. The server finds it when it shows the answer, so no kept answer has it, and it is the same one in each store. *Done* with the repair of fault 57 on 2026-12-30, before the steps. | All definitions with an error that the test can reach. After an edit of a base function, each of 1,000 tests then has a long list. |
 
 ## 3. The design
 
