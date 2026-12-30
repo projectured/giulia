@@ -244,15 +244,18 @@ function find_moves(old, new, pins)
             for (word, count) in counts
                 push!(moves, Move(user, owner, word, count, !(word in old_exports) ? (isempty(lost) ? :same_commit : :rename) : :earlier))
             end
-            # A move of the link by itself is safe when no word that the module uses gets another meaning.
+            # A move of the link by itself is safe when no word that the module uses gets another meaning. A word that went to another module keeps its meaning by the link to that one, and two
+            # links can give one word when they mean one definition, because only one of the two modules defines it.
             others = [other for other in facts.links if other != owner && haskey(new, other)]
             is_plain(word) = !(word in facts.own) && !haskey(facts.imported, word) && uses_word(facts, word)
-            is_known(word) = any(other -> word in get(pins, (user, other), new[other].exports), others)
-            lost_words = filter(word -> !(word in exports) && is_plain(word), collect(pinned))
-            double_words = filter(word -> is_plain(word) && is_known(word), collect(setdiff(exports, pinned)))
-            isempty(lost_words) && isempty(double_words) && continue
-            push!(unsafe, (user, owner))
-            IS_LISTED && println("unsafe ", user, " ", owner, " lost ", join(lost_words, ","), " double ", join(double_words, ","))
+            get_words(other) = get(pins, (user, other), new[other].exports)
+            departed = filter(word -> !(word in exports) && is_plain(word) && !any(other -> word in get_words(other), others), collect(pinned))
+            lost_words = filter(word -> !any(other -> word in new[other].exports, others), departed)
+            double_words = filter(word -> is_plain(word) && word in new[owner].own && any(other -> word in get_words(other) && word in new[other].own, others), collect(setdiff(exports, pinned)))
+            for (reason, words) in ("second-link" => setdiff(departed, lost_words), "lost" => lost_words, "double" => double_words)
+                IS_LISTED && !isempty(words) && println(reason, " ", user, " ", owner, " ", join(words, ","))
+            end
+            isempty(lost_words) && isempty(double_words) || push!(unsafe, (user, owner))
         end
     end
     return moves, changed_modules, unsafe
