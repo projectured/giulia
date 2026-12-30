@@ -5226,7 +5226,7 @@ answer on 2026-12-24: it names the function, only the tests that reach it have n
 
 **Built** in step 1 of [the plan of the limits](../../plan/pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md) ([TestFiles.jl](../../test/TestFiles.jl),
 [check-test-files.sh](../../test/check-test-files.sh)). **The owner**, on 2026-12-24: one test file has a limit, and one job on GitHub has a limit of 10 minutes of tests, in place of a limit for the sum of all
-files. The limit of the jobs is **not built** yet. **Proposals of the assistant**, approved with the plan: the rest.
+files. The limit of the jobs is **built** in step 2 ([share-work.jl](../../.github/share-work.jl)). **Proposals of the assistant**, approved with the plan: the rest.
 
 - **Why:** each feature of the language adds tests, so a limit for the sum breaks again and again. In two days, 14 files moved out of the sum, and it still grew from 103 to 136 % of its limit. But nobody waits for the sum.
   An agent waits for the files that its change reaches, and a land waits for the longest job.
@@ -5235,6 +5235,10 @@ files. The limit of the jobs is **not built** yet. **Proposals of the assistant*
 - **The line of a file shows its share of its own limit,** so an agent sees how near it is.
 - **One job each day checks the limits on `main`,** because GitHub can not count instructions. It stops no land. A finding names the files that grew and the lands since the last check, and the session whose land made the
   file too expensive makes room. All files run one time, and the job has 60 minutes: with two runs of all files, the check reaches a limit of 30 minutes and gives no result. The owner decided it on 2026-12-30. A file over its limit runs one more time, because the first run of new code also pays for the work of Julia to compile it.
+- **The jobs share their work by the times of the last runs.** Each green run keeps the seconds of each work, and the next run takes the median of the last five. **Rejected:** a table in the workflow. It was old after
+  two days, and jobs with 450 s in the table needed up to 1,160 s.
+- **One job builds the package, the server and the prepared store for all jobs of a run.** Each job made them again, which was a fifth of the machine time. Julia makes its files for the processor of the machine, so all jobs set
+  `JULIA_CPU_TARGET` to `x86-64-v3`, which each machine of GitHub has. The machine code of Giulia has the processor in its key, so a job on another processor makes it again.
 - **The sum stays in the table of the check and in each finding,** so that a jump is seen, such as a file that costs two times more after one land.
 - **A finding names each comparison that makes fewer rounds before a land** than at the last finding. A smaller count is allowed, but it makes the check before a land weaker.
 - **Rejected:** a limit for the sum, which was 60 s with 8 free cores. It cost decisions of the owner and work of the sessions, and made no wait shorter. A share of this old limit for each file, because the number says

@@ -1,0 +1,73 @@
+# Shares the tests of a run between jobs, so that no job needs more than 10 minutes for its tests:
+#
+#   julia .github/share-work.jl <folder of times> [test-files] <kind>...
+#
+# `test-files` stands for all test files, and each kind for a random comparison or for a comparison with stock Julia by commands. The output has a line for each job, and the
+# longest job comes first. A line has the works of the job, such as `proof:1/2 closures`, and `proof:1/2` is the first of two parts of its rounds.
+#
+# The folder has the times of the last runs, a file `<run>.tsv` for each one. Its lines are such as `proof	550`: the seconds of all parts of a work together. The median of the
+# last five times counts, so one slow machine changes nothing. A work without a time counts 100 s, and the next run knows its time.
+
+# With these seconds as medians, a job ends in 10 minutes also on a machine that needs 15 % more time. GitHub ends a job after 30 minutes, because one machine can be two times slower than another one.
+const LONGEST_JOB = 520
+# GitHub runs this number of jobs at the same time. So more jobs come in two or three full rounds, and else the last round has machines without work.
+const MACHINES = 20
+# A job needs about 40 s before its tests, so a shorter job costs more than it gives. A longer part fits badly into the time that a job has left.
+const SHORTEST_JOB = LONGEST_PART = 300
+const NEW_WORK, NEW_FILES = 100, 2400
+
+"The median of the last five times of each work in the files of a folder. The number of a run grows, so the last run has the largest one."
+function read_times(folder)
+    times = Dict{String,Vector{Int}}()
+    paths = isdir(folder) ? filter(endswith(".tsv"), readdir(folder; join = true)) : String[]
+    for path in sort(paths; by = path -> parse(Int, first(splitext(basename(path)))), rev = true), line in eachline(path)
+        found = match(r"^([a-z-]+)\t(\d+)$", line)
+        found === nothing || push!(get!(times, found[1], Int[]), parse(Int, found[2]))
+    end
+    return Dict(work => (last_times = sort(first(values, 5)); last_times[cld(length(last_times), 2)]) for (work, values) in times)
+end
+
+"The comparisons with stock Julia by commands. Each one makes its rounds in three processes, and has no parts."
+list_command_kinds() = [found[1] for found in eachmatch(r"^    ([a-z]+) = \(; file"m, read(joinpath(dirname(@__DIR__), "comparison", "compare.jl"), String))]
+
+"A work, or its parts when it needs more time than a part has."
+function split_work(work, seconds, whole_kinds)
+    (seconds <= LONGEST_PART || work in whole_kinds) && return [work => seconds]
+    count = cld(seconds, LONGEST_PART)
+    return ["$work:$part/$count" => cld(seconds, count) for part in 1:count]
+end
+
+"Give each part to the job with the least time, the longest part first. Return the works and the seconds of each job."
+function fill_jobs(parts, count)
+    jobs = [(; works = String[], seconds = Ref(0)) for _ in 1:count]
+    for (work, seconds) in parts
+        job = argmin(job -> job.seconds[], jobs)
+        push!(job.works, work)
+        job.seconds[] += seconds
+    end
+    return [(; job.works, seconds = job.seconds[]) for job in jobs]
+end
+
+"The count of jobs for some seconds: at most one job for each machine, or full rounds of them when these jobs would be too long."
+choose_job_count(seconds) = seconds <= MACHINES * LONGEST_JOB ? min(cld(seconds, SHORTEST_JOB), MACHINES) : MACHINES * cld(seconds, MACHINES * LONGEST_JOB)
+
+"The jobs for some works. No job with two works is longer than `LONGEST_JOB`. A kind without parts can need more time alone."
+function share_works(works, times)
+    whole_kinds = list_command_kinds()
+    parts = sort!(reduce(vcat, [split_work(work, get(times, work, work == "test-files" ? NEW_FILES : NEW_WORK), whole_kinds) for work in works]; init = Pair{String,Int}[]); by = last, rev = true)
+    isempty(parts) && return fill_jobs(parts, 0)
+    count = min(choose_job_count(sum(last, parts)), length(parts))
+    while true
+        jobs = fill_jobs(parts, count)
+        all(job -> job.seconds <= LONGEST_JOB || length(job.works) == 1, jobs) && return sort!(jobs; by = job -> job.seconds, rev = true)
+        count += 1
+    end
+end
+
+if abspath(PROGRAM_FILE) == @__FILE__
+    times = read_times(first(ARGS))
+    jobs = share_works(ARGS[2:end], times)
+    foreach(job -> println(join(job.works, ' ')), jobs)
+    isempty(jobs) || println(stderr, length(jobs), " jobs with ", cld(sum(job -> job.seconds, jobs), 60), " minutes of tests. The longest one has ", first(jobs).seconds, " s: ", join(first(jobs).works, ' '),
+                             ". Without a time: ", join(filter(work -> !haskey(times, work), ARGS[2:end]), ' '))
+end

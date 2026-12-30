@@ -5,6 +5,7 @@
 load_helpers("KnownDifferences")
 
 const LAND_COMMAND, CHECK_COMMAND = joinpath(dirname(@__DIR__), ".github", "land.sh"), joinpath(@__DIR__, "check-test-files.sh")
+const SHARE_COMMAND = joinpath(dirname(@__DIR__), ".github", "share-work.jl")
 const NIGHT_COMMAND = joinpath(dirname(@__DIR__), ".github", "start-night.sh")
 const PROGRAM_OF_RESULTS = raw"""
     #!/bin/bash
@@ -214,32 +215,44 @@ read_state(run_git) = (; files = split(run_git("ls-tree", "--name-only", "origin
     end
 end
 
+"The jobs of some works at GitHub, each one with its works. `runs` has the lines of the last runs with the seconds of their works, the oldest run first."
+share_work(works, runs = String[]) = mktempdir() do folder
+    foreach((number, lines) -> write(joinpath(folder, "$(number + 8).tsv"), lines), eachindex(runs), runs)
+    return split.(readlines(pipeline(`$(Base.julia_cmd()) --startup-file=no $SHARE_COMMAND $folder $works`; stderr = devnull)))
+end
+
 @testset "the jobs of an entry make each round of its comparisons one time" begin
     folder = dirname(@__DIR__)
-    # The jobs come from the text of the workflow, with one more kind that needs 1,000 s.
-    share_command = match(r"^ +times='.*?^ +share_kinds\(\) \{.*?^          \}$"ms, read(joinpath(folder, ".github", "workflows", "tests.yml"), String)).match
-    kinds = ["slow"; [found[1] for found in eachmatch(r"^    \"([a-z-]+)\" => \(; helper"m, read(joinpath(folder, "test", "run-comparisons.jl"), String))]]
-    share(kinds) = readlines(Cmd(`bash -euo pipefail -c $(replace(share_command, "times='" => "times=' slow 1000"; count = 1) * "\nkinds='$(join(kinds, ' '))'\nshare_kinds")`; dir = folder))
-    # Each comparison with stock Julia by commands has a job of its own, and no random comparison has its name.
+    random_kinds = [found[1] for found in eachmatch(r"^    \"([a-z-]+)\" => \(; helper"m, read(joinpath(folder, "test", "run-comparisons.jl"), String))]
     command_kinds = [found[1] for found in eachmatch(r"^    ([a-z]+) = \(; file"m, read(joinpath(folder, "comparison", "compare.jl"), String))]
-    @test length(command_kinds) >= 8 && isdisjoint(command_kinds, kinds)
+    # The workflow finds the command of a kind by its name.
+    @test length(random_kinds) > 30 && length(command_kinds) >= 8 && allunique(["test-files"; random_kinds; command_kinds])
     # With rounds until a time, each run tests other seeds, and an entry can fail for a fault that it did not make.
-    @test contains(read(joinpath(folder, ".github", "workflows", "tests.yml"), String), "comparison/\$WORK --land ")
-    @test share(["queues"; command_kinds; "patterns"]) == ["compare.jl " .* command_kinds; "run-comparisons.jl patterns queues"]
-    @test share(command_kinds) == "compare.jl " .* command_kinds
-    jobs = share(kinds)
-    works = sort!(reduce(vcat, [split(chopprefix(job, "run-comparisons.jl ")) for job in jobs]))
-    @test length(kinds) > 30 && all(startswith("run-comparisons.jl "), jobs)
-    @test unique(first.(split.(works, ':'))) == sort(kinds)
-    for kind in kinds
-        parts = [work for work in works if first(split(work, ':')) == kind]
-        @test parts == [kind] || length(parts) > 1 && parts == ["$kind:$part/$(length(parts))" for part in eachindex(parts)]
+    @test contains(read(joinpath(folder, ".github", "workflows", "tests.yml"), String), " comparison/compare.jl \"\$kind\" --land ")
+
+    works = ["test-files"; random_kinds; command_kinds]
+    seconds = Dict(work => 60 + 37 * place % 300 for (place, work) in enumerate(works))
+    seconds["test-files"], seconds[first(command_kinds)] = 3000, 900
+    times = join("$work\t$count\n" for (work, count) in seconds)
+    jobs = share_work(works, [times])
+    # A kind of the commands has no parts. The parts of each other work are all there, one time.
+    parts = sort!(reduce(vcat, jobs))
+    for work in works
+        found = [part for part in parts if first(split(part, ':')) == work]
+        @test found == [work] || !(work in command_kinds) && sort(found) == sort(["$work:$part/$(length(found))" for part in eachindex(found)])
     end
-    # A runner can be two times slower than the one of the table, and a job with 450 s then ends in its limit.
-    seconds = Dict(found[1] => parse(Int, found[2]) for found in eachmatch(r"([a-z-]+) (\d+)", match(r"times='(.*?)'"s, share_command)[1]))
-    count_seconds(work) = (parts = split(work, ('/', ':')); get(seconds, parts[1], 100) / (length(parts) == 1 ? 1 : parse(Int, parts[3])))
-    @test all(job -> sum(count_seconds, split(job)[2:end]) <= 450, share(kinds[2:end]))
-    @test sort(share(["slow"])) == ["run-comparisons.jl slow:$part/4" for part in 1:4] && share(["patterns", "queues"]) == ["run-comparisons.jl patterns queues"]
+    count_seconds(part) = (words = split(part, ('/', ':')); seconds[words[1]] / (length(words) == 1 ? 1 : parse(Int, words[3])))
+    lengths = [sum(count_seconds, job) for job in jobs]
+    @test first(jobs) == [first(command_kinds)] && all(<=(520), lengths[2:end]) && issorted(round.(Int, lengths ./ 10); rev = true)
+    # GitHub runs 20 jobs at the same time, so the jobs fill two rounds.
+    @test 20 * 520 < sum(values(seconds)) <= 2 * 20 * 520 && length(jobs) == 40
+
+    # A work without a time counts 100 s, and all files 2,400 s. A short entry has jobs of 300 s, and never more than its works.
+    @test share_work(["queues", "patterns"]) == [["queues", "patterns"]] && share_work(String[]) == []
+    @test sort(only.(share_work(["test-files"]))) == sort(["test-files:$part/8" for part in 1:8])
+    @test length(share_work(["queues", "proof"], ["proof\t301\n"])) == 2
+    # The middle one of the last five times counts, so the two slow machines and the old time change nothing.
+    @test share_work(["proof"], ["proof\t$count\n" for count in (9000, 9000, 290, 280, 9000, 270, 9000)]) == [["proof"]]
     # Together the parts have the seeds of the whole comparison.
     @test all(sort!(reduce(vcat, [select_part(1000:999+count, "$part/$parts") for part in 1:parts])) == 1000:999+count for parts in 1:4, count in (4, 8, 24, 200))
 end
