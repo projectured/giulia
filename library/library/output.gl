@@ -36,6 +36,13 @@ function sprint₅₇₉₄(write_values::Function, value, other; context::Union
     return String(Base.take!(buffer))
 end
 
+function sprint₅₇₉₄(write_values::Function, value, other, third;
+                    context::Union{Nothing,IO} = nothing, sizehint::Int = 0)::String
+    buffer = IOBuffer()
+    write_values(add_context(buffer, context), value, other, third)
+    return String(Base.take!(buffer))
+end
+
 function add_context₅₇₉₅(buffer::IOBuffer, context::Union{Nothing,IO})::IO
     if context isa IO
         return IOContext(buffer, context)

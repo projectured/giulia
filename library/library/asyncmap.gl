@@ -11,7 +11,7 @@ function asyncmap₉₆₀₈(change::F, items::A; ntasks::Int = 0)::Vector wher
     if limit == 0
         limit = 100
     end
-    results = Vector{Any}(undef, length(items))
+    results = Vector{Any}(undef, length(items)::Int)
     line = Channel(0)
     workers = Task[]
     for number in 1:limit
