@@ -1552,6 +1552,14 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - Bytes that belong to no character need no rule: both languages keep them.
     - Tests: `test/LibraryOutsideTest.jl` starts a program and stock Julia with the same 12 unusual texts, and with none. The comparison `commands` has a loop after random changes.
     - The cost: the load of the library into a new store needs 15,112 million instructions, where `main` 5e06518f8 needs 15,050 million, so 0.4 % more. Each number is the median of 4 loads with 2 processors.
+  - [ ] **`ENV` as an `AbstractDict{String,String}`,** as in Julia, is the next small step. This is a proposal, and nobody built or tried it. It rests on the methods of `library/library/dictionary.gl` as they stand on 2026-12-30:
+    - **What comes with the supertype:** `Dict(ENV)` without types, `isempty`, `pairs`, `values`, `collect`, `filter`, `==`, `isequal`, `hash`, `eltype`, `in` with a pair, and `get!` with a type. They need only `iterate`, `length`, `get` and `setindex!`, which `ENV` has.
+      The own method of `keys` can go away. Then `keys(ENV)` is a `KeySet` as in Julia, and `keys(ENV)[1]` is an error as there.
+    - **What stays an error, and gives no wrong result:** `copy`, `empty!`, `merge`, `pop!`, `filter!`, and `get!` with a default. Their methods take only a `StoredDict`, `Dict` or `IdDict`. In Julia, `copy(ENV)` is a `Dict{String,String}`.
+    - **What needs a look:** the print. Julia writes a line `name=value` for each variable, so `show(ENV)` shows the secrets of the environment. The method of `show` in the library takes only a `StoredDict`, so `ENV` prints as a struct without fields until it has its own.
+      `summary(ENV)` gives the count of the entries.
+    - **A name that is there twice** makes `ENV == ENV` false, because `get` gives the first value and the loop both. The code of Julia for `==` works in the same way.
+    - **The cost to measure:** a call with an open dictionary then takes `ENV` too, so its code can come into a program that never reads the environment.
   - **What the whole editor uses,** counted on 2026-12-27 by the names in its source, and not compiled: this part has each form of `ENV`, `homedir` and `getpid` that it needs. It also writes into `ENV` at two places, before its window opens.
     Four small things lacked: `addenv` and `setenv` with pairs or a dictionary, `Base.Filesystem.path_separator`, `Sys.which` and `withenv`. The branch `environment-functions` has them.
 - [x] **Part 2: commands.** The literal, `Cmd`, `pipeline`, `Pipe`, `run`, `open`, `read`, and all functions of the table for a program that runs.
