@@ -7421,7 +7421,7 @@ A tuple in the place of an open type has the type number of `Tuple` or of `Named
 - **`undef` is a value of the library,** `UndefInitializer()`, as in Julia. `Vector{T}(undef, count)` stays a form of the language.
 - **`:` alone is the function `:`,** with the type `Colon`. So `matrix[:, 1]` is `getindex(matrix, :, 1)`, and a program can write a method with `rows::Colon`.
 - **Not in this step:** a function that makes an array with three or more dimensions, and a list from a rule over a matrix, as `[x + 1 for x in matrix]`. The type `Array{Int,3}` is known. The list would be a `Vector` where Julia makes a matrix, so the compiler refuses it, and the run stops there when it alone knows the type.
-- **Shown by:** the comparison of the calls with stock Julia in [MatrixLibraryTest.jl](../../test/MatrixLibraryTest.jl).
+- **Shown by:** the comparison of the calls with stock Julia in [MatrixLibraryTest.jl](../../test/MatrixLibraryTest.jl) and [MatrixPlaceTest.jl](../../test/MatrixPlaceTest.jl).
 
 ## 343. A loop over an array holds a copy of the read and of the write of an item
 
@@ -7438,7 +7438,7 @@ A tuple in the place of an open type has the type number of `Tuple` or of `Named
 
 - **Cost:** an executable with one loop over a matrix has 653,409 bytes, 7,104 more than without the copy (1.1 %). Each more loop adds about 250 bytes to this difference, so an executable with 100 loops is 4.5 % larger. The compiler has few such methods: its file has 448 bytes more, and a round has 0.04 % more instructions.
 - **Rejected: a higher limit for each function.** Decision 18 has the measure: with 40 nodes, the code of the reader is 1.5 times as large.
-- **Rejected: a copy that also holds the small functions that it calls.** It gave almost no more speed. In place of this, the write has two methods: one takes an item of the type of the array and calls nothing, and the other one converts the item first.
+- **Rejected: a copy that also holds the small functions that it calls.** It gave almost no more speed. In place of this, the write has two methods: one takes an item of the type of the array and calls nothing, and the other one takes each other item.
 - **An own array** gets the copy too. So a new body of its `getindex` compiles each function that reads an item with an `Int` for each index, when the body has at most 64 nodes. `@noinline` before the method stops this.
 - **The setting `copy limit`** of the compiler replaces both numbers.
 - **Shown by:** the test of the copies in [MatrixLibraryTest.jl](../../test/MatrixLibraryTest.jl).

@@ -368,7 +368,7 @@ step use `repr(x; context = IOContext(IOBuffer(), :limit => true))`.
 | for comparison: the sum of a `Vector{Int}` | 0.2 to 0.4 | the same | 0.05 |
 
 - **The call is the cost, not the matrix.** `getindex` of a matrix has 51 nodes with its test of the place, and the compiler copies a function into its callers only up to 20 nodes. With the copy, the loop is near the same loop over a list.
-- **`setindex!` has two methods for this:** one takes an item of the type `T`, and the other one converts the item and calls the first. A copy with a call in it counts down for each item, which costs 1 ns more.
+- **`setindex!` has two methods for this:** one takes an item of the type `T`, and the other one takes each other item, which the list converts. A copy with a call in it counts down for each item, which costs 1 ns more.
 - **The second check gives little.** The machine code without it has no other instructions for many items at once, so the read without a check, the first addition of section 5, is not built.
 - **The limit of 10 % is not reached.** For `Int`, Julia adds many items with one instruction, and Giulia does this for no list. The owner chose the copy on 2026-12-30: the limit is 64 nodes for a `getindex` or a `setindex!` of an array with an `Int` for each dimension
   ([decision 343](../../documentation/design/architecture-decisions.md#343-a-loop-over-an-array-holds-a-copy-of-the-read-and-of-the-write-of-an-item)).
