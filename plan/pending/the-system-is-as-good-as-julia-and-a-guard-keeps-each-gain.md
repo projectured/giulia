@@ -1845,7 +1845,7 @@ some more pages of 4 kB moves it. Eight runs on each side in turn, with the valu
 | `main` | 128 | 240 kB | 240.8 kB | 1 | 264 kB |
 | Branch | 128 | 240 kB | 240.8 kB | 1 | 268 kB |
 
-The median of the 16 processes would be a better measure than the largest one. This is a proposal, and nothing changes it yet.
+**The row takes the median of the 16 processes since 2026-12-30,** as the owner approved on that day. Before, it took the largest one. The history of the row still has the least and the largest value.
 
 **The JSON editor gains 1.0 % of the instructions of 1,000 keys, and nothing that the time shows.** One text of the converted editor (38c3d160c916d354), compiled by both compilers with 4 processors, and two runs of each in turn:
 

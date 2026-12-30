@@ -267,7 +267,7 @@ function measure_memory(label, program)
         try
             foreach(process -> foreach(_ -> readline(process), 1:5), programs)
             private = [sum(size for (name, size) in read_mapping_sizes(process, "") if startswith(name, "Private_")) for process in programs]
-            results = [MeasureResult("memory that one of $PROGRAM_COUNT programs has alone, $label", maximum(private))]
+            results = [make_median_result("memory that one of $PROGRAM_COUNT programs has alone, $label", private)]
             program === EXAMPLE && return results                       # its code has one page, which is too small for the next numbers
             code_path = find_code_path(server.folder)
             code = [read_mapping_sizes(process, code_path) for process in programs]
