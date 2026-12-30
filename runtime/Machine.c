@@ -105,13 +105,22 @@ static struct {
 
 static void copy_reason(const Text *reason) { snprintf(fault_text, sizeof fault_text, "%.*s", (int)reason->count, reason->bytes); }
 
-// Whether a fault is an exception. The others are the limits of the language, and the broken declarations. Julia computes the power of a float
-// with each exponent. `get_exception_type` of `compiler/Condition.gl` has the types.
+// Takes the fault of a missing form that a handler gets, and the address behind the call that came to it. Only an executable has this function. In each other
+// process, a missing form ends the run, because a program could go another way than in Julia, and nobody would see it.
+static NoteMissingForm *note_missing_form;
+void throw_missing_forms(NoteMissingForm *function) { note_missing_form = function; }
+
+// Whether the run came to something that Julia does and that Giulia does not do yet, or to a limit of Giulia that Julia does not have. Julia computes the power of a float
+// with each exponent.
+static bool is_missing_form(int64_t kind) {
+    return kind == FAULT_NOT_YET || kind == FAULT_LANGUAGE_LIMIT || kind == FAULT_FLOAT_EXPONENT || kind == FAULT_NO_VALUE;
+}
+
+// Whether a fault is an exception. `get_exception_type` of `compiler/Condition.gl` has the types of those that are one in each process.
 static bool is_exception(int64_t kind) {
+    if (is_missing_form(kind)) return note_missing_form;
     switch ((enum FaultKind)kind) {
-    case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED:
-    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: case FAULT_LANGUAGE_LIMIT: case FAULT_WAIT: case FAULT_NOT_YET: case FAULT_FILE:
-    case FAULT_CONSTANT: return false;
+    case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED: case FAULT_WAIT: case FAULT_FILE: case FAULT_CONSTANT: return false;
     default: return true;
     }
 }
@@ -726,6 +735,7 @@ static RARE void list_waiting_tasks(const TaskLine *tasks, WaitingTasks *list) {
 
 // The exceptions that need no memory of the run: a full stack, and the stop by a person. Each one is one value for the process, outside of the region.
 static const char FULL_STACK_TYPE[] = "StackOverflowError", INTERRUPT_TYPE[] = "InterruptException";
+static const char MISSING_FORM_TYPE[] = "MissingFormError";
 typedef struct { _Alignas(8) char header[HEADER_SIZE]; char data[8]; } EmptyException;
 static EmptyException full_stack_exception, interrupt_exception;
 static int64_t get_program_type(int64_t type);
@@ -754,8 +764,13 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     switch ((enum FaultKind)kind) {
     case FAULT_ERROR:
     case FAULT_NO_NUMBER:
-    case FAULT_OVERFLOW: {
+    case FAULT_OVERFLOW:
+    case FAULT_NOT_YET: {
         const Text *text = (const Text *)first;
+        if (!text) {                    // `stop_match` of `runtime/TypeMatch.h` put the reason into `fault_text`
+            set_fault(strlen(fault_text));
+            break;
+        }
         fault.text = text->bytes;
         fault.size = text->count;
         fault.first = 0;
@@ -828,7 +843,6 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         break;
     case FAULT_C_FUNCTION: set_fault(strlen(fault_text)); break;
     case FAULT_METHOD:
-    case FAULT_NOT_YET:
         if (first) copy_reason((const Text *)first);
         set_fault(strlen(fault_text));
         fault.first = 0;
@@ -907,12 +921,22 @@ _Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t
     fail("cannot leave a run");
 }
 
+static void forget_unfinished_types(char **table);
+
 // Throws the exception of a fault. Without a handler, and for a fault that is no exception, the run ends.
 _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
     Machine *machine = get_machine(table);
     if (kind == FAULT_DECLARES && first < 0) first = -first;            // the word of a test
     if (is_exception(kind)) {
-        leave_throws(table, kind, NULL);
+        // A declaration says nothing about a missing form, as it says nothing about a full stack: Julia throws no exception there.
+        leave_throws(table, is_missing_form(kind) ? FAULT_STACK : kind, NULL);
+        if (is_missing_form(kind) && machine->handler) {
+            list_thrown_calls(NULL);
+            write_fault(table, kind, first, second);
+            note_missing_form(&fault, *entry_stack);
+            if (kind != FAULT_NOT_YET) first = 0;           // `make_exception` takes the text of these kinds from `fault_text`
+            kind = FAULT_NOT_YET;
+        }
         list_thrown_calls(machine->handler);
     } else if (kind == FAULT_CONSTANT) {
         list_thrown_calls(NULL);
@@ -922,6 +946,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         thrown.first = first;
         thrown.second = second;
         machine->exception = NULL;
+        forget_unfinished_types(table);
         jump_to_handler(machine);
     }
     end_run(table, kind, first, second);
@@ -1028,8 +1053,6 @@ _Noreturn __attribute__((visibility("hidden"))) void read_limit_page(void);
 static void check_stack(void) {
     if ((const char *)__builtin_frame_address(0) < stack_limit) read_limit_page();
 }
-
-static void forget_unfinished_types(char **table);
 
 // The same in the work on the types that the run makes.
 static void check_type_stack(char **table) {
@@ -1144,6 +1167,8 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
         if (has_text((const Text *)fields[0], "requires")) end_run(table, FAULT_REQUIRES, fields[2], 0);
         if (has_text((const Text *)fields[0], "maintains")) end_run(table, FAULT_MAINTAINS, fields[2], fields[1]);
         end_run(table, FAULT_PROVIDES, fields[2], fields[1]);
+    } else if (has_type_name(table, exception, MISSING_FORM_TYPE)) {
+        end_run(table, FAULT_NOT_YET, fields[0], 0);
     } else if (has_type_name(table, exception, "Base.CodePointError{UInt32}")) {
         end_run(table, FAULT_CODE_POINT, *(const uint32_t *)exception, 0);
     } else if (has_type_name(table, exception, "Base.InvalidCharError{Char}")) {
@@ -1155,7 +1180,8 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
 // Continues the run at the handler of the last `try` that waits, or ends the run without one.
 _Noreturn static void continue_throw(char **table, char *exception) {
     Machine *machine = get_machine(table);
-    if (exception == full_stack_exception.data || exception == interrupt_exception.data)
+    // A program without a declaration has no record, and then nothing reads the name of the type.
+    if (exception == full_stack_exception.data || exception == interrupt_exception.data || (machine->active_throws && has_type_name(table, exception, MISSING_FORM_TYPE)))
         leave_throws(table, FAULT_STACK, NULL);
     else
         leave_throws(table, FAULT_THROWN, exception);
@@ -1698,7 +1724,7 @@ static void add_part(char **table, TuplePart *part, int64_t type) {
     int64_t alignment = part->is_address || part->description->place_count ? (int64_t)sizeof(char *) : 1;
     const int64_t *identity = find_identity(part->description);
     for (int64_t index = 0; alignment < 8 && index < identity[1]; index++)
-        if (identity[3 + 2 * index] > alignment) alignment = identity[3 + 2 * index];
+        if (llabs(identity[3 + 2 * index]) > alignment) alignment = llabs(identity[3 + 2 * index]);
     int64_t place = (part->end + alignment - 1) & -alignment;
     part->value = (const char *)part->tuple + place;
     part->end = place + size;
@@ -1824,7 +1850,7 @@ static char *take_named_part(char **table, const Tuple *tuple, const Text *name)
 // the values in them. The numbers stand from `INT_TYPE` on in the order of `enum LanguageType`.
 enum ExceptionType { ERROR_EXCEPTION, BOUNDS_ERROR, STRING_INDEX_ERROR, DIVIDE_ERROR, INEXACT_ERROR, DOMAIN_ERROR, ARGUMENT_ERROR, METHOD_ERROR,
                      UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, FIELD_ERROR, CONDITION_ERROR, TYPE_ERROR,
-                     UNDEF_REF_ERROR, OVERFLOW_ERROR, INTERRUPT_EXCEPTION, TASK_FAILED_EXCEPTION, TEXT_TYPE, NOTHING_TYPE, DATA_TYPE, UNION_ALL_TYPE, UNION_TYPE, TUPLE_TYPE, INT_TYPE,
+                     UNDEF_REF_ERROR, OVERFLOW_ERROR, INTERRUPT_EXCEPTION, TASK_FAILED_EXCEPTION, MISSING_FORM_ERROR, TEXT_TYPE, NOTHING_TYPE, DATA_TYPE, UNION_ALL_TYPE, UNION_TYPE, TUPLE_TYPE, INT_TYPE,
                      FLOAT64_TYPE = INT_TYPE + 8, FLOAT32_TYPE, BOOL_TYPE,
                      TASK_TYPE, BACKTRACE_TYPE, NUMBERS_TYPE };       // only the functions of the tasks need these three
 
@@ -1987,6 +2013,11 @@ static char *make_exception(char **table, const int64_t *types) {
     case FAULT_METHOD: return make_method_error(table, types);
     case FAULT_TYPE: return make_type_error(table, types, first, second);
     case FAULT_C_FUNCTION: return make_word(table, types[ERROR_EXCEPTION], copy_message(table, types, fault_text));
+    case FAULT_NOT_YET: {
+        const Text *reason = (const Text *)first;           // or 0, and then the text is in `fault_text`
+        Array bytes = {.elements = reason ? (char *)reason->bytes : fault_text, .count = reason ? reason->count : (int64_t)strlen(fault_text)};
+        return make_word(table, types[MISSING_FORM_ERROR], (int64_t)make_text(table, &bytes, types[TEXT_TYPE]));
+    }
     case FAULT_FIELD: return make_two_words(table, types[FIELD_ERROR], (int64_t)table[first], second);
     case FAULT_REQUIRES: return make_condition_error(table, types, "requires", (int64_t)make_object(table, types[NOTHING_TYPE], 0), first);
     case FAULT_PROVIDES: return make_condition_error(table, types, "provides", second, first);
@@ -3034,15 +3065,31 @@ static const int64_t *compare_methods(char **table, const int64_t *methods, cons
 }
 
 // Whether two values are the same, as `===` says: they have one type, and a text has the same bytes, a number, `Nothing` and a struct that can
-// not change have the same parts and the same values at their pointers, and each other value has the same address.
+// not change have the same parts and the same values at their pointers, and each other value has the same address. Two closures of one place in the text can have two types, one for
+// each code of the method. They are the same when they use the same types and hold the same values.
 static bool is_same_value(char **table, const char *value, const char *other);
+static const int64_t *get_kept_types(const int64_t *selected);
+static bool names_value_types(char **table, int64_t type);
+static bool lies_in_place(int64_t kind);
+static int64_t get_value_kind(char **table, int64_t type);
+static RARE bool is_same_type(char **table, int64_t type, int64_t other_type);
+
+// `===` of two types as values, which are the addresses of their descriptions.
+static RARE bool is_same_description(char **table, const TypeDescription *type, const TypeDescription *other) {
+    if (!has_placed_closure(type) || !has_placed_closure(other)) return type == other;
+    return is_same_type(table, find_julia_part(type)->type, find_julia_part(other)->type);
+}
 
 // Whether two values of a type whose values are the same when their contents are.
 static bool is_same_content(char **table, const TypeDescription *description, const char *value, const char *other) {
     const int64_t *identity = find_identity(description);
     for (int64_t part = 0; part < identity[1]; part++) {
         int64_t place = identity[2 + 2 * part], size = identity[3 + 2 * part];
-        if (memcmp(value + place, other + place, size) != 0) return false;
+        if (size == TYPE_PART_SIZE) {
+            if (!is_same_description(table, *(const TypeDescription *const *)(value + place), *(const TypeDescription *const *)(other + place))) return false;
+        } else if (memcmp(value + place, other + place, size) != 0) {
+            return false;
+        }
     }
     check_stack();
     for (int64_t index = 0; index < description->place_count; index++) {
@@ -3052,30 +3099,241 @@ static bool is_same_content(char **table, const TypeDescription *description, co
     return true;
 }
 
-// Whether two tuples have the same types of their parts, and the same values.
-static bool is_same_tuple(char **table, const Tuple *tuple, const Tuple *other) {
-    if (tuple->count != other->count || memcmp(tuple->types, other->types, tuple->count * sizeof *tuple->types) != 0) return false;
+// Whether two types differ, but values of them can be the same: they are the types of one closure of the text in two codes of its method, or a struct with such types in its braces.
+static RARE bool have_same_place(char **table, int64_t type, int64_t other_type) {
+    const TypeDescription *description = (const TypeDescription *)table[type], *other = (const TypeDescription *)table[other_type];
+    if (!has_placed_closure(description) || !has_placed_closure(other)) return false;
+    const JuliaPart *part = find_julia_part(description), *other_part = find_julia_part(other);
+    if (part->kind != other_part->kind || part->seed != other_part->seed) return false;
+    if (part->kind == VALUE_STRUCT) return true;
+    const ClosurePlace *place = find_closure_place(part), *other_place = find_closure_place(other_part);
+    if (!place || !other_place || place->used_count != other_place->used_count) return false;
+    const Text *text = (const Text *)&place->used[place->used_count], *other_text = (const Text *)&other_place->used[other_place->used_count];
+    return text->count == other_text->count && memcmp(text->bytes, other_text->bytes, text->count) == 0;
+}
+
+// The type or the value of a type parameter that a closure uses. A general code finds it in the list that the closure holds.
+static RARE int64_t get_used_type(const ClosurePlace *place, const char *closure, int64_t index) {
+    if (place->types_place < 0) return place->used[index];
+    return get_kept_types(*(const int64_t *const *)(closure + place->types_place))[place->used[index]];
+}
+
+static RARE bool have_same_names(const JuliaPart *part, const JuliaPart *other_part) {
+    const Text *names = get_part_names(part), *other_names = get_part_names(other_part);
+    return names->count == other_names->count && memcmp(names->bytes, other_names->bytes, names->count) == 0;
+}
+
+// Whether two types are one type in Julia. The type of a closure in Julia names the types of the values in its variables, so for a variable of an open type only a value can say it.
+enum TypeAnswer { OTHER_TYPE, SAME_TYPE, UNKNOWN_TYPE };
+
+static RARE enum TypeAnswer compare_types(char **table, int64_t type, int64_t other_type) {
+    // In the list of a selection, a written `Tuple` is a negative number.
+    type = llabs(type), other_type = llabs(other_type);
+    if (!type || !other_type || is_part_value(type) || is_part_value(other_type)) return type == other_type ? SAME_TYPE : OTHER_TYPE;
+    const TypeDescription *description = (const TypeDescription *)table[type], *other = (const TypeDescription *)table[other_type];
+    if (!has_placed_closure(description) || !has_placed_closure(other)) return type == other_type ? SAME_TYPE : OTHER_TYPE;
     check_stack();
-    TuplePart part = {.tuple = tuple};
-    while (find_next_part(table, &part)) {
-        const char *other_value = (const char *)other + (part.value - (const char *)tuple);
-        if (part.is_address ? !is_same_value(table, *(char *const *)part.value, *(char *const *)other_value)
-                            : !is_same_content(table, part.description, part.value, other_value)) return false;
+    const JuliaPart *part = find_julia_part(description), *other_part = find_julia_part(other);
+    if (part->kind != other_part->kind) return OTHER_TYPE;
+    if (part->kind == VALUE_ARRAY) return compare_types(table, part->count, other_part->count);
+    bool has_parts = part->kind == VALUE_TUPLE || part->kind == VALUE_NAMED_TUPLE;
+    const ClosurePlace *place = find_closure_place(part), *other_place = find_closure_place(other_part);
+    const BracesPart *braces = find_braces_part(description), *other_braces = find_braces_part(other);
+    int64_t count = part->count;
+    if (has_parts) {
+        if (count != other_part->count || (part->kind == VALUE_NAMED_TUPLE && !have_same_names(part, other_part))) return OTHER_TYPE;
+    } else if (place && other_place) {
+        if (type != other_type && !have_same_place(table, type, other_type)) return OTHER_TYPE;
+        count += place->used_count;
+    } else if (braces && other_braces) {
+        if (braces->family != other_braces->family || braces->count != other_braces->count) return OTHER_TYPE;
+        count = braces->count;
+    } else {
+        return UNKNOWN_TYPE;
+    }
+    enum TypeAnswer answer = SAME_TYPE;
+    for (int64_t index = 0; index < count; index++) {
+        enum TypeAnswer found;
+        if (has_parts) {
+            found = compare_types(table, part->fields[2 * index + 1], other_part->fields[2 * index + 1]);
+        } else if (!place) {
+            found = braces->parts[index].is_limit != other_braces->parts[index].is_limit ? OTHER_TYPE : compare_types(table, braces->parts[index].type, other_braces->parts[index].type);
+        } else if (index < part->count) {
+            int64_t field = part->fields[2 * index + 1], other_field = other_part->fields[2 * index + 1];
+            bool is_open = names_value_types(table, field) || names_value_types(table, other_field);
+            found = is_open ? UNKNOWN_TYPE : compare_types(table, field, other_field);
+        } else if (place->types_place >= 0 || other_place->types_place >= 0) {
+            found = UNKNOWN_TYPE;
+        } else {
+            found = compare_types(table, place->used[index - part->count], other_place->used[index - part->count]);
+        }
+        if (found == OTHER_TYPE) return OTHER_TYPE;
+        if (found == UNKNOWN_TYPE) answer = UNKNOWN_TYPE;
+    }
+    return answer;
+}
+
+// `===` of two types that are values.
+static RARE bool is_same_type(char **table, int64_t type, int64_t other_type) {
+    enum TypeAnswer answer = compare_types(table, type, other_type);
+    if (answer == UNKNOWN_TYPE) stop_match(table, "a comparison of the types of two closures that use a variable of an open type, because Julia has another type for each value,");
+    return answer == SAME_TYPE;
+}
+
+static RARE bool is_same_open(char **table, const char *value, const char *other, bool only_types);
+static RARE bool is_same_inline_tuple(char **table, const Tuple *tuple, const JuliaPart *other_part, const char *other, bool only_types);
+static RARE bool is_same_part(char **table, int64_t type, const char *value, int64_t other_type, const char *other, bool only_types);
+
+// Whether two structs of one name have the same types in their braces. The value in a field whose type is one of them says what the type alone does not.
+static RARE bool have_same_braces(char **table, int64_t type, const char *value, int64_t other_type, const char *other) {
+    const TypeDescription *description = (const TypeDescription *)table[type], *other_description = (const TypeDescription *)table[other_type];
+    const JuliaPart *part = find_julia_part(description), *other_part = find_julia_part(other_description);
+    const BracesPart *braces = find_braces_part(description), *other_braces = find_braces_part(other_description);
+    if (!braces || !other_braces || braces->count != other_braces->count) return false;
+    for (int64_t index = 0; index < braces->count; index++) {
+        int64_t inner = braces->parts[index].type, other_inner = other_braces->parts[index].type, field = 0;
+        if (braces->parts[index].is_limit != other_braces->parts[index].is_limit) return false;
+        while (field < part->count && (part->fields[2 * field + 1] != inner || other_part->fields[2 * field + 1] != other_inner)) field++;
+        bool is_same = field == part->count ? is_same_type(table, inner, other_inner) :
+                       is_same_part(table, inner, value + part->fields[2 * field], other_inner, other + other_part->fields[2 * field], true);
+        if (!is_same) return false;
     }
     return true;
 }
 
+// Whether two values in their places are the same, or with `only_types` whether Julia gives them one type. Each place has the type that its code gives it, so one of them can hold an
+// `Int` and the other one the address of a value of an open type.
+static RARE bool is_same_part(char **table, int64_t type, const char *value, int64_t other_type, const char *other, bool only_types) {
+    check_stack();
+    const TypeDescription *description = (const TypeDescription *)table[type], *other_description = (const TypeDescription *)table[other_type];
+    const JuliaPart *part = find_julia_part(description), *other_part = find_julia_part(other_description);
+    bool is_address = !lies_in_place(part->kind), is_other_address = !lies_in_place(other_part->kind);
+    if (is_address && is_other_address) return is_same_open(table, *(char *const *)value, *(char *const *)other, only_types);
+    if (is_other_address) return is_same_part(table, other_type, other, type, value, only_types);
+    if (is_address) {
+        const char *open = *(char *const *)value;
+        if (is_tuple(table, open)) return is_same_inline_tuple(table, (const Tuple *)open, other_part, other, only_types);
+        int64_t open_type = get_type(open);
+        return lies_in_place(find_julia_part((const TypeDescription *)table[open_type])->kind) && is_same_part(table, open_type, open, other_type, other, only_types);
+    }
+    if (type == other_type) {
+        if (only_types && !has_placed_closure(description)) return true;
+        if (!only_types && find_identity(description)[0] != IDENTITY_FIELDS) return is_same_content(table, description, value, other);
+    }
+    if (!has_inline_parts(part->kind) || part->kind != other_part->kind || part->count != other_part->count) return false;
+    if (part->kind == VALUE_NAMED_TUPLE) {
+        if (!have_same_names(part, other_part)) return false;
+    } else if (part->kind != VALUE_TUPLE && type != other_type && !have_same_place(table, type, other_type)) {
+        return false;
+    }
+    // The type of a struct names only the types in its braces, and that of a closure or of a tuple names the type of each value in it.
+    for (int64_t index = 0; index < part->count && !(only_types && part->kind == VALUE_STRUCT); index++) {
+        const char *field = value + part->fields[2 * index], *other_field = other + other_part->fields[2 * index];
+        if (!is_same_part(table, part->fields[2 * index + 1], field, other_part->fields[2 * index + 1], other_field, only_types)) return false;
+    }
+    if (part->kind == VALUE_STRUCT) return (type == other_type && !only_types) || have_same_braces(table, type, value, other_type, other);
+    const ClosurePlace *place = find_closure_place(part), *other_place = find_closure_place(other_part);
+    for (int64_t index = 0; place && index < place->used_count; index++)
+        if (!is_same_type(table, get_used_type(place, value, index), get_used_type(other_place, other, index))) return false;
+    return true;
+}
+
+// The same for a tuple in the place of an open type and one whose type names its parts.
+static RARE bool is_same_inline_tuple(char **table, const Tuple *tuple, const JuliaPart *other_part, const char *other, bool only_types) {
+    if (other_part->kind != VALUE_TUPLE && other_part->kind != VALUE_NAMED_TUPLE) return false;
+    TuplePart part = {.tuple = tuple};
+    bool has_names = has_part_names(find_julia_part((const TypeDescription *)table[get_type((const char *)tuple)]));
+    if (has_names != (other_part->kind == VALUE_NAMED_TUPLE) || tuple->count != other_part->count + has_names) return false;
+    if (has_names) {
+        const Text *other_names = get_part_names(other_part);
+        find_next_part(table, &part);
+        const Text *names = *(const Text *const *)part.value;
+        if (names->count != other_names->count || memcmp(names->bytes, other_names->bytes, names->count) != 0) return false;
+    }
+    for (int64_t index = 0; find_next_part(table, &part); index++)
+        if (!is_same_part(table, part.type, part.value, other_part->fields[2 * index + 1], other + other_part->fields[2 * index], only_types)) return false;
+    return true;
+}
+
+// The same for two tuples in the place of an open type whose parts have other types, or closures, or with `only_types`.
+static RARE bool have_same_parts(char **table, const Tuple *tuple, const Tuple *other, bool only_types) {
+    if (tuple->count != other->count) return false;
+    for (int64_t index = 0; index < tuple->count; index++)
+        if (tuple->types[index] != other->types[index] && !have_same_place(table, tuple->types[index], other->types[index])) return false;
+    check_stack();
+    TuplePart part = {.tuple = tuple}, other_part = {.tuple = other};
+    // The names of the parts are the first part, and they belong to the type.
+    bool compares_names = only_types && has_part_names(find_julia_part((const TypeDescription *)table[get_type((const char *)tuple)]));
+    while (find_next_part(table, &part) && find_next_part(table, &other_part)) {
+        bool is_same;
+        if (compares_names) {
+            is_same = is_same_value(table, *(char *const *)part.value, *(char *const *)other_part.value);
+            compares_names = false;
+        } else {
+            is_same = is_same_part(table, part.type, part.value, other_part.type, other_part.value, only_types);
+        }
+        if (!is_same) return false;
+    }
+    return true;
+}
+
+// Whether two tuples in the place of an open type are the same. In `is_same_value`, its walk would cost each comparison a frame.
+static __attribute__((noinline)) bool is_same_tuple(char **table, const Tuple *tuple, const Tuple *other) {
+    if (tuple->count != other->count) return false;
+    if (memcmp(tuple->types, other->types, tuple->count * sizeof *tuple->types) != 0) return have_same_parts(table, tuple, other, false);
+    check_stack();
+    TuplePart part = {.tuple = tuple};
+    while (find_next_part(table, &part)) {
+        const char *other_value = (const char *)other + (part.value - (const char *)tuple);
+        if (part.is_address) {
+            if (!is_same_value(table, *(char *const *)part.value, *(char *const *)other_value)) return false;
+        } else if (find_identity(part.description)[0] == IDENTITY_FIELDS) {
+            if (!is_same_part(table, part.type, part.value, part.type, other_value, false)) return false;
+        } else if (!is_same_content(table, part.description, part.value, other_value)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The same for two values with two type numbers, of which one names a closure with a place. The code can give a tuple whose type names its parts, with the number of this type before it.
+static RARE bool is_same_placed(char **table, const char *value, const char *other, bool only_types) {
+    int64_t type = get_type(value), other_type = get_type(other);
+    if (is_tuple(table, value)) return is_same_inline_tuple(table, (const Tuple *)value, find_julia_part((const TypeDescription *)table[other_type]), other, only_types);
+    if (is_tuple(table, other)) return is_same_inline_tuple(table, (const Tuple *)other, find_julia_part((const TypeDescription *)table[type]), value, only_types);
+    if (!lies_in_place(get_value_kind(table, type)) || !lies_in_place(get_value_kind(table, other_type))) return only_types && is_same_type(table, type, other_type);
+    return is_same_part(table, type, value, other_type, other, only_types);
+}
+
 static bool is_same_value(char **table, const char *value, const char *other) {
     if (value == other) return true;
-    int32_t type = get_type(value);
-    if (type != get_type(other)) return false;
+    int32_t type = get_type(value), other_type = get_type(other);
+    if (type != other_type) {
+        bool has_closure = has_placed_closure((const TypeDescription *)table[type]) || has_placed_closure((const TypeDescription *)table[other_type]);
+        return has_closure && is_same_placed(table, value, other, false);
+    }
     const TypeDescription *description = (const TypeDescription *)table[type];
     if (description->kind == DESCRIPTION_TEXT) {
         const Text *text = (const Text *)value, *other_text = (const Text *)other;
         return text->count == other_text->count && memcmp(text->bytes, other_text->bytes, text->count) == 0;
     }
     if (description->kind == DESCRIPTION_TUPLE) return is_same_tuple(table, (const Tuple *)value, (const Tuple *)other);
-    return description->kind == DESCRIPTION_STRUCT && find_identity(description)[0] == IDENTITY_CONTENTS && is_same_content(table, description, value, other);
+    if (description->kind != DESCRIPTION_STRUCT) return false;
+    int64_t identity = find_identity(description)[0];
+    return identity == IDENTITY_CONTENTS ? is_same_content(table, description, value, other) : identity == IDENTITY_FIELDS && is_same_part(table, type, value, type, other, false);
+}
+
+// `typeof(value) === typeof(other)`.
+static RARE bool have_same_type(char **table, const char *value, const char *other) {
+    if (value == other) return true;
+    int64_t type = get_type(value), other_type = get_type(other);
+    if (type == other_type && is_tuple(table, value)) return have_same_parts(table, (const Tuple *)value, (const Tuple *)other, true);
+    bool has_closure = has_placed_closure((const TypeDescription *)table[type]) || has_placed_closure((const TypeDescription *)table[other_type]);
+    return has_closure ? is_same_placed(table, value, other, true) : type == other_type;
+}
+
+static RARE bool is_same_open(char **table, const char *value, const char *other, bool only_types) {
+    return only_types ? have_same_type(table, value, other) : is_same_value(table, value, other);
 }
 
 // ------------------------------------------------------------------------------------------------------------- `objectid` of an open value
@@ -3124,6 +3382,19 @@ static uint64_t mix_object_id(uint64_t bits, uint64_t seed) {
 
 static int64_t compute_open_object_id(char **table, char *value);
 
+// A number for a type parameter that a closure uses. Two types of one closure of the text can be one type in Julia, so they have the same number.
+static RARE uint64_t compute_used_type_id(char **table, int64_t type) {
+    type = llabs(type);
+    if (!type || is_part_value(type) || !has_placed_closure((const TypeDescription *)table[type])) return type;
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+    return part->kind == VALUE_FUNCTION || part->kind == VALUE_STRUCT ? part->seed : part->kind;
+}
+
+static RARE uint64_t mix_used_types(char **table, const ClosurePlace *place, const char *closure, uint64_t id) {
+    for (int64_t index = 0; place && index < place->used_count; index++) id = mix_object_id(compute_used_type_id(table, get_used_type(place, closure, index)), id);
+    return id;
+}
+
 // A number for the value in the braces of a `Val`, which does not depend on the address of a symbol.
 static uint64_t compute_val_number(int64_t key) {
     if (key == 0) return 0;
@@ -3160,7 +3431,7 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
         }
         for (int64_t field = 0; field < part->count; field++)
             id = mix_object_id(compute_value_id(table, part->fields[2 * field + 1], value + part->fields[2 * field]), id);
-        return id;
+        return part->kind == VALUE_FUNCTION ? mix_used_types(table, find_closure_place(part), value, id) : id;
     }
     case VALUE_SYMBOL: {
         const Text *symbol;
@@ -3172,7 +3443,12 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
     case VALUE_UINT64:
     case VALUE_FLOAT64:
     case VALUE_POINTER: memcpy(&bits, value, sizeof bits); break;
-    case VALUE_DATA_TYPE: bits = find_julia_part(*(const TypeDescription *const *)value)->type; break;
+    case VALUE_DATA_TYPE: {
+        const TypeDescription *description = *(const TypeDescription *const *)value;
+        bits = find_julia_part(description)->type;
+        if (has_placed_closure(description)) bits = compute_used_type_id(table, (int64_t)bits);
+        break;
+    }
     case VALUE_INT32:
     case VALUE_UINT32:
     case VALUE_FLOAT32:
@@ -3253,7 +3529,6 @@ static void record_slot_name(char **table, int64_t slot, const Text *text) {
 void record_type_name(char **table, int64_t type) { record_slot_name(table, type, get_machine(table)->names[type]); }
 
 static const int64_t *keep_selected_types(char **table, const int64_t *method, const int64_t *types, int64_t count, const char *const *values);
-static const int64_t *get_kept_types(const int64_t *selected);
 
 // The entry of a row for types that two methods fit and where none wins, and that of a row for which only the types in the value of a tuple say which method wins.
 enum { NO_WINNER = -1, PARTS_DECIDE = -2 };

@@ -1278,7 +1278,7 @@ const WRONG_BODIES = [
     "p = Point(1)\np.x, b = get_pair()\nreturn b" => ["Point is no `mutable struct`, so its fields can not change"],
     "c = Cell(1)\nb, c.value = get_pair()\nreturn b" => ["field value is Int, part 2 of get_pair() gives String"],
     "v = [1]\nv[1], v[2] = 1, \"a\"\nreturn v" => ["the element is Int, the value gives String"],
-    "return (1, drop(x))" => ["drop(Int) gives no value"],
+    "return (1, drop(x))" => ["drop(Int) gives no value; a block of lines gives a value only with `return`"],
     "for (a, b) in [1, 2]\nend\nreturn 1" => ["only a tuple, a pair or an array gives its parts, each pass of the loop gives Int"],
     "for (a, b, c) in [(1, 2)]\nend\nreturn 1" => ["each pass of the loop gives Tuple{Int,Int}, which has fewer than 3 parts"],
     "return (1, 2) < (1, 2)" => ["`<` needs two numbers, it gets Tuple{Int,Int} and Tuple{Int,Int}"],

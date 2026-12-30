@@ -14,8 +14,10 @@
 // - TYPE_FORM_NAMED_TUPLE: the number of a type of a tuple with the same names, the number of the parts, and their forms
 // - TYPE_FORM_ADDRESS: nothing more. The description of an address for C does not say the type of its target.
 // - TYPE_FORM_SYMBOL: a symbol in the braces of a `Val`: the number of the words after this one, the count of its bytes, and the bytes in words
+// - TYPE_FORM_COUNTED: the form of a count and the form of a type. It stands as `TYPE_FORM_REPEATED`, for `Vararg{T,N}`: the count of the parts from there on is that of the first form.
 
-enum { TYPE_FORM_KNOWN, TYPE_FORM_PARAMETER, TYPE_FORM_LIMIT, TYPE_FORM_BRACES, TYPE_FORM_UNION, TYPE_FORM_TUPLE, TYPE_FORM_NAMED_TUPLE, TYPE_FORM_ADDRESS, TYPE_FORM_REPEATED, TYPE_FORM_SYMBOL = 11 };
+enum { TYPE_FORM_KNOWN, TYPE_FORM_PARAMETER, TYPE_FORM_LIMIT, TYPE_FORM_BRACES, TYPE_FORM_UNION, TYPE_FORM_TUPLE, TYPE_FORM_NAMED_TUPLE, TYPE_FORM_ADDRESS, TYPE_FORM_REPEATED, TYPE_FORM_SYMBOL = 11,
+       TYPE_FORM_COUNTED };
 
 // A match keeps its data in one struct, so a copy of it is one assignment. A call that needs more ends the run.
 enum { PARAMETER_LIMIT = 8, MEMBER_LIMIT = 16, CHOICE_LIMIT = 16 };
@@ -183,6 +185,8 @@ static bool is_below_one(TypeMatch *match, int64_t type, const int64_t *others, 
 // Whether a type is below another one. Only the value of a tuple in the place of an open type says whether it is below a tuple type.
 static bool is_member_below(TypeMatch *match, int64_t type, int64_t other) {
     if (is_part_value(other)) return type == other;
+    // Without a method for a `Val`, the word is a value in the braces of another type.
+    if (is_part_value(type) && !selected_val_type) return other > 0 && is_any_type(match->table, other);
     type = get_stored_type(type);
     if (type == other || type == -other) return type < 0 || other > 0;
     if (type > 0 && other > 0) return is_type_below(match->table, type, other, match->reads);
@@ -217,6 +221,7 @@ static const int64_t *skip_form(const int64_t *form) {
     case TYPE_FORM_KNOWN: case TYPE_FORM_PARAMETER: return form + 1;
     case TYPE_FORM_SYMBOL: return form + 1 + form[0];
     case TYPE_FORM_LIMIT: case TYPE_FORM_REPEATED: return skip_form(form);
+    case TYPE_FORM_COUNTED: return skip_form(skip_form(form));
     case TYPE_FORM_ADDRESS: return form;
     case TYPE_FORM_BRACES: case TYPE_FORM_NAMED_TUPLE: form++;
     }
@@ -312,9 +317,13 @@ static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type
 static bool equal_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type, const int64_t *form);
 static bool match_tuple(TypeMatch *match, TypeChoices *choices, int64_t type, const int64_t *form, bool is_equal);
 
-// The type of a type parameter is the union of the types that stand below it.
+static bool is_value_set(const TypeSet *set) { return set->count && is_part_value(set->types[0]); }
+
+// The type of a type parameter is the union of the types that stand below it. The 3 of `Tag{3}` can stand there too, for `Tag{<:T}`.
 static void add_lower_type(TypeMatch *match, int64_t place, const TypeSet *type) {
     TypeSet *lower = &match->lower[place];
+    if (lower->count && (is_value_set(lower) || is_value_set(type)) && lower->types[0] != type->types[0])
+        stop_match(match->table, "a type parameter above a value in the braces of a type and above another type or value");
     if (lower->count == 0 || is_set_below(match, lower, type)) {
         *lower = *type;
     } else if (!is_set_below(match, type, lower)) {
@@ -358,6 +367,12 @@ static bool fit_member(TypeMatch *match, TypeChoices *choices, const TypeSet *ty
 
 // Whether a type is below a limit of the method, and keep what this says about the type parameters. The places of a type parameter in a limit are a group of their own.
 static bool fit_limit(TypeMatch *match, TypeChoices *choices, const TypeSet *type, const int64_t *form) {
+    if (is_value_set(type)) {
+        // Only `Any` and a type parameter take a value in braces, such as the 3 of `Tag{3}`.
+        if (*form == TYPE_FORM_UNION) stop_match(match->table, "a call that selects a method with a type such as `Tag{<:Union{Int,T}}` by a value in the braces of a type");
+        if (*form == TYPE_FORM_PARAMETER) add_lower_type(match, form[1], type);
+        return *form == TYPE_FORM_PARAMETER || (*form == TYPE_FORM_KNOWN && is_any_type(match->table, form[1]));
+    }
     int64_t counts[PARAMETER_LIMIT];
     memcpy(counts, match->value_counts, sizeof counts);
     memset(match->value_counts, 0, sizeof match->value_counts);
@@ -444,15 +459,26 @@ static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type
 // Whether the parts of a tuple type, or the types in its braces with `is_equal`, are those of the form of a tuple.
 static bool match_tuple(TypeMatch *match, TypeChoices *choices, int64_t type, const int64_t *form, bool is_equal) {
     TupleTypes parts;
+    bool is_counted = false;
     if (!find_tuple_types(match, type, form, &parts)) return false;
     form += *form == TYPE_FORM_TUPLE ? 1 : 2;
     int64_t count = *form++;
     const int64_t *last = form;
     for (int64_t index = 1; index < count; index++) last = skip_form(last);
-    bool has_repeated = count > 0 && *last == TYPE_FORM_REPEATED;
-    count -= has_repeated;
-    if (has_repeated && !is_equal ? parts.count < count : parts.count != count) return false;
-    if (parts.repeated ? !has_repeated : is_equal && has_repeated) return false;
+    if (count > 0 && *last == TYPE_FORM_COUNTED) {
+        // `Tuple{Int,Vararg{T,N}}` gives `N` the number 2 for a tuple with three parts.
+        count--;
+        if (parts.count < count || (parts.repeated && is_equal)) return false;
+        if (parts.repeated) stop_match(match->table, "a call that selects a method with a type such as `NTuple{N,Int}` by a tuple type whose last part repeats");
+        TypeSet left = {.count = 1, .types = {PART_VALUE_NUMBER_START + parts.count - count}};
+        if (!equal_type(match, choices, &left, last + 1)) return false;
+        last = skip_form(last + 1) - 1;
+        is_counted = true;
+    }
+    bool has_repeated = is_counted || (count > 0 && *last == TYPE_FORM_REPEATED);
+    count -= has_repeated && !is_counted;
+    if (is_counted || (has_repeated && !is_equal) ? parts.count < count : parts.count != count) return false;
+    if (parts.repeated ? !has_repeated : is_equal && has_repeated && !is_counted) return false;
     // A part that repeats stands for two parts or more, so a type parameter that it gives a type two times takes only one exact type.
     int64_t compared = parts.count + (!parts.repeated ? 0 : is_equal ? 1 : 2);
     TuplePart part = {0};
@@ -516,9 +542,9 @@ static bool equal_type(TypeMatch *match, TypeChoices *choices, const TypeSet *ty
         TypeSet written = make_type_set(match, form[1]);
         return is_same_set(match, type, &written);
     }
+    if (type->count && is_part_value(type->types[0])) return *form == TYPE_FORM_SYMBOL && is_form_value(type->types[0], form);
     if (*form == TYPE_FORM_UNION) return equal_union(match, choices, type, form);
-    if (type->count != 1) return false;
-    if (*form == TYPE_FORM_SYMBOL) return is_form_value(type->types[0], form);
+    if (type->count != 1 || *form == TYPE_FORM_SYMBOL) return false;
     if (*form == TYPE_FORM_ADDRESS) return is_address(match, type->types[0]);
     if (*form == TYPE_FORM_TUPLE || *form == TYPE_FORM_NAMED_TUPLE) return match_tuple(match, choices, type->types[0], form, true);
     TypeParts parts;
@@ -561,6 +587,12 @@ static bool is_exact(TypeMatch *match, const TypeSet *type) {
     return is_exact_type(match, type->types[0]);
 }
 
+// Whether what stands below a type parameter is below its type in braces. Only `Any` and the value itself are above a value.
+static bool is_lower_below(TypeMatch *match, const TypeSet *lower, const TypeSet *type) {
+    if (!is_value_set(lower)) return is_set_below(match, lower, type);
+    return type->count == 1 && (type->types[0] == lower->types[0] || (type->types[0] > 0 && !is_value_set(type) && is_any_type(match->table, type->types[0])));
+}
+
 // Gives a type parameter its type when no other place says something about it. Returns whether the type fits each place and the limit. The words of a type parameter in
 // the block are a 1 when it stands in braces, and else a 0, and the form of its limit.
 static bool close_parameter(TypeMatch *match, TypeChoices *choices, int64_t place, const int64_t *parameter) {
@@ -571,7 +603,7 @@ static bool close_parameter(TypeMatch *match, TypeChoices *choices, int64_t plac
         return lower->count == 0 && parameter[1] == TYPE_FORM_KNOWN && is_any_type(match->table, parameter[2]);
     }
     if (!match->has_equal[place]) *type = *lower;
-    else if (lower->count && !is_set_below(match, lower, type)) return false;
+    else if (lower->count && !is_lower_below(match, lower, type)) return false;
     if (type->count == 0) return true;
     if ((match->value_counts[place] > 1 || match->largest_counts[place] > 1) && !parameter[0] && !is_exact(match, type)) return false;
     for (int64_t index = 0; index < match->upper_count; index++)

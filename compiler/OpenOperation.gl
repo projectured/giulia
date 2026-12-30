@@ -53,6 +53,7 @@ const OPERATION_PAIR = 44                     # so does `a => b`
 const OPERATION_ITERATE = 45                  # `iterate(items)` and `iterate(items, state)`
 const OPERATION_RANGE = 46                    # `first:last` and `eachindex(items)` as values need a method of the program, as `f ∘ g`
 const OPERATION_PLACES = 47
+const OPERATION_GENERATOR = 48                # the calls of `(f(x) for x in items if test(x))` need the methods of the library
 # The code adds the first number to the number of an operation when no method of the program takes the values, and the second one to that of a comparison which has no tree either.
 const OPERATION_WITHOUT_METHOD = 256
 const OPERATION_WITHOUT_TREE = 512
@@ -1168,6 +1169,8 @@ function find_usual_operation(name::Int)
         return OPERATION_RANGE
     elseif name == NAME_EACHINDEX
         return OPERATION_PLACES
+    elseif is_rule_name(name)
+        return OPERATION_GENERATOR
     end
     return find_open_operation(name, 2)
 end

@@ -88,52 +88,107 @@ function findfirst₆₈₇₅(pattern::P,
     return findnext(pattern, text, 1)
 end
 
+function findprev₉₆₁₀ end
+
+# The place of the last character at a place or before it for which the test is `true`, or `nothing`. The place 0 and the one behind the last byte are places
+# where a search finds nothing.
+function findprev₉₆₁₀(test::F, text::S, place::Int)::Union{Nothing,Int} where {F<:Function,
+        S<:Union{String,SubString{String}}}
+    if place == 0 || place == ncodeunits(text) + 1
+        return nothing
+    end
+    next = check_character_start(text, check_last_place(text, place))
+    while next >= 1
+        if test(text[next])
+            return next
+        end
+        next = prevind(text, next)
+    end
+    return nothing
+end
+
+# The search for a character can also start in the middle of one, as in Julia.
+function findprev₉₆₁₀(character::Char, text::S,
+                      place::Int)::Union{Nothing,Int} where {S<:Union{String,SubString{String}}}
+    if place == 0 || place == ncodeunits(text) + 1
+        return nothing
+    end
+    next = thisind(text, check_last_place(text, place))
+    while next >= 1
+        if text[next] == character
+            return next
+        end
+        next = prevind(text, next)
+    end
+    return nothing
+end
+
+function findprev₉₆₁₀(test::Fix2{typeof(==),Char}, text::S,
+                      place::Int)::Union{Nothing,Int} where {S<:Union{String,SubString{String}}}
+    return findprev(test.x, text, place)
+end
+
+function findprev₉₆₁₀(test::Fix2{typeof(isequal),Char}, text::S,
+                      place::Int)::Union{Nothing,Int} where {S<:Union{String,SubString{String}}}
+    return findprev(test.x, text, place)
+end
+
+# The last places of a text in another one, or `nothing`. The last character of the pattern stands at `place` or before it. A pattern with one character is found
+# as a character, and a longer one by its bytes. A `place` behind the end of the text is an error only for a pattern with less than two characters, as in Julia.
+function findprev₉₆₁₀(pattern::P, text::S,
+                      place::Int)::Union{Nothing,UnitRange{Int}} where {P<:Union{String,SubString{String}},
+        S<:Union{String,SubString{String}}}
+    count = ncodeunits(pattern)
+    if count == 0
+        first = max(check_last_place(text, place), 1)
+        return first:(first - 1)
+    elseif nextind(pattern, 1) > count
+        found = findprev(pattern[1], text, place)
+        if found === nothing
+            return nothing
+        end
+        return found:found
+    end
+    stop = ncodeunits(text)
+    if place < stop
+        stop = nextind(text, check_last_place(text, place)) - 1
+    end
+    start = stop - count + 1
+    while start >= 1
+        if has_bytes(text, start - 1, pattern)
+            return start:(start + thisind(pattern, count) - 1)
+        end
+        start = start - 1
+    end
+    return nothing
+end
+
+# Throw the error of a place where no search to the start of a text can start.
+function check_last_place₉₆₁₂(text::S, place::Int)::Int where {S<:Union{String,SubString{String}}}
+    if place < 0 || place > ncodeunits(text) + 1
+        throw(BoundsError(text, place))
+    end
+    return place
+end
+
 function findlast₈₂₅₅ end
 
 # The place of the last character for which the test is `true`, or `nothing`. The search starts at the end.
 function findlast₈₂₅₅(test::F, text::S)::Union{Nothing,Int} where {F<:Function,
         S<:Union{String,SubString{String}}}
-    whole = String(text)
-    place = thisind(whole, ncodeunits(whole))
-    while place >= 1
-        if test(whole[place])
-            return place
-        end
-        place = prevind(whole, place)
-    end
-    return nothing
+    return findprev(test, text, thisind(text, ncodeunits(text)))
 end
 
 function findlast₈₂₅₅(character::Char,
                       text::S)::Union{Nothing,Int} where {S<:Union{String,SubString{String}}}
-    return findlast(==(character), text)
+    return findprev(character, text, thisind(text, ncodeunits(text)))
 end
 
 # The last places of a text in another one, or `nothing`.
 function findlast₈₂₅₅(pattern::P,
                       text::S)::Union{Nothing,UnitRange{Int}} where {P<:Union{String,SubString{String}},
         S<:Union{String,SubString{String}}}
-    whole = String(text)
-    wanted = String(pattern)
-    count = ncodeunits(wanted)
-    if count == 0
-        last = max(thisind(whole, ncodeunits(whole)), 1)
-        return last:(last - 1)
-    elseif nextind(wanted, 1) > count
-        found = findlast(==(wanted[1]), whole)
-        if found === nothing
-            return nothing
-        end
-        return found:found
-    end
-    start = ncodeunits(whole) - count + 1
-    while start >= 1
-        if has_bytes(whole, start - 1, SubString(wanted))
-            return start:(start + get_last_offset(wanted))
-        end
-        start = start - 1
-    end
-    return nothing
+    return findprev(pattern, text, thisind(text, ncodeunits(text)))
 end
 
 function findall₈₂₅₆ end

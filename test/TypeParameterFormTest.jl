@@ -1054,7 +1054,7 @@ const STOP_BODIES = [
     "count = rand(1:V)", "Random.seed!(V)", "GC.gc(V == 1)", "count = parse(Int, string(V))", "count = tryparse(Int, string(V))", "number = sqrt(V)", "count = round(Int, 1.5 * V)", "number = round(1.5 + V)",
     "number = reinterpret(UInt64, V)", "number = Float64(V)", "type = typeof(V)", "number = objectid([V])", "count = length([N, V])", "push!(numbers, V)", "count = pop!([V])", "count = popfirst!([N, V])", "items = copy([V])",
     "items = Vector{Int}(undef, V)", "byte = codeunit(\"abc\", V)", "count = ncodeunits(string(V))", "count = div(N, V)", "count = rem(V, 2)", "count = xor(N, V)", "test = isless(N, V)",
-    "if N == 1\n  error(string(V))\n end", "if N == 1\n  throw(ArgumentError(string(V)))\n end", "if N == 1\n  return V\n end",
+    "if N == 1\n  error(string(V))\n end", "if N == 1\n  stop_at_missing_form(string(V))\n end", "if N == 1\n  throw(ArgumentError(string(V)))\n end", "if N == 1\n  return V\n end",
     # The stop comes before the call reads or writes the memory of C.
     "number = ccall((:labs, LIBRARY), Clong, (Clong,), V)", "byte = unsafe_load(Ptr{UInt8}(C_NULL), V)", "unsafe_store!(Ptr{UInt8}(C_NULL), UInt8(1), V)", "text = unsafe_string(Ptr{UInt8}(C_NULL), V)",
     "count = call_system(:close, V)", "count = call_system(:open, \"a\", V, N)",
@@ -1068,16 +1068,22 @@ const STOP_BODIES = [
     "count = convert(Int, V)", "count = convert(Int, N) + V", "part = convert(Float64, N) + V",
     # A value that a short form uses two times runs one time.
     "test = 0 < N < V", "test = 0 < V < N", "test = N < N + 1 < V < N", "test = 0 < N < 1 < V", "numbers[N] += V", "numbers[V] += N", "numbers[N + V] -= 1", "[numbers, numbers][N][V] *= 2",
+    # A block with a value, and the variables of a `let` and of a `local`.
+    "count = N == 1 ? V : N", "count = N == 2 ? V : N", "count = V == 1 ? N : 2", "count = N + (N; V)", "count = N + (numbers[N] = V;)", "count = helper(N; size = (N; V; N))", "text = \"a\$(N == 1 ? V : N)\"",
+    "count = if N == 2\n  1\n elseif V == 1\n  2\n else\n  3\n end", "count = try\n  V\n finally\n  N\n end", "items = Any[N, (part = V; N), N]", "part = N == 1 && (N; V == 1)", "while (count = V) == 1\n  break\n end",
+    "let part = V\n  count = part\n end", "let part = N\n  count = part + V\n end", "count = let part = N, other = V\n  part + other\n end", "count = N + let part = N\n  local other::Int = V\n  part + other\n end",
+    "local part = V\n count = part", "local part::Int = N\n count = part + V", "local part::Int\n part = V",
     # A command computes the values of all its words before its call.
     "command = `echo \$(N) \$(V) \$(N)`", "command = `echo \$(N)/\$(V) \$(N)`", "command = `\$([N, V]) \$(N)`"]
 
 # The bodies have each kind of node and each function of the language, but not these: definitions and the parts of a definition, nodes and calls that hold no value, those
 # that only the compiler or its printer makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.
 const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_BRACES, :NODE_CHAIN, :NODE_CHAIN_PART, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONSTANT_READ, :NODE_CONTINUE, :NODE_DECLARES, :NODE_DIGITS, :NODE_END, :NODE_FUNCTION_NAME,
-                            :NODE_KEEPS, :NODE_LIST_ARRAY, :NODE_MACRO, :NODE_MACRO_CALL, :NODE_MARK, :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PRODUCT, :NODE_PROVIDES, :NODE_QUOTE, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
+                            :NODE_KEEPS, :NODE_LIST_ARRAY, :NODE_MACRO, :NODE_MACRO_CALL, :NODE_MARK, :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PRODUCT, :NODE_PROVIDES, :NODE_QUOTE, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STEPS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
                             :NODE_TYPED_ARRAY]
-const NAMES_WITHOUT_BODY = [:NAME_APPEND_TEXT, :NAME_ASK, :NAME_CALL_NAME, :NAME_CATCH_BACKTRACE, :NAME_CHANGE, :NAME_CMD_GEN, :NAME_CONVERTED, :NAME_DROP, :NAME_END_TEXT, :NAME_FIX_ADDRESS, :NAME_FREE_ADDRESS,
-                            :NAME_GETINDEX, :NAME_HASMETHOD, :NAME_LIST_ARGUMENT_TYPES, :NAME_NEEDED_TYPE, :NAME_NEW, :NAME_NEW_STRUCT, :NAME_PART, :NAME_PART_NAME, :NAME_PART_TYPE, :NAME_PLACED, :NAME_RETHROW, :NAME_SCOPED_VALUE,
+# `(f(x) for x in items)`, its test and its second loop need the methods of the library. `ListRuleTest` and the kind `list-rules` have them.
+const NAMES_WITHOUT_BODY = [:NAME_APPEND_TEXT, :NAME_ASK, :NAME_CALL_NAME, :NAME_CATCH_BACKTRACE, :NAME_CHANGE, :NAME_CMD_GEN, :NAME_CONVERTED, :NAME_DROP, :NAME_END_TEXT, :NAME_FILTER, :NAME_FIX_ADDRESS, :NAME_FLATTEN, :NAME_FREE_ADDRESS,
+                            :NAME_GENERATOR, :NAME_GETINDEX, :NAME_HASMETHOD, :NAME_LIST_ARGUMENT_TYPES, :NAME_NEEDED_TYPE, :NAME_NEW, :NAME_NEW_STRUCT, :NAME_PART, :NAME_PART_NAME, :NAME_PART_TYPE, :NAME_PLACED, :NAME_RETHROW, :NAME_SCOPED_VALUE,
                             :NAME_SETINDEX, :NAME_SHOWN, :NAME_TEXT, :NAME_TIME, :NAME_TIME_NS, :NAME_TYPE_NAME, :NAME_YIELD]
 
 fill_body(body) = replace(body, r"\bV\b" => STOPPED, r"\bN\b" => NOTED)
@@ -1155,7 +1161,9 @@ end
 
     kinds, called = Set{Int}(), Set{Int}()
     foreach(definition -> collect_forms!(kinds, called, definition.tree), CompilerInJulia.read_definitions(uses, CompilerInJulia.make_names()).definitions)
-    list_missing(start, found) = [name for name in names(CompilerInJulia; all = true) if startswith(string(name), start) && getfield(CompilerInJulia, name) ∉ found]
+    # A constant such as `NAME_VALUES_PLACE` is a place in the table of the run process, and no name.
+    is_place(name) = endswith(string(name), "_PLACE")
+    list_missing(start, found) = [name for name in names(CompilerInJulia; all = true) if startswith(string(name), start) && !is_place(name) && getfield(CompilerInJulia, name) ∉ found]
     @test list_missing("NODE_", kinds) == KINDS_WITHOUT_BODY
     functions = CompilerInJulia.FIRST_FUNCTION:CompilerInJulia.LAST_FUNCTION
     # A call of C and an `invoke` are kinds of nodes.

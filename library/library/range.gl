@@ -501,6 +501,8 @@ function sort₈₂₉₄(items::UnitRange{Int})::UnitRange{Int}
     return items
 end
 
+function unique₈₃₀₀ end
+
 # The items of a range differ.
 function unique₈₃₀₀(items::UnitRange{Int})::UnitRange{Int}
     return items

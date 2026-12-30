@@ -217,7 +217,8 @@ function compute_refused_result_type(program::Program, slot::Int)
 end
 
 # Put the types of an exact slot into the tree of its method. The other nodes keep their numbers, because the type parameters come after them.
-function put_exact_types!(names::TextTable, slot::Int, tree::Node)
+function put_exact_types!(program::Program, slot::Int, tree::Node)
+    names = program.names
     place = find_type_parameters(tree)
     if place == 0 || !is_exact_slot(names, slot)
         return
@@ -235,7 +236,7 @@ function put_exact_types!(names::TextTable, slot::Int, tree::Node)
     end
     tree.children = kept
     if is_general_code(names, slot)
-        put_open_types!(names, tree, parameters)
+        put_open_types!(program, tree, parameters)
         return
     end
     for type in list_argument_nodes(tree)
@@ -247,8 +248,9 @@ end
 # Put the types of a general code into the tree of its method. The arguments and the result have open types. A keyword keeps its type with unknown types, because the code tests the
 # value of the keyword (`make_small_code_tree`). In the body, a type parameter is an unknown type, and the
 # check refuses each use of it there.
-function put_open_types!(names::TextTable, tree::Node, parameters::Vector{Node})
-    put_value_parts!(tree, names, list_value_parameters(names, tree, parameters))
+function put_open_types!(program::Program, tree::Node, parameters::Vector{Node})
+    names = program.names
+    put_value_parts!(program, tree, parameters)
     for argument in tree.children[1].children
         if argument.kind != NODE_KEYWORD
             type = argument.children[1]
@@ -336,7 +338,7 @@ function make_exact_tree(program::Program, slot::Int)
     if tree.kind != NODE_FUNCTION || !has_name && !has_type_parameters(tree) || length(get_type_parameters(tree)) != count_exact_types(names, slot)
         return make_node(NODE_NONE, 0, Node[])
     end
-    put_exact_types!(names, slot, tree)
+    put_exact_types!(program, slot, tree)
     if has_name && !put_slot_name!(program, slot, tree)
         return make_node(NODE_NONE, 0, Node[])
     end
@@ -368,9 +370,19 @@ function put_slot_name!(program::Program, slot::Int, tree::Node)
     return true
 end
 
+# Whether a `let` or a `local` makes a variable with a name.
+function makes_variable(names::TextTable, node::Node, name::Int)
+    for variable in get_new_variables(node)
+        if has_number(list_new_names(names, variable), name)
+            return true
+        end
+    end
+    return false
+end
+
 # Whether a node gives the variable with a name a value, or has another variable with this name.
 function gives_name(names::TextTable, node::Node, name::Int)::Bool
-    if node.kind == NODE_ASSIGNMENT && has_number(list_given_names(names, node), name)
+    if node.kind == NODE_ASSIGNMENT && has_number(list_given_names(names, node), name) || (node.kind == NODE_LET || node.kind == NODE_LOCAL) && makes_variable(names, node, name)
         return true
     elseif node.name == name && (node.kind == NODE_FOR || node.kind == NODE_TRY || node.kind == NODE_TYPED_NAME || node.kind == NODE_CLOSURE)
         return true
@@ -939,7 +951,7 @@ function fit_type!(match::TypeMatch, type::Int, other::Int)::Bool
             if !equal_type!(match, parts[place], other_parts[place])
                 return false
             end
-        elseif is_type_value(names, parts[place]) || !fit_limit!(match, parts[place], get_limit_type(names, other_parts[place]), false)
+        elseif !fit_limit!(match, parts[place], get_limit_type(names, other_parts[place]), false)
             return false
         end
     end
@@ -1001,7 +1013,7 @@ end
 function fit_tuple!(match::TypeMatch, type::Int, other::Int)::Bool
     parts = read_tuple_parts(match.program.names, type)
     others = read_tuple_parts(match.program.names, other)
-    if !fits_part_count(parts, others)
+    if others.count != 0 && !fit_count!(match, type, other) || others.count == 0 && !fits_part_count(parts, others)
         return false
     end
     for index in 1:length(parts.types)
@@ -1022,12 +1034,59 @@ function fit_tuple!(match::TypeMatch, type::Int, other::Int)::Bool
     return true
 end
 
+# Whether the count of the parts of a tuple can be that of `Tuple{Int,Vararg{T,N}}`, and keep what this says about `N`: 2 for a tuple with three parts.
+function fit_count!(match::TypeMatch, type::Int, other::Int)
+    names = match.program.names
+    parts = read_tuple_parts(names, type)
+    others = read_tuple_parts(names, other)
+    left = length(parts.types) - length(others.types)
+    if left < 0
+        return false
+    elseif parts.repeated == 0
+        return equal_type!(match, get_number!(names, make_number_text(left)), others.count)
+    elseif left == 0 && parts.count != 0
+        return equal_type!(match, parts.count, others.count)
+    elseif !match.is_at_value
+        return false
+    end
+    # One value has one count, which only the run knows.
+    match.closed_count = match.closed_count + 1
+    count = make_unknown_type(names, combine_texts(["+", make_number_text(FIRST_CLOSED_PLACE + match.closed_count), ".1"]), NAME_ANY)
+    return equal_type!(match, count, others.count)
+end
+
+# Whether a tuple type in braces is that of the method with a count such as `Tuple{Vararg{T,N}}`, and keep what this says about the type parameters.
+function equal_counted_tuple!(match::TypeMatch, type::Int, other::Int)
+    names = match.program.names
+    if is_limit(names, type) || is_type_value(names, type) || !holds_tuples(names, type) || is_named_tuple_type(names, type)
+        return false
+    end
+    was_at_value = match.is_at_value
+    match.is_at_value = false
+    parts = read_tuple_parts(names, type)
+    others = read_tuple_parts(names, other)
+    if !fit_count!(match, type, other)
+        return false
+    end
+    for index in 1:length(parts.types)
+        if !equal_type!(match, parts.types[index], get_part_type_at(others, index))
+            return false
+        end
+    end
+    match.is_at_value = was_at_value
+    return parts.repeated == 0 || equal_type!(match, parts.repeated, others.repeated)
+end
+
+# Put a type below a type parameter. The type can be a value in braces, such as the 3 of `Tag{3}` for `Tag{<:T}`: only `Any` is above it and above a type.
 function add_lower_type!(match::TypeMatch, index::Int, type::Int)
+    names = match.program.names
     lower = match.lower_types[index]
-    if lower == 0 || is_subtype(match.program, lower, type)
+    if lower != 0 && lower != type && (is_type_value(names, lower) || is_type_value(names, type))
+        match.lower_types[index] = NAME_ANY
+    elseif lower == 0 || is_subtype(match.program, lower, type)
         match.lower_types[index] = type
     elseif !is_subtype(match.program, type, lower)
-        match.lower_types[index] = make_union_type(match.program.names, [lower, type])
+        match.lower_types[index] = make_union_type(names, [lower, type])
     end
 end
 
@@ -1051,6 +1110,8 @@ function equal_type!(match::TypeMatch, type::Int, other::Int)::Bool
         return is_limit(names, type) && fit_type!(copy_match(match), get_limit_type(names, type), get_limit_type(names, other))
     elseif is_union_type(names, other)
         return equal_union!(match, type, other)
+    elseif is_open_tuple_type(names, other) && read_tuple_parts(names, other).count != 0
+        return equal_counted_tuple!(match, type, other)
     elseif is_limit(names, type) || is_type_value(names, type) || get_type_name(names, type) != get_type_family(names, other)
         return false
     end
@@ -1451,6 +1512,25 @@ function takes_each_value_at_places(names::TextTable, signature::MethodSignature
     return true
 end
 
+# Whether two types are such as `Type{<:Item}` and `Type{<:Union{Item,String}}`, with the members of the first limit in the second one. Julia prefers the first one alone, and no union with it.
+function is_member_limit(names::TextTable, type::Int, other::Int)
+    if !is_type_of_type(names, type) || !is_type_of_type(names, other)
+        return false
+    end
+    inner = get_type_of_value(names, type)
+    other_inner = get_type_of_value(names, other)
+    if !is_limit(names, inner) || !is_limit(names, other_inner)
+        return false
+    end
+    members = get_member_types(names, get_limit_type(names, other_inner))
+    for member in get_member_types(names, get_limit_type(names, inner))
+        if !has_number(members, member)
+            return false
+        end
+    end
+    return true
+end
+
 # Whether a type is a union that Julia surely prefers to a type that is no union: one of its members is below the other type, and the other type is not below the union.
 function is_preferred_union(program::Program, type::Int, other::Int)
     names = program.names
@@ -1458,7 +1538,7 @@ function is_preferred_union(program::Program, type::Int, other::Int)
         return false
     end
     for member in get_member_types(names, type)
-        if is_subtype(program, member, other)
+        if is_subtype(program, member, other) && !is_member_limit(names, member, other)
             return true                      # it is not the other type itself, which is not below the union
         end
     end

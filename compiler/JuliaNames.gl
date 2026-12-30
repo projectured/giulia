@@ -7,6 +7,10 @@ const JULIA_NAMES = " => AbstractArray AbstractChannel AbstractChar AbstractDict
 const JULIA_MACROS = " Kwargs MIME_str NamedTuple __DIR__ __FILE__ __FUNCTION__ __LINE__ __MODULE__ __doc__ __dot__ acquire allocated allocations assert assume_effects async atomic atomiconce atomicreplace atomicswap b_str big_str boundscheck ccall cfunction cmd coalesce constprop cpu_supports debug deprecate deprecate_binding doc elapsed enum error eval evalpoly fastmath generated gensym goto html_str inbounds info inline int128_str invoke invokelatest isdefined kwdef label lazy_str locals lock lock_conflicts macroexpand macroexpand1 main noinline nospecialize nospecializeinfer polly propagate_inbounds r_str raw_str s_str show showtime simd something specialize static sync task text_str threadcall time timed timev uint128_str v_str view views warn world "
 
 function is_julia_name(name::String)
+    # The content of a definition has the number of a thing in the place of its name, and no name of the list is one.
+    if is_thing_number(name)
+        return false
+    end
     return has_word(JULIA_NAMES, name)
 end
 

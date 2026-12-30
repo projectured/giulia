@@ -325,3 +325,13 @@ end
     @test Compiler.show_function_types("there is no ::(Circle, String); the methods are ::(Shape), Vector{::(Box{Int}, Int)} and x::(a)") ==
           "there is no (::Circle)(String); the methods are (::Shape)(), Vector{(::Box{Int})(Int)} and x::(a)"
 end
+
+# A text of a program, such as that of an `error`, can have the start of such a type and nothing behind it.
+@testset "each start of a text with a type of a function is a text for a person: $text" for (text, shown) in [
+        ("a Closure {1, f(Int)} here", "a closure 1 of f(Int) here"), ("Closure {12, request aabbcc} gives nothing", "closure 12 of a request gives nothing"), ("Closure {1, value WHITE()}", "closure 1 of WHITE"),
+        ("Vector{Typeof {width}}", "Vector{typeof(width)}"), ("the type NamedTuple{:width,Tuple{Int}}", "the type @NamedTuple{width::Int}"), ("there is no ::(Circle, String)", "there is no (::Circle)(String)")]
+    @test Compiler.show_function_types(text) == shown
+    @test all(Compiler.show_function_types(first(text, count)) isa String for count in eachindex(text))
+    # A start without a comma is no type.
+    @test Compiler.show_function_types("Closure {1") == "Closure {1"
+end

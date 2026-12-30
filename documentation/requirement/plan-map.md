@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-29, 23:30. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-30, 01:27. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 43 open plans in the pictures have 240 steps: 106 are done and on `main`, and 134 are open. The port of the editor is a
+The 44 open plans in the pictures have 248 steps: 106 are done and on `main`, and 142 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 27 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
 
 ## The progress of each plan
@@ -18,7 +18,7 @@ picture does not show which other plan.
 ## What can start now
 
 The JSON editor is done since 2026-12-27: each of 4,052 keys and clicks gives the same document, caret and picture as in Julia, and a person tested it in a real window. The owner decided that it gets no new
-feature. The goal is now the whole ProjecturEd as one executable of Giulia, and its test suite in Giulia. On 2026-12-29, 2,520 of 2,883 test sets pass. The owner decided that the 38 sets that test Julia itself do not count, such as its source text, its modules and its environment. So the goal is 2,845 sets. The next count uses one version of Giulia for all three parts. No known action in the window ends the executable. These steps wait for no other step, and nobody works on them:
+feature. The goal is now the whole ProjecturEd as one executable of Giulia, and its test suite in Giulia. On 2026-12-29, 2,520 of 2,883 test sets pass. The owner decided that the 38 sets that test Julia itself do not count, such as its source text, its modules and its environment. So the goal is 2,845 sets. With the converter of 2026-12-30, 676 of the 806 sets of the kernel pass, and the other two parts have no new count. The next count uses one version of Giulia for all three parts. No known action in the window ends the executable. These steps wait for no other step, and nobody works on them:
 
 | Step | Plan |
 | --- | --- |
@@ -110,6 +110,7 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 | New version | [a store takes a new version of Giulia](../../plan/pending/a-store-takes-a-new-version-of-giulia.md). It serves each store. The owner put its step 2 off, and the copy does not wait for it. |
 | Copy | [a store copies the versions of another store](../../plan/pending/a-store-copies-the-versions-of-another-store.md) |
 | Collect | [a `collect` changes no program that stays](../../plan/pending/a-collect-changes-no-program-that-stays.md). The owner wants it before the step of the copy that gives a version its name. |
+| Names and versions | [a name belongs to a namespace, and each definition has versions](../../plan/pending/a-name-belongs-to-a-namespace.md). The owner made the model on 2026-12-29 and 2026-12-30. It takes the place of the small numbers such as `wrap₄₁₂`. It is only in the first two pictures. |
 | Small merge | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md) |
 | Team | [a team has a common program](../../plan/pending/a-team-has-a-common-program.md) |
 | Results | [the test results go with a version](../../plan/pending/the-test-results-go-with-a-version.md) |
@@ -212,7 +213,7 @@ those of `main`.
 | on `main` | Own memory 1 | Done: a model of the rules, which 1.5 million random programs did not break, and a small C program for the times. There, 8 threads with own memories are 4.7 times as fast as 8 threads with one memory and one search. A search on many threads would take most of this gain away, so the owner decides after the new measurement. |
 | on `main` | D5 | Done: `rename`, `set`, `merge` and `uses` find each use of a field, also on a value of an open type. |
 | on `main` | D7 | Done: a `new` can leave a field without a value, as in Julia, and `isdefined(cell, :value)` asks for it. |
-| on `main` | D4, part 5 of 5 | Parts 1 to 4 are done: a struct can have an own `getproperty`, `setproperty!`, `hasproperty` and `propertynames`, also when only the run knows the struct. `uses` and `rename` follow a name through such a method. Part 5, the proof, comes after the JSON editor. |
+| on `main` | D4, part 5 of 5 | Parts 1 to 4 are done: a struct can have an own `getproperty`, `setproperty!`, `hasproperty` and `propertynames`, also when only the run knows the struct. `uses` and `rename` follow a name through such a method. The random programs of part 5, with documents as in the editor, are on `main` too. Its largest run and its measures are open. |
 | on `main` | Port 4 | Five forms for the JSON editor are done: a closure with a default value, the length of a text, a field name or a type that only the run knows, a list with an open value, and `value isa T` with a type of the run. |
 | in the repository of the editor | Port 1, part 3 of 3 | Built: a workflow of GitHub runs the converter each night, runs the tests that can run in both languages, and compares its report with that of the run before. The part is done after seven good days in a row, on 2026-12-31 at the earliest. Parts 1 and 2 are on `main` there: Giulia accepts 8,925 of the 15,813 methods of the editor, which is 56.4 %. |
 | on `main` there | Port 3 | Done: 87 of the 88 tests of the cells run in Giulia with the converted editor, and 444 of their 453 checks give the result of Julia. 10,000 random graphs of cells give equal values and equal counts in both languages. The last test waits for an own `getproperty` and for a type without its parameters as a value. |
@@ -231,11 +232,14 @@ those of `main`.
 | on `main` | Less garbage 1 | Done: two functions of the compiler make less garbage, so the check of a program searches less often for free memory. The probe of five more changes waits for the owner. |
 | on `main` | Smaller executables 3 | Steps 1 and 2 are done: the build leaves out each method that no value of the program can reach. Step 3, the guard, comes after the JSON editor. |
 | on `main` | Limits of the tests 1 | Done: one test file has a limit, and one job at GitHub has a limit of 10 minutes. The limit for the sum of all test files is gone, because each new part of the language broke it. |
+| on `main` | Limits of the tests | Done: the test files that start a server share one prepared store. The largest one needs 51 % of its limit in place of 94 %. |
 | on `main` | E3 | Done: a test with tasks has a clock of its own, `rand` gives the numbers of Julia from a seed that the test knows, each test has a temporary folder, and a test runs again only when a file that it read changed. A file can stay open, with `open`, `read`, `peek`, `write` and `seek` of Julia. Step 4, the processes, comes next. |
 | `old-value-list` | Update of a live program 3 | Built on the branch: the list of the old values. An instance with 5 million values stops for 7 ms in place of 255 ms. It waits for its place in the queue. |
+| `store-identifier` | Copy 2 | At rest: it gives the small number of a thing a store of its own, and the plan of the names removes the small numbers. The plan says which part of it stays. |
+| `compare-forms` | outside of the pictures | Built on the branch: a new plan, "a comparison of two branches is always complete", steps 1 to 3. It lands together with a faster search for the callers of a name. |
+| `names-probe` | Names and versions 1 | In work: the first count is ready. In 18.5 % of the commits of ProjecturEd with code, somebody uses a word that is new in another module, so the owner decided that an edit moves the link itself. |
+| `choose-by-tuple-parts` | A2, part 6.2 | In work: a call selects its method by the types in a tuple that only the run knows. DataFrames.jl needs it. |
 | on `main` | E6 | The design is approved: an instance keeps its tasks between two requests, all on one thread. It comes before the threads of E5, and the commands that its first part needs are on `main` now. |
-| `store-identifier` | Copy 2 | In work: a store has an identifier, and the small number of a thing counts in its store. |
-| `compare-forms` | outside of the pictures | Built on the branch: a new plan, "a comparison of two branches is always complete", steps 1 to 3. Its near tests pass, and one exact run is open. |
 | on `main` | All processors 2 | Done: the probe. Copies of the process make the check of a large program at most 2.7 times faster, and the goal was 4 times. One processor must do 37.5 % of the work. The probe also found that a `set` checks a new text two times. Threads do step 3 now, by the plan "Shared answers". |
 | `simple-code-probe` | outside of the pictures | Built on the branch: step 1 of a new plan, "the code gets shorter and loses nothing". 2,245 short tests have a shorter form, and the machine code of the server is equal. |
 | on `main` | No Julia 4 | Done: the tests of the reader, the printer, the names, the checker, the questions and the language are a program of Giulia. The folder `comparison/` compares Giulia with stock Julia only by the commands of Giulia, also each night. |

@@ -116,7 +116,7 @@ end
 # The parts of the compiler for a report: the files of each part, and the test files that must find a fault in them. The file that finds the most faults in the least time comes first.
 const COMPILER_PARTS = [
     "the reader" => (["Text", "TextTable", "FixedNames", "Token", "Node", "FloatBits", "Note", "Parser", "JuliaNames", "Reader"],
-                     ["TestProgramTest", "NamesTest", "PrinterTest", "ReaderComparisonTest"]),
+                     ["TestProgramTest", "NamesTest", "PrinterTest", "ReaderComparisonTest", "RuleReaderTest"]),
     "the type parameters" => (["TypeParameter", "Val", "BracesType", "TypeMatch", "GeneralCheck", "Stop", "ExactMessage"], ["TestProgramTest", "BinderTest", "StopTest"]),
     "the printer" => (["Printer", "ShownText", "SavedText"], ["SaveTest", "TestProgramTest", "PrinterTest", "QueryTest"]),
     "the macros" => (["Macro"], ["ReaderProgramTest", "ReaderComparisonTest"]),
@@ -128,8 +128,9 @@ const COMPILER_PARTS = [
     "the names of the fields" => (["FieldName", "FieldNumber"], ["TestProgramTest", "FieldNameTest", "FieldNumberTest", "OpenFieldTest", "NamedTupleTest"]),
     "the own properties" => (["OwnProperty", "OpenProperty"], ["TestProgramTest", "OwnPropertyTest", "PropertyTest", "OpenFieldTest"]),
     "the questions about types" => (["TypeQuestion"], ["TypeQuestionTest", "TypeQuestionServerTest"]),
-    "the closures" => (["Closure", "ClosureCheck"], ["TestProgramTest", "ClosureTest", "DefaultClosureTest", "ClosureFieldTest"]),
+    "the closures" => (["Closure", "ClosureCheck"], ["TestProgramTest", "ClosureTest", "DefaultClosureTest", "ClosureFieldTest", "ClosurePlaceTest"]),
     "the scoped values" => (["ScopedValue", "ComputedConstant"], ["TestProgramTest", "ScopedValueTest", "ComputedConstantTest"]),
+    "the values of blocks" => (["BlockValue"], ["TestProgramTest", "BlockValueTest"]),
     "the values of places" => (["PlacedValue"], ["TestProgramTest", "ConvertTest", "ConvertPlaceTest"]),
     "the commands" => (["Command"], ["TestProgramTest", "CommandTest"]),
     "the tasks" => (["Task"], ["TestProgramTest", "TaskTest"]),

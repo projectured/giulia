@@ -2397,17 +2397,43 @@ text, for its `split`. No method needs `zip`, `enumerate` or `pairs` as a value.
   - `strip`, `lstrip`, `rstrip` and `chop` are built in [the step of the small functions](the-language-takes-more-code-of-julia-as-it-is.md#9-the-steps).
 - [x] **4.3.1: lists from a rule with brackets.** `[f(x) for x in items if test]`, `Item[… for …]`, and more than one `for`, one after the other. On `main` since 2026-12-29 (aa74b6ff), with
   [the form with brackets alone](#the-form-with-brackets-alone).
-- [ ] **4.3.2: lists from a rule without brackets.** `Generator`, `Filter` for an `if` and `Flatten` for a second `for`, as in Julia, with `iterate`. The code is written since 2026-12-25 and is only on the local branch
-  `ranges-and-lists` (ea71c391e). 175 of its 176 calls give the result of stock Julia, and these four checks fail:
-  1. `max(UInt8(3), Int8(-1))` throws an `InexactError`, and Julia gives `UInt8(3)`.
-  2. `sum(Int for Int in items)` gives no error of the edit, and `GeneratorTest.jl` expects one. Julia takes it.
-  3. `ExecutableSlotsTest.jl` counts more than 20 functions more in a program that does not use the library.
-  4. `LibraryFunctionTest.jl` wants a kind of call for each of the six new methods of `max` and `min`.
+- [x] **4.3.2: lists from a rule without brackets.** `Generator`, `Filter` for an `if` and `Flatten` for a second `for`, as in Julia, with `iterate`
+  ([decision 307](../../documentation/design/architecture-decisions.md#307-a-list-from-a-rule-without-brackets-is-a-call-of-the-library)). It lands with the branch `language-joined`.
+  - *Three faults of `main` came out:* 308, the type and the value of a sum, of `max` and of `min` for two types of numbers; 312, a `for` directly behind the element, which Julia refuses; and 313, the type of an empty list
+    from a rule, which was `Vector{Bool}` when the types decide the `if`.
+    `eltype` and `isempty` had gaps, which are closed.
+  - *`...` takes each value that a `for` loop takes,* and `Tuple(items)` is `(items...,)`
+    ([decision 311](../../documentation/design/architecture-decisions.md#311--takes-each-value-that-a-for-loop-takes)). The user agreed on 2026-12-29. `f(; items...)` takes a list of pairs.
+  - *A rule whose text starts with a digit,* such as `(1 for x in items)`, looked like a number such as `0x1f`. The parser for a program showed this at the merge of the common land, because its random texts have such elements.
+  - *What stays refused:* `string(rule...)` and `Dict(rule...)`, `max(rule...)` with more than three numbers, `Tuple()` and `Tuple(a, b)`, and a `for` directly over a rule. `extrema`, `allequal`, `prod` and `IdDict` take no rule yet.
 - [ ] **4.3.3: `zip` and `enumerate` as values, and `pairs` of a named tuple.**
-- [ ] **4.3.4: the comparison.** 1,000 random lists from a rule give the elements and the type of stock Julia, but for an empty list of an open type, where the comparison takes the type that the compiler of Giulia knows. The
-  form with brackets has its comparison in step B4 below.
+- [x] **4.3.4: the comparison.** 1,000 random lists from a rule give the elements and the type of stock Julia, but for an empty list of an open type, where the comparison takes the type that the compiler of Giulia knows. The
+  form with brackets has its comparison in step B4 below. The comparison is `list-rules`,
+  with 50 lists in each round, with and without brackets, before `...` and in `Tuple(…)`. It lands with step 4.3.2.
   - *The cases that the random lists must reach,* because Julia widens the type of a list with `promote_typejoin` and not with `typejoin` alone: `Nothing` with `Int` gives `Union{Nothing,Int}`, `Int` with `Float64` gives
     `Real`, two structs give their nearest common abstract type, `Box{Int}` with `Box{String}` gives `Box`, and `Tuple{Int}` with `Tuple{String}` gives `Tuple{Any}`.
+
+**A name such as `_`.** The user approved it on 2026-12-29: the variable of a loop and of a rule, an argument, `_ = value` and `catch _`. It takes a value that nobody reads, and each read is an error, as in Julia
+([language.md](../../documentation/package/compiler/language.md#a-name-for-a-value-that-nobody-reads)). It lands with step 4.3.2. A field and a keyword with this name, `_::Int = value`, and `[_ for _ in items]` stay refused.
+
+**The forms of the converter that can go away after the land.** The converter is not changed in this plan. Its folder is `tool/converter/source` of ProjecturEd, and the table has its state of 2026-12-29:
+
+| The form today | Where | After the land |
+| --- | --- | --- |
+| a loop that fills a dictionary for `Dict(k => v for …)` and `Dict{K,V}(…)` | `write_dictionary`, `write_open_dictionary` in `ValueText.jl`, `make_open_dictionary`, `make_filled_dictionary` | the call itself |
+| a list for `Set(rule)`, `Set{T}(rule)` and `IdSet{T}(rule)` | `make_set_items` | the call itself |
+| a loop for `first(rule)` | `write_first_of_rule!` in `ListCallText.jl` | the call itself |
+| a hidden list for `append!`, `prepend!`, `unique`, `only`, `minimum` and `maximum` of a rule | `write_list_call!` | the call itself |
+| a loop for `sum`, `maximum`, `minimum`, `reduce` and `foldl` of a rule with `init` | `find_fold`, `write_fold` | the call itself; `foldr` keeps its loop |
+| a closure and a list for `any`, `all`, `minimum` and `maximum` of a rule, and `collect(rule)` as brackets | `write_library_call!` | the call itself |
+| a list of texts for `join(rule, ", ")` | `write_joined_texts` | the call itself |
+| a list for `Tuple(rule)`, and for `f(rule...)` with one method | `make_tuple_code`, `make_counted_call` | the call itself, where the called method takes a list whose count only the run knows |
+| a made name for `for _ in items`, for `_ = value` and for `catch _` | `StatementText.jl` 325, 454 and 476 | the name `_` |
+| the name `unused` for `_ = 2`, a made name for the last keyword `_...`, and `::Any` for `_` | `DefinitionText.jl` 379, 722 and 740 | the name `_` |
+
+- *Two points before a form goes away:* a loop in the text is faster than a call with a closure, so measure a form in hot code first. And an empty `Dict(rule)` in code that a call selects in the run is a `Dict{Any,Any}`, where
+  `make_open_dictionary` takes the types of Julia.
+- *What stays:* `zip` and `enumerate` as arguments (`make_joined_list`, step 4.3.3), and `a, b = (f() for _ in 1:2)` (`write_out_rule`).
 
 **Later points, outside of these parts:** a real `view` (decision 238); the number in braces of an own struct (decision 236); [the plan of decision 235](a-value-that-can-be-nothing-stays-in-registers.md); `Type{T}` as an argument, for
 `IndexStyle(::Type{<:ImmutableList})` and `collect(T, items)`, with part 4 of the type parameters; the matrices and `[… for x in a, y in b]` with part 4.5.

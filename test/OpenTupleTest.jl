@@ -675,7 +675,7 @@ const FOUND_TYPES = [
 
 const FOUND_ERRORS = [
     "return get_steps()[0]" => "get_steps() gives Tuple{Vararg{Int}}, which has no part 0",
-    "return (nothing..., 1)" => "`...` needs a tuple, a pair, an array, a text, a character or a number, nothing gives Nothing",
+    "return (nothing..., 1)" => "`...` needs a tuple, a pair, an array, a text, a character, a number or a value with an `iterate`, nothing gives Nothing",
     "steps = get_steps()\nsteps[1] = 5\nreturn steps" => "the parts of a tuple can not change; make a new tuple",
     "return take((1, \"a\"))" => "there is no take(Tuple{Int,String}); take exists as take(Tuple{Vararg{Int}})",
     "return (a = get_steps(),)::@NamedTuple{a::Tuple}" => "a part with the type Tuple in the type of a tuple with names is not in the language yet; write `Any`"]

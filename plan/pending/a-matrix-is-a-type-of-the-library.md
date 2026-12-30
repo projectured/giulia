@@ -1,6 +1,7 @@
 # A matrix is a type of the library
 
-> **Status (2026-12-27):** a design, and nothing is built. The owner approved the design on 2026-12-27, and not its build. The words of the owner are "yes to all three, matrices in the library" for way A with the two additions for the speed and the limit of
+> **Status (2026-12-29):** step 1 is in work on the local branch `number-in-a-type`. The owner approved the design on 2026-12-27, and the build of step 1 on 2026-12-29: "Yes, to building matrices", for a build on a branch with no land. The land and each later step need a word of
+> their own. The words of the owner are "yes to all three, matrices in the library" for way A with the two additions for the speed and the limit of
 > [section 5](#5-the-recommendation), and "yes to all four, matrices as in Julia" for the types, the forms and the six steps of this text. The answers are in [section 8](#8-the-questions-to-the-owner). This plan is part 4.5 of [the plan of the values](the-language-gets-the-values-of-julia.md), for the matrices alone.
 
 ## 1. The problem
@@ -207,6 +208,108 @@ This is from a read of the compiler on 2026-12-27, without a build. The counts o
   No step of the matrices needs one of the three.
 
 **The order with other work:** after the short codes of the line numbers and after the type of a function in an argument, because both change the same files. The simple forms of the texts need no order.
+
+### The design of step 1
+
+This is a proposal of the assistant of 2026-12-29, from the code of the branch and from 110 small calls in stock Julia 1.14. It adds no rule to the language: each case follows Julia or a rule that Giulia has today.
+
+**The key of a type.** The name of the type is its text, `Point{2,Int}`, as today for `AbstractArray{Int,3}`. A whole number and a `Bool` are different parts: `Tag{1}`, `Tag{true}` and `Tag{0x01}` are three types in Julia. The first two are types here, and `Tag{0x01}` stays refused.
+A number has 59 bits, from -288230376151711744 to 288230376151711743, as in a `Val`, because the run process keeps it in one word with a mark. The word exists already: the 3 of `AbstractArray{Int,3}` has it.
+
+**What can stand at a type parameter.** Julia takes a number at each type parameter without a limit. The definition of the struct says what it is good for:
+
+| Struct | `Tag{3}` | `Tag{Int}` |
+| --- | --- | --- |
+| `struct Tag{K} value::Int end`: no field uses `K` | a type with values | a type with values |
+| `struct Point{N,T} parts::NTuple{N,T} end`: `N` is a count | a type with values | no value can exist: refused |
+| `struct Box{T} value::T end`: `T` is the type of a field | no value can exist: refused | a type with values |
+| `struct Low{T<:Real} … end`: `T` has a limit | refused, as in Julia | a type with values |
+
+Julia accepts the names `Box{3}` and `Point{Int,Int}` and gives an error at the first value. Giulia refuses a type that can have no value where its name stands, with "`Box{3}` has no value: …". This is the rule of today for each type in braces, and no new one.
+
+**`NTuple{N,T}` with a type parameter as its count** is `Tuple{Vararg{T,N}}`, as in Julia. It stands in the type of a field, of an argument, of a variable and of a result, also behind other parts, as in `Tuple{String,Vararg{T,N}}`. When `N` gets a number, the type becomes `Tuple{Int,Int}`, so the layout, the code and the
+description of an exact type know nothing of the count. When `N` stays open, the type is `Tuple{Vararg{T}}`. The count is from 0 to 100, as in a written `NTuple` today.
+
+**`where {N}`.** The match of a call gives `N` its number from two places:
+
+- *From the braces:* `f(p::Point{N,T}) where {N,T}` takes the 2 of `Point{2,Int}`. This match exists, and today it takes only types there.
+- *From a tuple:* `f(x::NTuple{N,T}) where {N,T}` counts the parts of the value. Each other place of `N` must have the same number, so `f(::NTuple{N,Int}, ::NTuple{N,Int})` takes only two tuples of one length.
+
+`N` in the body is a value. In the code for exact types it is the literal, so `N + 1` costs nothing. In the code for a type that only the run knows, `N` is read from the selection of the method: as an `Int` when `N` is the count of a tuple, and else as a value of the type `Any`, as the `K` of a `Val{K}` today.
+For `f(::Tag{K}) where {K} = K`, the value is 3 for `Tag{3}` and the type `Int` for `Tag{Int}`, as in Julia.
+
+**Two texts can define one method.** `f(x::NTuple{N,Int}) where {N}` takes the same calls as `f(x::Tuple{Vararg{Int}})`, so both have the slot `f(Tuple{Vararg{Int}})`. This is so today when the body does not name `N`, and step 1 keeps the slot when it does.
+
+**A type that only the run knows.** The run process finds `Point{2,Int}` among the types of the program, or makes it, as it does for `Box{T}` today. The form of a type gets one new kind, the counted part, with the form of `T` and the place of `N`. The match in the run counts the parts of the tuple in the same way as the compiler.
+A made type needs a program that can not change, as each made type today.
+
+**The print** is that of Julia: `Point{2, Int64}((1, 2))`.
+
+**The order of two methods** follows the rule of today
+([decision 106](../../documentation/design/architecture-decisions.md)): the method that accepts fewer types wins. So `f(::Tuple{Int,Int})` wins against `f(::NTuple{N,T})`, and `f(::Tag{3})` against `f(::Tag{K})`. Julia has an order also for some pairs where none accepts fewer types:
+
+```julia
+f(x::NTuple{N,T}) where {N,T<:Real} = "real"
+f(x::NTuple{3,T}) where {T} = "three"
+f((1, 2, 3))                    # Julia: "real"
+```
+
+Giulia refuses this call, or ends the run with "Julia can prefer one of them, and the language does not know which one". It never gives another result than Julia. Each call that such a rule refuses counts in the random comparison.
+
+**What stays out of step 1,** each with a clear message: a symbol, a type of number other than `Int`, and a tuple in the braces of an own type; `Point(values)` with a tuple whose types only the run knows; `items::Vararg{T,N}` as an argument; a computed number, below.
+
+**The build** has four parts, each with a commit:
+
+- [x] *Part 1:* a number in the braces of an own struct and of an own abstract type: the reader, the check, the match, the value `K` in exact code, the description and the print.
+- [x] *Part 2:* `NTuple{N,T}` in fields, arguments, variables and results, for exact types.
+- [x] *Part 3:* the same for types that only the run knows: the value `N` in a general code, the match and the made types in the run process.
+- [x] *Part 4:* the random comparison with 10,000 structs and calls, with pairs of methods from its first day; the documents and the decision. On 2026-12-29, 46 random programs with 920 structs and 12,426 calls had no difference from stock Julia. The run
+  stopped in 842 of these calls with "is not in the language yet". The compiler refused 2,294 more calls: 1,724 of them throw in Julia too, and 570 have a limit that the next list names. The kind `type-parameters` makes 10 more such structs in each round.
+- [x] *Part 5:* the questions about a type, such as `nameof(kind(x))`, take a value that only the run knows ([decision 316](../../documentation/design/architecture-decisions.md#316-a-question-about-a-type-takes-a-value-of-an-open-type-and-the-run-tests-it)). On 2026-12-29, 40 more random
+  programs with 800 structs and 10,797 calls had no difference from stock Julia, also with uses of a `K` that can be a type and a number. Of 87 texts that use the `K` of a `Tag{K}` in a general code, none is worse than before step 1.
+- [ ] *Before the land:* the merge of `main`, the near tests, the seed, `CloneTest`, `SeedTest`, the exact measures, the kinds, and the word of the owner.
+
+**What the build showed,** beside the design:
+
+- *What a type parameter stands for* is a question of its own: a type, a count, the value of a `Val`, or nothing certain. The compiler finds it from the limits, the fields and the supertypes of the structs that a method names, and no text writes it
+  ([decision 308](../../documentation/design/architecture-decisions.md#308-a-number-is-a-part-of-the-type-of-a-struct-and-the-definitions-say-what-a-type-parameter-stands-for)).
+- *`T` of `NTuple{N,T}` has no type for `()`.* So a method that takes only `x::NTuple{N,T}` and uses `T` in its body is refused at the definition, with "a call can leave T without a type, and this place uses it". This is the rule of today for each type parameter. It
+  refuses a common text: `make(x::NTuple{N,T}) where {N,T} = Point{N,T}(x)`. The text `Point(x)` works.
+- *`Point(())` was a fault of the server before step 1 too,* in the forms `Row(())` for `items::Tuple{Vararg{T}}` and `Holder(nothing)` for `value::Union{Nothing,T}`. All three are an error of the call now. Julia throws an `UndefVarError`.
+- *A number below a type parameter,* as `Tag{3}` for `f(x::Tag{<:T}, y::T) where {T}`, gives `T` the type `Any`, because nothing else is above a number and above a type. Stock Julia 1.14 selects the same method and then ends with "Unreachable reached" when the method reads
+  `T`. The run process stops for such a call, and `f(x::Tag{<:T}) where {T}` alone is an error of the call.
+- *A type parameter that no field uses, such as the `K` of `struct Tag{K}`, can be a type and a number,* so its value has the type `Any`. The questions about a type, such as `nameof` and `isconcretetype`, took no value of the type `Any` before this step, so `nameof(K)` in a general code and
+  `nameof(kind(x))` for `kind(x::Tag{K}) where {K} = K` stopped to work. The owner approved on 2026-12-29 that these questions take such a value, and that the run tests it
+  ([decision 316](../../documentation/design/architecture-decisions.md#316-a-question-about-a-type-takes-a-value-of-an-open-type-and-the-run-tests-it)). So each form that worked before step 1 works again, and more forms work, such as `nameof(value)` for a `value::Any`.
+- *A number at the place of a type,* as in `x::K` and `Box{K}(1)`, stops the run with a message, in the exact code and in the general code. Julia throws a `TypeError` or an `ArgumentError` there.
+- *The known limits in the random comparison* are those of each type with parameters today: a call that selects its method by the types in a tuple, two methods without an order by their types, and a tuple or an array that Julia changes into one of another type.
+- *The print of a list with points of two lengths* is `Point{<:Any, Int64}[…]`, and Julia writes `Point{N, Int64} where N[…]`. The language has this difference for each struct with two type parameters today, such as `Duo{<:Any, Int64}`. Step 1 does not change it.
+
+### A computed number in a type
+
+An own package for units needs a type that a method computes from two others:
+
+```julia
+struct Unit{L}                                     # L is the power of the length
+    value::Float64
+end
+function divide(a::Unit{L}, b::Unit{M}) where {L,M}
+    return Unit{L - M}(a.value / b.value)          # Julia: Unit{2} / Unit{3} is a Unit{-1}
+end
+```
+
+**Today** (a trial on 2026-12-29 with the base of the branch): the reader refuses `Unit{L - 1}`, with "a type is `Int`, …", and `Val{L - 1}()` too. It refuses `Unit{3}` already. Only `Val(L - 1)` works, because it is a call with a value, and its result has the type `Val`.
+
+**After step 1,** `Unit{3}`, `where {L}` and `L - 1` as a value work, and `Unit{L - 1}` is still refused, with a message of its own.
+
+**What it would cost,** as an estimate from the code and without a build:
+
+- *For exact types, about 300 lines with tests.* `L` and `M` are numbers in the code for `Unit{2}` and `Unit{3}`, so the compiler computes `L - M` one time, and the program has no work for it. The type in braces must keep the expression until then, in the tree, in the printer and in the rename. The
+  operations are `+`, `-` and `*` of whole numbers. A result outside of the 59 bits is an error.
+- *For types that only the run knows, about 150 lines more.* `new{typeof(a), T}(a, b)` computes a type before the values today, and gives the run process a list with it. A computed number can go into this list.
+- *A limit stays:* the run makes a type that no text names only in a program that can not change. For units this is common, because `Unit{-1}` can stand nowhere in the text. In exact code the compiler makes the type, so this limit does not hold there.
+
+It is not a part of step 1, and it needs a word of the owner.
 
 **Parts of other work:** `falses(n)`, `BitVector` and `view` belong to the work on ranges and lists. A dictionary with the element type `Matrix{Bool}` that gets a `BitMatrix` converts it, as in Julia. This needs [the own `convert` of a type](the-language-takes-more-code-of-julia-as-it-is.md).
 

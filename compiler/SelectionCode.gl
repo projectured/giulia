@@ -60,6 +60,7 @@ const TYPE_FORM_ADDRESS = 7
 const TYPE_FORM_REPEATED = 8
 # `compiler/MadeType.gl` has 9 and 10.
 const TYPE_FORM_SYMBOL = 11
+const TYPE_FORM_COUNTED = 12
 
 function compute_selection_code(program::Program, slot::Int)
     names = program.names
@@ -121,9 +122,9 @@ function find_known_result_type(program::Program, slot::Int)
 end
 
 # Whether a call can have values of some types and a result of a type. A written result type is known also when a type of an argument has an error,
-# and then no value of this type can exist.
+# and then no value of this type can exist. `Type{Int}` can be the type of an argument, but it has no layout for a result.
 function can_have_call(checker::FunctionChecker, types::Vector{Int}, result::Int)
-    if result != NAME_NOTHING && !can_have_values(checker, result)
+    if result != NAME_NOTHING && (describe_unchecked_type(checker.program.names, result) != "" || !can_have_values(checker, result))
         return false
     end
     for type in types
@@ -1355,7 +1356,11 @@ function compute_methods_block(program::Program, slot::Int)
                 push!(code_words, make_number_text(index - 1))
                 push!(code_words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, start, code)))]))
                 for type in get_exact_types(names, code)
-                    push!(code_words, add_type_word!(checker, type))
+                    if is_type_value(names, type)
+                        push!(code_words, make_number_text(make_val_word(names, type)))
+                    else
+                        push!(code_words, add_type_word!(checker, type))
+                    end
                 end
             end
         end
@@ -1424,7 +1429,13 @@ function add_form!(checker::FunctionChecker, words::Vector{String}, match::TypeM
         push!(words, make_number_text(index - 1))
         return
     elseif is_repeated_part(names, type)
-        push!(words, make_number_text(TYPE_FORM_REPEATED))
+        count = get_part_count(names, type)
+        if count == 0
+            push!(words, make_number_text(TYPE_FORM_REPEATED))
+        else
+            push!(words, make_number_text(TYPE_FORM_COUNTED))
+            add_form!(checker, words, match, count, is_made)
+        end
         add_form!(checker, words, match, get_type_arguments(names, type)[1], is_made)
         return
     elseif is_filled_part(names, type)
