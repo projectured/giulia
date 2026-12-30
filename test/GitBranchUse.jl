@@ -113,8 +113,8 @@ function has_wrong_reason(followed, answer)
     return found !== nothing && git(followed.repository, "log", "-1", "--format=%cn", found[1]) == "Giulia"
 end
 
-"The number of the program in an answer, and its commit, or `nothing`."
-read_program(answer) = parse(Int, match(r"\"program\": (\d+)", answer)[1])
+"The number of the program that the branch has after a request, and its commit, or `nothing`. An edit that the server merged gives the number for the next edit first."
+read_program(answer) = parse(Int, something(match(r"\"merged\": \{\"program\": (\d+)", answer), match(r"\"program\": (\d+)", answer))[1])
 read_commit(answer) = (found = match(r"\"commit\": \"(\w+)\"", answer); found === nothing ? nothing : found[1])
 
 "The files of a folder of a commit, by their names."

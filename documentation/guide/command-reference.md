@@ -172,8 +172,26 @@ listed even if its methods changed in the same way.
 
 ## An edit names the program that it was made from
 
-`set`, `rename`, `move`, `delete` and `bind` need the option `--from`, which takes the number of the program that you read. Every answer contains this number. If the branch has a newer program by now, the server applies the edit to the older
+`set`, `rename`, `move`, `delete` and `bind` need the option `--from`, which takes the number of the program that you read. If the branch has a newer program by now, the server applies the edit to the older
 program and merges the result into the newer one ([program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program)). The older program must be in the history of the branch.
+
+**A text keeps the number of the answer that gave it:**
+
+- `show` gives the number in its first line, or in the field `program`.
+- After an edit, the number `program` in its answer takes the place of the one that you sent, for everything that you read with that number.
+- A conflict gives the number of the program that has the text `into`.
+- `list`, `uses`, `test`, `merge` and `evaluate` give the number of the program that the branch has at that moment. It does not fit text that you read before: the edit would overwrite what someone else changed since then, and nobody would see a conflict.
+
+If someone else changed the branch after you read it, the answer of the edit has the field `merged`:
+
+```
+{"program": 7, "merged": {"program": 8, "with": 6}, "changes": [{"slot": "advance(State)", "change": "changed", …}], "errors": [], …}
+```
+
+- `program` is the program that you read, with your edit and without the changes of the others. Use its number for your next edit. If that edit changes a definition that someone else changed too, you get a conflict.
+- `merged` names the program that the branch has now, which contains all changes, and the program that the branch had before your edit. The errors and the tests in the answer are those of the branch.
+- If the branch had the same change already, no new program is stored. `program` is then the number that you sent. The same happens if a `giulia collect` ends while the edit is made.
+- `giulia collect` deletes a program such as 7. An edit from it is then refused, and you have to read the program again.
 
 If someone else changed the same part of a definition in the meantime, the edit is refused, nothing changes, and the answer shows both versions:
 
@@ -488,7 +506,7 @@ giulia merge agent-a main
 {"program": 12, "refused": {"setting": "tests=no-worse", "tests": ["test_wrap()"], "errors_in": []}, "changes": […], …, "tests": {"passed": 30, "problems": [{"test": "test_wrap()", …}], …}}
 ```
 
-When a change is refused, the branch keeps its program, whose number is `program` in the answer, and the exit status is 1. To find the cause, merge `main` into your own branch, where the same problem then appears, and use
+When a change is refused, the branch keeps its program, and the exit status is 1. The number `program` in the answer is right for your next edit, as [after every edit](#an-edit-names-the-program-that-it-was-made-from). To find the cause, merge `main` into your own branch, where the same problem then appears, and use
 `giulia explain`. When a change is accepted, `failed_before` and `errors_before` list what was already broken, and `removed_tests` lists the tests that were deleted.
 
 ## The executables
