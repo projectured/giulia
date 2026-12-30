@@ -94,7 +94,7 @@ The plan has five steps, and no step adds another one.
     jobs set `JULIA_CPU_TARGET` to one general x86-64 processor. When a machine does not accept the files, it builds again, and the plan gets the reason. This part saves about 30 minutes of machine time, so other entries
     wait less. It does not make one entry shorter, because all jobs wait for the build.
   - [x] **Part 3: the limits P2 and P3.** At most 40 jobs with tests. A program plans a job with up to 520 s in place of 450 s, and it takes the seconds of each work from the last runs.
-  - [x] **Part 4: a failure shows early.** The test files run first, and the first red job ends the run. The owner asked for it on 2026-12-30.
+  - [x] **Part 4: a failure shows early.** The test files run first, and the first red job ends the land. The owner asked for it on 2026-12-30.
 
   *Done when* five entries with all kinds have at most 40 jobs with tests, no job needs more than 10 minutes with the medians of these entries, and the machine time outside of the tests is at most 20 minutes for each entry. Without part 2 this
   last number is 40 minutes.
@@ -292,8 +292,8 @@ section 5.
 - GitHub does not start the older job first: of two jobs that waited, the one that waited 1 to 5 minutes longer began first in only 14 % of 108 cases.
 
 The owner chose: "yes, test files first and stop at the first red job". So the jobs have three groups. The ten kinds of `compare.jl` use no build and run beside the job `build`, where 19 machines had no work for 4 minutes. The test
-files come next, and the random comparisons start when all test files passed. [land.sh](../../.github/land.sh) looks at the jobs of its run. At the first red one it prints the failure and stops the run. It also stops the run of
-an entry that left the queue. With all kinds, 8 jobs are early, 12 have the test files, and 20 follow. An estimate for an entry alone: a fault in a test file shows after about 11 minutes in place of 27, and all
+files come next, and the random comparisons start when all test files passed. [land.sh](../../.github/land.sh) looks at the jobs of its run. At the first red one it prints the failure and ends. It also asks GitHub to stop
+the run, and the run of an entry that left the queue. GitHub refuses this for the login `gh` uses on this computer, because it can only read. Then the jobs that work go on to their end, and no other job starts new work. With all kinds, 8 jobs are early, 12 have the test files, and 20 follow. An estimate for an entry alone: a fault in a test file shows after about 11 minutes in place of 27, and all
 is green after about 22 minutes in place of 26. The price is that a run shows only its first fault.
 
 **Later, when the tests are written in Giulia.** The owner, on the same day: "Later when the tests are bootstrapped we can do only tests based on what changed and run the full tests after the land to detect incremental testing

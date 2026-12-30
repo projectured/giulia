@@ -5,7 +5,7 @@
 # GitHub tests each entry, and `main` moves forward to an entry when it and all entries before it are green. So nothing else holds the state of the
 # queue, and the script of any entry can land the entries before its own. The testing guide describes the queue.
 #
-# The first job that does not pass ends the run of the entry and this command, which prints the failure. The run of an entry that leaves the queue ends too.
+# The first job that does not pass ends this command, which prints the failure. The command also stops the run of its entry when the entry leaves the queue.
 #
 # `--compare` names the short random comparisons that GitHub also runs. `--pause <seconds>` is the time between two looks, and `--patience <seconds>`
 # the time in which GitHub must give a result. The exit code is 0 after the land, 1 when the tests did not pass, 2 when the branch can not
@@ -67,12 +67,10 @@ has_red_job() {
   [ "$(gh api "repos/{owner}/{repo}/actions/runs/${runs[$1]}/jobs?per_page=100" --jq 'any(.jobs[]; .conclusion == "failure" or .conclusion == "timed_out")')" = true ]
 }
 
-# Ends the run of an entry that left the queue, so its machines are free. The login that `gh` uses can have only the right to read, so this command takes the login of the owner of the repository.
+# Ends the run of an entry that left the queue, so its machines are free. GitHub refuses this for a login that can only read.
 stop_run() {
-  local owner
   [ -n "${runs[$1]-}" ] || return 0
-  owner=$(gh repo view --json owner --jq .owner.login) || true
-  GH_TOKEN=$(gh auth token -u "$owner" 2> /dev/null || true) gh run cancel "${runs[$1]}" > /dev/null || echo "GitHub did not stop the run ${runs[$1]}, so its machines work until its end"
+  gh run cancel "${runs[$1]}" > /dev/null || echo "GitHub did not stop the run ${runs[$1]}, so its jobs that work now go on to their end"
 }
 
 # Follows the entries from `main`: `chain` has their commits, and `green` the last commit before the first one that is not green. A red

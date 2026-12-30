@@ -122,7 +122,7 @@ read_state(run_git) = (; files = split(run_git("ls-tree", "--name-only", "origin
             # The entry before it has no result, so its fault can be there.
             (; code, text) = finish(faulty)
             @test code == 1 && startswith(text, "the tests of queue/5-faulty did not pass\nqueue/3-facts before it has no result yet. ") &&
-                  endswith(text, "the page of the run\nGitHub did not stop the run $(first(runs)), so its machines work until its end\n")
+                  endswith(text, "the page of the run\nGitHub did not stop the run $(first(runs)), so its jobs that work now go on to their end\n")
             @test contains(readline(tasks), "GitHub did not stop the run $(last(runs))") && contains(readline(tasks), "so tasks enters again") && contains(readline(tasks), "is entry 2 of the queue")
             @test readlines(joinpath(folder, "stopped")) == runs && read_state(run_git).files == ["start"]
             hold()
