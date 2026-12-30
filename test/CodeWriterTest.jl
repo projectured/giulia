@@ -1,11 +1,18 @@
-# `write_code_text`, the text of a `Code` for the compiler: `parse_code` of this text gives the same tree again, also for a tree with the short forms of the parser of Julia.
+# `write_code_text`, the text of a `Code` for the compiler: `parse_code` of this text gives the same tree again. `convert_julia_code`, the code of the language for a tree of the parser of Julia.
 
 load_helpers("LanguageText", "JuliaCode", "CodeTexts", "WrittenCode")
 
-# The file is no part of the compiler, but it uses its functions.
-Base.include(CompilerInJulia, joinpath(dirname(@__DIR__), "parser/CodeWriter.gl"))
+# The files are no part of the compiler, but they use its functions.
+foreach(name -> Base.include(CompilerInJulia, joinpath(dirname(@__DIR__), "parser", name)), ("CodeWriter.gl", "JuliaCode.gl"))
 
 write_code_in_julia(code) = invokelatest(CompilerInJulia.write_code_text, code)
+convert_in_julia(code) = invokelatest(CompilerInJulia.convert_julia_code, code)
+
+"The tree of Julia for a text as a `Code` without lines."
+function read_julia_tree(text)
+    tree = make_code_in_julia(drop_lines(Meta.parseall(text)))
+    return length(tree.args) == 1 ? only(tree.args) : tree
+end
 
 "Texts with a short form whose tree has a value that runs one time, or a `break` that ends more than one loop."
 const ONE_TIME_TEXTS = ["a < f(x) < b", "a < b < f(x) < c", "a < f(x) < b < c < g(x) <= d", "f(x) < g(x) < h(x)", "a < b[1] == c != d.e", "(a < f(x) < b) && c", "c || a < f(x) < b", "a <: f(x) <: b", "a in f(x) in b", "a < f(b < g(x) < c) < d",
@@ -39,22 +46,44 @@ function count_written_codes(texts)
     return (; same, different)
 end
 
-"Count the texts whose tree of `Meta.parseall` gives the tree of `parse_code`, through the text of the writer."
+"""
+A tree without the `return` before each last value of a function. In Julia, a block of lines gives its last value without a `return`, so `convert_julia_code` puts one there, and `parse_code` of the same text has none.
+"""
+drop_last_returns(value) = value
+
+function drop_last_returns(code::Expr)
+    args = map(drop_last_returns, code.args)
+    code.head in (:->, :function, :macro) && length(args) == 2 && (args[2] = drop_last_return(args[2]))
+    return Expr(code.head, args...)
+end
+
+drop_last_return(value) = value
+
+function drop_last_return(statement::Expr)
+    (; head, args) = statement
+    head === :return && args[1] !== nothing && return drop_last_return(args[1])
+    head === :block && !isempty(args) || return Expr(head, [is_path(head, index) ? drop_last_return(part) : part for (index, part) in enumerate(args)]...)
+    last_part = drop_last_return(args[end])
+    return length(args) == 1 && Meta.isexpr(last_part, :block) ? last_part : Expr(:block, args[1:end-1]..., last_part)
+end
+
+is_path(head, index) = head === :if && index > 1 || head === :let && index == 2 || head === :try && index in (1, 3)
+
+"Count the texts for which `convert_julia_code` gives the tree of `parse_code` from the tree of `Meta.parseall`."
 function count_julia_trees(texts)
     same = refused = different = 0
     for text in texts
         code = find_code(text)
         code === nothing && continue
-        tree = make_code_in_julia(drop_lines(Meta.parseall(text)))
-        length(tree.args) == 1 && (tree = only(tree.args))
-        written = try
-            write_code_in_julia(tree)
+        tree = read_julia_tree(text)
+        converted = try
+            convert_in_julia(tree)
         catch exception
             nameof(typeof(exception)) === :CodeException ? (refused += 1; continue) : rethrow()
         end
-        is_same_code(make_expression(code), make_expression(parse_code_in_julia(written))) && (same += 1; continue)
+        is_same_code(drop_last_returns(make_expression(code)), drop_last_returns(make_expression(converted))) && (same += 1; continue)
         different += 1
-        println("The text of the tree of Julia has another tree:\n", text, "\nThe text:\n", written)
+        println("The tree of Julia has another code:\n", text, "\nIts code:\n", write_code_in_julia(converted))
     end
     return (; same, refused, different)
 end
@@ -95,10 +124,22 @@ end
         result = count_julia_trees([make_random_code_text(random) for _ in 1:200])
         @test result.different == 0 && result.same > 150
     end
+    @testset "a function gives the value of its last statement only in a tree of Julia" begin
+        # The right text has the code of the language for the tree of the left one.
+        for (text, code) in ("x -> x" => "x -> x", "x -> begin\n x\nend" => "x -> x", "x -> (y = x; y)" => "x -> begin\n y = x\n return y\nend", "x -> begin\n y = x\n f(y)\nend" => "x -> begin\n y = x\n return f(y)\nend",
+                             "map(a) do x\n f(x)\nend" => "map(a) do x\n return f(x)\nend", "function (x)\n x\nend" => "x -> x", "function f(x)\n x\nend" => "f(x) = x", "f(x) = begin\n g(x)\n x\nend" => "function f(x)\n g(x)\n return x\nend",
+                             "x -> if x\n a\nelseif b\n c\nelse\n f(d)\nend" => "x -> if x\n return a\nelseif b\n return c\nelse\n return f(d)\nend", "x -> let y = x\n y\nend" => "x -> let y = x\n return y\nend",
+                             "x -> try\n f(x)\ncatch\n 0\nend" => "x -> try\n return f(x)\ncatch\n return 0\nend", "x -> println(x)" => "x -> println(x)", "x -> for y in x\n f(y)\nend" => "x -> for y in x\n f(y)\nend",
+                             "x -> x && return 1" => "x -> x && return 1", "x -> return x" => "x -> x", "let f(x) = (y = x; y)\n f(1)\nend" => "let f(x) = begin\n y = x\n return y\nend\n f(1)\nend",
+                             "(a = a + 1,)" => "(; a = a + 1)", "((a += 1),)" => "((a += 1),)", "f(x, y) = g(x)" => "f(x, y) = g(x)", "(x, y) -> g(x)" => "(x, y) -> g(x)")
+            @test (text, make_expression(convert_in_julia(read_julia_tree(text)))) == (text, make_expression(parse_code_in_julia(code)))
+        end
+        # The writer knows only the language. There, the block of a closure without a `return` gives no value.
+        @test find_code_refusal(drop_lines(Meta.parse("x -> x"))) == "a `Code` with the head `->` and 2 parts is no code of the language; `parse_code` gives the code of a text"
+        @test write_code_in_julia(read_julia_tree("(x, y) -> g(x)")) == "function (x, y)\ng(x)\nend"
+    end
     @testset "a tree that no text has is an error" begin
-        # `parse_code` gives this tree for `((a += 1),)`, and `Meta.parse` gives it for `(a = a + 1,)`.
-        @test startswith(find_code_refusal(Expr(:tuple, :(a = a + 1))), "a tuple has `a = a …`, which is a name or an update; write `(; a = …)` for the name")
-        for head in (:comparison, :do, :elseif, :comment, :macro_call)
+        for head in (:comparison, :do, :elseif, :comment, :macro_call, :+=)
             @test find_code_refusal(Expr(head, :a, :b)) == "a `Code` with the head `$head` and 2 parts is no code of the language; `parse_code` gives the code of a text"
         end
         @test find_code_refusal(Symbol("if")) == "`if` is no name"

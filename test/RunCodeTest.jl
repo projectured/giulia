@@ -87,8 +87,8 @@ const GIVEN_NAMES = """(; rho = 0.8, small = 1.5f0, count = 3, byte = UInt8(200)
     print = x -> println("[", x, "]"), sleep = x -> x * 2, length = 5, tools = (; double, greet))"""
 
 """
-A program that reads texts, each with a byte 4 behind it, and writes for each one what it gives, or the type of the exception and its text. A text with a byte 5 at its start goes through
-`parse_written_code`.
+A program that reads texts, each with a byte 4 behind it, and writes for each one what it gives, or the type of the exception and its text. A text with a byte 5 at its start is one of Julia,
+and `convert_julia_code` gives its code.
 """
 const RUN_CODE_PROGRAM = """
     $RUN_CODE_THINGS
@@ -119,7 +119,7 @@ const RUN_CODE_PROGRAM = """
         end
         try
             if ncodeunits(text) > 0 && compiler_get_byte(text, 1) == 5
-                return repr(run_code(parse_written_code(compiler_get_text_part(text, 2, ncodeunits(text))), names))
+                return repr(run_code(convert_julia_code(parse_written_code(compiler_get_text_part(text, 2, ncodeunits(text)))), names))
             end
             return repr(run_code(parse_code(text), names))
         catch exception
@@ -137,6 +137,11 @@ const RUN_CODE_PROGRAM = """
                 println(repr(run_code(parse_code("a - b"), [:b, :a, :unused], Any[1, 3.5, "c"])), " ", repr(run_code(5)), " ", repr(run_code(parse_code("run_code(6)"))))
                 f = run_code(parse_code("G -> G * sqrt(2 * G)"))
                 println(f(0.5), " ", repr(run_code(parse_code("f(2) + f(0.5)"), (; f))))
+                try
+                    run_code(parse_written_code("1 < 2 < 3"))
+                catch exception
+                    println(describe_exception(exception))
+                end
             elseif text == "hook"
                 for code in ["while true\\n    x = 1\\nend", "try\\n    count_up(place)\\nfinally\\n    println(name)\\nend", "begin\\n    count = 0\\n    while count < 10\\n        count = count + 1\\n    end\\n    count\\nend"]
                     calls = Any[]
@@ -204,14 +209,18 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     "1 + (flag ? 1 : 2)", "flag ? count : name", "count > 5 ? 1 : count > 2 ? \"some\" : nothing", "(greet(name); 2)", "x = (greet(name); count + 1)", "[flag ? 1 : 2, (x = count; x * 2)]", "sum_with(x -> x > 1 ? 0.5 : rho, 3)", "\"\$(flag ? 1 : 2)\"",
     "let x = count, y = 2\n    x * y\nend", "let\n    count = 7\n    count + 1\nend", "begin\n    let count = count + 1, f(x) = x * 2\n        println(f(count))\n    end\n    count\nend", "let x = count\n    println(x)\nend", "1 + (let x = count\n    x * 2\nend)",
     "let x = 1\n    if flag\n        count\n    else\n        name\n    end\nend", "let length = 2\n    length + 1\nend", "begin\n    local x = count\n    x + 1\nend", "local x = count", "local x, y = 1, 2", "a = b = count", "begin\n    a = (b = 2) + 1\n    a * b\nend",
-    "begin\n    let x = count\n        x\n    end\n    name\nend", "sum_with(x -> let y = x * 2\n    return y\nend, 3)", "sum_with(x -> begin\n    twice(y) = y * 2\n    return twice(x)\nend, 3)", "x -> x"]
+    "begin\n    let x = count\n        x\n    end\n    name\nend", "sum_with(x -> let y = x * 2\n    return y\nend, 3)", "sum_with(x -> begin\n    twice(y) = y * 2\n    return twice(x)\nend, 3)", "x -> x",
+    # One expression behind the `->` is the value, also `(a; b)`.
+    "begin\n    f = x -> (y = 2x; double(y))\n    f(2)\nend", "apply_all(x -> flag ? (y = x; y + 1) : 0, [1, 2])"]
 
 "Texts with an empty list from a rule, and what the program gives. By decision 288 the list has the type that the compiler knows, and stock Julia takes the type of its own analysis."
 const EMPTY_LIST_TEXTS = ["[x + 0.5 for x in Any[]]" => "Float64[]"]
 
-"Texts whose tree has a short form when `parse_written_code` reads them, as the trees of `Meta.parse` have."
-const SHORT_FORM_TEXTS = ["1 < count < 4", "count + 1 + count", "count * 2 * rho + 1", "begin\n    x = 1\n    x += count\n    x\nend", "begin\n    list[1] *= 2\n    list[1]\nend",
-    "if count > 5\n    1\nelseif count > 2\n    name\nelse\n    3\nend", "sum_with(3) do x\n    x * rho\nend", "0x1f + byte", "1 < next_number(numbers) < 3", "let f(x) = x * 2, y = count\n    f(y)\nend", "flag ? count : name"]
+"Texts of Julia, whose tree has short forms, and in which a function gives the value of its last statement."
+const JULIA_TEXTS = ["1 < count < 4", "count + 1 + count", "count * 2 * rho + 1", "begin\n    x = 1\n    x += count\n    x\nend", "begin\n    list[1] *= 2\n    list[1]\nend",
+    "if count > 5\n    1\nelseif count > 2\n    name\nelse\n    3\nend", "sum_with(3) do x\n    x * rho\nend", "0x1f + byte", "1 < next_number(numbers) < 3", "let f(x) = x * 2, y = count\n    f(y)\nend", "flag ? count : name",
+    "sum_with(3) do x\n    y = x * rho\n    y + 1\nend", "apply_all(x -> begin\n    y = x + 1\n    y * y\nend, [1, 2])", "begin\n    f = x -> (y = 2x; double(y))\n    f(2)\nend", "apply_all(x -> if x > 1\n    y = x * 2\n    y + 1\nelse\n    0\nend, [1, 2])",
+    "let f(x) = begin\n        y = x\n        y * 2\n    end\n    f(count)\nend", "apply_all(x -> try\n    error(\"no\")\ncatch\n    x\nend, [1, 2])", "sum_with(x -> let y = x\n    y * 2\nend, 3)"]
 
 "Texts that throw an exception, and what the program says about it."
 const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTable` not defined", "foo + 1" => "! UndefVarError UndefVarError: `foo` not defined", "foo(count)" => "! UndefVarError UndefVarError: `foo` not defined",
@@ -221,6 +230,7 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
     "1 + println(count)" => "! CodeException CodeException(1, \"`println(count)`: this call gives no value\")", "error(\"no\")" => "! ErrorException no", "!flag || error(\"no\")" => "! ErrorException no", "x::Int = 3" => "! CodeException CodeException(1, \"a variable of the instance has the type of its last value, so write no type here\")", "mixed[9]" => "! BoundsError ", "throw_text()" => "! ErrorException own",
     # The language itself has a `show`, and the last value in a closure needs a `return`.
     "show(count)" => "! CodeException CodeException(1, \"`show(count)`: `show` needs 2 values", "x -> begin\n    y = x + 1\n    y * y\nend" => "! CodeException CodeException(1, \"`y * y`: nothing uses this value",
+    "x -> begin\n    count\nend" => "! CodeException CodeException(1, \"`count`: nothing uses this value",
     "1 + shout(count)" => "! CodeException CodeException(1, \"closure ", "begin\n    greet(string(count))\n    count = \"a\"\nend" => "! CodeException ",
     # Only the run finds the function here.
     "1 + functions[2](count)" => "! MissingFormError the called function gives no value, and the place of its call needs one",
@@ -236,7 +246,7 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
         with_new_server(store; search_each = get_search_of_large_server()) do send
             code, answer = send("set", "main"; input = RUN_CODE_PROGRAM, limit = 120)
             @test code == 0 && contains(answer, "there is no function or struct run_code; `giulia merge giulia-compiler <branch> --only run_code parse_code showerror --with-used` brings it into a branch")
-            code, answer = send("merge", "giulia-compiler", "main", "--only", "run_code", "parse_code", "parse_written_code", "showerror", "--with-used"; limit = 120)
+            code, answer = send("merge", "giulia-compiler", "main", "--only", "run_code", "parse_code", "parse_written_code", "convert_julia_code", "showerror", "--with-used"; limit = 120)
             @test code == 0 && contains(answer, "\"errors\": []") && contains(answer, "\"blocked_count\": 0")
             code == 0 || (println(answer); return)
             # `ParseCodeTest` checks the same number in the branch `giulia-parser`. So a program can take things from both branches.
@@ -254,8 +264,8 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
                 end
                 @test startswith(ask("x -> x"), "closure ")
             end
-            @testset "a tree can have the short forms of the parser of Julia" begin
-                for text in SHORT_FORM_TEXTS
+            @testset "a tree of the parser of Julia gives what stock Julia gives" begin
+                for text in JULIA_TEXTS
                     @test (text, ask("\x05" * text)) == (text, run_in_julia(text))
                 end
                 @test ask("\x05x = 1; x + count") == "4\n"
@@ -272,7 +282,7 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
                 end
             end
             @testset "the names can come in a list, and a value of one code can go into another one" begin
-                @test ask("lists") == "2.5 5 6\n0.5 $(repr(2 * sqrt(4) + 0.5))\n"
+                @test ask("lists") == "2.5 5 6\n0.5 $(repr(2 * sqrt(4) + 0.5))\n! CodeException CodeException(1, \"a `Code` with the head `comparison` and 5 parts is no code of the language; `parse_code` gives the code of a text\")\n"
             end
             @testset "the program calls the hook while new code runs, and an exception of the hook stops the code" begin
                 @test ask("hook") == "! InterruptException InterruptException: 4\nend\n! InterruptException InterruptException: 4\n10 true\n"

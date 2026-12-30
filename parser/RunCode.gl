@@ -60,13 +60,9 @@ function run_code(code::Any, names::Vector{Symbol}, values::Vector{Any}; hook::A
     end
 end
 
-# The code can also have the forms of `Meta.parse` of Julia. The parser of the compiler then gives the tree of the language, which all other functions here read.
 function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
     writer = make_code_writer()
     code = given_code
-    if has_julia_form(writer, code)
-        code = parse_code(write_code_text(code))
-    end
     used_names = Symbol[]
     given = Any[]
     push!(given, given)

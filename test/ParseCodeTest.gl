@@ -1,4 +1,4 @@
-# Tests of `parse_code` and `parse_written_code`, the parser as functions for a program. `ParseCodeTest.jl` compares their trees with those of the parser of Julia.
+# Tests of `parse_code`, `parse_written_code` and `convert_julia_code`, the parser as functions for a program. `ParseCodeTest.jl` compares their trees with those of the parser of Julia.
 
 function is_code(text::String, code::String)
     return repr(parse_code(text)) == code
@@ -56,6 +56,12 @@ function test_code_of_a_short_form_is_that_of_its_long_form()
            is_code("a ≤ b", repr(parse_code("a <= b"))) && is_code("@inbounds a[1]", repr(parse_code("a[1]")))
 end
 
+# One expression behind the `->` is the value, and a block of lines has only the `return` of its text.
+function test_code_of_a_closure()
+    return is_code("x -> x", "Code(:->, Any[Code(:tuple, Any[:x]), Code(:block, Any[Code(:return, Any[:x])])])") && is_code("x -> x", repr(parse_code("function (x)\n    return x\nend"))) &&
+           is_code("x -> begin\n    x\nend", "Code(:->, Any[Code(:tuple, Any[:x]), Code(:block, Any[:x])])") && is_code("f(x) = x", repr(parse_code("function f(x)\n    return x\nend")))
+end
+
 # A value that runs one time has a number, and its second use has only this number.
 function test_code_of_a_kept_value()
     return is_code("1 < f(x) < 3",
@@ -111,7 +117,7 @@ function is_written(text::String, written::String)
 end
 
 function test_text_of_a_code()
-    return is_written("principal * rate / 12", "(principal * rate) / 12") && is_written("sum(x -> x * rho, 1:3)", "sum(((x,) -> (x * rho)), (1 : 3))") &&
+    return is_written("principal * rate / 12", "(principal * rate) / 12") && is_written("sum(x -> x * rho, 1:3)", "sum((function (x)\nreturn (x * rho)\nend), (1 : 3))") &&
         is_written("round(limit; digits = 2)", "round(limit; digits = 2)") && is_written("\"a \$limit\"", "\"a \$(limit)\"")
 end
 
@@ -127,6 +133,17 @@ function test_code_without_a_text_is_an_error()
             exception.message == "a `Code` with the head `comparison` and 3 parts is no code of the language; `parse_code` gives the code of a text"
     end
     return false
+end
+
+# In Julia, a function gives the value of its last statement.
+function test_code_of_julia_gets_its_returns()
+    for texts in [["map(v) do x\n    y = x\n    f(y)\nend", "map(v) do x\n    y = x\n    return f(y)\nend"], ["x -> if x > 1\n    a\nelseif x < 0\n    b\nend", "x -> if x > 1\n    return a\nelseif x < 0\n    return b\nend"],
+                  ["f(x) = (g(x); x) # a", "function f(x)\n    g(x)\n    return x\nend"], ["x -> x", "x -> x"], ["a < f(b) ≤ c; list[f(a)] += 1", "a < f(b) <= c\nlist[f(a)] += 1"], ["(a = a + 1,)", "(; a = a + 1)"]]
+        if repr(convert_julia_code(parse_written_code(texts[1]))) != repr(parse_code(texts[2]))
+            return false
+        end
+    end
+    return true
 end
 
 function is_written_code(text::String, parts::String)
