@@ -290,15 +290,6 @@ function parse_code_part!(parser::Parser)::Node
     return node
 end
 
-# Whether a value is the body of a closure, `x -> value`.
-function is_behind_arrow(parser::Parser)
-    place = parser.place - 1
-    while place > 1 && parser.tokens[place].kind == TOKEN_NEW_LINE
-        place = place - 1
-    end
-    return place > 0 && is_sign(parser.tokens[place], NAME_ARROW)
-end
-
 # The block from a `begin` or a `quote` to its `end`.
 function parse_code_block!(parser::Parser)::Node
     start = take_token!(parser)
@@ -891,7 +882,7 @@ function print_code_only!(printer::Printer, node::Node, rest::Int)
     elseif has_own_lines(node) || node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
         indent = printer.indent
         printer.indent = get_line_indent(printer)
-        # Without parentheses, `function name(x) … end` is a definition of the program.
+        # Directly in the code and without parentheses, `function name(x) … end` is a definition of the program. In a block there, the parentheses change nothing.
         is_local_function = node.kind == NODE_CLOSURE && node.name != 0
         is_enclosed = is_local_function && find_note(printer, node, NOTE_FORM) != "begin"
         if is_enclosed
@@ -947,8 +938,8 @@ function print_code_statements!(printer::Printer, block::Node)
     printer.indent = printer.indent - 4
 end
 
-# Whether a statement of a block is a local function that needs the form `name(x) = begin … end`, also without a note about its form. There, `function name(x) … end` is a definition of the
-# program.
+# Whether a statement of a block is a local function that needs the form `name(x) = begin … end`, also without a note about its form. Directly in the code for a macro, `function name(x) … end` is
+# a definition of the program.
 function is_long_local_function(printer::Printer, node::Node)
     return node.kind == NODE_CLOSURE && node.name != 0 && !is_short_closure(printer, node) && find_note(printer, node, NOTE_FORM) != "function"
 end
@@ -961,12 +952,11 @@ function print_function_with_begin!(printer::Printer, node::Node)
     print_function_name!(printer, node)
     print_signature_rest!(printer, node, 8)
     print!(printer, " = begin")
-    end_line!(printer)
+    end_node_line!(printer, node)
     print_code_statements!(printer, node.children[3])
     print_spaces!(printer, printer.indent)
     print!(printer, "end")
-    # The reader gives a comment behind the `begin` to the line above the function.
-    end_node_line!(printer, node)
+    end_line!(printer)
 end
 
 function is_long_definition(node::Node)

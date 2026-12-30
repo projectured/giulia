@@ -2,7 +2,7 @@
 
 """
 Where a piece of code stands. In a function, only the variables of the function have a value. In code for a macro, values stand as statements. Definitions stand only in the code of a
-`quote` and in a call between the definitions, and not in another definition there.
+`quote` and in a call between the definitions, and not in another definition or in a block of a statement there.
 """
 struct MacroPlace
     random::MersenneTwister
@@ -72,7 +72,7 @@ function make_macro_value(place, depth)
     choice in (12, 13) && return make_enclosed_call(place, depth - 1)
     choice in (14, 15) && return place.is_in_quote ? make_dollar(place, depth) : make_quote(place, depth - 1)
     choice == 19 && return string("(", choose(place, VARIABLES), "::", make_macro_type(place), ")")
-    return string("f(begin\n", make_code_block(place, depth - 1), "\nend, 1)")
+    return string("f(begin\n", make_code_block(enter_definition(place), depth - 1), "\nend, 1)")
 end
 
 "A function without a name, in one of the forms that code for a macro keeps."
@@ -114,7 +114,8 @@ end
 function make_block_value(place, depth)
     value() = make_macro_value(place, depth)
     variable() = choose(place, VARIABLES)
-    statement() = choose(place, (() -> string(variable(), " = ", value()), () -> string(variable(), " += ", value()), () -> string("f1(", value(), ")"), () -> string(variable(), " && f2(", variable(), ")"), () -> string("g", choose(place, 1:99), "(x) = ", value()), () -> make_local(place, depth)))()
+    statement() = choose(place, (() -> string(variable(), " = ", value()), () -> string(variable(), " += ", value()), () -> string("f1(", value(), ")"), () -> string(variable(), " && f2(", variable(), ")"), () -> string("g", choose(place, 1:99), "(x) = ", value()),
+                                 () -> string("function g", choose(place, 1:99), "(x)\nreturn ", value(), "\nend"), () -> make_local(place, depth)))()
     list(separator) = join([[statement() for _ in 1:choose(place, 0:2)]; value()], separator)
     choice = choose(place, 1:13)
     # Directly behind the `->`, the block is the one of the closure, also with a mark. It gives a value only with `return`, and the reader refuses most blocks without one.

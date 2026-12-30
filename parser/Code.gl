@@ -111,6 +111,17 @@ function parse_text_statement!(parser::Parser)::Node
     elseif is_definition_start(parser)
         return parse_definition!(parser)
     end
+    return parse_code_statement!(parser)
+end
+
+# A statement that is no definition. When it is a `begin` block as a whole, the block can hold definitions, as the text itself can.
+function parse_code_statement!(parser::Parser)::Node
+    place = parser.place
+    is_block = is_keyword(get_token(parser), NAME_BEGIN) && go_to_end!(parser, true) == 0 && is_statement_end(get_token(parser))
+    parser.place = place
+    if is_block
+        return parse_code_block!(parser)
+    end
     return parse_statement!(parser)
 end
 

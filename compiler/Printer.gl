@@ -314,7 +314,7 @@ end
 function print_statement!(printer::Printer, node::Node)
     print_statement_start!(printer, node)
     if node.kind == NODE_CLOSURE && node.name != 0 && find_note(printer, node, NOTE_FORM) == "function"
-        # In code for a macro, `function g(x) … end` is a local function only in parentheses.
+        # Directly in the code for a macro, `function g(x) … end` is a local function only in parentheses. They are right in each block there.
         print_code_only!(printer, node, 0)
         end_line!(printer)
     else
