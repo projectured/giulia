@@ -382,9 +382,10 @@ end
 
 # Whether a type is a `Pair{A,B}` of the library with both types: a struct that can not change, with this name, two type parameters, and two fields of these types.
 # `a, b = pair` and `for (a, b) in pairs` take its two fields, as in Julia.
+# A limit is no type: `Pair{<:Integer,Int}` is an open pair.
 function is_pair_type(program::Program, type::Int)
     names = program.names
-    if !has_braces(names, type) || length(get_type_arguments(names, type)) != 2 || ask_shown_name(program, get_type_family(names, type)) != "Pair"
+    if !has_braces(names, type) || length(get_type_arguments(names, type)) != 2 || has_limit(names, get_type_arguments(names, type)) || ask_shown_name(program, get_type_family(names, type)) != "Pair"
         return false
     end
     tree = ask_tree(program, get_type_family(names, type))
@@ -396,7 +397,7 @@ function is_pair_type(program::Program, type::Int)
     return length(parameters) == 2 && length(fields) == 2 && fields[1].children[1].name == parameters[1].name && fields[2].children[1].name == parameters[2].name
 end
 
-# Whether a type is `Pair` without all its types, such as `Pair` or `Pair{String}`. Only the run knows the types of the two parts of such a value.
+# Whether a type is `Pair` without all its types, such as `Pair`, `Pair{String}` or `Pair{<:Integer,Int}`. Only the run knows the types of the two parts of such a value.
 function is_open_pair_type(program::Program, type::Int)
     if !is_open_type(program, type) || !is_own_type(program.names, type) || is_union_type(program.names, type)
         return false
