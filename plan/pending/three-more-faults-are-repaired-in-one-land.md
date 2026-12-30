@@ -29,7 +29,7 @@ method that its call selects (`find_end_result` in `compiler/Keyword.gl`). Witho
 
 - [x] 354: 1,800 random calls without a difference from stock Julia. Before the repair, 412 of 882 had one.
 - [x] 271 and 354: 5 near files, 1,382 checks pass.
-- [ ] 252: near files, and the forms with a default value against stock Julia.
+- [x] 252: 12 near files, 1,547 checks pass, and 21 forms of calls with a default value: this branch refuses none that `main` runs.
 - [ ] 6,000 random programs, and the programs with default values: no program is refused that `main` runs.
 - [ ] The large converted program loads with the errors and the warnings of `main`.
 - [ ] One new seed, all tests, and the exact measures against the record of `main`.
