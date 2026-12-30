@@ -1,9 +1,8 @@
 # An edit loses no edit of another agent
 
-> **Status (2026-12-30):** The owner approved steps 1 to 3 on 2026-12-30: "Simple questions of other sessions: yes to all", to the question "approve steps 1 to 3 of the plan for fault 387 (an edit overwrites the edit of another agent), and land
-> and push its file". Step 4 waits for a word of its own. The design is a proposal of the assistant, approved with the steps. Steps 1 to 3 are built and tested. The owner approved the repair of fault 392 and the land on 2026-12-30 with "Yes", to the question "Do you want me to repair
-> fault 392 on the branch `edit-own-program`, and then land and push this branch to `main` when its tests pass?" The loss that this plan repairs is the
-> fault 387.
+> **Status (2026-12-30):** Steps 1 to 3 are built and tested. The owner approved them on 2026-12-30: "Simple questions of other sessions: yes to all", to the question "approve steps 1 to 3 of the plan for fault 387 (an edit overwrites the edit
+> of another agent), and land and push its file". The owner approved the repair of fault 392 and the land on the same day: "Yes", to the question "Do you want me to repair fault 392 on the branch `edit-own-program`, and then land and push this
+> branch to `main` when its tests pass?" Step 4 waits for a word of its own. The design is a proposal of the assistant, approved with the steps. The loss that this plan repairs is the fault 387.
 
 ## 1. The goal
 
