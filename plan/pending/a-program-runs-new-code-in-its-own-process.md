@@ -388,6 +388,20 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   - The size of the program does not matter for a formula. It costs the same as in the JSON editor, which has an eighth of the functions.
   - **The start:** 193,029 small reads of the names, against 16 when the program reads them in one piece. Then the window opens in 261 ms in place of 283 to 317 ms, with and without the compiler.
 
+  **A small program with the code of steps 1 to 3 (2026-12-30, the trial merge e366e2055).** The program prints one line. The computer had other work, so the times vary and the instructions do not.
+
+  | | without the compiler | with the compiler |
+  |---|---|---|
+  | functions in the file | 58 | 4,670 |
+  | size of the file | 353,752 bytes | 5,111,698 bytes |
+  | start and end of the program | 45.49 million instructions | 45.77 million instructions |
+  | own memory after the start | 0.2 MB | 0.5 MB |
+  | own memory after the first formula, after 100 and after 1,000 formulas | | 9 MB, 45 MB and 111 MB |
+  | the first formula | | 20 to 24 ms |
+  | another formula, and the same formula again | | 3.3 to 4.1 ms, and 0.13 ms |
+
+  Beside its file, the program needs its store (477 MB, step 5 makes a small one) and the library of LLVM of the system (152 MB).
+
   **A text as an agent writes it.** The editor has `a.json` open. Each text ran two times. The column "picture" is the time until the window shows the result.
 
   | the text | first run | second run | picture |
