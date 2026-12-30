@@ -72,7 +72,7 @@ store before the files, in a process of its own ([prepare-store.jl](../../test/p
 - The store has the branch `server` with all files of `server/groups`. It also has the helpers of `test/server-groups` and the first file with tests there, whose run makes the machine code of the server.
 - Each program of tests is a branch that starts with `server`. The program of the compiler takes the place of the server in one edit, and the functions that both have keep their machine code.
 - The store stays in `build/store`. Its key has the texts of these files, the run process, LLVM, the processor and the settings. So only the first run after a change of one of them makes the store again.
-- The line `the store with the server: 1.4 s, made with 547 G instructions, 91 % of the limit` shows what the store cost when it was made. The limit is 600 G (`STORE_INSTRUCTION_LIMIT`), and a run with a store over it does not pass.
+- The line `the store with the server: 1.4 s, made with 562 G instructions, 80 % of the limit` shows what the store cost when it was made. The limit is 700 G (`STORE_INSTRUCTION_LIMIT`), and a run with a store over it does not pass.
 - With `--part`, all three files are in one part, because each machine makes a store of its own.
 - An error in the program of the server makes `ServerProgramTest` fail. The next run then makes the store again, because a busy machine can also give an error.
 
@@ -138,7 +138,7 @@ Without this run, a fault costs more: a red branch leaves the queue of the lands
 ### The check of each day
 
 GitHub can not count instructions, so a land does not check the limit of a file. One job each day does it for `main`: `test/check-test-files.sh <folder>`, in a job with 4 cores and 14 GB, because three files at the same time can use 13 GB
-by their limits: `KeptAnswerTest`, `QuestionTest` and one other. The order of the files keeps `KeptBoundTest` away from `KeptAnswerTest`. It runs all test files two times, in 3 processes, and takes the last run, because the first run of new code also pays for the work of Julia to compile it.
+by their limits: `KeptAnswerTest`, `QuestionTest` and one other. The order of the files keeps `KeptBoundTest` away from `KeptAnswerTest`. It runs all test files one time, in 3 processes, and its job has a limit of 60 minutes. A file over its limit runs one more time, because the first run of new code also pays for the work of Julia to compile it.
 [check-test-files.sh](../../test/check-test-files.sh) keeps the counts of each check in `counts.tsv` in this folder. When a file did not pass, it writes a finding:
 
 - the files that grew and the lands since the last check
