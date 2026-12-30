@@ -283,7 +283,7 @@ function find_type_name!(new_code::NewCode, number::Int)::String
     if type == 0
         return "Any"
     end
-    name = get_text(new_code.bound.program.names, type)
+    name = get_text(new_code.open.bound.program.names, type)
     if ncodeunits(name) > GIVEN_TYPE_LIMIT
         return "Any"
     end

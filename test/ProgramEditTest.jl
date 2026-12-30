@@ -49,6 +49,23 @@ list_branch_names(send) = [found[1] for found in eachmatch(r"\"branch\": \"([^\"
             end
         end
         renew_stores()
+        @testset "the functions that an edit modifies" begin
+            with_new_server(stores[1]) do send
+                editing = start_editing(path)
+                # The program does not have the function `get_step`, so its code waits for the first call.
+                @test edit!(editing, get_step(1)).modified == []
+                read_text = only(part for part in split_definitions(PREPARED_EDITING_PROGRAM) if startswith(part, "function read_edit_text"))
+                other = replace(read_text, "byte[1] != 4" => "byte[1] != 4 && get_step() == 1")
+                first_edit = edit!(editing, other)
+                @test first_edit.kind == "version" && first_edit.modified == ["read_edit_text()"]
+                # The program still runs its first version, so a function that has its first text again is not modified.
+                @test edit!(editing, read_text).modified == []
+                @test edit!(editing, get_step(2)).modified == []
+                @test edit!(editing, other).modified == ["read_edit_text()"]
+                @test stop_editing(editing) == 0
+            end
+        end
+        renew_stores()
         @testset "each version is that of giulia set" begin
             faults = []
             counts, _ = compare_program_edits(MersenneTwister(1), 40, path, stores; base = SERVER_BRANCH, show_fault = (text...) -> push!(faults, string(text...)))

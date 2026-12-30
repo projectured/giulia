@@ -178,26 +178,109 @@ mutable struct ProbeState
     count::Int
     ticks::Channel
     holds::Channel
-    changer::CompilerProgramChanger
 end
 
 function change_version(state::ProbeState, number::Int)
-    reason = compiler_change_program!(state.changer, number)
-    if reason == ""
-        println("changed to ", number, ", entries ", state.changer.changed_count)
-    else
-        println("refused: ", reason)
+    try
+        compiler_change_program(number)
+        println("changed to ", number, ", entries ", compiler_get_new_code().last_change.entry_count)
+    catch exception
+        if !(exception isa CompilerChangeException)
+            rethrow()
+        end
+        println("refused: ", exception.message)
     end
     return
 end
 
 function show_memory(state::ProbeState)
-    println("tables ", state.changer.table_count, ", codes ", length(state.changer.code_addresses), ", versions ", length(state.changer.versions))
+    new_code = compiler_get_new_code()
+    println("tables ", length(new_code.process.tables), ", codes ", length(new_code.process.addresses), ", versions ", length(new_code.versions))
     return
 end
 
+# Compare the table of now with the program of the version: each function has the code that the compiler gives for the version, and the table has each slot that this code uses. The check looks at each
+# slot, so it does not depend on the search for the changed codes.
+function check_codes()
+    new_code = compiler_get_new_code()
+    compiler_start_reading_program!(new_code)
+    process = new_code.process
+    table = process.tables[1]
+    now = new_code.now
+    faults = String[]
+    numbers = Int[]
+    for number in 1:new_code.own.last_slot
+        push!(numbers, number)
+    end
+    for number in table.codes.keys
+        if number > new_code.own.last_slot
+            push!(numbers, number)
+        end
+    end
+    count = 0
+    for number in numbers
+        code = compiler_find_value(table.codes, number)
+        if !compiler_has_table_slot(process, table, number) || code == COMPILER_WAITING_CODE || code > COMPILER_WAITING_CODE && process.jump_tables[code] != 0
+            continue
+        end
+        slot = compiler_find_process_slot!(new_code, number)
+        names = new_code.open.bound.program.names
+        if compiler_is_type_slot(names, slot)
+            continue
+        end
+        text = compiler_get_text(names, slot)
+        count = count + 1
+        if compiler_get_process_number!(new_code, slot) != number
+            push!(faults, string("old ", text))
+            continue
+        end
+        right = read_checked_code!(new_code, slot, number, faults)
+        found = ""
+        if code == COMPILER_CODE_OF_FILE
+            compiler_use_version!(new_code, 1)
+            found = read_checked_code!(new_code, compiler_get_number!(new_code.open.bound.program.names, text), number, String[])
+            compiler_use_version!(new_code, now)
+        else
+            found = compiler_get_text(process.names, code)
+        end
+        if found != right
+            push!(faults, string("missed ", text))
+        end
+    end
+    compiler_end_reading_program!(new_code)
+    if length(faults) > 0
+        println("codes with a fault: ", join(faults, "; "))
+    else
+        println("codes right")
+    end
+    return
+end
+
+# The name of the code of a slot in the version that the compiler works on. A slot that the code uses and that the table of now does not have is a fault.
+function read_checked_code!(new_code::CompilerNewCode, slot::Int, number::Int, faults::Vector{String})
+    program = new_code.open.bound.program
+    text = compiler_find_question_text!(program, compiler_get_slot_kind(program, COMPILER_ASK_DIRECT_CODE, slot), slot)
+    if text == ""
+        return "no code"
+    end
+    code = compiler_read_code(program, text)
+    numbers = Int[]
+    for used in code.slots
+        used_number = compiler_get_process_number!(new_code, used)
+        table = new_code.process.tables[1]
+        push!(numbers, used_number)
+        # A code of the file can name a method that the build left out. It has an entry that makes the code at the first call.
+        is_left_out = compiler_find_value(table.codes, number) == COMPILER_CODE_OF_FILE && compiler_find_value(table.codes, used_number) != COMPILER_NO_CODE
+        if !is_left_out && !compiler_has_table_slot(new_code.process, table, used_number)
+            push!(faults, string("no ", compiler_get_text(program.names, used), " for ", compiler_get_text(program.names, slot)))
+        end
+    end
+    return compiler_make_code_name(number, compiler_fill_slot_numbers(code.text, numbers))
+end
+
 function show_times(state::ProbeState)
-    println("times ", join([string(time) for time in state.changer.times], " "))
+    facts = compiler_get_new_code().last_change
+    println("times ", facts.prepare_time, " ", facts.compare_time, " ", facts.write_time)
     return
 end
 
@@ -244,6 +327,8 @@ function answer_command(state::ProbeState, words::Vector{String})
         change_version(state, parse(Int, words[2]))
     elseif words[1] == "times"
         show_times(state)
+    elseif words[1] == "check"
+        check_codes()
     elseif words[1] == "memory"
         show_memory(state)
     elseif words[1] == "inside"
@@ -265,7 +350,7 @@ function answer_command(state::ProbeState, words::Vector{String})
 end
 
 function run_probe()
-    state = ProbeState(Cell[], Board(Circle(1)), Task[], 0, Channel(10), Channel(10), compiler_open_program_changer())
+    state = ProbeState(Cell[], Board(Circle(1)), Task[], 0, Channel(10), Channel(10))
     @async work_in_task(state)
     yield()
     for line in eachline(stdin)

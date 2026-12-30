@@ -65,6 +65,7 @@ probe = start_process("first")
 ask(probe, "show 1")
 cells, works = Closure[], Closure[]
 is_started = Bool[]
+seen = Set{Int}()
 times, entries, memory = Vector{Int}[], Int[], Pair{Int,Any}[]
 kinds = Dict{Any,Int}()                                  # the calls of old and new closures, for each kind
 started = time()
@@ -79,6 +80,10 @@ for step in 1:CHANGE_COUNT
     answer = ask_line(probe, "change $(PROGRAMS[name])")
     startswith(answer, "changed to") || (check("the change $step to $name", answer, "changed to"); break)
     note_version(now)
+    if get(ENV, "PROBE_CHECK", "yes") == "yes" && (!(now in seen) || rand(RANDOM) < 0.1)
+        check("the codes after the change $step to $name", ask_line(probe, "check"), "codes right") || break
+        push!(seen, now)
+    end
     push!(times, parse.(Int, split(ask_line(probe, "times"))[2:end]))
     push!(entries, parse(Int, last(split(answer))))
     check("the picture after the change $step to $name", ask_line(probe, "draw"), EXPECTED[now].picture)
@@ -131,7 +136,7 @@ for (key, number) in sort!(collect(kinds); by = string)
     println("  calls of ", join(key, ", "), ": ", number)
 end
 get_middle(values) = sort(values)[(end + 1) ÷ 2]
-for (index, name) in enumerate(["the read of the lists", "the comparison of the structs", "the code and the lists", "the program stands still", "the walk"])
+for (index, name) in enumerate(["the version", "the comparison of the lists", "the program stands still"])
     values = [change[index] / 1e6 for change in times]
     println(name, ": median ", round(get_middle(values); digits = 3), " ms, largest ", round(maximum(values); digits = 3), " ms")
 end

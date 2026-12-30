@@ -32,7 +32,7 @@ const EDITING_PROGRAM = """
             start = time_ns()
             try
                 edit = edit_program(text; branch, from)
-                print("version ", edit.version, " ", edit.merged, " ", edit.branch, "\\n", compiler_join_texts(edit.taken, ";"))
+                print("version ", edit.version, " ", edit.merged, " ", edit.branch, "\\n", compiler_join_texts(edit.taken, ";"), "\\n", compiler_join_texts(edit.modified, ";"))
             catch exception
                 if exception isa EditException
                     print("refused ", exception.message)
@@ -46,12 +46,16 @@ const EDITING_PROGRAM = """
     end
     """
 
+"The same program for a branch that has the compiler with no prefix in its names."
+const PREPARED_EDITING_PROGRAM = replace(EDITING_PROGRAM, "compiler_" => "", "COMPILER_LIBC" => "LIBC")
+
 "What the program answers to an edit. `kind` is `version`, `refused` or `fault`. The text is the name of the branch of a version, or the reason."
 struct EditOutcome
     kind::String
     version::Int
     merged::Int
     taken::Vector{String}
+    modified::Vector{String}
     text::String
     seconds::Float64
 end
@@ -59,10 +63,10 @@ end
 function read_outcome(line)
     text, time = match(r"^(.*) time (\d+)\x04$"s, line)
     kind, rest = split(text, ' '; limit = 2)
-    kind == "version" || return EditOutcome(kind, 0, 0, String[], rest, parse(Int, time) / 1e9)
-    first_line, taken = split(rest, '\n'; limit = 2)
+    kind == "version" || return EditOutcome(kind, 0, 0, String[], String[], rest, parse(Int, time) / 1e9)
+    first_line, taken, modified = split(rest, '\n'; limit = 3)
     version, merged, branch = split(first_line, ' '; limit = 3)
-    return EditOutcome(kind, parse(Int, version), parse(Int, merged), split(taken, ';'; keepempty = false), branch, parse(Int, time) / 1e9)
+    return EditOutcome(kind, parse(Int, version), parse(Int, merged), split(taken, ';'; keepempty = false), split(modified, ';'; keepempty = false), branch, parse(Int, time) / 1e9)
 end
 
 "A program that runs and edits itself. The edit gives an `EditOutcome`."
@@ -104,9 +108,8 @@ function build_from_prepared_store(folder, path)
     hash = only(only(run_store_query(folder, "SELECT hash FROM compilers ORDER BY number DESC LIMIT 1")))
     names = setdiff(list_files("parser/compiler-groups"), list_files("server/groups"))
     sources = join("# group $name\n\n$(read_project_file(name))\n" for name in names)
-    program = replace(EDITING_PROGRAM, "compiler_" => "", "COMPILER_LIBC" => "LIBC")
     with_new_server(folder) do send
-        run_commands(() -> send("set", SERVER_BRANCH; input = "$sources\n$program\nconst COMPILER_HASH = \"$hash\"\n", limit = 120),
+        run_commands(() -> send("set", SERVER_BRANCH; input = "$sources\n$PREPARED_EDITING_PROGRAM\nconst COMPILER_HASH = \"$hash\"\n", limit = 120),
                      () -> send("build", SERVER_BRANCH, "answer_edits()", path; limit = 120))
     end
 end

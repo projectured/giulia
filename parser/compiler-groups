@@ -157,5 +157,6 @@ parser/CodeWriter.gl
 parser/JuliaCode.gl
 parser/NewCode.gl
 parser/RunCode.gl
+parser/ProgramVersion.gl
 parser/ProgramChange.gl
 parser/ProgramEdit.gl

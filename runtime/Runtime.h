@@ -1010,6 +1010,9 @@ void record_made_types(void);
 bool has_unnamed_need(void);
 void take_interrupts(void);
 void end_at_interrupt(void);
+// The code in the empty places of the table of an executable.
+const char *get_missing_method(void);
+bool is_missing_method(const char *entry);
 // The program of the last call.
 Program *get_called_program(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);

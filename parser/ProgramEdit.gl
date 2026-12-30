@@ -14,6 +14,7 @@ struct ProgramEdit
     merged::Int                              # the program of the branch, when it also has edits of others, or 0
     branch::String                           # the branch with the edits of this process, or "" when no edit changed anything yet
     taken::Vector{String}                    # the definitions that others changed and that this version has for the first time; a text of one of them that somebody read before is old now
+    modified::Vector{String}                 # the functions of the process that get other machine code when the program changes to this version
 end
 
 # An edit that the store does not have. The message is the answer of `giulia set`: the errors, or the conflicts with both texts.
@@ -32,9 +33,10 @@ function edit_program(text::String; branch::String = "", from::Int = 0)::Program
     end
     end_reading_own_store!(own)
     store = make_own_connection(own, open_store(combine_texts([own.folder, "/"])))
+    edit = ProgramEdit(0, 0, "", String[], String[])
     try
         start_reading!(store)
-        return write_own_edit!(new_code, store, branch, from, EditCommand("set", String[], text))
+        edit = write_own_edit!(new_code, store, branch, from, EditCommand("set", String[], text))
     catch exception
         if exception isa RequestRefusal
             throw(EditException(exception.answer.text))
@@ -45,6 +47,27 @@ function edit_program(text::String; branch::String = "", from::Int = 0)::Program
         disconnect_store!(store)
         close_other_code_files!(store, 0)
     end
+    # The version is in the store now, also when a stop ends the compiler here. Then the change compiles what is missing.
+    compile_edit!(new_code, edit)
+    return edit
+end
+
+# Make the machine code that the program needs for the version of an edit, and write the functions that change into the answer.
+function compile_edit!(new_code::NewCode, edit::ProgramEdit)
+    start_reading_program!(new_code)
+    is_done = false
+    try
+        for name in list_modified_functions(new_code, prepare_version!(new_code, edit.version))
+            push!(edit.modified, name)
+        end
+        is_done = true
+    finally
+        if !is_done
+            forget_program!(new_code)
+        end
+        end_reading_program!(new_code)
+    end
+    return
 end
 
 # An edit in the program in which the caller read the text, before anybody writes it.
@@ -67,7 +90,7 @@ function write_own_edit!(new_code::NewCode, store::Store, name::String, from::In
     if name != "" && new_code.branch != "" && name != new_code.branch
         refuse_request(store, combine_texts(["the edits of this program are in the branch ", new_code.branch, ", and not in ", name]))
     end
-    version = new_code.version
+    version = new_code.edited
     if version == 0
         version = new_code.own.program
     end
@@ -85,7 +108,7 @@ function write_own_edit!(new_code::NewCode, store::Store, name::String, from::In
     check_edit(edited)
     edit = store_own_edit!(new_code, store, name, version, MadeEdit(from, chance, last_number, edited, errors))
     new_code.branch = edit.branch
-    new_code.version = edit.version
+    new_code.edited = edit.version
     return edit
 end
 
@@ -142,7 +165,7 @@ function store_own_edit!(new_code::NewCode, store::Store, name::String, version:
         end
         changes = list_changes(targets[1].bound)
         if length(changes) == 0
-            return ProgramEdit(base, 0, new_code.branch, taken)
+            return ProgramEdit(base, 0, new_code.branch, taken, String[])
         end
         start_writing!(store)
         branch = new_code.branch
@@ -170,7 +193,7 @@ function store_own_edit!(new_code::NewCode, store::Store, name::String, version:
             if length(numbers) == 1
                 newest = 0
             end
-            return ProgramEdit(numbers[1], newest, branch, taken)
+            return ProgramEdit(numbers[1], newest, branch, taken, String[])
         end
         # Another agent was faster, or a `collect` ended.
         cancel_writing!(store)

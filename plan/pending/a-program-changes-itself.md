@@ -352,7 +352,7 @@ The control [without-readers.jl](../../probe/program-changes/without-readers.jl)
 select their method in the run, and 5 closures). The walk needs
 4.6 ms (median) and 15.4 ms at most, with two programs that the process opened new for each change. The walk in the complete editor is not measured yet.
 
-**The edit writes its version.** *Status:* built ([ProgramEdit.gl](../../parser/ProgramEdit.gl), [program-edit.md](../../documentation/package/parser/program-edit.md)). It gives no list of the modified functions yet, and it writes no code.
+**The edit writes its version.** *Status:* built ([ProgramEdit.gl](../../parser/ProgramEdit.gl), [program-edit.md](../../documentation/package/parser/program-edit.md)). It gives no list of the modified functions yet, and it compiles nothing.
 
 - **The name of the branch.** *Status:* decided by the owner on 2026-12-30, "The agent can give a name, if not than option A is fine". The two refusals of a name are proposals of the assistant.
 - **`from` and `taken`** are proposals of the assistant. Step 2 asks that no edit goes away when another agent edits the same store. The process has a line of its own, so after a conflict it needs a way to take the edits of the other
@@ -370,6 +370,24 @@ select their method in the run, and 5 closures). The walk needs
 | 795 edits of the program and of two agents on one branch, while a third one edits another branch | 73 conflicts, 48 edits that took those of others, 0 lost edits. When the program does not look at `taken`, 28 edits are lost, so the comparison finds a loss. |
 
 An edit needs 10.7 ms (median) and 278 ms at most in this program. The time in the complete editor is not measured yet. The comparisons are the kind `own-edits` of [run-comparisons.jl](../../test/run-comparisons.jl), with 200 edits for each round.
+
+**The edit compiles, and the change only uses what is new.** *Status:* in work. All points here are proposals of the assistant that follow from the decisions above.
+
+- **A version of the process has only its differences.** For each version, the process keeps the numbers of the slots whose code is another one than in the version from which it was prepared, and the place of this code in
+  the process. The way between two versions goes over these lists. So no list has the size of the program, and a change back needs no search.
+- **The edit prepares its version:** it opens the version of now and the new one, finds the changed codes with the walk, and compiles each one that the process has. A function that is new in the edit gets its code
+  now too. Each other function that a new code calls gets it at its first call, as a function of `run_code` does.
+- **The codes of an edit stay in the process.** The store has the text of each version, and a build of a version makes the codes again, 1.3 ms for each one. So an edit writes no code and no row of `build_readers`: the
+  process keeps the rows of its own codes in its memory. A `collect` can not take them away.
+- **A changed closure** gets a new number in each version that changes it. The rows of `build_readers` give the codes that hold it, and these codes get the new number.
+- **A constant** is another one in the new version when its computation can reach a changed code. The computations of 301 of the 567 constants of the complete editor reach at most 100 slots, and those of the other 266
+  reach more than 140,000 of its 174,830 slots, most of them through an open call. No constant lies between (counted on 2026-12-30). So the build writes rows for the constants that reach at most 1,000 slots, which are 2,974 rows in the editor,
+  and one row that says that a constant depends on each change for the others. Their price is a new computation at the first use after each change, which is not measured yet.
+- **What `run_code` brought into the process** belongs to the version of its time. A change forgets it, and the next use brings it again. A closure of `run_code` belongs to its version too, so it goes on with the
+  table of this version. A `run_code` that waits, such as the one that calls the change, can go on when its own code is the same in the new version. Otherwise the change is refused.
+- **A first call finds the version of its caller,** because the entry that waits gives the table of the caller to the compiler. So an old closure gets the code of its own version also when it calls a function for the
+  first time.
+- **A method that the build left out** ([section 4.5](#45-the-calls-that-select-their-method-in-the-run)) has such an entry too. The process makes these entries when it opens the compiler, 16 bytes for each one.
 
 ## 7. Not in this plan
 

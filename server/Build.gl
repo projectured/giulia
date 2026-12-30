@@ -123,7 +123,7 @@ function keep_build_answers!(bound::BoundProgram, build::KeptBuild, lists_reader
     end
     write_records!(program, lists_readers)
     if lists_readers
-        write_closure_rows!(program, build)
+        write_code_rows!(program, build)
     end
     end_writing!(store)
     return lists_readers

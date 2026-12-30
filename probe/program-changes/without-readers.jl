@@ -1,4 +1,4 @@
-# The control of the walk that finds the codes with a change: without the rows of `build_readers`, it must miss some of them, and the comparison with all functions in `random-changes.jl` must see it.
+# The control of the search for the changed codes: without the rows of `build_readers`, it must miss some of them, and the check of all functions in `random-changes.jl` must see it.
 #
 #   julia --project probe/program-changes/without-readers.jl <folder>
 include(joinpath(dirname(dirname(@__DIR__)), "test", "Setup.jl"))
@@ -18,6 +18,6 @@ finally
     change_store("DROP TABLE kept_readers")
 end
 text = String(take!(output))
-missed = match(r"the walk from [^\n]*missed [^\n]*", text)
+missed = match(r"codes with a fault: [^\n]*missed [^\n]*", text)
 println(missed === nothing ? "the comparison found no missed code without the rows:\n$text" : "without the rows: $(first(missed.match, 200))")
 exit(missed === nothing ? 1 : 0)

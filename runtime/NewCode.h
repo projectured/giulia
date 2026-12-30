@@ -8,7 +8,7 @@ static struct {
     int64_t size;
     char *entries;                      // the code of the functions that wait for their first call
     int64_t entry_count;
-    int64_t asked_slot;                 // the function whose first call waits now
+    int64_t asked_slot, asked_table;    // the function whose first call waits now, and the table of its caller
     char *answer;                       // the code of the program that makes the machine code of `asked_slot`
 } new_code;
 
@@ -20,10 +20,10 @@ static bool is_waiting_entry(const char *address) {
     return new_code.entries && address >= new_code.entries && address < new_code.entries + (int64_t)WAITING_ENTRY_LIMIT * WAITING_ENTRY_SIZE;
 }
 
-// Whether the process has the code or the description of a slot, also that of a type that the run made.
-int64_t has_process_slot(int64_t slot) {
+// Whether the file has the code or the description of a slot, or the run made a type with this number. Only an entry that still is that of the file can say this.
+int64_t has_file_slot(int64_t slot) {
     const char *entry = slot < 1 || slot > SLOT_LIMIT + made_count ? NULL : get_called_program()->table[slot];
-    return entry && (is_made_type(slot) || is_program_code(get_called_program(), entry) || is_new_code(entry) || is_waiting_entry(entry));
+    return entry && (is_made_type(slot) || is_program_code(get_called_program(), entry));
 }
 
 // The number of the type with a key as `write_made_key` writes it, or 0 when neither the program nor the run has it.
@@ -64,32 +64,27 @@ void keep_scoped_value(void) {
     change->before = change->value;
 }
 
-// Puts the machine code of a function behind the other new code, and gives its address.
-int64_t add_new_code(const char *bytes, int64_t size) {
-    if (!new_code.code) new_code.code = map_memory(NEW_CODE_SPACE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_NORESERVE);
-    int64_t place = (new_code.size + 63) / 64 * 64;
-    if (place + size > (int64_t)NEW_CODE_SPACE) fail("the new code of the program is too large");
-    memcpy(new_code.code + place, bytes, size);
-    new_code.size = place + size;
-    return (int64_t)(new_code.code + place);
-}
-
-void set_new_entry(int64_t slot, int64_t address) {
-    grow_table(get_called_program(), slot);
+// Gives slots of a table of the process other code. Nothing runs between two of them.
+void set_table_entries(int64_t table, const int64_t *slots, const int64_t *addresses, int64_t count) {
+    for (int64_t index = 0; index < count; index++) {
+        grow_table(get_called_program(), slots[index]);
+        ((char **)table)[slots[index]] = (char *)addresses[index];
+    }
     machine.name_count = get_called_program()->slot_count;
-    get_called_program()->table[slot] = (char *)address;
 }
 
-// Makes the machine code of the function whose first call waits, and gives its address. `enter_waiting_slot` calls it.
-__attribute__((used)) char *fill_waiting_slot(int64_t slot) {
-    char **table = get_called_program()->table;
+// Makes the machine code of the function whose first call waits, and gives its address. `enter_waiting_slot` calls it. The table is that of the caller, which can be one of an older version. The code
+// that answers always runs with the table of now.
+__attribute__((used)) char *fill_waiting_slot(int64_t slot, char **table) {
     if (is_waiting_entry(table[slot])) {
+        char **own_table = get_called_program()->table;
         int64_t result[2] = {0};
         new_code.asked_slot = slot;
-        ((SignatureCode *)new_code.answer)(table, table[0], result, NULL);
-        if (is_waiting_entry(get_called_program()->table[slot])) fail("the new code of a function is missing");
+        new_code.asked_table = (int64_t)table;
+        ((SignatureCode *)new_code.answer)(own_table, own_table[0], result, NULL);
+        if (is_waiting_entry(table[slot])) fail("the new code of a function is missing");
     }
-    return get_called_program()->table[slot];
+    return table[slot];
 }
 
 // The first call of a function: it keeps the arguments, which are in registers or on the stack, gets the machine code, and jumps to it. The register r11 has the slot. When less than the
@@ -99,15 +94,15 @@ __asm__(".text\n.type enter_waiting_slot,@function\nenter_waiting_slot:\n"
         "push %rbp\nmov %rsp,%rbp\npush %rdi\npush %rsi\npush %rdx\npush %rcx\npush %r8\npush %r9\npush %rax\npush %r10\nsub $128,%rsp\n"
         "movups %xmm0,(%rsp)\nmovups %xmm1,16(%rsp)\nmovups %xmm2,32(%rsp)\nmovups %xmm3,48(%rsp)\n"
         "movups %xmm4,64(%rsp)\nmovups %xmm5,80(%rsp)\nmovups %xmm6,96(%rsp)\nmovups %xmm7,112(%rsp)\n"
-        "mov %r11,%rdi\ncall fill_waiting_slot\nmov %rax,%r11\n"
+        "mov %rdi,%rsi\nmov %r11,%rdi\ncall fill_waiting_slot\nmov %rax,%r11\n"
         "movups (%rsp),%xmm0\nmovups 16(%rsp),%xmm1\nmovups 32(%rsp),%xmm2\nmovups 48(%rsp),%xmm3\n"
         "movups 64(%rsp),%xmm4\nmovups 80(%rsp),%xmm5\nmovups 96(%rsp),%xmm6\nmovups 112(%rsp),%xmm7\n"
         "add $128,%rsp\npop %r10\npop %rax\npop %r9\npop %r8\npop %rcx\npop %rdx\npop %rsi\npop %rdi\npop %rbp\njmp *%r11\n"
         ".size enter_waiting_slot,.-enter_waiting_slot\n");
 extern char enter_waiting_slot[] __attribute__((visibility("hidden")));
 
-// Gives a slot an entry that makes the machine code at the first call: `mov $slot, %r11` and a jump to `enter_waiting_slot`, whose address is the first word.
-void set_waiting_entry(int64_t slot) {
+// Makes the entry of a slot that makes the machine code at the first call: `mov $slot, %r11` and a jump to `enter_waiting_slot`, whose address is the first word. Each table can have it.
+int64_t add_waiting_entry(int64_t slot) {
     if (!new_code.entries) {
         new_code.entries = map_memory((size_t)WAITING_ENTRY_LIMIT * WAITING_ENTRY_SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_NORESERVE);
         *(char **)new_code.entries = enter_waiting_slot;
@@ -120,12 +115,21 @@ void set_waiting_entry(int64_t slot) {
     memcpy(entry + 2, &slot, sizeof slot);
     memcpy(entry + 10, "\xff\x25", 2);
     memcpy(entry + 12, &distance, sizeof distance);
-    set_new_entry(slot, (int64_t)entry);
+    return (int64_t)entry;
+}
+
+// Gives each method that the build left out such an entry. New code can make a value that such a method takes, and the open calls of the file name its slot.
+void add_missing_entries(void) {
+    char **table = get_called_program()->table;
+    for (int64_t slot = 1; slot <= get_called_program()->slot_count; slot++)
+        if (is_missing_method(table[slot])) table[slot] = (char *)add_waiting_entry(slot);
 }
 
 void set_waiting_answer(int64_t address) { new_code.answer = (char *)address; }
 
 int64_t get_asked_slot(void) { return new_code.asked_slot; }
+
+int64_t get_asked_table(void) { return new_code.asked_table; }
 
 void set_new_name(int64_t place, const char *bytes, int64_t size) {
     Text *name = allocate(1, sizeof *name + size + 1);
@@ -223,14 +227,19 @@ static struct {
     int64_t count, room;
 } new_blocks;
 
+// Puts some bytes behind the other new code, and gives the address behind the first `head_size` of them, which is a multiple of 64.
+static char *add_code_bytes(const char *bytes, int64_t size, int64_t head_size) {
+    if (!new_code.code) new_code.code = map_memory(NEW_CODE_SPACE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_NORESERVE);
+    int64_t place = (new_code.size + head_size + 63) / 64 * 64;
+    if (place + size > (int64_t)NEW_CODE_SPACE) fail("the new code of the program is too large");
+    memcpy(new_code.code + place - head_size, bytes, size);
+    new_code.size = place - head_size + size;
+    return new_code.code + place;
+}
+
 // Puts a block of the store with its two sizes, the sizes of its frames and the table of its calls behind the other new code. Gives the address of its code.
 int64_t add_new_block(const char *bytes, int64_t size, int64_t slot) {
-    if (!new_code.code) new_code.code = map_memory(NEW_CODE_SPACE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_NORESERVE);
-    int64_t place = (new_code.size + sizeof(BlockSizes) + 63) / 64 * 64;
-    if (place + size > (int64_t)NEW_CODE_SPACE) fail("the new code of the program is too large");
-    char *start = new_code.code + place;
-    memcpy(start - sizeof(BlockSizes), bytes, size);
-    new_code.size = place - sizeof(BlockSizes) + size;
+    char *start = add_code_bytes(bytes, size, sizeof(BlockSizes));
     if (new_blocks.count == new_blocks.room) {
         new_blocks.room = new_blocks.room ? 2 * new_blocks.room : 256;
         new_blocks.items = realloc(new_blocks.items, new_blocks.room * sizeof *new_blocks.items);
@@ -308,6 +317,9 @@ int64_t get_slot_entry(int64_t slot) { return slot < 1 || slot > get_called_prog
 // The table that each function of the version of now has. It keeps its address, because each function that waits holds it.
 int64_t get_program_table(void) { return (int64_t)get_called_program()->table; }
 
+// The entry of a slot that a version does not have. A call of it ends the run with a clear reason.
+int64_t get_missing_entry(void) { return (int64_t)get_missing_method(); }
+
 // Copies the table of now for the version that the process leaves. An old closure and all that it calls run with the copy.
 int64_t copy_program_table(void) {
     char **table = copy_table(get_called_program(), made_count);
@@ -328,12 +340,7 @@ int64_t add_table_jump(int64_t slot, int64_t target) {
     memcpy(code + 2, &target, sizeof target);
     memcpy(code + 10, "\xff\xa7", 2);
     memcpy(code + 12, &distance, sizeof distance);
-    return add_new_code(code, sizeof code);
-}
-
-// Gives entries of a table other code. Nothing runs between two of them.
-void change_entries(int64_t table, const int64_t *slots, const int64_t *addresses, int64_t count) {
-    for (int64_t index = 0; index < count; index++) ((char **)table)[slots[index]] = (char *)addresses[index];
+    return (int64_t)add_code_bytes(code, sizeof code, 0);
 }
 
 // Forgets what the process computed from the old table: the selections of the open calls, and the numbers of the types that the run looked up.
