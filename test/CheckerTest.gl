@@ -264,6 +264,19 @@ function test_checker_finds_a_read_of_a_variable_outside_of_its_block()
         make_body_valid_case("Int", "try\n Box = 1\n k += Box\ncatch drop\n k = 2\nend\ndrop(Box(k).size)\nreturn k")]) == ""
 end
 
+# A closure that gives a value to a variable of the function, which has its first value only behind the closure. The name can be that of a function of the language or of the program.
+function test_checker_finds_a_closure_before_the_first_value_of_its_variable()
+    behind = ", and the function gives it its first value only behind the closure; write a value before the closure, or another name in the closure"
+    return find_first_wrong_body(make_box_and_drop_text(), [
+        make_body_error_case("Int", "g = () -> begin\n v = 1\n return v\nend\nv = g()\nreturn v", 2, combine_texts(["the closure uses v", behind])),
+        make_body_error_case("Int", "g = () -> begin\n max = 1\n return max\nend\nmax = g()\nreturn max", 2, combine_texts(["the closure uses max", behind])),
+        make_body_error_case("Int", "g = () -> begin\n drop = 1\n return drop\nend\ndrop = g()\nreturn drop", 2, combine_texts(["the closure uses drop", behind])),
+        make_body_error_case("Int", "h = () -> begin\n g = () -> begin\n  v = 1\n  return v\n end\n return g()\nend\nv = h()\nreturn v", 2, combine_texts(["the closure uses v", behind])),
+        make_body_valid_case("Int", "v = 0\ng = () -> begin\n v = 1\n return v\nend\nv = g()\nreturn v"),
+        make_body_valid_case("Int", "if k > 1\n v = 0\nend\ng = () -> begin\n v = 1\n return v\nend\nv = g()\nreturn v"),
+        make_body_valid_case("Int", "g = () -> begin\n w = 1\n return w\nend\nv = g()\nreturn v")]) == ""
+end
+
 # A function that gives no value, and the type of a value.
 function test_checker_finds_the_errors_of_calls_without_a_value_and_of_types_of_values()
     return find_first_wrong_body(make_box_and_drop_text(), [
