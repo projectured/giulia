@@ -87,9 +87,10 @@ The plan has five steps, and no step adds another one.
 - [x] **Step 1: the limits.** P1, P4 and P5: [TestFiles.jl](../../test/TestFiles.jl), [runtests.jl](../../test/runtests.jl) and the daily check, whose limit of 150 % for the sum goes away. The new decision 211 takes the place of
   the budget in decision 146. The requirement `GR-BOUNDED-TESTS`, `CLAUDE.md` and the testing guide get the new limits. *Done when* a run of all files over the old budget ends with the exit code 0, a planted file
   over its limit does not pass, and the daily check writes no finding for the sum. Section 9 has the design and the results.
-- [ ] **Step 2: the jobs on GitHub.** It starts after step 5 of [the tests of a land](../done/the-tests-of-a-land-run-on-github.md), which is done since 2026-12-30. Three parts:
-  - [ ] **Part 1: the libraries.** They come from a cache of GitHub, or `apt` gets a limit of one minute and a second try.
-  - [ ] **Part 2: one build for all jobs.** A probe first: one job builds the package, and the others take the files. Julia makes these files for the processor of the machine, and the machines of GitHub differ. So all
+- [ ] **Step 2: the jobs on GitHub.** It starts after step 5 of [the tests of a land](../done/the-tests-of-a-land-run-on-github.md), which is done since 2026-12-30. Section 10 has the design and the numbers.
+  Three parts:
+  - [x] **Part 1: the libraries.** They come from a cache of GitHub, or `apt` gets a limit of one minute and a second try.
+  - [x] **Part 2: one build for all jobs.** A probe first: one job builds the package, and the others take the files. Julia makes these files for the processor of the machine, and the machines of GitHub differ. So all
     jobs set `JULIA_CPU_TARGET` to one general x86-64 processor. When a machine does not accept the files, it builds again, and the plan gets the reason. This part saves about 30 minutes of machine time, so other entries
     wait less. It does not make one entry shorter, because all jobs wait for the build.
   - [ ] **Part 3: the limits P2 and P3.** At most 20 jobs with tests, and the longest job starts first. The workflow plans a job with up to 520 s in place of 450 s. The medians of the daily check also correct its table of seconds. The check
@@ -199,3 +200,54 @@ branch with own `==` and `hash` (bead666e):
   that uses the built server. A split was measured again: 89 % of 490 G and 94 % of 429 G, which is 354 G more in each complete run, so the file stays one file.
 - **Rejected:** no kept code, because `TypeParameterTest` then needs almost three times the instructions. A link in `build/depot` to a cache, because a copy of the project for a fault must use the folder of its project: the
   setting `JULIA_OBJCACHE_PATH` goes to each child process by itself.
+
+## 10. The design of step 2
+
+**The numbers before it.** Nine entries with all kinds ran on 2026-12-29 and 2026-12-30:
+
+| | Nine entries |
+|---|---|
+| jobs with tests | 33 to 37 |
+| the tests | 229 to 289 min of machine time |
+| the build of the package, again in each job | 52 to 63 min |
+| the libraries of the system | 7 to 13 min, and one job needed 337 s |
+| from the start of the first job to the end of the last one | 21 to 36 min |
+| jobs with more than 10 minutes of tests | 1 to 6 |
+
+The longest works are a part of the test files with 581 to 694 s and once 1,160 s, then `language` with 516 s, `compiler` with 492 s, `library` with 463 s and `reader` with 453 s. These are medians, and they contain the build of the
+package for a kind of `compare.jl`.
+
+**P2 and P3 can not hold together.** 20 jobs of 10 minutes have room for 200 minutes of tests, and the tests of all kinds need 229 to 289. Three ways exist:
+
+| | Way | The time of an entry with all kinds, an estimate |
+|---|---|---|
+| a | At most 10 minutes for each job, and as many jobs as the tests need. The jobs come in full rounds of 20. | 19 min |
+| b | Also at most 20 jobs. Then about 90 minutes of tests leave the check before a land. | 14 min |
+| c | 20 jobs with up to 15 minutes each | 18 min |
+
+The branch has way a, and the owner decides.
+
+**One job builds for all jobs.** The job `build` makes the package, the server and the prepared store with [prepare-build.jl](../../test/prepare-build.jl), and packs the folder `build`. Each job with tests unpacks it. All jobs set
+`JULIA_CPU_TARGET` to `x86-64-v3`. The keys of the machine code of Giulia have the processor. So on another processor the server and the store are built again, and no job uses code that its processor does not have. A trial on this
+machine with the official Julia 1.14.0-rc2:
+
+| | Without the packed build | With it |
+|---|---|---|
+| the package | 103 s | 1 s |
+| the server | 16.7 s | 4.3 s |
+| the prepared store | 35.2 s | 1.1 s |
+| the packed file | | 92 MB, from 479 MB in 1 s |
+
+When the job `build` fails, each job builds by itself.
+
+**The jobs share the tests by the times of the last runs.** [share-work.jl](../../.github/share-work.jl) takes the place of the table of seconds in the workflow, so no person corrects a table when a file or a kind grows. Each green run
+keeps the seconds of its works in the artifact `times` for 90 days, and the next run takes the median of the last five times of each work. A work with more than 300 s is divided into parts. The kinds of `compare.jl` have no parts,
+because each one makes its rounds in three processes. With the times of the nine entries, all kinds give 40 jobs, and the longest one is `language` with 629 s, which contains the build of the package. The test files alone give 10 jobs.
+
+**The libraries.** [install-libraries.sh](../../.github/install-libraries.sh) gives a try of the download 60 s, and the next try goes on with the files that are complete.
+
+**Rejected:**
+
+- **A cache of GitHub in place of an artifact.** A cache belongs to a branch, and each entry of the queue has a branch of its own. So an entry finds only the cache of `main`, whose build is never the build of the entry.
+- **The times come from the logs of the jobs,** as part 3 planned it. Then the program reads the log of each job of the last runs, and finds its times in the text of the output. One small file for each run needs neither.
+- **The times of a pull request from another repository.** Its workflow can write any number, so the program takes only the artifacts of this repository.

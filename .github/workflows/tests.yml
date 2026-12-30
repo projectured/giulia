@@ -61,7 +61,8 @@ jobs:
       - uses: julia-actions/setup-julia@v3
         with:
           version: '~1.14.0-rc1'
-      # Each green run keeps the seconds of its works in a small file with the name `times`. Without an answer of GitHub, each work counts the same time.
+      # Each green run keeps the seconds of its works in a small file with the name `times`. The file of a pull request from another repository does not count. Without an answer of
+      # GitHub, each work counts the same time.
       - name: The jobs
         id: jobs
         shell: bash
@@ -72,7 +73,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/times"
           cd "$RUNNER_TEMP/times"
           if [ -n "${KINDS// /}" ]; then
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=times&per_page=20" --jq '.artifacts[] | select(.expired | not) | .id' | while read -r number; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=times&per_page=20" --jq '.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id) | .id' | while read -r number; do
               gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$number/zip" > times.zip && unzip -p times.zip > "$number.tsv" || true
             done || true
           fi
@@ -98,9 +99,7 @@ jobs:
         with:
           version: '~1.14.0-rc1'
       - name: The libraries
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends libsqlite3-0 libllvm22 bubblewrap libsdl2-2.0-0
+        run: .github/install-libraries.sh
       - name: The build
         run: julia --project test/prepare-build.jl
       # The packed file keeps the rights of the programs, and an artifact does not.
@@ -141,11 +140,8 @@ jobs:
       - uses: julia-actions/setup-julia@v3
         with:
           version: '~1.14.0-rc1'
-      # `bubblewrap` and SDL2 are only for two tests, which a machine without them skips.
       - name: The libraries
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends libsqlite3-0 libllvm22 bubblewrap libsdl2-2.0-0
+        run: .github/install-libraries.sh
       - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
