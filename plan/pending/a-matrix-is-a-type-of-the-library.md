@@ -1,7 +1,7 @@
 # A matrix is a type of the library
 
-> **Status (2026-12-29):** step 1 is in work on the local branch `number-in-a-type`. The owner approved the design on 2026-12-27, and the build of step 1 on 2026-12-29: "Yes, to building matrices", for a build on a branch with no land. The land and each later step need a word of
-> their own. The words of the owner are "yes to all three, matrices in the library" for way A with the two additions for the speed and the limit of
+> **Status (2026-12-30):** step 1 is on `main` since 10d9e584c. Step 2 is in work on the local branch `matrix-of-the-library`: the owner said "yes to all" on 2026-12-30 to the build of step 2 on a branch with no land. The land and each later step need a word of
+> their own. The owner approved the design on 2026-12-27. The words of the owner are "yes to all three, matrices in the library" for way A with the two additions for the speed and the limit of
 > [section 5](#5-the-recommendation), and "yes to all four, matrices as in Julia" for the types, the forms and the six steps of this text. The answers are in [section 8](#8-the-questions-to-the-owner). This plan is part 4.5 of [the plan of the values](the-language-gets-the-values-of-julia.md), for the matrices alone.
 
 ## 1. The problem
@@ -177,7 +177,7 @@ Each of the seven files changes to a list of lists, or to a list with a computed
 
 The number of steps is fixed. Each step lands alone, and each start and each land need the word of the owner. All steps except step 3 need a new seed.
 
-- [ ] **Step 1: a struct takes a number as a type parameter.** `struct Point{N,T}` with a field `parts::NTuple{N,T}`, `Point{2,Int}` as a type, and methods with `where {N}` that read `N` as a value. *Done when* 10,000 random structs and calls agree with stock Julia, also with a value whose
+- [x] **Step 1: a struct takes a number as a type parameter.** `struct Point{N,T}` with a field `parts::NTuple{N,T}`, `Point{2,Int}` as a type, and methods with `where {N}` that read `N` as a value. *Done when* 10,000 random structs and calls agree with stock Julia, also with a value whose
   type only the run knows, and the print of such a type is that of Julia. [What it costs](#what-step-1-costs) stands below.
 - [ ] **Step 2: the matrix.** The library gets `Array{T,N}` with `Matrix`, and `BitMatrix`: `size`, `length`, `axes`, `getindex`, `setindex!`, the loop, `==`, `isequal`, `hash`, `copy`, `print`, `show`, `zeros`, `fill`, `falses` and `trues` with two sizes, `hcat`, and `reduce(hcat, lists)`. The
   language gets `Matrix{T}(undef, m, n)` and `:` as an index. *Done when* 10,000 random calls agree with stock Julia, the matrix code of `PivotChartView.jl`, `CellTable.jl`, `ChartDocument.jl` and `OllamaLlm.jl` runs with the results of Julia, and the sum over all elements of a large matrix is at
@@ -267,7 +267,7 @@ Giulia refuses this call, or ends the run with "Julia can prefer one of them, an
   stopped in 842 of these calls with "is not in the language yet". The compiler refused 2,294 more calls: 1,724 of them throw in Julia too, and 570 have a limit that the next list names. The kind `type-parameters` makes 10 more such structs in each round.
 - [x] *Part 5:* the questions about a type, such as `nameof(kind(x))`, take a value that only the run knows ([decision 316](../../documentation/design/architecture-decisions.md#316-a-question-about-a-type-takes-a-value-of-an-open-type-and-the-run-tests-it)). On 2026-12-29, 40 more random
   programs with 800 structs and 10,797 calls had no difference from stock Julia, also with uses of a `K` that can be a type and a number. Of 87 texts that use the `K` of a `Tag{K}` in a general code, none is worse than before step 1.
-- [ ] *Before the land:* the merge of `main`, the near tests, the seed, `CloneTest`, `SeedTest`, the exact measures, the kinds, and the word of the owner.
+- [x] *Before the land:* the merge of `main`, the near tests, the seed, `CloneTest`, `SeedTest`, the exact measures, the kinds, and the word of the owner. It landed on 2026-12-30 with the joined branch `language-joined`.
 
 **What the build showed,** beside the design:
 
@@ -284,6 +284,52 @@ Giulia refuses this call, or ends the run with "Julia can prefer one of them, an
 - *A number at the place of a type,* as in `x::K` and `Box{K}(1)`, stops the run with a message, in the exact code and in the general code. Julia throws a `TypeError` or an `ArgumentError` there.
 - *The known limits in the random comparison* are those of each type with parameters today: a call that selects its method by the types in a tuple, two methods without an order by their types, and a tuple or an array that Julia changes into one of another type.
 - *The print of a list with points of two lengths* is `Point{<:Any, Int64}[…]`, and Julia writes `Point{N, Int64} where N[…]`. The language has this difference for each struct with two type parameters today, such as `Duo{<:Any, Int64}`. Step 1 does not change it.
+
+### The design of step 2
+
+This is a proposal of the assistant of 2026-12-30, from the code of `main` and from about 150 small calls in stock Julia. It adds no rule to the language: each case follows Julia.
+
+**The struct has a definition from the compiler, and all its functions are in the library.** `Vector{T}` is a type of the language, and Julia says that it is `Array{T,1}`. So the compiler must know the name `Array` in any case:
+
+- *The texts of a type:* `Array{Int,1}` is `Vector{Int}`, `Array{Int,2}` is `Matrix{Int}`, and `Array{Int,3}` stays. `Matrix{T}` is no name of its own, as `AbstractMatrix{T}` today.
+- *An open number of dimensions:* `value isa Array`, `f(items::Array{T,N}) where {T,N}` and `Array{Int}` take a `Vector` too, as in Julia. The editor has four places with `value isa Array`. The compiler and the run process have this rule for `AbstractArray` today,
+  so `Array` gets it at the same places.
+- *The tree of the struct* comes from the function that makes the trees of `IOBuffer` and of the exceptions, as `Core` of Julia has `Array`. It is `struct Array{T,N} <: AbstractArray{T,N}` with the fields `items::Vector{T}` and `size::NTuple{N,Int}`. A program reads `matrix.size` in Julia too.
+- *The library has the rest,* also `Matrix{T}(undef, m, n)`: a method `Base.Array{T,N}(::UndefInitializer, sizes::Int...)`, as it has methods of `IOBuffer` today.
+
+**`undef` is a value,** `UndefInitializer()`, as in Julia. The editor needs this too: `CellVector(undef, 3)` calls a method of `CellVector` with an argument of this type. `Vector{T}(undef, count)` stays the form of the language that it is today.
+
+**`:` as an index is the function `:`,** and its type `typeof(:)` has the name `Colon`, as in Julia. So `matrix[:, 1]` is `getindex(matrix, :, 1)`, and a method takes it with `::Colon`. This replaces the struct without fields of [section 6](#6-what-a-program-writes-and-what-happens): in Julia, `:` is a `Function`,
+and `(:)(1, 3)` is `1:3`. The parser takes a `:` alone only between the brackets of an index and as `(:)`.
+
+**What stock Julia does, and the library copies:**
+
+| Case | Result |
+| --- | --- |
+| `print` and `repr` | `[1 2 3; 4 5 6]`, `Float32[0.0 0.0]`, `Any[1 "a"; :b nothing]`, `Bool[0 0 0; 0 0 0]` for a `BitMatrix`, `[1; 2;;]` for one column, `Matrix{Float64}(undef, 0, 3)` without elements, `0×2 BitMatrix`, and `[1 3; 2 4;;; 5 7; 6 8]` for three dimensions |
+| `matrix[3, 1]` outside | `BoundsError: attempt to access 2×3 Matrix{Int64} at index [3, 1]` |
+| `matrix[1, 1, 1]` | the element: a place 1 behind the last dimension is right |
+| `matrix[4]`, `matrix[1:3]`, `matrix[:]` | the places column after column |
+| `matrix[1, :] = [7, 8]` with a wrong size | `DimensionMismatch: tried to assign 2 elements to 3 destinations` |
+| `matrix[:, 1] = 5` | an `ArgumentError` that names `.=` |
+| `size(matrix, 3)`, `axes(matrix, 3)` | 1 and `Base.OneTo(1)` |
+| `[1 2] == [1.0 2.0]`, `matrix == [1, 4, 2]` | `true`, and `false` for another number of dimensions |
+| `hash(matrix)` | not the hash of the list with the same elements. Whether it has the bits of Julia follows the hash of a list in Giulia today. |
+| `reduce(hcat, [[1, 2], [3]])` | a `DimensionMismatch` |
+| `zeros(-1, 2)` | `ArgumentError: invalid Array dimensions` |
+
+**What stays out of step 2,** each with a clear message or a missing method: a vector of `Bool` as an index, `CartesianIndex` (step 3), `[1 2; 3 4]` and two `for` (step 4), `.=` (step 5), `reshape` and `matrix'` (step 6), and `sum(matrix; dims = 1)`.
+
+**The speed comes first.** A probe measures a sum over the rows, over the columns and a write of each element, with a struct of the program as it can be today and with a `Matrix` of stock Julia. If the second check of `items` costs more than 10 %, the library gets a read and a write without a check.
+If the sum is still more than 10 % slower, the work stops, and the owner decides.
+
+**The build** has five parts, each with a commit:
+
+- [ ] *Part 1:* `Array{T,N}` and `Matrix{T}` as types, above `Vector{T}` where the number is open; `undef` as a value; the methods of `Base.Array`.
+- [ ] *Part 2:* the file `matrix.gl` of the library: the size, the index with numbers, the loop, `==`, `isequal`, `hash`, `copy`, the print, `zeros`, `ones`, `fill`, `hcat` and `reduce(hcat, lists)`, and `BitMatrix` with `falses` and `trues`.
+- [ ] *Part 3:* `:` and lists of places as an index, for the read and the write, in the parser, the printer and the library.
+- [ ] *Part 4:* one check for each element, and the measure against Julia.
+- [ ] *Part 5:* the random comparison with 10,000 calls, the code of the four files of the editor, the documents and the decision.
 
 ### A computed number in a type
 
