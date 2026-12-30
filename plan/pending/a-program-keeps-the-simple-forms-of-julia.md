@@ -165,13 +165,18 @@ while (line = read_line!(source)) !== nothing # an assignment gives its value
 - **An index runs after the value of its assignment.** In `items[(place = 2;)] = place + 1`, the value does not see the new `place`, so the reader refuses a variable that has no value there.
 - **`let` and `local` came with it.** For the check, a `let` is a block with the name `let` and with a `NODE_LOCAL` for each new variable. The value of `let count = count + 1` goes into a hidden variable first. A `local` stands before each use of its name in its
   scope, one time. In a request, a `let` changes a variable of the instance that it assigns, and a `local` at the top is an error.
+- **A new variable hides a thing of the program too.** The search for the uses of a thing (`Use.gl`) has the same scopes as the reader, so `let limit = 5` beside a constant `limit` is no use of it. The random programs in the store found that it had
+  none: the tests of the forms did not name a variable as a function or a constant. A rename to the name of such a variable shows the number of the thing.
 - **A block behind `->` or `=` with lines of its own is the block of the closure or of the method,** and it gives a value only with `return`. This holds for a `begin`, an `if`, a `try` and a `let`, also with a mark. A `?` and `(a; b)` are values there.
 - **A mark can stand before a block:** `@inbounds begin` … `end` and `@inline (a; b)`. Step 1 refused both.
 - **Two forms are read as in Julia, and not as they look.** `f(a ? b : x...)` is an error that asks for parentheses, because Julia reads `x...` first. Behind a `?`, a macro without parentheses takes the `:` too, so `a ? @async(f(b)) : c` needs them.
 - **Stricter than Julia:** an `if`, a `try` or a `let` at the start of a statement is the whole statement, so `if a` … `end + 1` is an error. An empty `(;;)` has no value. A condition such as `requires` holds no block, and a default value of an argument makes no variable.
 - **Where a jump is refused.** Julia ends the inner loop with a `break` in the test of a `while` or in the values of a `for`, though the loop around it looks like the one that ends. The reader refuses a `break` and a `continue` there. It also refuses a `return`, a
   `break` and a `continue` that leave a list from a rule, as Julia does. The random programs found both: their loops and blocks run in Giulia and in Julia with a log of the steps.
-- **What it costs without the forms.** The check has one more walk over the tree of a function, which looks only at the nodes with children. The reader looks for a `local` in a scope only when the text has one.
+- **What it costs without the forms.** The check has one more walk over the tree of a function, which looks only at the nodes with children. When this walk finds no form, the check looks for no assignment in a value. The reader looks for a `local` in a
+  scope only when the text has one. For the same source, the compiler with all parts of the common land needs 0.5 % more instructions than the one before.
+- **What the source costs.** Step 3 adds 2 % to the source of the compiler, so its file and the work for its own source grow by about as much.
+- **The time of a loop.** `total + (a > b ? a : b)` needs 1.01 times the time of stock Julia, and `best = item > best ? item : best` over a list needs 1.07 times. With an `if` in place of the `?`, the two loops need 1.00 and 1.07 times.
 
 ### 4.4 A field that keeps its value
 
@@ -431,6 +436,7 @@ report of the tests of Julia belong to each step.
   - [x] a `let` and a block with a mark directly behind `=` or `->` are the block of the function and need a `return`
   - [x] 12,000 random texts with the forms in macros, where the reader and the parser of Julia give the same tree and the print gives the same text again
   - [x] the merge with the common land 071be2024
+  - [x] the time of `a > b ? a : b` in two loops
   *Done when* the points above hold, the order of the steps is right for 10,000 random calls with a block as an argument, and `a > b ? a : b` in a loop needs at most 1.1 times the time of stock Julia. *Needs* step 1.
 - [ ] **Step 4: a field that keeps its value, and the proof** (section 4.4, decision 244).
   *Done when* the points above hold for the field, the probe counts again, and an agent brings one file of a public package into Giulia with no change of a form of this plan. The report names each other change that it needed. *Needs* steps 1 and 3,

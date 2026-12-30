@@ -4,7 +4,7 @@
 
 const NOT_IN_LANGUAGE = "this is not in the language"
 const LETTER_SIGN_FORM = "`≤`, `≥` and `≠` stand only between two values; write `<=`, `>=` or `!=` for the function"
-const RETURN_LINE_FORM = "the value of `return` ends with its line, also in parentheses; write the operator at the end of the line before it"
+const LINE_END_FORM = "the value of a `return` and of a `local` ends with its line, also in parentheses; write the operator at the end of the line before it"
 const CONDITIONAL_FORM = "write `test ? value : other` with a space before and after the `?` and the `:`"
 const LET_FORM = "write a new variable of a `let` as `name = value`, `name`, `name::Type`, `(name, other) = value` or `name(x) = value`"
 const LOCAL_FORM = "write a new variable as `local name = value`, `local name`, `local name::Type` or `local name, other`"
@@ -995,25 +995,31 @@ end
 function parse_return!(parser::Parser)::Node
     start = take_token!(parser)
     values = Node[]
-    # As in Julia, the value stands in the line of the `return` and ends with a line, also in parentheses: `(return a` with `+ b)` in the next line adds nothing to `a`.
+    # As in Julia, the value stands in the line of the `return`.
     is_alone = parser.tokens[parser.place].kind == TOKEN_NEW_LINE
     token = get_token(parser)
     is_end = is_alone || is_sign(token, NAME_RIGHT_PARENTHESIS) || is_sign(token, NAME_RIGHT_BRACKET) || is_sign(token, NAME_RIGHT_BRACE) || is_sign(token, NAME_COMMA)
     if !is_statement_end(token) && !is_end
-        parentheses = parser.parentheses
-        was_in_question = parser.is_in_question
-        parser.parentheses = 0
-        # In `test ? return 1 : 2`, Julia reads the range `1 : 2`, and then the `:` of the `?` is missing.
-        parser.is_in_question = false
-        push!(values, parse_expression!(parser, true))
-        parser.is_in_question = was_in_question
-        parser.parentheses = parentheses
-        next = get_token(parser)
-        if parser.tokens[parser.place - 1].kind == TOKEN_NEW_LINE && (next.kind == TOKEN_SIGN || next.kind == TOKEN_DOTTED_SIGN) && get_rank(next.name) > 0
-            return fail!(parser, RETURN_LINE_FORM)
-        end
+        push!(values, parse_line_value!(parser))
     end
     return finish_node(parser, start, NODE_RETURN, 0, values)
+end
+
+# The value of a `return` or of a `local`. As in Julia, it ends with a line, also in parentheses: `(return a` with `+ b)` in the next line adds nothing to `a`.
+function parse_line_value!(parser::Parser)::Node
+    parentheses = parser.parentheses
+    was_in_question = parser.is_in_question
+    parser.parentheses = 0
+    # In `test ? return 1 : 2`, Julia reads the range `1 : 2`, and then the `:` of the `?` is missing.
+    parser.is_in_question = false
+    value = parse_expression!(parser, true)
+    parser.is_in_question = was_in_question
+    parser.parentheses = parentheses
+    next = get_token(parser)
+    if parser.tokens[parser.place - 1].kind == TOKEN_NEW_LINE && (next.kind == TOKEN_SIGN || next.kind == TOKEN_DOTTED_SIGN) && get_rank(next.name) > 0
+        return fail!(parser, LINE_END_FORM)
+    end
+    return value
 end
 
 # An `elseif` is an `if` alone in the other block. Both have one `end`. As in Julia, a condition holds no pair without parentheses.
@@ -1100,7 +1106,7 @@ function parse_local!(parser::Parser)::Node
     if is_statement_end(parser.tokens[parser.place])
         return fail!(parser, "the variable of the `local` is missing")
     end
-    value = open_assignment(parse_expression!(parser, true))
+    value = open_assignment(parse_line_value!(parser))
     variables = [value]
     if value.kind == NODE_TUPLE
         variables = value.children
