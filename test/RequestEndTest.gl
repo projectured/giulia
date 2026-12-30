@@ -16,27 +16,6 @@ function change_limit(process::Int, limit::Int, value::Int)::Int
     return old_limits[1]
 end
 
-# The path of a file in the folder of a process in `/proc`.
-function make_process_path(process::Int, name::String)::String
-    return combine_texts(["/proc/", make_number_text(process), "/", name])
-end
-
-# The processes that a process started and that did not end, or that wait for it after their end.
-function list_children(process::Int)::Vector{Int}
-    children = Int[]
-    number = 0
-    text = read_file(make_process_path(process, combine_texts(["task/", make_number_text(process), "/children"])))
-    for place in 1:ncodeunits(text)
-        if get_byte(text, place) == 32
-            push!(children, number)
-            number = 0
-        else
-            number = 10 * number + get_byte(text, place) - 48
-        end
-    end
-    return children
-end
-
 function has_ended_child(process::Int)::Bool
     for child in list_children(process)
         if has_text_part(read_file(make_process_path(child, "stat")), ") Z ")
@@ -55,10 +34,6 @@ function list_holders(process::Int)::Vector{Int}
         end
     end
     return holders
-end
-
-function wait_shortly()
-    ccall((:poll, LIBC), Int32, (Ptr{UInt8}, UInt64, Int32), UInt8[], UInt64(0), Int32(5))
 end
 
 function count_files(process::Int)::Int

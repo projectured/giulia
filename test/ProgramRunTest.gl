@@ -38,10 +38,6 @@ function start_run(server::TestServer, branch::String, pause::String)::StartedPr
     return start_command(server, ["run", branch, pause])
 end
 
-function is_state_line(line::String)::Bool
-    return starts_with(line, "{\"step\": ") && !has_text_part(line, "\"fault\"")
-end
-
 # The next line of a program that is no state.
 function read_other_line(program::StartedProgram)::String
     line = read_line_bytes(program.output)

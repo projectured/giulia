@@ -10,40 +10,6 @@ struct PausedRequest
     client::StartedProgram
 end
 
-# The text of a file about a process in `/proc`, or "" when the process ended.
-function read_process_file(process::Int, name::String)::String
-    try
-        return read_file(make_process_path(process, name))
-    catch
-    end
-    return ""
-end
-
-# Add the processes below another one that sleep for a time, as SQLite does it between two tries to write. A process that waits for a file, a message or a child is none of them.
-function add_sleeping_processes!(found::Vector{Int}, process::Int)
-    for child in list_children(process)
-        if has_text_part(read_process_file(child, "wchan"), "nanosleep")
-            push!(found, child)
-        end
-        add_sleeping_processes!(found, child)
-    end
-end
-
-# Wait until a process below another one sleeps that is not in a list, and return it.
-function wait_for_sleeping_process(process::Int, known::Vector{Int})::Int
-    for look in 1:4000
-        found = Int[]
-        add_sleeping_processes!(found, process)
-        for sleeping in found
-            if !has_number(known, sleeping)
-                return sleeping
-            end
-        end
-        wait_shortly()
-    end
-    error("no request waits for its write")
-end
-
 # Send a request, and stop its process after it read the store and before it writes. The request waits for this test, which holds the lock of the one that writes.
 function pause_before_write(server::TestServer, words::Vector{String}, input::String)::PausedRequest
     # The keeper of the store sleeps too.
@@ -80,10 +46,6 @@ function make_edit_words(server::TestServer, command::String, branch::String, wo
     return all_words
 end
 
-function check_number(found::Int, expected::Int)::Bool
-    return check_text(make_number_text(found), make_number_text(expected))
-end
-
 # Run a `collect` that must delete a program.
 function collect_programs_now(server::TestServer)::String
     answer = ask_good(server, ["collect"], "")
@@ -100,15 +62,6 @@ end
 
 function set_wrap_limit(server::TestServer, branch::String, limit::Int)
     change_good(server, branch, "set", String[], combine_texts(["function wrap(x::Int)\n    return x - ", make_number_text(limit), "\nend"]))
-end
-
-function get_code_size(server::TestServer)::Int
-    store = open_test_store(server)
-    file = check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_READ), "open the code file")
-    size = get_file_size(file)
-    close_file(file)
-    disconnect_store!(store)
-    return size
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ what stays

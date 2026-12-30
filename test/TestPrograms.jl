@@ -39,8 +39,16 @@ keep_test_files(is_kept, program) = (; program..., files = filter(name -> !endsw
 The test files that run the program `server-tests`, each with the last file of its part. One file can not run all of these tests under its limit. The parts follow each other in
 `test/server-groups`.
 """
-const SERVER_TEST_PARTS = ["ServerProgramTest" => "test/SmallMergeTest.gl", "ServerEditProgramTest" => "test/FieldUseTest.gl", "ServerGitProgramTest" => "test/LanguageServerTest.gl",
-                           "ServerStoreProgramTest" => "test/HolderTest.gl", "ServerInstanceProgramTest" => "test/WaitingCallsTest.gl"]
+const SERVER_TEST_PARTS = ["ServerProgramTest" => "test/KeptResultTest.gl", "ServerEditProgramTest" => "test/ComputedConstantServerTest.gl", "ServerGitProgramTest" => "test/BranchRuleTest.gl",
+                           "ServerSaveProgramTest" => "test/FaultPlaceTest.gl", "ServerStoreProgramTest" => "test/HolderTest.gl", "ServerInstanceProgramTest" => "test/OwnOperationTest.gl",
+                           "ServerExecutableProgramTest" => "test/WaitingCallsTest.gl"]
+
+"""
+The part whose tests measure the memory of a server. Its server searches for free memory as the one of an agent: seldom, and without the settings of `Setup.jl`. A test can not change this,
+because its own server is a copy of its process. So the 12 files of this part run without the check of the memory (`GIULIA_CHECK_MEMORY`), and the Julia tests of these files have this check.
+They must stay until a run in Giulia has it for these files too.
+"""
+const MEASURED_PART = "ServerStoreProgramTest"
 
 "The part of the program `server-tests` that a test file runs, without the files of the server. A file of a part before it gives only its helpers, because a file with tests can use them."
 function choose_server_part(name)
@@ -49,15 +57,17 @@ function choose_server_part(name)
     number = findfirst(part -> first(part) == name, SERVER_TEST_PARTS)
     find_end(part) = findfirst(==(last(part)), files)
     helper_count = number == 1 ? 0 : find_end(SERVER_TEST_PARTS[number-1])
-    return (; program..., files = files[1:find_end(SERVER_TEST_PARTS[number])], helpers = files[1:helper_count])
+    search_each = name == MEASURED_PART ? nothing : program.search_each
+    return (; program..., files = files[1:find_end(SERVER_TEST_PARTS[number])], helpers = files[1:helper_count], search_each)
 end
 
 "The files of a program that give only their helpers."
 list_helper_files(program) = get(program, :helpers, String[])
 
-"The text of a file without its tests, or an empty text when it has nothing else."
+"The text of a file without its tests, or an empty text when it has nothing else. The title of a last section that has only tests goes away too, because a comment needs a definition below it."
 function read_helpers(name)
     text = replace(read_project_file(name), r"^(?:#[^\n]*\n)*function test_\w+\(\)\n.*?^end\n"ms => "")
+    text = replace(text, r"(?:^(?:#[^\n]*)?\n)+\z"m => "")
     return occursin(r"^(?:function|const|struct|mutable struct|abstract type) "m, text) ? text : ""
 end
 

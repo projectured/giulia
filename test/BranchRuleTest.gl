@@ -137,12 +137,6 @@ function test_merges_with_all_pass()
     return check_merges_with_rule("all-pass")
 end
 
-# Commit all files of a folder with git.
-function commit_all(folder::String)
-    run_git(folder, ["add", "-A"])
-    run_git(folder, ["commit", "-q", "-m", "a program"])
-end
-
 # A `load` of a commit of git.
 function test_load_with_rule()
     declares(outside_effect)
@@ -711,8 +705,3 @@ function test_answers_after_broken_writes()
     return true
 end
 
-function change_tables(server::TestServer, command::String)
-    database = open_database(combine_texts([server.folder, "/", STORE_FILE]))
-    run_commands!(database, command)
-    close_database(database)
-end

@@ -148,6 +148,7 @@ test/Serving.gl
 test/Explaining.gl
 test/GitUse.gl
 test/StoreUse.gl
+test/ProcessUse.gl
 test/WholeServerTest.gl
 test/ScopedValueServerTest.gl
 test/FunctionTypeServerTest.gl

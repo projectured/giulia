@@ -1,0 +1,78 @@
+# The processes of a server: those below it, what the system says about each one, and an edit that goes on while the test looks.
+
+# Start an edit of a branch from a program, in a process of its own.
+function start_edit(server::TestServer, branch::String, program::Int, input::String)::StartedProgram
+    started = start_program(make_command(server, ["set", branch, "--from", make_number_text(program)]))
+    write_text(started.input, input)
+    close_file(started.input)
+    return started
+end
+
+# The answer of a program that has its whole input, and that must end without a fault.
+function finish_edit(started::StartedProgram)::String
+    answer = read_to_end(started.output)
+    close_file(started.output)
+    if wait_for_process(started.process) != 0
+        error(combine_texts(["the edit of an agent failed: ", answer, read_memory_file(started.errors)]))
+    end
+    return answer
+end
+
+# The text of a file about a process in `/proc`, or "" when the process ended.
+function read_process_file(process::Int, name::String)::String
+    try
+        return read_file(make_process_path(process, name))
+    catch
+    end
+    return ""
+end
+
+# Wait until a process below another one sleeps that is not in a list, and return it.
+function wait_for_sleeping_process(process::Int, known::Vector{Int})::Int
+    for look in 1:4000
+        found = Int[]
+        add_sleeping_processes!(found, process)
+        for sleeping in found
+            if !has_number(known, sleeping)
+                return sleeping
+            end
+        end
+        wait_shortly()
+    end
+    error("no request waits for its write")
+end
+
+# Add the processes below another one that sleep for a time, as SQLite does it between two tries to write. A process that waits for a file, a message or a child is none of them.
+function add_sleeping_processes!(found::Vector{Int}, process::Int)
+    for child in list_children(process)
+        if has_text_part(read_process_file(child, "wchan"), "nanosleep")
+            push!(found, child)
+        end
+        add_sleeping_processes!(found, child)
+    end
+end
+
+# The processes that a process started and that did not end, or that wait for it after their end.
+function list_children(process::Int)::Vector{Int}
+    children = Int[]
+    number = 0
+    text = read_file(make_process_path(process, combine_texts(["task/", make_number_text(process), "/children"])))
+    for place in 1:ncodeunits(text)
+        if get_byte(text, place) == 32
+            push!(children, number)
+            number = 0
+        else
+            number = 10 * number + get_byte(text, place) - 48
+        end
+    end
+    return children
+end
+
+# The path of a file in the folder of a process in `/proc`.
+function make_process_path(process::Int, name::String)::String
+    return combine_texts(["/proc/", make_number_text(process), "/", name])
+end
+
+function wait_shortly()
+    ccall((:poll, LIBC), Int32, (Ptr{UInt8}, UInt64, Int32), UInt8[], UInt64(0), Int32(5))
+end

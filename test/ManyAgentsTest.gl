@@ -15,24 +15,6 @@ function make_last_test(count::Int, name::String)::String
     return combine_texts(["function test_", name, "()\n    return f", make_number_text(count), "(0) == ", make_number_text(div(count * (count + 1), 2)), "\nend\n"])
 end
 
-# Start an edit of a branch from a program, in a process of its own.
-function start_edit(server::TestServer, branch::String, program::Int, input::String)::StartedProgram
-    started = start_program(make_command(server, ["set", branch, "--from", make_number_text(program)]))
-    write_text(started.input, input)
-    close_file(started.input)
-    return started
-end
-
-# The answer of a program that has its whole input, and that must end without a fault.
-function finish_edit(started::StartedProgram)::String
-    answer = read_to_end(started.output)
-    close_file(started.output)
-    if wait_for_process(started.process) != 0
-        error(combine_texts(["the edit of an agent failed: ", answer, read_memory_file(started.errors)]))
-    end
-    return answer
-end
-
 # Whether a program wrote nothing until now and did not end.
 function is_at_work(started::StartedProgram)::Bool
     return !wait_for_file(started.output, WAIT_FOR_READ, 0)

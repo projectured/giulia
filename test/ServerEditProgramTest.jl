@@ -1,4 +1,4 @@
-# The part of the tests of the server in Giulia about what an answer to an edit says, the results that stay, the facts, the levels and the uses of fields. `ServerProgramTest.jl` checks the program of all parts.
+# The part of the tests of the server in Giulia about what an answer to an edit says, declarations, facts, levels, the uses of fields and computed constants. `ServerProgramTest.jl` checks the program of all parts.
 
 load_helpers("PreparedStore")
 

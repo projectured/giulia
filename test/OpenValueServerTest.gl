@@ -1,7 +1,7 @@
 # Values whose type only the run knows, in a run whose program can change. Such a run makes no type of its own: it has the types that a text of the program names. Then the signs
 # of operators in the commands, and the methods of `in`.
 
-const NO_NAMED_TYPE = "a type that no text of the program names, in a run whose program can change, is not in the language yet"
+const NO_NAMED_TYPE = "a type that no code of this run names, in a run whose program can change, is not in the language yet"
 
 function check_unnamed_type(server::TestServer, code::String)
     answer = send_request(server, ["evaluate", "a", code], "").text

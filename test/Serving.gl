@@ -381,3 +381,11 @@ function evaluate_code(server::TestServer, instance::String, code::String)::Stri
     end
     return combine_texts(["no value in: ", answer])
 end
+
+function check_number(found::Int, expected::Int)::Bool
+    return check_text(make_number_text(found), make_number_text(expected))
+end
+
+function is_state_line(line::String)::Bool
+    return starts_with(line, "{\"step\": ") && !has_text_part(line, "\"fault\"")
+end
