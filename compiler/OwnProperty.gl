@@ -223,9 +223,10 @@ function find_property_type!(checker::FunctionChecker, node::Node, type::Int, va
         return 0
     end
     name.type = NAME_SYMBOL
+    types = open_tuple_types(program, node.name, types)
     call = get_slot!(names, node.name, types)
     method = 0
-    if value_type != 0 && is_open_type(program, value_type)
+    if node.name == NAME_SETPROPERTY && is_open_type(program, types[3])
         method = find_sure_method(program, call)
         if method == 0
             # The type of the new value selects the method in the run. When none takes the value, the run process writes the field, as Julia does.

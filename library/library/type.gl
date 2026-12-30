@@ -1,4 +1,4 @@
-# The functions that take a type, such as `typemax(Int)` and `eltype(Vector{Int})`. Each type has a method of its own, so a call with a type that only the run knows finds it too.
+# The functions that take a type, such as `typemax(Int)` and `eltype(Vector{Int})`. A call with a type that only the run knows finds the method too.
 
 # The largest and the smallest number of a type.
 function typemax₇₁₉₀(::Type{Int})::Int
@@ -25,20 +25,79 @@ function typemin₇₁₉₁(::Type{Float64})::Float64
     return -Inf
 end
 
-function zero₇₁₉₂(::Type{Int})::Int
-    return 0
+# The number 0 of a type of numbers.
+function zero₇₁₉₂(::Type{N})::N where {N<:Number}
+    return convert(N, 0)::N
 end
 
-function zero₇₁₉₂(::Type{Float64})::Float64
+function zero₇₁₉₂(number::N)::N where {N<:Number}
+    return convert(N, 0)::N
+end
+
+function zero₇₁₉₂(::Type{Bool})::Bool
+    return false
+end
+
+function zero₇₁₉₂(number::Bool)::Bool
+    return false
+end
+
+function zero₇₁₉₂(::Type{AbstractFloat})::Float64
     return 0.0
 end
 
-function zero₇₁₉₂(number::Int)::Int
-    return 0
+function zero₇₁₉₂(::Type{Unsigned})::UInt64
+    return UInt64(0)
 end
 
-function zero₇₁₉₂(number::Float64)::Float64
-    return 0.0
+# The number 1 of a type of numbers. A text has the empty text, which changes no text in a `*`.
+function one₉₆₂₂(::Type{N})::N where {N<:Number}
+    return convert(N, 1)::N
+end
+
+function one₉₆₂₂(number::N)::N where {N<:Number}
+    return convert(N, 1)::N
+end
+
+function one₉₆₂₂(::Type{Bool})::Bool
+    return true
+end
+
+function one₉₆₂₂(number::Bool)::Bool
+    return true
+end
+
+function one₉₆₂₂(::Type{AbstractFloat})::Float64
+    return 1.0
+end
+
+function one₉₆₂₂(::Type{Unsigned})::UInt64
+    return UInt64(1)
+end
+
+function one₉₆₂₂(::Type{S})::String where {S<:AbstractString}
+    return ""
+end
+
+function one₉₆₂₂(text::S)::String where {S<:AbstractString}
+    return ""
+end
+
+# The number as a float, or the type of this float.
+function float₉₆₂₃(number::N)::Float64 where {N<:Integer}
+    return Float64(number)
+end
+
+function float₉₆₂₃(number::N)::N where {N<:AbstractFloat}
+    return number
+end
+
+function float₉₆₂₃(::Type{N}) where {N<:Integer}
+    return Float64
+end
+
+function float₉₆₂₃(::Type{N}) where {N<:AbstractFloat}
+    return N
 end
 
 function ceil₂₉(::Type{Int}, number::Float64)::Int
@@ -149,18 +208,6 @@ function eltype₇₁₉₃(value::T) where {T}
     return Any
 end
 
-function zero₇₁₉₂(::Type{Bool})::Bool
-    return false
-end
-
-function zero₇₁₉₂(::Type{UInt8})::UInt8
-    return UInt8(0)
-end
-
-function zero₇₁₉₂(::Type{Int32})::Int32
-    return Int32(0)
-end
-
 # Whether a number is the code point of a character.
 function isvalid₈₈₆₀(::Type{Char}, number::Int)::Bool
     return number >= 0 && number < 55296 || number > 57343 && number < 1114112
@@ -261,4 +308,20 @@ end
 # The bytes of a `Vector` with values of such a type.
 function sizeof₈₈₆₁(items::Vector{N})::Int where {N<:Union{Bool,Char,Float32,Float64,Int,Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}}
     return length(items) * sizeof(N)
+end
+
+# The number with its bytes in the other order.
+function bswap₉₆₂₄(number::N)::N where {N<:Union{Bool,Int8,UInt8}}
+    return number
+end
+
+function bswap₉₆₂₄(number::N)::N where {N<:Union{Int,Int16,Int32,UInt16,UInt32,UInt64}}
+    rest = number
+    result = convert(N, 0)::N
+    last_byte = convert(N, 255)::N
+    for place in 1:sizeof(N)
+        result = (result << 8) | (rest & last_byte)
+        rest = rest >> 8
+    end
+    return result
 end

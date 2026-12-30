@@ -1,0 +1,518 @@
+# Errors in the own methods of the functions of the language, such as `==`, `convert` and `hash`: which functions and tests they block, also when only the run finds the method.
+
+# The tests with an outcome, of all tests of `main`.
+function list_failed_tests(server::TestServer)::String
+    tests = String[]
+    for line in split_at_text(ask_server(server, ["test", "main", "--all"]), "{\"test\": \"test_")
+        if has_text_part(line, "()\", \"outcome\": \"failed\"")
+            push!(tests, get_text_part(line, 1, find_text_place(line, "()", 1) - 1))
+        end
+    end
+    return join_texts(tests, " ")
+end
+
+function list_all_blocked(server::TestServer)::String
+    return list_blocked_tests(ask_server(server, ["test", "main", "--all"]))
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- a comparison as a value
+
+function make_value_comparisons()::String
+    texts = ["struct Color\n    red::Int\nend\nfunction call_two(f, a, b)\n    return f(a, b)\nend\n"]
+    for comparison in [["equal", "=="], ["different", "!="], ["less", "<"], ["less_equal", "<="], ["greater", ">"], ["greater_equal", ">="], ["before", "isless"]]
+        name = comparison[1]
+        push!(texts, combine_texts(["function test_", name, "()\n    return call_two(", comparison[2], ", 1, 2) isa Bool\nend\nfunction test_inner_", name,
+                                    "()\n    return call_two((a, b) -> call_two(", comparison[2], ", a, b), 1, 2) isa Bool\nend\n"]))
+    end
+    return combine_texts(texts)
+end
+
+function make_color_comparison(name::String, result::String)::String
+    return combine_texts(["function Base.:(", name, ")(a::Color, b::Color)\n    return ", result, "\nend\n"])
+end
+
+# An error in an own comparison blocks each function that has a comparison as a value which can reach it: the comparison itself, and those whose tree of the language calls it.
+function test_error_in_comparison_blocks_comparisons_as_values()
+    declares(outside_effect)
+    server = make_test_server()
+    check_text(list_blocked_tests(set_main(server, make_value_comparisons())), "")
+    for method in [["==", "different equal greater_equal inner_different inner_equal inner_greater_equal inner_less_equal less_equal", "8"],
+                   ["<", "greater greater_equal inner_greater inner_greater_equal inner_less inner_less_equal less less_equal", "8"],
+                   ["<=", "greater_equal inner_greater_equal inner_less_equal less_equal", "4"],
+                   ["isless", "before greater greater_equal inner_before inner_greater inner_greater_equal inner_less inner_less_equal less less_equal", "10"],
+                   [">", "greater inner_greater", "2"], [">=", "greater_equal inner_greater_equal", "2"], ["!=", "different inner_different", "2"]]
+        check_parts(set_main(server, make_color_comparison(method[1], "missing_name")), [combine_texts(["\"blocked_count\": ", method[3]])])
+        check_text(list_all_blocked(server), method[2])
+        check_parts(set_main(server, make_color_comparison(method[1], "a.red == b.red")), ["\"blocked_count\": 0"])
+        check_text(list_all_blocked(server), "")
+    end
+    end_test_server(server)
+    return true
+end
+
+# A build names the error in an own comparison that a function as a value can reach.
+function test_build_names_error_in_comparison_as_value()
+    declares(outside_effect)
+    server = make_test_server()
+    answer = set_main(server, """
+        function hide(value)
+            return value
+        end
+        function Base.:(<)(a, b::Shape)
+            return true
+        end
+        function start_run(arguments::Vector{String})
+            hide(>=)
+            return 0
+        end
+        """)
+    check_parts(answer, ["there is no type Shape", "\"blocked_count\": 1"])
+    built = send_request(server, ["build", "main", "start_run(Vector{String})", combine_texts([server.folder, "/program"])], "")
+    check_refusal(built, "start_run(Vector{String}) reaches errors\\n<(Any, Shape), line 1: there is no type Shape")
+    end_test_server(server)
+    return true
+end
+
+# A comparison that reaches an own method through a tree of the language has the error of this call.
+const TREE_COMPARISON_PROGRAM = """
+    struct Color
+        red::Int
+    end
+    function hide(x)::Any
+        return x
+    end
+    function call_two(f, a, b)
+        return f(a, b)
+    end
+    """
+
+# The message of the error in `test_call` with this call, or "".
+function find_call_message(server::TestServer, call::String)::String
+    answer = set_main(server, combine_texts(["function test_call()\n    return (", call, ") isa Bool\nend\n"]))
+    start = "\"slot\": \"test_call()\", \"line\": 2, \"message\": \""
+    place = find_text_place(answer, start, 1)
+    if place == 0
+        return ""
+    end
+    return read_value_text(answer, place + ncodeunits(start))
+end
+
+function check_call_message(server::TestServer, call::String, start::String)::Bool
+    message = find_call_message(server, call)
+    if !has_text_at(message, 1, start) || start == "" && message != ""
+        error(combine_texts([call, ": ", message]))
+    end
+    return true
+end
+
+function test_comparison_has_error_of_method_that_it_reaches()
+    declares(outside_effect)
+    server = make_test_server()
+    no_value = "==(Any, Any) gives no value"
+    set_main(server, combine_texts([TREE_COMPARISON_PROGRAM, "function Base.:(==)(a::Color, b::Color)\n    x = 1\nend\n"]))
+    for call in ["hide(1) == hide(1)", "hide(1) != 1", "Any[1] == hide([1])", "(1, 2) == hide((1, 2))"]
+        check_call_message(server, call, no_value)
+    end
+    check_call_message(server, "call_two(!=, 1, 1)", combine_texts(["!= is no value here: ", no_value]))
+    check_call_message(server, "1 == hide(1)", "")
+    end_test_server(server)
+    return true
+end
+
+# The run compares the types in a tuple with those of an own method, so such a method refuses no call.
+function test_method_for_type_of_tuple_refuses_no_comparison()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, combine_texts([TREE_COMPARISON_PROGRAM, "function Base.:(==)(a::Color, b::Color)\n    return true\nend\n",
+                                    "function Base.:(==)(a::@NamedTuple{size::Int}, b::Color)\n    return true\nend\n"]))
+    for call in ["hide(1) == hide(1)", "hide(1) != 1", "[1] == hide([1])", "hide(1) <= 2", "call_two(==, 1, 1)", "call_two(>=, 1, 1)", "hide(1) < hide(2)", "Color(1) == hide(1)",
+                 "call_two(+, 1, 1)", "call_two(==, (size = 1,), Color(1))", "hide((size = 1,)) == hide(Color(1))"]
+        check_call_message(server, call, "")
+    end
+    end_test_server(server)
+    return true
+end
+
+# --------------------------------------------------------------------------------------------------------------------------------- a conversion
+
+const CONVERSION_TYPES = """
+    struct Shade
+        level::Int
+    end
+    struct Tint
+        level::Int
+    end
+    struct Entry
+        shade::Shade
+        size::Int
+    end
+    struct Couple{T}
+        shade::Shade
+        item::T
+    end
+    function hide(value)::Any
+        return value
+    end
+    function Entry(value::String, size::Int)
+        return Entry(Shade(size), size)
+    end
+    function Entry(value)
+        return Entry(value, 1)
+    end
+    function Entry(; shade)
+        return Entry(shade, 1)
+    end
+    function make_couple(type::Type{T}, value) where {T}
+        return Couple{T}(value, 2)
+    end
+    function test_exact()
+        return Entry(Shade(3), 1).size == 1
+    end
+    """
+
+function make_shade_conversion(level::String)::String
+    return combine_texts(["function Base.convert(::Type{Shade}, value::Tint)::Shade\n    return Shade(", level, ")\nend\n"])
+end
+
+# The run selects the default constructor `new Entry(Any, Any)`, which changes each value into the type of its field. So an error in an own conversion blocks each function that calls a
+# constructor with an open value.
+function test_error_in_conversion_blocks_constructors_with_open_values()
+    declares(outside_effect)
+    server = make_test_server()
+    texts = [CONVERSION_TYPES]
+    for form in [["method", "Entry(hide(Shade(3)))"], ["call", "Entry(hide(Shade(3)), 2)"], ["keyword", "Entry(; shade = hide(Shade(3)))"], ["list", "Entry(Any[Shade(3), 2]...)"],
+                 ["closure", "(value -> Entry(value, 2))(hide(Shade(3)))"], ["braces", "Couple{Int}(hide(Shade(3)), 2)"], ["parameter", "make_couple(Int, hide(Shade(3)))"],
+                 ["open_parameter", "make_couple(hide(Int), hide(Shade(3)))"]]
+        push!(texts, combine_texts(["function test_", form[1], "()\n    return ", form[2], ".shade.level == 3\nend\n"]))
+    end
+    blocked = "braces call closure keyword list method open_parameter parameter"
+    push!(texts, make_shade_conversion("missing_level"))
+    answer = set_main(server, combine_texts(texts))
+    check_text(list_blocked_tests(answer), blocked)
+    # The server knows the blocked tests before it compiles something.
+    check_parts(answer, ["\"error_in\": \"convert(Type{Shade}, Tint)\"", "\"tests\": {\"passed\": 1, \"problems\": [], ", "\"ran_count\": 1}"])
+    check_parts(set_main(server, make_shade_conversion("value.level")), ["\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 9, \"problems\": []"])
+    check_text(list_blocked_tests(set_main(server, make_shade_conversion("missing_level"))), blocked)
+    end_test_server(server)
+    return true
+end
+
+# The body of a function with a place for a `Radius`. The compiler knows the type of the place in the first two, and only the run finds it in the others.
+function make_conversion_place(name::String, body::String)::String
+    return combine_texts(["function use_", name, "(disc::Disc, open_disc::Any, limits::Any, name::Symbol, ::Type{T}, value) where {T}\n    ", body, "\nend\nfunction test_", name,
+                          "()\n    disc = Disc(Radius(1))\n    return use_", name, "(disc, disc, Radius[Radius(1)], :limit, Radius, 2) == 2\nend\n"])
+end
+
+const CONVERSION_PLACE_PROGRAM = """
+    struct Radius
+        size::Int
+    end
+    mutable struct Disc
+        limit::Radius
+    end
+    struct Spot{T}
+        item::T
+    end
+    function make_limit(value)::Radius
+        return value
+    end
+    function give(::Type{T}, value)::T where {T}
+        return value
+    end
+    function write_by(action, items::Any, value::Any)
+        action(items, value)
+        return nothing
+    end
+    """
+
+function make_radius_conversion(part::String)::String
+    return combine_texts(["function Base.convert(::Type{Radius}, value::Int)\n    return Radius(", part, ")\nend"])
+end
+
+# An error in a method of `convert` stops each function that has a place for it, also when the program starts with the error.
+function test_error_in_conversion_blocks_each_place()
+    declares(outside_effect)
+    server = make_test_server()
+    texts = [CONVERSION_PLACE_PROGRAM]
+    for place in [["known", "disc.limit = value\n    return disc.limit.size"], ["result", "return make_limit(value).size"], ["field", "open_disc.limit = value\n    return disc.limit.size"],
+                  ["name", "setproperty!(open_disc, name, value)\n    return disc.limit.size"], ["element", "limits[1] = value\n    return limits[1].size"],
+                  ["push", "push!(limits, value)\n    return limits[2].size"], ["value", "write_by(push!, limits, value)\n    return limits[2].size"], ["struct", "return Spot{T}(value).item.size"],
+                  ["array", "return T[value][1].size"], ["typed", "return give(T, value).size"]]
+        push!(texts, make_conversion_place(place[1], place[2]))
+    end
+    good = "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 10,"
+    names = "array element field known name push result struct typed value"
+    push!(texts, make_radius_conversion("value"))
+    check_parts(set_main(server, combine_texts(texts)), [good])
+    check_parts(set_main(server, make_radius_conversion("value.length")), ["\"slot\": \"convert(Type{Radius}, Int)\"", "\"message\""])
+    check_text(list_all_blocked(server), names)
+    check_parts(set_main(server, make_radius_conversion("value")), [good])
+    change_main(server, "delete", ["convert(Type{Radius}, Int)"], "")
+    set_main(server, make_radius_conversion("value.length"))
+    check_text(list_all_blocked(server), names)
+    check_parts(set_main(server, make_radius_conversion("value")), [good])
+    end_test_server(server)
+    return true
+end
+
+const STOPPED_CONVERSION_PROGRAM = """
+    abstract type Length end
+    struct Radius <: Length
+        size::Int
+    end
+    function get_radius()::Radius
+        return 1
+    end
+    function make_list()
+        return Radius[1, 2]
+    end
+    function test_result()
+        return get_radius().size == 1
+    end
+    function test_list()
+        return length(make_list()) == 2
+    end
+    function test_nothing()
+        return true
+    end
+    """
+
+function make_length_conversion(parts::String)::String
+    return combine_texts(["function Base.convert(::Type{T}, value::Int) where {T<:Length}\n    return T(", parts, ")\nend"])
+end
+
+# A `convert` that stops for the type of a place gives a warning at the place.
+function test_conversion_that_stops_gives_warnings()
+    declares(outside_effect)
+    server = make_test_server()
+    reason = "convert(Type{T}, Int) with T = Radius, line 2: Radius has 1 fields, it gets 2 values, so the run stops there"
+    warnings = combine_texts(["get_radius(): ", reason, "\nmake_list(): ", reason])
+    answer = set_main(server, combine_texts([STOPPED_CONVERSION_PROGRAM, make_length_conversion("value, value")]))
+    check_parts(answer, ["\"errors\": [], \"blocked_count\": 0", "\"passed\": 1"])
+    check_text(show_errors(answer), warnings)
+    check_parts(ask_server(server, ["explain", "main", "test_result()"]), ["MethodError"])
+    answer = set_main(server, make_length_conversion("value"))
+    check_parts(answer, ["\"errors\": [], \"blocked_count\": 0", "\"passed\": 3"])
+    check_text(show_errors(answer), "")
+    check_text(show_errors(set_main(server, make_length_conversion("value, value"))), warnings)
+    end_test_server(server)
+    return true
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- a type that does not exist
+
+const AREA_PROGRAM = """
+    struct Square
+        size::Int
+    end
+    struct Box{T}
+        value::T
+    end
+    struct Broken
+        part::Missing
+    end
+    function has_area(value)
+        return hasmethod(area, Tuple{typeof(value)}) || hasmethod(area, Tuple{typeof(value),Int})
+    end
+    function test_question()
+        return !has_area("a text")
+    end
+    function test_sum()
+        return 1 + 1 == 2
+    end
+    """
+
+const CIRCLE = "struct Circle\n    size::Int\nend\n"
+
+function make_area_method(shape::String)::String
+    return combine_texts(["function area(", shape, "\n    return 1\nend\n"])
+end
+
+function make_area_server()::TestServer
+    server = make_test_server()
+    set_main(server, combine_texts([AREA_PROGRAM, make_area_method("shape::Int)")]))
+    return server
+end
+
+# Check the edit with a method of `area`. When the block of the question needs a number of a type that does not exist, `test_question` is blocked by this method.
+function check_area_method(server::TestServer, method::String, slot::String, is_blocking::Bool)::Bool
+    answer = set_main(server, make_area_method(method))
+    if is_blocking
+        check_parts(answer, [combine_texts(["{\"test\": \"test_question()\", \"error_in\": \"", slot, "\""])])
+        check_text(list_blocked_tests(answer), "question")
+        check_parts(ask_server(server, ["test", "main", "--all"]), ["\"passed\": 1, \"problems\": []"])
+    else
+        check_text(list_blocked_tests(answer), "")
+        check_parts(ask_server(server, ["test", "main", "--all"]), ["\"passed\": 2, \"problems\": []"])
+    end
+    return check_parts(change_main(server, "delete", [slot], ""), ["\"blocked_count\": 0"])
+end
+
+# A type that does not exist in a method blocks only the tests that ask for this method. The block of the question needs the number of `Circle`. It needs no number of a type inside a type with
+# an error, and no code of a method.
+function test_missing_type_blocks_question_about_method()
+    declares(outside_effect)
+    server = make_area_server()
+    for type in ["Circle", "Union{Circle,Square}", "Vector{Circle}", "Box{Circle}", "Box{Int,Int}"]
+        check_area_method(server, combine_texts(["shape::", type, ")"]), combine_texts(["area(", type, ")"]), true)
+    end
+    for type in ["Square", "Broken", "Box{Broken}"]
+        check_area_method(server, combine_texts(["shape::", type, ")"]), combine_texts(["area(", type, ")"]), false)
+    end
+    end_test_server(server)
+    return true
+end
+
+# The block of a method with type parameters also needs the number of each limit, here behind a value that always fits.
+function test_missing_type_in_limit_blocks_question_about_method()
+    declares(outside_effect)
+    server = make_area_server()
+    check_area_method(server, "shape::T) where {T<:Circle}", "area(Circle)", true)
+    check_area_method(server, "shape::Box{T}) where {T<:Circle}", "area(Box{<:Circle})", true)
+    check_area_method(server, "shape::Int, count::T) where {T<:Union{Int,Circle}}", "area(Int, Union{Circle,Int})", true)
+    check_area_method(server, "shape::Vector{T}) where {T}", "area(Vector)", false)
+    check_area_method(server, "shape::Vector{T}, count::S) where {T,S<:Union{Int,Vector{T}}}", "area(Vector{#1}, Union{Int,Vector{#1}})", false)
+    end_test_server(server)
+    return true
+end
+
+# An edit brings the struct, and the next one takes it away. The server then gives the name in the method a number.
+function test_question_follows_type_that_comes_and_goes()
+    declares(outside_effect)
+    server = make_area_server()
+    answer = set_main(server, "function area(shape::Square)\n    return missing_name\nend\n")
+    check_parts(answer, ["there is no variable or constant missing_name"])
+    check_text(list_blocked_tests(answer), "")
+    check_parts(set_main(server, make_area_method("shape::Circle)")), ["{\"test\": \"test_question()\", \"error_in\": \"area(Circle)\""])
+    check_text(list_blocked_tests(set_main(server, CIRCLE)), "")
+    check_parts(ask_server(server, ["test", "main", "--all"]), ["\"passed\": 2, "])
+    answer = change_main(server, "delete", ["Circle"], "")
+    check_text(list_blocked_tests(answer), "question")
+    check_parts(answer, ["{\"test\": \"test_question()\", \"error_in\": \"area(Circle"])
+    check_parts(ask_server(server, ["test", "main", "--all"]), ["\"passed\": 1, \"problems\": []"])
+    end_test_server(server)
+    return true
+end
+
+const OPEN_HASH_PROGRAM = """
+    struct Square
+        size::Int
+    end
+    function hide(value)
+        return value
+    end
+    function call_one(f, value)
+        return f(value)
+    end
+    function hash_either(value::Union{Int,Square})
+        return hash(value)
+    end
+    function test_open()
+        return hash(hide(1)) == hash(1)
+    end
+    function test_seed()
+        return hash(hide(1), UInt64(3)) == hash(1, UInt64(3))
+    end
+    function test_elements()
+        return hash(Any[1, 2]) == hash([1, 2])
+    end
+    function test_value()
+        return call_one(hash, 1) == hash(1)
+    end
+    function test_either()
+        return hash_either(1) == hash(1)
+    end
+    function test_equal()
+        return isequal(hide(1), 1)
+    end
+    """
+
+# A type that does not exist in an own comparison blocks only the tests that call `hash` with an open value.
+function test_missing_type_in_comparison_blocks_hash()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, OPEN_HASH_PROGRAM)
+    for method in [["==", "Circle", "Circle", "elements open seed value", "2"], ["isequal", "Circle", "Circle", "elements open seed value", "2"],
+                   ["==", "Union{Circle,Square}", "Square", "either elements open seed value", "1"]]
+        slot = combine_texts([method[1], "(", method[2], ", ", method[3], ")"])
+        answer = set_main(server, combine_texts(["function Base.:(", method[1], ")(a::", method[2], ", b::", method[3], ")\n    return true\nend\n"]))
+        check_text(list_blocked_tests(answer), method[4])
+        check_parts(answer, [combine_texts(["\"error_in\": \"", slot, "\""])])
+        check_parts(ask_server(server, ["test", "main", "--all"]), [combine_texts(["\"passed\": ", method[5], ", \"problems\": []"])])
+        change_main(server, "delete", [slot], "")
+    end
+    # The question needs no code of the method.
+    check_text(list_blocked_tests(set_main(server, "function Base.:(==)(a::Square, b::Square)\n    return missing_name\nend\n")), "")
+    end_test_server(server)
+    return true
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- a selection without a winner
+
+const NO_WINNER_METHODS = """
+    function add_part(first::Int, second)
+        return 1
+    end
+    function add_part(first, second::Int)
+        return 2
+    end
+    """
+
+const NO_WINNER_PROGRAM = """
+    function open_value(value)::Any
+        return value
+    end
+    function test_call()
+        result = 0
+        try
+            result = add_part(open_value(1), open_value(1))::Int
+        catch
+            result = 3
+        end
+        return result == 3
+    end
+    function test_question()
+        value = open_value(1)
+        return !hasmethod(add_part, Tuple{typeof(value),typeof(value)})
+    end
+    """
+
+function make_winner(result::String)::String
+    return combine_texts(["function add_part(first::Int, second::Int)\n    return ", result, "\nend\n"])
+end
+
+# Two methods fit the open values, and none wins. A `catch` takes the exception, so the test passes, and it runs again when an edit gives the call another end.
+function test_result_depends_on_selection_without_winner()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(set_main(server, combine_texts([NO_WINNER_METHODS, NO_WINNER_PROGRAM])), ["\"passed\": 2, \"problems\": []"])
+    for edit in [["4", "test_call test_question", "call question"], ["3", "test_question", "question"], ["5", "test_call test_question", "call question"]]
+        check_parts(show_edit_work(server, "set", String[], make_winner(edit[1])), [combine_texts([" ", edit[2]])])
+        check_text(list_failed_tests(server), edit[3])
+    end
+    change_main(server, "delete", ["add_part(Int, Int)"], "")
+    check_text(list_failed_tests(server), "")
+    change_main(server, "delete", ["add_part(Any, Int)"], "")
+    check_text(list_failed_tests(server), "call question")
+    end_test_server(server)
+    return true
+end
+
+# The record of a test has one row for the same selection. A row has the types of all arguments, so 17,000 rows of this call do not fit into the record.
+function test_equal_selections_have_one_row()
+    declares(outside_effect)
+    server = make_test_server()
+    others = String[]
+    values = String[]
+    for index in 3:62
+        push!(others, combine_texts([", a", make_number_text(index)]))
+        push!(values, ", value")
+    end
+    arguments = combine_texts(others)
+    program = combine_texts(["function open_value(value)::Any\n    return value\nend\nfunction add_many(first::Int, second", arguments, ")\n    return 1\nend\nfunction add_many(first, second::Int", arguments,
+                             ")\n    return 2\nend\nfunction test_many()\n    count = 0\n    value = open_value(1)\n    for index in 1:17000\n        try\n            count = count + add_many(value, value",
+                             combine_texts(values), ")::Int\n        catch\n            count = count + 3\n        end\n    end\n    return count == 51000\nend\n"])
+    check_parts(set_main(server, program), ["\"passed\": 1, \"problems\": []"])
+    end_test_server(server)
+    return true
+end

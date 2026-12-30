@@ -227,8 +227,13 @@ read_group(path) = parse(Int, read(path * ".group", String))
         @test sort!(reduce(vcat, parts)) == sort(TEST_FILES)
         # Each part with one of these files makes the store.
         store_files = filter(uses_prepared_store, TEST_FILES)
-        @test issetequal(store_files, ["TestProgramTest", "ServerProgramTest", "ReaderProgramTest"]) && count(part -> !isempty(intersect(store_files, part)), parts) == 1
+        @test issetequal(store_files, ["TestProgramTest", "ReaderProgramTest", "ServerProgramTest", "ServerEditProgramTest", "ServerGitProgramTest", "ServerSaveProgramTest",
+                                         "ServerStoreProgramTest", "ServerInstanceProgramTest", "ServerExecutableProgramTest"]) && count(part -> !isempty(intersect(store_files, part)), parts) == 1
         @test choose_files(["NamesTest", "TestProgramTest", "PrinterTest", "ReaderProgramTest"], "2/3") == ["TestProgramTest", "ReaderProgramTest"]
+        # The part with the store has half as many of the other files as each other part, and three of them stand between two files with the store.
+        counts = [count(!uses_prepared_store, part) for part in parts]
+        @test maximum(counts) <= 2 * minimum(counts) + 2 && maximum(counts) >= 2 * minimum(counts) - 2
+        @test put_apart(["store 1", "store 2"], string.(1:7)) == ["store 1", "1", "2", "3", "store 2", "4", "5", "6", "7"] && put_apart(["store 1", "store 2"], ["1"]) == ["store 1", "1", "store 2"]
     end
 
     @testset "a run without a name and a part leaves some files to GitHub" begin
@@ -284,7 +289,7 @@ read_group(path) = parse(Int, read(path * ".group", String))
         ask(arguments...) = read_errors(make_test_command(arguments...))
         @test ask("--limit", "x") == ask("--unknown", 1) == ask("--limit") ==
               "the options are --processes <number>, --limit <number>, --memory <number>, --part <text>\n"
-        @test startswith(read_errors(`$(make_julia_command()) $(joinpath(@__DIR__, "run-comparisons.jl")) unknown 1`), "say a kind, and the number of its rounds or `--night`. Without both, it is the short comparison. The kinds are again, agents, ")
+        @test startswith(read_errors(`$(make_julia_command()) $(joinpath(@__DIR__, "run-comparisons.jl")) unknown 1`), "say a kind, and the number of its rounds or `--night`. Without both, it is the short comparison. The kinds are again, agent-texts, agents, ")
         answer = ask("NoTest")
         @test startswith(answer, "there is no test file NoTest. The test files are ") && contains(answer, ", WorkersTest, ")
     end

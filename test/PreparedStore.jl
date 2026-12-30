@@ -55,12 +55,16 @@ read_server_problems() = with_prepared_store(() -> filter(!isempty, split(read_p
 
 """
 The problems of some programs of tests in a copy of the prepared store. Each branch starts with the server. The files of a program without the server take its place in one edit, and the
-functions that both have keep their machine code.
+functions that both have keep their machine code. Without a `search_each`, the server has no setting that checks its memory.
 """
 find_problems_after_server(programs) = mktempdir() do folder
     with_prepared_store(() -> copy_store(joinpath(STORE_FOLDER, "files"), folder))
-    with_new_server(folder; search_each = string(first(programs).search_each)) do send
-        [find_branch_problems(send, program; base = SERVER_BRANCH) for program in programs]
+    search_each = first(programs).search_each
+    settings = search_each === nothing ? [name => nothing for name in ("GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY")] : ["GIULIA_SEARCH_EACH" => string(search_each)]
+    withenv(settings...) do
+        with_new_server(folder) do send
+            [find_branch_problems(send, program; base = SERVER_BRANCH) for program in programs]
+        end
     end
 end
 

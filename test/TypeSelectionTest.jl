@@ -343,6 +343,30 @@ end
     end
 end
 
+# The run process reads a type in a value of an open type as the word of a type, and not as the number of a tuple type.
+@testset "a type and a `Val` that only the run knows, beside a method with a tuple type" begin
+    program = """
+        struct Reader
+            size::Int
+        end
+        function hide(value::Any)::Any
+            return value
+        end
+        function (reader::Reader)(kind::Type{Int})
+            return "the type Int"
+        end
+        function (reader::Reader)(pair::Tuple{T,T}) where {T}
+            return "a pair"
+        end
+        function (reader::Reader)(value::Any)
+            return "a value"
+        end
+        """
+    text, runs = make_call_program(program, ["hide(Reader(1))(hide($value))" for value in ("Int", "String", "Vector{Int}", "Val(1)", "5", "\"a\"")])
+    @test find_errors(ask_about(text)) == []
+    @test find_differences(text, runs) == []
+end
+
 # The error of the method stops each usual way to the code of the call. The server asks for this code in a walk over all functions, when a code that the compiler made still has an error of an
 # older program.
 @testset "a call that selects its method in the run has no code for a result type without a layout: $result" for (result, value) in [("Type{Int}", "Int"), ("Val{:plan}", "Val(:plan)"), ("Tuple{Int,Type{Int}}", "(value, Int)")]
@@ -370,4 +394,44 @@ end
         own_method = "function $(replace(slot, "(" => "(::", ", " => ", ::"))\n    return \"the own method\"\nend\n"
         @test find_call_differences(methods * own_method, [call, replace(call, r"\((\w+)" => s"(hide(\1)")]) == []
     end
+end
+
+# The same holds for each type that is below the other one only because a union in the braces of the other one has more members. Another narrower part lets the union win.
+@testset "a union with `$member` beside `$other`" for (member, other, value, other_value, has_winner) in [
+        ("Box{<:Item}", "Box{<:Union{Item,String}}", "Box(Label(1))", "Box(\"a\")", false), ("Vector{<:Item}", "Vector{<:Union{Item,String}}", "[Label(1)]", "[\"a\"]", false),
+        ("AbstractVector{<:Item}", "AbstractVector{<:Union{Item,String}}", "[Label(1)]", "[\"a\"]", false), ("Box{<:Vector{<:Item}}", "Box{<:Vector{<:Union{Item,String}}}", "Box([Label(1)])", "Box([\"a\"])", false),
+        ("Tuple{Item,Int}", "Tuple{Union{Item,String},Int}", "(Label(1), 1)", "(\"a\", 1)", false), ("Tuple{Vararg{Item}}", "Tuple{Vararg{Union{Item,String}}}", "(Label(1), Label(2))", "(\"a\",)", false),
+        ("Box{<:Integer}", "Box{<:Union{Real,String}}", "Box(1)", "Box(\"a\")", true), ("Box{Label}", "Box{<:Union{Item,String}}", "Box(Label(1))", "Box(\"a\")", true),
+        ("Vector{<:Item}", "AbstractVector{<:Union{Item,String}}", "[Label(1)]", "[\"a\"]", true), ("Tuple{Item,Int}", "Tuple{Union{Item,String},Integer}", "(Label(1), 1)", "(\"a\", 1)", true)]
+    methods = "$(TYPE_METHODS)function pick(::Union{Nothing,$member})\n    return \"the union\"\nend\nfunction pick(::$other)\n    return \"the other\"\nend\n"
+    values = has_winner ? ["nothing", other_value, value] : ["nothing", other_value]
+    # No call selects a method by the types in a tuple that only the run knows.
+    changes = startswith(member, "Tuple") ? [""] : ["", "hide"]
+    @test find_call_differences(methods, ["pick($change($value))" for value in values for change in changes]) == []
+    messages = last.(find_errors(ask_about("$(methods)function run(text::String)\n    return pick($value)\nend\n")))
+    @test length(messages) == (has_winner ? 0 : 1) && all(contains("and none of them accepts fewer types"), messages)
+end
+
+# The run process reads a type in a value of an open type as the word of a type, and not as the number of a tuple type.
+@testset "a type and a `Val` that only the run knows, beside a method with a tuple type" begin
+    program = """
+        struct Reader
+            size::Int
+        end
+        function hide(value::Any)::Any
+            return value
+        end
+        function (reader::Reader)(kind::Type{Int})
+            return "the type Int"
+        end
+        function (reader::Reader)(pair::Tuple{T,T}) where {T}
+            return "a pair"
+        end
+        function (reader::Reader)(value::Any)
+            return "a value"
+        end
+        """
+    text, runs = make_call_program(program, ["hide(Reader(1))(hide($value))" for value in ("Int", "String", "Vector{Int}", "Val(1)", "5", "\"a\"")])
+    @test find_errors(ask_about(text)) == []
+    @test find_differences(text, runs) == []
 end

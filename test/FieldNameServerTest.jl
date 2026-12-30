@@ -1037,6 +1037,19 @@ const NAMED_VALUE_STORE_PROGRAM = """
     end
 end
 
+# The store has no empty input that no question read, so after a start only the open uses say that the name needs its structs.
+@testset "a use finds a field that a struct gets after a start of the server" begin
+    program = "struct Ship\n    size::Int\nend\n\nfunction pick(count::Int)::Thing\n    return Ship(count)\nend\n\nfunction read_width(count::Int)\n    return pick(count).width\nend\n\n" *
+              "function test_width()\n    return read_width(1) == 1\nend\n"
+    mktempdir() do folder
+        with_new_server(send -> (@test contains(last(send("set", "main"; input = program)), "Thing")), folder)
+        with_new_server(folder) do send
+            answer = last(send("set", "main"; input = "abstract type Thing end\n\nstruct Ship <: Thing\n    width::Int\nend\n"))
+            @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 1, \"problems\": []")
+        end
+    end
+end
+
 @testset "a run finds the names of now" begin
     program = replace(FOUND_FIELD_RUN, "return value.size" => "return getfield(value, Symbol(\"size\"))")
     @test program != FOUND_FIELD_RUN
@@ -1464,7 +1477,7 @@ const OPEN_USE = "function read_open(item::Item)\n    return item.parts\nend\nfu
         for (method, errors) in ((HOLDING_METHOD, held), (DECLARING_METHOD, declared))
             answer = edit_and_check(errors, ["test_open"], "set"; input = method)
             @test contains(answer, "\"blocked_count\": 2,") && find_blocked(ask("test")) == ["test_open"]
-            @test contains(ask("explain", "test_open()"), "test_open() can not run, because $(method == HOLDING_METHOD ? "hold(Any) where {Vector{Int}}" : "getproperty(Sheet, Symbol) where {.parts of Sheet}") has an error")
+            @test contains(ask("explain", "test_open()"), "test_open() can not run, because $(only(first.(errors))) has an error")
         end
         edit_and_check([], [], "delete", "getproperty(Sheet, Symbol)")
         # A new struct below an abstract type brings the code to an own method that stays as it is.

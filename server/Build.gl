@@ -12,11 +12,11 @@
 #   the texts         for each function that gives the text of a value in the reason of the end of a run: the number of the type, or 0 for each type, and
 #                     the slot of the function
 #   the names         the names of the types and of the blocks of methods that the function reaches, as the program of the build shows them, for the texts
-#                     of the run
+#                     of the run, in the order of their slots
 #   the source        lines with the branch, the number of the program, the start function, the version of LLVM, the safety level and
 #                     the processor
 #   the conditions    each condition that the code checks: the kind of its fault, its first number, the sizes of its reason and of the name of the result,
-#                     and the two texts. The reason has the names of the program of the build, as the server writes it.
+#                     and the two texts. The reason has the names of the program of the build, as the server writes it. They have the order of their slots.
 #   the frames        the other sizes of the frames of each block and of the code that calls the start function (`FrameSizes.gl`)
 #   the code          from a full page on: the blocks in the order of their slots, and then the code that calls the start function
 #   the end           the place of the list in the file, and the mark
@@ -49,6 +49,8 @@ struct Executable
     libraries::Vector{String}
     processor::String                        # the processor that the code is for, as LLVM names it
     fault::String
+    start::Int                               # the slot of the start function
+    parts::KeptBuild                         # the parts of the file for the next build
 end
 
 # What the command says about the file.
@@ -78,6 +80,7 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     end
     keep_build_answers!(bound)
     write_executable(path, executable.bytes)
+    keep_build_parts!(bound, branch, executable.start, executable.parts)
     writer = make_json_writer()
     open_object!(writer)
     write_number_field!(writer, "program", number)
@@ -117,7 +120,7 @@ function keep_build_answers!(bound::BoundProgram)
 end
 
 function refuse_executable(reason::String)
-    return Executable(UInt8[], 0, 0, String[], "", reason)
+    return Executable(UInt8[], 0, 0, String[], "", reason, 0, make_no_build())
 end
 
 # The executable that starts with a function of a program. The same program, function, options and processor give the same
@@ -154,9 +157,13 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
             push!(starts, slot)
         end
     end
-    slots = find_executable_slots(program, starts)
+    kept = read_kept_build(bound, branch, start)
+    changes = find_program_changes(bound, number, kept)
+    slots = find_kept_slots!(bound, kept, changes, starts)
+    if length(slots.reached) == 0
+        slots = find_executable_slots(program, starts)
+    end
     reached = slots.reached
-    ended = slots.ended
     target = get_local_target(program.store.store)
     instruction_sets = 0
     if options.is_general
@@ -171,11 +178,10 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     level = make_number_text(get_safety_level(program))
     source = combine_texts(["branch ", branch, "\nprogram ", make_number_text(number), "\nfunction ", shown, "\nllvm ", check_llvm_version(0), "\nsafety ", level,
                             "\nprocessor ", target.processor.name, "\n"])
-    conditions = make_condition_table(bound, reached, image.slot_numbers)
+    table_count = count_table_slots!(program, image, slots)
+    parts = make_build_parts!(bound, number, slots, image, table_count, kept, changes)
+    ended = list_end_texts(names, slots.ended, reached, image.slot_numbers)
     frames = join_frame_sizes(program.store.store, image)
-    # An executable prints for the person itself, so it gets the names that the program shows, with those of the methods for a selection that stops.
-    slot_names = UInt8[]
-    append_slot_names!(slot_names, make_shown_names(bound, reached, image.slot_numbers))
     bytes = read_run_process()
     if options.is_small
         bytes = remove_debugger_names(bytes)
@@ -187,27 +193,24 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
         text_type = image.slot_numbers[2]
         array_type = image.slot_numbers[3]
     end
-    code_place = round_to_page(list_place + 15 * 8 + 16 * (length(image.numbers) + length(ended)) + length(slot_names) + ncodeunits(source) + length(conditions) + length(frames.others))
-    for word in [count_table_slots!(program, image, slots.left_out), length(image.numbers), image.slot_numbers[1], image.callers[1] | frames.first[length(image.offsets) + 1] << 32, form, code_place, length(image.code), ncodeunits(source),
-                 length(conditions), text_type, array_type, length(ended), instruction_sets, length(frames.others), options.search_threads]
+    code_place = round_to_page(list_place + 15 * 8 + 16 * (length(image.numbers) + length(ended)) + 8 + length(parts.names) + ncodeunits(source) + length(parts.conditions) + length(frames.others))
+    for word in [table_count, length(image.numbers), image.slot_numbers[1], image.callers[1] | frames.first[length(image.offsets) + 1] << 32, form, code_place, length(image.code), ncodeunits(source),
+                 length(parts.conditions), text_type, array_type, length(ended), instruction_sets, length(frames.others), options.search_threads]
         append_word!(bytes, word)
     end
     for index in 1:length(image.numbers)
         append_word!(bytes, image.numbers[index])
         append_word!(bytes, image.offsets[index] | frames.first[index] << 32)
     end
-    for slot in ended
-        type = get_inner_slot(names, slot)
-        if type == NAME_ANY
-            append_word!(bytes, 0)
-        else
-            append_word!(bytes, find_slot_number(image.slot_numbers, reached, get_type_slot(names, type)))
-        end
-        append_word!(bytes, find_slot_number(image.slot_numbers, reached, get_end_text_slot(names, slot)))
+    for word in ended
+        append_word!(bytes, word >> 32)
+        append_word!(bytes, word & 4294967295)
     end
-    append_bytes!(bytes, slot_names)
+    # An executable prints for the person itself, so it gets the names that the program shows, with those of the methods for a selection that stops.
+    append_word!(bytes, count_name_entries(parts.names))
+    append_bytes!(bytes, parts.names)
     append_text!(bytes, source)
-    append_bytes!(bytes, conditions)
+    append_bytes!(bytes, parts.conditions)
     append_bytes!(bytes, frames.others)
     while length(bytes) < code_place
         push!(bytes, UInt8(0))
@@ -215,14 +218,31 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     append_bytes!(bytes, image.code)
     append_word!(bytes, list_place)
     append_text!(bytes, EXECUTABLE_MARK)
-    return Executable(bytes, length(image.numbers), length(image.compiled), list_libraries(program, reached), target.processor.name, "")
+    return Executable(bytes, length(image.numbers), length(image.compiled), list_libraries(program, reached), target.processor.name, "", start, parts)
+end
+
+# The functions for the texts of the values in `ended`, in the order of the numbers of the types: the number of the type, or 0 for each type, in the upper half, and the number of the function.
+function list_end_texts(names::TextTable, ended::Vector{Int}, reached::Vector{Int}, slot_numbers::Vector{Int})
+    words = Int[]
+    for slot in ended
+        type = get_inner_slot(names, slot)
+        number = 0
+        if type != NAME_ANY
+            number = find_slot_number(slot_numbers, reached, get_type_slot(names, type))
+        end
+        push!(words, number << 32 | find_slot_number(slot_numbers, reached, get_end_text_slot(names, slot)))
+    end
+    return sort_numbers(words)
 end
 
 # The number of slots in the table of an executable. The code of an open call also names the methods that the file leaves out. The run process fills their places in the table too, so that a
 # call of one ends with a reason.
-function count_table_slots!(program::Program, image::CodeImage, left_out::Vector{Int})
+function count_table_slots!(program::Program, image::CodeImage, slots::ExecutableSlots)
     count = image.largest
-    for slot in left_out
+    if slots.table_count > count
+        count = slots.table_count
+    end
+    for slot in slots.left_out
         number = get_slot_number!(program, slot)
         if number > count
             count = number
@@ -250,142 +270,142 @@ function join_frame_sizes(store::Store, image::CodeImage)
     return frames
 end
 
-# The conditions and the declarations that the code of the functions in some slots checks, in the form of the file. `slot_numbers` has the
-# number of each slot in the table of the executable, which the first number of a broken condition, also of a struct, and of a broken declaration holds. The reason
+# Add the conditions and the declarations that the code of the function in a slot checks, in the form of the file. `number` is the
+# number of the slot in the table of the executable, which the first number of a broken condition, also of a struct, and of a broken declaration holds. The reason
 # of a declaration that a call of a function or an exception breaks ends before the name of this function or of this type, which the run gives.
-# A method that declares what it changes has one reason more for each of its arguments, for a run that changed this argument.
-function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numbers::Vector{Int})
+# A method that declares what it changes has one reason more for each of its arguments, for a run that changed this argument. `numbers` has the number of each slot of the file. Return whether a
+# condition is that of a struct.
+function append_slot_conditions!(bytes::Vector{UInt8}, bound::BoundProgram, slot::Int, number::Int, numbers::NumberMap)
     program = bound.program
     names = program.names
     level = get_safety_level(program)
-    bytes = UInt8[]
-    for index in 1:length(slots)
-        slot = slots[index]
-        method = describe_run_method(program, slot)
-        tree = find_method_tree(program, slot)
-        if has_slot_start(names, slot, CONSTANT_SLOT_START)
-            for place in [CONSTANT_NEEDS_ITSELF, CONSTANT_IS_WRITTEN, CONSTANT_HAS_TASK]
-                reason = show_names(bound, describe_constant_fault(method, place))
-                for word in [FAULT_CONSTANT, slot_numbers[index] + place * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
-                    append_word!(bytes, word)
-                end
-                append_text!(bytes, reason)
-            end
-        end
-        fact = 0
-        if tree.kind == NODE_FUNCTION
-            fact = find_active_declaration(program, slot, tree)
-        end
-        active = Int[]
-        if fact != 0
-            push!(active, fact)
-        end
-        if tree.kind == NODE_FUNCTION && has_active_throws(program, tree)
-            push!(active, FACT_THROWS_NOTHING)
-        end
-        if tree.kind == NODE_FUNCTION && has_active_makes(program, tree)
-            push!(active, FACT_MAKES_NOTHING)
-        end
-        for declared in active
-            definition = show_definition(bound, find_code_thing(bound, slot))
-            reason = show_names(bound, describe_broken_declaration(program, definition, method, declared, ""))
-            for word in [FAULT_DECLARES, slot_numbers[index] + declared * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
+    has_struct = false
+    method = describe_run_method(program, slot)
+    tree = find_method_tree(program, slot)
+    if has_slot_start(names, slot, CONSTANT_SLOT_START)
+        for place in [CONSTANT_NEEDS_ITSELF, CONSTANT_IS_WRITTEN, CONSTANT_HAS_TASK]
+            reason = show_names(bound, describe_constant_fault(method, place))
+            for word in [FAULT_CONSTANT, number + place * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
                 append_word!(bytes, word)
             end
             append_text!(bytes, reason)
         end
-        if tree.kind == NODE_FUNCTION && has_active_writes_declaration(program, tree)
-            definition = show_definition(bound, find_code_thing(bound, slot))
-            for argument in 0:length(tree.children[1].children)
-                place = FACT_READS_ONLY + DECLARATION_ARGUMENT_UNIT * argument
-                reason = show_names(bound, describe_broken_declaration(program, definition, method, place, ""))
-                for word in [FAULT_DECLARES, slot_numbers[index] + place * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
-                    append_word!(bytes, word)
-                end
-                append_text!(bytes, reason)
-            end
+    end
+    fact = 0
+    if tree.kind == NODE_FUNCTION
+        fact = find_active_declaration(program, slot, tree)
+    end
+    active = Int[]
+    if fact != 0
+        push!(active, fact)
+    end
+    if tree.kind == NODE_FUNCTION && has_active_throws(program, tree)
+        push!(active, FACT_THROWS_NOTHING)
+    end
+    if tree.kind == NODE_FUNCTION && has_active_makes(program, tree)
+        push!(active, FACT_MAKES_NOTHING)
+    end
+    for declared in active
+        definition = show_definition(bound, find_code_thing(bound, slot))
+        reason = show_names(bound, describe_broken_declaration(program, definition, method, declared, ""))
+        for word in [FAULT_DECLARES, number + declared * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
+            append_word!(bytes, word)
         end
-        if (tree.kind == NODE_FUNCTION || tree.kind == NODE_CLOSURE) && level == 2
-            append_struct_conditions!(bytes, bound, slots, slot_numbers, index)
-        end
-        # The place 0 is the measure or the depth of the method, and each other place is that of a loop.
-        first_loop = 1
-        if tree.kind == NODE_FUNCTION && has_active_measure(program, tree)
-            first_loop = 0
-        end
-        for loop in first_loop:length(list_checked_loops(program, tree))
-            definition = show_definition(bound, find_code_thing(bound, slot))
-            kinds = [MEASURE_NEGATIVE, MEASURE_NOT_SMALLER]
-            if loop == 0 && has_declared_depth(names, tree.children[3])
-                kinds = [MEASURE_NOT_SMALLER]
+        append_text!(bytes, reason)
+    end
+    if tree.kind == NODE_FUNCTION && has_active_writes_declaration(program, tree)
+        definition = show_definition(bound, find_code_thing(bound, slot))
+        for argument in 0:length(tree.children[1].children)
+            place = FACT_READS_ONLY + DECLARATION_ARGUMENT_UNIT * argument
+            reason = show_names(bound, describe_broken_declaration(program, definition, method, place, ""))
+            for word in [FAULT_DECLARES, number + place * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
+                append_word!(bytes, word)
             end
-            for kind in kinds
-                place = get_measure_place(loop, kind)
-                reason = show_names(bound, describe_broken_declaration(program, definition, method, place, ""))
-                for word in [FAULT_DECLARES, slot_numbers[index] + place * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
-                    append_word!(bytes, word)
-                end
-                append_text!(bytes, reason)
-            end
-        end
-        if tree.kind == NODE_FUNCTION && length(tree.children[3].children) > 0 && is_condition(tree.children[3].children[1])
-            definition = show_definition(bound, find_code_thing(bound, slot))
-            requires_count = 0
-            provides_count = 0
-            body = tree.children[3]
-            place = 1
-            while place <= length(body.children) && is_condition(body.children[place])
-                statement = body.children[place]
-                kind = FAULT_REQUIRES
-                count = 0
-                if statement.kind == NODE_REQUIRES
-                    requires_count = requires_count + 1
-                    count = requires_count
-                else
-                    kind = FAULT_PROVIDES
-                    provides_count = provides_count + 1
-                    count = provides_count
-                end
-                if get_condition_level(statement) <= level
-                    reason = show_names(bound, describe_broken_condition(program, definition, method, kind, count, ""))
-                    result = ""
-                    if statement.name != 0
-                        result = get_text(names, statement.name)
-                    end
-                    for word in [kind, slot_numbers[index] + count * CONDITION_PLACE_UNIT, ncodeunits(reason), ncodeunits(result)]
-                        append_word!(bytes, word)
-                    end
-                    append_text!(bytes, reason)
-                    append_text!(bytes, result)
-                end
-                place = place + 1
-            end
+            append_text!(bytes, reason)
         end
     end
-    return bytes
+    if (tree.kind == NODE_FUNCTION || tree.kind == NODE_CLOSURE) && level == 2
+        has_struct = append_struct_conditions!(bytes, bound, slot, number, numbers)
+    end
+    # The place 0 is the measure or the depth of the method, and each other place is that of a loop.
+    first_loop = 1
+    if tree.kind == NODE_FUNCTION && has_active_measure(program, tree)
+        first_loop = 0
+    end
+    for loop in first_loop:length(list_checked_loops(program, tree))
+        definition = show_definition(bound, find_code_thing(bound, slot))
+        kinds = [MEASURE_NEGATIVE, MEASURE_NOT_SMALLER]
+        if loop == 0 && has_declared_depth(names, tree.children[3])
+            kinds = [MEASURE_NOT_SMALLER]
+        end
+        for kind in kinds
+            place = get_measure_place(loop, kind)
+            reason = show_names(bound, describe_broken_declaration(program, definition, method, place, ""))
+            for word in [FAULT_DECLARES, number + place * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
+                append_word!(bytes, word)
+            end
+            append_text!(bytes, reason)
+        end
+    end
+    if tree.kind == NODE_FUNCTION && length(tree.children[3].children) > 0 && is_condition(tree.children[3].children[1])
+        definition = show_definition(bound, find_code_thing(bound, slot))
+        requires_count = 0
+        provides_count = 0
+        body = tree.children[3]
+        place = 1
+        while place <= length(body.children) && is_condition(body.children[place])
+            statement = body.children[place]
+            kind = FAULT_REQUIRES
+            count = 0
+            if statement.kind == NODE_REQUIRES
+                requires_count = requires_count + 1
+                count = requires_count
+            else
+                kind = FAULT_PROVIDES
+                provides_count = provides_count + 1
+                count = provides_count
+            end
+            if get_condition_level(statement) <= level
+                reason = show_names(bound, describe_broken_condition(program, definition, method, kind, count, ""))
+                result = ""
+                if statement.name != 0
+                    result = get_text(names, statement.name)
+                end
+                for word in [kind, number + count * CONDITION_PLACE_UNIT, ncodeunits(reason), ncodeunits(result)]
+                    append_word!(bytes, word)
+                end
+                append_text!(bytes, reason)
+                append_text!(bytes, result)
+            end
+            place = place + 1
+        end
+    end
+    return has_struct
 end
 
-# Add the reason for each condition of a struct that the function in the slot with a place can break, and the name that the condition gives the value.
-function append_struct_conditions!(bytes::Vector{UInt8}, bound::BoundProgram, slots::Vector{Int}, slot_numbers::Vector{Int}, index::Int)
+# Add the reason for each condition of a struct that the function in a slot can break, and the name that the condition gives the value. Return whether there is one.
+function append_struct_conditions!(bytes::Vector{UInt8}, bound::BoundProgram, slot::Int, number::Int, numbers::NumberMap)
     program = bound.program
     names = program.names
     if ask(program, ASK_METHODS, NAME_MAINTAINS) == ""
-        return
+        return false
     end
-    answer = read_function_answer(program, ask(program, ASK_FUNCTION, slots[index]))
+    size = length(bytes)
+    answer = read_function_answer(program, ask(program, ASK_FUNCTION, slot))
     for condition in answer.called_slots
-        place = find_number_place(slots, condition)
-        if place != 0 && has_slot_start(names, condition, MAINTAINS_SLOT_START)
+        condition_number = find_value(numbers, condition)
+        if condition_number != 0 && has_slot_start(names, condition, MAINTAINS_SLOT_START)
             definition = show_definition(bound, find_code_thing(bound, condition))
-            reason = show_names(bound, describe_broken_struct(program, definition, describe_run_method(program, slots[index]), ""))
+            reason = show_names(bound, describe_broken_struct(program, definition, describe_run_method(program, slot), ""))
             value = get_text(names, read_source(program, definition).children[1].children[1].name)
-            for word in [FAULT_MAINTAINS, slot_numbers[index] + slot_numbers[place] * CONDITION_PLACE_UNIT, ncodeunits(reason), ncodeunits(value)]
+            for word in [FAULT_MAINTAINS, number + condition_number * CONDITION_PLACE_UNIT, ncodeunits(reason), ncodeunits(value)]
                 append_word!(bytes, word)
             end
             append_text!(bytes, reason)
             append_text!(bytes, value)
         end
     end
+    return length(bytes) > size
 end
 
 # The tree of the method whose text has the code of a slot, or a `NODE_NONE` for a slot whose code the compiler makes. The slot that names each

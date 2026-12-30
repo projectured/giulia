@@ -227,8 +227,8 @@ find_call_errors(body) = [message for (_, _, message) in find_errors(ask_about("
     end
     """))]
 
-# The run process selects a method by the type number of a value, and all tuples have one. So such a call ends the run, and it never throws the wrong `MethodError`.
-@testset "the call of an open struct selects no method by the types in a tuple" begin
+# All tuples have one type number, so the run process compares the types in the tuple with those of the methods.
+@testset "the call of an open struct selects a method by the types in a tuple" begin
     text = """
         struct Pair
             first::Int
@@ -282,10 +282,7 @@ find_call_errors(body) = [message for (_, _, message) in find_errors(ask_about("
         end
         """
     for is_direct in (false, true)
-        @test find_differences(text, ["read_known" => "", "read_open" => ""]; is_direct) == []
-        limits = run_calls(compile_program(text; is_direct), [name => "" for name in ("read_tuple", "read_named_tuple", "read_other_tuple")])
-        @test all(limit -> limit.outcome == Giulia.stopped && limit.exception == "LimitError", limits)
-        @test [limit.text for limit in limits] == fill("the call of a value of the type Reader would select its method by the types in a tuple, which is not in the language yet", 3)
+        @test find_differences(text, [name => "" for name in ("read_known", "read_open", "read_tuple", "read_named_tuple", "read_other_tuple")]; is_direct) == []
     end
 end
 

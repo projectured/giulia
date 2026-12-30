@@ -1,0 +1,797 @@
+# The list of the calls that waited when a run ended: each one with its method and its expression, also when the call lies in the code as a copy of a small function.
+
+const WAITING_PROGRAM = """
+    struct Oops <: Exception
+        code::Int
+    end
+
+    abstract type Shape end
+
+    struct Circle <: Shape
+        size::Int
+    end
+
+    struct Square <: Shape
+        size::Int
+    end
+
+    function check(x::Int)
+        if x > 3
+            throw(Oops(x))
+        end
+        return x + 1
+    end
+
+    function measure(shape::Circle, values::Vector{Int})
+        return values[shape.size]
+    end
+
+    function measure(shape::Square, values::Vector{Int})
+        return div(length(values), shape.size)
+    end
+
+    function measure_all(shapes::Vector{Shape}, values::Vector{Int})
+        sum = 0
+        for shape in shapes
+            sum = sum + measure(shape, values)
+        end
+        return sum
+    end
+
+    function outer(x::Int, y::Int = check(x))
+        return x + y
+    end
+
+    function wide(x::Int; y::Int = 1)
+        return check(x) + y
+    end
+
+    function count_down(x::Int)::Int
+        if x == 0
+            error("the end")
+        end
+        return 0 - count_down(x - 1)
+    end
+
+    function sum_values(values::Vector{Int}, first::Int)::Int
+        product = values[first] * values[first + 1]
+        return product - sum_values(values, first + 2)
+    end
+
+    function name_number(x::Int)
+        if x == 0
+            return "zero"
+        end
+        return "another one"
+    end
+
+    function call_throw(text::String)
+        return name_number(1 + check(ncodeunits(text)))
+    end
+
+    function call_select(text::String)
+        shapes = Shape[]
+        push!(shapes, Circle(2))
+        push!(shapes, Square(1))
+        push!(shapes, Circle(ncodeunits(text)))
+        return name_number(measure_all(shapes, [1, 2, 3]))
+    end
+
+    function call_divide(text::String)
+        shapes = Shape[]
+        push!(shapes, Square(0))
+        return name_number(measure_all(shapes, [1, 2, 3]))
+    end
+
+    function call_default(text::String)
+        return name_number(outer(ncodeunits(text)))
+    end
+
+    function call_keyword(text::String)
+        return name_number(wide(ncodeunits(text); y = 2) + wide(ncodeunits(text)))
+    end
+
+    function call_invoke(text::String)
+        return name_number(invoke(wide, Tuple{Int}, ncodeunits(text); y = 2))
+    end
+
+    function call_deep(text::String)
+        return name_number(count_down(ncodeunits(text)))
+    end
+
+    function call_forever(text::String)
+        return name_number(count_down(0 - 1))
+    end
+
+    function call_values(text::String)
+        return name_number(sum_values([1, 2, 3, 4, 5], 1))
+    end
+
+    function call_empty(text::String)
+        values = Int[]
+        try
+            check(4)
+        catch
+            push!(values, pop!(values))
+        end
+        return text
+    end
+
+    function step_0(x::Int)
+        return check(x)
+    end
+
+    function call_steps(text::String)
+        return name_number(step_11(ncodeunits(text)))
+    end
+
+    function add_one(x::Int)
+        return 1 + check(x)
+    end
+
+    function run_again(x::Int)
+        try
+            return add_one(x)
+        catch
+            rethrow()
+        end
+    end
+
+    function run_to_end(x::Int, ends::Vector{Int})
+        try
+            return 2 + run_again(x)
+        finally
+            push!(ends, check(0))
+        end
+    end
+
+    function call_again(text::String)
+        return name_number(run_to_end(ncodeunits(text), Int[]))
+    end
+
+    function run_twice(x::Int)
+        try
+            try
+                return add_one(x)
+            finally
+                check(1)
+            end
+        catch
+            try
+                check(2 * x)
+            catch
+                check(2)
+            end
+            rethrow()
+        end
+    end
+
+    function call_twice(text::String)
+        return name_number(run_twice(ncodeunits(text)))
+    end
+
+    function throw_other(x::Int)
+        try
+            return add_one(x)
+        catch exception
+            throw(exception)
+        end
+    end
+
+    function call_other(text::String)
+        return name_number(throw_other(ncodeunits(text)))
+    end
+
+    function count_with_end(x::Int)::Int
+        try
+            if x == 0
+                error("the end")
+            end
+            return 0 - count_with_end(x - 1)
+        finally
+            check(3)
+        end
+    end
+
+    function call_ends(text::String)
+        return name_number(count_with_end(ncodeunits(text)))
+    end
+
+    function call_no_end(text::String)
+        return name_number(count_with_end(0 - 1))
+    end
+
+    struct Point
+        x::Int
+    end
+
+    function Base.:+(point::Point, other::Point)
+        return Point(1 + check(point.x + other.x))
+    end
+
+    function Base.getindex(point::Point, place::Int)
+        return 1 + check(place + point.x)
+    end
+
+    function call_operator(text::String)
+        return name_number((Point(1) + Point(ncodeunits(text))).x)
+    end
+
+    function call_brackets(text::String)
+        return name_number(Point(1)[ncodeunits(text)])
+    end
+
+    function apply(f::Function, x::Int)::Int
+        return f(x)::Int
+    end
+
+    function call_closure(text::String)
+        limit = 5
+        return name_number(apply((x::Int) -> 1 + check(x + limit), ncodeunits(text)))
+    end
+
+    function call_name(text::String)
+        return name_number(apply(add_one, ncodeunits(text)))
+    end
+
+    function call_local(text::String)
+        sum = 0
+        function add(x::Int)::Int
+            try
+                sum = sum + add_one(x)
+            catch
+                rethrow()
+            end
+            return sum
+        end
+        add(1)
+        return name_number(add(ncodeunits(text)))
+    end
+
+    function leave_shared(x::Int)
+        try
+            return x
+        finally
+            last = x
+            next = () -> begin
+                last = last + 1
+                return last
+            end
+            next()
+            add_one(last)
+        end
+    end
+
+    function call_leave(text::String)
+        return name_number(leave_shared(ncodeunits(text)))
+    end
+
+    function call_tuple(text::String)
+        first, second = (1, add_one(ncodeunits(text)))
+        return name_number(first + second)
+    end
+
+    function pick_part(parts::NTuple{2,Any}, place::Int)
+        return parts[place]
+    end
+
+    function read_size(item)
+        return item.size
+    end
+
+    function call_field(text::String)
+        return name_number(read_size(Oops(ncodeunits(text))))
+    end
+
+    function call_part(text::String)
+        return name_number(pick_part((1, text), ncodeunits(text))::Int)
+    end
+
+    const TEXT = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    """
+
+# The program with a test for each function `call_…`, such as `test_throw()` for `call_throw`, and with a chain of eleven small functions.
+function make_waiting_program(names::Vector{String})::String
+    parts = [WAITING_PROGRAM]
+    for step in 1:11
+        name = make_number_text(step)
+        push!(parts, combine_texts(["function step_", name, "(x::Int)\n    return step_", make_number_text(step - 1), "(x) + ", name, "\nend\n"]))
+    end
+    for name in names
+        push!(parts, combine_texts(["function test_", name, "()\n    return call_", name, "(TEXT) == \"\"\nend\n"]))
+    end
+    return combine_texts(parts)
+end
+
+# The entry of a test in the list `problems` of an answer.
+function find_problem(answer::String, test::String)::String
+    start = "{\"test\": \""
+    first = find_text_place(answer, combine_texts([start, test, "\", \"outcome\""]), 1)
+    if first == 0
+        error(combine_texts(["no problem of ", test, " in: ", answer]))
+    end
+    last = find_text_place(answer, start, first + 1)
+    if last == 0
+        last = ncodeunits(answer) + 1
+    end
+    return get_text_part(answer, first, last - 1)
+end
+
+# The calls that waited, one in a line: the method, and the expression with its text.
+function show_waiting_calls(entry::String)::String
+    start = "\"calls\": [{\"method\": \""
+    middle = "\", \"expression\": \""
+    next = "\"}, {\"method\": \""
+    place = find_text_place(entry, start, 1)
+    if place == 0
+        return ""
+    end
+    place = place + ncodeunits(start)
+    lines = String[]
+    is_reading = true
+    while is_reading
+        text = read_value_text(entry, place)
+        place = place + ncodeunits(text)
+        if has_text_at(entry, place, middle)
+            place = place + ncodeunits(middle)
+            expression = read_value_text(entry, place)
+            place = place + ncodeunits(expression)
+            text = combine_texts([text, ": ", replace_text(expression, "\\\"", "\"")])
+        end
+        push!(lines, text)
+        is_reading = has_text_at(entry, place, next)
+        place = place + ncodeunits(next)
+    end
+    return join_texts(lines, "\n")
+end
+
+# What the list of a test must have: the lines of its first calls, and then the call of `call_<name>` and the one of the test.
+struct WaitingCase
+    name::String
+    lines::Vector{String}
+    call::String                             # the expression of the last call in `call_<name>`
+    more_count::Int                          # the calls that the list leaves out, or -1 when it leaves out at least 1,000
+end
+
+function repeat_line(before::Vector{String}, line::String, count::Int)::Vector{String}
+    lines = copy(before)
+    for index in 1:count
+        push!(lines, line)
+    end
+    return lines
+end
+
+function join_lines(before::Vector{String}, after::Vector{String})::Vector{String}
+    lines = copy(before)
+    for line in after
+        push!(lines, line)
+    end
+    return lines
+end
+
+function make_waiting_cases(has_copies::Bool)::Vector{WaitingCase}
+    check = "check(Int): throw(Oops(x))"
+    thrown = [check, "add_one(Int): check(x)"]
+    count_down = "count_down(Int): count_down(x - 1)"
+    count_with_end = "count_with_end(Int): count_with_end(x - 1)"
+    # The call of `check` is the end of `step_0`, so it is a jump, and `step_0` waits only as a copy.
+    steps = [check]
+    if has_copies
+        push!(steps, "step_0(Int): check(x)")
+    end
+    for step in 1:11
+        push!(steps, combine_texts(["step_", make_number_text(step), "(Int): step_", make_number_text(step - 1), "(x)"]))
+    end
+    return [
+        WaitingCase("throw", [check], "check(ncodeunits(text))", 0),
+        WaitingCase("select", ["measure(Circle, Vector{Int}): values[shape.size]", "measure_all(Vector{Shape}, Vector{Int}): measure(shape, values)"], "measure_all(shapes, [1, 2, 3])", 0),
+        WaitingCase("divide", ["measure(Square, Vector{Int}): length(values) ÷ shape.size", "measure_all(Vector{Shape}, Vector{Int}): measure(shape, values)"],
+                    "measure_all(shapes, [1, 2, 3])", 0),
+        WaitingCase("default", [check, "default outer(Int)"], "outer(ncodeunits(text))", 0),
+        WaitingCase("keyword", [check, "wide(Int; y::Int): check(x)"], "wide(ncodeunits(text); y = 2)", 0),
+        WaitingCase("invoke", [check, "wide(Int; y::Int): check(x)"], "invoke(wide, Tuple{Int}, ncodeunits(text); y = 2)", 0),
+        # A long list has its first 15 calls and its last 5.
+        WaitingCase("deep", repeat_line(["count_down(Int): error(\"the end\")"], count_down, 17), "count_down(ncodeunits(text))", 13),
+        WaitingCase("forever", repeat_line(String[], count_down, 18), "count_down(0 - 1)", 0 - 1),
+        WaitingCase("values", repeat_line(["sum_values(Vector{Int}, Int): values[first + 1]"], "sum_values(Vector{Int}, Int): sum_values(values, first + 2)", 2),
+                    "sum_values([1, 2, 3, 4, 5], 1)", 0),
+        WaitingCase("empty", String[], "pop!(values)", 0),
+        WaitingCase("steps", steps, "step_11(ncodeunits(text))", 0),
+        # `rethrow()` and the end of a `finally` keep the calls of the throw, and the calls that wait for them follow.
+        WaitingCase("again", join_lines(thrown, ["run_again(Int): add_one(x)", "run_to_end(Int, Vector{Int}): run_again(x)"]), "run_to_end(ncodeunits(text), Int[])", 0),
+        WaitingCase("twice", join_lines(thrown, ["run_twice(Int): add_one(x)"]), "run_twice(ncodeunits(text))", 0),
+        WaitingCase("other", ["throw_other(Int): throw(exception)"], "throw_other(ncodeunits(text))", 0),
+        WaitingCase("ends", repeat_line(["count_with_end(Int): error(\"the end\")"], count_with_end, 17), "count_with_end(ncodeunits(text))", 13),
+        WaitingCase("no_end", repeat_line(String[], count_with_end, 18), "count_with_end(0 - 1)", 0 - 1),
+        # An operator and the brackets are calls of the methods that the program has for its struct.
+        WaitingCase("operator", [check, "+(Point, Point): check(point.x + other.x)"], "Point(1) + Point(ncodeunits(text))", 0),
+        WaitingCase("brackets", [check, "getindex(Point, Int): check(place + point.x)"], "Point(1)[ncodeunits(text)]", 0),
+        # A closure waits with its own slot. The code between the call of a function as a value and the function has no place in the list.
+        WaitingCase("closure", [check, "closure 1 of call_closure(String)(Int): check(x + limit)", "apply(Function, Int): f(x)"], "apply((x::Int) -> 1 + check(x + limit), ncodeunits(text))", 0),
+        WaitingCase("name", join_lines(thrown, ["apply(Function, Int): f(x)"]), "apply(add_one, ncodeunits(text))", 0),
+        WaitingCase("local", join_lines(thrown, ["closure 1 of call_local(String)(Int): add_one(x)"]), "add(ncodeunits(text))", 0),
+        # A tuple of exact types is no value in memory, and one in the place of an open type is a value of the machine.
+        WaitingCase("tuple", thrown, "add_one(ncodeunits(text))", 0),
+        WaitingCase("part", ["pick_part(Tuple{Any,Any}, Int): parts[place]"], "pick_part((1, text), ncodeunits(text))", 0),
+        # The run process looks for a field by its name.
+        WaitingCase("field", ["read_size(Any): item.size"], "read_size(Oops(ncodeunits(text)))", 0),
+        # A `return` runs the `finally` block, whose shared variables get their boxes there.
+        WaitingCase("leave", join_lines(thrown, ["leave_shared(Int): add_one(last)"]), "leave_shared(ncodeunits(text))", 0)]
+end
+
+# Each function is a block of its own, or has a copy of each small one, as `settings` say. The list is the same.
+function check_waiting_cases(settings::String, has_copies::Bool)::Bool
+    set_environment("GIULIA_SETTINGS", settings)
+    cases = make_waiting_cases(has_copies)
+    names = String[]
+    for case in cases
+        push!(names, case.name)
+    end
+    server = make_test_server()
+    set_main(server, make_waiting_program(names))
+    answer = ask_server(server, ["test", "main", "--all"])
+    for case in cases
+        test = combine_texts(["test_", case.name, "()"])
+        entry = find_problem(answer, test)
+        call = combine_texts(["call_", case.name, "(String): ", case.call])
+        lines = join_lines(case.lines, [call, combine_texts([test, ": call_", case.name, "(TEXT)"])])
+        found = show_waiting_calls(entry)
+        expected = join_texts(lines, "\n")
+        more_count = read_number_field(entry, "more_calls")
+        if case.more_count < 0
+            check_parts(entry, ["\"outcome\": \"stack_full\""])
+            # The stack can also end in a call of the function that belongs to no expression.
+            found = get_text_part(found, find_text_place(found, "\n", 1), ncodeunits(found))
+            expected = get_text_part(expected, find_text_place(expected, "\n", 1), ncodeunits(expected))
+            if more_count < 1000
+                error(entry)
+            end
+        elseif case.more_count > 0 || more_count > 0
+            check_number(more_count, case.more_count)
+        end
+        check_text(found, expected)
+    end
+    end_test_server(server)
+    return length(cases) == 25
+end
+
+function test_calls_that_waited()
+    declares(outside_effect)
+    return check_waiting_cases("", true)
+end
+
+function test_calls_that_waited_without_copies()
+    declares(outside_effect)
+    return check_waiting_cases("copy limit=0", false)
+end
+
+function test_calls_that_waited_with_large_copies()
+    declares(outside_effect)
+    return check_waiting_cases("copy limit=200", true)
+end
+
+const WAITING_REPORT_PROGRAM = """
+    function get_value(values::Vector{Int}, place::Int)
+        requires(place > 0)
+        return values[place]
+    end
+
+    function sum_values(values::Vector{Int}, last::Int; first::Int = 1)
+        sum = 0
+        for place in first:last
+            sum = sum + get_value(values, place)
+        end
+        return sum
+    end
+
+    function divide(x::Int, y::Int = div(100, x))
+        return div(x, y)
+    end
+
+    function count_down(depth::Int)::Int
+        if depth == 0
+            error("the end")
+        end
+        return 0 - count_down(depth - 1)
+    end
+
+    function test_condition()
+        return sum_values([1, 2], 2; first = 0) == 3
+    end
+
+    function test_default()
+        return divide(0) == 0
+    end
+
+    function test_depth()
+        return count_down(19) == 1
+    end
+
+    function test_forever()
+        return count_down(0 - 1) == 1
+    end
+
+    function test_place()
+        return sum_values([1, 2], 3) == 3
+    end
+
+    function get_calls(depth::Int)
+        try
+            count_down(depth)
+        catch
+            return catch_backtrace()
+        end
+        return nothing
+    end
+
+    function pass_calls(depth::Int)
+        calls = Any[]
+        push!(calls, get_calls(depth))
+        return calls[1]
+    end
+
+    function test_calls()
+        calls = pass_calls(1)
+        return calls === nothing
+    end
+
+    function apply(f::Function, x::Int)
+        return f(x)
+    end
+
+    function test_closure()
+        values = [1, 2]
+        value = apply(3) do place::Int
+            get_value(values, place)
+        end
+        return value === 3
+    end
+    """
+
+const GET_VALUE_CALLS = "get_value(Vector{Int}, Int): values[place]"
+const SUM_VALUES_CALL = "sum_values(Vector{Int}, Int; first::Int): get_value(values, place)"
+
+function test_calls_in_answers()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(set_main(server, WAITING_REPORT_PROGRAM), ["{\"program\": 2, ", "\"errors\": []"])
+    answer = ask_server(server, ["test", "main", "--all"])
+    # The list stands behind the reason and before the used functions. After the 15 calls and the 5 calls of a long list comes the count of the others.
+    of_place = "\"reason\": \"the index 3 is outside, the number of elements is 2\", \"calls\": [{\"method\": \"get_value(Vector{Int}, Int)\", \"expression\": \"values[place]\"}, "
+    entry = find_problem(answer, "test_place()")
+    check_parts(entry, [of_place, "{\"method\": \"test_place()\", \"expression\": \"sum_values([1, 2], 3)\"}], \"used\": "])
+    count_down = "count_down(Int): count_down(depth - 1)"
+    lists = [
+        "test_condition()", "of `get_value(Vector{Int}, Int)`\", \"calls\": [",
+        join_texts(["get_value(Vector{Int}, Int): requires(place > 0)", SUM_VALUES_CALL, "test_condition(): sum_values([1, 2], 2; first = 0)"], "\n"),
+        "test_default()", "\"exception\": \"DivideError\", \"reason\": \"a division by zero, or the smallest number divided by -1\", \"calls\": [",
+        "default divide(Int)\ntest_default(): divide(0)",
+        "test_depth()", "], \"more_calls\": 1, \"used\": ",
+        join_texts(join_lines(repeat_line(["count_down(Int): error(\"the end\")"], count_down, 18), ["test_depth(): count_down(19)"]), "\n"),
+        "test_forever()", "\"outcome\": \"stack_full\", \"signal\": 0, \"calls\": [",
+        join_texts(join_lines(repeat_line(String[], count_down, 19), ["test_forever(): count_down(0 - 1)"]), "\n"),
+        "test_place()", of_place,
+        join_texts([GET_VALUE_CALLS, SUM_VALUES_CALL, "test_place(): sum_values([1, 2], 3)"], "\n"),
+        "test_closure()", "\"reason\": \"the index 3 is outside, the number of elements is 2\", \"calls\": [",
+        join_texts([GET_VALUE_CALLS, "closure 1 of test_closure()(Int): get_value(values, place)", "apply(Function, Int): f(x)", "test_closure(): apply(3) do place::Int …"], "\n")]
+    for index in 1:div(length(lists), 3)
+        entry = find_problem(answer, lists[3 * index - 2])
+        check_parts(entry, [lists[3 * index - 1]])
+        check_text(show_waiting_calls(entry), lists[3 * index])
+    end
+    explained = ask_server(server, ["explain", "main", "test_place()"])
+    check_parts(explained, [of_place, "{\"method\": \"test_place()\", \"expression\": \"sum_values([1, 2], 3)\"}], \"passed_in\": null, "])
+    check_text(show_waiting_calls(explained), lists[15])
+    check_parts(ask_server(server, ["explain", "main", "test_calls()"]), ["{\"call\": \"pass_calls(1)\", \"result\": \"Base.Backtrace()\"}"])
+    end_test_server(server)
+    return true
+end
+
+# Check the calls in the answer to a code in the instance `work`, and that the list of the changes comes behind them.
+function check_evaluated_calls(server::TestServer, code::String, expected::Vector{String}, end_part::String)::Bool
+    answer = send_request(server, ["evaluate", "work", "-"], code).text
+    check_text(show_waiting_calls(answer), join_texts(expected, "\n"))
+    return check_parts(answer, [end_part])
+end
+
+function test_calls_in_answers_of_instance()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, WAITING_REPORT_PROGRAM)
+    ask_good(server, ["start", "main", "work"], "")
+    # The code of a request has no place in the list.
+    check_evaluated_calls(server, "values = [1, 2]\nsum_values(values, 3)", [GET_VALUE_CALLS, SUM_VALUES_CALL], "], \"changed\": ")
+    check_parts(ask_server(server, ["evaluate", "work", "count_down(30)"]), ["\"reason\": \"the end\", \"calls\": [{"])
+    if has_text_part(ask_server(server, ["evaluate", "work", "[1][2]"]), "\"calls\"")
+        error("a code that calls no function has a list")
+    end
+    # A closure of a request has no expression, because its text is in no method.
+    check_evaluated_calls(server, "apply((place::Int) -> get_value([1], place), 2)", [GET_VALUE_CALLS, "closure 1 of a request(Int)", "apply(Function, Int): f(x)"], "], \"changed\": ")
+    # The value of `catch_backtrace()` shows no part of itself. The answer has its calls.
+    check_evaluated_calls(server, "calls = pass_calls(1)\ncalls",
+                          ["count_down(Int): error(\"the end\")", "count_down(Int): count_down(depth - 1)", "get_calls(Int): count_down(depth)", "pass_calls(Int): get_calls(depth)"],
+                          "\"value\": \"Base.Backtrace()\", \"type\": \"Any\", \"calls\": [")
+    check_parts(ask_server(server, ["evaluate", "work", "get_calls(40)"]), [", \"more_calls\": 22, \"changed\": "])
+    check_parts(send_request(server, ["evaluate", "work", "-"], "kept = Any[]\npush!(kept, calls)\nkept").text,
+                ["\"value\": \"Any[Base.Backtrace()]\", \"type\": \"Vector{Any}\", \"changed\": "])
+    # After an update, a call has the expression of the new program, also in a function that the update did not change.
+    set_main(server, replace_text(WAITING_REPORT_PROGRAM, "sum = sum + get_value(values, place)", "sum = get_value(values, 0 + place) + sum"))
+    check_parts(ask_server(server, ["update", "work"]), ["\"changed\": [\"sum_values(Vector{Int}, Int)\"]"])
+    check_evaluated_calls(server, "sum_values([1, 2], 3)", [GET_VALUE_CALLS, "sum_values(Vector{Int}, Int; first::Int): get_value(values, 0 + place)"], "], \"changed\": ")
+    end_test_server(server)
+    return true
+end
+
+# The table of a block, as `CallTable.gl` describes it. A call has its number among the calls of its function, and the count of the copies around it.
+struct BlockTable
+    size::Int                                # the bytes of the code
+    frames::TableRows
+    calls::TableRows
+    copy_counts::Vector{Int}
+end
+
+# Read the table of a block as the code file has it.
+function read_block_table(block::Vector{UInt8})::BlockTable
+    size = read_number(block, 0, 4)
+    reader = DebugReader(block, 8 + size + read_number(block, 4, 4))
+    frames = TableRows(Int[], Int[])
+    place = 0
+    for row in 1:take_packed_number!(reader)
+        place = place + take_packed_number!(reader)
+        add_row!(frames, place, take_packed_number!(reader))
+    end
+    calls = TableRows(Int[], Int[])
+    copy_counts = Int[]
+    place = 0
+    for row in 1:take_packed_number!(reader)
+        place = place + take_packed_number!(reader)
+        push!(copy_counts, take_packed_number!(reader))
+        for copy in 1:last_number(copy_counts)
+            take_packed_number!(reader)
+            take_packed_number!(reader)
+        end
+        add_row!(calls, place, take_packed_number!(reader))
+    end
+    check_number(reader.place, length(block))
+    return BlockTable(size, frames, calls, copy_counts)
+end
+
+function last_number(numbers::Vector{Int})::Int
+    return numbers[length(numbers)]
+end
+
+# The words between the stack pointer and the return address at a place of a block, or -1 where the table does not know them.
+function find_frame_distance(table::BlockTable, place::Int)::Int
+    words = 0
+    for row in 1:length(table.frames.places)
+        if table.frames.places[row] <= place
+            words = table.frames.values[row]
+        end
+    end
+    return words - 1
+end
+
+# The number of the calls in the text for LLVM of a function, without those of its copies and of its helpers.
+function count_own_calls(text::String)::Int
+    count = 0
+    is_own = false
+    for line in split_lines(text)
+        if starts_with(line, "define ")
+            is_own = !starts_with(line, "define internal ")
+        elseif is_own && starts_with(line, "  ")
+            place = 3
+            if starts_with(line, "  %")
+                place = find_text_place(line, " = ", 1) + 3
+            end
+            if place > 2 && (has_text_at(line, place, "call ") || has_text_at(line, place, "tail call "))
+                count = count + 1
+            end
+        end
+    end
+    return count
+end
+
+# Check the tables of all blocks of a store that have the code of a function in a slot. Return how many calls they have.
+function check_block_tables(server::TestServer)::Int
+    store = open_test_store(server)
+    file = check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_READ), "open the code file")
+    kind = make_number_text(ASK_CODE)
+    statement = prepare_statement(store.database, combine_texts([
+        "SELECT DISTINCT slots.text, codes.text, place, size, coalesce((SELECT nodes.text FROM states AS n JOIN texts AS nodes ON nodes.number = n.answer WHERE n.question = s.question - ",
+        kind, " + ", make_number_text(ASK_CALL_NODES), "), '') FROM code JOIN states AS s ON s.answer = code.answer AND s.question % 64 = ", kind,
+        " JOIN texts AS slots ON slots.number = s.question / 64 JOIN texts AS codes ON codes.number = s.answer"]))
+    call_count = 0
+    while next_row!(statement)
+        slot = read_text_column(statement, 1)
+        table = read_block_table(read_at(file, read_number_column(statement, 3) - BLOCK_START_SIZE, read_number_column(statement, 4) + BLOCK_START_SIZE))
+        nodes = read_text_column(statement, 5)
+        node_count = 0
+        for place in 1:ncodeunits(nodes)
+            if get_byte(nodes, place) == 10
+                node_count = node_count + 1
+            end
+        end
+        if node_count > 0 && node_count != count_own_calls(read_text_column(statement, 2))
+            error(combine_texts([slot, " has ", make_number_text(node_count), " expressions of ", make_number_text(count_own_calls(read_text_column(statement, 2))), " calls"]))
+        end
+        if length(table.frames.places) > 0 && (table.frames.places[1] != 0 || table.frames.values[1] != 1)
+            error(combine_texts([slot, ": the first frame does not start with the return address"]))
+        end
+        for row in 2:length(table.frames.places)
+            if table.frames.places[row] <= table.frames.places[row - 1]
+                error(combine_texts([slot, ": the frames have no order"]))
+            end
+        end
+        for row in 1:length(table.calls.places)
+            if row > 1 && table.calls.places[row] <= table.calls.places[row - 1]
+                error(combine_texts([slot, ": the calls have no order"]))
+            end
+            # A row without a call is the start of a helper with code of its own.
+            if table.calls.values[row] != 0 || table.copy_counts[row] != 0
+                # The stack pointer is a multiple of 16 at a call, and the return address lies at the end of the frame. A function that ends with a call can jump to the other function,
+                # and then it has no frame left.
+                distance = find_frame_distance(table, table.calls.places[row])
+                if table.calls.places[row] >= table.size || (distance & 1) == 0 && distance != 0
+                    error(combine_texts([slot, ": a call at the place ", make_number_text(table.calls.places[row]), " with ", make_number_text(distance), " words"]))
+                end
+                if node_count > 0 && table.calls.values[row] > node_count
+                    error(combine_texts([slot, " has no expression ", make_number_text(table.calls.values[row])]))
+                end
+                call_count = call_count + 1
+            end
+        end
+    end
+    end_rows!(statement)
+    close_file(file)
+    disconnect_store!(store)
+    return call_count
+end
+
+# Only a normal run makes a list, so the code for a traced run has an empty table. Return how many blocks have such code.
+function check_traced_tables(server::TestServer)::Int
+    store = open_test_store(server)
+    file = check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_READ), "open the code file")
+    statement = prepare_statement(store.database, "SELECT place, size FROM code JOIN texts ON number = answer WHERE text LIKE '% #0 \"traced\" %'")
+    count = 0
+    while next_row!(statement)
+        table = read_block_table(read_at(file, read_number_column(statement, 1) - BLOCK_START_SIZE, read_number_column(statement, 2) + BLOCK_START_SIZE))
+        if table.size == 0 || length(table.frames.places) + length(table.calls.places) > 0
+            error("the code for a traced run has a table")
+        end
+        count = count + 1
+    end
+    end_rows!(statement)
+    close_file(file)
+    disconnect_store!(store)
+    return count
+end
+
+function test_tables_of_calls()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, make_waiting_program(["throw", "select", "keyword", "ends", "local", "leave", "part", "field"]))
+    ask_server(server, ["explain", "main", "test_throw()"])
+    call_count = check_block_tables(server)
+    traced_count = check_traced_tables(server)
+    end_test_server(server)
+    return call_count > 100 && traced_count > 2
+end
+
+# LLVM keeps a wide register in the frame over a call, and its place has the alignment of the register. The memory of 64 bytes stands for it. With the attributes of the server, it
+# makes no frame pointer for this, so the table knows the frame at each place.
+function has_known_frames(number::String, attributes::String)::Bool
+    text = combine_texts(["define void @f(ptr %table) #", number, " {\n  %place = alloca <8 x i64>, align 64\n  store volatile <8 x i64> zeroinitializer, ptr %place, align 8\n",
+                          "  %call = load ptr, ptr %table\n  call void %call(ptr %table)\n  %value = load volatile <8 x i64>, ptr %place, align 8\n  ret void\n}\n", attributes])
+    frames = read_block_table(compile_block(text, make_test_machine())).frames
+    if length(frames.values) < 3
+        error(combine_texts(["the function has no frame: ", show_numbers(frames.values)]))
+    end
+    return !has_number(frames.values, 0)
+end
+
+function test_frames_of_large_alignment()
+    declares(outside_effect)
+    last = find_text_place(LLVM_TEXT_END, "\n", 1)
+    attributes = replace_text(replace_text(get_text_part(LLVM_TEXT_END, 1, last), "#0", "#1"), "\"no-realign-stack\" ", "")
+    return has_known_frames("0", "") && !has_known_frames("1", attributes)
+end

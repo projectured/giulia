@@ -265,34 +265,16 @@ end
     @test get_list("measure(Any)") == ["measure(Circle)", "measure(Label)", "measure(Square)"]
 end
 
-@testset "the bodies with the same call share the answer whether the run can select its method" begin
+@testset "a method for a tuple refuses no call with a value of an open type" begin
     program = Compiler.make_program()
-    text = OPEN_CALLS * "function measure_other(value::Any)\n    return measure(value)\nend\n"
-    "The error that the body in a slot has, or an empty text."
-    function find_body_error(program, slot)
-        answer = Compiler.ask(program, Compiler.ASK_BODY, Compiler.get_number!(program.names, slot))
-        return occursin("only the run knows whether measure(Any) fits measure(Tuple{Int,Int})", answer)
-    end
     callers = ["measure_any(Any)", "measure_other(Any)"]
-    edit_program!(program, text)
-    checked = [get_name(program, question) for question in program.questions[program.computed] if question.kind == Compiler.ASK_TUPLE_OBSTACLE]
-    @test count(==("measure(Any)"), checked) == 1
-    @test !any(slot -> find_body_error(program, slot), callers)
-    # A method for a tuple refuses each call with a value that can be one, and the next edit takes the error away again.
-    with_tuple = "function measure(parts::Tuple{Int, Int})\n    return parts[1]\nend\n"
-    computed = edit_program!(program, with_tuple)
-    @test computed(Compiler.ASK_TUPLE_OBSTACLE) == Set(["measure(Any)"])
-    @test all(slot -> find_body_error(program, slot), callers)
-    # The body with this error still counts as a caller of `measure`.
+    edit_program!(program, OPEN_CALLS * "function measure_other(value::Any)\n    return measure(value)\nend\n")
+    edit_program!(program, "function measure(parts::Tuple{Int, Int})\n    return parts[1]\nend\n")
+    @test find_errors(program) == []
+    @test get_answer(program, Compiler.ASK_POSSIBLE_METHODS, "measure(Any)") |> contains("measure(Tuple{Int,Int})")
     questions = Compiler.list_name_questions!(program, Compiler.get_number!(program.names, "measure"))
     readers = Set(get_name(program, program.questions[reader]) for question in questions for reader in Compiler.load_readers!(program, question))
     @test issubset(callers, readers)
-    Compiler.set_definition!(program, Compiler.get_number!(program.names, "measure(Tuple{Int,Int})"), "")
-    Compiler.update_program!(program)
-    @test !any(slot -> find_body_error(program, slot), callers)
-    # An edit of the body of a method that can fit computes no answer about the selection again.
-    computed = edit_program!(program, "function measure(shape::Square)\n    return shape.size + 3\nend\n")
-    @test isempty(computed(Compiler.ASK_TUPLE_OBSTACLE))
 end
 
 @testset "the search for the callers of a function goes through the lists of the methods that can fit a call" begin

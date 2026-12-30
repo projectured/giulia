@@ -1,0 +1,1093 @@
+# When a result of a test stays: a test runs again only when something changes that its run used.
+#
+# Each request opens the store again, so each check of a second request also checks what the store keeps.
+
+# The names of the tests with a problem in an answer, behind the counts of the functions that compiled and of the tests that ran.
+function summarize_run(answer::String)::String
+    if !has_text_part(answer, "\"compiled_count\": ")
+        error(answer)
+    end
+    return combine_texts([make_number_text(read_number_field(answer, "compiled_count")), " ", make_number_text(read_number_field(answer, "ran_count")), " ",
+                          join_texts(split_lines(combine_texts([list_field_values(answer, "test"), "\n"])), " ")])
+end
+
+# An edit of `main` with what `summarize_run` says about it.
+struct TestedEdit
+    command::Vector{String}
+    input::String
+    expected::String
+end
+
+function check_tested_edits(server::TestServer, edits::Vector{TestedEdit})::Bool
+    for edit in edits
+        answer = change_good(server, "main", edit.command[1], get_texts_behind(edit.command, 1), edit.input)
+        start = combine_texts([join_texts(edit.command, " "), "\n", edit.input, ": "])
+        check_text(combine_texts([start, summarize_run(answer)]), combine_texts([start, edit.expected]))
+    end
+    return true
+end
+
+# The texts in a list of an answer, such as the tests that ran.
+function split_list(answer::String, name::String)::Vector{String}
+    start = combine_texts(["\"", name, "\": ["])
+    place = find_text_place(answer, start, 1) + ncodeunits(start)
+    texts = String[]
+    while get_byte(answer, place) != 93
+        text = read_value_text(answer, place + 1)
+        push!(texts, text)
+        place = place + ncodeunits(text) + 2
+        if has_text_at(answer, place, ", ")
+            place = place + 2
+        end
+    end
+    return texts
+end
+
+# Check that the store has the results of all tests of `main`, which pass.
+function check_kept(server::TestServer, count::Int)::Bool
+    return check_text(ask_server(server, ["test", "main"]),
+                      combine_texts(["{\"passed\": ", make_number_text(count), ", \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n"]))
+end
+
+# Give `main` its first program, and return the answer.
+function start_kept(server::TestServer, program::String)::String
+    return change_good(server, "main", "set", String[], program)
+end
+
+# What an answer says about the tests of an edit.
+function read_tests(answer::String)::String
+    place = find_text_place(answer, "\"tests\": ", 1)
+    return get_text_part(answer, place + 9, ncodeunits(answer) - 2)
+end
+
+# ------------------------------------------------------------------------------------------------ the code of a test
+
+function test_result_stays_until_code_changes()
+    declares(outside_effect)
+    server = make_test_server()
+    program = """
+        function wrap(value::Int)
+            return value + 1
+        end
+        function test_wrap()
+            return wrap(1) == 2
+        end
+        function test_wrong()
+            return wrap(1) == 3
+        end
+        function other(value::Int)
+            return value * 2
+        end
+        """
+    check_text(read_tests(start_kept(server, program)),
+               "{\"passed\": 1, \"problems\": [{\"test\": \"test_wrong()\", \"outcome\": \"failed\", \"signal\": 0, \"used\": [\"test_wrong()\", \"wrap(Int)\"]}], \"blocked\": [], \"compiled_count\": 3, \"ran_count\": 2}")
+    # The same text again, and an edit of a function that no test calls, compile nothing and run nothing.
+    check_tested_edits(server, [TestedEdit(["set"], program, "0 0 test_wrong()"),
+                                TestedEdit(["set"], "function other(value::Int)\n    return value * 3\nend\n", "0 0 test_wrong()"),
+                                TestedEdit(["set"], "function wrap(value::Int)\n    return value + 2\nend\n", "3 2 test_wrap()")])
+    check_text(ask_server(server, ["test", "main"]),
+               "{\"passed\": 1, \"problems\": [{\"test\": \"test_wrap()\", \"outcome\": \"failed\", \"signal\": 0, \"used\": [\"test_wrap()\", \"wrap(Int)\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ results that do not stay, or that can be old
+
+const FULL_STACK_PROGRAM = """
+    const LIBC = "libc.so.6"
+    const LIBC_regcomp_is_pure = true
+    function dig(depth::Int)::Int
+        return depth - dig(depth + 1)
+    end
+    function test_caught()
+        try
+            dig(1)
+        catch exception
+            return exception isa StackOverflowError
+        end
+        return false
+    end
+    function test_parser()
+        pattern = UInt8[]
+        memory = UInt8[]
+        for index in 1:100000
+            push!(pattern, UInt8(40))
+            push!(memory, UInt8(0))
+        end
+        try
+            return ccall((:regcomp, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}, Int32), memory, String(copy(pattern)), Int32(1)) == Int32(0)
+        catch exception
+            return true
+        end
+    end
+    """
+
+# A test whose stack was full runs each time, also when it caught the exception. When the stack is full in a function of C, no exception comes.
+function test_full_stack_keeps_no_result()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(start_kept(server, FULL_STACK_PROGRAM), ["\"passed\": 1, ", "\"ran_count\": 2}"])
+    for round in 1:2
+        answer = ask_server(server, ["test", "main"])
+        check_parts(answer, ["{\"passed\": 1, \"problems\": [{\"test\": \"test_parser()\", \"outcome\": \"stack_full\", \"signal\": 0, ", "\"compiled\": [], \"ran\": [\"test_caught()\", \"test_parser()\"]}\n"])
+    end
+    end_test_server(server)
+    return true
+end
+
+# A search makes the reference of the first test empty. In the second test, an array holds its value.
+function test_result_with_empty_reference_can_be_old()
+    declares(outside_effect)
+    server = make_test_server()
+    start_kept(server, """
+        mutable struct Knot
+            number::Int
+        end
+        @noinline function make_reference(kept::Vector{Knot}, is_kept::Bool)
+            knot = Knot(7)
+            is_kept && push!(kept, knot)
+            return WeakRef(knot)
+        end
+        function test_empty()
+            reference = make_reference(Knot[], false)
+            GC.gc()
+            return reference.value === nothing
+        end
+        function test_held()
+            kept = Knot[]
+            reference = make_reference(kept, true)
+            GC.gc()
+            return reference.value === kept[1]
+        end
+        """)
+    check_text(ask_server(server, ["test", "main"]), "{\"passed\": 2, \"can_be_old_count\": 1, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(ask_server(server, ["test", "main", "--again-outside"]), "{\"passed\": 1, \"changed\": [], \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": [\"test_empty()\"]}\n")
+    end_test_server(server)
+    return true
+end
+
+# `test_nothing_outside` and `test_nothing_outside_again` declare the effect, and their runs have none. Each other test uses one thing outside of the program,
+# but `test_plain` has the clock of a test.
+const OUTSIDE_PROGRAM = """
+    const LIBC = "libc.so.6"
+    function test_time()
+        declares(outside_effect)
+        return time() > 1.78e9
+    end
+    function test_clock()
+        declares(outside_effect)
+        return time_ns() > 0
+    end
+    function test_sleep()
+        declares(outside_effect)
+        sleep(0.001)
+        return true
+    end
+    function test_random()
+        declares(outside_effect)
+        return rand(1:3) < 4
+    end
+    function test_c_function()
+        declares(outside_effect)
+        return ccall((:getppid, LIBC), Int32, ()) == Int32(0)
+    end
+    function test_nothing_outside()
+        declares(outside_effect)
+        return length([1, 2]) == 2
+    end
+    function test_nothing_outside_again()
+        declares(outside_effect)
+        return fetch(@async 3) == 3
+    end
+    function test_plain()
+        return time() == 1.7672256e9
+    end
+    """
+
+# The answer counts the results that something outside of the program can change.
+function test_results_with_outside_effect_can_be_old()
+    declares(outside_effect)
+    server = make_test_server()
+    problem = "\"problems\": [{\"test\": \"test_c_function()\", \"outcome\": \"failed\", \"signal\": 0, "
+    check_parts(start_kept(server, OUTSIDE_PROGRAM), [combine_texts(["\"passed\": 7, ", problem]), "\"ran_count\": 8}"])
+    answer = ask_server(server, ["test", "main"])
+    check_parts(answer, [combine_texts(["{\"passed\": 7, \"can_be_old_count\": 5, ", problem, "\"can_be_old\": true, "]), "\"ran\": []}\n"])
+    check_parts(start_kept(server, "function test_more()\n    return true\nend"), ["\"passed\": 8, \"can_be_old_count\": 5, ", "\"ran_count\": 1}"])
+    # The result of a test that ran now is not old.
+    check_parts(start_kept(server, "function test_time()\n    declares(outside_effect)\n    return time() > 1.79e9\nend"), ["\"can_be_old_count\": 4, ", "\"ran_count\": 1}"])
+    check_parts(ask_server(server, ["test", "main"]), ["\"can_be_old_count\": 5, ", "\"ran\": []}\n"])
+    answer = ask_server(server, ["test", "main", "--again-outside"])
+    check_parts(answer, ["\"changed\": [], \"problems\": [{\"test\": \"test_c_function()\"", "\"ran\": [\"test_c_function()\", \"test_clock()\", \"test_random()\", \"test_sleep()\", \"test_time()\"]}\n"])
+    texts = String[]
+    for test in split_list(answer, "ran")
+        push!(texts, combine_texts(["function ", test, "\n    return true\nend\n"]))
+    end
+    start_kept(server, combine_texts(texts))
+    check_text(ask_server(server, ["test", "main", "--again-outside"]), "{\"passed\": 0, \"changed\": [], \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# An address comes from a pure function of C, or from a number, so only the use of the memory says that a test can give something else each time.
+# `test_address` uses no memory, so its result is not old.
+function test_results_with_memory_of_c_can_be_old()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(start_kept(server, """
+        const LIBC = "libc.so.6"
+        const LIBC_strchr_is_pure = true
+        struct Mark
+        end
+        function find_letter(text::String, letter::Char)
+            return ccall((:strchr, LIBC), Ptr{UInt8}, (Ptr{UInt8}, Cint), text, Cint(letter))
+        end
+        function test_address()
+            return find_letter("abc", 'x') == C_NULL
+        end
+        function test_read()
+            return unsafe_load(find_letter("abc", 'b')) == UInt8(98)
+        end
+        function test_text()
+            return unsafe_string(find_letter("abc", 'b')) == "bc"
+        end
+        function test_number()
+            return unsafe_load(Ptr{Mark}(C_NULL + 8)) === Mark()
+        end
+        function test_write()
+            declares(outside_effect)
+            unsafe_store!(Ptr{Mark}(C_NULL + 8), Mark())
+            return true
+        end
+        """), ["\"tests\": {\"passed\": 5, "])
+    check_text(ask_server(server, ["test", "main"]), "{\"passed\": 5, \"can_be_old_count\": 4, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# The part of an answer with the tests that do not pass.
+function read_problems(answer::String)::String
+    place = find_text_place(answer, "\"problems\": ", 1)
+    return get_text_part(answer, place, find_text_place(answer, "\"blocked\": ", place) - 1)
+end
+
+# The store keeps the end of a test that an error of the program stopped, with its reason, its calls and its tasks.
+function test_errors_of_program_stay()
+    declares(outside_effect)
+    server = make_test_server()
+    first = start_kept(server, """
+        struct Limited
+            size::Int
+        end
+        maintains(Limited, limited -> limited.size < 10)
+        struct OwnError <: Exception
+            size::Int
+        end
+        function make_limited(size::Int)
+            return Limited(size)
+        end
+        function test_condition()
+            return make_limited(12).size == 12
+        end
+        function test_error()::Bool
+            error("a \\"text\\"\\nin two lines")
+        end
+        function test_index()
+            return Int[][1] == 1
+        end
+        function test_own_error()::Bool
+            throw(OwnError(3))
+        end
+        function test_tuple()::Bool
+            throw((1, "a"))
+        end
+        function test_wait()
+            condition = Base.Condition()
+            wait(@async wait(condition))
+            return true
+        end
+        """)
+    check_parts(first, ["\"passed\": 0, ", "\"ran_count\": 6}"])
+    kept = ask_server(server, ["test", "main"])
+    check_parts(kept, ["{\"passed\": 0, \"problems\": [", "\"ran\": []}\n"])
+    check_text(read_problems(kept), read_problems(first))
+    check_text(list_field_values(kept, "outcome"), "stopped\nstopped\nstopped\nstopped\nstopped\nstopped")
+    check_text(list_field_values(kept, "exception"), "ConditionError\nErrorException\nBoundsError\nOwnError\nTuple{Int64, String}")
+    start_kept(server, "function test_error()\n    return true\nend")
+    kept = ask_server(server, ["test", "main"])
+    check_parts(kept, ["\"passed\": 1, ", "\"ran\": []}\n"])
+    # A new run gives the same answer as the kept one.
+    again = ask_server(server, ["test", "main", "--again"])
+    check_parts(again, ["\"changed\": [], "])
+    check_text(read_problems(again), read_problems(kept))
+    check_parts(ask_server(server, ["explain", "main", "test_index()"]), ["\"outcome\": \"stopped\"", "BoundsError"])
+    end_test_server(server)
+    return true
+end
+
+# Each of these tests ends at a limit, in a crash or at a missing function of C, or its record can not name a symbol or a missing type. So its result does not
+# stay. The record of `test_named_symbol` can name its symbol.
+function test_other_ends_do_not_stay()
+    declares(outside_effect)
+    server = make_test_server()
+    first = start_kept(server, """
+        const LIBC = "libc.so.6"
+        const LIBC_no_such_function_is_pure = true
+        function test_time_over()
+            values = [1]
+            while length(values) == 1
+                values[1] = rem(values[1] + 1, 1000)
+            end
+            return true
+        end
+        function hide(value::Any)::Any
+            return value
+        end
+        function count_parts(value::T) where {T}
+            return length(value)
+        end
+        function test_crash()
+            declares(outside_effect)
+            count_parts(hide((hide(1), hide("one"), hide(1.5))))
+            return ccall((:abort, LIBC), Int32, ()) == Int32(0)
+        end
+        function test_end()
+            declares(outside_effect)
+            count_parts(hide((hide(1), hide("one"), hide(1.5))))
+            return ccall((:exit, LIBC), Int32, (Int32,), Int32(1)) == Int32(0)
+        end
+        function test_missing()
+            return ccall((:no_such_function, LIBC), Int32, ()) == Int32(0)
+        end
+        function read_kind(value::Val)
+            return 1
+        end
+        function read_kind(value::Val{:dark})
+            return 2
+        end
+        function test_named_symbol()
+            return read_kind(hide(Val(Symbol(string("a", "-b"))))) == 2
+        end
+        function test_symbol()
+            count_parts(hide((hide(1), hide("one"), hide(1.5))))
+            return read_kind(hide(Val(Symbol(string("a", ",b"))))) == 2
+        end
+        struct Label
+            size::Int
+        end
+        struct Couple{S,T}
+            first::S
+            second::T
+        end
+        function make_open_couples(::T) where {T}
+            return Couple{T}[]
+        end
+        function get_part(::Vector{T}) where {T}
+            return T
+        end
+        function test_open_field()
+            return fieldtype(get_part(make_open_couples(hide(Label(1))))::Type, :second) === Int
+        end
+        function test_memory()
+            return length(Vector{Int}(undef, 1000000000000)) == 1
+        end
+        """)
+    check_parts(first, ["\"passed\": 0, ", "\"ran_count\": 8}"])
+    answer = ask_server(server, ["test", "main"])
+    check_parts(answer, ["{\"passed\": 0, \"problems\"", "\"ran\": [\"test_crash()\", \"test_end()\", \"test_memory()\", \"test_missing()\", \"test_open_field()\", \"test_symbol()\", \"test_time_over()\"]}\n"])
+    check_text(read_problems(answer), read_problems(first))
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ the option `--again`
+
+# The declaration of `access` is wrong: whether a file exists is no argument. So the test has four outcomes with one code, and other functions run.
+function make_file_program(folder::String)::String
+    return combine_texts(["const LIBC = \"libc.so.6\"\nconst LIBC_access_is_pure = true\nconst LIBC_abort_is_pure = true\n",
+                          "function has_file(path::String)\n    return ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0)) == Int32(0)\nend\n",
+                          "function check_file()\n    return true\nend\n",
+                          "function end_process()\n    return ccall((:abort, LIBC), Int32, ()) == Int32(0)\nend\n",
+                          "function test_file()::Bool\n    if has_file(\"", folder, "/first\")\n        return check_file()\n    elseif has_file(\"", folder, "/second\")\n        return false\n",
+                          "    elseif has_file(\"", folder, "/third\")\n        return end_process()\n    end\n    error(\"there is no file\")\nend\n",
+                          "function test_wrong()\n    return 1 == 2\nend\n"])
+end
+
+function check_changed(answer::String, test::String, before::String, now::String)::Bool
+    return check_parts(answer, [combine_texts(["\"changed\": [{\"test\": \"", test, "()\", \"before\": \"", before, "\", \"now\": \"", now, "\"}], "])])
+end
+
+function count_kept_results(server::TestServer)::String
+    return make_number_text(count_in_store(server, "SELECT COUNT(*) FROM results"))
+end
+
+const WRONG_PROBLEM = "{\"test\": \"test_wrong()\", \"outcome\": \"failed\", \"signal\": 0, \"used\": [\"test_wrong()\"]}"
+
+function make_file_server()::TestServer
+    server = make_test_server()
+    write_file("first", "")
+    start_kept(server, make_file_program(server.folder))
+    return server
+end
+
+# Each test runs again, no code compiles again, and nothing changed. The command can also name a test, also two times.
+function test_tests_run_again()
+    declares(outside_effect)
+    server = make_file_server()
+    check_text(ask_server(server, ["test", "main", "--again"]),
+               combine_texts(["{\"passed\": 1, \"changed\": [], \"problems\": [", WRONG_PROBLEM, "], \"blocked\": [], \"compiled\": [], \"ran\": [\"test_file()\", \"test_wrong()\"]}\n"]))
+    check_text(ask_server(server, ["test", "main", "--again", "test_file", "test_file()"]),
+               "{\"passed\": 1, \"changed\": [], \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": [\"test_file()\"]}\n")
+    check_refusal(send_request(server, ["test", "main", "--again", "check_file"], ""), "the branch main has no test check_file")
+    help = send_request(server, ["test", "--again", "main"], "")
+    check_parts(help.text, ["usage: giulia test "])
+    end_test_server(server)
+    return !help.is_good
+end
+
+# After a wrong row in the store, the answer names each kept outcome that is not the new one. It is not good, although each test of it passes now.
+function test_again_names_wrong_row()
+    declares(outside_effect)
+    server = make_file_server()
+    run_in_store("UPDATE results SET outcome = 1 - outcome")
+    check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": 1, \"problems\": [{\"test\": \"test_file()\", \"outcome\": \"failed\", "])
+    answer = send_request(server, ["test", "main", "--again", "test_file"], "")
+    check_text(answer.text, "{\"passed\": 1, \"changed\": [{\"test\": \"test_file()\", \"before\": \"failed\", \"now\": \"passed\"}], \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": [\"test_file()\"]}\n")
+    check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": 2, \"problems\": [], "])
+    again = ask_server(server, ["test", "main", "--again"])
+    check_changed(again, "test_wrong", "passed", "failed")
+    check_parts(again, [combine_texts(["\"problems\": [", WRONG_PROBLEM, "]"])])
+    end_test_server(server)
+    return !answer.is_good
+end
+
+# A new run that uses other functions takes the old result away. So does an outcome that the store does not keep.
+function test_again_takes_old_result_away()
+    declares(outside_effect)
+    server = make_file_server()
+    delete_file("first")
+    write_file("second", "")
+    check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": 1, "])
+    check_changed(ask_server(server, ["test", "main", "--again"]), "test_file", "passed", "failed")
+    check_parts(ask_server(server, ["test", "main"]),
+                [combine_texts(["\"used\": [\"ccall((:access, LIBC))\", \"has_file(String)\", \"test_file()\"]}, ", WRONG_PROBLEM, "], \"blocked\": [], \"compiled\": [], \"ran\": []}\n"])])
+    check_text(count_kept_results(server), "2")
+    delete_file("second")
+    check_changed(ask_server(server, ["test", "main", "--again"]), "test_file", "failed", "stopped")
+    check_text(count_kept_results(server), "2")
+    write_file("third", "")
+    check_changed(ask_server(server, ["test", "main", "--again"]), "test_file", "stopped", "crashed")
+    check_text(count_kept_results(server), "1")
+    check_parts(ask_server(server, ["test", "main", "--again"]), ["\"changed\": [], "])
+    check_parts(ask_server(server, ["test", "main"]), ["\"ran\": [\"test_file()\"]}\n"])
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ the processor and the libraries
+
+# A change of the text of the machine gives the store of a computer with another processor. There, only the tests that give C a float or take one run again.
+function test_results_on_other_processor()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(start_kept(server, """
+        const LIBC = "libc.so.6"
+        const LIBM = "libm.so.6"
+        const LIBC_strlen_is_pure = true
+        const LIBC_memcmp_is_pure = true
+        const LIBM_fabs_is_pure = true
+        struct Point
+            x::Float64
+            y::Float64
+        end
+        struct Shape
+            number::Int
+            corner::Point
+        end
+        function find_distance(x::Float64)
+            return ccall((:fabs, LIBM), Float64, (Float64,), x)
+        end
+        function test_distance()
+            return find_distance(-2.5) == 2.5
+        end
+        function test_length()
+            return ccall((:strlen, LIBC), Int, (Ptr{UInt8},), "four") == 4
+        end
+        function test_shapes()
+            shapes = [Shape(1, Point(2.0, 3.0))]
+            return ccall((:memcmp, LIBC), Int32, (Ptr{Shape}, Ptr{Shape}, Int), shapes, shapes, 24) == Int32(0)
+        end
+        function test_sum()
+            return 0.5 + 0.25 == 0.75
+        end
+        """), ["\"tests\": {\"passed\": 4, "])
+    check_kept(server, 4)
+    run_in_store("UPDATE texts SET text = text || ',+other' WHERE number IN (SELECT machine FROM code)")
+    other = start_on_store(server.folder)
+    answer = ask_server(other, ["test", "main"])
+    check_parts(answer, ["{\"passed\": 4, ", "\"ran\": [\"test_distance()\", \"test_shapes()\"]}\n"])
+    compiled = join_texts(split_list(answer, "compiled"), " ")
+    check_parts(compiled, ["find_distance(Float64)", "test_distance()", "test_shapes()", "type "])
+    check_parts(ask_server(other, ["test", "main"]), ["\"compiled\": [], \"ran\": []}\n"])
+    end_test_server(server)
+    return !has_text_part(compiled, "test_length()") && !has_text_part(compiled, "test_sum()")
+end
+
+# Make a library whose function `giulia_value` returns a value.
+function build_value_library(server::TestServer, value::Int)::String
+    path = combine_texts([server.folder, "/libvalues.so"])
+    write_file("values.c", combine_texts(["int giulia_value(void) { return ", make_number_text(value), "; }\n"]))
+    ended = run_program(["/usr/bin/cc", "-shared", "-fPIC", "-o", combine_texts([path, ".new"]), "values.c"], UInt8[])
+    if ended.code != 0
+        error(ended.message)
+    end
+    rename_file(combine_texts([path, ".new"]), path)
+    return path
+end
+
+# A new version of a library of C runs the tests again that call it, and the next request finds the kept result.
+function test_results_with_new_library()
+    declares(outside_effect)
+    server = make_test_server()
+    path = build_value_library(server, 1)
+    check_parts(start_kept(server, combine_texts(["const VALUES = \"", path, "\"\nconst VALUES_giulia_value_is_pure = true\nfunction test_value()\n    return ccall((:giulia_value, VALUES), Int32, ()) == Int32(1)\nend\n"])),
+                ["\"tests\": {\"passed\": 1, "])
+    check_kept(server, 1)
+    build_value_library(server, 2)
+    check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": 0, \"problems\": [{\"test\": \"test_value()\", \"outcome\": \"failed\", ", "\"ran\": [\"test_value()\"]}\n"])
+    check_parts(ask_server(server, ["test", "main"]), ["\"compiled\": [], \"ran\": []}\n"])
+    end_test_server(server)
+    return true
+end
+
+# Give a file the times of another one.
+function copy_file_time(from::String, to::String)
+    ended = run_program(["/usr/bin/touch", "-r", from, to], UInt8[])
+    if ended.code != 0
+        error(ended.message)
+    end
+end
+
+function count_built_functions(server::TestServer)::String
+    return make_number_text(read_number_field(ask_server(server, ["build", "main", "give_kept()", combine_texts([server.folder, "/give-kept"])]), "compiled"))
+end
+
+# The store keeps the version of a library until the size or the time of its file changes. The function is not pure, so no check stores the question about its
+# library: only the code of its function of C asks for the version.
+function test_version_of_library_stays()
+    declares(outside_effect)
+    server = make_test_server()
+    path = build_value_library(server, 1)
+    write_file("time-of-library", "")
+    copy_file_time(path, "time-of-library")
+    size = ncodeunits(read_file(path))
+    query = combine_texts(["SELECT COUNT(*) FROM libraries WHERE path = '", path, "' AND size = ", make_number_text(size)])
+    start_kept(server, combine_texts(["const KEPT = \"", path, "\"\nfunction give_kept()::Int\n    return Int(ccall((:giulia_value, KEPT), Int32, ()))\nend\n"]))
+    check_text(count_built_functions(server), "2")
+    check_text(make_number_text(count_in_store(server, query)), "1")
+    # Other bytes with the same size and the same time: the version comes from the table, so the code of the function of C stays.
+    build_value_library(server, 2)
+    copy_file_time("time-of-library", path)
+    check_text(make_number_text(ncodeunits(read_file(path))), make_number_text(size))
+    check_text(count_built_functions(server), "0")
+    # Another time: the version is the hash of the new bytes, so the code of the function of C is new.
+    build_value_library(server, 2)
+    check_text(count_built_functions(server), "1")
+    check_text(make_number_text(count_in_store(server, query)), "1")
+    check_text(make_number_text(count_in_store(server, "SELECT COUNT(*) FROM libraries")), "1")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ what a run selects by the type of a value
+
+const TWO_SHAPES = """
+    abstract type Shape end
+    struct Box <: Shape
+        size::Int
+    end
+    struct Circle <: Shape
+        size::Int
+    end
+    """
+
+# Two tests, for a list with a `Box` and for a list with a `Circle`, whose results of a function are as expected.
+function make_shape_tests(name::String, boxes::String, circles::String)::String
+    return combine_texts(["function test_boxes()\n    shapes = Shape[]\n    push!(shapes, Box(2))\n    return ", name, "(shapes) == ", boxes, "\nend\n",
+                          "function test_circles()\n    shapes = Shape[]\n    push!(shapes, Circle(3))\n    return ", name, "(shapes) == ", circles, "\nend\n"])
+end
+
+# Both tests call `area` through `measure` with a value of the open type `Shape`. The new method changes the selection only for a `Box`.
+function check_selection_edit(keyword::String, given::String)::Bool
+    server = make_test_server()
+    program = combine_texts([TWO_SHAPES, "function area(shape::Shape", keyword, ")\n    return 0\nend\nfunction measure(shapes::Vector{Shape})\n    total = 0\n",
+                             "    for shape in shapes\n        total = total + area(shape", given, ")\n    end\n    return total\nend\n", make_shape_tests("measure", "0", "0")])
+    check_parts(start_kept(server, program), ["\"passed\": 2, ", "\"ran_count\": 2}"])
+    method = combine_texts(["function area(box::Box", keyword, ")\n    return 4\nend\n"])
+    check_parts(start_kept(server, method), ["\"passed\": 1, ", "\"test\": \"test_boxes()\", \"outcome\": \"failed\"", "\"ran_count\": 1}"])
+    check_parts(start_kept(server, replace_text(method, "4", "0")), ["\"passed\": 2, ", "\"ran_count\": 1}"])
+    check_kept(server, 2)
+    end_test_server(server)
+    return true
+end
+
+function test_new_method_runs_tests_that_select_it()
+    declares(outside_effect)
+    return check_selection_edit("", "")
+end
+
+# The call selects in the same way with a keyword.
+function test_new_method_with_keyword_runs_tests_that_select_it()
+    declares(outside_effect)
+    return check_selection_edit("; scale::Int = 1", "; scale = 2")
+end
+
+# The run answers the `hasmethod` of both tests. The new method changes its answer only for a `Box`.
+function test_new_method_runs_tests_whose_hasmethod_changes()
+    declares(outside_effect)
+    server = make_test_server()
+    program = combine_texts([TWO_SHAPES, """
+        function corner(circle::Circle)
+            return 1
+        end
+        function count_corners(shapes::Vector{Shape})
+            count = 0
+            for shape in shapes
+                if hasmethod(corner, Tuple{typeof(shape)})
+                    count = count + 1
+                end
+            end
+            return count
+        end
+        """, make_shape_tests("count_corners", "0", "1")])
+    check_parts(start_kept(server, program), ["\"passed\": 2, "])
+    check_parts(start_kept(server, "function corner(box::Box)\n    return 4\nend\n"), ["\"test\": \"test_boxes()\", \"outcome\": \"failed\"", "\"ran_count\": 1}"])
+    check_parts(ask_server(server, ["test", "main"]), ["\"passed\": 1, ", "\"ran\": []}\n"])
+    end_test_server(server)
+    return true
+end
+
+# The run selects the method of the `invoke` of both tests for the type of the shape and for `Any`. A new method for a `Box` and an `Int` does not take part.
+function test_new_method_runs_tests_whose_invoke_changes()
+    declares(outside_effect)
+    server = make_test_server()
+    program = combine_texts([TWO_SHAPES, """
+        function corner(circle::Shape, scale::Any)
+            return 0
+        end
+        function corner(circle::Circle, scale::Any)
+            return 1
+        end
+        function count_corners(shapes::Vector{Shape})
+            count = 0
+            for shape in shapes
+                count = count + invoke(corner, Tuple{typeof(shape), Any}, shape, 2)
+            end
+            return count
+        end
+        """, make_shape_tests("count_corners", "0", "1")])
+    check_parts(start_kept(server, program), ["\"passed\": 2, "])
+    check_parts(start_kept(server, "function corner(box::Box, scale::Int)\n    return 4\nend\n"), ["\"passed\": 2, ", "\"ran_count\": 0}"])
+    check_parts(start_kept(server, "function corner(box::Box, scale::Any)\n    return 4\nend\n"), ["\"test\": \"test_boxes()\", \"outcome\": \"failed\"", "\"ran_count\": 1}"])
+    check_parts(ask_server(server, ["test", "main"]), ["\"passed\": 1, ", "\"ran\": []}\n"])
+    end_test_server(server)
+    return true
+end
+
+# The type of a value, the value, and the type of a new method for it. The run finds only `Tuple` or `NamedTuple` as the type of such a value, and the call
+# knows more. The last method takes no value of its call.
+struct TupleSelection
+    type::String
+    value::String
+    method_type::String
+end
+
+function list_tuple_selections()::Vector{TupleSelection}
+    return [TupleSelection("Tuple{Vararg{Int}}", "(1, 2)", "Tuple{Vararg{Int}}"),
+            TupleSelection("Tuple{Vararg{Int}}", "(1, 2)", "Tuple{Vararg{Real}}"),
+            TupleSelection("Tuple{Vararg{Int}}", "(1, 2)", "Tuple"),
+            TupleSelection("Tuple{Int,Vararg{String}}", "(1, \"a\")", "Tuple{Int,Vararg}"),
+            TupleSelection("Tuple", "(1, 2)", "Tuple"),
+            TupleSelection("Union{Nothing,Tuple{Int,Int}}", "(1, 2)", "Union{Nothing,Tuple{Int,Int}}"),
+            TupleSelection("Union{Nothing,Tuple{Vararg{Int}}}", "(1, 2)", "Union{Nothing,Tuple}"),
+            TupleSelection("Union{Nothing,@NamedTuple{a::Int}}", "(a = 1,)", "Union{Nothing,@NamedTuple{a::Int}}"),
+            TupleSelection("Union{Nothing,@NamedTuple{a::Int}}", "(a = 1,)", "Union{Nothing,NamedTuple}"),
+            TupleSelection("Tuple{Vararg{Int}}", "(1, 2)", "NamedTuple")]
+end
+
+function make_tuple_selection_program(cases::Vector{TupleSelection})::String
+    texts = String[]
+    for index in 1:length(cases)
+        number = make_number_text(index)
+        push!(texts, combine_texts(["function get_", number, "(value)::", cases[index].type, "\n    return value\nend\nfunction count_", number, "(parts, number)\n    return 1\nend\n",
+                                    "function test_", number, "()\n    return count_", number, "(get_", number, "(", cases[index].value, "), ", number, ") == 1\nend\n"]))
+    end
+    return combine_texts(texts)
+end
+
+function make_tuple_selection_methods(cases::Vector{TupleSelection}, result::String)::String
+    texts = String[]
+    for index in 1:length(cases)
+        push!(texts, combine_texts(["function count_", make_number_text(index), "(parts::", cases[index].method_type, ", number)\n    return ", result, "\nend\n"]))
+    end
+    return combine_texts(texts)
+end
+
+# Each new method takes the value of its test, but the last one, so only the last test keeps its result.
+function test_new_method_for_tuple_runs_tests_that_select_it()
+    declares(outside_effect)
+    server = make_test_server()
+    cases = list_tuple_selections()
+    check_parts(start_kept(server, make_tuple_selection_program(cases)), ["\"passed\": 10, "])
+    check_parts(start_kept(server, make_tuple_selection_methods(cases, "2")), ["\"passed\": 1, ", "\"ran_count\": 9}"])
+    check_parts(ask_server(server, ["test", "main", "--again"]), ["\"changed\": []"])
+    check_parts(start_kept(server, make_tuple_selection_methods(cases, "1")), ["\"passed\": 10, ", "\"ran_count\": 9}"])
+    check_parts(ask_server(server, ["test", "main", "--again"]), ["\"changed\": []"])
+    end_test_server(server)
+    return true
+end
+
+# Without the method for a `Symbol`, `make_box` changes the value in its own code, so the first method of the program changes that code.
+function test_method_of_struct_runs_tests_that_select_it()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(start_kept(server, """
+        struct Box
+            size::Int
+        end
+        function Box(name::Symbol)
+            return Box(0)
+        end
+        function make_box(value)
+            return Box(value)
+        end
+        function test_number()
+            return make_box(2).size == 2
+        end
+        function test_text()
+            return make_box("2").size == 2
+        end
+        """), ["\"passed\": 1, ", "\"test\": \"test_text()\", \"outcome\": \"stopped\""])
+    check_parts(start_kept(server, "function Box(text::String)\n    return Box(ncodeunits(text) + 1)\nend\n"), ["\"passed\": 2, ", "\"ran_count\": 1}"])
+    check_kept(server, 2)
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ the types that a run makes
+
+# A test that makes a type: its value, and the type of a method that takes it. No text of the program names these types.
+struct MadeTypeTest
+    name::String
+    value::String
+    type::String
+end
+
+function list_made_types()::Vector{MadeTypeTest}
+    return [MadeTypeTest("number", "wrap(find_number())", "Box{Float64}"),
+            MadeTypeTest("list", "[wrap(find_number())]", "Vector{Box{Float64}}"),
+            MadeTypeTest("pair", "wrap((find_number(), 1))", "Box{Tuple{Float64,Int}}"),
+            MadeTypeTest("named", "wrap((size = find_number(), name = 1))", "Box{@NamedTuple{size::Float64,name::Int}}"),
+            MadeTypeTest("nested", "wrap(wrap(find_text()))", "Box{Box{String}}"),
+            MadeTypeTest("union", "make_places(find_text())", "Vector{Union{Nothing,Box{String}}}"),
+            MadeTypeTest("type", "wrap(typeof(wrap(find_text())))", "Box{DataType}"),
+            MadeTypeTest("symbol", "find_symbol()", "Val{Symbol(\"no-name\")}")]
+end
+
+function make_made_type_program(cases::Vector{MadeTypeTest})::String
+    texts = ["""
+        struct Box{T}
+            value::T
+        end
+        function wrap(value::T) where {T}
+            return Box{T}(value)
+        end
+        function make_places(value::T) where {T}
+            return Union{Nothing,Box{T}}[nothing]
+        end
+        function find_number()::Any
+            return 2.5
+        end
+        function find_text()::Any
+            return "a"
+        end
+        function find_symbol()::Any
+            return Val(Symbol(string("no", "-name")))
+        end
+        function describe(value)
+            return 1
+        end
+        """]
+    for case in cases
+        push!(texts, combine_texts(["function test_", case.name, "()\n    value::Any = ", case.value, "\n    return describe(value) == 1\nend\n"]))
+    end
+    return combine_texts(texts)
+end
+
+# Only a method that takes the type runs the test again.
+function test_result_of_made_type_stays()
+    declares(outside_effect)
+    server = make_test_server()
+    cases = list_made_types()
+    check_parts(start_kept(server, make_made_type_program(cases)), ["\"passed\": 8, ", "\"problems\": []"])
+    check_kept(server, 8)
+    for case in cases
+        ask_good(server, ["branch", case.name, "main"], "")
+        answer = change_good(server, case.name, "set", String[], combine_texts(["function describe(value::", case.type, ")\n    return 2\nend\n"]))
+        check_parts(answer, [combine_texts(["\"test\": \"test_", case.name, "()\", \"outcome\": \"failed\""]), "\"ran_count\": 1}"])
+    end
+    # Each test makes a `Box`, but that of the symbol.
+    check_parts(start_kept(server, "struct Box{T}\n    value::T\n    is_new::Bool\nend\nfunction wrap(value::T) where {T}\n    return Box{T}(value, true)\nend\n"),
+                ["\"passed\": 8, ", "\"ran_count\": 7}"])
+    end_test_server(server)
+    return true
+end
+
+# The text of the call leaves `T` open, and only the run knows that it is `Float64` or `Int`.
+function test_method_of_type_in_braces_runs_tests_that_select_it()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(start_kept(server, """
+        struct Wrap{T}
+            size::Int
+            item::Vector{T}
+        end
+        function Wrap{T}(value) where {T}
+            return Wrap{T}(1, T[])
+        end
+        function wrap_as(item::Vector{T}, value) where {T}
+            return Wrap{T}(value)
+        end
+        function make_numbers()::Any
+            return [2.5]
+        end
+        function make_counts()::Any
+            return [2]
+        end
+        function get_size(value)
+            return value.size
+        end
+        function test_same()
+            return get_size(wrap_as(make_numbers(), make_numbers())) == 1
+        end
+        function test_other()
+            return get_size(wrap_as(make_counts(), make_numbers())) == 1
+        end
+        """), ["\"passed\": 2, "])
+    check_parts(start_kept(server, "function Wrap{T}(value::Vector{T}) where {T}\n    return Wrap{T}(2, value)\nend\n"),
+                ["\"test\": \"test_same()\", \"outcome\": \"failed\"", "\"ran_count\": 1}"])
+    check_parts(ask_server(server, ["test", "main", "--again"]), ["\"passed\": 1, \"changed\": [], "])
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ the fields
+
+const FOUND_FIELD_PROGRAM = """
+    abstract type Shape end
+    abstract type Round <: Shape end
+    struct Box <: Shape
+        size::Int
+        weight::Int
+    end
+    struct Ring <: Round
+        size::Int
+    end
+    mutable struct Holder
+        item::Shape
+        count::Int
+    end
+    # The two fields `item` take each value together, so the compiler accepts the write in `put_item!`.
+    mutable struct Basket
+        item::Any
+    end
+    function get_size(value)
+        return value.size
+    end
+    function put_item!(holder, item)
+        holder.item = item
+        return 0
+    end
+    function test_box()
+        return get_size(Box(2, 3)) == 2
+    end
+    function test_ring()
+        return get_size(Ring(1)) == 1
+    end
+    function test_put()
+        holder = Holder(Ring(1), 0)
+        put_item!(holder, Box(4, 5))
+        return holder.item isa Box
+    end
+    """
+
+const BOX_WITH_SIZE_FIRST = "    size::Int\n    weight::Int\nend\n"
+
+# `test_box` and `test_ring` read the field `size` by its name, and `test_put` writes the field `item` by its name. A test runs again only when what it found by
+# a name changed, and no code of a method changes.
+function test_results_with_fields_found_by_name()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(start_kept(server, FOUND_FIELD_PROGRAM), ["\"passed\": 3, "])
+    # The two fields have one type, so no code changes, and the name finds the other number.
+    check_tested_edits(server, [TestedEdit(["set"], "struct Box <: Shape\n    weight::Int\n    size::Int\nend\n", "0 1 test_box()"),
+                                TestedEdit(["set"], combine_texts(["struct Box <: Shape\n", BOX_WITH_SIZE_FIRST]), "0 0 "),
+                                TestedEdit(["rename", "Box.size", "width"], "", "0 1 test_box()"),
+                                TestedEdit(["rename", "Box.width", "size"], "", "0 0 "),
+                                # No test has a value of the new struct.
+                                TestedEdit(["set"], "struct Cube <: Shape\n    size::Int\nend\n", "0 0 "),
+                                # Only the write reads the abstract types above `Box`.
+                                TestedEdit(["set"], combine_texts(["struct Box <: Round\n", BOX_WITH_SIZE_FIRST]), "1 1 "),
+                                TestedEdit(["set"], combine_texts(["struct Box\n", BOX_WITH_SIZE_FIRST]), "1 1 test_put()"),
+                                TestedEdit(["set"], combine_texts(["struct Box <: Shape\n", BOX_WITH_SIZE_FIRST]), "0 0 ")])
+    check_kept(server, 3)
+    # After this name, two fields of `Box` have the name `size`, so a use by this name does not say which one it means.
+    check_tested_edits(server, [TestedEdit(["rename", "Box.weight", "size"], "", "0 1 test_box()")])
+    check_parts(ask_server(server, ["test", "main"]), ["\"reason\": \"Box has more than one field size\""])
+    end_test_server(server)
+    return true
+end
+
+# A program where five functions read the field `size` of an `Item` by its number and five others find it by its name. Each one has a test, and `make_item`
+# makes each value.
+function make_field_use_program()::String
+    texts = ["struct Item\n    size::Int\n    weight::Int\nend\nstruct Other\n    size::Int\nend\nfunction make_item(size::Int)\n    return Item(size, 0)\nend\n"]
+    for index in 1:5
+        number = make_number_text(index)
+        push!(texts, combine_texts(["function read_", number, "(item::Item)\n    return item.size + ", number, "\nend\nfunction find_", number, "(item)\n    return item.size === ", number, "\nend\n",
+                                    "function test_read_", number, "()\n    return read_", number, "(make_item(1)) == ", make_number_text(index + 1), "\nend\n",
+                                    "function test_find_", number, "()\n    return find_", number, "(make_item(", number, "))\nend\n"]))
+    end
+    return combine_texts(texts)
+end
+
+# Each function that takes an `Item` as one, `make_item`, and each test, which holds a copy of `make_item`, compile when the struct has another size. The type
+# itself is a slot too.
+function test_edit_of_field_runs_only_its_uses()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(start_kept(server, make_field_use_program()), ["\"passed\": 10, \"problems\": []"])
+    names = "test_find_1() test_find_2() test_find_3() test_find_4() test_find_5()"
+    # A new name of the field compiles nothing, and runs the tests again that found it. The old name gives the old results.
+    check_tested_edits(server, [TestedEdit(["rename", "Item.size", "width"], "", combine_texts(["0 5 ", names])),
+                                TestedEdit(["rename", "Item.width", "size"], "", "0 0 "),
+                                # A new field at the end and one before the others compile no function that finds the field by its name.
+                                TestedEdit(["set"], "struct Item\n    size::Int\n    weight::Int\n    height::Int\nend\nfunction make_item(size::Int)\n    return Item(size, 0, 0)\nend\n", "17 10 "),
+                                TestedEdit(["set"], "struct Item\n    depth::Int\n    size::Int\n    weight::Int\n    height::Int\nend\nfunction make_item(size::Int)\n    return Item(0, size, 0, 0)\nend\n", "17 10 "),
+                                # A new struct with such a field does nothing. When its field has another type, each `item.size` of an open type has the type `Any`.
+                                TestedEdit(["set"], "struct Same\n    size::Int\nend\n", "0 0 "),
+                                TestedEdit(["set"], "struct Wide\n    size::String\nend\n", "10 5 "),
+                                # A use that gets a known struct.
+                                TestedEdit(["set"], "function find_1(item::Item)\n    return item.size === 1\nend\n", "2 1 ")])
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ the abstract types above a struct
+
+# No code of a function has the abstract types above `Box`: the run reads them in the description of the type. `reads` is the body of the function that both
+# tests call. Another supertype runs only the test with a `Box` again, and the old one gives the old results.
+function check_other_supertype(reads::String, outcome::String, difference::String)::Bool
+    server = make_test_server()
+    program = combine_texts(["""
+        abstract type Shape <: Exception end
+        struct Box <: Shape
+            size::Int
+        end
+        struct Circle <: Shape
+            size::Int
+        end
+        function throw_value(value::Exception)
+            throw(value)
+        end
+        function leave(value::Exception)
+            declares(throws, Shape)
+            throw_value(value)
+        end
+        function is_known(value::Exception)
+            return false
+        end
+        function is_known(shape::Shape)
+            return true
+        end
+        function name_shape(shape::Shape)
+            return "a shape"
+        end
+        function test_box()
+            return read_shape(Box(2))
+        end
+        function test_circle()
+            return read_shape(Circle(3))
+        end
+        function read_shape(value::Exception)
+        """, reads, "\nend\n"])
+    check_parts(start_kept(server, program), ["\"passed\": 2, "])
+    answer = start_kept(server, "struct Box <: Exception\n    size::Int\nend\n")
+    check_parts(answer, [combine_texts(["\"passed\": 1, \"problems\": [{\"test\": \"test_box()\", \"outcome\": \"", outcome, "\""]), "\"ran_count\": 1}"])
+    # The answer names the functions that the test used, and no type.
+    if has_text_part(answer, "\"type ")
+        error(answer)
+    end
+    check_parts(ask_server(server, ["explain", "main", "test_box()"]), [combine_texts(["\"first_difference\": {\"call\": \"", difference])])
+    check_parts(start_kept(server, "struct Box <: Shape\n    size::Int\nend\n"), ["\"passed\": 2, ", "\"ran_count\": 0}"])
+    check_kept(server, 2)
+    end_test_server(server)
+    return true
+end
+
+function test_other_supertype_changes_isa()
+    declares(outside_effect)
+    return check_other_supertype("return value isa Shape", "failed", "read_shape(Box(2))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\"")
+end
+
+function test_other_supertype_breaks_declaration()
+    declares(outside_effect)
+    return check_other_supertype("try\n    leave(value)\ncatch\n    return true\nend\nreturn false", "stopped", "leave(Box(2))\"")
+end
+
+function test_other_supertype_changes_selection()
+    declares(outside_effect)
+    return check_other_supertype("return is_known(value)", "failed", "is_known(Box(2))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\"")
+end
+
+function test_other_supertype_changes_hasmethod()
+    declares(outside_effect)
+    return check_other_supertype("return hasmethod(name_shape, Tuple{typeof(value)})", "failed",
+                                 "read_shape(Box(2))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\"")
+end
+
+# No value fits both methods of `combine` until each `Shape` is a `Solid`. The names of the types say so before the edit, and the edit changes no method.
+function test_edit_of_abstract_type_changes_order_of_methods()
+    declares(outside_effect)
+    server = make_test_server()
+    answer = start_kept(server, """
+        abstract type Solid end
+        abstract type Shape end
+        struct Box <: Shape
+            size::Int
+        end
+        function combine(a::Box, b)
+            return 1
+        end
+        function combine(a::Solid, b::Box)
+            return 2
+        end
+        function combine_all(a, b)
+            return combine(a, b)
+        end
+        function test_boxes()
+            return combine_all(Box(1), Box(2)) == 1
+        end
+        """)
+    for round in 1:3
+        check_parts(answer, ["\"passed\": 1"])
+        if has_text_part(answer, "warnings")
+            error(answer)
+        end
+        if round < 3
+            check_parts(start_kept(server, "abstract type Shape <: Solid end\n"), ["for values of the types (Box, Box), and none of them accepts fewer types", "\"passed\": 0"])
+            answer = start_kept(server, "abstract type Shape end\n")
+        end
+    end
+    end_test_server(server)
+    return true
+end

@@ -882,7 +882,7 @@ end
 @testset "an edit of an older program" begin
     """
     Two agents read the same program. The first one makes some edits, and then the request of the second one comes. Return its answer without the number of the
-    program and without the tests, and the new text of the program or of one group.
+    programs and without the tests, and the new text of the program or of one group.
     """
     function ask_late(text, edits, request...; input = "", first_edits = [], group = "")
         with_server(; draw_seed = make_seed_source(1)) do server
@@ -897,7 +897,7 @@ end
             answer.is_good == (new_number != number) || contains(answer.text, "\"changes\": []") || error("a refused request changed the program")
             answer.is_good || contains(answer.text, "\"program\": $number, ") || contains(answer.text, "\"error\"") || error("the answer has no number")
             checked = get_checked_program(server.store, "main")
-            return replace(chomp(answer.text), r"\"program\": \d+, " => "", r", \"tests\": .*" => "}"), (isempty(group) ? write_program(checked) : show_group(checked, group))
+            return replace(chomp(answer.text), r"\"merged\": \{[^}]*\}, " => "", r"\"program\": \d+, " => "", r", \"tests\": .*" => "}"), (isempty(group) ? write_program(checked) : show_group(checked, group))
         end
     end
     edit(arguments...; input = "") = (arguments, input)

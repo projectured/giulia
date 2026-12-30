@@ -241,16 +241,16 @@ static void handle_interrupt(int number, siginfo_t *information, void *context) 
         ask_for_stop();
         set_stop_timer(1000000);
     } else {
-        end_at_interrupt();
+        end_at_signal(number);
     }
     errno = error;
 }
 
-// Ends the process as a `SIGINT` without a handler does, so that a shell knows why.
-void end_at_interrupt(void) {
+// Ends the process as a signal without a handler does, so that a shell knows why. A handler of a signal can call this.
+void end_at_signal(int number) {
     finish_output(true);
-    signal(SIGINT, SIG_DFL);
-    raise(SIGINT);
+    signal(number, SIG_DFL);
+    raise(number);
 }
 
 // From now on, `SIGINT` stops the function that runs. A process that ignores the signal, as one in the background of a shell, still ignores it.
@@ -263,6 +263,78 @@ void take_interrupts(void) {
     sigemptyset(&signals);
     sigaddset(&signals, SIGINT);
     sigprocmask(SIG_UNBLOCK, &signals, NULL);
+}
+
+// The end by `SIGTERM`, which the commands `kill` and `timeout` send.
+//
+// As in Julia, the first one ends the run, and no `catch`, `finally` or `disable_sigint` of the program sees it. Then the functions of `atexit` run, and the process ends with the same
+// signal. A second one ends the process at once. So does the first one when no run is in work.
+//
+// The run ends at its next check or in its next sleep, as at a time limit (`note_time_limit`), and the timer sends the signal again each millisecond until then. A C function without
+// an end never comes to a check, so the signal ends the run itself after `LAST_WAIT`. It does not do this in a search, which always ends. In a write that waits, nobody reads the output any
+// more, and a function of `atexit` that prints would wait too, so the signal ends the process.
+enum { LAST_WAIT = 1 };                 // in seconds
+static volatile int end_signal;         // the number of the signal, or 0
+static volatile bool is_run_open;       // from the start of a run to the end of its functions of `atexit`
+static struct timespec last_wait;       // when the signal ends the run itself
+static timer_t end_timer;
+
+static void set_end_timer(long pause) {
+    struct itimerspec times = {.it_interval = {0, pause}, .it_value = {0, pause}};
+    timer_settime(end_timer, 0, &times, NULL);
+}
+
+static bool is_wait_over(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return now.tv_sec > last_wait.tv_sec || (now.tv_sec == last_wait.tv_sec && now.tv_nsec >= last_wait.tv_nsec);
+}
+
+// Ends the run that a signal asked to end.
+void end_at_asked_signal(void) {
+    is_end_asked = false;
+    end_run(SIGNALLED);
+}
+
+static void handle_end_signal(int number, siginfo_t *information, void *context) {
+    (void)context;
+    int error = errno;
+    bool is_repeated = information->si_code == SI_TIMER;
+    if (is_repeated && !is_end_asked) {
+        set_end_timer(0);
+    } else if (is_repeated && is_wait_over() && !is_searching()) {
+        if (is_running && !is_writing) end_at_asked_signal();
+        end_at_signal(number);
+    } else if (is_repeated) {
+        ask_for_check();
+    } else if (is_run_open && !end_signal) {
+        end_signal = number;
+        clock_gettime(CLOCK_MONOTONIC, &last_wait);
+        last_wait.tv_sec += LAST_WAIT;
+        is_end_asked = true;
+        ask_for_check();
+        set_end_timer(1000000);
+    } else {
+        end_at_signal(number);
+    }
+    errno = error;
+}
+
+// From now on, `SIGTERM` lets the functions of `atexit` run before the process ends. A process that ignores the signal still ignores it.
+void take_end_signal(void) {
+    struct sigaction before, end = {.sa_sigaction = handle_end_signal, .sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART};
+    if (sigaction(SIGTERM, NULL, &before) == 0 && before.sa_handler == SIG_IGN) return;
+    struct sigevent event = {.sigev_notify = SIGEV_SIGNAL, .sigev_signo = SIGTERM};
+    if (timer_create(CLOCK_MONOTONIC, &event, &end_timer) < 0 || sigaction(SIGTERM, &end, NULL) < 0) fail("cannot handle the signals");
+    sigset_t signals;
+    sigemptyset(&signals);
+    sigaddset(&signals, SIGTERM);
+    sigprocmask(SIG_UNBLOCK, &signals, NULL);
+}
+
+// Ends the process with the signal that ended its run, after the functions of `atexit`. Without such a signal, this does nothing.
+void finish_end_signal(void) {
+    if (end_signal) end_at_signal(end_signal);
 }
 
 // Copies of the process keep what this function does.
@@ -305,11 +377,13 @@ void sleep_in_run(int64_t end, struct pollfd *files, int64_t count) {
     finish_output(false);
     int64_t rest = take_time_limit(), start = read_steady_time();
     if (is_time_over) end_run(TIME_OVER);
+    if (is_end_asked) end_at_asked_signal();
     bool is_limited = rest > 0;
     if (is_limited && (end - start) / 1000 > rest) end = start + rest * 1000;
     int64_t pause = end > start ? end - start : 0;
     struct timespec time = {.tv_sec = pause / 1000000000, .tv_nsec = pause % 1000000000};
     if (ppoll(files, count, &time, NULL) < 0 && errno != EINTR) fail("cannot wait for a file");
+    if (is_end_asked) end_at_asked_signal();
     if (!is_limited) return;
     rest -= (read_steady_time() - start) / 1000;
     if (rest <= 0) end_run(TIME_OVER);
@@ -341,6 +415,7 @@ enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot
     call.arguments = arguments;
     call.time_limit = time_limit;
     is_stack_full = false;
+    is_run_open = true;
     start_run(program, &stack);
     prepare_walk(program, (const char *)call.code);
     run_on_stack(enter_function);
@@ -373,11 +448,12 @@ int64_t call_end_functions(bool is_of_last_run) {
         int64_t time_left = call.time_left;
         call.table = call.program->table;                   // an edit of an instance can move it
         restart_after_end(call.table);
+        is_end_asked = false;                               // the signal ended the run before, and not this function
         run_on_stack(enter_end_function);
         if (call.outcome != COMPLETE) {
             int64_t other_code = take_exit_code();
             if (other_code >= 0) code = other_code;
-            else if (call.outcome != TIME_OVER) write_end_fault();
+            else if (call.outcome != TIME_OVER && call.outcome != SIGNALLED) write_end_fault();
         }
         if (!is_limited) continue;
         // The work around a function counts too, because a function can need less time than the timer can measure. The timer also has the time of a sleep.
@@ -387,5 +463,6 @@ int64_t call_end_functions(bool is_of_last_run) {
         if (time_left < call.time_left) call.time_left = time_left;
         if (call.time_left <= 0) call.outcome = TIME_OVER;
     }
+    is_run_open = false;
     return code;
 }
