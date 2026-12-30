@@ -2,7 +2,8 @@
 
 > **Status (2026-12-30):** approved by the owner, with the start of step 1. The owner and the assistant discussed the design on this day, and [section 2](#2-what-is-decided) has the decisions of the owner. All other
 > points are proposals of the assistant, which the owner approved with the plan. The session "Giulia live program copy" has the plan. The start of each later step and each land of code need a word of the owner.
-> **Step 1 has its results** ([section 6.1](#61-the-results-of-step-1)). Its code is a probe on the local branch `program-changes-probe`, and nothing of it is on `main`. Step 2 waits for a word of the owner.
+> **Step 1 has its results** ([section 6.1](#61-the-results-of-step-1)). Its code is a probe on the local branch `program-changes-probe`, and nothing of it is on `main`.
+> **Step 2 started on 2026-12-30** with a word of the owner, before the branch with `run_code` is on `main`.
 
 ## 1. The goal
 
@@ -225,7 +226,7 @@ The change from 413 to 412 follows the same rules. Two things are different from
 
 ## 6. The steps
 
-Each step needs a word of the owner. Step 1 has it.
+Each step needs a word of the owner. Steps 1 and 2 have it.
 
 - [x] **Step 1: a probe with a small program,** on a branch without a land (2026-12-30, [the results](#61-the-results-of-step-1)). A loop runs with a second task that waits, and with cells that hold closures. The versions come from the server, and the process only
   changes between them. *Done when* 1,000 random changes forward and back give the results of a fresh executable of the same version, each case of section 4.3 is refused with the right name, and the plan has the time
