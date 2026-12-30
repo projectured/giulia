@@ -7,10 +7,10 @@ digraph plan_map {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  LE [label="An edit loses no edit\nof another agent\n0 of 4 steps\n(3 are in work)"];
   GA [label="The compiler makes\nless garbage\n1 of 3 steps\n(in work)"];
   JT [label="The tests of Julia\nmeasure the language\n2 of 4 steps\n(step 3 is in work)"];
   NV [label="Names, namespaces\nand versions\n0 of 8 steps\n(step 2 is in work)"];
-  BC [label="A build copies what\ndid not change\n1 of 4 steps\n(2 are done on a branch)"];
   NC [label="New code in a program,\nas with eval\n0 of 6 steps\n(3 are done on a branch)"];
   TC [label="A test makes only\nthe code that it calls\n2 of 4 steps"];
   MX [label="Matrices\n1 of 6 steps\n(step 2 is in work)"];
@@ -45,8 +45,10 @@ digraph plan_map {
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  BC [label="A build copies what\ndid not change\n3 of 4 steps"];
   S7 [label="Stage 7 · the copy between\ntwo stores\n1 of 6 steps"];
   CP [label="The check on all processors\n3 of 5 steps"];
+  CT [label="The converter is\na tool of Giulia\n1 of 5 steps"];
   LO [label="A loop over an array\n1 of 4 steps"];
   SA [label="The processors share the\nanswers of a check\n3 of 5 steps"];
   I [label="New version of a store\n1 of 3 steps\n(step 2 comes later)"];
@@ -76,6 +78,8 @@ digraph plan_map {
   D -> P;
   E -> P;
   P -> M [style=dashed];
+  P -> CT [style=dashed];
+  LE -> NV [style=dashed];
   M -> S6 [style=invis];
   M -> WT [label="step 2"];
   SF -> WT [label="step 1", constraint=false];

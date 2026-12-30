@@ -57,12 +57,15 @@ function is_in_model_part(checked::CheckedProgram, thing, names, groups, reached
     return reached === nothing || thing in reached
 end
 
-"The changes in the forms with the groups: for each group its name with the names of the changed things, or with their number. The changes have the order of the answer."
+"""
+The changes in the forms with the groups: for each group its name with the names of the changed things, or with their number. The changes have the order of the answer. A deleted
+thing that a definition still uses is in no group, and its changes stand in the group with the empty name.
+"""
 function group_model_changes(before::CheckedProgram, after::CheckedProgram, changes, has_names)
     groups = Dict{String,Dict{String,Any}}()
     for (; thing, entry) in changes
-        group = find_model_group(entry["change"] == "removed" ? before : after, thing)
-        found = get!(() -> Dict{String,Any}("group" => show_names(after, group, before.program)), groups, group)
+        group = something(find_model_group(entry["change"] == "removed" ? before : after, thing), "")
+        found = get!(() -> Dict{String,Any}("group" => isempty(group) ? "" : show_names(after, group, before.program)), groups, group)
         found[entry["change"]] = has_names ? push!(get(found, entry["change"], []), entry["slot"]) : get(found, entry["change"], 0) + 1
     end
     return [groups[number] for number in sort!(collect(keys(groups)); by = number -> (groups[number]["group"], number))]

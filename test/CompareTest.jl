@@ -1,8 +1,9 @@
 # The answers of `compare` in the server in the language: which changes an agent selects, the names and the counts in each group, and the form that fits.
 
 using Giulia: ANSWER_LIMIT
+using Random: MersenneTwister
 
-load_helpers("InstanceUse", "NewServerUse")
+load_helpers("ComparedPart", "InstanceUse", "NewServerUse", "ServerUse")
 
 # `print_bill` reaches a constant, a field, both methods of `round_price`, and a method that only its own operator calls. `main.gl` has functions that it does not reach.
 const BILL = """
@@ -150,6 +151,24 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
                 @test ask("compare", "main", "agent-a", words...) == chomp(Giulia.write_usage("compare"))
             end
             @test ask("compare", "main", "--names") == chomp(Giulia.write_usage("compare"))
+        end
+    end
+
+    # Both branches deleted the constant `PRICE`, which `compute_line` still uses, and one of them gave it another name before. The changed name is in no group.
+    @testset "the model of a part of the changes knows a change in no group" begin
+        mktempdir() do folder
+            with_server(; draw_seed = () -> UInt64(7)) do server
+                with_new_server(folder; seed = 7) do send
+                    for (words, input) in (("set", "main", "--whole") => BILL, ("branch", "agent-a", "main") => "", ("branch", "agent-b", "main") => "", ("delete", "agent-a", "PRICE") => "",
+                                           ("rename", "agent-b", "PRICE", "COST") => "", ("delete", "agent-b", "COST") => "")
+                        @test ask_server(server, words...; input).is_good && first(send(words...; input)) == 0
+                    end
+                    groups = read_json(last(send("compare", "agent-a", "agent-b", "--names")))["groups"]
+                    @test length(groups) == 1 && groups[1]["group"] == "" && length(groups[1]["renamed"]) == 1
+                    parts = [compare_random_part(MersenneTwister(seed), server, folder, "agent-a", "agent-b", checked -> ["compute_line"]) for seed in 1:8]
+                    @test sum(part.changes for part in parts) > 0 && all(part -> part.different == 0, parts)
+                end
+            end
         end
     end
 
