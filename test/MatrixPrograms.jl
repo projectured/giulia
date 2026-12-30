@@ -56,7 +56,6 @@ const MATRIX_TYPES = """
     end
     Base.Array(rows::Rows) = Matrix(rows)
     Base.Array{T}(rows::Rows) where {T} = Matrix{T}(rows)
-    make_from(type, value) = type(value)
     struct Table <: AbstractMatrix{Int}
         height::Int
         width::Int

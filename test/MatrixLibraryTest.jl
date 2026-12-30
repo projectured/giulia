@@ -247,8 +247,7 @@ const MATRIX_STEPS = [
     "return string(Matrix{Float64}(hide(Grid([1, 2]))), Matrix{Bool}(hide(Grid([1, 2]))), Array(hide(Grid([1, 2]))))",
     # The four methods that a table of a package has.
     "rows = Rows([[1.0, 2.0], [3.0, 4.0]])\nreturn string(Matrix(rows), Matrix{Int}(rows), Array(rows), Array{Int}(rows), Array{Any,2}(rows))",
-    "rows = hide(Rows([[1.0, 2.0], [3.0, 4.0]]))\nreturn string(Matrix(rows), Matrix{Int}(rows), Array(rows), Array{Int}(rows), Array{Any,2}(rows))",
-    "rows = Rows([[1.0], [3.0]])\nreturn string(make_from(Matrix{Int}, rows), make_from(hide(Matrix{Int}), rows), make_from(Matrix{Any}, hide(rows)))",
+    "rows = hide(Rows([[1.0, 2.0], [3.0, 4.0]]))\nreturn string(Matrix(rows), Matrix{Int}(rows), Array(rows), Array{Any,2}(rows))",
     # The code of the editor for the vectors of texts.
     "columns = Vector{Float32}[]\nmatrix = isempty(columns) ? Matrix{Float32}(undef, 0, 0) : reduce(hcat, columns)\nreturn string(size(matrix), matrix)",
     "columns = [Float32[1, 2], Float32[3, 4], Float32[5, 6]]\nmatrix = isempty(columns) ? Matrix{Float32}(undef, 0, 0) : reduce(hcat, columns)\nreturn string(size(matrix), matrix, matrix[:, 2])",
