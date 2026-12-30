@@ -976,15 +976,22 @@ function check_default_methods!(checker::FunctionChecker, tree::Node)
     end
 end
 
-# Add a variable with its whole type. When the last pass knew more values of it, it has their type. Return its place.
+# Add a variable with its whole type. When the last pass knew more values of it, it has their type too. The type of this pass can be the larger one: that of a loop variable grows with the
+# type of the items. Return its place.
 function add_variable!(checker::FunctionChecker, name::Int, type::Int)
     index = length(checker.variables) + 1
     whole = type
     if name != 0
         push!(checker.named_variables, index)
         place = length(checker.named_variables)
-        if place <= length(checker.known_types) && checker.known_types[place] != 0
+        if place <= length(checker.known_types) && checker.known_types[place] != 0 && checker.known_types[place] != type
             whole = checker.known_types[place]
+            if type != 0
+                whole = join_value_types(checker, whole, type)
+            end
+            if whole == 0
+                whole = type                 # the two types have an error where the variable gets its other value
+            end
         end
     end
     push!(checker.variables, name)

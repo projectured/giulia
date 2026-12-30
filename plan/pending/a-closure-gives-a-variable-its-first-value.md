@@ -1,9 +1,9 @@
-# A closure gives a variable its first value
+# A closure gives a variable its first value, and three more faults of variables
 
-> **Status (2026-12-30):** two repairs on the branch `first-value-from-a-closure`. The user approved the repair of fault 421 (22:13 UTC) and of fault 422 (22:17 UTC), both on this branch. The land needs a
-> word of its own.
+> **Status (2026-12-31):** the repairs of the faults 421, 422 and 425 stand on the branch `first-value-from-a-closure`. The user approved each repair on this branch: 421 on 2026-12-30 at 22:13 UTC, 422 at
+> 22:17, 424 at 22:58 and 425 at 23:11. At 23:13, the user agreed with way A for fault 423, which is decision 350. The land needs a word of its own.
 
-## 1. The two faults
+## 1. The faults
 
 **Fault 421: the compiler stops when a closure gives a variable its first value.** This function is correct in Julia:
 
@@ -36,6 +36,21 @@ end
 
 The reader refuses `i = 3` there since 2026-12-25 ([the rule](a-program-keeps-the-simple-forms-of-julia.md)). It did not refuse `catch i`, which also gives `i` a value.
 
+**Fault 425: a loop variable keeps the type that the items had first.** The program then reads a memory address as a number, and no message says so:
+
+```julia
+items = [1]
+for turn in 1:2
+    for item in items
+        show(item isa Int)                    # Julia: true, false. main: true, true
+    end
+    items = hide(["a"])                       # `hide(value)::Any` gives its value back
+end
+```
+
+The same happens with a pair `(number, name)`, with the variable of a list from a rule, with an array of a struct, and when the element of a list changes its own variable, also by `catch item`. The last form came
+first as a part of fault 405.
+
 ## 2. What the repairs do, and what they do not
 
 | The program | Before | After |
@@ -47,6 +62,8 @@ The reader refuses `i = 3` there since 2026-12-25 ([the rule](a-program-keeps-th
 | `catch i` in a loop where `i` is not the last variable | A wrong value. | The error that `i = 3` has there. |
 | `local i` or `let i` in the block of such a loop, and then `i = 3` or `catch i` | An error with no reason. | The code runs. The block has a variable of its own. |
 | `_ = value` in `for _ in items, j in 1:2` | An error with no reason. | The code runs. No program can read `_`. |
+| The items of a loop or of a list get another type later in the function. | A wrong value, or the end of the process. | The value of Julia. |
+| Such a loop variable also gets a value whose type has no common type with the items. | A wrong type. | The error `m is Union{Float64,Int}, pick(Any) gives Union{Int,String}; give the new value another name`, as for each variable. |
 
 **The function `download` of HTTP stays refused.** It writes `local file`, gives `file` a value in a `do` block, and returns `file` behind the block. This is the fourth row. The installed packages have one
 place of this form in 31 packages, and ProjecturEd has none. The question whether a program can read such a variable is open, and nothing waits for it.
@@ -58,10 +75,21 @@ place of this form in 31 packages, and ProjecturEd has none. The question whethe
 - When a pass ends and the box still has no type, no code that can run gives it a value. `open_empty_boxes!` gives it the type `Any`, and the check runs one more time.
 - A function that compiles on `main` has no variable of this kind, so it needs no more passes.
 
-## 4. The steps
+## 4. How the repair of 425 works
+
+- The check goes through a function again when the type of a variable grew. In the next pass, `add_variable!` starts each variable with the type that the last pass found.
+- For the variable of a loop, the caller also gives a type: that of the items in this pass. `add_variable!` took the old type and dropped this one. Now it joins both, as each other place of the check does.
+- When the two types have no common type, the variable takes the one of this pass. The place where the variable gets its other value then has the error. Of 1,904 made functions, two pairs of types were of this kind.
+- A function whose variables keep their types gets the same code as before. In the library (2,184 functions), the compiler (4,403) and four test programs (696), no variable gets a larger type. In the converted editor (38,328),
+  one function has such a variable.
+
+## 5. The steps
 
 - [x] The repair of 421 with its tests: `CheckerTest.gl` (the types and the errors), `ClosureTest.jl` (ten functions with the values of Julia, in both forms of the machine code).
 - [x] The repair of 422 with its tests: `ReaderTest.gl` (the refused and the accepted forms), `SimpleFormTest.jl` (the values of Julia).
+- [x] The repair of 425 with its tests: `VariableTypeTest.jl` (seven forms with eight pairs of types each, and arrays of a struct, in both forms of the machine code; the error of two types with nothing in common).
+- [ ] The repair of 424.
+- [ ] The refusal of 423 (decision 350).
 - [ ] The near tests, and random functions beside Julia.
 - [ ] Raise the branch to `main` after the land of `language-repairs`, which changes the same part of the check. Then the seed and the exact run, at the word of the coordinator.
 - [ ] The land, after a word of the user.
