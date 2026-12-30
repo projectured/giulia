@@ -36,6 +36,10 @@ struct TCPSocket₉₁₃₇ <: LibuvStream
     end
 end
 
+function eachline₆₈₄₀(stream::TCPSocket; keep::Bool = false)::EachLine{TCPSocket}
+    return EachLine(stream, () -> nothing, keep)
+end
+
 function Base.show(io::IO, stream::TCPSocket)
     print(io, "TCPSocket(", describe_state(stream.state), ")")
 end

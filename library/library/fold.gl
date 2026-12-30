@@ -5,8 +5,9 @@ function foldl₈₃₁₄(join::F, items::A; init = use_first_item)::Any where 
         A<:Union{AbstractVector,Tuple}}
     if init !== use_first_item
         return fold_part(join, items, 1, length(items), init)
+    elseif length(items) == 0
+        return fold_empty(join, items)
     end
-    check_not_empty(length(items))
     return fold_part(join, items, 2, length(items), items[1])
 end
 
@@ -25,8 +26,9 @@ function foldr₈₃₁₆(join::F, items::A; init = use_first_item)::Any where 
         A<:Union{AbstractVector,Tuple}}
     if init !== use_first_item
         return fold_back(join, items, length(items), init)
+    elseif length(items) == 0
+        return fold_empty(join, items)
     end
-    check_not_empty(length(items))
     return fold_back(join, items, length(items) - 1, items[length(items)])
 end
 
@@ -45,8 +47,9 @@ end
 function reduce₈₃₁₈(join::F, items::A; init = use_first_item)::Any where {F, A<:AbstractVector}
     if init !== use_first_item
         return fold_part(join, items, 1, length(items), init)
+    elseif length(items) == 0
+        return fold_empty(join, items)
     end
-    check_not_empty(length(items))
     return fold_halves(join, items, 1, length(items))
 end
 
@@ -61,4 +64,199 @@ function fold_halves₈₃₁₉(join::F, items::A, first::Int, last::Int)::Any 
                     fold_halves(join, items, middle + 1, last))
     end
     return fold_part(join, items, first + 1, last, items[first])
+end
+
+# Join the results of a function for the items, in the order of `reduce`.
+function mapreduce₉₆₃₆(change::C, join::F, items::A; init = use_first_item)::Any where {C, F,
+        A<:Union{AbstractVector,Tuple}}
+    if init !== use_first_item
+        return fold_changed(change, join, items, 1, length(items), init)
+    elseif length(items) == 0
+        return fold_no_items(change, join, items)
+    end
+    return fold_changed_halves(change, join, items, 1, length(items))
+end
+
+function fold_changed₉₆₃₇(change::C, join::F, items::A, first::Int, last::Int, start)::Any where {C,
+        F, A<:Union{AbstractVector,Tuple}}
+    total = start
+    for place in first:last
+        total = join(total, change(items[place]))
+    end
+    return total
+end
+
+function fold_changed_halves₉₆₃₈(change::C, join::F, items::A, first::Int, last::Int)::Any where {C,
+        F, A<:Union{AbstractVector,Tuple}}
+    if last - first >= 1024 && items isa AbstractVector
+        middle = first + (last - first) ÷ 2
+        return join(fold_changed_halves(change, join, items, first, middle),
+                    fold_changed_halves(change, join, items, middle + 1, last))
+    end
+    return fold_changed(change, join, items, first + 1, last, change(items[first]))
+end
+
+# The items of each other value that a `for` loop takes, from the first one to the last one.
+function mapreduce₉₆₃₆(change::C, join::F, items::I; init = use_first_item)::Any where {C, F, I}
+    total = init
+    is_empty = init === use_first_item
+    for item in items
+        if is_empty
+            total = change(item)
+            is_empty = false
+        else
+            total = join(total, change(item))
+        end
+    end
+    if is_empty
+        return fold_no_items(change, join, items)
+    end
+    return total
+end
+
+function reduce₈₃₁₈(join::F, items::I; init = use_first_item)::Any where {F, I}
+    return fold_loop(join, items, init)
+end
+
+function foldl₈₃₁₄(join::F, items::I; init = use_first_item)::Any where {F, I}
+    return fold_loop(join, items, init)
+end
+
+# The loop of `mapreduce` without a function for the items. A call with `identity` for an item of an open type needs the code that prints each exception, which makes an executable larger.
+function fold_loop₉₆₃₉(join::F, items::I, init)::Any where {F, I}
+    total = init
+    is_empty = init === use_first_item
+    for item in items
+        if is_empty
+            total = item
+            is_empty = false
+        else
+            total = join(total, item)
+        end
+    end
+    if is_empty
+        return fold_empty(join, items)
+    end
+    return total
+end
+
+# The result for a collection without items, as in Julia: a value that changes nothing in the join, where Julia names one for the type of the items. A tuple without items has no such type.
+# For each other collection, this type is `Any`, because the code for a value of an open type would need each method of `eltype`.
+function fold_empty₉₆₄₀(join::F, items::A)::Any where {F, T, A<:AbstractVector{T}}
+    return reduce_empty(join, T)
+end
+
+function fold_empty₉₆₄₀(join::F, items::S)::Any where {F, T, S<:AbstractSet{T}}
+    return reduce_empty(join, T)
+end
+
+function fold_empty₉₆₄₀(join::F, values::ValueIterator{D})::Any where {F, K, V,
+        D<:AbstractDict{K,V}}
+    return reduce_empty(join, V)
+end
+
+function fold_empty₉₆₄₀(join::F, text::S)::Any where {F, S<:AbstractString}
+    return reduce_empty(join, Char)
+end
+
+function fold_empty₉₆₄₀(join::F, items::Tuple)::Any where {F}
+    check_not_empty(0)
+    return nothing
+end
+
+function fold_empty₉₆₄₀(join::F, items::I)::Any where {F, I}
+    return reduce_empty(join, Any)
+end
+
+# The same for the results of a function. Julia has a result for `mapreduce(abs, max, items)` only when the items are a list.
+function fold_no_items₉₆₄₁(change::C, join::F, items::A)::Any where {C, F, T, A<:AbstractVector{T}}
+    return mapreduce_empty(change, join, T)
+end
+
+function fold_no_items₉₆₄₁(change::C, join::F, items::S)::Any where {C, F, T, S<:AbstractSet{T}}
+    if join isa typeof(max)
+        check_not_empty(0)
+    end
+    return mapreduce_empty(change, join, T)
+end
+
+function fold_no_items₉₆₄₁(change::C, join::F, values::ValueIterator{D})::Any where {C, F, K, V,
+        D<:AbstractDict{K,V}}
+    if join isa typeof(max)
+        check_not_empty(0)
+    end
+    return mapreduce_empty(change, join, V)
+end
+
+function fold_no_items₉₆₄₁(change::C, join::F, items::Tuple)::Any where {C, F}
+    check_not_empty(0)
+    return nothing
+end
+
+function fold_no_items₉₆₄₁(change::C, join::F, items::I)::Any where {C, F, I}
+    if join isa typeof(max)
+        check_not_empty(0)
+    end
+    return mapreduce_empty(change, join, Any)
+end
+
+function reduce_empty₉₆₄₂(join::F, ::Type{T}) where {F, T}
+    check_not_empty(0)
+    return nothing
+end
+
+function reduce_empty₉₆₄₂(join::typeof(+), ::Type{T}) where {T}
+    return find_exact_zero(T)
+end
+
+function reduce_empty₉₆₄₂(join::typeof(+), ::Type{Bool})::Int
+    return 0
+end
+
+function reduce_empty₉₆₄₂(join::typeof(*), ::Type{T}) where {T<:Union{AbstractString,Number}}
+    return one(T)
+end
+
+function reduce_empty₉₆₄₂(join::typeof(*), kind::Type)
+    return one(kind)
+end
+
+function reduce_empty₉₆₄₂(join::typeof(*), ::Type{Char})::String
+    return ""
+end
+
+function reduce_empty₉₆₄₂(join::typeof(&), ::Type{Bool})::Bool
+    return true
+end
+
+function reduce_empty₉₆₄₂(join::typeof(|), ::Type{Bool})::Bool
+    return false
+end
+
+function mapreduce_empty₉₆₄₃(change::C, join::F, ::Type{T}) where {C, F, T}
+    check_not_empty(0)
+    return nothing
+end
+
+function mapreduce_empty₉₆₄₃(change::typeof(identity), join::F, ::Type{T}) where {F, T}
+    return reduce_empty(join, T)
+end
+
+# `abs` and `abs2` change none of the values 0, 1, `true` and `false`, so these methods do not call them.
+function mapreduce_empty₉₆₄₃(change::C, join::F,
+                             ::Type{T}) where {C<:Union{typeof(abs2),typeof(abs)}, F, T}
+    return reduce_empty(join, T)
+end
+
+function mapreduce_empty₉₆₄₃(change::C, join::typeof(max),
+                             ::Type{T}) where {C<:Union{typeof(abs2),typeof(abs)}, T}
+    return find_exact_zero(T)
+end
+
+# The empty text is the value for a join of texts, and it has no `abs`.
+function mapreduce_empty₉₆₄₃(change::C, join::typeof(*),
+                             ::Type{T}) where {C<:Union{typeof(abs2),typeof(abs)},
+                                               T<:Union{AbstractString,Char}}
+    text::Any = ""
+    return change(text)
 end

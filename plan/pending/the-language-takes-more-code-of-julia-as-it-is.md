@@ -703,8 +703,10 @@ end
     - the type of a value for a captured variable with an open type, as in `held = Counter(1)` inside the closure;
     - the type of a default value, as in `(x, y = Counter(1)) -> y`.
 
-    The local branch `closure-walk` has an unfinished start with the first of the four. With it, the three other forms still miss their error. These types can not go into `value_slots`, because
-    `find_obstacles` in `src/Program.jl` then blocks functions that can run.
+    A start with only the first of the four worked for that form, and the three other forms still missed their error. It had three parts: `list_closure_answers` in `compiler/ClosureCheck.gl` wrote the type that
+    the calls of a closure give into the answer about this closure (`ASK_CLOSURE`), except `Nothing`, `Any`, `String`, a plain type and a type that is not known; `list_reached_slots!` in `server/StoreWrite.gl`
+    followed the slot of this type; and `find_leading_kind` gave 0 for the type of a closure, so that the walk stopped there. The types of the other three forms need a place of their own in the answer.
+    They can not go into `value_slots`, because `find_obstacles` in `src/Program.jl` then blocks functions that can run.
 - **`ListPartTest` is two files.** It needed 98 % of its limit before this step and 100 % after it. `FlagListTest` has the last three of its tests, and no check went away.
 
 **What the programs with each type at each place found** (fault 258), on 2026-12-27 and 2026-12-28. Two sets of small programs, 16,240 together, have 28 types of a place, 20 kinds of a place, and values of 28 types. The pair refused 783 of them that `main` accepts.
@@ -1170,7 +1172,17 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - [x] *Five functions for a server that answers through HTTP* (2026-12-30, branch `semaphore-and-flush`): `Semaphore`, `acquire`, `release`, `flush` for each `IO`, and `bytesavailable` of an `IOBuffer`. They are two of the 19 causes in the list of the HTTP package, which the owner approved as the limit of this work.
     - `Semaphore` stands on `LockedCondition`, as in Julia on `Threads.Condition`, so a waiting task gets its permit in the order of Julia. The random comparison `tasks` has it as one more kind of statement.
     - `flush` of an `IOContext` throws an exception. The library can not read the output inside, and a call that does nothing leaves a text for `stdout` in its buffer. A method in the compiler could reach it. That needs a new seed, and no program needs it yet.
-    - A range of two bytes, such as `UInt8('A'):UInt8('Z')`, is the third cause for the library. It gets a branch of its own, because another branch changes the same file.
+    - The third cause for the library is a range of two bytes, which the next point describes.
+  - [x] *A range of two bytes*, such as `UInt8('A'):UInt8('Z')` (2026-12-30, branch `byte-range`). It is one of the 19 causes in the list of the HTTP package, which the owner approved as the limit of this work.
+    - `UInt8` has methods of its own beside those of `Int32`. Methods for both types with `where {T<:Union{Int32,UInt8}, R<:AbstractUnitRange{T}}` stop each call whose types only the run knows, because their bodies use `T`.
+    - `item in range` compares with the two ends, for `Int32` too. Before, it went through all items.
+    - Julia takes the sum of a range from its ends, so `sum(0x02:0x04)` is an `Int`. The sum for each list gave a `UInt64`. The comparison of 180 calls with stock Julia found this case, and also that of `sum(x for x in 0x02:0x04)`.
+    - So `sum` of a unit range of `Int`, `Int32` or `UInt8` takes the start and the length, with the formula of Julia. `sum(1:n)` needs no loop now.
+    - `sort`, `unique`, `reverse`, `view` and a part of the range give an array, as for `Int32`. The guide has this difference already.
+  - [x] *`isodd` and `iseven` for each type of a whole number* (2026-12-30, branch `byte-range`, the owner said yes on the same day). Both took only an `Int`, so `any(isodd, bytes)` stopped with a `MethodError` in the run. One more method for each takes the other eight types, also `Bool`.
+    Its body uses no type parameter, so it also takes a value whose type only the run knows. A float is still an error, and Julia takes it. No program needs it yet.
+  - [x] *`eachline` of a connection, of the end of a pipe and of a `Pipe` in an instance* (2026-12-30, branch `byte-range`, the owner said yes on the same day). In a function that does not know the type of its stream, the loop needs a type such as `EachLine{TCPSocket}`. An instance makes no type that no text names, so the request stopped.
+    Each of the three types has a method of its own now, and its result names the type. `Process` has had one since step 4 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md).
   - *What the tests of the platform and the whole editor name as missing* (2026-12-27, two counts of the converter). The owner did not decide yet which of them the library gets:
 
     | Function | Tests of the platform that stop because of it, of 1,474 |
@@ -1279,7 +1291,7 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     | the limit of the time, which only a test and a function of a server have | no: the limit ends the run and its actions, which have only the time that the run left. An instance that stops gives them the time of a new request. |
     | the limit of the memory of a test | yes, because this is the end by an error |
     | `SIGHUP`, `SIGKILL`, a crash of C, or `exit` of C | no |
-    | `SIGTERM` | no, and this differs from Julia, which runs them. The repair is small, but it is no part of this step. |
+    | `SIGTERM` | yes, as in Julia. This came later, on 2026-12-30 ([decision 301](../../documentation/design/architecture-decisions.md#301-the-run-process-calls-the-actions-of-atexit-after-the-end-of-the-run)). |
 
     *The way:* the run process keeps a list of tasks that did not start, `Base._wait2(nothing, task)`, which is a third form of a function that exists. It calls their functions in the first task after the run ended. So an action can wait, and the other tasks go on then.
     A test must declare `outside_effect` before it can call `exit`, as for each other effect outside of the program.

@@ -608,6 +608,10 @@ function test_language_run_methods_without_value()
     return run_methods_without_value("") == "a box, 453, a box, a shape, 125, five5, a circle, there is no frame for this value"
 end
 
+function test_language_run_pairs_with_nothing()
+    return run_pairs_with_nothing("") == "4, 31, no span, nothing, 3, 21"
+end
+
 function test_language_run_without_dead_code()
     return find_wrong_case(run_without_dead_code, [
         LanguageCase("", "start, ; finally", ""),

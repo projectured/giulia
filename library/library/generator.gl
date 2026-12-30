@@ -156,33 +156,10 @@ function Base.in(item::X, rule::R)::Bool where {X, R<:ComputedItems}
     return false
 end
 
-function any₆₈₇₃(rule::R)::Bool where {R<:ComputedItems}
-    return any(identity, rule)
-end
-
-function any₆₈₇₃(test::F, rule::R)::Bool where {F, R<:ComputedItems}
-    for item in rule
-        if test(item)
-            return true
-        end
-    end
-    return false
-end
-
-function all₇₁₈₂(rule::R)::Bool where {R<:ComputedItems}
-    return all(identity, rule)
-end
-
-function all₇₁₈₂(test::F, rule::R)::Bool where {F, R<:ComputedItems}
-    for item in rule
-        test(item) || return false
-    end
-    return true
-end
-
 # ------------------------------------------------------------------------------------------------------------------------------ one value
 #
-# Join the results of a function for the items to one value, from the first one to the last one. `init` comes before them, and it is the value of a rule without items.
+# Join the results of a function for the items to one value, from the first one to the last one. `init` comes before them, and it is the value of a rule without items. `any`, `all`, `count` and
+# `mapreduce` have one method for each value that a loop takes.
 function fold_rule₉₄₅₈(join::F, measure::G, rule::R, init)::Any where {F, G, R}
     if init === use_first_item
         next = iterate(rule)
@@ -241,6 +218,18 @@ function sum₈₂₆₅(rule::R; init = use_first_item)::Any where {R<:Computed
     return add_results(identity, rule, init)
 end
 
+# `(x for x in range)` gives the items of the range themselves, so its sum is that of the range, as in Julia.
+function sum₈₂₆₅(rule::Generator{I,typeof(identity)};
+                 init = use_first_item)::Any where {T<:Union{Int,Int32,UInt8},
+        I<:AbstractUnitRange{T}}
+    if isempty(rule.iter)
+        return add_results(identity, rule, init)
+    elseif init === use_first_item
+        return sum(rule.iter)
+    end
+    return init + sum(rule.iter)
+end
+
 function sum₈₂₆₅(change::F, rule::R; init = use_first_item)::Any where {F, R<:ComputedItems}
     return add_results(change, rule, init)
 end
@@ -284,22 +273,6 @@ end
 # Julia has the type of the items of a tuple from its type. Here the parts give it, and an empty tuple gives no type.
 function add_nothing₉₄₆₂(items::T)::Any where {T<:Tuple}
     return find_zero(eltype([item for item in items]))
-end
-
-# The number of the items that are `true`.
-function count₈₃₀₄(rule::R)::Int where {R<:ComputedItems}
-    return count(identity, rule)
-end
-
-# The number of the items for which the test is `true`.
-function count₈₃₀₄(test::F, rule::R)::Int where {F, R<:ComputedItems}
-    total = 0
-    for item in rule
-        if test(item)
-            total = total + 1
-        end
-    end
-    return total
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ a set and a dictionary

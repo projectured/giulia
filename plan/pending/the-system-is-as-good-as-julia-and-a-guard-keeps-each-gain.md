@@ -977,6 +977,15 @@ that landed made the exact run. The session that keeps the order of the lands as
 - **The time:** 70 s from its start to its end on 4 cores without a compile of the package, and 44 s on 8 cores with the form before.
 - **The counter chooses the processors by its process number.** With the first ones for each command, all servers of a job with 8 cores would use the same 4.
 - **The gain is the wait:** a session can make the exact run before its turn, beside the checks of the branch that lands.
+- **The four rows `from the edit to its results` have one processor since 2026-12-30,** with the word of the owner. 19 of 120 single edits of one commit were 5.97 million instructions higher or lower than the others. One rule gives all values:
+  48.0 million for the request in the large program, 2.4 million for each compile process that starts, and 5.9 million for each one that gets a function. With 4 processors, three processes start, and one, two or three get a function. The
+  five edits of a row, in millions of instructions:
+
+  | Row | 4 processors | 1 processor |
+  |---|---|---|
+  | all others reach `wrap` | 56.8, 62.8, 63.0, 57.1, 63.3 | 46.0, 46.1, 46.3, 46.3, 46.5 |
+  | no other reaches `wrap` | 67.1, 72.9, 66.8, 66.9, 67.0 | 56.3, 56.2, 56.2, 56.2, 56.2 |
+  | `advance` reaches all | 276.0, 276.0, 270.1, 276.1, 270.0 | 265.3, 265.2, 265.3, 265.3, 265.3 |
 
 ## 20. What the probes for step 7 found
 
@@ -1361,9 +1370,8 @@ loop, we should think about that". The points below are proposals of the assista
 - [x] The towers of Hanoi in the measures, against Julia and against C, ([section 23.7](#237-the-towers-of-hanoi-in-the-measures)).
 - [x] The read of a page in the `while` loops: not built. **The owner, 2026-12-24:** the count stays ([section 23.8](#238-a-fault-in-the-design-of-the-read-and-other-forms)).
 - [x] The probe of the notes about writes and reads ([section 23.9](#239-the-probe-of-the-notes-about-writes-and-reads)). It changed nothing in the product.
-- [ ] An edit that joins cycles of calls solves the new cycle one time ([section 23.10](#2310-an-edit-that-joins-cycles-of-calls)). **The owner, 2026-12-25:** "Yes, land and push".
-- [ ] The notes in the product, now on the branch `write-notes-again` with two repairs ([section 23.11](#2311-the-notes-come-back)). **The owner, 2026-12-24:** "I agree". Built and tested; the new seed, the exact measures and
-  the land are open, and the land needs an own yes.
+- [x] An edit that joins cycles of calls solves the new cycle one time ([section 23.10](#2310-an-edit-that-joins-cycles-of-calls)). **The owner, 2026-12-25:** "Yes, land and push". On `main` since 2026-12-29 (8cba3b03f).
+- [x] The notes in the product, with two repairs ([section 23.11](#2311-the-notes-come-back)). **The owner, 2026-12-24:** "I agree", and later "Yes, I approve the land". On `main` (35abd24f, 45e9f445).
 
 **The owner, 2026-12-23,** after the results: "Yes to both". So `buffer-and-native` lands with new records for native code and with the three rows above 2 % of section 23.4, and the read of a page follows after this
 land.
@@ -1846,7 +1854,7 @@ some more pages of 4 kB moves it. Eight runs on each side in turn, with the valu
 | `main` | 128 | 240 kB | 240.8 kB | 1 | 264 kB |
 | Branch | 128 | 240 kB | 240.8 kB | 1 | 268 kB |
 
-The median of the 16 processes would be a better measure than the largest one. This is a proposal, and nothing changes it yet.
+**The row takes the median of the 16 processes since 2026-12-30,** as the owner approved on that day. Before, it took the largest one. The history of the row still has the least and the largest value.
 
 **The JSON editor gains 1.0 % of the instructions of 1,000 keys, and nothing that the time shows.** One text of the converted editor (38c3d160c916d354), compiled by both compilers with 4 processors, and two runs of each in turn:
 

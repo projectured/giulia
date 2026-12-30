@@ -145,8 +145,13 @@ static void write_made_key(const MadeType *type, TypeKey *key) {
 // Adds a row for each made type to the record of a test: 0 in the place of the slot, the number of the type and the words of `write_made_key`. Each type in these words has the words of
 // `write_type_words`, and a type that stands in another one has the row before it. So the server can name a made type in the rows of the selections. This is for the time after the test, when
 // no fault can end the run: a record without room for a type counts as one that can not name it.
+//
+// The server describes each type of the record again at each request that asks whether the result still holds, and the time grows with the bytes of the names: `Two{T,T}` in itself 20
+// times has names of many MB. So a run with more bytes than `KEPT_NAME_LIMIT` has no record, and the test runs again.
 void record_made_types(void) {
     static TypeKey key;
+    if (made_name_bytes > KEPT_NAME_LIMIT) has_unnamed = true;
+    if (has_unnamed) return;
     for (int64_t index = 0; index < made_count; index++) {
         write_made_key(&made_types[index], &key);
         int64_t form = key.words[0], start = form == KEY_BRACES ? 2 : form == KEY_NAMED_TUPLE ? 3 + (key.words[2] + 7) / 8 : 1;
@@ -1211,28 +1216,33 @@ static KeptTypes *kept_types;
 
 // The types that a selection found for the type parameters of the method that wins: 0 for one without a type. The code of the method reads the list as long as
 // it runs, and a closure of the method can live longer, so the list stays until the process ends. The same types have one list, because two closures with other lists
-// are not the same value for `===`. `method` is the word after the entry of the method. When a type parameter stands for a tuple in the place of an open type, the list also keeps what
-// `complete_selected_types` needs, and its address has the mark.
-static const int64_t *keep_selected_types(char **table, const int64_t *method, const int64_t *types, int64_t count) {
+// are not the same value for `===`. `method` is the word after the entry of the method. When a type parameter stands for a tuple in the place of an open type, or for a union with such a tuple, the list also keeps what
+// `complete_selected_types` needs, and its address has the mark. `values` is that of `fits_method`.
+static const int64_t *keep_selected_types(char **table, const int64_t *method, const int64_t *types, int64_t count, const char *const *values) {
     TypeSet found[PARAMETER_LIMIT] = {0};
-    fits_method(table, method, types, count, NULL, found, NULL);
+    bool needs_parts;                   // the selection of the method found that it fits
+    fits_method(table, method, types, count, values, NULL, found, &needs_parts);
     int64_t selected[PARAMETER_LIMIT] = {0};
+    bool has_tuple = false;
     for (int64_t index = 0; index < method[0]; index++) {
         if (found[index].count == 1 && is_part_value(found[index].types[0])) {
             selected[index] = found[index].types[0];        // the value in the braces of a `Val`
             continue;
         }
         FormTypes members = {0};
-        for (int64_t place = 0; place < found[index].count; place++) add_form_type(&members, false, llabs(found[index].types[place]));
+        for (int64_t place = 0; place < found[index].count; place++) {
+            int64_t type = get_member_type(found[index].types[place]);
+            has_tuple |= found[index].types[place] < 0;
+            bool is_known = false;
+            for (int64_t other = 0; other < members.count; other++) is_known |= members.items[other].type == type;
+            if (!is_known) add_form_type(&members, false, type);
+        }
         // The match has the type of a tuple that is a value of the call as a negative number, and this list has the written type as a negative one.
         bool is_written_tuple = members.count == 1 && found[index].types[0] > 0 && is_any_tuple(table, members.items[0].type);
         if (members.count) selected[index] = find_union(table, &members);
         if (is_written_tuple) selected[index] = -selected[index];
     }
     if (ready_count < made_count) complete_new_types(table);
-    // A new union has its description only now.
-    bool has_tuple = false;
-    for (int64_t index = 0; index < method[0]; index++) has_tuple |= selected[index] > 0 && !is_part_value(selected[index]) && is_any_tuple(table, selected[index]);
     for (const KeptTypes *kept = kept_types; kept; kept = kept->next) {
         if (memcmp(kept->types, selected, sizeof selected) != 0 || kept->method != (has_tuple ? method : NULL)) continue;
         if (!has_tuple) return kept->types;

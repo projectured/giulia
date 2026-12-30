@@ -31,6 +31,7 @@ typedef void AddWaitingCalls(struct WaitingCalls *list, const char *instruction,
 enum { SLOT_LIMIT = 1 << 24 };         // the most slots of a program
 enum { MADE_TYPE_LIMIT = 1 << 16 };    // the most types that one run can make; their numbers are above those of the slots
 enum { MADE_NAME_LIMIT = 1 << 24 };    // the most bytes of the names of these types together
+enum { KEPT_NAME_LIMIT = 1 << 18 };    // the most bytes of these names in a test whose result the server keeps
 
 typedef struct {
     int code_file;
@@ -815,8 +816,12 @@ typedef struct Machine {
     char *(*collect_names)(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists, const Text *const *names, const int64_t *types);
     // `NamedTuple{names}(values)` uses this one. `tuple_type` is the type `Tuple`, which `names` must have.
     char *(*name_values)(char **table, int64_t type, int64_t tuple_type, const char *names, char *values, const int64_t *types);
-    // The entries 184 to 186, 188 and 189 are empty.
-    void *entries_without_use[3];
+    // A call and a `hasmethod` whose methods can have a tuple type at the place of a value of an open type use these two in the place of `select_method` and `has_method`. The addresses of
+    // the values stand behind the types.
+    char *(*select_by_parts)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
+    bool (*has_method_by_parts)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
+    // The entries 186, 188 and 189 are empty.
+    void *entry_without_use;
     // `new{typeof(a), typeof(b)}(a, b)` uses this one: `make_type` for `count` type parameters.
     int64_t (*make_computed_type)(char **table, const int64_t *form, const int64_t *types, int64_t count);
     void *empty_entries_before_questions[2];
@@ -887,8 +892,7 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 //   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
 //   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
 //   FAULT_UNDEFINED                                    the number of a struct and the slot of the name of its field, or a number of `enum UndefinedRead`
-//   FAULT_LANGUAGE_LIMIT                               the address of a called value whose method depends on the types in a tuple, or 0 when the
-//                                                      machine has the text of the reason
+//   FAULT_LANGUAGE_LIMIT                               0, because the machine has the text of the reason
 //   FAULT_MAINTAINS                                    the slot of the method, and the slot of the condition times `CONDITION_PLACE_UNIT`, and the address of
 //                                                      the value, whose print is the text of the fault
 //   FAULT_NO_NUMBER, FAULT_OVERFLOW                    the same: the text of the exception is the reason
@@ -960,7 +964,7 @@ typedef void SignatureCode(char **table, const char *function, void *result, con
 
 // How a call ended. A test passes when its call is complete and gives `true`. `STOPPED` is a program that ended its run, such as
 // with `error` or with an index outside of an array. `UNMADE` is a run that called a function whose machine code the server could not make (`LateCode.c`).
-enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPPED, CRASHED, UNMADE };
+enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPPED, CRASHED, UNMADE, SIGNALLED };
 
 // The memory that one run can use. It is the same on each machine, so that a run does not depend on the machine.
 #define MEMORY_LIMIT ((size_t)4 << 30)
@@ -1004,7 +1008,10 @@ void forget_known_types(void);
 void record_made_types(void);
 bool has_unnamed_need(void);
 void take_interrupts(void);
-void end_at_interrupt(void);
+void take_end_signal(void);
+void finish_end_signal(void);
+void end_at_signal(int number);
+_Noreturn void end_at_asked_signal(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 int64_t call_end_functions(bool is_of_last_run);
 bool was_stack_full(void);
@@ -1079,6 +1086,8 @@ extern const CallStack *call_stack;     // that of the task that runs; the entri
 // `is_stop_asked` is true from Ctrl-C on until the first task gets the exception.
 extern volatile bool is_switching, is_stop_asked;
 extern volatile bool is_time_over;      // the run used its time, and it ends at its next check
+extern volatile bool is_end_asked;      // `SIGTERM` arrived, and the run ends at its next check
+extern volatile bool is_writing;        // a write of the file 1 is in work, so nobody knows how much of its text is out
 void use_test_clock(bool is_test);
 void note_outside_use(void);
 bool was_outside_used(void);

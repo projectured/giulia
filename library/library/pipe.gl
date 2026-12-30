@@ -394,6 +394,11 @@ function eachline₆₈₄₀(stream::T; keep::Bool = false) where {T<:LibuvStre
     return EachLine(stream, () -> nothing, keep)
 end
 
+# The end of a pipe, a connection and a `Pipe` have methods of their own. Their results name the type of the lines, because an instance makes no type that no text names.
+function eachline₆₈₄₀(stream::PipeEndpoint; keep::Bool = false)::EachLine{PipeEndpoint}
+    return EachLine(stream, () -> nothing, keep)
+end
+
 function Base.write(stream::T, text::String)::Int where {T<:LibuvStream}
     return write(stream.state::StreamState, text)
 end
@@ -529,6 +534,10 @@ end
 function Base.show(io::IO, pipe::Pipe)
     print(io, "Pipe(", describe_end(pipe.in.state), " => ", describe_end(pipe.out.state), ", ",
           bytesavailable(pipe), " bytes waiting)")
+end
+
+function eachline₆₈₄₀(pipe::Pipe; keep::Bool = false)::EachLine{Pipe}
+    return EachLine(pipe, () -> nothing, keep)
 end
 
 function pipe_reader₈₄₃₄(pipe::Pipe)::IO

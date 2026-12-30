@@ -97,10 +97,23 @@ random numbers. It does this until the list is empty, so a function that calls `
 | `exit(code)` | They run. The code stays, unless one of them calls `exit` too. |
 | Ctrl-C, when no `catch` takes the `InterruptException` | They run. A second Ctrl-C ends the one that runs, and the next one starts. |
 | the limit of the time, which a test and a function of the server have | None of them runs, or no more of them. All of them together have the time that the run left. |
+| the first `SIGTERM`, as the commands `kill` and `timeout` send it | They run, and then the process ends with the same signal, or with the code of an `exit` in one of them. |
+| a second `SIGTERM` | None of them runs, or no more of them. The process ends at once. |
 | `SIGHUP`, `SIGKILL`, a crash, and `exit` of C | None of them runs. |
-| `SIGTERM`, as the commands `kill` and `timeout` send it | None of them runs. **Julia runs them** and then ends with the same signal. |
+| `SIGQUIT` | None of them runs. **Julia runs them** and then ends with the same signal. |
 
 In a test and in a step of a program, they run at the end of the test and of the step, because all values go away then. An instance runs them when it stops, and not at the end of a request.
+
+## The end by `SIGTERM`
+
+`SIGTERM` ends the run of an executable and of a step of `giulia run`, and no `catch`, `finally` or `disable_sigint` of the program sees it. `handle_end_signal` of [Call.c](../../../runtime/Call.c) sets `is_end_asked` and writes 0 into the word of the checks. The
+run ends at its next check or in its next sleep, in whichever task this is, and `call_function` gives the outcome `SIGNALLED`. Then [the functions of `atexit`](#the-functions-of-atexit) run, and `finish_end_signal` ends the process with the signal, so a shell knows why.
+
+- **A timer sends the signal again** each millisecond, as at Ctrl-C, because a check can lose the 0.
+- **A C function without an end** never comes to a check. After one second, the handler leaves this function and the run. This is the way of the time limit of a test. A lock that the C function held stays closed then, and a function of `atexit` that needs it waits. A second signal ends the process.
+- **A write that nobody reads** is no such function. After one second, the process ends, because a function of `atexit` that prints would wait too.
+- **A signal while no run is in work** ends the process at once: between two steps of `giulia run`, and after the last function of `atexit`.
+- **A signal in a function of `atexit`** ends this function, and the others run.
 
 ## The stop by a person
 
