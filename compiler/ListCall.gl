@@ -173,7 +173,9 @@ function make_spread_tree(program::Program, slot::Int)
         plain = get_positional_slot(names, called)
         plain_methods = list_selected_methods(program, plain)
         methods = list_selected_methods(program, called)
-        gives_value = give_values(program, plain_methods) && give_values(program, methods)
+        both = copy(plain_methods)
+        add_numbers!(both, methods)
+        gives_value = give_values(program, both)
         block = make_last_block(names, make_part_call(program, get_positional_slot(names, call), count), gives_value, is_call_without_end(program, plain, plain_methods))
         last = make_last_block(names, make_part_call(program, call, count), gives_value, is_call_without_end(program, called, methods))
         return make_function_tree(get_number!(names, SPREAD_NAME), arguments, join_nodes([make_empty_names_test(names, block)], last.children))
@@ -234,20 +236,76 @@ function can_select_plain_method(program::Program, call::Int)
     return length(methods) == 0
 end
 
-# Whether no call of the methods comes back without a value.
+# How the call of a method ends.
+const END_OPEN = 0                           # it can come back without a value, or only the run knows which method a default value selects
+const END_WITH_VALUE = 1
+const END_NEVER = 2
+
+# How the call of the method in a slot ends, as its text says it. The slot `default pick()` of `pick(size = 5)` calls `pick(5)`, which can select each method for one value. So its end is certain
+# only when each of them has the same one.
+function find_call_end(program::Program, slot::Int)::Int
+    found = END_OPEN
+    if has_method_result(program, slot)
+        found = END_WITH_VALUE
+    elseif never_comes_back(program, slot)
+        found = END_NEVER
+    end
+    if found != END_OPEN && has_slot_start(program.names, slot, DEFAULT_SLOT_START)
+        if is_language_name(find_method_name(program, slot))
+            return END_OPEN
+        end
+        for method in list_methods_of_default_values(program, slot)
+            if find_call_end(program, method) != found
+                return END_OPEN
+            end
+        end
+    end
+    return found
+end
+
+# The methods that the call with all values in a slot `default f(Int)` can select. Only the check of this call knows the types of the default values.
+function list_methods_of_default_values(program::Program, slot::Int)
+    names = program.names
+    call = get_general_slot(names, get_positional_slot(names, slot))
+    method = find_default_method(program, call)
+    if method == 0
+        return Int[]
+    end
+    count = length(get_slot_types(names, call))
+    types = copy_first_types(find_widest_types(program, method), count)
+    while length(types) < count_fixed_arguments(names, get_slot_types(names, method))
+        push!(types, NAME_ANY)
+    end
+    return find_possible_methods(program, get_slot!(names, find_method_name(program, call), types))
+end
+
+# Whether no call of the methods comes back without a value. When the text of each one has a result, the check of the call finds a default value that selects another method.
 function give_values(program::Program, methods::Vector{Int})
+    if have_results(program, methods)
+        return true
+    end
     for method in methods
-        if !gives_method_value(program, method)
+        if find_call_end(program, method) == END_OPEN
             return false
         end
     end
     return true
 end
 
-# Whether no method of a list has a result in its text, and none comes back.
+# Whether the text of each method has a result.
+function have_results(program::Program, methods::Vector{Int})
+    for method in methods
+        if !has_method_result(program, method)
+            return false
+        end
+    end
+    return true
+end
+
+# Whether no call of the methods comes back.
 function are_without_end(program::Program, methods::Vector{Int})
     for method in methods
-        if has_method_result(program, method) || !never_comes_back(program, method)
+        if has_method_result(program, method) || find_call_end(program, method) != END_NEVER
             return false
         end
     end
@@ -337,7 +395,11 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
     throwing = Bool[]                        # for each count, and then for each method with a part that repeats, whether the call throws for the keywords
     endless = Bool[]                         # and whether it never comes back
     can_be_plain = takes_open_names(names, call) && has_plain_method(program, name, parts.types)
-    gives_value = !can_be_plain || give_values(program, list_named_methods(program, name))
+    plain_methods = Int[]
+    if can_be_plain
+        plain_methods = list_methods_and_defaults(program, name)
+    end
+    called = copy(plain_methods)             # each method that the tree can call
     types = copy(parts.types)
     limit = find_count_limit(program, name)
     for count in length(parts.types):limit
@@ -364,20 +426,19 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
             push!(throwing, throw_for_keywords(program, fitting))
             push!(endless, is_call_without_end(program, slot, fitting))
             push!(counted, make_part_call(program, call, count))
-            for method in fitting
-                gives_value = gives_value && gives_method_value(program, method)
-            end
+            add_numbers!(called, fitting)
         end
     end
     methods = list_repeated_methods(program, opened, parts)
     for method in methods
-        gives_value = gives_value && gives_method_value(program, method)
         if has_type_parameters(ask_tree(program, method)) || takes_named_type(names, get_method_types(program, method))
             return make_node(NODE_OTHER, get_number!(names, combine_texts(["the call of ", get_text(names, method),
                 " with a list whose count only the run knows is not in the language yet: the method has a type parameter or an argument for one type"])), Node[])
         end
     end
     methods = sort_methods(program, methods)
+    add_numbers!(called, methods)
+    gives_value = give_values(program, called)
     for method in methods
         push!(throwing, throw_for_keywords(program, [make_opened_method(program, opened, method)]))
         push!(endless, are_without_end(program, [method]))
@@ -391,7 +452,7 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
     end
     statements = Node[]
     if can_be_plain
-        is_endless_call = find_default_constructor(program, name) == 0 && is_call_without_end(program, opened, list_named_methods(program, name))
+        is_endless_call = find_default_constructor(program, name) == 0 && is_call_without_end(program, opened, plain_methods)
         push!(statements, make_empty_names_test(names, make_last_block(names, make_plain_list_call(names, name), gives_value, is_endless_call)))
     end
     for index in 1:length(counts)
@@ -494,11 +555,6 @@ function find_count_limit(program::Program, name::Int)
     return limit
 end
 
-# Whether no call of the method in a slot comes back without a value: the text of the method has a result, or the method never comes back.
-function gives_method_value(program::Program, slot::Int)
-    return has_method_result(program, slot) || never_comes_back(program, slot)
-end
-
 # Whether the text of the method in a slot has a result. The default constructor of a struct has one.
 function has_method_result(program::Program, slot::Int)
     method = find_made_method(program, slot)
@@ -515,6 +571,20 @@ function list_named_methods(program::Program, name::Int)
     for method in ask_methods(program, name)
         if fits_called_type(program, name, method)
             push!(methods, method)
+        end
+    end
+    return methods
+end
+
+# The methods of `list_named_methods`, and the made methods for their default values.
+function list_methods_and_defaults(program::Program, name::Int)
+    names = program.names
+    methods = Int[]
+    for method in list_named_methods(program, name)
+        types = get_slot_types(names, method)
+        push!(methods, method)
+        for count in count_required_arguments(names, ask_tree(program, method)):(count_fixed_arguments(names, types) - 1)
+            push!(methods, make_selection_slot(names, DEFAULT_SLOT_START, get_slot!(names, find_function_name(program, method), copy_first_types(types, count))))
         end
     end
     return methods
