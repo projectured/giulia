@@ -172,7 +172,7 @@ end
   runs, again and again until the thread stops, because the thread can write over it once (the owner, 2026-12-20, after the probe of step 1).
 - **Four things write 0 into the word:** a search for free memory, the copy for a backup, the check before an update, and a stop of a task.
 - **The compiler places the checks from the text of the function,** and not LLVM. So the code for the report of a fault has the same checks as the normal code.
-- **A thread that calls C** first writes the end of its stack to a known place. From then on, it counts as stopped. The search sees all values that the call got, because they are on the stack of the caller.
+- **A thread that calls C** first writes the end of its stack to a known place. From then on, it counts as stopped. The search sees all values that the call got, because the code writes their addresses onto the stack of the caller before the call.
 - **A stop of one task** does not stop the others. If the task waits, its wait ends with the exception. If it is inside a C function, the exception comes after the function.
 - **During `finally`** a second stop waits until the block ends.
 - **`giulia run` and Ctrl-C:** the first task of the program gets the `InterruptException`, as in Julia.
@@ -1952,7 +1952,7 @@ end
 
 | | Way | Price |
 |---|---|---|
-| A, the proposal | As Julia: `--threads 1,1` is the default. A thread starts when a task needs it, so a program without `@spawn` has one thread. | A program that forgot a lock can give a wrong result without any option, as in Julia. |
+| A, the proposal | As Julia: `--threads 1,1` is the default. A thread starts when a task needs it, so a program without `@spawn` has one thread. | A program that forgot a lock can give a wrong result without any option, or break its memory and stop, as in Julia. |
 | B | One thread until somebody gives `--threads`. | A program behaves in another way than in Julia. |
 
 **With each way:**
@@ -1965,11 +1965,15 @@ end
 
 | Owner | What it owns |
 |---|---|
-| a thread | its machine, with the word of the checks and the room for new values; its [marks](#how-the-code-finds-its-thread); the memory that gets the new values now, and the room of the common memory that waits while an arena gets them; the count of the bytes that it took; the chain of the new pages during a `make_beside`; the common copies of the texts; the scoped values of now; the small tables of the last answers, such as the near rows; the last fault, and the message of the last `parse` that failed; the stack for its signals; the timer of its limit |
-| a task | its stack; the handler, the active declarations and the records of the measures; the changes of its `with`s; its touched values; the state of its random numbers; the open blocks of `run_in_arena`; [its storage](#the-storage-of-a-task); its thread or its pool |
+| a thread | its machine, with the word of the checks and the room for new values; its [marks](#how-the-code-finds-its-thread); the memory that gets the new values now, and the room of the common memory that waits while an arena gets them; a small supply of free records for blocks and arenas; the chain of the new pages during a `make_beside`; the common copies of the texts; the scoped values of now; the small tables of the last answers, such as the near rows; the last fault, and the message of the last `parse` that failed; the stack for its signals; the timer of its limit |
+| a task | its stack; the handler, the active declarations and the records of the measures; the changes of its `with`s; its touched values; the state of its random numbers; the open blocks of `run_in_arena`, and the count of the bytes that it took; [its storage](#the-storage-of-a-task); its thread or its pool |
 | the process | the pages and the values of the common memory; the program table and the code; the tables of the selections, the symbols and the made types; the constants; the lists of the tasks; the open files |
 
 **A switch does what it does today,** between the machine of the thread and the record of the task. A task in an arena takes its room along. A task outside of an arena leaves the room with the thread.
+
+- **The count of the bytes goes with the task,** because each open block compares it with the count at its start. The count of the whole run is the sum of all tasks.
+- **The supply of free records** is there because each `run_in_arena` takes one record for the block and one for the arena, and the compiler opens an arena for each question. A common list would need a lock at each of them.
+- **At a stop, the run process ends the room of each thread,** also the room that waits. The search reads from the entry of a page how far its values go.
 
 ### How the code finds its thread
 
@@ -1986,6 +1990,11 @@ Today the code gets the address of the program table, and the entry 0 of the tab
 - **A task that goes on with another thread finds the new machine,** because the code reads the entry at each use. LLVM does not keep it over a call that can write memory, and each call that can switch the task writes memory. In the run process, a function
   must read the machine again after a switch. `finish_switch` of [Task.c](../../runtime/Task.c) is the first such place.
 - **The marks are those of the thread.** Each function writes a 1 into the byte of its slot when it starts. With common marks, two threads that call functions take the same memory from each other at each call. At the end of a test, the run process joins the marks of all threads.
+- **The server reads the marks of its own thread.** The compiler clears the marks, computes an answer and copies them, so the record of the answer names the functions of the compiler that ran. `get_marks` of [Server.c](../../runtime/Server.c) gives one address for the
+  process today. An answer of thread 2 would then get the marks of thread 1, and the store would be wrong without a message. So `get_marks` gives the address of the thread that calls it, and each worker of the compiler asks for
+  its own. A worker is a task that stays on its thread. It never waits for another task inside a question, so the marks of two questions do not mix. This is [a rule of the check with many threads](the-processors-share-the-answers-of-a-check.md#43-threads-after-the-new-order-of-the-memory).
+- **Only for x86-64.** Giulia runs on no other processor now ([section 16](#16-not-in-this-plan)). ARM64 has one register of this kind, and the C library uses it. There, the code would keep one of the general registers free for the table, and a switch of
+  tasks would write it. Nobody measured this.
 - **A traced run has two programs on one thread,** so it writes GS when it goes from the one to the other. A call from the process of Julia into the code writes it too.
 
 **What it costs.** Small programs in C measured the forms on 2026-12-30, on a computer with much other work. Each number is the median, in ns. They are not in the repository. Part 2 brings them into `probe/`.
@@ -2015,11 +2024,18 @@ A search of the common memory and a copy of the process need all threads at a kn
 
 1. It takes the lock of the stop. A thread that waits for this lock counts as stopped.
 2. It sets a common sign, and writes 0 into the word of the checks of each thread, again and again until the thread stops ([section 6](#6-the-stop-of-a-thread)).
-3. It waits until each thread is at a check, asks for memory, is inside a C function, waits for a lock of the run process, or has no task.
+3. It waits until each thread is at a check, starts to take a page for new values, is inside a C function, or has no task that runs.
 4. After the work it takes the sign away, and all threads go on.
 
+**A thread counts as stopped only where a search can start today.** A thread that waits for a lock of the run process does not count, except at the lock of the stop. For example, the copy of a value into another memory takes a page in the middle of its work, and no
+value can move until it is ready. Such a wait is short, because a thread that holds a lock never waits for a stop.
+
 **A C call has two signs around it.** Before the call, the thread writes its stack pointer and the six registers that a C function keeps, and says "I am outside". After the call, it says "I am back" and looks at the common sign. If a stop lasts, it waits. The
-code for this is one time in the function that calls the C function. The first half has to be exact: each address that only a register holds must be in the memory that the search reads.
+compiler writes this code in the small function around each C function. Today LLVM puts this small function into each place that calls C, so part 2 also counts the size of the code. The first half has to be exact: each address that only a register holds must be in the memory that the search reads.
+
+**The arguments need one more step.** In `write_text(make_text(5))`, nobody uses the text after the call. LLVM then has its address only in the register of the argument, and C can write over this register. Today no search runs during a C call, so this does no harm. With
+threads, the search of another thread can free the text while C reads it. So the code also writes each argument that is an address into its frame, and keeps it there until the call ends. This is enough for `pointer(array)` too, because the search takes each word that
+points into a value. Nobody measured this write.
 
 | A C call | Time |
 |---|---|
@@ -2033,7 +2049,10 @@ code for this is one time in the function that calls the C function. The first h
 become 16. The largest number of the threads of a search stays that of today.
 
 **One search runs at a time, also a search of an arena.** The state of a search is one for the process today, so two arenas can not have their searches at the same moment. A thread whose arena needs a search waits for the other search, and it counts as stopped. The
-design of the arenas promises searches at the same time. This needs a state for each search, and it is work on the search, so it belongs to [the plan of the memory](a-task-has-a-memory-of-its-own.md).
+design of the arenas promises searches at the same time. This needs a state for each search, and it is work on the search, so it belongs to [the plan of the memory](a-task-has-a-memory-of-its-own.md). No step has it yet.
+
+**In part 3, a search of an arena also stops all threads.** It changes the limit of the common memory and the list of the pages while it runs, and a thread that takes a page reads both. [Memory with threads](../../documentation/design/memory-with-threads.md) says that
+only the search of the common memory stops all threads. This is right only after each search has its own state. Part 3 measures how long the threads stand still because of it.
 
 **The border to that plan:** the start and the stop of the threads belong to this step. The search, the arenas and the pages belong to that one, and its agent reads each change there before it lands.
 
@@ -2042,7 +2061,7 @@ design of the arenas promises searches at the same time. This needs a state for 
 - **A new page** comes from one list with a lock. A page holds many values, so a thread takes this lock seldom.
 - **A reference to a new value.** Another thread must never see the reference before the content of the value. So each write of a reference has the order `release`, as in the code of Julia. On x86-64 this is the same instruction.
 - **The number of `objectid` and the sign that C has the address** are atomic writes into the value.
-- **The entry of a page** says which memory has the page. A join is one atomic write, which each other thread sees before it can get a value of the arena. A read of the entry can write the same new number a second time, which does no harm.
+- **The entry of a page** says which memory has the page. A join must be one atomic write, which each other thread sees before it can get a value of the arena. Today it is two writes, and part 3 needs one. A read of the entry can write the same new number a second time, which does no harm.
 - **The tables of the process** are the selections, the symbols and the types that a run makes. A read takes no lock: an entry is complete before its first word says that it is there. A new entry needs the lock of the table. A table that grows leaves
   the old one until the next stop of all threads. The small tables before them belong to each thread, because their rows have more than one word. The list of `fix_address!` only has a lock.
 - **A constant** such as `const WHITE = compute_color()` gets its value at the first use. Two threads can compute it at the same time, and the first value counts for both. The computation has no effect and gives the same result, so nobody sees this. No thread waits for
@@ -2092,7 +2111,9 @@ state = @atomic progress.state
 - **`@atomic` for a field** (the owner, 2026-12-24): the read, the write, and the forms `+=` and `@atomic max(object.field, value)`. `@atomicswap`, `@atomicreplace` and `@atomiconce` come too, because a lock needs one of them. The words for the order, such as `:acquire`,
   have the meaning of Julia.
 - **The field has at most 8 bytes:** a number, a `Bool`, or a reference. The four fields of the editor are references. For a larger field, Julia uses a hidden lock. Giulia refuses it with a message until a program needs it.
-- **A table that only grows** needs no atomic elements. A task writes the entry, and then the atomic count. A reader reads the count first.
+- **A list that only grows at its end** needs no atomic elements. A task writes the entry, and then the atomic count. A reader reads the count first.
+- **A table with a hash** gets its entries at any place, so its readers need atomic elements. Julia has them: `list = AtomicMemory{Int}(undef, 8)`, with `@atomic :monotonic list[index]` for a read and a write. On x86-64 this is the same instruction as today. They come in part 4.
+  The probe of the check can use a plain read of a number of 8 bytes before that, which gives the old or the new number on this processor. This is no promise of the language.
 
 ### A task on one given thread
 
@@ -2165,19 +2186,24 @@ The storage is a dictionary in the object `Task`, which the first use makes. Onl
 
 ### The parts of step 5
 
-The number is fixed. Each part ends with green tests, the documents up to date and one commit. Each start and each land needs the word of the owner. The parts 2 to 8 wait until the open arenas are on `main`.
+The number is fixed. Each part ends with green tests, the documents up to date and one commit. Each start and each land needs the word of the owner. The parts 2 to 8 wait until the open arenas and two more branches are on `main`, which part 2 names.
 
 - [ ] **Part 1: the names, with one thread.** `task_local_storage`, `Threads.@spawn` as a task of the one thread, `threadid`, `nthreads`, `threadpool`, `threadpooltids`, `sticky` and the two functions of [the given thread](#a-task-on-one-given-thread), `Threads.Atomic`, and `@atomic`.
   All answers are those of Julia with `--threads=1,0`. This part waits for nothing but the word of the owner, and it can come in two lands: the storage, and the rest with a new seed.
-  *Done when* each name gives the result of stock Julia, and the converter of the editor needs its rule for one thread no more.
-- [ ] **Part 2: the code for threads, with one thread.** The table of the thread, the marks of the thread, the signs around a C call, the order of the writes, and one record in the run process for all that a thread owns. No second thread starts.
+  *What it brings:* the converter of the editor writes functions of its own today, because these names are missing. 3 of them put a task on a given thread, and 8 are there only because Giulia has no storage of a task. All 11 go away, and so do the rule that makes
+  `@async` from `@spawn` (`has_one_thread`) and the converter's own form of `Threads.Atomic`.
+  *Done when* each name gives the result of stock Julia, and the converter has none of these left.
+- [ ] **Part 2: the code for threads, with one thread.** The table of the thread, the marks of the thread with `get_marks`, the signs around a C call, the order of the writes, and one record in the run process for all that a thread owns. No second thread starts.
+  *Needs* three branches on `main` first, because they change the same files of the compiler and of the run process: the open arenas (`memory-joined`), the code that comes late (`late-code-for-each-test`), and
+  [new code in a program that runs](a-program-runs-new-code-in-its-own-process.md) (`new-code-in-a-program`).
   *Done when* all tests pass. **If a measure of a program with one thread gets more than 2 % worse, the plan stops for a decision of the owner.** This is also the limit of the probe of the check.
 - [ ] **Part 3: threads that compute.** The start and the end of a thread, the stop of all threads, the search with the stopped threads, the tables of the process, `fetch` and `wait` for a task of another thread, a lock with a short wait, and the numbers of the probe: how
   often and how long all threads stood still, and how long they waited for locks. Each task stays on its thread, and `Task(f, size)` of Julia sets the size of its stack.
-  *Done when* random programs whose tasks compute and share values under a lock give the result of stock Julia with 1, 4 and 16 threads and a search at each 100th check, and the check of the C compiler for races finds nothing. Then the probe of the check can run on a branch.
-- [ ] **Part 4: tasks that wait.** The lists with their lock, free and bound tasks, the locks, conditions and channels, the clock, the files, programs and sockets, Ctrl-C, and the end of a run.
+  Each `@spawn` starts a thread until the number of `GIULIA_THREADS` is there. The server sets the number with a function of the run process. The option and the default come in part 5.
+  *Done when* random programs whose tasks compute and share values under a lock give the result of stock Julia with 1, 4 and 16 threads and a search at each 100th check, and the check of the C compiler for races finds nothing. A function that runs only on thread 2 has its mark there, and not in the marks of thread 1. A C function that waits still finds the content of its arguments after a search of another thread. Then the probe of the check can run on a branch.
+- [ ] **Part 4: tasks that wait.** The lists with their lock, free and bound tasks, the locks, conditions and channels, the atomic elements of `AtomicMemory`, the clock, the files, programs and sockets, Ctrl-C, and the end of a run.
   *Done when* each test of the tasks and of the streams also passes with 4 threads, and the measures 1 to 3 of section 14 hold.
-- [ ] **Part 5: the number of the threads.** `--threads` for `run` and `build`, `GIULIA_THREADS`, the default, and the pools.
+- [ ] **Part 5: the number of the threads.** `--threads` for `run` and `build`, the default, and the pools.
   *Done when* the functions of the editor that choose a thread give the answers of the table above.
 - [ ] **Part 6: the tests.** The turns, and `giulia test --threads`.
   *Done when* 1,000 random programs with `@spawn` give the same result and the same order in 10 runs each, half of them while other work takes all processors.
@@ -2200,7 +2226,7 @@ The limits are proposals of the assistant. Those with "section 14" are there alr
 ### What the design did not check
 
 - **The size of the code.** The write of a mark has 2 bytes more through GS, and the read of the machine 6 bytes (calculated). Part 2 counts what this gives for a whole program.
-- **A race can break the memory of a program, as in Julia.** One task reads an array while another one makes it shorter. Part 3 lists which races can only give a wrong value, and which ones can break the memory.
+- **Which races break the memory of a program.** One task reads an array while another one makes it shorter. In Julia this can end the process. Part 3 lists which races can only give a wrong value, and which ones can break the memory.
 - **A C library that calls the program on a thread of its own.** No program can do this before `@cfunction` ([section 8](#8-c-code-that-calls-giulia)).
 - **`giulia run` takes an edit while the program runs.** With more threads, it needs the stop of all threads and the check of section 11. Part 5 looks at it.
 - **A `with` value of an open arena that a new task takes over.** It must lie in the common memory. Nobody looked if the code of today does this.
