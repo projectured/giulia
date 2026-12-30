@@ -3572,16 +3572,46 @@ The build is on the branch `type-as-a-function`, since 2026-12-30. The points ar
   written type. `withenv`, `lock`, `acquire`, `timedwait` and `accept` keep `::Function`, which is a choice of the assistant: a call of them with a type only makes a value. The library has `map` for tuples and not for arrays,
   so `map(Label, texts)` with an array needs a `map` of the program, also for a function.
 
-**The size of an executable after the build,** measured on 2026-12-30 with the programs of [the table above](#the-size-of-an-executable), on `main` 1ed322adf and on the branch. The column *call* has one call `type(value)`, and the column *branches* a function with one branch for each type, as the
-converter writes it today. A program without a call of a type has the same bytes as on `main` in each row, to 64 bytes.
+**The size of an executable after the build,** measured on 2026-12-30 with the programs of [the table above](#the-size-of-an-executable), on `main` 818b2872d and on the branch bd201c0aa. *Before* is the program without a call on `main`. The three
+numbers of the branch are the program without a call, with one call `type(value)`, and with a function that has one branch for each type, as the converter writes it today. All numbers are kB.
 
-| Types that can come | One field: no call, call, branches | Two own constructors: no call, call, branches | A document with checks: no call, call, branches |
+| Types that can come | One field: before; no call, call, branches | Two own constructors: before; no call, call, branches | A document with checks: before; no call, call, branches |
 |---:|---:|---:|---:|
-| 1 | 347.5, 354.8, 363.5 kB | 347.6, 353.4, 364.7 kB | 347.8, 365.5, 364.6 kB |
-| 10 | 353.6, 362.5, 366.6 kB | 354.3, 370.4, 379.1 kB | 355.0, 382.5, 379.2 kB |
-| 50 | 363.1, 401.7, 382.0 kB | 366.3, 454.6, 453.0 kB | 369.6, 466.7, 449.3 kB |
+| 1 | 351.6; 355.7, 358.9, 367.5 | 351.7; 355.8, 357.5, 368.7 | 351.9; 356.0, 369.6, 368.7 |
+| 10 | 353.6; 357.7, 366.6, 370.7 | 354.3; 358.4, 374.5, 383.1 | 355.0; 359.1, 386.6, 383.3 |
+| 50 | 363.1; 367.2, 405.8, 390.1 | 366.3; 370.4, 458.7, 457.1 | 369.6; 373.7, 470.8, 453.3 |
 
-The call costs 6 to 18 kB for one type and 39 to 97 kB for 50, which is what the measure before the build said. Against the branches, it is between 11 kB smaller and 20 kB larger.
+Each program is 4.1 kB larger than on `main`, also without a call, because the code of the run process passes the end of a page. The call costs 2 to 14 kB for one type and 39 to 97 kB for 50, which is what the measure before the build said.
+Against the branches, it is between 11 kB smaller and 18 kB larger.
+
+**The exact measures,** on 2026-12-30, of the branch 8615edf34 against its base, `main` 818b2872d. The run has 175 rows. The first two rows stand with the numbers of bd201c0aa, which corrects two losses that this run found.
+
+| Row | Before | After | |
+|---|---:|---:|---:|
+| from the edit to its results, 10,000 functions, `advance` reaches all | 267.2 million | 267.9 million | +0.3 % |
+| an edit beside an error that stops 2,000 functions | 62.2 million | 62.4 million | +0.3 % |
+| memory of the program `Bodies` | 21,248 kB | 21,760 kB | +2.4 % |
+| the size of `Mandelbrot` | 348,129 | 356,321 | +2.4 % |
+| the size of each other small program, such as the one that only gives a number | 344,155 | 348,251 | +1.2 % |
+| the same with `--small` | 299,099 | 303,195 | +1.4 % |
+| the small run process that `giulia` carries | 343,224 | 347,352 | +1.2 % |
+| from a failed test to its report, 10,000 functions | 1,506.8 million | 1,523.1 million | +1.1 % |
+| the report of a failed test with 100 names of fields in 100 types | 216.5 million | 218.7 million | +1.0 % |
+| the size of the compiler as a file | 4,056,097 | 4,094,817 | +1.0 % |
+| a build without an edit | 250.0 million | 252.3 million | +0.9 % |
+| the seed in git | 6,204,247 | 6,259,550 | +0.9 % |
+| the first build of the compiler | 270.75 billion | 273.12 billion | +0.9 % |
+| the size of `DictionaryCopies` | 556,193 | 560,417 | +0.8 % |
+| a build after an edit of one function | 349.3 million | 351.6 million | +0.7 % |
+| functions that the first build of the compiler compiles | 3,924 | 3,951 | +0.7 % |
+| `list main --in main.gl`, 10,000 functions | 22.34 million | 22.50 million | +0.7 % |
+| the compiler as a file compiles its source | 19.50 billion | 19.63 billion | +0.6 % |
+| the `set` of this edit | 10.57 million | 10.63 million | +0.6 % |
+
+- *The small programs grow by one page of 4,096 bytes.* The run process is in each executable. Its code has 2 kB more, which passes the end of a page.
+- *The two losses* were +2.9 % and +4.9 %. The walk over the slots of a program compared each name with the blocks of types, and made one more list for each slot. Now it looks at the first letter of the name first. The search for the callers
+  of a constructor read all calls of types, also in a program without one. Now it asks for them only when the store had a program with such a call.
+- *The two rows with edits by others* move between 157 and 163 million on `main` too, so they say nothing about this step.
 
 **The calls that Giulia still refuses,** with the text that the user sees. A *gap* is a form that a later step closes, and a *rule* is a decision of Giulia.
 
