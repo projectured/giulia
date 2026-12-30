@@ -7352,3 +7352,14 @@ proposal of the assistant, and the owner approved it with the plan on 2026-12-30
   with code would need a command.
 - **Rejected: a call that names a version of the function.** Each change of a function would then change each caller up to the start of the program.
 - **Shown by:** nothing yet. Step 1 of the plan is a probe with the modules of ProjecturEd.
+
+## 329. An order is a value with a plain name
+
+**The owner** agreed on 2026-12-30 ("yes, Way 1"). [The plan](../../plan/pending/an-order-is-a-value.md) has the steps.
+
+- **What it says:** the library has the values of `Base.Order` of Julia: `Forward`, `Reverse`, `By`, `Lt`, `Perm` and the functions `lt`, `ord` and `ordtype`. The functions that sort and search take one as their keyword `order`. They compare two items only with
+  `lt(order, a, b)`, so a program gives an order of its own with a type below `Ordering` and a method of `lt`.
+- **The names are plain** until Giulia has [namespaces](#322-a-name-belongs-to-a-namespace-and-each-definition-has-versions). Then they move to `Base.Order`. Until then, a program with the library can not use them for its own things.
+- **Why now:** 130 methods of packages need only these names. No Julia source of the owner has an own `By`, `Lt`, `Perm`, `Forward`, `Reverse`, `ord` or `lt`.
+- **Rejected: wait for the namespaces.** The 130 methods would wait too, and the move of a name is a small step then.
+- **Shown by:** [OrderValueTest.jl](../../test/OrderValueTest.jl).

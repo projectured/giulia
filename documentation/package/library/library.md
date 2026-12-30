@@ -145,8 +145,9 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/some.gl](../../../library/library/some.gl) | `something` | one to four values, of which it gives the first one that is not `nothing` |
 | | `Some(value)` | a value that is there also when it is `nothing` |
 | [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `first(pair)`, `last(pair)`, the loop with `iterate`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
-| [library/order.gl](../../../library/library/order.gl) | `sort!`, `sort`, `sortperm`, `issorted` | [a list](#the-order-of-values), for `sort!` a `Vector`, with the keywords `lt`, `by` and `rev` |
+| [library/order.gl](../../../library/library/order.gl) | `sort!`, `sort`, `sortperm`, `issorted` | [a list](#the-order-of-values), for `sort!` a `Vector`, with the keywords `lt`, `by`, `rev` and `order` |
 | | `searchsortedfirst`, `searchsortedlast` | a list in this order and a value, with the same keywords |
+| | `Forward`, `Reverse`, `By`, `Lt`, `Perm`, `Ordering`, `ForwardOrdering`, `ReverseOrdering`, `DirectOrdering`, `lt`, `ord`, `ordtype`, `reverse` | [the values that describe an order](#the-values-that-describe-an-order) |
 | | `cmp` | two values |
 | [library/set.gl](../../../library/library/set.gl) | `Set{T}()`, `Set(items)`, `IdSet{T}()`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `key in set`, `==`, `copy`, `collect` | [a set](#the-sets) |
 | | `unique`, `unique!` | a list, for `unique!` a `Vector`; `unique` also with a function before the list |
@@ -587,7 +588,33 @@ insert!(sizes, searchsortedfirst(sizes, size), size)
 - **`a < b` of two tuples** compares the parts with `==` and `<`, and `isless` with `isequal` and `isless`. So `isless((1.0,), (NaN,))` is `true`, and `(1.0,) < (NaN,)` is `false`. For two texts, two symbols, two pairs and two lists, `<` is `isless`.
 - **An own type** gets its order by its own `Base.isless`, also as a part of a tuple.
 - **A list with a wrong order** gives the same place in `searchsortedfirst` and `searchsortedlast` as in Julia, because both look at the same items.
-- **`sort` of a range gives the range,** as in Julia. `alg` and `order` are no keywords here: `sort` always keeps the places of two items that are equal in the order, as `MergeSort` does.
+- **`sort` of a range gives the range,** as in Julia. `alg` is no keyword here: `sort` always keeps the places of two items that are equal in the order, as `MergeSort` does.
+
+### The values that describe an order
+
+```julia
+sort(words; order = By(length, Reverse))             # the longest word first
+places = sort([3, 1, 2]; order = Perm(Forward, sizes))   # places, by the sizes there
+
+struct EvenFirst <: Ordering
+end
+function lt(order::EvenFirst, a::Int, b::Int)::Bool
+    if iseven(a) == iseven(b)
+        return a < b
+    end
+    return iseven(a)
+end
+```
+
+- **`Forward` is the order of `isless`, and `Reverse` is its opposite.** `By(f)` compares the results of `f`, `Lt(f)` asks `f(a, b)`, and `Perm(order, items)` compares the items at two places. `By`, `Perm` and `ReverseOrdering` take another order in them.
+- **`lt(order, a, b)`** says whether `a` stands before `b`. The functions that sort and search compare two items only with it, so a type below `Ordering` with a method of `lt` is an order of its own.
+- **`ord(lt, by, rev, order)`** gives the order that these four keywords describe together. As in Julia, `lt` together with an `order` other than `Forward` and `Reverse` throws an `ErrorException`.
+- **The opposite of an order with two orders in it has a wide type.** `By(f, Reverse)` and `ReverseOrdering(By(f))` have an exact type, and `ReverseOrdering(By(f, By(g)))` has the type `By`. With such a value, a sort selects its methods in the run, which takes more time.
+- **`ord` and `reverse` take no order with a closure of the same method,** because they have no written result type. `By(x -> -x, Reverse)` and `ReverseOrdering(By(x -> -x))` work there.
+- **`issorted`, `searchsortedfirst` and `searchsortedlast`** also take an order as their last argument, and the last two take the first and the last place before it.
+- **These names are plain names of the library.** Julia has them in its module `Base.Order`. So a program with the library can not use one of them for a thing of its own
+  ([decision 329](../../design/architecture-decisions.md#329-an-order-is-a-value-with-a-plain-name)).
+- **What is missing:** `searchsorted`, `insorted`, `partialsort`, `partialsortperm`, `sortperm!`, `sortslices`, `sort` of a tuple, `sort` of a part of a list, and `issorted` of a value that is no list.
 
 ## One list from many values
 

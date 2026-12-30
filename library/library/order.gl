@@ -1,23 +1,214 @@
-# Functions for the order of items, with the names and the results of Julia.
+# Values that describe an order, with the names and the results of `Base.Order` of Julia. The functions that sort and search take one as their keyword `order`. A program can write a
+# type below `Ordering` and a method of `lt` for an order of its own.
 
-# Sort an array. Two items that are equal in the order keep their places to each other, as in Julia.
-function sort!₆₈₇₇(items::Vector{T}; lt = isless, by = identity, rev::Bool = false) where {T}
-    if rev
-        return sort_part!(items, copy(items), 1, length(items), (a, b) -> lt(by(b), by(a))::Bool)
+abstract type Ordering₉₆₅₁ end
+
+# The order of `isless`.
+struct ForwardOrdering₉₆₅₂ <: Ordering
+end
+
+# The opposite of another order.
+struct ReverseOrdering₉₆₅₃{Fwd<:Ordering} <: Ordering
+    fwd₉₆₆₆::Fwd
+end
+
+# The order of the results of the function `by` for two values.
+struct By₉₆₅₄{T, O} <: Ordering
+    by₉₆₆₇::T
+    order₉₆₆₈::O
+end
+
+# The order that a function of two values gives.
+struct Lt₉₆₅₅{T} <: Ordering
+    lt₉₆₆₉::T
+end
+
+# The order of the places of the list `data`, by the items there. Two places with equal items have the order of their numbers.
+struct Perm₉₆₅₆{O<:Ordering, V<:AbstractVector} <: Ordering
+    order₉₆₇₀::O
+    data₉₆₇₁::V
+end
+
+const DirectOrdering₉₆₅₇ = Union{ForwardOrdering,ReverseOrdering{ForwardOrdering}}
+const Forward₉₆₅₈ = ForwardOrdering()
+const Reverse₉₆₅₉ = ReverseOrdering(ForwardOrdering())
+
+function ReverseOrdering₉₆₅₃()
+    return ReverseOrdering(ForwardOrdering())
+end
+
+# The opposite of an opposite order is the first one, and the function of a `By` and the list of a `Perm` stay outside.
+function ReverseOrdering₉₆₅₃(order::ReverseOrdering{O}) where {O<:Ordering}
+    return order.fwd
+end
+
+# Two methods with the exact type of the most frequent orders. The others call themselves for the order inside, so they have a written result type, which is wider.
+function ReverseOrdering₉₆₅₃(order::By{T,ForwardOrdering})::By{T,ReverseOrdering{ForwardOrdering}} where {T}
+    return By(order.by, Reverse)
+end
+
+function ReverseOrdering₉₆₅₃(order::Perm{ForwardOrdering,V})::Perm{ReverseOrdering{ForwardOrdering},V} where {V<:AbstractVector}
+    return Perm(Reverse, order.data)
+end
+
+function ReverseOrdering₉₆₅₃(order::By{T,O})::By where {T, O}
+    return By(order.by, ReverseOrdering(order.order))
+end
+
+function ReverseOrdering₉₆₅₃(order::Perm{O,V})::Perm where {O<:Ordering, V<:AbstractVector}
+    return Perm(ReverseOrdering(order.order), order.data)
+end
+
+function reverse₇₁₇₇(order::O) where {O<:Ordering}
+    return ReverseOrdering(order)
+end
+
+function By₉₆₅₄(by::T)::By{T,ForwardOrdering} where {T}
+    return By(by, Forward)
+end
+
+# Whether `a` stands before `b` in an order.
+function lt₉₆₆₀(order::ForwardOrdering, a::A, b::B)::Bool where {A, B}
+    return isless(a, b)
+end
+
+function lt₉₆₆₀(order::ReverseOrdering{O}, a::A, b::B)::Bool where {O<:Ordering, A, B}
+    return lt(order.fwd, b, a)::Bool
+end
+
+function lt₉₆₆₀(order::By{T,O}, a::A, b::B)::Bool where {T, O, A, B}
+    return lt(order.order, order.by(a), order.by(b))::Bool
+end
+
+function lt₉₆₆₀(order::Lt{T}, a::A, b::B)::Bool where {T, A, B}
+    return order.lt(a, b)::Bool
+end
+
+function lt₉₆₆₀(order::Perm{O,V}, a::A, b::B)::Bool where {O<:Ordering, V<:AbstractVector,
+        A<:Integer, B<:Integer}
+    first = order.data[a]
+    second = order.data[b]
+    if lt(order.order, first, second)::Bool
+        return true
     end
-    return sort_part!(items, copy(items), 1, length(items), (a, b) -> lt(by(a), by(b))::Bool)
+    return !lt(order.order, second, first)::Bool && a < b
+end
+
+# The order that the four keywords of a sort describe together, such as `sort(items; by = length, rev = true)`.
+function ord₉₆₆₁(lt::L, by::F, rev::Nothing, order::O = Forward) where {L, F, O<:Ordering}
+    return combine_order(lt, by, order)
+end
+
+function ord₉₆₆₁(lt::L, by::F, rev::Bool, order::O = Forward) where {L, F, O<:Ordering}
+    if rev
+        return combine_reversed(lt, by, order)
+    end
+    return combine_order(lt, by, order)
+end
+
+function combine_order₉₆₆₂(lt::typeof(isless), by::F, order::O) where {F, O<:Ordering}
+    return order_by(by, order)
+end
+
+function combine_order₉₆₆₂(lt::typeof(isless), by::F, order::ForwardOrdering) where {F}
+    return order_by(by, order)
+end
+
+function combine_order₉₆₆₂(lt::typeof(isless), by::F,
+                           order::ReverseOrdering{ForwardOrdering}) where {F}
+    return order_by(by, order)
+end
+
+function combine_order₉₆₆₂(lt::L, by::F, order::ForwardOrdering) where {L, F}
+    return order_by(by, Lt(lt))
+end
+
+function combine_order₉₆₆₂(lt::L, by::F, order::ReverseOrdering{ForwardOrdering}) where {L, F}
+    return order_by(by, ReverseOrdering(Lt(lt)))
+end
+
+function combine_order₉₆₆₂(lt::L, by::F, order::O)::Ordering where {L, F, O<:Ordering}
+    throw(ErrorException("Passing both lt= and order= arguments is ambiguous; please pass order=Forward or order=Reverse (or leave default)"))
+end
+
+# The opposite of the order that `combine_order` gives. The opposite order stands in the `By` from the start, so the call has an exact type.
+function combine_reversed₉₆₆₃(lt::typeof(isless), by::F, order::O) where {F, O<:Ordering}
+    return order_by(by, ReverseOrdering(order))
+end
+
+function combine_reversed₉₆₆₃(lt::typeof(isless), by::F, order::ForwardOrdering) where {F}
+    return order_by(by, Reverse)
+end
+
+function combine_reversed₉₆₆₃(lt::typeof(isless), by::F,
+                              order::ReverseOrdering{ForwardOrdering}) where {F}
+    return order_by(by, Forward)
+end
+
+function combine_reversed₉₆₆₃(lt::L, by::F, order::ForwardOrdering) where {L, F}
+    return order_by(by, ReverseOrdering(Lt(lt)))
+end
+
+function combine_reversed₉₆₆₃(lt::L, by::F, order::ReverseOrdering{ForwardOrdering}) where {L, F}
+    return order_by(by, Lt(lt))
+end
+
+function combine_reversed₉₆₆₃(lt::L, by::F, order::O) where {L, F, O<:Ordering}
+    return combine_order(lt, by, order)
+end
+
+function order_by₉₆₆₄(by::F, order::O) where {F, O<:Ordering}
+    return By(by, order)
+end
+
+function order_by₉₆₆₄(by::typeof(identity), order::O) where {O<:Ordering}
+    return order
+end
+
+# The type of the values that an order compares when it sorts a list.
+function ordtype₉₆₆₅(order::ReverseOrdering{O}, items::A)::Type where {O<:Ordering,
+        A<:AbstractVector}
+    return ordtype(order.fwd, items)
+end
+
+function ordtype₉₆₆₅(order::Perm{O,V}, items::A)::Type where {O<:Ordering, V<:AbstractVector,
+        A<:AbstractVector}
+    return ordtype(order.order, order.data)
+end
+
+function ordtype₉₆₆₅(order::By{T,O}, items::A)::Type where {T, O, A<:AbstractVector}
+    try
+        return typeof(order.by(items[1]))
+    catch
+        return Any
+    end
+end
+
+function ordtype₉₆₆₅(order::O, items::A)::Type where {O<:Ordering, A<:AbstractVector}
+    return eltype(items)
+end
+
+# Functions for the order of items, with the names and the results of Julia.
+#
+# Sort an array. Two items that are equal in the order keep their places to each other, as in Julia.
+function sort!₆₈₇₇(items::Vector{T}; lt = isless, by = identity, rev::Union{Nothing,Bool} = nothing,
+                   order = Forward) where {T}
+    if rev === true
+        return sort_part!(items, copy(items), 1, length(items), combine_reversed(lt, by, order))
+    end
+    return sort_part!(items, copy(items), 1, length(items), combine_order(lt, by, order))
 end
 
 const SHORT_PART₆₈₇₈ = 20
 
 # Sort a part of an array: a short one by a move of each item to its place, and a long one in two halves. `spare` has room for each item.
 function sort_part!₆₈₇₉(items::Vector{T}, spare::Vector{T}, first::Int, last::Int,
-                        is_less::F)::Vector{T} where {T, F}
+                        order::O)::Vector{T} where {T, O<:Ordering}
     if last - first < SHORT_PART
         for index in (first + 1):last
             item = items[index]
             place = index
-            while place > first && is_less(item, items[place - 1])
+            while place > first && lt(order, item, items[place - 1])::Bool
                 items[place] = items[place - 1]
                 place = place - 1
             end
@@ -26,17 +217,17 @@ function sort_part!₆₈₇₉(items::Vector{T}, spare::Vector{T}, first::Int, 
         return items
     end
     middle = first + (last - first) ÷ 2
-    sort_part!(items, spare, first, middle, is_less)
-    sort_part!(items, spare, middle + 1, last, is_less)
-    if is_less(items[middle + 1], items[middle])
-        merge_halves!(items, spare, first, middle, last, is_less)
+    sort_part!(items, spare, first, middle, order)
+    sort_part!(items, spare, middle + 1, last, order)
+    if lt(order, items[middle + 1], items[middle])::Bool
+        merge_halves!(items, spare, first, middle, last, order)
     end
     return items
 end
 
 # Merge two sorted parts of an array that stand one after the other. The items of the first part move to `spare` before.
 function merge_halves!₆₈₈₀(items::Vector{T}, spare::Vector{T}, first::Int, middle::Int, last::Int,
-                           is_less::F) where {T, F}
+                           order::O) where {T, O<:Ordering}
     for place in first:middle
         spare[place] = items[place]
     end
@@ -44,7 +235,7 @@ function merge_halves!₆₈₈₀(items::Vector{T}, spare::Vector{T}, first::In
     right = middle + 1
     place = first
     while left <= middle
-        if right <= last && is_less(items[right], spare[left])
+        if right <= last && lt(order, items[right], spare[left])::Bool
             items[place] = items[right]
             right = right + 1
         else
@@ -99,53 +290,68 @@ function cmp₈₂₈₂(a::A, b::B)::Int where {A, B}
 end
 
 # The items in their order, in a new array.
-function sort₈₂₉₄(items::A; lt = isless, by = identity, rev::Bool = false)::Vector{T} where {T,
-        A<:AbstractVector{T}}
-    return sort!(append!(T[], items); lt, by, rev)
+function sort₈₂₉₄(items::A; lt = isless, by = identity, rev::Union{Nothing,Bool} = nothing,
+                  order = Forward)::Vector{T} where {T, A<:AbstractVector{T}}
+    return sort!(append!(T[], items); lt, by, rev, order)
 end
 
 # The places of the items in the order of a sort.
-function sortperm₈₂₉₅(items::A; lt = isless, by = identity,
-                      rev::Bool = false)::Vector{Int} where {A<:AbstractVector}
+function sortperm₈₂₉₅(items::A; lt = isless, by = identity, rev::Union{Nothing,Bool} = nothing,
+                      order = Forward)::Vector{Int} where {A<:AbstractVector}
     places = Int[]
     for place in 1:length(items)
         push!(places, place)
     end
-    if rev
+    if rev === true
         return sort_part!(places, copy(places), 1, length(places),
-                          (a, b) -> lt(by(items[b]), by(items[a]))::Bool)
+                          Perm(combine_reversed(lt, by, order), items))
     end
     return sort_part!(places, copy(places), 1, length(places),
-                      (a, b) -> lt(by(items[a]), by(items[b]))::Bool)
+                      Perm(combine_order(lt, by, order), items))
 end
 
 # Whether no item must stand before the item that is before it.
-function issorted₈₂₉₆(items::A; lt = isless, by = identity,
-                      rev::Bool = false)::Bool where {A<:AbstractVector}
+function issorted₈₂₉₆(items::A; lt = isless, by = identity, rev::Union{Nothing,Bool} = nothing,
+                      order = Forward)::Bool where {A<:AbstractVector}
+    if rev === true
+        return issorted(items, combine_reversed(lt, by, order))
+    end
+    return issorted(items, combine_order(lt, by, order))
+end
+
+function issorted₈₂₉₆(items::A, order::O)::Bool where {A<:AbstractVector, O<:Ordering}
     for place in 2:length(items)
-        if is_before(items[place], items[place - 1], lt, by, rev)
+        if lt(order, items[place], items[place - 1])::Bool
             return false
         end
     end
     return true
 end
 
-function is_before₈₂₉₇(a::A, b::B, lt::L, by::F, rev::Bool)::Bool where {A, B, L, F}
-    if rev
-        return lt(by(b), by(a))
-    end
-    return lt(by(a), by(b))
-end
-
 # The place of the first item of a sorted list that does not come before a value, or the place after the last item.
 function searchsortedfirst₈₂₉₈(items::A, value::V; lt = isless, by = identity,
-                               rev::Bool = false)::Int where {A<:AbstractVector, V}
-    first = 1
-    count = length(items)
-    while count != 0
+                               rev::Union{Nothing,Bool} = nothing,
+                               order = Forward)::Int where {A<:AbstractVector, V}
+    if rev === true
+        return searchsortedfirst(items, value, combine_reversed(lt, by, order))
+    end
+    return searchsortedfirst(items, value, combine_order(lt, by, order))
+end
+
+function searchsortedfirst₈₂₉₈(items::A, value::V, order::O)::Int where {A<:AbstractVector, V,
+        O<:Ordering}
+    return searchsortedfirst(items, value, 1, length(items), order)
+end
+
+# The same for the places from `low` to `high` of a list.
+function searchsortedfirst₈₂₉₈(items::A, value::V, low::Int, high::Int,
+                               order::O)::Int where {A<:AbstractVector, V, O<:Ordering}
+    first = low
+    count = high - low + 1
+    while count > 0
         half = count ÷ 2
         middle = first + half
-        if is_before(items[middle], value, lt, by, rev)
+        if lt(order, items[middle], value)::Bool
             first = middle + 1
             count = count - half - 1
         else
@@ -157,16 +363,30 @@ end
 
 # The place of the last item of a sorted list that does not come after a value, or 0.
 function searchsortedlast₈₂₉₉(items::A, value::V; lt = isless, by = identity,
-                              rev::Bool = false)::Int where {A<:AbstractVector, V}
-    low = 0
-    high = length(items) + 1
-    while low != high - 1
-        middle = low + (high - low) ÷ 2
-        if is_before(value, items[middle], lt, by, rev)
-            high = middle
+                              rev::Union{Nothing,Bool} = nothing,
+                              order = Forward)::Int where {A<:AbstractVector, V}
+    if rev === true
+        return searchsortedlast(items, value, combine_reversed(lt, by, order))
+    end
+    return searchsortedlast(items, value, combine_order(lt, by, order))
+end
+
+function searchsortedlast₈₂₉₉(items::A, value::V, order::O)::Int where {A<:AbstractVector, V,
+        O<:Ordering}
+    return searchsortedlast(items, value, 1, length(items), order)
+end
+
+function searchsortedlast₈₂₉₉(items::A, value::V, low::Int, high::Int,
+                              order::O)::Int where {A<:AbstractVector, V, O<:Ordering}
+    first = low - 1
+    last = high + 1
+    while first < last - 1
+        middle = first + (last - first) ÷ 2
+        if lt(order, value, items[middle])::Bool
+            last = middle
         else
-            low = middle
+            first = middle
         end
     end
-    return low
+    return first
 end
