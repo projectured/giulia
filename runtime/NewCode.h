@@ -92,8 +92,10 @@ __attribute__((used)) char *fill_waiting_slot(int64_t slot) {
     return get_called_program()->table[slot];
 }
 
-// The first call of a function: it keeps the arguments, which are in registers or on the stack, gets the machine code, and jumps to it. The register r11 has the slot.
+// The first call of a function: it keeps the arguments, which are in registers or on the stack, gets the machine code, and jumps to it. The register r11 has the slot. When less than the
+// reserve is left on the stack, it throws the exception of a full stack, as `MAKE_ENTRY` does.
 __asm__(".text\n.type enter_waiting_slot,@function\nenter_waiting_slot:\n"
+        "movq %rsp,entry_stack(%rip)\ncmpq stack_limit(%rip),%rsp\njb .Lend_of_stack\n"
         "push %rbp\nmov %rsp,%rbp\npush %rdi\npush %rsi\npush %rdx\npush %rcx\npush %r8\npush %r9\npush %rax\npush %r10\nsub $128,%rsp\n"
         "movups %xmm0,(%rsp)\nmovups %xmm1,16(%rsp)\nmovups %xmm2,32(%rsp)\nmovups %xmm3,48(%rsp)\n"
         "movups %xmm4,64(%rsp)\nmovups %xmm5,80(%rsp)\nmovups %xmm6,96(%rsp)\nmovups %xmm7,112(%rsp)\n"

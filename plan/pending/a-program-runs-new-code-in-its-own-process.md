@@ -273,6 +273,9 @@ What the trials show:
 
 - **The results are the same.** 600 formulas and the checks of the numbers of the types give the same results in both ways.
 - **The arguments stay.** A function with 18 arguments, some in registers and some on the stack, gets all of them, also when a search for free memory runs before its first call.
+- **A full stack leaves the program in work (2026-12-30).** Two cases ended the program before: a recursion whose machine code came while the program runs, and a first call in the last bytes of the stack.
+  The handler of a full stack now takes the addresses of new code too, and `enter_waiting_slot` throws the `StackOverflowError` when less than the reserve of 128 kB is left, as each function of the run process
+  does. `RunCodeTest` has both cases.
 - **A compile that fails is an exception of the call.** A person sees the reason in the place of the result, and the program goes on. The next call tries again. The trial lets the compile fail on purpose, so the message is that of the trial.
   Code that calls a function with an error never gets so far: the check refuses it before it runs.
 - **A limit: when the system has no memory left while LLVM compiles, the program ends.** LLVM is a C++ library that ends the process when it gets no memory, and no `catch` can take this. So this is the one known case where a compile of new
@@ -568,6 +571,7 @@ If one of them does not hold, the land goes back to the owner with the numbers. 
   `QUERY_COUNT` becomes 149. Git shows no conflict for it, and two queries with one number are a fault without a message. This command must print nothing: `grep -o '^const QUERY_[A-Z_]* = [0-9]*' server/Store.gl | grep -v 'QUERY_COUNT ' | awk '{print $4}' | sort | uniq -d`.
 - [ ] *The lists of the files.* `test/server-groups` and `test/program-groups` name each file of `server/groups` in the same order.
 - [ ] *The old numbers of the functions.* Delete `build/slots` and build the server again before the exact run.
+- [x] *A full stack in new code* costs a program without new code 32 bytes in `throw_full_stack`. They go into an empty place, so its run process has 449,240 bytes as before (2026-12-30).
 - [ ] *Measure again:* the new bytes of the run process (section 4.5), and the number of definitions in [parser.md](../../documentation/package/parser/parser.md).
 - [ ] *Run by name* the seven `Server…ProgramTest` files with the near files, and check that a second build with copied parts has the same bytes as a build without copies.
 
