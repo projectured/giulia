@@ -140,10 +140,18 @@ const INVOKES = ["invoke_run(1, 2)", "invoke_run(1, 2.5)", "invoke_run(open_valu
                  "use_union(1, 2)", "use_union(open_value(\"a\"), 2.5)", "use_union(1.5, 2)", "use_beside(1, \"a\")", "use_beside(open_value(\"a\"), open_value(2.5))"]
 
 @testset "the values of an `invoke` give the type parameters of its method" begin
-    with_library_case("InvokedParameters") do send, _
-        result = compare_case(send, INVOKED_METHODS * make_text_functions(["repr($call)" for call in INVOKES]), ["run_$index" for index in eachindex(INVOKES)])
+    names = ["run_$index" for index in eachindex(INVOKES)]
+    # The start function of an executable, which prints the text of each call.
+    start = "function print_all(arguments::Vector{String})\n" * join("    println($name(\"a\"))\n" for name in names) * "end\n"
+    text = INVOKED_METHODS * make_text_functions(["repr($call)" for call in INVOKES]) * start
+    with_library_case("InvokedParameters") do send, folder
+        result = compare_case(send, text, names)
         @test isempty(result.errors)
         @test [(INVOKES[parse(Int, chopprefix(name, "run_"))], expected, found) for (name, expected, found) in result.differences] == []
+        path = joinpath(folder, "print_all")
+        @test first(send("build", "main", "print_all(Vector{String})", path; limit = 120)) == 0
+        program_module = define_in_julia(text)
+        @test readlines(ignorestatus(`$path`)) == [run_in_julia(program_module, name, "a")[2] for name in names]
     end
 end
 
