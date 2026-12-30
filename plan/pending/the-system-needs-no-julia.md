@@ -1247,6 +1247,10 @@ The number of parts is fixed. Each part ends with its tests green, the documents
     holds a struct is in `ComputedConstantServerTest.gl`, and a struct that becomes mutable is in `TypeQuestionServerTest.gl`. `server-tests` has 1,208 tests.
   - **The compiler and the checker, each apart.** A test can name the functions that the compiler checked again since a record of the store (`list_checked_since` in `CallMethodTest.gl`), and those whose machine code is new (`set_and_list` in
     `LanguageServerTest.gl`), as `measure_edit` of `EditCost.jl` does it.
+  - **The merge with the stack of the language and of the forms of `compare` (c8574b3c6).** Four tests in Giulia had answers of the server before it: `compare` gives the names of the changes when their lines do not fit, it takes names of definitions and
+    of groups that select the changes, a search takes a `SearchedPart`, and a small merge also names the method behind a call of a value of an open type. The tests now have the answers of the merged server. Three Julia files got checks that have no
+    version in Giulia yet, and they go through the converter with the others: a closure in a long request (`RequestEndTest.jl`), the names that a `let` and a `local` hide (`ShortFormServerTest.jl`), and a method with a type parameter and a keyword in a
+    small merge (`SmallMergeTest.jl`). `CompareTest.jl`, `TypeParameterReachTest.jl`, `CallableStructMergeTest.jl`, `ConvertEditTest.jl` and `MissingFormTest.jl` are new, and they ask the server or an executable too.
   - **What did not move from these files.** To part 3: the two sets of `OwnPrintTest.jl` that ask stock Julia, and the towers of Hanoi of `NumberTextTest.jl`.
 - [ ] **Part 2: the server in Julia goes away.** Kinds A and B. A test of kind A gets its answer as a text while both servers still exist and agree on it. 16 files of `src/` with 3,501 lines go away: `Commands`, `Explanation`,
   `Store`, `Load`, `Server`, `ProgramRun`, `Query`, `Merge`, `Edit`, `LostField`, `Collect`, `Save`, `TestResults`, `Git`, `AnswerList` and `Json`. The parts of `Code` and `TestRun` that use the store go with them, and the programs of kind

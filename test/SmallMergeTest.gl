@@ -1595,7 +1595,7 @@ function test_small_merge_of_closure_and_function_as_value()
     check_small_report(ask_small(t, ["merge", "alice", "dan", "--only", "hide", "pass"]),
                        make_only_report([SmallResult("hide(Int)", "from alice"), SmallResult("pass(Disk)", "from alice")],
                                         [SmallUse("apply(Function, Any)", ["pass(Disk)"]), SmallUse("length(Color)", ["hide(Int)", "pass(Disk)"]),
-                                         SmallUse("length(Shape)", ["pass(Disk)"]), SmallUse("total", ["pass(Disk)"]), SmallUse("total(Int)", ["hide(Int)"])], no_uses,
+                                         SmallUse("length(Shape)", ["pass(Disk)"]), SmallUse("total", ["pass(Disk)"]), SmallUse("total(Int)", ["hide(Int)", "pass(Disk)"])], no_uses,
                                         ["test_hide()", "test_pass()"], 4, 12))
     check_small_part(ask_small(t, ["merge", "alice", "eve", "--only", "length(Shape)"]), "\"source_tests\": [\"test_measure()\", \"test_pass()\"], ")
     check_small_part(ask_small(t, ["merge", "alice", "finn", "--only", "length(Color)"]),
