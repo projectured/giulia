@@ -28,6 +28,8 @@ digraph plan_map_progress {
   I [label="New version of\na store\n1 of 3 done", group=I];
   O [label="Copy between two stores\n1 of 6 done", group=O];
   CO [label="A collect changes\nno program that stays\n1 of 4 done", group=CO];
+  CT [label="Converter is a\ntool of Giulia\n1 of 5 done", group=CT];
+  LE [label="An edit loses no\nedit of another agent\n0 of 4 done", group=LE];
   NV [label="Names, namespaces\nand versions\n0 of 8 done", group=NV];
   Q [label="Small merge\n5 of 6 done", group=Q];
   U [label="Common program\nof a team\n3 of 6 done", group=U];
@@ -51,11 +53,13 @@ digraph plan_map_progress {
   TL [label="Limits of the\ntests\n1 of 5 done", group=TL];
   KA [label="Kept answers of a\ntest request\n0 of 3 done", group=KA];
   TC [label="A test makes only\nthe code it calls\n2 of 4 done", group=TC];
-  BC [label="A build copies what\ndid not change\n1 of 4 done", group=BC];
+  BC [label="A build copies what\ndid not change\n3 of 4 done", group=BC];
   Y [label="Tests of a land\nrun on GitHub\n4 of 5 done", group=Y];
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  BC3 [label="3 · list of the\nfunctions stays", group=BC];
+  BC2 [label="2 · texts and\nnames stay", group=BC];
   MX1 [label="1 · number as a\ntype parameter", group=MX];
   TC2 [label="2 · run asks for\na function", group=TC];
   WT3 [label="3 · comments,\nunknown statements", group=WT];
@@ -63,6 +67,7 @@ digraph plan_map_progress {
   WT1 [label="1 · more than one\nstatement", group=WT];
   SF1 [label="1 · another\nspelling", group=SF];
   BC1 [label="1 · probe", group=BC];
+  CT1 [label="1 · probe", group=CT];
   TC1 [label="1 · probe", group=TC];
   SA2 [label="2 · each order,\none store", group=SA];
   PF3 [label="3 · memory", group=PF];
@@ -168,8 +173,6 @@ digraph plan_map_progress {
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   OP4 [label="4 · words in\nthe compiler\n(done on a branch)", group=OP];
-  BC3 [label="3 · list of the\nfunctions stays\n(done on a branch)", group=BC];
-  BC2 [label="2 · texts and\nnames stay\n(done on a branch)", group=BC];
   NC3 [label="3 · expression\nwith values\n(done on a branch)", group=NC];
   NV1 [label="1 · probe\n(done on a branch)", group=NV];
   MO2 [label="2 · open arena,\none thread\n(done on a branch)", group=MO];
@@ -183,10 +186,14 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  E5 [label="5 · threads\n(designed, 1 of its\n8 parts in work)", group=E];
   GA2 [label="2 · count of the\nplaces, and the\nfirst (in work)", group=GA];
   TL2 [label="2 · jobs at\nGitHub\n(in work)", group=TL];
   JT3 [label="3 · run of\neach night\n(in work)", group=JT];
   NV2 [label="2 · versions\n(in work)", group=NV];
+  LE1 [label="1 · test\n(in work)", group=LE];
+  LE2 [label="2 · program of\nthe agent\n(in work)", group=LE];
+  LE3 [label="3 · documents\n(in work)", group=LE];
   MX2 [label="2 · matrix\n(in work)", group=MX];
   TC3 [label="3 · set and\ntest use it\n(in work)", group=TC];
   N5 [label="5 · tests of\nthe server\n(in work)", group=N];
@@ -227,6 +234,11 @@ digraph plan_map_progress {
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   O2 [label="2 · identifier\nof a store\n(after the names)", group=O];
   NV3 [label="3 · namespaces\nin the store", group=NV];
+  LE4 [label="4 · number in\nplace of a branch", group=LE];
+  CT2 [label="2 · one place\nin ProjecturEd", group=CT];
+  CT3 [label="3 · converter\ncomes here", group=CT];
+  CT4 [label="4 · ProjecturEd\nuses it", group=CT];
+  CT5 [label="5 · the open\nbranches", group=CT];
   NV4 [label="4 · using, import\nand export", group=NV];
   NV5 [label="5 · names in git", group=NV];
   NV6 [label="6 · small number\ngoes away", group=NV];
@@ -279,7 +291,6 @@ digraph plan_map_progress {
   A6 [label="6 · proof", group=A];
   D6 [label="6 · proof", group=D];
   J7 [label="7 · proof", group=J];
-  E5 [label="5 · threads,\nno shared state", group=E];
   E6 [label="6 · instances\nwith tasks", group=E];
   E7 [label="7 · proof", group=E];
   P2 [label="2 · the plans\nA to E", group=P];
@@ -328,7 +339,7 @@ digraph plan_map_progress {
 
   // the order of the rows
   { rank=same; edge [style=invis];
-    B -> C -> A -> MX -> D -> J -> E -> H -> P -> M -> WT -> X -> NC -> OP -> K -> N -> L -> V -> I -> O -> CO -> NV -> Q -> U -> Z -> F -> FF -> R -> WH -> S -> G -> PF -> CP -> GA -> Y -> TL -> KA -> TC -> BC -> JT -> SF -> LO -> SX -> MJ -> SA -> MO; }
+    B -> C -> A -> MX -> D -> J -> E -> H -> P -> CT -> M -> WT -> X -> NC -> OP -> K -> N -> L -> V -> I -> O -> CO -> LE -> NV -> Q -> U -> Z -> F -> FF -> R -> WH -> S -> G -> PF -> CP -> GA -> Y -> TL -> KA -> TC -> BC -> JT -> SF -> LO -> SX -> MJ -> SA -> MO; }
 
   // the steps of each plan, in their order
   B -> B1 [style=invis]; B1 -> B2 -> B3 -> B4 -> B5 -> B6;
@@ -339,6 +350,8 @@ digraph plan_map_progress {
   E -> E1 [style=invis]; E1 -> E2 -> E3 -> E4 -> E6 -> E5 -> E7;
   H -> H1 [style=invis]; H1 -> H2 -> H3;
   P -> P1 [style=invis]; P1 -> P2 -> P3 -> P4 -> P5 -> P6;
+  CT -> CT1 [style=invis]; CT1 -> CT2 -> CT3 -> CT4 -> CT5;
+  LE -> LE1 [style=invis]; LE1 -> LE2 -> LE3 -> LE4;
   M -> M1 [style=invis]; M1 -> M2 -> M3 -> M4 -> M5 -> M6;
   WT -> WT1 [style=invis]; WT1 -> WT2 -> WT3 -> WT4;
   X -> X1 [style=invis]; X1 -> X2 -> X3 -> X4 -> X5;
