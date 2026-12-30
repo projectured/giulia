@@ -16,6 +16,18 @@ function Base.show(io::IO, some::Some{T})::Nothing where {T}
     return nothing
 end
 
+function Base.:(==)(one::Some{A}, other::Some{B})::Bool where {A, B}
+    return one.value == other.value
+end
+
+function Base.isequal(one::Some{A}, other::Some{B})::Bool where {A, B}
+    return isequal(one.value, other.value)
+end
+
+function Base.hash(some::Some{T}, seed::UInt64)::UInt64 where {T}
+    return hash(some.value, xor(seed, 0xde5c997007a4ca3a))
+end
+
 function something₇₁₈₆(value::T) where {T}
     return value
 end
