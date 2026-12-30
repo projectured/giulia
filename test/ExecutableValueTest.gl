@@ -150,7 +150,7 @@ function check_sources(sources::Vector{ValueSource})::Bool
     return true
 end
 
-# The parts of a tuple, and the fields of a struct.
+# The parts of a tuple.
 function test_values_of_parts()
     declares(outside_effect)
     return check_sources([
@@ -158,6 +158,13 @@ function test_values_of_parts()
         ValueSource("a part of a tuple", "", "println(Any[(Small(1), \"a\"), 2][1])", "(<1>, \"a\")\n"),
         ValueSource("a part of a tuple with names", "", "println(Any[(a = Small(1),), 2][1])", "(a = <1>,)\n"),
         ValueSource("the parts of a tuple with names that `map` makes", "", "values = Any[map(number -> Small(number), (a = 1, b = 2)), 2]\n    println(values[1])\n    println(name_kind(values[1][:b]))", "(a = <1>, b = <2>)\nsmall\n"),
+        ValueSource("a part of a tuple in a loop and at an index", "", "values = Any[(Small(1), \"a\"), 2]\n    for part in values[1]\n        println(name_kind(part))\n    end\n    println(name_kind(values[1][1]))", "small\nanother\nsmall\n")])
+end
+
+# The fields of a struct.
+function test_values_of_fields()
+    declares(outside_effect)
+    return check_sources([
         ValueSource("a field and an element of a field", """
             struct Outer
                 small::Small
@@ -176,8 +183,7 @@ function test_values_of_parts()
             function name_kind(value::Nothing)::String
                 return "nothing"
             end
-            """, "for row in Any[Row(Small(1)), Row(nothing)]\n        println(name_kind(getfield(row, :small)))\n    end", "small\nnothing\n"),
-        ValueSource("a part of a tuple in a loop and at an index", "", "values = Any[(Small(1), \"a\"), 2]\n    for part in values[1]\n        println(name_kind(part))\n    end\n    println(name_kind(values[1][1]))", "small\nanother\nsmall\n")])
+            """, "for row in Any[Row(Small(1)), Row(nothing)]\n        println(name_kind(getfield(row, :small)))\n    end", "small\nnothing\n")])
 end
 
 # The results of methods and of operations.
@@ -240,12 +246,10 @@ function test_values_of_results()
             """, "values = Any[1, \"b\"]\n    parts = Any[Wide(values[1])]\n    println(name_kind(parts[1].number))", "float\n")])
 end
 
-# The results of closures, and of functions and structs that are values.
+# The results of functions and structs that are values.
 function test_values_of_functions()
     declares(outside_effect)
     return check_sources([
-        ValueSource("the result of a closure", "", "makers = Any[number::Int -> Small(number)]\n    println(name_kind(makers[1](1)))", "small\n"),
-        ValueSource("a value that a closure keeps", "", "kept = Small(1)\n    makers = Any[() -> kept, 2]\n    println(name_kind(makers[1]()))", "small\n"),
         ValueSource("the result of a function that is a value", """
             function make_small(number::Int)
                 return Small(number)
@@ -265,7 +269,6 @@ function test_values_of_functions()
                 return maker(1; options...)
             end
             """, "makers = Any[make_small]\n    println(name_kind(call_maker(makers[1], (size = 2,))))", "small\n"),
-        ValueSource("the result of a closure with a keyword", "", "makers = Any[(number::Int; size::Int = 1) -> Small(number * size)]\n    println(name_kind(makers[1](1; size = 2)))", "small\n"),
         ValueSource("the result of a struct that is a function", """
             struct Adder
                 step::Int
@@ -274,7 +277,16 @@ function test_values_of_functions()
             function (adder::Adder)(value::Int)
                 return Small(value + adder.step)
             end
-            """, "makers = Any[Adder(2)]\n    println(name_kind(makers[1](1)))", "small\n"),
+            """, "makers = Any[Adder(2)]\n    println(name_kind(makers[1](1)))", "small\n")])
+end
+
+# The results of closures, and the values that they keep.
+function test_values_of_closures()
+    declares(outside_effect)
+    return check_sources([
+        ValueSource("the result of a closure", "", "makers = Any[number::Int -> Small(number)]\n    println(name_kind(makers[1](1)))", "small\n"),
+        ValueSource("a value that a closure keeps", "", "kept = Small(1)\n    makers = Any[() -> kept, 2]\n    println(name_kind(makers[1]()))", "small\n"),
+        ValueSource("the result of a closure with a keyword", "", "makers = Any[(number::Int; size::Int = 1) -> Small(number * size)]\n    println(name_kind(makers[1](1; size = 2)))", "small\n"),
         ValueSource("the value of a closure that an open field holds", """
             struct Maker
                 make::Any
@@ -291,7 +303,7 @@ function test_values_of_functions()
             """, "values = Any[(count, part = Small(count)) -> part, 2]\n    println(name_kind(call_shorter(values[1], 3)))\n    println(name_kind(values[1](3, 4)))", "small\nanother\n")])
 end
 
-# The exceptions, the results of tasks, and the values in them.
+# The exceptions, and the values in them.
 function test_values_of_exceptions()
     declares(outside_effect)
     return check_sources([
@@ -304,21 +316,6 @@ function test_values_of_exceptions()
                 return "divide"
             end
             """, "values = Int[]\n    try\n        println(values[length(arguments) + 1])\n    catch exception\n        println(name_kind(exception))\n        println(exception)\n    end", "bounds\nBoundsError(Int64[], (1,))\n"),
-        ValueSource("the exception of a task", """
-            function name_kind(value::TaskFailedException)::String
-                return "failed"
-            end
-            """, "task = @async error(\"stop\")\n    try\n        wait(task)\n    catch exception\n        println(name_kind(exception))\n    end", "failed\n"),
-        ValueSource("the result of a task", "", "task = @async Small(1)\n    println(name_kind(fetch(task)))", "small\n"),
-        ValueSource("the exception in a task that failed", """
-            struct Stop <: Exception
-                small::Small
-            end
-
-            function name_kind(value::Stop)::String
-                return "stop"
-            end
-            """, "task = @async throw(Stop(Small(1)))\n    try\n        wait(task)\n    catch exception\n        println(name_kind(exception.task.exception), name_kind(exception.task.exception.small))\n    end", "stopsmall\n"),
         ValueSource("a value in an exception that the run process throws", """
             function name_kind(value::Vector{Small})::String
                 return "list"
@@ -348,6 +345,27 @@ function test_values_of_exceptions()
                 end
             end
             """, "values = Any[Small(1), Small, :number, :size, 2.5]\n    println(find_kind(values[1], values[3], values[2]))\n    println(name_kind(find_kind(values[1], values[4], values[2])))\n    println(name_kind(find_kind(values[1], values[5], values[2])))\n    println(name_kind(find_kind(values[1], values[3], values[5])))", "1\nno field size\ntype error of getfield\ntype error of isa\n")])
+end
+
+# The results and the exceptions of tasks.
+function test_values_of_tasks()
+    declares(outside_effect)
+    return check_sources([
+        ValueSource("the exception of a task", """
+            function name_kind(value::TaskFailedException)::String
+                return "failed"
+            end
+            """, "task = @async error(\"stop\")\n    try\n        wait(task)\n    catch exception\n        println(name_kind(exception))\n    end", "failed\n"),
+        ValueSource("the result of a task", "", "task = @async Small(1)\n    println(name_kind(fetch(task)))", "small\n"),
+        ValueSource("the exception in a task that failed", """
+            struct Stop <: Exception
+                small::Small
+            end
+
+            function name_kind(value::Stop)::String
+                return "stop"
+            end
+            """, "task = @async throw(Stop(Small(1)))\n    try\n        wait(task)\n    catch exception\n        println(name_kind(exception.task.exception), name_kind(exception.task.exception.small))\n    end", "stopsmall\n")])
 end
 
 # Structs and arrays with type parameters that only the run knows.
@@ -746,12 +764,18 @@ end
 
 # Calls of `getindex`, `length` and the other functions that the language computes itself for an array, with values of the language for which it computes nothing. A method of the program
 # takes such a call. The code of an open call copies a very small method, so these methods are not inlined.
-function test_values_without_function_of_language()
+function test_numbers_without_function_of_language()
     declares(outside_effect)
     return check_sources([
         ValueSource("a number without a place", "@noinline function Base.getindex(value::Number)\n    return value\nend\n", "values = Any[Small(1), 2, Int32(3)]\n    println(values[2][], values[3][])", "23\n"),
         ValueSource("a number without a place, and a struct", "@noinline function Base.getindex(value::Union{Number,Small})\n    return value\nend\n", "values = Any[[1], 2, 3.5]\n    println(values[2][], values[3][])", "23.5\n"),
-        ValueSource("a number with a name as its place", "@noinline function Base.getindex(value::Int, name::Symbol)\n    return value\nend\n", "values = Any[Small(1), 2, :a]\n    println(values[2][values[3]])", "2\n"),
+        ValueSource("a number with a name as its place", "@noinline function Base.getindex(value::Int, name::Symbol)\n    return value\nend\n", "values = Any[Small(1), 2, :a]\n    println(values[2][values[3]])", "2\n")])
+end
+
+# The same for an array and a tuple.
+function test_lists_without_function_of_language()
+    declares(outside_effect)
+    return check_sources([
         ValueSource("an array without a place", "@noinline function Base.getindex(items::A)::T where {T, A<:AbstractVector{T}}\n    return items[1]\nend\n", "values = Any[Small(1), [5]]\n    println(values[2][])", "5\n"),
         ValueSource("a tuple with names and a tuple as its place", "@noinline function Base.getindex(value::NamedTuple, places::Tuple)\n    return 5\nend\n", "values = Any[(a = 1, b = 2), (1, 2)]\n    println(values[1][values[2]])", "5\n")])
 end
@@ -946,31 +970,38 @@ function check_end_with_arguments(server::TestServer, name::String, count::Int, 
 end
 
 # The error of an index that is no number has the text of the index, with an own `show` too.
-function test_index_without_number_in_executable()
-    declares(outside_effect)
+function check_index_without_number(has_own_show::Bool)::Bool
     server = make_test_server()
-    level = "struct Level\n    size::Int\n    name::String\nend\n"
-    own_show = combine_texts([level, "function Base.show(io::IO, level::Level)\n    print(io, \"level \", level.size)\nend\n"])
+    definitions = "struct Level\n    size::Int\n    name::String\nend\n"
+    shown = ["Level(2, \"b\")", "(1, Level(3, \"c\"))"]
+    if has_own_show
+        definitions = combine_texts([definitions, "function Base.show(io::IO, level::Level)\n    print(io, \"level \", level.size)\nend\n"])
+        shown = ["level 2", "(1, level 3)"]
+    end
     body = "places = Any[1, Level(2, \"b\"), \"a\", :a, (1, Level(3, \"c\"))]\n    place = places[length(arguments) + 1]\n    items = [5, 6]\n    "
     number = 0
     for use in ["println(items[place])", "holders = Any[items]\n    println(holders[1][place])", "items[place] = 5\n    println(items[1])"]
-        for definitions in [level, own_show]
-            number = number + 1
-            name = combine_texts(["index", make_number_text(number)])
-            build_main(server, name, make_kind_program(definitions, combine_texts([body, use])))
-            shown = ["Level(2, \"b\")", "(1, Level(3, \"c\"))"]
-            if definitions == own_show
-                shown = ["level 2", "(1, level 3)"]
-            end
-            check_end_with_arguments(server, name, 0, 0, "5\n", "")
-            check_end_with_arguments(server, name, 1, 1, "", combine_texts(["invalid index: ", shown[1], " of type Level"]))
-            check_end_with_arguments(server, name, 2, 1, "", "invalid index: \"a\" of type String")
-            check_end_with_arguments(server, name, 3, 1, "", "invalid index: :a of type Symbol")
-            check_end_with_arguments(server, name, 4, 1, "", combine_texts(["invalid index: ", shown[2], " of type Tuple{Int64, Level}"]))
-        end
+        number = number + 1
+        name = combine_texts(["index", make_number_text(number)])
+        build_main(server, name, make_kind_program(definitions, combine_texts([body, use])))
+        check_end_with_arguments(server, name, 0, 0, "5\n", "")
+        check_end_with_arguments(server, name, 1, 1, "", combine_texts(["invalid index: ", shown[1], " of type Level"]))
+        check_end_with_arguments(server, name, 2, 1, "", "invalid index: \"a\" of type String")
+        check_end_with_arguments(server, name, 3, 1, "", "invalid index: :a of type Symbol")
+        check_end_with_arguments(server, name, 4, 1, "", combine_texts(["invalid index: ", shown[2], " of type Tuple{Int64, Level}"]))
     end
     end_test_server(server)
     return true
+end
+
+function test_index_without_number_in_executable()
+    declares(outside_effect)
+    return check_index_without_number(false)
+end
+
+function test_index_without_number_and_own_show_in_executable()
+    declares(outside_effect)
+    return check_index_without_number(true)
 end
 
 # Ends the run with a value or with a fault, as the count of the arguments says. The method for `Never` throws a value of an open type, and nobody calls it, so the file has only the

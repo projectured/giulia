@@ -10,15 +10,25 @@ function find_log_size()::Int
     return size
 end
 
-# Make the log of the store large at once. Edits alone need long for it. Only the keeper brings the log into the database, so this connection must not do it.
+# Make the log of the store large at once. Edits alone need long for it. Only the keeper brings the log into the database, so this connection must not do it. Another process writes
+# the log, because the write needs much of the time of a test.
 function fill_log()
+    process = copy_process()
+    if process == 0
+        write_large_value()
+        end_process(0)
+    end
+    wait_for_process(process)
+    if find_log_size() < LARGE_LOG
+        error("the log is not large")
+    end
+end
+
+function write_large_value()
     database = open_database(STORE_FILE)
     run_commands!(database, "PRAGMA busy_timeout = 20000; PRAGMA wal_autocheckpoint = 0; CREATE TABLE IF NOT EXISTS large_values(bytes BLOB)")
     run_commands!(database, combine_texts(["INSERT INTO large_values VALUES (zeroblob(", make_number_text(LARGE_LOG), "))"]))
     close_database(database)
-    if find_log_size() < LARGE_LOG
-        error("the log is not large")
-    end
 end
 
 function make_count_edit(server::TestServer, count::Int)

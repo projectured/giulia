@@ -578,15 +578,20 @@ function send_words(server::TestServer, words::Vector{String})::Int
     return connection
 end
 
-# A server whose program has a text of a megabyte. The answer of `show` is longer than what a connection holds.
-function start_server_with_long_text()::TestServer
-    server = start_test_server()
-    set_main(server, make_example_text())
+# Add a long text to the program. Then the answer of `show` has 0.65 MB, and a connection holds 0.2 MB.
+function set_long_text(server::TestServer)
     text = "long long long long "
-    while ncodeunits(text) < 1000000
+    while ncodeunits(text) < 500000
         text = combine_texts([text, text])
     end
     change_good(server, "main", "set", String[], combine_texts(["const LONG = \"", text, "\"\n"]))
+    return nothing
+end
+
+function start_server_with_long_text()::TestServer
+    server = start_test_server()
+    set_main(server, make_example_text())
+    set_long_text(server)
     return server
 end
 
@@ -644,11 +649,7 @@ end
 function test_process_that_ends_in_its_answer()
     declares(outside_effect)
     server = start_test_server()
-    text = "long long long long "
-    while ncodeunits(text) < 1000000
-        text = combine_texts([text, text])
-    end
-    change_good(server, "main", "set", String[], combine_texts(["const LONG = \"", text, "\"\n"]))
+    set_long_text(server)
     wait_for_holders(server, 1)
     slow = send_words(server, ["show", "main"])
     round = 0
