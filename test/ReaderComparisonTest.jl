@@ -225,6 +225,13 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     @test compare_readers(values) == (; accepted = length(values), rejected = 0, stricter = 0, different = 0)
     @test compare_readers(["struct Point{N,T}\n parts::NTuple{N,T}\nend", "struct Line{N}\n first::Tuple{Int,Vararg{Int,N}}\nend", "function f(x::NTuple{N,Int}, y::Tag{N}) where {N<:Any}\n return 1\nend"]).accepted == 3
     @test compare_readers(["struct Point\n parts::NTuple{N,Int}\nend", "function f(x::Vector{3})\n return 1\nend", "function f(x::Tag{:a})\n return 1\nend"]) == (; accepted = 0, rejected = 0, stricter = 3, different = 0)
+    # No type parameter is the count of the parts and also their type. Julia finds this only when it makes the type of a value.
+    @test compare_readers(["struct Point{N,T}\n parts::NTuple{T,T}\n others::Vector{N}\nend"]) == (; accepted = 0, rejected = 0, stricter = 1, different = 0)
+    # A function, a list from a rule and a rule without brackets hold no statement of the loop around them, so the call of a macro in them can hold a call of a macro as a statement.
+    made = "@m(b, begin\n@n 1\nend)"
+    rules = ["g(z -> $made)", "g([$made for z in a])", "g([1 for z in a if $made])", "g($made for z in a)", "g(1 for z in a if $made)", "g(1 for z in a for w in $made)"]
+    @test compare_statements("for x in a, y in b\n $rule\n end" for rule in rules) == (; accepted = length(rules), rejected = 0, stricter = 0, different = 0)
+    @test compare_statements("for x in a, y in b\n $rule\n end" for rule in ("g($made)", "g(z for z in $made)", "g(1 for w in a for z in $made if w)", "g(z for z in $made if z)")).different == 0
     # A symbol can have the name of a keyword or of an operator, and Julia also has `:...`, which the language does not have.
     texts = ["function f(x)\n return g(x, $symbol($value))\nend" for symbol in (":for", ":struct", ":+", ":÷", ":&&", ":...") for value in ("", "x, 1")]
     @test compare_readers(texts) == (; accepted = 10, rejected = 0, stricter = 2, different = 0)
