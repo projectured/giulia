@@ -373,6 +373,11 @@ mutable struct StateWrite
     pair_count::Int
 end
 
+# A write of records without states.
+function make_record_write()
+    return StateWrite(0, 0, false, make_number_map(), ReaderPair[], ReaderPair[], 0)
+end
+
 # As `store_answer!`, for an answer that this write can have stored.
 function store_written_answer!(write::StateWrite, program::Program, answer::Int)
     if answer < NEW_ANSWER
@@ -413,7 +418,7 @@ end
 # build wrote, because that build can have left them out.
 function write_records!(program::Program, lists_readers::Bool)
     link = program.store
-    write = StateWrite(0, 0, false, make_number_map(), ReaderPair[], ReaderPair[], 0)
+    write = make_record_write()
     for number in order_build_answers!(program, lists_readers)
         question = program.questions[number]
         if has_new_record(program, number)
@@ -421,11 +426,7 @@ function write_records!(program::Program, lists_readers::Bool)
             store_record!(write, program, number, store_name!(program, question.name) * KIND_ROOM + question.kind, store_written_answer!(write, program, question.answer))
         end
         if lists_readers
-            reader = store_name!(program, question.name) * KIND_ROOM + question.kind
-            for read_number in list_stored_reads(program, number)
-                read = program.questions[read_number]
-                add_pair!(write, link.store, ReaderPair(store_name!(program, read.name) * KIND_ROOM + read.kind, reader))
-            end
+            add_read_rows!(write, program, number)
         end
     end
     write_pairs!(write, link.store)
@@ -664,20 +665,6 @@ function find_known_record(question::Question)
         end
     end
     return 0
-end
-
-# The questions that an answer read and that the store has. The others are versions of the compiler and settings, which no edit changes.
-function list_stored_reads(program::Program, number::Int)
-    reads = program.questions[number].reads
-    found = Int[]
-    index = 1
-    while index < length(reads)
-        if is_stored(program.questions[reads[index]].kind)
-            push!(found, reads[index])
-        end
-        index = index + 2
-    end
-    return found
 end
 
 # Keep a row of `readers` for the end of the write, or until the list is full.

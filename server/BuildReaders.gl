@@ -1,0 +1,117 @@
+# The table `build_readers`: on what the code of a program with the compiler depends. An edit inside of such a program finds with it which of its functions need new code (decision 347). A row has a question
+# and a reader, as in the table `readers`, and there are two kinds of rows:
+#
+#   what an answer without a state read      the reader is an answer that only a build needs, such as the code of a call that selects a method. `readers` has no row for it.
+#   which closures a code holds              the question is `ASK_CLOSURE` of the type of a closure, and the reader is a code whose slots name this type. A closure with other code gets another number in
+#                                            the process, so each of these codes changes too. Most of them read no question about the closure.
+#
+# A row can be there that the last version of the program does not need. It costs an edit one look.
+
+# The questions that an answer read and that the store has. The others are versions of the compiler and settings, which no edit changes.
+function list_stored_reads(program::Program, number::Int)
+    reads = program.questions[number].reads
+    found = Int[]
+    index = 1
+    while index < length(reads)
+        if is_stored(program.questions[reads[index]].kind)
+            push!(found, reads[index])
+        end
+        index = index + 2
+    end
+    return found
+end
+
+# Write what the answer to a question read. Its record is in the store, and so are the names in it.
+function add_read_rows!(write::StateWrite, program::Program, number::Int)
+    store = program.store.store
+    question = program.questions[number]
+    reader = store_name!(program, question.name) * KIND_ROOM + question.kind
+    for read_number in list_stored_reads(program, number)
+        read = program.questions[read_number]
+        add_pair!(write, store, ReaderPair(store_name!(program, read.name) * KIND_ROOM + read.kind, reader))
+    end
+end
+
+# The numbers in the store of the types of closures.
+struct ClosureNames
+    types::TextTable
+    numbers::Vector{Int}
+end
+
+function make_closure_names()
+    return ClosureNames(make_text_table(), Int[])
+end
+
+# The pairs for the closures that a code holds, where `reader` is the number of the question about the code. The store has the name of each closure, because the check asked a question about it.
+function list_closure_pairs!(known::ClosureNames, store::Store, code::String, reader::Int)
+    pairs = ReaderPair[]
+    for type in list_code_closures(code)
+        place = get_number!(known.types, type)
+        if place > length(known.numbers)
+            push!(known.numbers, find_stored_text(store, type))
+        end
+        if known.numbers[place] != 0
+            push!(pairs, ReaderPair(known.numbers[place] * KIND_ROOM + ASK_CLOSURE, reader))
+        end
+    end
+    return pairs
+end
+
+# Write which closures the codes of a file hold.
+function write_closure_rows!(program::Program, build::KeptBuild)
+    store = program.store.store
+    write = make_record_write()
+    known = make_closure_names()
+    for index in 1:length(build.slots)
+        kind = get_slot_kind(program, ASK_DIRECT_CODE, load_name!(program, build.slots[index]))
+        code = read_text(store, build.entries[KEPT_ENTRY_SIZE * (index - 1) + 2])
+        for pair in list_closure_pairs!(known, store, code, build.slots[index] * KIND_ROOM + kind)
+            add_pair!(write, store, pair)
+        end
+    end
+    write_pairs!(write, store)
+end
+
+# The types of closures in the names of the slots of a code, each one time. The slots stand in front of the text for LLVM, which this function does not read.
+function list_code_closures(code::String)
+    found = String[]
+    if code == ""
+        return found
+    end
+    reader = TextReader(code, 1)
+    count = read_number_field!(reader)
+    for index in 1:count
+        first = skip_field!(reader)
+        while first < reader.place
+            last = find_closure_end(code, first)
+            if last != 0
+                type = get_text_part(code, first, last)
+                if !has_text(found, type)
+                    push!(found, type)
+                end
+            end
+            first = first + 1
+        end
+    end
+    return found
+end
+
+# The last byte of the type of a closure that starts at a byte of a text, or 0.
+function find_closure_end(text::String, first::Int)
+    if !has_text_at(text, first, CLOSURE_TYPE_START)
+        return 0
+    end
+    depth = 0
+    for place in first:ncodeunits(text)
+        byte = get_byte(text, place)
+        if byte == 123
+            depth = depth + 1
+        elseif byte == 125
+            depth = depth - 1
+            if depth == 0
+                return place
+            end
+        end
+    end
+    return 0
+end

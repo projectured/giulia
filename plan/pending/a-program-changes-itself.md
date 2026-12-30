@@ -337,9 +337,10 @@ Measured on 2026-12-30 in three stores of the converted editor and of a larger p
 - **What an edit can never change:** the other questions that these answers read and that have no state are versions of the compiler and of libraries, settings, and definitions of slots that no program can define. The
   exception is the constant that declares a C function as pure. The edit knows this one from its own changes.
 
-**How an edit finds the functions that hold the number of a changed closure.** *Status: measured, not proposed yet.* In the same store of the editor, 162,541 codes name 1,139,578 slots. Only 24,959 pairs of a code and a
-closure are among them, for 7,864 closures in 20,107 codes. A closure has 3 codes that name it (median), 8 at 99 % and 40 at most. So a list of only the closures is small, and a list of the users of each slot is
-not necessary.
+**How an edit finds the functions that hold the number of a changed closure.** *Status:* built for the build and `collect`, as a point of decision 347. The table `build_readers` gets one more kind of row: a code
+holds a closure. In the same store of the editor, 162,541 codes name 1,139,578 slots, but only 24,959 pairs of a code and a closure are among them, for 7,864 closures in 20,107 codes. A closure has 3 codes that name
+it (median), 8 at 99 % and 40 at most. The rows of the reads do not give these codes: of 8,933 codes that hold a closure of another function, 393 read a question about it. A build reads the slots of all codes for these
+rows, which needs 0.5 s for 161,179 codes with 551 MB of text (measured in Giulia, one processor). With the other rows, this is about 1.8 s for each build of the editor with the compiler, which is still computed.
 
 ## 7. Not in this plan
 

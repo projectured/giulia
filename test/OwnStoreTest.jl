@@ -181,14 +181,46 @@ const CHANGING_PROGRAM = OWN_STORE_PROGRAM * """
         return measure(make_shape(2)) + measure(make_shape(5))
     end
 
+    function make_adder(size::Int)
+        return number::Int -> number + size
+    end
+
+    function add_twice(size::Int)::Int
+        add = make_adder(size)
+        return add(add(1))
+    end
+
     function look_at_shapes()::Int
         look()
-        return count_shapes()
+        return count_shapes() + add_twice(3)
     end
     """
 
 "The rows of `build_readers`: what was read, and by whom."
 list_build_readers(folder) = Set(Tuple.(run_store_query(folder, "SELECT question, reader FROM build_readers")))
+
+const ASK_CLOSURE = 35
+
+"""
+Which closures the codes of the last build hold, as rows of `build_readers`. A kept build has the size of each of its lists before the list: the second one has five numbers for each function, with
+the number of its code in the second place, and the third one has the names of the slots.
+"""
+function list_held_closures(folder)
+    lists = Int.(reinterpret(Int32, Vector{UInt8}(only(only(run_store_query(folder, "SELECT lists FROM kept_builds ORDER BY rowid DESC LIMIT 1"))))))
+    entries = 5 + lists[4]
+    slots = entries + lists[entries] + 1
+    text(number) = only(only(run_store_query(folder, "SELECT text FROM texts WHERE number = ?", number)))
+    pairs = Set{Tuple{Int,Int}}()
+    for index in 1:lists[slots]
+        slot = lists[slots+index]
+        head = first(split(text(lists[entries+5(index-1)+2]), "; the description of"; limit = 2))
+        for found in eachmatch(r"\d+:(?:[a-z]+ )?(Closure \{\d+, [^{}]*\})", first(split(head, "\ndefine "; limit = 2)))
+            closure = only(only(run_store_query(folder, "SELECT number FROM texts WHERE text = ?", String(found[1]))))
+            push!(pairs, (KIND_ROOM * closure + ASK_CLOSURE, KIND_ROOM * slot + (startswith(text(slot), "select ") ? 40 : 14)))
+        end
+    end
+    return pairs
+end
 
 "What the answers without a state read, as `list_build_readers`, without versions of the compiler and settings, which no edit changes."
 function list_unstated_reads(folder)
@@ -219,7 +251,10 @@ end
             @testset "a build has the rows of each answer, also of one that the other build made" begin
                 @test send_all("build", "main", "look_at_shapes()", path) && has_readers() == [1]
                 rows = list_build_readers(store)
-                @test count_direct("records", "question") == count_direct("build_readers", "reader") && rows == list_unstated_reads(store)
+                held = list_held_closures(store)
+                # The code of the closure, `add_twice`, which has a copy of `make_adder`, and `look_at_shapes`, which has a copy of `add_twice`.
+                @test length(held) == 3 && length(unique(first.(collect(held)))) == 1
+                @test count_direct("records", "question") == count_direct("build_readers", "reader") && rows == union(list_unstated_reads(store), held)
                 @test count_direct("readers", "reader") == 0
                 run_store_query(store, "DELETE FROM build_readers")
                 run_store_query(store, "DELETE FROM kept_builds")

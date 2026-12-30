@@ -293,32 +293,6 @@ function add_slot_facts!(changer::ProgramChanger, program::Program, slot::Int, n
     end
 end
 
-# The last byte of the type of a closure that starts at a byte of a text, or 0.
-function find_closure_end(text::String, first::Int)
-    start = CLOSURE_TYPE_START
-    if first + ncodeunits(start) > ncodeunits(text)
-        return 0
-    end
-    for index in 1:ncodeunits(start)
-        if codeunit(text, first + index - 1) != codeunit(start, index)
-            return 0
-        end
-    end
-    depth = 0
-    for place in first:ncodeunits(text)
-        byte = get_byte(text, place)
-        if byte == 123
-            depth = depth + 1
-        elseif byte == 125
-            depth = depth - 1
-            if depth == 0
-                return place
-            end
-        end
-    end
-    return 0
-end
-
 # Whether the slot with a name is the type, the code or an entry of the closure whose type lies between two bytes of it, such as `called Closure {1, f(Int)}(Any)`.
 function is_slot_of_closure(text::String, first::Int, last::Int)
     spaces = 0

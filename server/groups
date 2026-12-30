@@ -101,6 +101,7 @@ server/StoredThing.gl
 server/OriginGraph.gl
 server/StoreWrite.gl
 server/StateOrder.gl
+server/BuildReaders.gl
 server/OpenProgram.gl
 server/BranchMove.gl
 server/GitBranch.gl

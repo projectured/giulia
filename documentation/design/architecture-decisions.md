@@ -7358,7 +7358,7 @@ proposal of the assistant, and the owner approved it with the plan on 2026-12-30
 
 ## 347. A program with the compiler has a list of what its code read
 
-**Built** on a branch ([StoreWrite.gl](../../server/StoreWrite.gl), [StateOrder.gl](../../server/StateOrder.gl), [Collect.gl](../../server/Collect.gl)). **The owner** said on 2026-12-30 "I agree, it's way A", to the question how an edit inside of a program finds the code that it changes.
+**Built** on a branch ([BuildReaders.gl](../../server/BuildReaders.gl), [Collect.gl](../../server/Collect.gl)). **The owner** said on 2026-12-30 "I agree, it's way A", to the question how an edit inside of a program finds the code that it changes.
 
 `draw(shape::Shape)` calls `get_size(shape)`. The code of this call in an executable holds a copy of the small method `get_size(circle::Circle)`, so an edit of the method changes that code too. Only a build needs this code. The store keeps it as a record without a state
 ([decision 292](#292-a-build-keeps-its-answers-as-records)), and nothing led from the method to it. Now the build of a program with the compiler writes the table `build_readers`: which question each of these answers read.
@@ -7367,6 +7367,10 @@ proposal of the assistant, and the owner approved it with the plan on 2026-12-30
 - **A build writes the rows of all its answers,** also of one whose record another build wrote. The rows that are there stay.
 - **`collect` keeps the records and the rows of the last build of each file with the compiler.** Without them, a program that runs would find no code to change at its next edit.
 - **A build without the rows says so** in the column `has_readers` of its row in `builds`: a build at another safety level than the process, which writes no record, and a build beside a `collect`.
+- **The table also says which closures a code holds** (a proposal of the assistant; step 2 of [the plan](../../plan/pending/a-program-changes-itself.md#6-the-steps) asks for such a list). A changed closure gets another number in the process, because an old closure stays in its
+  old version. So each code that holds the number changes too. In the editor, 8,933 codes hold a closure of another function, and only 393 of them read a question about it, so the reads alone do not find them. There are 24,959 such rows, about 0.4 MB. A closure
+  has 3 codes in the median and 40 at most. A build reads the slots of all its codes for these rows: 0.5 s for 161,179 codes, measured in Giulia.
+- **Rejected: a closure keeps its number when its code changes.** No code would change then, but an old closure would run the new code.
 - **Cost, for the text of the editor:** 163,066 answers with 1,656,079 reads, which need 26.1 MB, 1.7 % of the store. A build with the compiler needs about 1.3 s more (computed with SQLite from Python). `collect` keeps 62 MB more for each such file.
 - **Rejected: each program makes the list in its memory** at its first edit. Each process then needs at least 13 MB more, and reads all records.
 - **Rejected: an edit compares the code of all functions,** as a build does. This needs 8.0 s for the editor.
