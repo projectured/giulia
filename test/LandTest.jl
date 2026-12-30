@@ -268,7 +268,7 @@ end
     @test contains(read(joinpath(folder, ".github", "workflows", "tests.yml"), String), " comparison/compare.jl \"\$kind\" --land ")
 
     works = ["test-files"; random_kinds; command_kinds]
-    seconds = Dict(work => 40 + 37 * place % 300 for (place, work) in enumerate(works))
+    seconds = Dict(work => 10 + 37 * place % 300 for (place, work) in enumerate(works))
     seconds["test-files"], seconds[first(command_kinds)] = 3000, 900
     times = join("$work\t$count\n" for (work, count) in seconds)
     groups = share_work(works, [times])
@@ -285,13 +285,13 @@ end
     # The comparisons by commands do not wait for the build, and the random comparisons wait for the test files.
     @test keys(groups) == (:early, :first, :second) && issubset(get_work.(reduce(vcat, groups.early)), command_kinds)
     @test count(job -> any(==("test-files") ∘ get_work, job), groups.first) == length(groups.first) == count(startswith("test-files"), parts) == 10
-    # GitHub runs 20 jobs at the same time, so the jobs fill two rounds.
-    @test 20 * 520 < sum(values(seconds)) <= 2 * 20 * 520 && length(groups.early) + length(groups.first) == length(groups.second) == 20
+    # A round has 18 jobs, and the works fill two rounds.
+    @test 18 * 520 < sum(values(seconds)) <= 2 * 18 * 520 && length(groups.early) + length(groups.first) == length(groups.second) == 18
 
-    # Two rounds are the most, also when their jobs become too long. A warning comes when the tests need more than 90 % of the time of these jobs.
-    for (seconds_of_all, has_warning) in ((0.88 * 40 * 520, false), (0.92 * 40 * 520, true), (2 * 40 * 520, true))
+    # Two rounds are the most, also when their jobs become too long. Then a warning comes.
+    for (seconds_of_all, has_warning) in ((0.98 * 36 * 520, false), (1.02 * 36 * 520, true), (2 * 36 * 520, true))
         messages, factor = IOBuffer(), seconds_of_all / sum(values(seconds))
-        @test sum(length, share_work(works, [join("$work\t$(round(Int, factor * count))\n" for (work, count) in seconds)]; messages)) == 40
+        @test sum(length, share_work(works, [join("$work\t$(round(Int, factor * count))\n" for (work, count) in seconds)]; messages)) == 36
         @test startswith(String(take!(messages)), "::warning::the tests need ") == has_warning
     end
 
@@ -301,7 +301,7 @@ end
     @test sort(only.(share_work(["new"], ["new\t2400\n"]).first)) == sort(["new:$part/8" for part in 1:8])
     @test length(share_work(["new", "proof"], ["proof\t301\n"]).first) == 2
     # When GitHub gives no times of the last runs, the file in the repository still has a time of each long work, so no job is longer than 10 minutes.
-    @test sum(length, share_work(works)) == 40 && share_work(works, ["proof\t301\n"]) != share_work(works) && length(share_work(["test-files"]).first) >= 8
+    @test sum(length, share_work(works)) == 36 && share_work(works, ["proof\t301\n"]) != share_work(works) && length(share_work(["test-files"]).first) >= 8
     # The middle one of the last five times counts, so the two slow machines and the old time change nothing.
     @test share_work(["proof"], ["proof\t$count\n" for count in (9000, 9000, 290, 280, 9000, 270, 9000)]).first == [["proof"]]
     # Together the parts have the seeds of the whole comparison.

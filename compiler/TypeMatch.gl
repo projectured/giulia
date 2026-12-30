@@ -1512,23 +1512,46 @@ function takes_each_value_at_places(names::TextTable, signature::MethodSignature
     return true
 end
 
-# Whether two types are such as `Type{<:Item}` and `Type{<:Union{Item,String}}`, with the members of the first limit in the second one. Julia prefers the first one alone, and no union with it.
-function is_member_limit(names::TextTable, type::Int, other::Int)
-    if !is_type_of_type(names, type) || !is_type_of_type(names, other)
+# Whether a type below another one is this type itself, or one that is wider only because a union there has more members: `Type{<:Item}` beside `Type{<:Union{Item,String}}`, and
+# `Tuple{Vector{<:Item},Int}` beside `Tuple{Vector{<:Union{Item,String}},Int}`. The two types can also be limits. Julia prefers the first one alone, and no union with it.
+function is_member_type(names::TextTable, type::Int, other::Int)::Bool
+    if type == other
+        return true
+    elseif is_union_type(names, type) || is_union_type(names, other)
+        for member in get_member_types(names, type)
+            if !has_member_type(names, other, member)
+                return false
+            end
+        end
+        return true
+    elseif is_limit(names, type) || is_limit(names, other)
+        return is_limit(names, type) && is_limit(names, other) && is_member_type(names, get_limit_type(names, type), get_limit_type(names, other))
+    elseif !has_braces(names, type) || !has_braces(names, other) || get_type_family(names, type) != get_type_family(names, other)
         return false
     end
-    inner = get_type_of_value(names, type)
-    other_inner = get_type_of_value(names, other)
-    if !is_limit(names, inner) || !is_limit(names, other_inner)
+    parts = get_type_arguments(names, type)
+    other_parts = get_type_arguments(names, other)
+    if length(parts) != length(other_parts)
         return false
     end
-    members = get_member_types(names, get_limit_type(names, other_inner))
-    for member in get_member_types(names, get_limit_type(names, inner))
-        if !has_number(members, member)
+    for index in 1:length(parts)
+        # The part of a struct has to be the same or a limit, and that of a tuple can be any type.
+        has_any_part = holds_tuples(names, type) || is_repeated_part(names, type) || is_limit(names, parts[index])
+        if parts[index] != other_parts[index] && !has_any_part || !is_member_type(names, parts[index], other_parts[index])
             return false
         end
     end
     return true
+end
+
+# Whether `is_member_type` is true for a type and one of the members of the type `other`.
+function has_member_type(names::TextTable, other::Int, type::Int)::Bool
+    for member in get_member_types(names, other)
+        if is_member_type(names, type, member)
+            return true
+        end
+    end
+    return false
 end
 
 # Whether a type is a union that Julia surely prefers to a type that is no union: one of its members is below the other type, and the other type is not below the union.
@@ -1538,7 +1561,7 @@ function is_preferred_union(program::Program, type::Int, other::Int)
         return false
     end
     for member in get_member_types(names, type)
-        if is_subtype(program, member, other) && !is_member_limit(names, member, other)
+        if is_subtype(program, member, other) && !is_member_type(names, member, other)
             return true                      # it is not the other type itself, which is not below the union
         end
     end

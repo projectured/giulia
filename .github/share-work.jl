@@ -15,9 +15,10 @@
 
 # With these seconds as medians, a job ends in 10 minutes also on a machine that needs 15 % more time. GitHub ends a job after 30 minutes, because one machine can be two times slower than another one.
 const LONGEST_JOB = 520
-# GitHub runs 20 jobs at the same time, and starts them in an order of its own. So an entry with more jobs has two full rounds of them, and never more. The output has a warning when the work needs more
-# than 90 % of their time, so that somebody makes a comparison cheaper before they are full. When they are full, the jobs become longer, and the entry still runs.
-const MACHINES, MOST_JOBS = 20, 40
+# GitHub runs 20 jobs of the account at the same time, and starts them in an order of its own. A round has 18, because another repository or another entry often has one or two jobs. With
+# 20, one job then waits for a machine, and the whole next round waits for this job. An entry with more jobs has two full rounds, and never more. The output has a warning when they are full,
+# so that somebody makes a comparison cheaper. The jobs then become longer, and the entry still runs.
+const MACHINES, MOST_JOBS = 18, 36
 # A job needs about 40 s before its tests, so a shorter job costs more than it gives. A longer part fits badly into the time that a job has left.
 const SHORTEST_JOB = LONGEST_PART = 300
 const NEW_WORK = 100
@@ -97,7 +98,7 @@ if abspath(PROGRAM_FILE) == @__FILE__
     foreach(((name, jobs),) -> println(name, "=[", join(["\"$(join(job.works, ' '))\"" for job in jobs], ','), ']'), pairs(groups))
     jobs = sort!(reduce(vcat, groups); by = job -> job.seconds[], rev = true)
     minutes, most_minutes = cld(sum(job -> job.seconds[], jobs; init = 0), 60), div(MOST_JOBS * LONGEST_JOB, 60)
-    minutes > 0.9 * most_minutes && println(stderr, "::warning::the tests need $minutes minutes, and $MOST_JOBS jobs have $most_minutes. Make the comparison cheaper that grew the most.")
+    minutes > most_minutes && println(stderr, "::warning::the tests need $minutes minutes, and $MOST_JOBS jobs have $most_minutes. Make the comparison cheaper that grew the most.")
     isempty(jobs) || println(stderr, length(jobs), " jobs with ", minutes, " minutes of tests: ", join(["$(length(jobs)) $name" for (name, jobs) in pairs(groups)], ", "), ". The longest one has ",
                              first(jobs).seconds[], " s: ", join(first(jobs).works, ' '), ". New works: ", join(filter(work -> !haskey(times, work), ARGS[2:end]), ' '))
 end

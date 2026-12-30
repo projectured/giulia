@@ -2903,7 +2903,7 @@ function check_result!(checker::FunctionChecker, node::Node)
             checker.result_type = join_value_types(checker, checker.result_type, type)
         end
     elseif !is_written && (checker.tree.kind == NODE_CLOSURE || is_closure_type(program.names, checker.tree.name) || checker.hides_types || runs_exact_code(checker) ||
-                             get_text(program.names, checker.tree.name) == SPREAD_NAME)
+                             has_slot_start(program.names, checker.slot, SPREAD_SLOT_START))
         # A test such as `T === Int` can choose the result, so a method with type parameters can have results of two types. The made tree for a call with a list can call many methods.
         checker.result_type = NAME_ANY
     else
@@ -3139,9 +3139,9 @@ end
 
 # Give the node of a value its type. The type is 0 for a value that has an error, and for one that never comes.
 function set_value_type!(checker::FunctionChecker, node::Node, type::Int)::Int
-    if type == NEVER
+    if type == NEVER || type == NAME_NOTHING && is_in_certain_tree(checker)
         push!(checker.never_calls, node)
-        keep_call_type!(node, type)
+        keep_call_type!(node, NEVER)
         return 0
     elseif type == NAME_NOTHING
         add_check_error!(checker, node, combine_texts([describe_value(checker, node), " gives no value", get_missing_return(checker, node)]))
@@ -3210,7 +3210,14 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         node.name = find_named_constant(program, node.name)
         constant = ask_tree(program, node.name)
     end
-    if constant.kind != NODE_CONSTANT && is_function_name(program, node.name)
+    if constant.kind != NODE_CONSTANT && has_braces(program.names, node.name)
+        # No type of the program: the constructors with this name in front of their arguments, such as `Label{Int}(size)`, make no value of it.
+        type = find_type!(checker, node.name, node)
+        if type == 0
+            return 0
+        end
+        return get_type_of_type(program, type)
+    elseif constant.kind != NODE_CONSTANT && is_function_name(program, node.name)
         return find_function_value_type!(checker, node)
     elseif constant.kind != NODE_CONSTANT
         add_check_error!(checker, node, describe_missing_thing(program, node.name, "there is no variable or constant ", "constant"))
