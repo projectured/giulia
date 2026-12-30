@@ -6,7 +6,7 @@
 
 load_helpers("Example", "LanguageRun", "LanguageText", "ServerUse")
 
-const TASK_LIBRARY = read_library_group("task.gl") * "\n" * read_library_group("channel.gl")
+const TASK_LIBRARY = join(map(read_library_group, ("task.gl", "channel.gl", "exception.gl", "asyncmap.gl")), "\n")
 # The names of the library that Julia writes with a module, or not at all.
 const JULIA_TYPES = """
     const LockedCondition = Threads.Condition
@@ -61,6 +61,8 @@ const DESCRIBE_TEXT = TEXT_FUNCTIONS * """
             return "inexact"
         elseif value isa TaskFailedException
             return combine_texts(["task(", describe(value.task.exception), ")"])
+        elseif value isa CapturedException
+            return combine_texts(["captured(", describe(value.ex), ")"])
         elseif value isa Task
             return "task"
         end
@@ -225,7 +227,7 @@ function make_task_statements(generator, names, depth, can_leave, is_in_loop, is
     # A closure starts with no loop and no `catch` around it.
     make_block() = "$(inside(true, false, false))$indent    return $(number())\n"
     for _ in 1:choose(generator, depth < 3 ? (2:7) : (1:3))
-        kind = choose(generator, 1:(generator.uses_test ? 55 : 39))
+        kind = choose(generator, 1:(generator.uses_test ? 56 : 40))
         is_deep = depth >= 5
         if kind <= 3
             push!(lines, "note!(world, $(place()), $(number()))")
@@ -291,9 +293,15 @@ function make_task_statements(generator, names, depth, can_leave, is_in_loop, is
             push!(lines, "if $(number()) < $(number())\n$indent    $(choose(generator, leaves))\n$(indent)end")
         elseif kind == 37
             push!(lines, choose(generator, ("total = total + rand(-5:5)", "Random.seed!($(number()))")))
-        elseif kind >= 40
+        elseif kind >= 41
             push!(lines, make_test_statement(generator, number, value -> "note!(world, $(place()), $value)"))
-        elseif kind >= 38
+        elseif kind == 40 && generator.call_count > 0 && !is_deep
+            generator.call_count -= 1
+            name = "item$(place())"
+            block = "$(inside(true, false, false; names = [names; name]))$indent    return $(choose(generator, (number(), name)))\n"
+            items = join((number() for _ in 1:choose(generator, 1:4)), ", ")
+            push!(lines, "for result$(place()) in asyncmap(($name::Int) -> begin\n$block$(indent)end, [$items]; ntasks = $(choose(generator, 0:3)))\n$indent    note!(world, $(generator.place), result$(generator.place))\n$(indent)end")
+        elseif kind in (38, 39)
             # Each task has its own numbers. The bits of a float say more than its text.
             count = choose(generator, 1:12)
             value = choose(generator, ("rand(1:$(choose(generator, (6, 1000, typemax(Int)))))", "rand([$(join((number() for _ in 1:choose(generator, 1:4)), ", "))])", "reinterpret(Int, rand())",
