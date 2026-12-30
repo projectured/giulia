@@ -56,3 +56,45 @@ find_function_name(text) = match(r"(?:^|\n)(?:@inline )?(?:function )?([\w!]+)\(
         @test contains(answer, "\"test\": \"test_small()\", \"outcome\": \"failed\"") && last(find_edit_counts(answer)) == 1
     end
 end
+
+# New variables of a `let` and of a `local` with the name of a function or of a constant.
+const HIDDEN_NAMES = """
+    const limit = 4
+    first_of(a::Int) = a + 100
+    grow(a::Int) = a + 1
+    function add_limit(x::Int)
+        let limit::Int = x
+            x += limit
+        end
+        return x + limit
+    end
+    function add_first(x::Int)
+        let first_of = first_of(x), last = first_of + 1
+            limit = last
+            x = limit
+        end
+        return x + limit
+    end
+    function add_each(x::Int)
+        for i in 1:3
+            local first_of, last = i, i
+            x += grow(first_of) + last
+        end
+        return first_of(x)
+    end
+    test_limit() = add_limit(10) == 24
+    test_first() = add_first(1) == 106
+    test_each() = add_each(0) == 115
+    """
+
+@testset "a variable of a `let` or of a `local` hides a thing with its name" begin
+    with_both_servers() do ask
+        @test contains(ask("set"; input = HIDDEN_NAMES), "\"passed\": 3")
+        @test contains(ask("show", "add_first"), "let first_of = first_of(x), last = first_of + 1")
+        # Where a variable has the new name, the text shows the number of the function.
+        answer = ask("rename", "grow", "last")
+        @test contains(answer, "\"errors\": []") && !contains(answer, "compiled_count")
+        @test contains(ask("show", "add_each"), r"x \+= last[₀-₉]+\(first_of\) \+ last\\n")
+        @test contains(ask("test"), "\"passed\": 3")
+    end
+end

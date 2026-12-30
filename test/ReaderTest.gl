@@ -1584,6 +1584,52 @@ function test_reader_takes_a_struct_in_the_type_of_a_part_for_a_use()
     return get_text(names, tree.children[1].children[1].children[1].name) == "NamedTuple{:Box,:y,Tuple{Vector{Thing},Int}}"
 end
 
+# The names that mean a thing of the program in the body of a function with the argument `x`, each one with its line. The body starts at line 2.
+function describe_used_names(body::String)::String
+    names = make_names()
+    reading = read_definitions(combine_texts(["function f(x::Int)\n", body, "\nend"]), names)
+    if length(reading.error_lines) != 0 || length(reading.definitions) != 1
+        return "not read"
+    end
+    found = String[]
+    for use in collect_uses(names, reading.definitions[1].tree)
+        if use.role != USE_OWNER
+            push!(found, combine_texts([get_text(names, get_used_name(names, use)), " ", make_number_text(use.node.line)]))
+        end
+    end
+    return join_texts(found, ", ")
+end
+
+# A new variable of a `let` or of a `local` hides a thing with its name, and only in its scope.
+function test_reader_takes_no_variable_of_a_scope_for_a_use()
+    cases = [
+        ExpectedText("let v = v(x)\nx += v\nend\nreturn v", "v 2, v 5"),
+        ExpectedText("let v::Item = 3, w::Item\nx += v\nend\nreturn x", "Item 2, Item 2"),
+        ExpectedText("let v = x, w = v + 1\nx += w\nend\nreturn w", "w 5"),
+        ExpectedText("let (v, w) = (x, v)\nx += v + w\nend\nreturn x", "v 2"),
+        ExpectedText("let y = x\nv = 3\nx += v + y\nend\nreturn v", "v 6"),
+        ExpectedText("let v = v\nv = v + 1\nx = v\nend\nreturn v", "v 2, v 6"),
+        ExpectedText("let y = v\nv = 3\nx = v + y\nend\nreturn x", "v 2"),
+        ExpectedText("let y = (v = 3)\nx += v + y\nend\nreturn v", "v 5"),
+        ExpectedText("let v(a) = v(a - 1)\nx = v(2)\nend\nreturn v(x)", "v 5"),
+        ExpectedText("let v = 1\nlet w = v\nx = w\nend\nx = w\nend\nreturn x", "w 6"),
+        ExpectedText("let v = 1\nx = v\nend\nlet w = v\nx = w\nend\nreturn x", "v 5"),
+        ExpectedText("x = let v = x; v + 1 end\nreturn v", "v 3"),
+        ExpectedText("return [let v = i; v + 1 end for i in v]", "v 2"),
+        ExpectedText("for i in v\nlocal v = i\nx += v\nend\nreturn v", "v 2, v 6"),
+        ExpectedText("while x > 3\nlocal v = x\nx = v - 1\nend\nreturn v", "v 6"),
+        ExpectedText("if x > 1\nlocal v = 1\nx = v\nend\nreturn x", ""),
+        ExpectedText("local v, w::Item\nv = 1\nw = g(v)\nreturn w", "Item 2, g 4"),
+        ExpectedText("try\nlocal v::Item = x\ng(v)\ncatch\nx = v\nfinally\ng(v)\nend\nreturn x", "Item 3, g 4, v 6, g 8, v 8"),
+        ExpectedText("h = a -> (local v = a; v)\nreturn h(v)", "v 3")]
+    for case in cases
+        if describe_used_names(case.text) != case.expected
+            return false
+        end
+    end
+    return true
+end
+
 # Each path returns, and each statement can run
 
 function test_reader_takes_an_empty_function()
