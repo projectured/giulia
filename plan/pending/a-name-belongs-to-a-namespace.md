@@ -130,7 +130,7 @@ $ giulia versions main Base.isspace
 
 Each step has a land of its own, and it updates the documents of its part and [names-and-versions.md](../../documentation/design/names-and-versions.md), where the built part loses its mark "planned".
 
-- [ ] **Step 1: the probe, no change of the system. In work.** It answers four questions with the modules of ProjecturEd and its last 400 commits. It has 266 modules, and 201 of them have 2,265 links with `using`:
+- [x] **Step 1: the probe, no change of the system. Done on 2026-12-30.** It answers four questions with the modules of ProjecturEd and its last 400 commits. It has 266 modules, and 201 of them have 2,265 links with `using`:
   1. How often does an edit need a move of a link, because it uses a word that is new in another namespace? This is the largest risk of point I for an agent.
   2. How many rows and how much time do a word, a link and a version cost, for a load and for an edit?
   3. How often does a text of today show a small number, and for which of the reasons: two things with one name, a hidden name, a field, a deleted thing, a call of a macro?
@@ -150,6 +150,27 @@ Each step has a land of its own, and it updates the documents of its part and [n
   The 132 commits move 381 links. The last row compares the things behind the words: in no commit does a used word go to another definition or to none. One commit must move a second link, because a definition went from one linked module to another one. A
   count that compares only the words finds seven commits for this row, so the server must compare the things. "The same definition" means here that only one of the two modules defines the word. The count does not know the words that a macro exports, and
   each link starts at the newest version. The owner decided again on 2026-12-30: an edit moves the link itself (point O).
+
+  **The answers to all four questions.** The converted text is that of the editor with the chat: 98 modules of ProjecturEd in 20 packages, and code of `Base` and of other packages.
+
+  | | Question | Answer |
+  |---|---|---|
+  | 1 | commits that need a move of a link | 132 of 712 commits with code, 18.5 %. No move gives a used word another thing. |
+  | 2 | one more row in the store | about 14,000 instructions and 14 to 16 bytes, from a small table in SQLite |
+  | 2 | a namespace for each of 10,000 functions | about 0.4 % of a `load` into an empty store. The limit is 2 %. |
+  | 2 | the versions of a method and of its function | two rows, about 0.1 % of an edit. The limit is 2 %. |
+  | 2 | a move of a link | one text with the links of the namespace, 11 on average, and two rows. The check of the used words is not measured, because it has no code. |
+  | 3 | small numbers in the text of Giulia's own program | none in the code of 6,440 shown definitions, and 27 in comments |
+  | 3 | things with one name in the converted text | none: the converter gives each one a name of its own. Hidden names, fields and calls of macros are not counted there. |
+  | 4 | words of ProjecturEd that meet in one namespace for the whole program | 105 of 11,488. Each one starts with `_`. |
+  | 4 | the same with one namespace for each package, and for each module | 41, and 0 |
+  | 4 | words of ProjecturEd that the library has too | 2: `Event` and `peek` |
+
+  **The recommendation of the assistant:** start step 2. It needs no namespace, and the rows of the versions cost much less than their limit. The limit for question 1 is no reason to stop any more, because an edit moves a
+  link itself (point O). Three points for the later steps:
+  - Each module of ProjecturEd gets a namespace of its own after step 4. One for each package leaves 41 words that meet.
+  - Step 4 measures the check of a moved link with 266 namespaces and 2,265 links before its land. This is the only cost without a number.
+  - Step 6 has no real example of a call of a macro that defines nothing, so its form needs a proposal of its own.
 - [ ] **Step 2: versions.** The part with the number, `versions`, `show --version`, and the versions in the answers of an edit, a merge and `compare`. It does not need the namespaces, and an agent can use it at once.
 - [ ] **Step 3: namespaces in the store and in the binder.** The part of a definition, the entries, the words of `Base`, the long form in the reader and the printer, the line `# namespace`, the rule for a definition with a plain
   word, and the refusal and the conflict of proposal 9. A program without a line `# namespace` stands in `Main`. This closes fault 329: the six programs of its test, and each of the 1,100 words of the library as an own function.
