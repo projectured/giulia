@@ -111,7 +111,7 @@ function find_named_definitions(bound::BoundProgram, reference::String)
 end
 
 # What a search for the definitions that some definitions reach found: the definitions, the codes that the compiler makes from a method for the types of a call, and the slots of
-# functions as values.
+# types.
 struct ReachedParts
     bound::BoundProgram
     things::DistinctNumbers

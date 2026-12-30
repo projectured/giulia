@@ -79,7 +79,7 @@ end
 # The things that a definition of a program uses: those that its text names, the struct of each field, the methods that its calls select, and the types below a type whose
 # subtypes it lists. A function is in the list only when the definition calls no method of it by its name, such as a function that is an argument. The code that the compiler
 # makes from another method for the types of a call can use more than this method itself, and that belongs to the caller. So a test with `is_same(Own(1), Own(2))` uses the own
-# `==(Own, Own)`, which `is_same(x::T, y::T) where {T}` calls for these types only. A function as a value brings what a call of it uses.
+# `==(Own, Own)`, which `is_same(x::T, y::T) where {T}` calls for these types only. A value of an open type brings what a call of it uses.
 function list_used_things(bound::BoundProgram, index::Int)
     codes = make_distinct_numbers()
     found = make_distinct_numbers()
@@ -111,7 +111,7 @@ function list_used_things(bound::BoundProgram, index::Int)
     return found.numbers
 end
 
-# The method that the compiler makes a code from, or 0 for the slot of a function as a value.
+# The method that the compiler makes a code from, or 0 for the slot of a type.
 function find_code_method(bound::BoundProgram, code::Int)
     method = find_made_method(bound.program, code)
     if method == 0
@@ -166,7 +166,7 @@ end
 # that is made from the definition of the called method. A call that selects its method when the program runs goes to a slot that calls each method that it can select. A call such as
 # `a != b` goes to a slot of the language that calls the method of `==`, and a call with a list goes to a slot that calls the methods for its values. A function of the language as a
 # value, as in `apply(length, x)`, can call each of its methods. A slot that is made from another method for the types of a call goes to the end of `codes`, and also the slot of
-# each other function as a value.
+# each type whose values a run can have in the place of an open type.
 function list_called_things!(codes::DistinctNumbers, bound::BoundProgram, slot::Int)
     program = bound.program
     names = program.names
@@ -188,9 +188,7 @@ function list_called_things!(codes::DistinctNumbers, bound::BoundProgram, slot::
                     add_number!(things, index)
                 end
             elseif is_type_slot(names, called)
-                if is_function_type(names, get_slot_type(names, called))
-                    add_number!(codes, called)
-                end
+                add_number!(codes, called)
             elseif has_slot_start(names, called, BELOW_SLOT_START)
                 add_types_below!(things, bound, get_inner_slot(names, called))
             elseif method == slot || has_made_code(names, called) || has_slot_start(names, called, LANGUAGE_SLOT_START) || has_slot_start(names, called, SPREAD_SLOT_START)
@@ -228,14 +226,22 @@ function add_types_below!(found::DistinctNumbers, bound::BoundProgram, type::Int
     end
 end
 
-# The slots that the function in a slot calls, those that its closures call, and the slot of each function that it has as a value. The slot of such a value calls the code that a call
-# of the value runs.
+# The slots that the function in a slot calls, those that its closures call, and the slot of each function that it has as a value. The slot of a type calls the code that a call of a
+# value of the type runs: of a function, or of a struct with a method such as `(limit::AtLeast)(value::Int)`.
 function list_reached_slots(bound::BoundProgram, slot::Int)
-    if has_made_code(bound.program.names, slot)
-        return list_called_slots(bound, slot)
+    program = bound.program
+    slots = Int[]
+    if is_c_slot(program.names, slot)
+        return slots
+    elseif has_made_code(program.names, slot)
+        for called in read_code_slots(program, find_question_text!(program, ASK_CODE, slot))
+            if called != slot
+                push!(slots, called)
+            end
+        end
+        return slots
     end
     answer = ask_function_answer(bound, slot)
-    slots = Int[]
     for list in [answer.called_slots, answer.value_slots]
         for called in list
             push!(slots, called)

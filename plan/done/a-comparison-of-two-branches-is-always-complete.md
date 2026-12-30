@@ -229,10 +229,12 @@ A test calls `use(Own(1), Own(2))`, and an edit changes the own `==` of `Own`. `
   a call, `use(T, T) where {Own}`, names `==(Own, Own)`.
 - **The repair:** the search also reads the codes that a definition calls. What such a code uses more than its method belongs to the caller. So the test uses `==(Own, Own)`, and `use` does not.
 - **A method without a caller** comes with the code that a run selects. A command can name the method, a function can have it as a value, and a value of a type can call it.
-- **A function as a value** brings what a call of it uses, also in a merge. For `apply(use, Own(1), Own(2))`, the slot of the value `use` names the code that a call of the value runs. A struct whose value is called, such as
-  `(same::Same)(x::Own)`, is the fault 338 of its own: a merge brings the struct without this method.
+- **A function as a value** brings what a call of it uses, also in a merge. For `apply(use, Own(1), Own(2))`, the slot of the type of `use` names the code that a call of the value runs.
+- **A struct whose value is called** has the same rule (fault 338). A merge brought the struct `Adder` without its method `(adder::Adder)(number::Int)` when the test called the value from a field of the type `Any`. The owner
+  approved this repair on 2026-12-30.
 - **The types below a type** came only with `--reached-by`. They come with `merge --with-used` too now, because a test with `length(subtypes(Shape))` needs them.
 - **A first repair gave the caller too much.** It took everything that the called code uses. A merge of `wrap` then said that `wrap` uses `double`, and only the default value of `add(x, y = double(x))` uses it.
 - **The random comparison `reached-edits` could not find this,** because its programs had no type parameters. Now half of its tests call their function through a method with a type parameter for each argument.
   With the search before the repair, 8 rounds have 9 results without the edit in the part. With the repair, they have none.
-- **The checks:** 11 test files, 8 rounds of `reached-edits`, 2 each of `reached`, `servers` and `queries`, and 3 of `small-merges`. [TypeParameterReachTest.jl](../../test/TypeParameterReachTest.jl) has 18 programs of "Giulia adversarial".
+- **The checks:** 12 test files, 18 rounds of `reached-edits`, 11 of `small-merges`, 4 each of `reached` and `servers`, and 2 of `queries`. [TypeParameterReachTest.jl](../../test/TypeParameterReachTest.jl) and
+  [CallableStructMergeTest.jl](../../test/CallableStructMergeTest.jl) have 23 programs of "Giulia adversarial".
