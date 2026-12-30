@@ -128,6 +128,30 @@ const REFUSED_VERSIONS = [
         """,
 ]
 
+# The versions of `special-cases.jl`. A line `# delete f()` deletes a function.
+const SPECIAL_VERSIONS = [
+    "noteless" => """
+        @noinline function make_note_cell()
+            return Cell(() -> "no note", "note")
+        end
+        # delete get_note()
+        """,
+    # A closure that calls a new function, which waits for its first call.
+    "lazy" => """
+        @noinline function make_mark_cell()
+            return Cell(() -> string("lazy ", compute_lazily(3)), "marks")
+        end
+
+        @noinline function compute_lazily(count::Int)
+            return count * compute_deeply(count)
+        end
+
+        @noinline function compute_deeply(count::Int)
+            return count + get_scale()
+        end
+        """,
+]
+
 # The parts of the small program that a random version chooses, each one with its texts. `Triangle` is a struct that some versions do not have.
 const PARTS = [
     :colors => ["""

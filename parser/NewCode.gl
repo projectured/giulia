@@ -137,6 +137,25 @@ function make_no_version()
     return OpenVersion(0, make_bound_program(make_program()), make_number_map(), [0, 0, 0])
 end
 
+# Let the compiler do some work on the version of now, and return its result. All reads of the store see one state of it.
+function use_program!(work::Any, new_code::NewCode)
+    if count_kept_texts!(new_code) > KEPT_TEXT_LIMIT
+        forget_program!(new_code)
+    end
+    start_reading_program!(new_code)
+    is_done = false
+    try
+        result = work()
+        is_done = true
+        return result
+    finally
+        if !is_done
+            forget_program!(new_code)
+        end
+        end_reading_program!(new_code)
+    end
+end
+
 # Begin to read the store, with the version of now. All reads until `end_reading_program!` see one state of it.
 function start_reading_program!(new_code::NewCode)
     own = new_code.own
@@ -777,9 +796,7 @@ function add_waiting_code!()
     end
     address = ccall((:get_asked_table, RUNTIME), Int, ())
     new_code = get_new_code()
-    start_reading_program!(new_code)
-    is_done = false
-    try
+    use_program!(new_code) do
         for table in new_code.process.tables
             if table.address == address
                 use_version!(new_code, table.version)
@@ -787,12 +804,7 @@ function add_waiting_code!()
                 add_process_slots!(new_code, table, [slot], slot)
             end
         end
-        is_done = true
-    finally
-        if !is_done
-            forget_program!(new_code)
-        end
-        end_reading_program!(new_code)
+        return nothing
     end
     return
 end

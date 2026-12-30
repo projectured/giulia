@@ -32,19 +32,8 @@ function change_program(program::Int)
     if new_code.is_reading
         error("a hook can not change the program while the compiler works on new code")
     end
-    reason = ""
     start = Int(time_ns())
-    start_reading_program!(new_code)
-    is_done = false
-    try
-        reason = change_to_version!(new_code, prepare_version!(new_code, program), start)
-        is_done = true
-    finally
-        if !is_done
-            forget_program!(new_code)
-        end
-        end_reading_program!(new_code)
-    end
+    reason = use_program!(() -> change_to_version!(new_code, prepare_version!(new_code, program), start), new_code)::String
     if reason != ""
         throw(ChangeException(reason))
     end

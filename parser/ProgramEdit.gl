@@ -54,18 +54,11 @@ end
 
 # Make the machine code that the program needs for the version of an edit, and write the functions that change into the answer.
 function compile_edit!(new_code::NewCode, edit::ProgramEdit)
-    start_reading_program!(new_code)
-    is_done = false
-    try
+    use_program!(new_code) do
         for name in list_modified_functions(new_code, prepare_version!(new_code, edit.version))
             push!(edit.modified, name)
         end
-        is_done = true
-    finally
-        if !is_done
-            forget_program!(new_code)
-        end
-        end_reading_program!(new_code)
+        return nothing
     end
     return
 end

@@ -69,6 +69,15 @@ end
     return Cell(() -> MARKS, "marks")
 end
 
+# A cell with a function that a version deletes.
+@noinline function make_note_cell()
+    return Cell(get_note, "note")
+end
+
+function get_note()
+    return "a note"
+end
+
 # A cell whose closure calls the closure of another cell, which can be one of another version.
 @noinline function make_outer_cell(cell::Cell)
     return Cell(() -> string("(", cell.compute(), ")"), "outer")
@@ -284,6 +293,16 @@ function show_times(state::ProbeState)
     return
 end
 
+# Run a text with the variable `state`, and print its value.
+function run_text(state::ProbeState, text::String)
+    try
+        println(run_code(parse_code(text), (; state)))
+    catch exception
+        println("exception: ", sprint(showerror, exception))
+    end
+    return
+end
+
 function work_in_task(state::ProbeState)
     while true
         tick = take!(state.ticks)::Int
@@ -303,6 +322,10 @@ function answer_command(state::ProbeState, words::Vector{String})
         push!(state.cells, make_label(words[2], parse(Int, words[3])))
     elseif words[1] == "marks"
         push!(state.cells, make_mark_cell())
+    elseif words[1] == "note"
+        push!(state.cells, make_note_cell())
+    elseif words[1] == "run"
+        run_text(state, join(words[2:end], " "))
     elseif words[1] == "outer"
         push!(state.cells, make_outer_cell(state.cells[parse(Int, words[2])]))
     elseif words[1] == "board"

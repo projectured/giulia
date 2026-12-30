@@ -13,7 +13,11 @@ end
 "Make a branch with an edit of another one, and its executable. The file `programs` gets the name and the number of the program."
 function build_version(send, file, name, base, edit)
     show_step("branch $name", () -> send("branch", name, base)) == "" && error("the last step failed")
-    isempty(edit) || show_step("set $name", () -> send("set", name; input = edit, limit = 280)) == "" && error("the last step failed")
+    text = replace(edit, r"# delete .*\n" => "")
+    isempty(text) || show_step("set $name", () -> send("set", name; input = text, limit = 280)) == "" && error("the last step failed")
+    for found in eachmatch(r"# delete (.*)\n", edit)
+        show_step("delete $(found[1])", () -> send("delete", name, found[1])) == "" && error("the last step failed")
+    end
     answer = show_step("build $name", () -> send("build", name, "run_probe()", joinpath(FOLDER, name); limit = 280))
     isempty(answer) && error("the last step failed")
     println(file, name, " ", match(r"\"program\": (\d+)", answer)[1])
