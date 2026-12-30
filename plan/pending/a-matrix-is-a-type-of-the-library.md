@@ -346,6 +346,8 @@ If the sum is still more than 10 % slower, the work stops, and the owner decides
 - **`Array` has no default constructor,** also in a program without the library. Before this rule, `Matrix{Int}([1, 2], (1, 2))` made a matrix in such a program, and in Julia it is a `MethodError`. The general code of this constructor also had a stop and no method.
   So the server could not load a commit that takes `library/matrix.gl` away: "a fault in the server: the index 0 is outside". An own struct does not reach this fault: eight forms of structs with type parameters compile on `main`.
 - **`Base.Matrix{T}(rows::Rows)` is no method yet.** The reader refuses it, and takes `Base.Array{T,2}(rows::Rows)`, which is the same method in Julia. DataFrames writes the first form.
+- **One exact row is more than 2 % worse than its record: `load` of one more commit, +2.04 %.** The cause is the searches for free memory, and not more work of the compiler. The searches cost 0.072 G instructions on `main` and 0.211 G here. This fits one more search in the load, but no count of the searches shows it.
+  When the searches wait, the same load needs 6,717,120,078 instructions, and 6,709,412,298 on `main` 32b635df9, which is +0.11 %. The other rows of `load` are at most 0.23 % worse than on `main`.
 
 **A fault of `main` that the tests of this step found.** Fault 394: the compiler ends with an exception for an `IOContext` around an output whose type nobody knows.
 
