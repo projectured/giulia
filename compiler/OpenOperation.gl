@@ -862,7 +862,7 @@ function write_open_operation!(writer::LlvmWriter, call::Int, is_direct::Bool, k
             write_direct_calls!(writer, call, find_direct_calls(program, call), result)
         end
         write_selection_keys!(writer, call, keys)
-        entry = write_selected_entry!(writer, methods, keys, length(types))
+        entry = write_selected_entry!(writer, call, methods, keys)
         is_missing = add_value!(writer, ["icmp eq ptr ", entry, ", null"])
         add_line!(writer, ["br i1 ", is_missing, ", label %missing", number, ", label %selected", number])
         add_label!(writer, "selected", number)
@@ -919,6 +919,22 @@ function write_equality_call!(writer::LlvmWriter, equality::Int)
     return write_converted!(writer, value, result, NAME_BOOL)
 end
 
+# Whether the types in a tuple can say if the program has its own `==` or `isequal` for two values with the type of the first value of a call of `hash`.
+function asks_tuple_equality(program::Program, call::Int)
+    names = program.names
+    if find_call_operation(program, call) != OPERATION_HASH
+        return false
+    end
+    type = get_selecting_types(names, call)[1]
+    for name in [NAME_EQUAL, NAME_ISEQUAL]
+        equality = get_slot!(names, name, [type, type])
+        if has_run_tuple(program, [type]) && selects_by_parts(program, equality, find_possible_methods(program, equality))
+            return true
+        end
+    end
+    return false
+end
+
 # Throw the `MethodError` of `hash` when the program has its own `==` or `isequal` for two values with the type of the first one. The question needs no code of these methods.
 # The code asks also when the program has no such method, so a new one changes the answer for its type, and the code for the other types stays. Direct code is for one program.
 function write_equality_question!(writer::LlvmWriter, call::Int, is_direct::Bool, keys::String)
@@ -935,11 +951,19 @@ function write_equality_question!(writer::LlvmWriter, call::Int, is_direct::Bool
         key = add_value!(writer, ["getelementptr i64, ptr ", keys, ", i64 ", make_number_text(index)])
         add_line!(writer, ["store i64 ", type_number, ", ptr ", key])
     end
+    takes_values = asks_tuple_equality(program, call)
+    if takes_values
+        write_key_values!(writer, keys, ["%a1", "%a1"])
+    end
     for name in [NAME_EQUAL, NAME_ISEQUAL]
         equality = get_slot!(names, name, [type, type])
         if !is_direct || length(find_possible_methods(program, equality)) > 0
             block = make_number_text(add_slot!(writer.checker, make_selection_slot(names, HAS_SLOT_START, equality)))
-            has_equality = add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_HAS_METHOD), "(ptr %table, i64 \$", block, ", i64 \$", block, ", ptr ", keys, ", i64 2)"])
+            helper = HELPER_HAS_METHOD
+            if takes_values
+                helper = HELPER_HAS_METHOD_BY_PARTS
+            end
+            has_equality = add_value!(writer, ["call i1 ", use_helper!(writer, helper), "(ptr %table, i64 \$", block, ", i64 \$", block, ", ptr ", keys, ", i64 2)"])
             number = make_label_number!(writer)
             add_line!(writer, ["br i1 ", has_equality, ", label %own_equality", number, ", label %no_equality", number])
             add_label!(writer, "own_equality", number)

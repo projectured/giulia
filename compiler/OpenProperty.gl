@@ -173,6 +173,7 @@ function select_property!(checker::FunctionChecker, node::Node, field::Int, type
     if has_number(types, 0)
         return 0
     end
+    types = open_tuple_types(program, node.name, types)
     call = get_slot!(names, node.name, types)
     if has_run_tuple(program, types) && !check_tuple_selection!(checker, node, call)
         return 0

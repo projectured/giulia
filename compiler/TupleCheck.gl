@@ -570,147 +570,229 @@ function needs_tuple_type(program::Program, method::Int, place::Int)
         elseif signature.types[place] != name || has_slot_start(names, method, NEW_SLOT_START)
             return true
         end
-        count = 0
-        for type in signature.types
-            count = count + count_uses(names, type, name, USE_AT_EACH_PLACE)
-        end
-        for parameter in signature.parameters
-            count = count + count_uses(names, parameter.children[1].name, name, USE_AT_EACH_PLACE)
-        end
         definition = method
         if find_made_method(program, method) != 0
             definition = find_made_method(program, method)
         end
-        if count > 1 || find_parameter_use(names, ask_tree(program, definition), name).kind != NODE_NONE
+        if is_tied_parameter(names, signature, signature.parameters[index]) || find_parameter_use(names, ask_tree(program, definition), name).kind != NODE_NONE
             return true
         end
     end
     return false
 end
 
-# The types of the values of a call. A tuple with a part of an open type becomes a value of the type `Any` when a method uses the type of the tuple, as in `make_box((x, 1))` for
+# The types of the values of a call of `name`, where a tuple with a part of an open type is a value of an open type (`find_open_tuple_type`), as in `make_box((x, 1))` for
 # `make_box(value::T) where {T} = Box{T}(value)`. The run then selects the method, and its general code asks the run process for the type.
-function open_run_tuples!(program::Program, node::Node, types::Vector{Int})
-    count = 0
-    for type in types
-        if is_run_tuple(program, type)
-            count = count + 1
+function open_tuple_types(program::Program, name::Int, types::Vector{Int})
+    opened = types
+    place = 1
+    while place <= length(opened)
+        type = 0
+        if is_run_tuple(program, opened[place])
+            type = find_open_tuple_type(program, find_possible_methods(program, get_slot!(program.names, name, opened)), place, opened[place])
         end
-    end
-    if count == 0
-        return types
-    end
-    opened = copy(types)
-    methods = find_possible_methods(program, get_slot!(program.names, node.name, types))
-    for place in 1:length(types)
-        if is_run_tuple(program, types[place]) && opens_tuple(program, methods, place)
-            value = node.children[place]
-            node.children[place] = make_inner_node(value, NODE_TYPED_VALUE, PLACED_VALUE, [value, make_inner_node(value, NODE_NAME, NAME_ANY, Node[])])
-            node.children[place].type = NAME_ANY
-            opened[place] = NAME_ANY
+        if type == 0
+            place = place + 1
+        else
+            opened = copy(opened)
+            opened[place] = type
+            place = 1                        # more methods can take the new types, also at the places before
         end
     end
     return opened
 end
 
-# Whether one of the methods needs the whole type of a tuple at a place. A value of the type `Any` can not select a method that has a tuple type there, such as `Tuple{T,Int}`.
-function opens_tuple(program::Program, methods::Vector{Int}, place::Int)
-    needs_type = false
-    for method in methods
-        positional = get_positional_slot(program.names, method)
-        if names_tuple(program.names, get_method_types(program, positional)[place])
-            return false
+# The same for the values that are the children of a node. Each value that gets an open type gets a node with this type.
+function open_run_tuples!(program::Program, node::Node, name::Int, types::Vector{Int})
+    opened = open_tuple_types(program, name, types)
+    for place in 1:length(types)
+        if opened[place] != types[place]
+            value = node.children[place]
+            node.children[place] = make_inner_node(value, NODE_TYPED_VALUE, PLACED_VALUE, [value, make_inner_node(value, NODE_NAME, opened[place], Node[])])
+            node.children[place].type = opened[place]
         end
-        needs_type = needs_type || needs_tuple_type(program, positional, place)
     end
-    return needs_type
+    return opened
 end
 
-# Refuse the slot of a call that selects its method by the types of the parts of a tuple, which only the run knows, or whose method needs these types for its type
-# parameters. Return whether the call is not one.
-function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
-    program = checker.program
-    if !has_run_tuple(program, get_selecting_types(program.names, call))
-        return true
-    end
-    obstacle = ask(program, ASK_TUPLE_OBSTACLE, call)
-    if obstacle != ""
-        add_check_error!(checker, node, obstacle)
-        return false
-    end
-    return true
-end
-
-# The error of `check_tuple_selection!` for the slot of a call, or "". It compares the call with each method that can fit it, and many bodies of a program have the same call, such as
-# `getproperty(Any, Symbol)`. So it is a question of its own. A written type of an `invoke` selects itself.
-function compute_tuple_obstacle(program::Program, call::Int)
+# The open type that the value of a tuple gets at a place of a call with some methods, or 0 when it keeps its type. It gets the type `Any` when a method needs the whole type of the tuple.
+# When a method has a tuple type there, the type is `Tuple` or `NamedTuple`, so that no method for a value of another type can take the call. The run then selects by the types in the tuple.
+function find_open_tuple_type(program::Program, methods::Vector{Int}, place::Int, type::Int)
     names = program.names
-    types = get_selecting_types(names, call)
-    written = list_written_places(names, call)
-    for method in find_possible_methods(program, call)
-        method = get_positional_slot(names, method)
-        method_types = get_method_types(program, method)
-        for place in 1:length(types)
-            needs_type = names_tuple(names, types[place]) && !is_open_type(program, types[place]) && !is_exact_type(program, types[place]) && needs_tuple_type(program, method, place)
-            needs_test = !has_number(written, place) && needs_tuple_test(program, types[place], method_types[place])
-            if needs_type || needs_test && has_slot_mark(names, [method_types[place]])
-                return combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ", get_text(names, types[place]), NOT_IN_RUN_YET])
-            elseif needs_test
-                return combine_texts(["only the run knows whether ", get_text(names, get_positional_slot(names, get_shown_call(names, call))),
-                    " fits ", get_text(names, get_shown_method(names, method)), ", and a call selects no method by the types in a tuple yet; test value ", make_number_text(place),
-                    " with `isa ", get_text(names, method_types[place]), "` first"])
-            end
-        end
+    needs_type = false
+    needs_test = false
+    has_tuple = false
+    for method in methods
+        positional = get_positional_slot(names, method)
+        method_type = get_method_types(program, positional)[place]
+        needs_type = needs_type || needs_tuple_type(program, positional, place)
+        needs_test = needs_test || needs_tuple_test(program, type, method_type)
+        has_tuple = has_tuple || names_tuple(names, method_type)
     end
-    return ""
+    if !needs_type && !needs_test || has_tuple && is_open_type(program, type)
+        return 0
+    elseif !has_tuple
+        return NAME_ANY
+    elseif is_named_tuple_type(names, type)
+        return NAME_NAMED_TUPLE
+    end
+    return NAME_TUPLE
 end
 
-# Whether the call of a function as a value would select a method by the types in a tuple: two methods take the same count of values, and one of them takes a tuple.
-function selects_by_tuple(program::Program, name::Int)
-    counts = Int[]
-    tuple_counts = Int[]
-    for method in list_methods(program, name)
-        types = find_limit_types(program, method)
-        has_tuple = false
-        for type in types
-            has_tuple = has_tuple || names_tuple(program.names, type)
-        end
-        if has_number(tuple_counts, length(types)) || has_tuple && has_number(counts, length(types))
+# Whether the run selects the method of a call because a value is a tuple with a part of an open type, as `open_run_tuples!` then lets it do. The compiler knows no winner for such a call.
+function opens_run_tuple(program::Program, call::Int)
+    types = get_selecting_types(program.names, call)
+    return has_run_tuple(program, types) && has_opened_tuple(program, find_possible_methods(program, call), types)
+end
+
+# Whether one of the values of some types is a tuple that gets an open type for some methods, because only the run knows its whole type (`find_open_tuple_type`).
+function has_opened_tuple(program::Program, methods::Vector{Int}, types::Vector{Int})
+    for place in 1:length(types)
+        if is_run_tuple(program, types[place]) && find_open_tuple_type(program, methods, place, types[place]) != 0
             return true
-        elseif has_tuple
-            push!(tuple_counts, length(types))
         end
-        push!(counts, length(types))
     end
     return false
 end
 
-# A method of the program for a function of the language that takes a tuple, or 0. The function itself takes each count of values, so its call as a value would select this method
-# by the types in a tuple. The one of `isequal` can select a method of `==`.
-function find_tuple_method(program::Program, name::Int)::Int
-    if !is_value_function(name)
-        return 0
-    elseif name == NAME_ISEQUAL && find_tuple_method(program, NAME_EQUAL) != 0
-        return find_tuple_method(program, NAME_EQUAL)
-    end
-    for method in list_methods(program, name)
-        for type in find_limit_types(program, method)
-            if names_tuple(program.names, type)
-                return method
+# Refuse the slot of a call that has a tuple with a part of an open type as a value of a known type, when only the run knows the types that select the method or that give it its type
+# parameters. The run looks at the types in a value of an open type (`selects_by_parts`), so such a value is no error, and `open_tuple_types` makes one of each such tuple. So this error says
+# that a call does not do this. A written type of an `invoke` selects itself. Return whether the check found no error.
+function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
+    program = checker.program
+    names = program.names
+    types = get_selecting_types(names, call)
+    written = list_written_places(names, call)
+    for place in 1:length(types)
+        if types[place] != 0 && is_run_tuple(program, types[place]) && !is_open_type(program, types[place])
+            for possible in find_possible_methods(program, call)
+                method = get_positional_slot(names, possible)
+                method_type = get_method_types(program, method)[place]
+                needs_test = !has_number(written, place) && needs_tuple_test(program, types[place], method_type)
+                if needs_test || needs_tuple_type(program, method, place)
+                    add_check_error!(checker, node, combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ", get_text(names, types[place]),
+                        NOT_IN_RUN_YET]))
+                    return false
+                end
             end
         end
     end
-    return 0
+    return true
 end
 
-# The type of `value` in a `typeof(value)` of a `hasmethod` or of an `invoke`, which selects as a call with this value does. The run process selects no method by the types in a
-# tuple, so a tuple with a part of an open type is an error. For `options::NamedTuple`, it selects by the type `NamedTuple`.
+# Whether the types in a tuple at a place of a call can say if a method fits: the method has a tuple type there, or a type parameter that another value decides too, as in
+# `f(a::T, b::T) where {T}`.
+function reads_parts(program::Program, method::Int, place::Int, type::Int)
+    if !can_hold_tuple(program.names, type)
+        return false
+    end
+    return needs_tuple_test(program, type, get_method_types(program, method)[place]) || shares_parameter(program, method, place)
+end
+
+# Whether a method gives the value at a place the type of a type parameter that must also fit at another place, as `T` in `f(pair::T, list::Vector{T}) where {T}`. A value with the type
+# `Vector{T}` is no tuple, so the types in a tuple say nothing about `list`. Nor do they for `range::R` with the limit `R<:AbstractRange{T}`.
+function shares_parameter(program::Program, method::Int, place::Int)
+    names = program.names
+    signature = ask_signature(program, method)
+    for parameter in signature.parameters
+        if count_uses(names, signature.types[place], parameter.name, USE_ALONE) != 0 && is_tied_parameter(names, signature, parameter) && can_be_tuple_parameter(names, signature, parameter)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether the limit of a type parameter can take a tuple. A limit that names another type parameter counts as one that can. The run process looks at the limit before it compares a tuple with
+# the other types of the type parameter (`misses_limit` in `runtime/TypeMatch.h`).
+function can_be_tuple_parameter(names::TextTable, signature::MethodSignature, parameter::Node)
+    limit = parameter.children[1].name
+    for other in signature.parameters
+        if other.name == limit
+            return true
+        end
+    end
+    return can_hold_tuple(names, limit)
+end
+
+# Whether the type of one value does not decide alone if a type parameter of a method has a type: it stands at two places, or its limit names another type parameter, as in
+# `f(pair::T, list::Vector{S}) where {S, T<:S}`.
+function is_tied_parameter(names::TextTable, signature::MethodSignature, parameter::Node)
+    for other in signature.parameters
+        if count_uses(names, parameter.children[1].name, other.name, USE_AT_EACH_PLACE) != 0
+            return true
+        end
+    end
+    return count_signature_uses(names, signature, parameter.name) > 1
+end
+
+# How often a type parameter stands in the types of a method and in the limits of its type parameters.
+function count_signature_uses(names::TextTable, signature::MethodSignature, name::Int)
+    count = 0
+    for type in signature.types
+        count = count + count_uses(names, type, name, USE_AT_EACH_PLACE)
+    end
+    for parameter in signature.parameters
+        count = count + count_uses(names, parameter.children[1].name, name, USE_AT_EACH_PLACE)
+    end
+    return count
+end
+
+# Whether the types in a tuple can say which method wins for the values of a call, because one of them stands at the place of a value of an open type (`reads_parts`). The run process then
+# compares the values with the types of the methods, and not only the type number of each value.
+function selects_by_parts(program::Program, call::Int, methods::Vector{Int})
+    types = get_selecting_types(program.names, call)
+    if !has_run_tuple(program, types)
+        return false
+    end
+    written = list_written_places(program.names, call)
+    for method in methods
+        positional = get_positional_slot(program.names, method)
+        for place in 1:length(types)
+            if !has_number(written, place) && is_open_type(program, types[place]) && reads_parts(program, positional, place, types[place])
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# The answer of `ASK_SELECTION` for `methods f(T)`, where a value of `T` is a tuple whose types only a run knows. The record of a test names it (`get_key_name`): the selection of the
+# call itself, and each method that the types in the tuple can select.
+function compute_tuple_selection(program::Program, call::Int)
+    names = program.names
+    texts = [ask(program, ASK_SELECTION, call)]
+    types = get_selecting_types(names, call)
+    if !has_run_tuple(program, types)
+        return texts[1]
+    end
+    for method in find_possible_methods(program, call)
+        positional = get_positional_slot(names, method)
+        is_tested = false
+        for place in 1:length(types)
+            is_tested = is_tested || !is_exact_type(program, types[place]) && reads_parts(program, positional, place, types[place])
+        end
+        if is_tested
+            push!(texts, get_text(names, method))
+            signature = ask_signature(program, positional)
+            for parameter in signature.parameters
+                push!(texts, combine_texts(["    ", get_text(names, parameter.name), "<:", get_text(names, parameter.children[1].name)]))
+            end
+            if length(signature.parameters) > 0
+                push!(texts, combine_texts(["    ", get_text(names, make_tuple_type(names, signature.types))]))
+            end
+        end
+    end
+    return join_texts(texts, "\n")
+end
+
+# The type of `value` in a `typeof(value)` of a `hasmethod` or of an `invoke`, which selects as a call with this value does. The run process reads the types in a tuple from a value of an
+# open type, so a tuple with a part of an open type is an error here.
 function find_questioned_type!(checker::FunctionChecker, node::Node)
     type = find_value_type!(checker, node)
     names = checker.program.names
     if type != 0 && is_tuple_type(names, type) && !is_exact_type(checker.program, type)
-        add_check_error!(checker, node, combine_texts(["a `hasmethod` and an `invoke` need a tuple whose parts have exact types, ", describe_value(checker, node), " gives ",
-            get_text(names, type), "; a call selects no method by the types in a tuple yet"]))
+        add_check_error!(checker, node, combine_texts(["a `hasmethod` and an `invoke` need a tuple whose parts have exact types, or a value of the type `Any`, ",
+            describe_value(checker, node), " gives ", get_text(names, type)]))
         return 0
     end
     return type

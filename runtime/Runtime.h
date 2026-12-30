@@ -814,8 +814,12 @@ typedef struct Machine {
     char *(*collect_names)(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists, const Text *const *names, const int64_t *types);
     // `NamedTuple{names}(values)` uses this one. `tuple_type` is the type `Tuple`, which `names` must have.
     char *(*name_values)(char **table, int64_t type, int64_t tuple_type, const char *names, char *values, const int64_t *types);
-    // The entries 184 to 186, 188 and 189 are empty.
-    void *entries_without_use[3];
+    // A call and a `hasmethod` whose methods can have a tuple type at the place of a value of an open type use these two in the place of `select_method` and `has_method`. The addresses of
+    // the values stand behind the types.
+    char *(*select_by_parts)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
+    bool (*has_method_by_parts)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
+    // The entries 186, 188 and 189 are empty.
+    void *entry_without_use;
     // `new{typeof(a), typeof(b)}(a, b)` uses this one: `make_type` for `count` type parameters.
     int64_t (*make_computed_type)(char **table, const int64_t *form, const int64_t *types, int64_t count);
     void *empty_entries_before_questions[2];
@@ -886,8 +890,7 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 //   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
 //   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
 //   FAULT_UNDEFINED                                    the number of a struct and the slot of the name of its field, or a number of `enum UndefinedRead`
-//   FAULT_LANGUAGE_LIMIT                               the address of a called value whose method depends on the types in a tuple, or 0 when the
-//                                                      machine has the text of the reason
+//   FAULT_LANGUAGE_LIMIT                               0, because the machine has the text of the reason
 //   FAULT_MAINTAINS                                    the slot of the method, and the slot of the condition times `CONDITION_PLACE_UNIT`, and the address of
 //                                                      the value, whose print is the text of the fault
 //   FAULT_NO_NUMBER, FAULT_OVERFLOW                    the same: the text of the exception is the reason

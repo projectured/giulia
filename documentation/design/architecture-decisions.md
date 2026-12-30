@@ -696,7 +696,15 @@ this name. The answers of the server follow from it, as a proposal: they write `
 - **A request takes effect completely, or not at all.** This is a rule of the **owner**. So the merge of a request refuses some edits that a merge of two branches
   takes, for example when both moved a thing. [program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) has the table.
 - **The program must be in the history of the branch.** Otherwise the edit is refused, also when `giulia collect` deleted the program.
+- **The answer gives the number that fits to the texts of the agent.** The owner agreed to this. After a merged edit, the store also has the program of `--from` with this
+  edit alone, and the merged program was made from it and from the one of the branch. `program` in the answer is this program, and `merged` names the one of the branch.
+  - **Why:** the number of the merged program says that the agent read the edits of the others. Her next edit then takes them away without a conflict, or deletes their
+    new definitions with `--whole`.
+  - **Rejected:** a field that only names the program of the other agent. The agent must then read each definition again, and she loses the edit when she does not.
+  - **Rejected:** the server refuses the edit until the agent read the change. This needs a name for each agent, and the server still can not know which text she has in mind.
+  - **What the agent must know:** a text keeps the number of the answer that gave it. The number of `list`, `uses`, `test`, `merge` or `evaluate` does not fit to an older text.
 - **Shown by:** [MergeTest.jl](../../test/MergeTest.jl), with random edits from older programs: no use meant another thing than in the program of its text.
+  [MergedEditTest.jl](../../test/MergedEditTest.jl) and the comparison `agent-texts`: no edit takes the edit of another agent away without a conflict.
 
 ## 46. A place is a group and a key between two others
 
@@ -2037,7 +2045,8 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
 - **What the run knows:** a tuple in the place of an open type has only the type `Tuple` or `NamedTuple` in the row, because no type is made for its parts. The type of the call can say more, as
   `Tuple{Vararg{Int}}` or `Union{Nothing,Tuple{Int,Int}}`.
 - **The name has the tuple types of the call,** such as `selected count_parts(Tuple{Vararg{Int}})`. So its key changes when a new `count_parts(parts::Tuple{Vararg{Int}})` wins.
-- **Why this is enough:** a call selects no method by the types that only the run finds in a tuple. So a method takes each tuple that the type of the call allows, or none of them.
+- **When the types of the parts decide,** the name is that of the block of the methods, such as `selected methods count_parts(Any)`. Its key has each method that the parts can select, so the test runs again after each change of this list
+  ([decision 323](#323-a-call-selects-by-the-types-in-a-tuple-that-only-the-run-knows)).
 - **Shown by:** the test "a new method for the type of a tuple runs each test again whose selection it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of [NewServerTest.jl](../../test/NewServerTest.jl).
 
 **A type whose abstract types the run read is such a name too,** as `type Box`. **A proposal** of 2026-12-23.
@@ -2869,6 +2878,8 @@ the history: proposals P2, P3, P4, P7 and P11 of the plan, which the owner appro
 - **The kinds:** an `exact` row has a count of instructions in user mode, a size in bytes or in kB, or a count. Each other row is a `time`. An
   exact run gives the counted server and each executable fixed addresses, gives each server 4 processors, and does five parts of the groups at a time.
   The instructions of a request are the median of its runs, and each counted request waits until the server is quiet, so that they contain no other work.
+- **One processor for the edit of `wrap`:** the **owner** approved it on 2026-12-30. With 4, one to three compile processes got one of its three functions, and each one costs 5.9 million instructions, so one commit gave
+  three values. **Limit:** the four rows `from the edit to its results` do not show a more expensive start of a compile process. The rows of the builds do.
 - **The record** moves in one direction without a word: a value better than the record by more than the step must become the new record, and
   a worse one needs a reason. One land can make a row up to 2 % worse than on `main`. A larger loss, or one over a limit that holds on `main`, needs the
   word of the owner: `record --reason <text> --owner`.
@@ -3425,8 +3436,8 @@ Julia. When none of them has it, the edit is refused. The rest is **a proposal**
   of the language has a keyword, so `length(shape; deep = true)` with `shape::Shape` selects among the own methods of `length`. The same call without a keyword needs an exact type until step 5 of the plan.
 - **`TypeError`** is a type of the language with the fields of Julia. A program can not read `expected` and `got` yet, because Julia gives two tuples there for
   an `invoke`.
-- **A tuple.** A call that selects by the types in a tuple which only the run knows is refused, as each other call
-  ([decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)). Only the methods that take part count for this. A keyword selects nothing, so its value can be each tuple,
+- **A tuple.** A call selects by the types in a tuple which only the run knows, as each other call
+  ([decision 323](#323-a-call-selects-by-the-types-in-a-tuple-that-only-the-run-knows)). Only the methods that take part count for this. A keyword selects nothing, so its value can be each tuple,
   and the small code tests the parts.
 - **Rejected:** only a function with one method takes such a call. A second method then breaks callers that worked before.
 - **Rejected:** the names of the keywords as arguments of `select`, and a search for each name when the program runs. The compiler knows the names of each call.
@@ -3460,6 +3471,8 @@ Julia. When none of them has it, the edit is refused. The rest is **a proposal**
   all types and all values, so a program can not read them.
 - **A written tuple type** such as `Tuple{Any,Int}` selects itself, as a written `Any` does. A tuple as the value of `typeof(x)` follows
   [decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts).
+- **A type parameter gets its type from the value,** as in Julia. An exact written type is the type of each value that passes the test. So `invoke(f, Tuple{Tuple{Int,Int}}, (value, 2))` and `invoke(f, Tuple{Int}, value)` run `f(x::T) where {T}` with the right `T`. For another written type, as in
+  `invoke(f, Tuple{Any}, (value, 2))`, only the run knows `T`, and an `invoke` selects no general code yet. So the edit refuses it when the method needs `T`, and names a way out: `(value::Int, 2)`.
 - **A keyword** selects nothing, and goes to the method that the types select, as [decision 144](#144-a-call-with-keywords-selects-its-method-when-the-program-runs) says.
 - **Rejected:** the last argument types of `select` in memory, as for `hasmethod`. The slot of a call has the values already, so a second way for the types gives
   nothing more.
@@ -3611,8 +3624,8 @@ end
 - **The checker knows the exact types where the text gives them.** So `isa` tests the parts one time, and then the code reads them as fields.
 - **`==` of two tuples is a small method of the language,** as that of two arrays ([decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). For
   two pairs, its tree is `return a[1] == b[1] && a[2] == b[2]`. So a part that is a struct gets the own `==` of the program, and an edit of this `==` reaches each caller.
-- **A call selects no method by the types in a tuple yet.** This needs a list of types as a key, which step 1 of part 6.2b gives. The checker names `isa` as the way around. [Decision 283](#283-the-run-process-gives-the-exact-type-of-a-tuple-when-the-code-asks-for-it)
-  gives `typeof` of such a tuple.
+- **A call compares the types in a tuple at each run of it** ([decision 323](#323-a-call-selects-by-the-types-in-a-tuple-that-only-the-run-knows)). [Decision 283](#283-the-run-process-gives-the-exact-type-of-a-tuple-when-the-code-asks-for-it) gives `typeof` of
+  such a tuple.
 - **Rejected:** the number of the tuple type before the values, for the reason above. **Rejected:** a box for each part. A tuple of four `Int` would then have five values in memory.
 - **Cost:** the place of a part depends on the types before it. When the code does not know these types, it asks the run process, which walks over the parts.
 - **Shown by:** [TupleTest.jl](../../test/TupleTest.jl), which compares each form with stock Julia.
@@ -4173,8 +4186,7 @@ keeps(area, no_outside_effect, ends)
   adds work to each check of each program.
 - **An instance** keeps the structs that a variable can hold in a place of an open type, beside the types of functions, because an update can change the calls of a value that is there already
   ([instance.md](../package/runtime/instance.md#an-update)).
-- **No call selects by the types in a tuple** ([decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)). When an open value is a struct whose methods need it, the code of `called ::(Reader, Any, Any)` ends the run at a
-  tuple, and no `catch` takes this end.
+- **A tuple type selects a method of a struct too** ([decision 323](#323-a-call-selects-by-the-types-in-a-tuple-that-only-the-run-knows)). The code of `called ::(Reader, Any, Any)` compares the types in the tuple.
 - **Rejected:** a slot `value AtLeast(Int)` with one list of methods for each struct. The call of a `Shape` must then find the methods of each struct below `Shape`, a type parameter of the struct has no place in the slot, and each part of the selection gets
   a second form. **Rejected:** the text `(::AtLeast)(Int)` as the slot in the compiler. Each function that reads a slot searches its first parenthesis.
 - **Cost:** a new method of `::` asks again for each selection of a call of a struct, and for the list of calls of each struct. Their answers stay, so nothing else compiles.
@@ -4959,7 +4971,7 @@ end
   ends with `Tuple` in place of a type that grows without an end.
 - **The parts of `(steps..., step)` have the type that is above all others,** or `Any`. So a list of `Step` with a `Walk <: Step` after it stays a list of `Step`.
 - **A place converts no part.** The run process tests the parts with `holds_value`, and for a tuple that Julia changes, such as `(1, 2.0)` for `Tuple{Vararg{Int}}`, the run ends with the reason. No `catch` takes this end.
-- **A call selects no method by the types in such a tuple yet.** [Decision 283](#283-the-run-process-gives-the-exact-type-of-a-tuple-when-the-code-asks-for-it) gives `typeof` of it.
+- **A call selects by the types in such a tuple** as for each other one ([decision 323](#323-a-call-selects-by-the-types-in-a-tuple-that-only-the-run-knows)). [Decision 283](#283-the-run-process-gives-the-exact-type-of-a-tuple-when-the-code-asks-for-it) gives `typeof` of it.
 - **Rejected:** a value of its own for each length, with the count in the type. The code of a function would then exist one time for each count.
 - **Shown by:** [OpenTupleTest.jl](../../test/OpenTupleTest.jl), which compares each form with stock Julia, also with a search at each new value and at each check. Random programs with these types do the same.
 
@@ -5228,7 +5240,7 @@ answer on 2026-12-24: it names the function, only the tests that reach it have n
 
 **Built** in step 1 of [the plan of the limits](../../plan/pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md) ([TestFiles.jl](../../test/TestFiles.jl),
 [check-test-files.sh](../../test/check-test-files.sh)). **The owner**, on 2026-12-24: one test file has a limit, and one job on GitHub has a limit of 10 minutes of tests, in place of a limit for the sum of all
-files. The limit of the jobs is **not built** yet. **Proposals of the assistant**, approved with the plan: the rest.
+files. The limit of the jobs is **built** in step 2 ([share-work.jl](../../.github/share-work.jl)), and **the owner** set at most 40 jobs for an entry on 2026-12-30. **Proposals of the assistant**, approved with the plan: the rest.
 
 - **Why:** each feature of the language adds tests, so a limit for the sum breaks again and again. In two days, 14 files moved out of the sum, and it still grew from 103 to 136 % of its limit. But nobody waits for the sum.
   An agent waits for the files that its change reaches, and a land waits for the longest job.
@@ -5237,6 +5249,14 @@ files. The limit of the jobs is **not built** yet. **Proposals of the assistant*
 - **The line of a file shows its share of its own limit,** so an agent sees how near it is.
 - **One job each day checks the limits on `main`,** because GitHub can not count instructions. It stops no land. A finding names the files that grew and the lands since the last check, and the session whose land made the
   file too expensive makes room. All files run one time, and the job has 60 minutes: with two runs of all files, the check reaches a limit of 30 minutes and gives no result. The owner decided it on 2026-12-30. A file over its limit runs one more time, because the first run of new code also pays for the work of Julia to compile it.
+- **The jobs share their work by the times of the last runs.** Each green run keeps the seconds of each work, and the next run takes the median of the last five. **Rejected:** a table in the workflow. It was old after
+  two days, and jobs with 450 s in the table needed up to 1,160 s.
+- **One job builds the package and the server for all jobs of a run.** Each job made them again, which was a fifth of the machine time. Julia makes its files for the processor of the machine, so all jobs set
+  `JULIA_CPU_TARGET` to `x86-64-v3`, which each machine of GitHub has. The machine code of Giulia has the processor in its key, so a job on another processor makes it again. **Rejected:** the prepared store in this build. Only one job uses it, and all others wait a minute more.
+- **The test files come first, and the first red job ends the land.** **The owner**, on 2026-12-30: "yes, test files first and stop at the first red job". In nine of 15 red runs the first red job had test files, and a land waited for the end of the run,
+  about 10 minutes after the first red job. The random comparisons wait for the test files, because GitHub starts the jobs of a run in an order of its own. The comparisons with stock Julia by commands use no build, so they run beside it. The price: a
+  run shows only its first fault. **Rejected:** the workflow stops its own run. It then needs the right to change all runs of the repository, and code of a test could use it. So [land.sh](../../.github/land.sh)
+  stops the run, when the login of `gh` can write. Else the jobs that work go on to their end, and no job starts new work.
 - **The sum stays in the table of the check and in each finding,** so that a jump is seen, such as a file that costs two times more after one land.
 - **A finding names each comparison that makes fewer rounds before a land** than at the last finding. A smaller count is allowed, but it makes the check before a land weaker.
 - **Rejected:** a limit for the sum, which was 60 s with 8 free cores. It cost decisions of the owner and work of the sessions, and made no wait shorter. A share of this old limit for each file, because the number says
@@ -6158,8 +6178,8 @@ end
 - **The types of the parts are lost for the compiler,** so `options.width` has the type `Any`. The editor uses the form for options and for themes, whose code reads the parts by a name.
 - **Rejected: a type for each list of names,** as in Julia. A type of the run needs a description, and the code that knows the type must be compiled in the run. No use in the editor needs this type.
 - **Rejected: the exact type when the text has the names,** as in `NamedTuple{(:a, :b)}(values)`. `(a = 1, b = 2)` is the form for that, and with two results the type would change when a name of the text becomes a variable.
-- **The limit of a type parameter decides before the types in a tuple.** `merge` of the library has a method with `first::D, other::D` for two dictionaries. A call with two open tuples stopped the run there, because only a tuple of a known
-  type can say whether two of them have one type. A tuple is below no dictionary, so now the method does not fit, and the call takes the method for tuples.
+- **The limit of a type parameter decides before the types in a tuple.** `merge` of the library has a method with `first::D, other::D` for two dictionaries. A tuple is below no dictionary, so the method does not fit, and the call takes the method for tuples without a look at the types
+  in the two tuples.
 - **Shown by:** [ComputedNamesTest.jl](../../test/ComputedNamesTest.jl), with about 1,500 calls that give what stock Julia gives, and the random comparison `keyword-lists`.
 
 ## 263. A line of the text names the types for which a method has a code of its own
@@ -7029,18 +7049,12 @@ end
 
 ## 302. The check for a tuple behind an open call is an answer of the store
 
-**Built** ([TupleCheck.gl](../../compiler/TupleCheck.gl), `compute_tuple_obstacle`). **The owner** approved the repair on a branch on 2026-12-28. The points below are proposals of the assistant. The run selects a method by the type numbers of the values, and all tuples have one number.
-So the compiler refuses a call such as `measure(value)` with `value::Any` when a method such as `measure(pair::Tuple{Int,Int})` needs the types of the parts. For this it compares the call with each method that can fit it. Many bodies have the same call, above all the use of a property,
-`getproperty(Any, Symbol)`, and each body made the comparison again. Now the error of a call, or an empty text, is the answer of the question `ASK_TUPLE_OBSTACLE`, whose name is the slot of the call.
+**Replaced** by [decision 323](#323-a-call-selects-by-the-types-in-a-tuple-that-only-the-run-knows). The run compares the types in a tuple, so the compiler makes no such check, and the question is gone. **The owner** approved this decision on a branch on 2026-12-28.
 
-- **What the whole editor asked.** Its first check had 378,018 such checks for 23,442 different calls, and they compared 29.6 million methods.
-- **What it gives:** the first check of the whole editor needs 1,348 G instructions and 125 s in place of 1,665 G and 153 s, on one processor. A new own method of `getproperty` for one struct needs 131 G and 15 s in place of 409 G and 38 s, a new method of `print_document` 4.1 G in place of
-  7.4 G, and the edit of a body 0.87 G as before. The answers of the load and of each edit have the same bytes.
-- **An edit checks fewer bodies again.** After a new method of `measure`, the compiler computes the answer for each call of `measure` again. A body whose answer stays equal keeps its own answer, also when the list of the methods changed.
-- **The search for the callers of a function goes through these answers too** (`list_name_questions!`), because a body with this call can read nothing else about the function.
-- **Cost:** 23,442 more answers in the store of this program, one for each different call. These are 3.0 % more states, 3.9 % more records and 1.4 % more readers, and the file is 0.3 % larger.
+- **What it was:** the compiler refused a call such as `measure(value)` with `value::Any` when a method such as `measure(pair::Tuple{Int,Int})` needed the types of the parts. The error of a call, or an empty text, was the answer of a question whose name was the slot of the call. So
+  the bodies with the same call shared one comparison with the methods.
+- **What it gave:** the first check of the whole editor needed 1,348 G instructions in place of 1,665 G, because 378,018 checks were for only 23,442 different calls.
 - **Rejected: a table in the memory with the types of each method.** No record says which types a body used, as in [decision 284](#284-the-methods-that-can-fit-a-call-are-an-answer-of-the-store).
-- **Shown by:** "the bodies with the same call share the answer whether the run can select its method" in [QuestionTest.jl](../../test/QuestionTest.jl), and the random edits of the comparisons `questions` and `properties`.
 
 ## 303. `deepcopy` copies the fields of a struct without its constructor
 
@@ -7054,7 +7068,7 @@ method. It reads the fields by their names, copies each one, and gives them to a
 - **The condition of a struct holds in the copy.** At the safety level 2, the method checks the `maintains` of each copy at its end, as for a `new` that leaves a field empty.
 - **Rejected: way A, a copy method that the compiler writes for each struct.** The code of an executable grows with the count of its structs, because a call with an open type can reach each of them.
 - **Rejected: way C, the whole copy in the run process.** It is the fastest way. But the C code must then know the rules of `Dict`, `Set` and `IdDict`, and it can not call a method that the program wrote for its own struct.
-- **Shown by:** [DeepCopyTest.jl](../../test/DeepCopyTest.jl), which compares the copies with stock Julia: circles, one value at two places, numbers without a box, fields without a value, type parameters, a constructor that refuses the values, and an own `deepcopy_internal`.
+- **Shown by:** [DeepCopyStructTest.jl](../../test/DeepCopyStructTest.jl) and [DeepCopyTest.jl](../../test/DeepCopyTest.jl), which compare the copies with stock Julia: circles, one value at two places, numbers without a box, fields without a value, type parameters, a constructor that refuses the values, and an own `deepcopy_internal`.
 
 ## 305. The connections are code of the library, and not names of `call_system`
 
@@ -7352,6 +7366,36 @@ proposal of the assistant, and the owner approved it with the plan on 2026-12-30
   with code would need a command.
 - **Rejected: a call that names a version of the function.** Each change of a function would then change each caller up to the start of the program.
 - **Shown by:** nothing yet. Step 1 of the plan is a probe with the modules of ProjecturEd.
+
+## 323. A call selects by the types in a tuple that only the run knows
+
+**Built** ([TypeMatch.h](../../runtime/TypeMatch.h), [Machine.c](../../runtime/Machine.c), [TupleCheck.gl](../../compiler/TupleCheck.gl)). **The owner** said on 2026-12-30 "Yes, you can build that", to the question whether this can be built on a branch. The rules are those of
+[part 6.2b](../../plan/pending/the-language-gets-the-values-of-julia.md#the-design-of-part-62), which the owner approved on 2026-12-23. The other points below are proposals of the assistant.
+
+A tuple in the place of an open type has the type number of `Tuple` or of `NamedTuple`, and the types of its parts are in the value. The table of selections has the type numbers as its key. So with `value::Any`, the call `iterate(skipper, value)` could not select
+`iterate(::Skipper, ::Tuple{Nothing,Any})`, and the edit refused it. Such refusals were 483 errors in the whole editor, and they blocked 13,175 of its 25,539 definitions.
+
+- **It has two parts.** The edit takes each such call, and the run compares the types in the tuple when only they say which method wins. The first part alone would end the run at each such call.
+- **The compiler decides which calls need the values** (`selects_by_parts`). A call needs them when a method has a tuple type at the place of a value of an open type, or a type parameter that another value decides too, as in `same(first::T, second::T) where {T}` and
+  `f(pair::T, list::Vector{S}) where {S, T<:S}`. A type parameter whose limit takes no tuple, such as `T<:Real`, needs nothing. The code of such a
+  call puts the address of each value behind the type numbers, and asks `select_by_parts` in place of `select_method`. Each other call has the same code as without this decision.
+- **The first search sorts the methods of the block** for some type numbers: a method fits, does not fit, or needs the parts. When one method wins against each one that needs the parts, the row has this method, and later calls find it as each other method. Else the row has the entry
+  `PARTS_DECIDE` and the methods that are left.
+- **Each call of such a row compares the parts again** with the types of the methods that are left (`select_left_method`). The match reads a part from the value, and it makes no type and no row. So 10,000 lists of types leave nothing, as
+  [decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts) says.
+- **Two methods without a winner,** such as `use(::Tuple{Int,Any})` and `use(::Tuple{Any,Int})` for `(1, 2)`, throw the `MethodError` of Julia.
+- **It holds for each way to call:** a call with a name, a function or a struct as a value, an own operator, a keyword, `hasmethod`, `invoke`, and an own `setproperty!`. A function with methods that differ only in the types of tuples is now a value.
+- **`use((value, 1))` selects in the run too.** The compiler knows only `Tuple{Any,Int}` there, so it gives the tuple to the call as a value of the type `Tuple`. This holds at each place that selects a
+  method: also for `shape.size = (value, 1)`, `grid[(value, 1)]`, `grid[1] = (value, 1)`, `Crate{Int}((value, 1))`, and a list with `...`.
+- **The record of a test has the methods that the parts can select,** in the name `methods use(Any)`, and not the types in the tuple. So the test runs again after each change of this list. This is more often than necessary, and never too seldom.
+- **What still stops:** a type parameter whose value is a tuple in a tuple, when the body uses it as a type, as `T` in `first_type(pair::Tuple{T,Int}) where {T}` for `((1, 2), 3)`; and
+  `hasmethod` and `invoke` with `typeof(pair)` for `pair = (value, 1)`, which the edit refuses. An argument `pair::Any` with the same tuple works.
+- **Rejected: the number of the exact type of the tuple as the key.** Each list of types would then make a type and leave a row.
+- **Rejected: a stop of the run without a comparison.** A program that the edit takes would then end at a call that Julia can do.
+- **What it costs.** A call that can not meet such a tuple has the same machine code as without this decision. So has the whole compiler, with 4,335 codes, and a grid with an exact index `(row, column)`. In the library, 13 of 3,867 codes differ: the
+  selections of `convert` and of `StepRange` for values of open types. A call that can meet a tuple also stores the addresses of its values. For a value that is no tuple, 30,000,000 calls of `same(first::T, second::T)` need 171 to 177 ms, and 169 to 176 ms without this
+  decision, so this has no cost that can be measured. A call that compares the parts needs 240 to 260 ns for 3 methods, and 440 ns for `same(first::T, second::T)` with two tuples (2026-12-30, 10,000,000 calls each).
+- **Shown by:** [TupleSelectionTest.jl](../../test/TupleSelectionTest.jl): each form of a call beside stock Julia, random methods with random tuples, 10,000 lists of types, and the kept results of tests in both servers; and the random comparison `type-parameters`.
 
 ## 341. A name of a field in a loop is a symbol or a number
 
