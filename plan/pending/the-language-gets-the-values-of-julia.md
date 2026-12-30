@@ -1070,6 +1070,7 @@ question of the session "Giulia operation functions" whether it can build this o
 - **A union with the type of a tuple in a tuple** stops the run as this type alone does. The random comparison found that `S` was `Union{Int64, Tuple}` in place of `Union{Int64, Tuple{Int64, String}}`.
 - **An `invoke` takes the type of a type parameter from an exact written type** (6e2c2b761). Each value that passes the test of the code has this type. For another written type only the run knows the type, and an `invoke` selects no general code yet. So the edit
   refuses it when the method needs the type, and the text names a way out: `(value::Int, 2)`. The build with the library has no `invoke`. The converted editor has 188, and the edit refuses none of them.
+  `main` gave such a method a wrong type. When the result does not show the type, as with `return T <: Tuple`, the result was right there, and this correct program is refused now.
 - **An `isequal` asks which `==` it can select** (a56848a28). The question that is gone also blocked a test whose `isequal` can run an own `==` with an error. The first repair read the list of the methods of `==`, and then a new method checked
   bodies again that it can not change. `QuestionTest` found this. The code now asks for the selection, whose answer changes less often.
 - **Ten faults that were on `main` before,** each with a test. The repair of 344 has a commit of its own (45eb6dfd5), which also fits `main` alone:
