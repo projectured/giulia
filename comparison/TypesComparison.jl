@@ -310,8 +310,11 @@ end
 "The slots of the functions that the text of a program defines."
 list_functions(program) = filter(endswith(')'), ask_compiler("slots", [program.text]))
 
-"The result type that the compiler finds for each function of a program, by slot."
-find_result_types(program) = Dict(slot => ask_program(program, "results", slot) for slot in list_functions(program))
+"""
+The result type that the compiler finds for each function of a program, by slot. The compiler says `nothing` for a function without a value and `Nothing` for one that gives the value `nothing`,
+and Julia has one type for both.
+"""
+find_result_types(program) = Dict(slot => (type = ask_program(program, "results", slot); type == "nothing" ? "Nothing" : type) for slot in list_functions(program))
 
 """
 The definition of a method that has one result type for all its calls in Julia too: Julia finds it from the types that the arguments declare, and not from those of a call. The language
@@ -323,9 +326,16 @@ function give_one_type(definition)
     return :(Base.@constprop :none Base.@nospecializeinfer $(Expr(:function, head, Expr(:block, :(@nospecialize), body.args...))))
 end
 
+"The definition of a method that gives `nothing` behind its last statement. In the language, a block of lines gives a value only with a `return`, and in Julia also with its last assignment."
+function end_with_nothing(definition)
+    Meta.isexpr(definition, :function, 2) || return definition
+    head, body = definition.args
+    return Expr(:function, head, Expr(:block, body.args..., nothing))
+end
+
 "The result type that Julia finds for each function of a program, by slot. A function that never ends has none. `change` changes each definition first."
 function find_julia_result_types(program; change = identity)
-    julia_module = load_in_julia(program; change)
+    julia_module = load_in_julia(program; change = change ∘ end_with_nothing)
     return Base.invokelatest(() -> Dict(slot => find_julia_result_type(julia_module, slot) for slot in list_functions(program)))
 end
 

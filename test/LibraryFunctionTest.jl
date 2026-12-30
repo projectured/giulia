@@ -335,9 +335,13 @@ const REFERENCE_PROGRAM = """
         add_one!(count)
         holder = Holder(Ref{Union{Nothing,Vector{String}}}(nothing))
         holder.names[] = [text]
+        # The place takes a function of its own that names a variable of this method.
+        later = Ref{Any}(nothing)
+        later[] = () -> length(text)
         same = count
         parts = [describe(count[]), describe(length(holder.names[]::Vector{String})), describe(count_tokens()), describe(count_tokens(tokens = Ref(3))), describe(same === count),
-                 describe(Ref(3) === Ref(3)), describe(count isa Ref), describe(count isa Ref{Int}), describe(count isa Ref{Cint})]
+                 describe(Ref(3) === Ref(3)), describe(count isa Ref), describe(count isa Ref{Int}), describe(count isa Ref{Cint}),
+                 describe((later[]::Function)()::Int)]
         return join_texts(parts, ",")
     end
 

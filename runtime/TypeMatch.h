@@ -37,6 +37,7 @@ typedef struct {
     char **table;
     TypeReads *reads;
     int64_t parameter_count;
+    const int64_t *const *parameters;   // the words of each type parameter in the block: `close_parameter`
     bool has_equal[PARAMETER_LIMIT];
     TypeSet lower[PARAMETER_LIMIT];     // for each type parameter, the type that it is or has below it; without a member when nothing says it
     TypeSet equal[PARAMETER_LIMIT];     // the type that it is, because it stands in braces, when `has_equal` says so
@@ -227,7 +228,7 @@ static bool is_form_value(int64_t key, const int64_t *form) {
 
 // Reads the types of the parts of a tuple type. Returns whether it has the names of the form.
 static bool find_tuple_types(TypeMatch *match, int64_t type, const int64_t *form, TupleTypes *found) {
-    const TypeDescription *description = read_type(match->table, type, match->reads);
+    const TypeDescription *description = read_member(match, type);
     if (*form == TYPE_FORM_TUPLE) return read_tuple_types(description, found);
     const JuliaPart *part = find_julia_part(description);
     if (part->kind != VALUE_NAMED_TUPLE || !has_equal_names(part, find_julia_part(read_type(match->table, form[1], match->reads)))) return false;
@@ -328,7 +329,11 @@ static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type
     if (*form == TYPE_FORM_PARAMETER) {
         TypeSet held = *type;
         if (held.count) held.types[0] = get_stored_type(held.types[0]);
-        if (held.count && holds_val(match->table, llabs(held.types[0]))) stop_match(match->table, "a type parameter that is the type of a `Val`");
+        if (held.count && holds_val(match->table, llabs(held.types[0]))) {
+            // A `Val` that is not below the limit fits no such method, whatever type the type parameter has.
+            if (!fit_type(match, choices, type, match->parameters[form[1]] + 1)) return false;
+            stop_match(match->table, "a type parameter that is the type of a `Val`");
+        }
         add_lower_type(match, form[1], &held);
         match->value_counts[form[1]]++;
         return true;
@@ -538,7 +543,7 @@ static bool fits_method(char **table, const int64_t *method, const int64_t *type
     for (int64_t index = 0; index < parameter_count; index++, method = skip_form(method + 1)) parameters[index] = method;
     TypeChoices choices = {0};
     while (true) {
-        TypeMatch match = {.table = table, .reads = reads, .parameter_count = parameter_count, .needs_parts = needs_parts};
+        TypeMatch match = {.table = table, .reads = reads, .parameter_count = parameter_count, .parameters = parameters, .needs_parts = needs_parts};
         const int64_t *form = method;
         bool fits = true;
         for (int64_t place = 0; place < count && fits; place++, form = skip_form(form)) {

@@ -1,0 +1,180 @@
+# Values whose type only the run knows, in a run whose program can change. Such a run makes no type of its own: it has the types that a text of the program names. Then the signs
+# of operators in the commands, and the methods of `in`.
+
+const NO_NAMED_TYPE = "a type that no code of this run names, in a run whose program can change, is not in the language yet"
+
+function check_unnamed_type(server::TestServer, code::String)
+    answer = send_request(server, ["evaluate", "a", code], "").text
+    check_parts(answer, [combine_texts(["\"outcome\": \"stopped\", \"reason\": \"", NO_NAMED_TYPE])])
+end
+
+const TUPLE_NAME_PROGRAM = """
+    struct Named
+        name::Int
+    end
+    struct Box{T}
+        value::T
+    end
+    function make_box(value::T) where {T}
+        return Box{T}(value)
+    end
+    function show_type(value)
+        return string(typeof(value))
+    end
+    function show_box(value)
+        return string(typeof(make_box(value)))
+    end
+    function take_name(value)
+        return value.name
+    end
+    function name_types()
+        return string(Tuple{Int,Int}, Box{Tuple{Int,Int}})
+    end
+    """
+
+function test_tuple_types_of_instance()
+    declares(outside_effect)
+    server = start_with_values(TUPLE_NAME_PROGRAM, "")
+    check_value(server, "name_types()", "\\\"Tuple{Int64, Int64}Box{Tuple{Int64, Int64}}\\\"")
+    check_value(server, "show_type((1, 2))", "\\\"Tuple{Int64, Int64}\\\"")
+    check_value(server, "show_box((1, 2))", "\\\"Box{Tuple{Int64, Int64}}\\\"")
+    check_unnamed_type(server, "show_type((1, 2, 3, \"a\", :b))")
+    check_unnamed_type(server, "show_box((1, 2, 3, \"a\", :b))")
+    check_value(server, "show_type((1, 2))", "\\\"Tuple{Int64, Int64}\\\"")
+    check_parts(evaluate_code(server, "a", "take_name((a = 1, b = 2))"), ["no part of the tuple has the name name, its names are a,b"])
+    end_test_server(server)
+    return true
+end
+
+const OPEN_CONTENT_PROGRAM = """
+    struct Wrapper
+        content::Any
+    end
+    function count_children(wrapper::Wrapper)
+        return length([wrapper.content])
+    end
+    function make_numbers()
+        return [1, 2]
+    end
+    """
+
+# The run knows a type of the program from the first run of a code that names it.
+function test_array_of_open_value_in_instance()
+    declares(outside_effect)
+    server = start_with_values(OPEN_CONTENT_PROGRAM, "")
+    check_value(server, "length(make_numbers())", "2")
+    check_value(server, "count_children(Wrapper(1))", "1")
+    check_unnamed_type(server, "count_children(Wrapper('a'))")
+    update_program(server, "set", String[], "function make_letters()\n    return ['a']\nend\n")
+    check_value(server, "length(make_letters())", "1")
+    check_value(server, "count_children(Wrapper('a'))", "1")
+    end_test_server(server)
+    return true
+end
+
+# A struct with a type parameter, with one more field when `has_count` holds.
+function make_box_text(has_count::Bool)::String
+    field = ""
+    value = ""
+    shown = ""
+    if has_count
+        field = "    count::Int\n"
+        value = ", 2"
+        shown = ", \" \", box.count"
+    end
+    return combine_texts(["struct Box{T}\n    value::T\n", field, "end\nfunction make(value::T) where {T}\n    return Box{T}(value", value,
+                          ")\nend\nfunction read(box::Box{T}) where {T}\n    return string(box.value isa T, \" \", box isa Box{Int}", shown, ")\nend\n"])
+end
+
+const OPEN_BOX_PROGRAM = """
+    function hide(value)::Any
+        return value
+    end
+    function read_open(value)
+        return read(hide(make(hide(value))))
+    end
+    function make_again(value, count::Int)
+        for step in 1:count
+            value = make(value)
+        end
+        return string(value isa Box)
+    end
+    """
+
+# A method whose type parameter only the run knows finds each type of the program, also after an update.
+function test_type_parameter_of_open_value_after_update()
+    declares(outside_effect)
+    server = start_with_values(combine_texts([make_box_text(false), OPEN_BOX_PROGRAM]), "")
+    check_value(server, "read_open(1)", "\\\"true true\\\"")
+    check_unnamed_type(server, "read_open(\"a\")")
+    check_unnamed_type(server, "make_again(1, 60)")
+    check_value(server, "read_open(1)", "\\\"true true\\\"")
+    # A field more changes the value that the method makes. `Box{String}` comes with the function that names it.
+    update_program(server, "set", String[], combine_texts([make_box_text(true), "function read_text()\n    return read(hide(Box{String}(\"b\", 1)))\nend\n"]))
+    check_value(server, "read_open(1)", "\\\"true true 2\\\"")
+    check_value(server, "read_text()", "\\\"true false 1\\\"")
+    check_value(server, "read_open(\"a\")", "\\\"true false 2\\\"")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- signs and `in`
+
+# The store writes `div` as its sign, and a command takes the sign and the name.
+function test_signs_in_commands()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[],
+                "struct Turn\n    angle::Int\nend\nfunction Base.:÷(turn::Turn, count::Int)\n    return Turn(turn.angle ÷ count)\nend\nfunction half(turn::Turn)\n    return div(turn, 2)\nend\n")
+    for reference in ["div", "÷", "Base.:÷", "Base.:(÷)", "÷(Turn, Int)", "Base.:÷(Turn, Int)", "Base.div(Turn, Int)"]
+        check_parts(ask_good(server, ["show", "main", reference], ""), ["function Base.div(turn::Turn, count::Int)\\n    return Turn(turn.angle ÷ count)\\nend"])
+    end
+    check_parts(ask_good(server, ["show", "main", "half"], ""), ["    return turn ÷ 2\\n"])
+    check_parts(set_main(server, "function take_low(x::Int)\n    return x % UInt8\nend\n"),
+                ["`rem` takes no type in the language yet; write the low bits of a number with `&`, such as `UInt8(x & 255)`"])
+    end_test_server(server)
+    return true
+end
+
+const SPAN_TEST_PROGRAM = """
+    struct Span
+        first::Int
+        last::Int
+    end
+    function call_with(f, item, items)
+        return f(item, items)
+    end
+    function test_span()
+        return 2 in Span(1, 3)
+    end
+    function test_open()
+        return call_with(in, 2, Span(1, 3))::Bool
+    end
+    function test_places()
+        count = 0
+        for index in eachindex([5, 6, 7])
+            count = count + index
+        end
+        return count == 6
+    end
+    """
+
+function set_span_method(server::TestServer, body::String)::String
+    return change_good(server, "main", "set", String[], combine_texts(["function Base.in(item::Int, span::Span)::Bool\n    return ", body, "\nend\n"]))
+end
+
+# An edit of a method of `in` runs only the tests that call it.
+function test_edit_of_method_of_in()
+    declares(outside_effect)
+    server = make_test_server()
+    check_parts(set_main(server, SPAN_TEST_PROGRAM), ["there is no method in(Int, Span); `item in items` needs a method of the program"])
+    check_parts(set_span_method(server, "span.first <= item && item <= span.last"), ["\"passed\": 3"])
+    answer = set_span_method(server, "item < span.first")
+    check_parts(answer, ["{\"test\": \"test_open()\", \"outcome\": \"failed\"", "{\"test\": \"test_span()\", \"outcome\": \"failed\"", "\"passed\": 1", "\"ran_count\": 2"])
+    for reference in ["in", "Base.in", "Base.:in", "in(Int, Span)"]
+        check_parts(ask_good(server, ["show", "main", reference], ""), ["function Base.in(item::Int, span::Span)::Bool"])
+    end
+    check_parts(change_main(server, "delete", ["in(Int, Span)"], ""), ["there is no method in(Int, Span)"])
+    end_test_server(server)
+    return true
+end

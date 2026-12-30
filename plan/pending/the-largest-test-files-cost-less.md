@@ -1,7 +1,7 @@
 # The largest test files cost less
 
-> **Status (2026-12-29):** the owner agreed to the five changes, to the limit of 600 G instructions for the prepared store, and to the land of the branch `cheaper-test-files` when all tests at GitHub are green.
-> Changes 1 to 4 are built. Change 5 waits for a measure on a quiet machine.
+> **Status (2026-12-30):** the owner agreed to the five changes on 2026-12-29, and on 2026-12-30 to the limit of 700 G instructions for the prepared store in place of 600 G.
+> Changes 1 to 4 are on `main`. Change 5 waits for a measure on a quiet machine.
 
 ## The problem
 
@@ -25,7 +25,7 @@ All numbers are instructions in user mode, on 2026-12-29.
 
 - **The changing counts have two causes.** Julia compiles the functions of a test in the first run and finds them in `build/machine-code` later. The first file also compiled the run process in C into `build/runtime`, although the build of the server had made the same
   bytes in `build/giulia`.
-- **The store is at 94 % of its limit:** three states of `main` on 2026-12-29 gave 547 G, 560 G and 562 G. The owner agreed to 600 G when the measure gave 478 G. That measure had the setting `copy limit=0`, and `ServerProgramTest` can not use it. The store grows with the server, so its limit needs a new decision of the owner soon.
+- **The store is at 94 % of its limit:** three states of `main` on 2026-12-29 gave 547 G, 560 G and 562 G. The owner agreed to 600 G when the measure gave 478 G. That measure had the setting `copy limit=0`, and `ServerProgramTest` can not use it. The branches that wait for their land on 2026-12-30 give 593 and 594 G, so the owner agreed to 700 G.
 - **406 G of `CloneTest` are the first start of a clone,** which is the purpose of the file. So a split does not help it.
 
 ## The changes
