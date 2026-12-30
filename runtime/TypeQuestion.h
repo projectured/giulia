@@ -202,12 +202,11 @@ static int64_t fill_braces(char **table, int64_t family, const Array *values) {
     const BracesPart *braces = find_braces_part(description);
     bool is_array = braces && braces->family == FAMILY_VECTOR && part->kind != VALUE_ARRAY;
     int64_t forms_slot = 0, count = 1;
-    const int64_t *calls = description->constructors ? (const int64_t *)table[description->constructors] : NULL;
+    const int64_t *calls = find_kept_block(table, description->constructors);
     if (!is_array && calls) {
-        mark_type(table, description->constructors);
         forms_slot = calls[1 + 2 * calls[0]];
         if (!forms_slot) stop_field(table, "the type %s takes no types in braces, as in Julia", name_type(table, family));
-        const int64_t *forms = (const int64_t *)table[forms_slot];
+        const int64_t *forms = find_kept_block(table, forms_slot);
         if (!forms) fail("a type in braces does not have the block of the type before them");
         // The kind and the slot of the calls, and then the list of the calls of a value.
         count = forms[3 + 2 * forms[2]];

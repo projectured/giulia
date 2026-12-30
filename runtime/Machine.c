@@ -634,17 +634,22 @@ static int64_t write_output_reason(void) {
 // Whether a called value is a type.
 static bool is_called_type(char **table, const char *called) { return find_julia_part((const TypeDescription *)table[get_type(called)])->kind == VALUE_DATA_TYPE; }
 
+// The block of a slot that the code of the run does not always have, such as `calls Label`, or NULL. The table can end before the slot. The mark says that a test read the block.
+static const int64_t *find_kept_block(char **table, int64_t slot) {
+    const Machine *run = (const Machine *)table[0];
+    if (slot < 1 || slot > run->name_count || !table[slot] || table[slot] == run->missing_entry) return NULL;
+    ((char *)table)[-slot] = 1;
+    return (const int64_t *)table[slot];
+}
+
 // The list of the calls of a value: their count, and for each one the count of its values, or a `CallMark`, and the slot of its entry. NULL when no call takes the value. The list of a
-// type as a value is a block of its own (`compiler/TypeCall.gl`), whose mark says that a test read it.
+// type as a value is a block of its own (`compiler/TypeCall.gl`).
 static const int64_t *find_call_list(char **table, const char *called) {
     const TypeDescription *description = (const TypeDescription *)table[get_type(called)];
     if (is_called_type(table, called)) {
         const TypeDescription *type = *(const TypeDescription *const *)called;
-        int64_t slot = type->constructors;
         mark_type(table, find_julia_part(type)->type);
-        if (!slot || !table[slot]) return NULL;
-        ((char *)table)[-slot] = 1;
-        return (const int64_t *)table[slot];
+        return find_kept_block(table, type->constructors);
     }
     return description->calls_place ? (const int64_t *)((const char *)description + description->calls_place) : NULL;
 }
@@ -6647,6 +6652,7 @@ void start_run(Program *program, const CallStack *stack) {
     program->table[0] = (char *)&machine;
     machine.names = program->names;
     machine.name_count = program->slot_count;
+    machine.missing_entry = program->missing_entry;
     machine.field_names = program->field_names;
     read_waiting_calls = program->add_waiting_calls;
     lists_each_fault = program->lists_each_fault;

@@ -280,6 +280,7 @@ static void continue_run(Side *side, Call *awaited) {
 
 // A function without the first kind of code gets the second one.
 static void fill_table(Program *table, const int64_t *offsets, const int64_t *other_offsets) {
+    table->missing_entry = (char *)stop_unknown_function;
     for (int64_t slot = 1; slot <= header.slot_count; slot++) {
         int64_t offset = offsets[slot] >= 0 ? offsets[slot] : other_offsets[slot];
         table->table[slot] = offset >= 0 ? (char *)get_code(&program, offset) : (char *)stop_unknown_function;
@@ -311,6 +312,7 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.note_write = note;
     machine.names = table->names;
     machine.name_count = table->slot_count;
+    machine.missing_entry = table->missing_entry;
     machine.field_names = table->field_names;
     machine.scoped_values = &side->scoped_values;
     machine.touched_values = &side->touched_values;

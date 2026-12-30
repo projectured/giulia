@@ -39,6 +39,7 @@ typedef struct {
     size_t code_space;                  // the size of the range of addresses that is for the code
     char **table;
     int64_t slot_count;
+    char *missing_entry;                // what stands in the table for a slot without code, or NULL
     char *marks;                        // the first page of the marks
     size_t marks_size;
     struct Text **names;                // the names of some slots, which the server gives: the name that Julia prints of a type, and for a
@@ -840,6 +841,7 @@ typedef struct Machine {
     TakeOutput *take_error_output;      // the same for the text that a program writes to `stderr`
     Text **names;                       // those of the program that runs, which the print reads
     int64_t name_count;
+    char *missing_entry;                // as in its `Program`
     Text **field_names;
     char *region;
     void (*leave)(void);
