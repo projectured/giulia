@@ -178,13 +178,13 @@ end
 # The call `f(x)` in the head `f(x)::Int` or `f(x) where {T}` of a function.
 function get_signature_call(value::Any)::Code
     code = value
-    while code isa Code && length(code.args) > 0
-        if code.head == :call
-            return code
+    while !has_code_head(code, "call")
+        if !(code isa Code) || length((code::Code).args) == 0
+            refuse_code("a `function` has no name with arguments")
         end
-        code = code.args[1]
+        code = (code::Code).args[1]
     end
-    refuse_code("a `function` has no name with arguments")
+    return code::Code
 end
 
 function write_code_values!(writer::CodeWriter, values::Vector{Any}, first::Int)
