@@ -342,6 +342,8 @@ function print_unmarked_construct!(printer::Printer, node::Node)
         print!(printer, "struct ")
         print_type_head!(printer, node)
         print_body!(printer, node, get_field_block(node))
+    elseif (node.kind == NODE_CLOSURE || is_written_function(node)) && find_note(printer, node, NOTE_FORM) == "begin"
+        print_function_with_begin!(printer, node)
     elseif is_written_function(node) && !is_short_method(printer, node) || node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
         if has_noinline(node)
             print!(printer, "@noinline ")
@@ -1358,7 +1360,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_call_values!(printer, parts, 1, rest)
     elseif node.kind == NODE_LIST_CALL && node.name != 0
         if is_method_operator(node.name)
-            # `(+)(pair...)`: the parser takes no list directly behind an operator.
+            # `+(pair...)` and `(+)(pair...)` are the same call, and this is its text.
             print!(printer, "(")
             print_name!(printer, node.name)
             print!(printer, ")")
@@ -1648,7 +1650,7 @@ end
 
 # Whether the text of a closure is `x -> value`, or `name(x) = value` for a local function.
 function is_short_closure(printer::Printer, node::Node)
-    if node.name == 0 && (node.children[2].kind != NODE_NONE || find_note(printer, node, NOTE_BEHIND) != "")
+    if node.name == 0 && (node.children[2].kind != NODE_NONE || find_note(printer, node, NOTE_BEHIND) != "") || node.name != 0 && find_note(printer, node, NOTE_FORM) == "function"
         return false
     end
     return has_short_block(printer, node.children[3])

@@ -271,6 +271,11 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     # The printer writes a `return` in a closure as `x -> value`, and the tree of Julia has no block for `x -> (value;)`.
     closures = ["f(a) = x -> begin\n return $value\nend" for value in ("(a = 2x;)", "(a = :(b);)", "(2x;)", "(a = 2x; a)")]
     @test all(text -> find_printer_fault(text) === nothing, closures)
+    # Julia gives a macro another tree for each form of a function, so the printed function has the form of the text.
+    long = "g(x) = begin\n y = x\n y\nend"
+    functions = ["@m $long b", "@m if a\n $long\nend", "@m (function g(x)\n return x\nend) b", "@m (function g(x)\n y = x\n y\nend) b", "f(a) = :($long)", "f(a) = quote\n for x in a\n $long\n end\nend", "f(a) = quote\n \$(g(x -> begin\n y = x\n return y\nend))\nend", "@m (function (x)\n y = x\n y\nend) b"]
+    @test all(text -> find_printer_fault(text) === nothing, functions)
+    @test map(list_function_forms, functions) == [["="], ["="], ["function"], ["function"], ["="], ["="], [], []]
     write_text(value) = "function f(x)\n return \"a$value b\"\nend"
     @test compare_readers(map(write_text, ("\$in", "\$(+)", "\$(in)", "\$( (in))"))) == (; accepted = 1, rejected = 1, stricter = 0, different = 0)
     stricter = ["function f(x. ..)\n return x\nend", "function f(x)\n return g(x..  .)\nend", "@m struct A\n \"a\" \"b\"\n x::Int\nend", "@m struct A\n \"a\" x::Int\nend"]

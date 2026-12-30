@@ -33,7 +33,6 @@ const REST_FORM = "write a list in a tuple with a `,`, as in `(steps..., step)` 
 # Julia reads `a == b...` as `a == (b...)`.
 const LIST_RANK_FORM = "write the value before `...` in parentheses, as `(a == b)...`; without them, Julia puts the elements of `b` behind the operator"
 const LIST_VALUE_FORM = "no operator takes a list with `...` as its value, as in `a... && b`; a list stands in a call, an array or a tuple"
-const OPERATOR_LIST_FORM = "the call of an operator with a list has the operator in parentheses, as in `(+)(pair...)`; for the elements of an array, write `reduce(+, numbers)`"
 const NAMED_TUPLE_FORM = "each part of a tuple with names has a name, as in `(width = 3, height = 4)`, or is a variable, as in `(; width, height)`"
 const NAME_FROM_VALUE_FORM = "`=>` in a tuple with names is not in the language yet; write each part, as in `(width = 3, height = 4)`"
 const LIST_OF_NAMES_FORM = "write a list of names behind a `;`, as in `(; width = 3, options...)`"
@@ -217,6 +216,14 @@ function finish_node(parser::Parser, start::Token, kind::Int, name::Int, childre
         last = parser.tokens[parser.place - 1].last
     end
     return Node(kind, name, children, start.first, last, start.line, 0, 0, 0)
+end
+
+# The call `+(a, b)` or `+(pair...)` of the operator that `start` is.
+function finish_operator_call(parser::Parser, start::Token, arguments::Vector{Node})
+    if has_kind(arguments, NODE_SPLAT)
+        return finish_node(parser, start, NODE_LIST_CALL, start.name, arguments)
+    end
+    return finish_node(parser, start, NODE_CALL, start.name, arguments)
 end
 
 function finish_other(parser::Parser, start::Token, message::String)
@@ -1708,13 +1715,11 @@ function parse_prefix!(parser::Parser)::Node
         arguments = parse_arguments!(parser)
         if is_closure && !parser.has_fault && is_prefix_operator(start.name) && has_kind(arguments, NODE_KEYWORD)
             return fail!(parser, "write a closure after an operator in parentheses, as in `!(() -> x)`")
-        elseif has_kind(arguments, NODE_SPLAT)
-            return parse_value_rest!(parser, start, finish_other(parser, start, OPERATOR_LIST_FORM))
         elseif !is_prefix_operator(start.name)
-            return parse_value_rest!(parser, start, finish_node(parser, start, NODE_CALL, start.name, add_do_block!(parser, arguments)))
-        elseif length(arguments) != 1 || arguments[1].kind == NODE_OTHER || arguments[1].kind == NODE_KEYWORD || has_last_comma(parser)
+            return parse_value_rest!(parser, start, finish_operator_call(parser, start, add_do_block!(parser, arguments)))
+        elseif length(arguments) != 1 || arguments[1].kind == NODE_OTHER || arguments[1].kind == NODE_KEYWORD || arguments[1].kind == NODE_SPLAT || has_last_comma(parser)
             # As in Julia, no `do` stands after the call of an operator that can also stand before one value, such as `-(a, b)`.
-            return parse_value_rest!(parser, start, finish_node(parser, start, NODE_CALL, start.name, arguments))
+            return parse_value_rest!(parser, start, finish_operator_call(parser, start, arguments))
         end
         if !parser.has_fault
             go_back!(parser, place, kept_count)

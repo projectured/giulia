@@ -687,7 +687,9 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
 
   **None of them gives a wrong result.** 76 calls with the compiler of `main` (046972585) showed it: the checker refuses all 18 with `with`, `hasmethod` and `invoke`. It takes 40 calls of an operator: 39 give the value or the
   exception of Julia, and one stops at a limit that `a * b` has too. So `(+)(values...)` stays in the language.
-  **A proposal, not built:** the parser also takes `+(values...)`, which has the same tree in Julia. `main` refuses it with a message.
+  **Built on 2026-12-30, on the word of the owner:** the parser also takes `+(values...)`, which has the same tree in Julia. `show` writes `(+)(values...)` for both. `&(values...)` stays refused, because Julia reads it as `&` before a value.
+- **Fault 327 is repaired on the same day, on the word of the owner.** The printer wrote `@wrap g(x) = begin … end` as `@wrap (function g(x) … end)`. Both are the same local function for Giulia, but Julia gives a macro another tree. A note now keeps the
+  form in all code for a macro, in both directions. A script printed 15 forms of a function at 11 places: 150 of the 165 texts keep their form and their tree, and the language refuses the other 15.
 - **A definition in a call inside of a function** is an error, because a function can not define things of the program.
 - **29 of the 32 real macros go through the reader and the printer** in their new form. Two wait for the simple forms of the other branch: `gesture_case` and `reference_case`. The new form of the last one,
   `reference_pattern_str`, is a call of the function `parse_reference_pattern` and no macro.
