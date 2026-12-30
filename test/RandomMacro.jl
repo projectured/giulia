@@ -287,8 +287,16 @@ end
 
 make_macro_name(place) = choose(place, ("@document", "@wrap_at", "@log", "@n"))
 
+"Two parts in the line of a call: one that ends with `end`, with or without parentheses, and behind it one whose first sign can also stand between two values or behind a value."
+function make_close_parts(place, depth)
+    code = enter_code(place)
+    head = choose(place, ("x -> begin", "(x, y = 2) -> begin", "x -> @inbounds begin", "x -> let y = a", "function (x)", "function (x; size = 2)", "f1(a) do x", "begin", "if a", "let x = a", "try\nf1(a)\ncatch"))
+    value = string(head, "\n", make_macro_block(code, depth - 1), "\nend")
+    return [is_chosen(place, 0.4) ? "($value)" : value; choose(place, (":(a + 1)", ":a", ":(!a)", "!a", "!(a + b)", "[a, 1]", "[1]", "(a, b)", "(a + b)", "(-a)", "\"text\"", "\"a \$b\"", "`log 'a'`", "::Int", "x -> !x"))]
+end
+
 "`@name part other`. Julia reads a `begin` before an operator as a part of its own, and a text directly behind the name of a macro is a part too."
-make_line_call(place, depth) = join([make_macro_name(place); make_parts(place, depth)], " ")
+make_line_call(place, depth) = join([make_macro_name(place); is_chosen(place, 0.15) ? make_close_parts(place, depth) : make_parts(place, depth)], " ")
 make_enclosed_call(place, depth) = string(make_macro_name(place), "(", join(make_parts(place, depth), ", "), ")")
 
 "The parts of a call. Only the last one can be a constant or a function with a mark."

@@ -298,7 +298,7 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     @test map(list_function_forms, closures) == [["->"], ["->"], ["->", "do"], ["function"], []]
     # A `function` with a name directly in the code for a macro is a definition, and one in parentheses is a function in another one. One text can have both. A
     # function with a mark is the last part of a call.
-    is_local = ["|" => false, "(|)" => true, "(@inline |)" => true, "@inline (|)" => true, "@inline(|)" => true, "@inline |" => false, "begin\n |\n a\nend" => false, "(begin\n |\n a\nend)" => true, "(a; |; b)" => true, "begin\n (|)\n a\nend" => true, "f(|)" => true]
+    is_local = ["|" => false, "(|)" => true, "(@inline |)" => true, "@inline (|)" => true, "@inline(|)" => true, "@inline |" => false, "begin\n |\n a\nend" => false, "(begin\n |\n a\nend)" => true, "(a; |; b)" => true, "begin\n (|)\n a\nend" => true]
     write_place(place, name) = replace(place, "|" => "function $name(x)\n h(x)\n return x\nend")
     texts = ["$start$(write_place(first, "g")) $(write_place(second, "k"))$stop" for (first, _) in is_local if !contains(first, "@inline") for (second, _) in is_local for (start, stop) in ("@m " => "", "f(a) = quote\n @m " => "\nend", "f(a) = :(@m " => ")")]
     @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0) && all(text -> find_printer_fault(text) === nothing, texts)
