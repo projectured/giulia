@@ -834,18 +834,28 @@ function compute_obstacles(bound::BoundProgram, faults::Vector{Fault})
     return obstacles
 end
 
-# Add the functions in `waiting` and each function that reaches one of them, when no definition before stops them. No run passes a function with an error of its own, and the compiler does
-# not know each call of it. So the search from another definition ends there.
-function add_stopped_functions!(obstacles::Obstacles, search::CallerSearch, own_definitions::NumberMap, waiting::Vector{Int}, definition::Int)
+# Add the functions in `slots` and each function that reaches one of them, when no definition before stops them.
+function add_stopped_functions!(obstacles::Obstacles, search::CallerSearch, own_definitions::NumberMap, slots::Vector{Int}, definition::Int)
+    waiting = Int[]
+    for slot in slots
+        add_stopped_function!(obstacles, own_definitions, waiting, slot, definition)
+    end
     while length(waiting) > 0
-        slot = pop!(waiting)
+        for caller in list_reaching_callers!(search, pop!(waiting))
+            add_stopped_function!(obstacles, own_definitions, waiting, caller, definition)
+        end
+    end
+end
+
+# Add a function to those that a definition stops, and to those whose callers the search looks for. No run passes a function with an error of its own, and the compiler does not know
+# each call of it. So the search from another definition ends there.
+function add_stopped_function!(obstacles::Obstacles, own_definitions::NumberMap, waiting::Vector{Int}, slot::Int, definition::Int)
+    if find_value(obstacles.error_slots, slot) == 0
         own_definition = find_value(own_definitions, slot)
-        if find_value(obstacles.error_slots, slot) == 0 && (own_definition == 0 || own_definition == definition)
+        if own_definition == 0 || own_definition == definition
             set_value!(obstacles.error_slots, slot, definition)
             push!(obstacles.slots, slot)
-            for caller in list_reaching_callers!(search, slot)
-                push!(waiting, caller)
-            end
+            push!(waiting, slot)
         end
     end
 end
