@@ -4303,7 +4303,8 @@ static int64_t ask_fields(char **table, int64_t slot, int64_t question, const ch
         if (is_tuple(table, asked)) return false;               // its parts have numbers and no names
         type = get_type(asked);
         // Julia hides the fields of an array.
-        if (question == FIELD_QUESTION_PROPERTY && ((const TypeDescription *)table[type])->kind == DESCRIPTION_ARRAY) return false;
+        const TypeDescription *value_description = (const TypeDescription *)table[type];
+        if (question == FIELD_QUESTION_PROPERTY && (value_description->kind == DESCRIPTION_ARRAY || is_array_struct(value_description))) return false;
     } else {
         type = find_julia_part(description)->type;
         if (lacks_fields(description)) {
@@ -4367,7 +4368,7 @@ static char *list_field_names(char **table, int64_t slot, const char *asked, int
         return list_part_numbers(table, part_count, tuple_type, number_type);
     }
     const TypeDescription *description = (const TypeDescription *)(takes_value ? table[get_type(asked)] : asked);
-    if (takes_value && description->kind == DESCRIPTION_ARRAY) return make_typed_tuple(table, tuple_type, 0, NULL, NULL);
+    if (takes_value && (description->kind == DESCRIPTION_ARRAY || is_array_struct(description))) return make_typed_tuple(table, tuple_type, 0, NULL, NULL);
     const JuliaPart *part = find_julia_part(description);
     if (lacks_fields(description)) stop(table, FAULT_ARGUMENT, ARGUMENT_FIELDS, 0);
     if (part->kind == VALUE_TUPLE) {

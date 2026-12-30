@@ -60,7 +60,7 @@ static int64_t find_supertype(char **table, int64_t type, int64_t any_type) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     const JuliaPart *part = find_julia_part(description);
     const int64_t *supertypes = get_type_list(description);
-    const char *missing = part->kind == VALUE_ARRAY || is_open_array(table, type) ? "a `DenseVector`" : part->kind == VALUE_POINTER ? "a `Ref`" : NULL;
+    const char *missing = part->kind == VALUE_ARRAY || is_open_array(table, type) ? "a `DenseVector`" : is_array_struct(description) ? "a `DenseArray`" : part->kind == VALUE_POINTER ? "a `Ref`" : NULL;
     // An `IOContext` can change only in this language, and it is the only one of them with a type above it.
     if (part->kind == VALUE_MUTABLE_STRUCT && part->seed && supertypes[0]) missing = "`Base.AbstractPipe`";
     if (missing)

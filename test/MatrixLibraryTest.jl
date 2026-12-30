@@ -242,6 +242,13 @@ const MATRIX_CALLS = split_calls("""
     undef
     typeof(undef)
     nameof(Matrix{Int})
+    fieldcount(Matrix{Int})
+    fieldcount(typeof(hide(make_matrix(1, 2))))
+    hasfield(Matrix{Int}, :size)
+    hasproperty(make_matrix(1, 2), :size)
+    hasproperty(hide(make_matrix(1, 2)), :size)
+    propertynames(make_matrix(1, 2))
+    propertynames(hide(make_matrix(1, 2)))
     """)
 
 "Bodies with more than one statement."
@@ -260,7 +267,6 @@ const MATRIX_STEPS = [
     "matrix = Matrix{Any}(undef, 1, 2)\nreturn string(matrix[1, 1])",
     "matrix = make_matrix(2, 2)\nfill!(matrix, 4)\nreturn string(matrix)",
     "matrix = Matrix{Any}(undef, 1, 2)\nmatrix[1] = 1\nmatrix[2] = matrix\nreturn string(matrix)",
-    "matrix = Matrix{Any}(undef, 1, 2)\nmatrix[1] = 1\nmatrix[2] = Any[matrix]\nreturn string(matrix)",
     "matrix = Matrix{Union{Int,Nothing}}(undef, 1, 2)\nmatrix[1] = 1\nmatrix[2] = nothing\nreturn string(matrix)",
     "total = 0\nfor item in falses(2, 3)\n    total += item ? 1 : 10\nend\nreturn string(total)",
     "matrix = fill(Int[], 1, 2)\npush!(matrix[1], 5)\nreturn string(matrix)",

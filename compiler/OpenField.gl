@@ -403,7 +403,8 @@ function list_marked_names(program::Program, type::Int)
         for field in ask_fields(program, type).field_names
             name = ask_shown_name(program, field)
             if get_type_name(names, type) == NAME_ARRAY && name == "items"
-                push!(texts, HIDDEN_FIELD_MARK)
+                # The elements of an array have another field in Julia, at the same place.
+                push!(texts, combine_texts([JULIA_FIELD_MARK, "ref"]))
             elseif get_type_name(names, type) == NAME_ARRAY
                 # Only code that knows the type of the matrix reads its size as a field.
                 push!(texts, combine_texts([JULIA_FIELD_MARK, name]))

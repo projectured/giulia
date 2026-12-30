@@ -418,6 +418,7 @@ sizes = [sum(matrix[row, :]) for row in axes(matrix, 1)]
 
 - **`Vector{Int}` is `Array{Int,1}`.** So `items isa Array`, `items isa Array{Int}` and a method with `items::Array{T,N}` take a list and a matrix.
 - **The fields are `items` and `size`,** the elements column after column and the numbers of the rows and the columns. A program can read them, and only the library makes a matrix from them.
+  `fieldcount(Matrix{Int})` is 2, and `propertynames(matrix)` is empty, as in Julia. `fieldnames` has no answer, because Julia has the elements in a field `ref`.
 - **`undef` is a value of the library.** `Vector{T}(undef, count)` is a form of the language and needs no library.
 - **A list with two arrays** follows the rule of two vectors: a list with a `Vector{Int}` and a `Matrix{Int}` is a `Vector{Array{Int}}`. For a `Matrix{Int}` and a `Matrix{Float64}`, Julia changes the first one, and the language refuses the list, as it does for two vectors.
 - **A list from a rule over a matrix** is a matrix in Julia, and the language does not have it yet. So `[x + 1 for x in matrix]` is an error, and it ends the run when only the run knows that the values are a matrix. `collect(x + 1 for x in matrix)` of the library gives the matrix.
@@ -1027,7 +1028,8 @@ end
 - **The names in a text are the names of now.** A rename of `Label` changes `repr` of a value without an own `show`. The tests that wrote this name into a text run again, and no other one.
 - **An answer never uses an own `show`.** The value in the answer of `evaluate`, of `explain` and of a broken condition is [the print of the run process](../runtime/runtime.md), which shows each field. An agent then sees what the
   value holds, and no code of the program runs for the answer.
-- **A value that holds itself** shows `#= circular reference @-1 =#` in the inner place, as in Julia.
+- **A value that holds itself** shows `#= circular reference @-1 =#` in the inner place, as in Julia. The number says how many values are around it. The print of a set, a dictionary or a matrix of the library counts only
+  such values, so with a list between them the number is smaller than in Julia.
 - **An own list prints as an array:** a value of a type below `AbstractVector` without an own `show` gives `[4, 5]`, with the items that its own `length` and `getindex` give
   ([decision 234](../../design/architecture-decisions.md#234-a-method-can-take-an-abstract-type-of-the-arrays-and-the-language-keeps-its-own-arrays)). An item whose read throws a `BoundsError` or an `UndefRefError` shows
   `#undef`, as in Julia. In an answer, such a value has the print of a struct, because no code of the program runs there.
@@ -3105,7 +3107,7 @@ end
 | ``` `map` needs a tuple whose names the compiler knows, …``` | `map(f, options)` with `options::NamedTuple`. A run ends with the same text when only the run knows that the value has names |
 | `` `nameof` needs a type, label gives Label`` | a value in the place of a type, also for the other [questions about a type](#the-questions-about-a-type) and for `label <: Item` |
 | `` `nameof` has no name for a closure; …`` | `nameof(x -> x)` |
-| `` `supertype` takes no Vector{Int}, because the type above it in Julia is a `DenseVector`, …`` | `supertype(Vector{Int})`, `supertype(DataType)` |
+| `` `supertype` takes no Vector{Int}, because the type above it in Julia is a `DenseVector`, …`` | `supertype(Vector{Int})`, `supertype(Matrix{Int})`, `supertype(DataType)` |
 | `` `subtypes` needs an abstract type of the program, and Real is a type of the language, …`` | `subtypes(Real)`, `subtypes(Label)` |
 | `` `list_argument_types` needs a function that the compiler knows, …`` | a variable of the type `Function` or `Any` |
 | `` `list_argument_types` needs the place of an argument as a number in the text, …`` | `list_argument_types(width, place)` |
@@ -3260,6 +3262,7 @@ difference, and "no decision yet" stands where nobody accepted it.
 | The type of a `view` has three types in its braces, and not five. | [library.md, a part of a list without a copy](../library/library.md#a-part-of-a-list-without-a-copy) | no decision yet |
 | A view of rows and columns has the type `SubMatrix`. Julia writes `SubArray`. | [library.md, the matrices](../library/library.md#the-matrices) | no decision yet |
 | The text of a `BoundsError` has no size for a `BitMatrix`, for a view of a matrix and for an own type below `AbstractMatrix`: `attempt to access BitMatrix at index [3, 1]`. | [library.md, the matrices](../library/library.md#the-matrices) | no decision yet |
+| A set, a dictionary or a matrix that holds itself inside of a list has a smaller number in `#= circular reference @-1 =#`. | [The print of a value](#the-print-of-a-value) | no decision yet |
 | The print of a connection says `open`, where Julia can say `active` or `paused`. | [library.md, connections](../library/library.md#connections) | no decision yet |
 | A line of the log has a list, a dictionary, a `Char` and a function as `show` prints them, whole and without colors. | [library.md, the log](../library/library.md#the-log) | no decision yet |
 | The print of an array of days, moments or periods has the type before its bracket, such as `Date[Date("2026-11-24")]`. Julia leaves it out. | [library.md, days and moments](../library/library.md#days-and-moments) | no decision yet |
