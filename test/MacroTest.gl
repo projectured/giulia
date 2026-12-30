@@ -376,6 +376,14 @@ function is_printed_as_written(text::String)
     return print_text(text) == text && find_printer_fault(text) == ""
 end
 
+# A sign with a space before it and none behind it starts the next part of the call, also behind the block of a function without a name.
+function test_part_behind_the_block_of_a_function_is_a_part_of_its_own()
+    block = "@m x -> begin\n    x\nend"
+    return is_printed_as_written(combine_texts([block, " :(a + 1)\n"])) && is_printed_as_written(combine_texts([block, " :a\n"])) && is_printed_as_written(combine_texts([block, " (-a)\n"])) &&
+           is_printed_as_written(combine_texts([block, " !a\n"])) && is_printed_as_written("@m (; size = 2) -> (x, y = 2) -> begin\n    x\nend :(1 - 2a)\n") &&
+           print_text("@m (x -> begin\nx\nend) :(a + 1)") == combine_texts([block, " :(a + 1)\n"])
+end
+
 # In Julia, the mark gets each part behind the function.
 function test_marked_function_is_the_last_part_of_a_macro_call()
     return are_rejected([

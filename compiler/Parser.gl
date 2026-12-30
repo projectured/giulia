@@ -2578,9 +2578,15 @@ function parse_keyword_value!(parser::Parser)::Node
         skip_statement!(parser)
         return finish_other(parser, start, LOCAL_PLACE)
     elseif is_block_start(parser) && start.name != NAME_DO
+        is_closure_block = parser.is_in_code && start.name == NAME_BEGIN && is_behind_arrow(parser)
         context = enter_construct!(parser)
         node = parse_construct!(parser)
         leave_construct!(parser, context)
+        next = parser.tokens[parser.place]
+        # In the line of a macro call, a sign such as the one of `x -> begin … end :(a)` starts the next value.
+        if is_closure_block && next.kind == TOKEN_SIGN && get_rank(next.name) > 0 && !is_bracket_space(parser)
+            return finish_other(parser, start, NOT_IN_LANGUAGE)
+        end
         return node
     end
     return fail!(parser, combine_texts(["a value is missing before `", get_text(parser.names, start.name), "`"]))
@@ -2605,10 +2611,6 @@ function parse_construct!(parser::Parser)::Node
         take_token!(parser)
         block = parse_block!(parser)
         take_end!(parser, start)
-        next = get_token(parser)
-        if parser.is_in_code && next.kind == TOKEN_SIGN && get_rank(next.name) > 0
-            return finish_other(parser, start, NOT_IN_LANGUAGE)
-        end
         # An error about the block is in the line of its `begin`.
         block.first = start.first
         block.line = start.line
