@@ -1,6 +1,6 @@
 """Count the words of a converted Julia package that meet each other in one namespace.
 
-python3 count-names-that-meet.py <converted text> <folder of the library>
+python3 count-names-that-meet.py <converted text> <folder of the library> <start of the names of the packages>
 
 Each definition of the converted text has a comment with its module and its name in Julia, such as `# Kernel.CellModule.make_cell(value)`. The converter gives a definition a longer name, such as
 `make_cell_CellModule`, when another module defines the same word. So the word in the comment and the word in the text tell which words meet.
@@ -25,37 +25,35 @@ def read_definitions(path):
             head = None
 
 
-def main(text, library):
+def count_words(title, definitions, library_words):
     words = collections.defaultdict(lambda: collections.defaultdict(set))        # the word, the name in the converted text, and the modules and kinds
     counts = collections.Counter()
-    for module, word, kind, name in read_definitions(text):
+    for module, word, kind, name in definitions:
         counts[kind] += 1
         is_maker = name.startswith("make_") and not word.startswith("make_")     # the converter makes `make_File` from a constructor of `File`
         if "." not in name and not is_maker:                                     # `Base.show` is a method for a function that is not of the package
             words[word][name].add((module, kind))
-    own = {name for path in pathlib.Path(library).rglob("*.gl") for name in re.findall(r"^(?:mutable struct|struct|abstract type|const|function) ([\w!]+)", path.read_text(), re.M)}
-    own = {re.sub("[₀-₉]+", "", name) for name in own}
-    print("definitions:", dict(counts), " words:", len(words), " words of the library:", len(own))
+    print(title)
+    print("  definitions:", dict(counts), " packages:", len({module.split(".")[0] for module, *_ in definitions}), " modules:", len({module for module, *_ in definitions}))
     meeting = {word: names for word, names in words.items() if len(names) > 1}
-    print("words with more than one definition:", len(meeting), " names:", sum(map(len, meeting.values())))
-    by_kind = collections.Counter("+".join(sorted({kind for places in names.values() for _, kind in places})) for names in meeting.values())
-    print("  of the kinds:", dict(by_kind))
-    package = lambda module: module.split(".")[0]
-    for title, key in (("one namespace for each package", package), ("one namespace for each module", lambda module: module)):
-        left = 0
-        for names in meeting.values():
-            spaces = collections.Counter(space for places in names.values() for space in {key(module) for module, _ in places})
-            left += max(spaces.values()) > 1
-        print(f"  that still meet with {title}: {left}")
-    same = {word for word in words if word in own}
-    print("words that a word of the library has too:", len(same), sorted(same)[:60])
-    print("the words with the most definitions:", sorted(((len(names), word) for word, names in meeting.items()), reverse=True)[:25])
-    alone = [word for word, names in words.items() if len(names) == 1 for name, places in names.items() if any(name == word + "_" + module.split(".")[-1] for module, _ in places)]
-    print("words with one definition and a longer name:", len(alone), sorted(alone))
-    private = sum(word.startswith("_") for word in meeting)
-    print("  that start with `_`:", private)
-    for word in list(sorted(meeting, key=lambda word: -len(meeting[word])))[:6]:
-        print("  ", word, [(name, sorted(places)[:1]) for name, places in list(meeting[word].items())[:4]])
+    print("  words:", len(words), " with more than one definition:", len(meeting), " that start with `_`:", sum(word.startswith("_") for word in meeting), " names:", sum(map(len, meeting.values())))
+    print("  their kinds:", dict(collections.Counter("+".join(sorted({kind for places in names.values() for _, kind in places})) for names in meeting.values())))
+    for space, get_space in (("package", lambda module: module.split(".")[0]), ("module", lambda module: module)):
+        left = [word for word, names in meeting.items()
+                if max(collections.Counter(found for places in names.values() for found in {get_space(module) for module, _ in places}).values()) > 1]
+        print(f"  that still meet with one namespace for each {space}:", len(left))
+    print("  words that the library has too:", sorted(word for word in words if word in library_words))
+    print("  the words with the most definitions:", sorted(((len(names), word) for word, names in meeting.items()), reverse=True)[:12])
+
+
+def main(text, library, package):
+    names = {name for path in pathlib.Path(library).rglob("*.gl") for name in re.findall(r"^(?:mutable struct|struct|abstract type|const|function) ([\w!]+)", path.read_text(), re.M)}
+    library_words = {re.sub("[₀-₉]+", "", name) for name in names}
+    print("words of the library:", len(library_words))
+    definitions = list(read_definitions(text))
+    count_words("the whole text", definitions, library_words)
+    count_words(f"only the packages whose names start with {package}", [found for found in definitions if found[0].startswith(package)], library_words)
+    print("definitions of the other packages:", collections.Counter(found[0].split(".")[0] for found in definitions if not found[0].startswith(package)).most_common(20))
 
 
 main(*sys.argv[1:])
