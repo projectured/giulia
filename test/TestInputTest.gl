@@ -1,0 +1,333 @@
+# The files of the machine as inputs of a test: which tests run again after an edit, after a change of a file, and for another agent. The programs call the system themselves, as the
+# functions of the library do, because a store of a test has no library.
+
+const INPUT_PROGRAM = """
+    function read_start(path::String)::String
+        file = call_system(:openread, path)
+        bytes = Vector{UInt8}(undef, 8)
+        count = call_system(:pread, file, bytes, 0)
+        call_system(:close, file)
+        text = UInt8[]
+        for index in 1:count
+            push!(text, bytes[index])
+        end
+        return String(copy(text))
+    end
+
+    function add_step(x::Int)::Int
+        return x + 1
+    end
+
+    function test_read()
+        return read_start("person.json") == "{}"
+    end
+
+    function test_size()
+        return call_system(:getsize, "person.json") == 2 && call_system(:getmode, "person.json") > 0
+    end
+
+    function test_status()
+        numbers = Vector{Int}(undef, 14)
+        return call_system(:stat, "person.json", numbers) == 0 && numbers[8] == 2
+    end
+
+    function test_list()
+        return call_system(:scandir, "examples", Vector{UInt8}(undef, 100)) == 6
+    end
+
+    function test_missing()
+        return call_system(:getmode, "later.txt") < 0
+    end
+
+    function test_folder()
+        return call_system(:getcwd, Vector{UInt8}(undef, 1000)) > 0
+    end
+
+    function test_task()
+        return fetch(@async add_step(1))::Int > 1
+    end
+
+    function test_plain()
+        return 1 + 1 == 2
+    end
+
+    function test_outside()
+        declares(outside_effect)
+        return call_system(:getmode, "person.json") > 0
+    end
+    """
+
+# Make the folder of an agent with the files of the tests. The requests of the result come from this folder.
+function make_agent(server::TestServer, name::String)::TestServer
+    folder = combine_texts([server.folder, "/", name])
+    make_folder(folder)
+    make_folder(combine_texts([folder, "/examples"]))
+    write_file(combine_texts([folder, "/person.json"]), "{}")
+    write_file(combine_texts([folder, "/examples/a.txt"]), "a")
+    return TestServer(folder, server.compiler, 0, 0, 0)
+end
+
+# Give a file of an agent other bytes, in the place of the old ones.
+function change_file(agent::TestServer, name::String, text::String)
+    write_file(combine_texts([agent.folder, "/", name]), text)
+end
+
+# Send `test`. Return the tests that ran, and those that do not pass.
+function look(agent::TestServer)::String
+    answer = ask_server(agent, ["test", "main"])
+    return combine_texts(["ran: ", read_name_list(answer, "ran"), "; not: ", replace_text(list_field_values(answer, "test"), "\n", ", ")])
+end
+
+# Give definitions to the branch `main`. Return the number of the tests that ran.
+function count_runs(agent::TestServer, input::String)::Int
+    answer = set_main(agent, input)
+    if !has_text_part(answer, "\"errors\": []")
+        error(answer)
+    end
+    return read_number_field(answer, "ran_count")
+end
+
+# A kept result holds as long as each file that the test asked about gives the same answer. The result of `test_outside` stays in each step, because only a name of its record or
+# `--again-outside` makes it run again.
+function test_files_as_inputs()
+    declares(outside_effect)
+    server = make_test_server()
+    agent = make_agent(server, "first")
+    check_number(count_runs(agent, INPUT_PROGRAM), 9)
+    check_text(look(agent), "ran: ; not: ")
+    check_number(count_runs(agent, "function use_nothing(x::Int)::Int\n    return x\nend\n"), 0)
+    # The body of a task.
+    check_number(count_runs(agent, "function add_step(x::Int)::Int\n    return x + 2\nend\n"), 1)
+    change_file(agent, "person.json", "[]")
+    check_text(look(agent), "ran: test_read(), test_status(); not: test_read()")
+    # The same bytes at another time.
+    change_file(agent, "person.json", "[]")
+    check_text(look(agent), "ran: test_status(); not: test_read()")
+    change_file(agent, "person.json", "{}")
+    check_text(look(agent), "ran: test_status(); not: ")
+    change_file(agent, "examples/b.txt", "b")
+    check_text(look(agent), "ran: test_list(); not: test_list()")
+    delete_file(combine_texts([agent.folder, "/examples/b.txt"]))
+    check_text(look(agent), "ran: ; not: ")
+    change_file(agent, "later.txt", "")
+    check_text(look(agent), "ran: test_missing(); not: test_missing()")
+    delete_file(combine_texts([agent.folder, "/later.txt"]))
+    check_text(look(agent), "ran: ; not: ")
+    # Another agent with equal files, and then with other ones.
+    other = make_agent(server, "second")
+    check_text(look(other), "ran: test_folder(), test_status(); not: ")
+    change_file(agent, "person.json", "{ }")
+    check_text(look(other), "ran: ; not: ")
+    check_text(look(agent), "ran: test_read(), test_size(), test_status(); not: test_read(), test_size(), test_status()")
+    end_test_server(server)
+    return true
+end
+
+# A `collect` keeps the results that hold for the agent that asks for it.
+function test_collect_keeps_results_of_agent()
+    declares(outside_effect)
+    server = make_test_server()
+    agent = make_agent(server, "first")
+    other = make_agent(server, "second")
+    change_file(other, "person.json", "{ }")
+    count_runs(agent, INPUT_PROGRAM)
+    look(other)
+    check_text(look(other), "ran: ; not: test_read(), test_size(), test_status()")
+    ask_server(agent, ["collect"])
+    check_text(look(agent), "ran: ; not: ")
+    check_text(look(other), "ran: test_folder(), test_read(), test_size(), test_status(); not: test_read(), test_size(), test_status()")
+    check_text(look(other), "ran: ; not: test_read(), test_size(), test_status()")
+    end_test_server(server)
+    return true
+end
+
+# An agent can delete its folder while it works there. A relative path then starts at `/`.
+function test_agent_without_folder()
+    declares(outside_effect)
+    server = make_test_server()
+    agent = make_agent(server, "first")
+    count_runs(agent, INPUT_PROGRAM)
+    gone = TestServer(combine_texts([server.folder, "/gone"]), server.compiler, 0, 0, 0)
+    check_text(list_field_values(ask_server(gone, ["test", "main"]), "test"), "test_list()\ntest_read()\ntest_size()\ntest_status()")
+    check_parts(ask_server(gone, ["test", "main", "--again-outside"]), ["\"problems\": [{\"test\": \"test_outside()\", \"outcome\": \"failed\"", "\"ran\": [\"test_outside()\"]"])
+    end_test_server(server)
+    return true
+end
+
+# The test ends with `true` when it reads other bytes.
+const CHANGE_PROGRAM = """
+    function test_change()
+        text = read_start("person.json")
+        for step in 1:30000
+            if read_start("person.json") != text
+                return true
+            end
+        end
+        return false
+    end
+    """
+
+# Wait until other processes opened and closed a file many times. `watch` is a file of `watch_reads`.
+function wait_for_reads(watch::Int)
+    bytes = make_bytes(4096)
+    count = 0
+    while count < 200
+        # An event has 16 bytes.
+        count = count + div(check_call(ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(watch), bytes, length(bytes)), "read an event"), 16)
+    end
+end
+
+# Let the kernel note each open and each close of a file. An open and a close are different events, so the kernel does not join them.
+function watch_reads(path::String)::Int
+    watch = check_call(Int(ccall((:inotify_init1, LIBC), Int32, (Int32,), Int32(CLOSE_ON_EXEC))), "watch a file")
+    check_call(Int(ccall((:inotify_add_watch, LIBC), Int32, (Int32, Ptr{UInt8}, UInt32), Int32(watch), path, UInt32(48))), "watch the file")
+    return watch
+end
+
+# A file that changes during the test: the result has both answers, so it holds for no later request.
+function test_file_changes_during_test()
+    declares(outside_effect)
+    server = make_test_server()
+    agent = make_agent(server, "first")
+    count_runs(agent, INPUT_PROGRAM)
+    output = make_memory_file()
+    watch = watch_reads(combine_texts([agent.folder, "/person.json"]))
+    process = copy_process()
+    if process == 0
+        write_text(output, set_main(agent, CHANGE_PROGRAM))
+        end_process(0)
+    end
+    wait_for_reads(watch)
+    change_file(agent, "person.json", "{ }")
+    wait_for_process(process)
+    check_parts(read_memory_file(output), ["\"errors\": []", "\"passed\": 10, "])
+    check_parts(look(agent), ["test_change()"])
+    end_test_server(server)
+    return true
+end
+
+# Send a request as a client from before, which sends no folder: the number of its texts is positive. Return the answer.
+function ask_as_old_client(arguments::Vector{String}, input::String)::String
+    bytes = UInt8[]
+    for argument in arguments
+        append_text!(bytes, argument)
+        append_byte!(bytes, 0)
+    end
+    append_text!(bytes, input)
+    message = UInt8[]
+    append_word!(message, length(bytes))
+    append_word!(message, length(arguments))
+    append_bytes!(message, bytes)
+    connection = make_instance_socket()
+    # The family of the address, which is `AF_UNIX`, and the path of the socket in the folder of the store.
+    address = [UInt8(1), UInt8(0)]
+    append_text!(address, "socket")
+    append_byte!(address, 0)
+    check_call(Int(ccall((:connect, LIBC), Int32, (Int32, Ptr{UInt8}, UInt32), Int32(connection), address, UInt32(length(address)))), "connect to the server")
+    write_bytes(connection, message)
+    answer = read_to_end(connection)
+    close_file(connection)
+    return answer
+end
+
+# A client that sends no folder gets one sentence, and changes nothing.
+function test_client_without_folder()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, "function one()\n    return 1\nend\n\nfunction two()\n    return 2\nend\n")
+    program = ask_server(server, ["show", "main"])
+    refusal = "1{\"error\": \"this giulia is older than its server: start the server again, and it writes the right giulia into the folder of the store\"}\n"
+    # Without the refusal, the server takes the last argument as the folder, and `show main one` shows the whole program.
+    check_text(ask_as_old_client(["show", "main", "one"], ""), refusal)
+    check_text(ask_as_old_client(["set", "main"], "function one()\n    return 3\nend\n"), refusal)
+    check_text(ask_as_old_client(["branch", "other", "main"], ""), refusal)
+    check_text(ask_as_old_client(String[], ""), refusal)
+    # An input that is larger than what a connection holds: the server reads all of it, so the client gets the answer and no error.
+    check_text(ask_as_old_client(["set", "main"], make_long_comment(1200000)), refusal)
+    check_text(ask_server(server, ["show", "main"]), program)
+    is_refused = !send_request(server, ["show", "other"], "").is_good
+    end_test_server(server)
+    return is_refused
+end
+
+function make_long_comment(size::Int)::String
+    bytes = UInt8[]
+    while length(bytes) < size
+        append_text!(bytes, "# a comment\n")
+    end
+    return make_text(bytes)
+end
+
+# What a program reads of the machine. Each function gives its results as numbers in a text, because the language has no other print of a list here.
+const READ_PROGRAM = """
+    function join_numbers(numbers::Vector{Int})::String
+        text = ""
+        for number in numbers
+            text = string(text, number, " ")
+        end
+        return text
+    end
+
+    function read_parts(path::String)::String
+        file = call_system(:openread, path)
+        bytes = Vector{UInt8}(undef, 3)
+        numbers = Vector{Int}(undef, 14)
+        results = [call_system(:pread, file, bytes, 1), call_system(:fstat, file, numbers), call_system(:pwrite, file, "x", 0), call_system(:ftruncate, file, 0),
+                   call_system(:lseek, file, 4), call_system(:lseek, file, -1), call_system(:close, file), call_system(:close, file)]
+        return string(String(copy(bytes)), " ", numbers[8], " ", join_numbers(results))
+    end
+
+    function read_folder(path::String)::Int
+        return call_system(:pread, call_system(:openread, path), Vector{UInt8}(undef, 8), 0)
+    end
+
+    function read_count(path::String)::Int
+        return call_system(:pread, call_system(:openread, path), Vector{UInt8}(undef, 100), 0)
+    end
+
+    function test_parts()
+        return read_parts("a.txt") == "ext 14 3 0 -9 -22 4 4 0 -9 "
+    end
+
+    function test_link()
+        return read_parts("link") == "ext 14 3 0 -9 -22 4 4 0 -9 "
+    end
+
+    function test_folder()
+        return read_folder("examples") == -21
+    end
+
+    function test_empty()
+        return read_count("empty") == 0 && call_system(:getsize, "empty") == 0
+    end
+
+    function test_none()
+        return call_system(:openread, "none") == -2
+    end
+
+    function test_pipe()
+        return read_count("pipe") == 0
+    end
+
+    function test_large()
+        return read_count("large") == 0
+    end
+    """
+
+# A test sees one version of a file at each open, and a pipe is no input. Neither is a file of more than 1 GB.
+function test_files_that_can_be_inputs()
+    declares(outside_effect)
+    server = make_test_server()
+    agent = make_agent(server, "first")
+    change_file(agent, "a.txt", "text of a file")
+    change_file(agent, "empty", "")
+    change_file(agent, "large", "")
+    check_call(Int(ccall((:truncate, LIBC), Int32, (Ptr{UInt8}, Int), combine_texts([agent.folder, "/large"]), 1073741825)), "make a large file")
+    check_call(Int(ccall((:symlink, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), "a.txt", combine_texts([agent.folder, "/link"]))), "make a link")
+    check_call(Int(ccall((:mkfifo, LIBC), Int32, (Ptr{UInt8}, UInt32), combine_texts([agent.folder, "/pipe"]), UInt32(384))), "make a pipe")
+    check_number(count_runs(agent, READ_PROGRAM), 7)
+    answer = ask_server(agent, ["test", "main", "--all"])
+    end_test_server(server)
+    check_text(list_field_values(answer, "test"), "test_large()\ntest_pipe()")
+    return check_parts(answer, ["its run called `openread` with the path pipe, which is no file and no folder\"", "its run called `openread` with the path large, which has more than 1 GB\""])
+end

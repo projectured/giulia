@@ -1,0 +1,418 @@
+# `giulia explain-fault`: the names of the calls that waited when an executable ended with a fault. A test of the same call gives the names to compare with.
+
+const FAULT_PLACES = """
+    const LIBC = "libc.so.6"
+    const ABSENT_LIBRARY = "libabsent-for-a-test.so.0"
+    const LIMITS = [3, 4, 5]
+    const LAST_LIMIT = read_deep(LIMITS, 1)
+    struct NoLabel <: Exception
+        index::Int
+    end
+    mutable struct Part
+        value::Int
+        next::Any
+    end
+    @noinline function read_item(items::Vector{Int}, index::Int)::Int
+        return items[index]
+    end
+    @noinline function read_deep(items::Vector{Int}, depth::Int)::Int
+        if depth == 0
+            return read_item(items, 10)
+        end
+        value = read_deep(items, depth - 1)
+        return value + 1 + read_item(items, 1)
+    end
+    function read_small(items::Vector{Int}, index::Int)::Int
+        return items[index] + 1
+    end
+    @noinline function add_all(get_part::Function, indices::Vector{Int})::Int
+        total = 0
+        for index in indices
+            total = total + get_part(index)::Int
+        end
+        return total
+    end
+    @noinline function fill_stack(number::Int)::Int
+        value = fill_stack(number + 1)
+        return value + number * fill_stack(value)
+    end
+    @noinline function fill_wide_stack(a::Int, b::Int, c::Int, d::Int, e::Int, f::Int, g::Int, h::Int, i::Int, j::Int)::Int
+        value = fill_wide_stack(b, c, d, e, f, g, h, i, j, a + 1)
+        return value + a * fill_wide_stack(value, a, b, c, d, e, f, g, h, i)
+    end
+    @noinline function note_end(items::Vector{Int})
+        push!(items, length(items))
+        return nothing
+    end
+    @noinline function read_with_finally(items::Vector{Int}, depth::Int)::Int
+        try
+            return read_deep(items, depth)
+        finally
+            note_end(items)
+        end
+    end
+    @noinline function read_with_rethrow(items::Vector{Int})::Int
+        try
+            return read_deep(items, 2)
+        catch
+            note_end(items)
+            rethrow()
+        end
+    end
+    @noinline function read_in_task(items::Vector{Int})::Int
+        task = @async read_with_finally(items, 3)
+        return fetch(task)::Int
+    end
+    @noinline function wait_in_task(condition::Base.Condition)::Int
+        wait(condition)
+        return 1
+    end
+    @noinline function wait_forever(condition::Base.Condition)::Int
+        task = @async wait_in_task(condition)
+        return fetch(task)::Int
+    end
+    function measure(value::Int)::Int
+        return value
+    end
+    function measure(value::Part)::Int
+        error("no measure")
+    end
+    @noinline function keep_large_frame(items::Vector{Int}, a::Int, b::Int, c::Int, d::Int, e::Int, f::Int, g::Int, h::Int)::Int
+        first = read_deep(items, a - 1) + a * b
+        return first + a + b * c + d * e + f * g + h + read_item(items, first + h * g)
+    end
+    @noinline function read_checked(items::Vector{Int}, index::Int)::Int
+        requires(index <= 3)
+        return read_item(items, index)
+    end
+    @noinline function ask_parent()::Int
+        return Int(ccall((:getppid, LIBC), Int32, ()))
+    end
+    @noinline function run_quiet(work::Function)::Int
+        declares(no_outside_effect)
+        return work()::Int + 1
+    end
+    @noinline function read_number(text::String)::Int
+        return parse(Int, text) + 1
+    end
+    @noinline function call_library(value::Int)::Int
+        return Int(ccall((:absent_function, ABSENT_LIBRARY), Int32, (Int32,), Int32(value))) + 1
+    end
+    @noinline function write_item(items::Vector{Int}, value::Int)::Int
+        items[2] = value
+        return value + items[1]
+    end
+    function run_kind(kind::String)::Int
+        items = [1, 2, 3]
+        if kind == "deep"
+            return read_deep(items, 3)
+        elseif kind == "copy"
+            return read_small(items, length(kind) + 1)
+        elseif kind == "closure"
+            return add_all(index -> read_item(items, index), [1, 2, 30])
+        elseif kind == "throw"
+            throw(NoLabel(3))
+        elseif kind == "error"
+            error("the disk is too large")
+        elseif kind == "division"
+            return div(3, length(items) - 3)
+        elseif kind == "finally"
+            return read_with_finally(items, 2)
+        elseif kind == "rethrow"
+            return read_with_rethrow(items)
+        elseif kind == "after"
+            try
+                items[1] = read_deep(items, 1)
+            catch
+                note_end(items)
+            end
+            return read_with_finally(items, 0)
+        elseif kind == "task"
+            return read_in_task(items)
+        elseif kind == "wait"
+            return wait_forever(Base.Condition())
+        elseif kind == "open"
+            part = Part(1, 2)
+            part.next = part
+            return measure(part.next)::Int
+        elseif kind == "frame"
+            return keep_large_frame(items, 1, 2, 3, 4, 5, 6, 7, 8)
+        elseif kind == "condition"
+            return read_checked(items, 4)
+        elseif kind == "declaration"
+            return run_quiet(ask_parent)
+        elseif kind == "parse"
+            return read_number("3x")
+        elseif kind == "library"
+            return call_library(3)
+        elseif kind == "constant"
+            return LAST_LIMIT + 1
+        elseif kind == "write"
+            return write_item(LIMITS, length(kind))
+        elseif kind == "grow"
+            note_end(LIMITS)
+        elseif kind == "long"
+            return read_deep(items, 60)
+        elseif kind == "stack"
+            return fill_stack(1)
+        elseif kind == "wide"
+            return fill_wide_stack(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+        end
+        return 0
+    end
+    function main(arguments::Vector{String})::Int
+        value = run_kind(arguments[1])
+        return value + length(arguments) - 1    # a call at the end would be a jump, so `main` would not wait
+    end
+    """
+
+# Each kind of fault gives the calls of a test.
+const EXACT_KINDS = ["deep", "copy", "closure", "throw", "error", "division", "finally", "after", "task", "open", "frame", "condition", "parse", "library", "constant", "write", "grow"]
+
+# The program with a test for each kind of some kinds.
+function write_fault_tests(kinds::Vector{String})::String
+    parts = [FAULT_PLACES]
+    for kind in kinds
+        push!(parts, combine_texts(["function test_", kind, "()\n    declares(outside_effect)\n    return run_kind(\"", kind, "\") == 0\nend\n"]))
+    end
+    return combine_texts(parts)
+end
+
+# The calls of an answer as lines, the innermost one first, without the functions that called `run_kind`.
+function list_fault_calls(answer::String)::Vector{String}
+    start = "{\"method\": \""
+    calls = String[]
+    place = find_text_place(answer, start, 1)
+    while place > 0
+        first = place + ncodeunits(start)
+        method = read_value_text(answer, first)
+        if !starts_with(method, "test_") && !starts_with(method, "main(")
+            # The expression comes directly behind the method. A call of a small function has none.
+            text = get_text_part(answer, first, find_text_place(answer, "}", first + ncodeunits(method)))
+            push!(calls, combine_texts([method, ": ", list_field_values(text, "expression")]))
+        end
+        place = find_text_place(answer, start, first)
+    end
+    return calls
+end
+
+# The calls that waited at the fault of a test, from the answer of `test main --all`.
+function list_test_calls(answer::String, kind::String)::Vector{String}
+    first = find_text_place(answer, combine_texts(["{\"test\": \"test_", kind, "()\""]), 1)
+    if first == 0
+        error(combine_texts(["no fault of ", kind]))
+    end
+    return list_fault_calls(get_text_part(answer, first, find_text_place(answer, "\"used\": [", first)))
+end
+
+function build_main(server::TestServer, name::String, options::Vector{String})::String
+    path = combine_texts([server.folder, "/", name])
+    words = ["build", "main", "main(Vector{String})", path]
+    for option in options
+        push!(words, option)
+    end
+    ask_good(server, words, "")
+    return path
+end
+
+# What an executable writes at its end with a fault.
+function run_to_fault(path::String, kind::String)::String
+    ended = run_program([path, kind], UInt8[])
+    if ended.code != 1 || ended.output != ""
+        error(combine_texts([kind, " ends with ", make_number_text(ended.code), " and the output ", ended.output]))
+    end
+    return ended.message
+end
+
+function explain_kind(server::TestServer, path::String, kind::String)::String
+    return ask_good(server, ["explain-fault", path], run_to_fault(path, kind))
+end
+
+function show_calls(calls::Vector{String}, first::Int, last::Int)::String
+    shown = String[]
+    for index in first:last
+        push!(shown, calls[index])
+    end
+    return join_texts(shown, "\n")
+end
+
+# Some of the kinds. All of them in one test need too much of the time of a test.
+function check_calls_at_faults(first::Int, last::Int)::Bool
+    kinds = String[]
+    for index in first:last
+        push!(kinds, EXACT_KINDS[index])
+    end
+    server = make_test_server()
+    change_good(server, "main", "set", String[], write_fault_tests(kinds))
+    tests = ask_server(server, ["test", "main", "--all"])
+    path = build_main(server, "native", String[])
+    for kind in kinds
+        answer = explain_kind(server, path, kind)
+        found = list_fault_calls(answer)
+        expected = list_test_calls(tests, kind)
+        if length(expected) == 0 || has_text_part(answer, "unknown_calls_after") || has_text_part(answer, "more_calls")
+            error(combine_texts(["the calls of ", kind, " in ", answer]))
+        end
+        check_text(show_calls(found, 1, length(found)), show_calls(expected, 1, length(expected)))
+        check_parts(answer, ["{\"program\": 2, \"calls\": ["])
+        if kind != "task"
+            check_parts(answer, ["{\"method\": \"main(Vector{String})\", \"expression\": \"run_kind(arguments[1])\"}]}"])
+        end
+    end
+    end_test_server(server)
+    return true
+end
+
+function test_calls_at_first_faults_of_executable()
+    declares(outside_effect)
+    return check_calls_at_faults(1, 9)
+end
+
+function test_calls_at_other_faults_of_executable()
+    declares(outside_effect)
+    return check_calls_at_faults(10, length(EXACT_KINDS))
+end
+
+# A broken declaration has its calls, which a test does not give. A `finally` keeps the calls of the first throw, and a `catch` that throws again keeps its place.
+function test_calls_at_other_faults()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], write_fault_tests(["wait"]))
+    path = build_main(server, "native", String[])
+    check_text(join_texts(list_fault_calls(explain_kind(server, path, "declaration")), "\n"),
+               "ask_parent(): ccall((:getppid, LIBC), Int32, ())\nrun_quiet(Function): work()\nrun_kind(String): run_quiet(ask_parent)")
+    answer = explain_kind(server, path, "rethrow")
+    check_parts(answer, ["\"unknown_calls_after\": 1, "])
+    check_text(join_texts(list_fault_calls(answer), "\n"),
+               "read_item(Vector{Int}, Int): items[index]\nread_with_rethrow(Vector{Int}): rethrow()\nrun_kind(String): read_with_rethrow(items)")
+    # Each task that waits has its calls.
+    answer = explain_kind(server, path, "wait")
+    check_parts(answer, ["\"tasks\": [{\"calls\": [", "]}, {\"calls\": ["])
+    check_text(join_texts(list_fault_calls(answer), "\n"), join_texts(list_test_calls(ask_server(server, ["test", "main", "--all"]), "wait"), "\n"))
+    end_test_server(server)
+    return true
+end
+
+# A long list has its first and its last calls.
+function test_many_calls_at_fault()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], write_fault_tests(["long", "stack", "wide"]))
+    tests = ask_server(server, ["test", "main", "--all"])
+    path = build_main(server, "native", String[])
+    for kind in ["long", "stack", "wide"]
+        answer = explain_kind(server, path, kind)
+        found = list_fault_calls(answer)
+        expected = list_test_calls(tests, kind)
+        check_text(show_calls(found, 1, 14), show_calls(expected, 1, 14))
+        check_text(show_calls(found, length(found) - 3, length(found)), show_calls(expected, length(expected) - 3, length(expected)))
+        count = read_number_field(answer, "more_calls")
+        if kind == "long" && (count < 40 || count > 45) || kind != "long" && count <= 10000
+            error(combine_texts([kind, " has ", make_number_text(count), " more calls"]))
+        end
+    end
+    end_test_server(server)
+    return true
+end
+
+# The names come from a small file, and from one for each processor and each safety level.
+function check_calls_of_executables(kinds::Vector{Vector{String}})::Bool
+    server = make_test_server()
+    change_good(server, "main", "set", String[], write_fault_tests(["deep", "finally"]))
+    tests = ask_server(server, ["test", "main", "--all"])
+    for options in kinds
+        path = build_main(server, "other", options)
+        for kind in ["deep", "finally"]
+            check_text(join_texts(list_fault_calls(explain_kind(server, path, kind)), "\n"), join_texts(list_test_calls(tests, kind), "\n"))
+        end
+    end
+    end_test_server(server)
+    return true
+end
+
+function test_calls_of_executable_for_file_and_processor()
+    declares(outside_effect)
+    return check_calls_of_executables([["--small"], ["--processor", "x86-64"]])
+end
+
+function test_calls_of_executable_at_each_safety_level()
+    declares(outside_effect)
+    return check_calls_of_executables([["--safety", "1"], ["--safety", "0"]])
+end
+
+function check_no_names(server::TestServer, path::String, input::String, reason::String)
+    answer = send_request(server, ["explain-fault", path], input)
+    if answer.is_good
+        error(combine_texts(["names for ", path]))
+    end
+    check_parts(answer.text, [reason])
+end
+
+# A number gets a name only when the program has a function with it and the file has its code. The program has some functions that the file does not need.
+function test_fault_with_other_numbers()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], FAULT_PLACES)
+    path = build_main(server, "native", String[])
+    first_refused = 0
+    last_named = 0
+    for number in 1:160
+        answer = send_request(server, ["explain-fault", path], combine_texts([path, ": made from program 2 of main; calls ", make_number_text(number), ":1\n"]))
+        if answer.is_good
+            last_named = number
+        else
+            check_parts(answer.text, [" is not the one of this store"])
+            if first_refused == 0
+                first_refused = number
+            end
+        end
+    end
+    end_test_server(server)
+    return first_refused > 1 && first_refused < last_named && last_named < 160
+end
+
+# The program of the faults after an edit of a function that each fault calls.
+function change_places()::String
+    return replace_text(FAULT_PLACES, "value + 1 + read_item", "value + 2 + read_item")
+end
+
+# A file with other code gets no names, and after an edit the names are still those of the program of the file.
+function test_fault_of_other_file()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], FAULT_PLACES)
+    path = build_main(server, "native", String[])
+    message = run_to_fault(path, "deep")
+    calls = list_fault_calls(explain_kind(server, path, "deep"))
+    check_no_names(server, path, "no line\n", "the input is the output of a run")
+    check_no_names(server, combine_texts([server.folder, "/absent"]), message, "can not read ")
+    small = combine_texts([server.folder, "/small"])
+    write_file(small, "x")
+    for file in [small, combine_texts([server.folder, "/", STORE_FILE])]
+        check_no_names(server, file, message, " is no file of `giulia build`")
+    end
+    check_no_names(server, path, replace_text(message, "program 2", "program 3"), " is made from program 2, and the input from program 3")
+    change_good(server, "main", "set", String[], change_places())
+    check_text(join_texts(list_fault_calls(explain_kind(server, path, "deep")), "\n"), join_texts(calls, "\n"))
+    end_test_server(server)
+    return length(calls) == 5
+end
+
+# Another store has no program with this number, or another one.
+function test_fault_of_other_store()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], FAULT_PLACES)
+    path = build_main(server, "native", String[])
+    message = run_to_fault(path, "deep")
+    other = make_test_server()
+    check_no_names(other, path, message, "the store has no program 2")
+    change_good(other, "main", "set", String[], change_places())
+    check_no_names(other, path, message, " is not the one of this store")
+    # After the same build, the other store has the same numbers for its functions, so only the code says that the file is not its own.
+    build_main(other, "native", String[])
+    check_no_names(other, path, message, " is not the one of this store")
+    end_test_server(other)
+    delete_test_folder(server.folder)
+    return true
+end

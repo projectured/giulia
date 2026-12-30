@@ -156,8 +156,8 @@ end
 
 function list_variable_texts₈₃₆₄(env::EnvDict)::Vector{String}
     texts = String[]
-    for name in keys(env)
-        push!(texts, string(name, "=", env[name]))
+    for (name, value) in env
+        push!(texts, string(name, "=", value))
     end
     return texts
 end
@@ -230,9 +230,7 @@ function find_command_variables₈₉₀₁(command::Cmd, inherit::Bool)::Dict{S
             add_variable_text!(variables, text)
         end
     elseif inherit
-        for name in keys(ENV)
-            variables[name] = ENV[name]
-        end
+        merge!(variables, ENV)
     end
     return variables
 end

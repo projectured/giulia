@@ -1,0 +1,861 @@
+# The queries of an agent: where a thing is used, what a program holds, where a text stands, and how two programs differ.
+
+# Two functions have two methods, a field is in two structs, and one call takes more than one line.
+const QUERY_SHOP = """
+    # The price of one thing in cents.
+    const PRICE = 250
+
+    struct Order
+        count::Int
+        is_paid::Bool
+    end
+
+    struct Shop
+        orders::Vector{Order}
+        count::Int
+    end
+
+    # The money for an order.
+    #
+    # An order without a thing costs nothing.
+    function compute_price(order::Order)
+        return compute_price(order.count)
+    end
+
+    function compute_price(count::Int)
+        return count * PRICE
+    end
+
+    function add_order!(shop::Shop, count::Int)
+        push!(shop.orders, Order(count, count == 0))
+    end
+
+    function compute_income(shop::Shop)
+        sum = 0
+        for order in shop.orders
+            if order.is_paid     # the others pay later
+                sum = sum + compute_price(order)
+            end
+        end
+        return sum
+    end
+    """
+
+const QUERY_TESTS = """
+    function compute_number_of_the_day(day::Int)
+        return rem(day, 7)
+    end
+
+    function make_test_shop()
+        return Shop([Order(compute_number_of_the_day(1000000), true), Order(compute_number_of_the_day(2000000), false)], 2)
+    end
+
+    function test_income()
+        shop = make_test_shop()
+        add_order!(shop, 1)
+        return compute_income(shop) == compute_price(1) + shop.count
+    end
+    """
+
+# A server whose branch `main` has the groups `shop.gl` and `test.gl`.
+function make_query_server()::TestServer
+    server = make_test_server()
+    change_good(server, "main", "set", ["shop.gl"], combine_texts(["# A shop.\n\n", QUERY_SHOP]))
+    change_good(server, "main", "set", ["test.gl"], QUERY_TESTS)
+    return server
+end
+
+# The answer of a command that only reads, without the number of its program and without the last new line.
+function ask_query(server::TestServer, words::Vector{String})::String
+    return cut_query_program(ask_server(server, words))
+end
+
+function cut_query_program(answer::String)::String
+    last = ncodeunits(answer)
+    if last > 0 && get_byte(answer, last) == 10
+        last = last - 1
+    end
+    if starts_with(answer, "{\"program\": ")
+        first = find_text_place(answer, ", ", 1) + 2
+        return combine_texts(["{", get_text_part(answer, first, last)])
+    end
+    return get_text_part(answer, 1, last)
+end
+
+# Send a command that changes a branch, on top of its newest program, and return its answer. The program can have errors after it.
+function change_query(server::TestServer, branch::String, command::String, words::Vector{String}, input::String)::String
+    answer = change_branch(server, branch, command, words, input)
+    if !answer.is_good
+        error(combine_texts([command, " ", join_texts(words, " "), ": ", answer.text]))
+    end
+    return answer.text
+end
+
+# Give definitions to the group `shop.gl`. The answer has no error and no warning.
+function change_query_shop(server::TestServer, input::String)
+    answer = change_query(server, "main", "set", ["shop.gl"], input)
+    if has_text_part(answer, "message")
+        error(answer)
+    end
+end
+
+function ask_uses(server::TestServer, reference::String)::String
+    return ask_query(server, ["uses", "main", reference])
+end
+
+# The slots of the definitions in the answer of `uses`, with a new line between two of them.
+function find_query_users(server::TestServer, reference::String)::String
+    return list_field_values(ask_uses(server, reference), "slot")
+end
+
+# The comparison of two branches, without the numbers of the programs.
+function compare_query_branches(server::TestServer, old_branch::String, branch::String)::String
+    answer = ask_server(server, ["compare", old_branch, branch])
+    first = find_text_place(answer, "\"changes\": ", 1)
+    last = ncodeunits(answer) - 1
+    return combine_texts(["{", get_text_part(answer, first, last)])
+end
+
+# The comparison without the field `lines` of each change.
+function cut_query_lines(answer::String)::String
+    text = answer
+    first = find_text_place(text, ", \"lines\"", 1)
+    while first > 0
+        last = find_text_place(text, "]}]", first) + 2
+        text = combine_texts([get_text_part(text, 1, first - 1), get_text_part(text, last + 1, ncodeunits(text))])
+        first = find_text_place(text, ", \"lines\"", 1)
+    end
+    return text
+end
+
+# The answer of `show` for one thing without its braces.
+function show_query_thing(server::TestServer, reference::String)::String
+    answer = ask_query(server, ["show", "main", reference])
+    return get_text_part(answer, 2, ncodeunits(answer) - 1)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- uses
+
+# A constant, a struct as a type, in an array and as a call, and a field that only one of two structs means.
+function test_uses_gives_the_definitions_with_their_lines()
+    declares(outside_effect)
+    server = make_query_server()
+    check_text(ask_uses(server, "PRICE"), "{\"uses\": [{\"thing\": \"PRICE\", \"definitions\": [{\"slot\": \"compute_price(Int)\", \"lines\": [\"return count * PRICE\"]}]}]}")
+    check_text(ask_uses(server, "Order"), combine_texts([
+        "{\"uses\": [{\"thing\": \"Order\", \"definitions\": [{\"slot\": \"Shop\", \"lines\": [\"orders::Vector{Order}\"]}, ",
+        "{\"slot\": \"compute_price(Order)\", \"lines\": [\"function compute_price(order::Order)\"]}, ",
+        "{\"slot\": \"add_order!(Shop, Int)\", \"lines\": [\"push!(shop.orders, Order(count, count == 0))\"]}, ",
+        "{\"slot\": \"make_test_shop()\", \"lines\": [\"return Shop([Order(compute_number_of_the_day(1000000), true),\", ",
+        "\"Order(compute_number_of_the_day(2000000), false)], 2)\"]}]}]}"]))
+    check_parts(ask_query(server, ["uses", "main", "Shop", "--in", "test.gl"]),
+                ["\"lines\": [\"return Shop([Order(compute_number_of_the_day(1000000), true),\\n             Order(compute_number_of_the_day(2000000), false)], 2)\"]"])
+    check_text(ask_uses(server, "Order.count"),
+               "{\"uses\": [{\"thing\": \"Order.count\", \"definitions\": [{\"slot\": \"compute_price(Order)\", \"lines\": [\"return compute_price(order.count)\"]}]}]}")
+    check_text(ask_query(server, ["uses", "main", "Shop.count", "Order.is_paid"]), combine_texts([
+        "{\"uses\": [{\"thing\": \"Shop.count\", \"definitions\": [{\"slot\": \"test_income()\", \"lines\": [\"return compute_income(shop) == compute_price(1) + shop.count\"]}]}, ",
+        "{\"thing\": \"Order.is_paid\", \"definitions\": [{\"slot\": \"compute_income(Shop)\", \"lines\": [\"if order.is_paid                     # the others pay later\"]}]}]}"]))
+    end_test_server(server)
+    return true
+end
+
+# A function has the uses of its methods, a method only those that call it, and a call in code that never runs calls no method.
+function test_uses_of_a_method_are_only_the_calls_of_the_method()
+    declares(outside_effect)
+    server = make_query_server()
+    check_text(find_query_users(server, "compute_price"), "compute_price(Order)\ncompute_income(Shop)\ntest_income()")
+    check_text(find_query_users(server, "compute_price(Order)"), "compute_income(Shop)")
+    check_text(find_query_users(server, "compute_price(Int)"), "compute_price(Order)\ntest_income()")
+    change_query(server, "main", "set", ["dead.gl"], "function guess_price(count::Int)\n if count isa Order\n  return compute_price(count)\n end\n return count\nend")
+    check_parts(find_query_users(server, "compute_price"), ["guess_price(Int)"])
+    if has_text_part(find_query_users(server, "compute_price(Int)"), "guess_price(Int)")
+        error("a call that never runs calls the method")
+    end
+    end_test_server(server)
+    return true
+end
+
+function test_uses_searches_only_the_named_groups()
+    declares(outside_effect)
+    server = make_query_server()
+    check_text(ask_query(server, ["uses", "main", "compute_price", "add_order!", "--in", "test.gl"]), combine_texts([
+        "{\"uses\": [{\"thing\": \"compute_price\", \"definitions\": [{\"slot\": \"test_income()\", \"lines\": [\"return compute_income(shop) == compute_price(1) + shop.count\"]}]}, ",
+        "{\"thing\": \"add_order!\", \"definitions\": [{\"slot\": \"test_income()\", \"lines\": [\"add_order!(shop, 1)\"]}]}]}"]))
+    check_text(ask_uses(server, "test_income"), "{\"uses\": [{\"thing\": \"test_income\", \"definitions\": []}]}")
+    end_test_server(server)
+    return true
+end
+
+# A name that has no thing yet, a field of an object that has no type because of it, and one name for a function and a field.
+function test_uses_finds_names_without_a_thing()
+    declares(outside_effect)
+    server = make_query_server()
+    change_query(server, "main", "set", ["test.gl"], "function test_guess()\n return guess(1).count == guess(2).count\nend")
+    check_text(ask_uses(server, "guess"),
+               "{\"uses\": [], \"unbound\": [{\"name\": \"guess\", \"definitions\": [{\"slot\": \"test_guess()\", \"lines\": [\"return guess(1).count == guess(2).count\"]}]}]}")
+    check_parts(ask_uses(server, "Order.count"), ["}]}], \"unbound\": [{\"name\": \"Order.count\", \"definitions\": [{\"slot\": \"test_guess()\","])
+    if has_text_part(ask_query(server, ["uses", "main", "Order.count", "--in", "shop.gl"]), "unbound")
+        error("a group without the unknown name has an unbound use")
+    end
+    change_query(server, "main", "set", ["test.gl"], "function test_guess()\n first = guess(1)\n return first.guess\nend")
+    check_text(ask_uses(server, "guess"), "{\"uses\": [], \"unbound\": [{\"name\": \"guess\", \"definitions\": [{\"slot\": \"test_guess()\", \"lines\": [\"first = guess(1)\"]}]}]}")
+    check_text(ask_uses(server, "Order.guess"), "{\"uses\": [], \"unbound\": [{\"name\": \"Order.guess\", \"definitions\": [{\"slot\": \"test_guess()\", \"lines\": [\"return first.guess\"]}]}]}")
+    end_test_server(server)
+    return true
+end
+
+# The checker does not know the method of a call with an error, so the call counts for each one. A method of a struct is used only by a call that selects it.
+function test_uses_counts_a_call_with_an_error_for_each_method()
+    declares(outside_effect)
+    server = make_query_server()
+    change_query(server, "main", "set", String[], "function guess()\n return compute_price(unknown())\nend")
+    check_text(find_query_users(server, "compute_price(Int)"), "guess()\ncompute_price(Order)\ntest_income()")
+    check_text(find_query_users(server, "compute_price(Order)"), "guess()\ncompute_income(Shop)")
+    change_query(server, "main", "set", String[], "function Order(text::String)\n return Order(ncodeunits(text), false)\nend\nfunction make_order()\n return Order(\"ab\")\nend")
+    check_text(find_query_users(server, "Order(String)"), "make_order()")
+    end_test_server(server)
+    return true
+end
+
+# An `invoke` uses the method that its types select, also after a new name of the function.
+function test_uses_follows_an_invoke_through_a_rename()
+    declares(outside_effect)
+    server = make_query_server()
+    change_query(server, "main", "set", String[], "function guess()\n return invoke(compute_price, Tuple{Int}, 3)\nend")
+    check_text(find_query_users(server, "compute_price(Int)"), "guess()\ncompute_price(Order)\ntest_income()")
+    check_text(find_query_users(server, "compute_price(Order)"), "compute_income(Shop)")
+    change_query(server, "main", "rename", ["compute_price", "find_price"], "")
+    check_parts(ask_uses(server, "find_price(Int)"), ["return invoke(find_price, Tuple{Int}, 3)"])
+    end_test_server(server)
+    return true
+end
+
+# A line `precompile` calls the method for its types, as `show` says, also for a function of the language.
+function test_uses_counts_a_precompile_line()
+    declares(outside_effect)
+    server = make_query_server()
+    change_query(server, "main", "set", String[],
+                 "function guess()\n return invoke(compute_price, Tuple{Int}, 3)\nend\nprecompile(compute_price, (Int,))\nfunction Base.length(order::Order)\n return order.count\nend\nprecompile(length, (Order,))")
+    check_text(find_query_users(server, "compute_price(Int)"), "guess()\nprecompile(compute_price, Int)\ncompute_price(Order)\ntest_income()")
+    check_text(find_query_users(server, "compute_price(Order)"), "compute_income(Shop)")
+    check_parts(ask_query(server, ["show", "main", "compute_price(Int)"]), ["\"precompile(compute_price, Int)\""])
+    check_text(ask_uses(server, "length(Order)"),
+               "{\"uses\": [{\"thing\": \"length(Order)\", \"definitions\": [{\"slot\": \"precompile(length, Order)\", \"lines\": [\"precompile(length, (Order,))\"]}]}]}")
+    end_test_server(server)
+    return true
+end
+
+# A deleted thing has uses, and only its number finds it.
+function test_uses_finds_a_deleted_thing_by_its_number()
+    declares(outside_effect)
+    server = make_query_server()
+    number = find_numbered_name(change_query(server, "main", "delete", ["PRICE"], ""), "PRICE")
+    check_text(hide_numbers(ask_uses(server, number)),
+               "{\"uses\": [{\"thing\": \"PRICEₙ\", \"definitions\": [{\"slot\": \"compute_price(Int)\", \"lines\": [\"return count * PRICEₙ\"]}]}]}")
+    check_text(ask_uses(server, "PRICE"), "{\"error\": \"the program has no PRICE\"}")
+    end_test_server(server)
+    return true
+end
+
+function test_uses_gives_each_thing_of_one_name()
+    declares(outside_effect)
+    server = make_query_server()
+    change_query(server, "main", "rename", ["Shop", "Order"], "")
+    check_text(hide_numbers(ask_query(server, ["uses", "main", "Order", "--in", "test.gl"])), combine_texts([
+        "{\"uses\": [{\"thing\": \"Orderₙ\", \"definitions\": [{\"slot\": \"make_test_shop()\", \"lines\": [\"return Orderₙ([Orderₙ(compute_number_of_the_day(1000000), true),\", ",
+        "\"Orderₙ(compute_number_of_the_day(2000000), false)], 2)\"]}]}, {\"thing\": \"Orderₙ\", \"definitions\": [{\"slot\": \"make_test_shop()\", ",
+        "\"lines\": [\"return Orderₙ([Orderₙ(compute_number_of_the_day(1000000), true),\\n               Orderₙ(compute_number_of_the_day(2000000), false)], 2)\"]}]}]}"]))
+    end_test_server(server)
+    return true
+end
+
+# The structs with errors stop the first check of `count_first(Int)`, so nobody asked for the result type of `find_nothing` before the query does. The line stands
+# behind it, and a second query gives the same answer.
+function test_uses_finds_a_line_behind_a_definition_with_an_error()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, combine_texts([
+        "struct Box\n    size::Union{Unknown,Int}\nend\nstruct Loop <: Loop\nend\nfunction wrap(value::P) where {P}\n    return value\nend\nfunction wrap(value::Int)\n    return value\nend\n",
+        "function count_first(count::Int) where {C<:Loop}\n    find_nothing()\n    return wrap(count, missing_name)\nend\nprecompile(wrap, (Int,))\nfunction count_first(box::Box)\n    return count_first(1)\nend\n"]))
+    first = ask_uses(server, "wrap(Int)")
+    check_parts(first, ["{\"slot\": \"precompile(wrap, Int)\", \"lines\": [\"precompile(wrap, (Int,))\"]}"])
+    check_text(ask_uses(server, "wrap(Int)"), first)
+    end_test_server(server)
+    return true
+end
+
+# A method of a function of the language is used where the text has no name of the method.
+function test_uses_finds_the_methods_of_functions_of_the_language()
+    declares(outside_effect)
+    server = make_query_server()
+    change_query_shop(server, """
+        function Base.:(==)(a::Order, b::Order)
+            return a.count == b.count
+        end
+
+        function Base.length(shop::Shop)
+            return length(shop.orders)
+        end
+
+        function Base.getindex(shop::Shop, place::Int)
+            return shop.orders[place]
+        end
+
+        function has_two_equal_orders(shop::Shop)
+            # No name of the method stands in the text.
+            for place in 2:length(shop)
+                if shop[place] == shop[place - 1]
+                    return true
+                end
+            end
+            return false
+        end
+
+        function is_other(a::Order, b::Order)
+            return a != b
+        end
+
+        function is_paid_order(order::Order)
+            # The check takes the branch that never runs out of the tree. The nodes after it keep their numbers.
+            if order isa Shop
+                return false
+            end
+            return order == Order(1, true)
+        end
+        """)
+    check_text(ask_uses(server, "==(Order, Order)"), combine_texts([
+        "{\"uses\": [{\"thing\": \"==(Order, Order)\", \"definitions\": [{\"slot\": \"has_two_equal_orders(Shop)\", \"lines\": [\"if shop[place] == shop[place - 1]\"]}, ",
+        "{\"slot\": \"is_other(Order, Order)\", \"lines\": [\"return a != b\"]}, ",
+        "{\"slot\": \"is_paid_order(Order)\", \"lines\": [\"return order == Order(1, true)\"]}]}]}"]))
+    check_text(ask_query(server, ["uses", "main", "length", "getindex(Shop, Int)"]), combine_texts([
+        "{\"uses\": [{\"thing\": \"length(Shop)\", \"definitions\": [{\"slot\": \"has_two_equal_orders(Shop)\", \"lines\": [\"for place in 2:length(shop)\"]}]}, ",
+        "{\"thing\": \"getindex(Shop, Int)\", \"definitions\": [{\"slot\": \"has_two_equal_orders(Shop)\", \"lines\": [\"if shop[place] == shop[place - 1]\"]}]}]}"]))
+    check_text(ask_query(server, ["uses", "main", "length(Shop)", "--in", "test.gl"]), "{\"uses\": [{\"thing\": \"length(Shop)\", \"definitions\": []}]}")
+    end_test_server(server)
+    return true
+end
+
+# A struct that a condition or a measure makes is a use of its condition.
+function test_uses_counts_a_struct_in_a_condition_for_its_condition()
+    declares(outside_effect)
+    server = make_query_server()
+    change_query_shop(server, """
+        maintains(Order, order -> order.count >= 0)
+
+        function make_in_requires(count::Int)
+            requires(Order(count, true).is_paid)
+            return count
+        end
+
+        function make_in_provides(count::Int)
+            provides(result -> Order(result, true).is_paid)
+            return count
+        end
+
+        function make_in_measure(count::Int)
+            while count > 0
+                declares(ends, measure = Order(count, true).count)
+                count = count - 1
+            end
+            return count
+        end
+        """)
+    found = String[]
+    for slot in split_lines(find_query_users(server, "maintains(Order)"))
+        if starts_with(slot, "make_in_")
+            push!(found, slot)
+        end
+    end
+    check_text(join_texts(found, ", "), "make_in_requires(Int), make_in_provides(Int), make_in_measure(Int)")
+    end_test_server(server)
+    return true
+end
+
+# A call in a closure is a use in the method that has the closure.
+function test_uses_counts_a_call_in_a_closure_for_its_method()
+    declares(outside_effect)
+    server = make_query_server()
+    change_query_shop(server, """
+        function Base.:(==)(a::Order, b::Order)
+            return a.count == b.count
+        end
+
+        function compute_total(shop::Shop, action::Function)
+            sum = 0
+            for order in shop.orders
+                sum = sum + action(order)::Int
+            end
+            return sum
+        end
+
+        function compute_all(shop::Shop)
+            # The methods that the closures call have other places than those that the method itself calls.
+            first = Order(1, true)
+            sum = compute_price(first.count)
+            return sum + compute_total(shop, order::Order -> compute_price(order))
+        end
+
+        function count_other(shop::Shop, wanted::Order)
+            is_other(order::Order) = order != wanted
+            return compute_total(shop, function (order::Order)
+                add = count::Int -> compute_price(count)
+                if is_other(order)
+                    return add(order.count)
+                end
+                return 0
+            end)
+        end
+        """)
+    check_text(ask_query(server, ["uses", "main", "compute_price(Int)", "--in", "shop.gl"]), combine_texts([
+        "{\"uses\": [{\"thing\": \"compute_price(Int)\", \"definitions\": [{\"slot\": \"compute_price(Order)\", \"lines\": [\"return compute_price(order.count)\"]}, ",
+        "{\"slot\": \"compute_all(Shop)\", \"lines\": [\"sum = compute_price(first.count)\"]}, ",
+        "{\"slot\": \"count_other(Shop, Order)\", \"lines\": [\"add = (count::Int) -> compute_price(count)\"]}]}]}"]))
+    check_text(ask_query(server, ["uses", "main", "compute_price(Order)", "--in", "shop.gl"]), combine_texts([
+        "{\"uses\": [{\"thing\": \"compute_price(Order)\", \"definitions\": [{\"slot\": \"compute_income(Shop)\", \"lines\": [\"sum = sum + compute_price(order)\"]}, ",
+        "{\"slot\": \"compute_all(Shop)\", \"lines\": [\"return sum + compute_total(shop, (order::Order) -> compute_price(order))\"]}]}]}"]))
+    check_text(ask_query(server, ["uses", "main", "==(Order, Order)", "--in", "shop.gl"]),
+               "{\"uses\": [{\"thing\": \"==(Order, Order)\", \"definitions\": [{\"slot\": \"count_other(Shop, Order)\", \"lines\": [\"is_other(order::Order) = order != wanted\"]}]}]}")
+    end_test_server(server)
+    return true
+end
+
+# A method with a type parameter that reads a field can get each struct with the field when a call has a value of an open type. Without such a call, it
+# counts only for the struct of the exact call. The second field stands in one struct only.
+function test_uses_counts_a_general_method_for_each_struct_of_an_open_call()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], combine_texts([
+        "struct A\n    a::Int\nend\nstruct B\n    a::Int\nend\nstruct C\n    b::Int\nend\n",
+        "function read_general(value::P) where {P}\n    return value.a\nend\nfunction call_open(value)\n    return read_general(value)\nend\nfunction call_exact(value::A)\n    return read_general(value)\nend\n",
+        "function read_other(value::P) where {P}\n    return value.b\nend\nfunction call_other_open(value)\n    return read_other(value)\nend\nfunction call_other_exact(value::C)\n    return read_other(value)\nend\n"]))
+    open_a = "\"open_uses\": [{\"field\": \"A.a\", \"definitions\": [{\"slot\": \"read_general(Any)\""
+    open_b = "\"open_uses\": [{\"field\": \"B.a\", \"definitions\": [{\"slot\": \"read_general(Any)\""
+    check_parts(ask_uses(server, "A.a"), [open_a])
+    check_parts(ask_uses(server, "B.a"), [open_b])
+    check_parts(ask_uses(server, "C.b"), ["\"open_uses\": [{\"field\": \"C.b\", \"definitions\": [{\"slot\": \"read_other(Any)\""])
+    change_query(server, "main", "delete", ["call_open"], "")
+    check_parts(ask_uses(server, "A.a"), [open_a])
+    check_text(ask_uses(server, "B.a"), "{\"uses\": [{\"thing\": \"B.a\", \"definitions\": []}]}")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- lists
+
+function test_list_gives_the_groups_and_the_definitions_of_a_group()
+    declares(outside_effect)
+    server = make_query_server()
+    check_text(ask_query(server, ["list", "main"]), "{\"groups\": [{\"group\": \"shop.gl\", \"definitions\": 7, \"comment\": \"A shop.\"}, {\"group\": \"test.gl\", \"definitions\": 3}]}")
+    check_text(ask_query(server, ["list", "main", "--in", "shop.gl"]), combine_texts([
+        "{\"definitions\": [{\"slot\": \"PRICE\", \"kind\": \"constant\", \"comment\": \"The price of one thing in cents.\"}, {\"slot\": \"Order\", \"kind\": \"struct\"}, ",
+        "{\"slot\": \"Shop\", \"kind\": \"struct\"}, {\"slot\": \"compute_price(Order)\", \"result\": \"Int\", \"comment\": \"The money for an order.\"}, ",
+        "{\"slot\": \"compute_price(Int)\", \"result\": \"Int\"}, {\"slot\": \"add_order!(Shop, Int)\", \"result\": \"nothing\"}, {\"slot\": \"compute_income(Shop)\", \"result\": \"Int\"}]}"]))
+    answer = ask_query(server, ["list", "main", "--in", "test.gl", "shop.gl"])
+    start = "{\"definitions\": [{\"slot\": \"compute_number_of_the_day(Int)\", \"result\": \"Int\"}, {\"slot\": \"make_test_shop()\", \"result\": \"Shop\"}, {\"slot\": \"test_income()\", \"result\": \"Bool\"}, {\"slot\": \"PRICE\","
+    if !starts_with(answer, start)
+        error(answer)
+    end
+    end_test_server(server)
+    return true
+end
+
+# The text to search can be a part of a word, of a comment, or of the comment of a group.
+function test_list_finds_the_lines_with_a_text()
+    declares(outside_effect)
+    server = make_query_server()
+    check_text(ask_query(server, ["list", "main", "An order"]), "{\"definitions\": [{\"slot\": \"compute_price(Order)\", \"lines\": [\"# An order without a thing costs nothing.\"]}]}")
+    check_text(ask_query(server, ["list", "main", "shop", "--in", "shop.gl"]), combine_texts([
+        "{\"definitions\": [{\"slot\": \"shop.gl\", \"lines\": [\"# A shop.\"]}, {\"slot\": \"add_order!(Shop, Int)\", \"lines\": [\"function add_order!(shop::Shop, count::Int)\", \"push!(shop.orders, Order(count, count == 0))\"]}, ",
+        "{\"slot\": \"compute_income(Shop)\", \"lines\": [\"function compute_income(shop::Shop)\", \"for order in shop.orders\"]}]}"]))
+    check_text(ask_query(server, ["list", "main", "A shop"]), "{\"definitions\": [{\"slot\": \"shop.gl\", \"lines\": [\"# A shop.\"]}]}")
+    check_text(ask_query(server, ["list", "main", "a shop"]), "{\"definitions\": []}")
+    check_text(ask_query(server, ["list", "main", "a\nb"]), "{\"error\": \"the text to search is a part of one line\"}")
+    check_text(ask_query(server, ["list", "main", ""]), "{\"error\": \"the text to search is a part of one line\"}")
+    check_text(ask_query(server, ["list", "main", "--in", "nothing.gl"]), "{\"error\": \"the program has no group nothing.gl\"}")
+    check_text(ask_query(server, ["uses", "main", "PRICE", "--in", "nothing.gl"]), "{\"error\": \"the program has no group nothing.gl\"}")
+    end_test_server(server)
+    return true
+end
+
+function test_show_gives_more_than_one_thing_in_one_answer()
+    declares(outside_effect)
+    server = make_query_server()
+    check_text(ask_query(server, ["show", "main", "Order", "compute_price(Int)"]),
+               combine_texts(["{\"things\": [{", show_query_thing(server, "Order"), "}, {", show_query_thing(server, "compute_price(Int)"), "}]}"]))
+    answer = ask_query(server, ["show", "main", "test.gl", "PRICE"])
+    if !starts_with(answer, "{\"things\": [{\"group\": \"test.gl\", \"text\": \"function compute_number_of_the_day(day::Int)\\n")
+        error(answer)
+    end
+    check_text(ask_query(server, ["show", "main", "Order", "nothing"]), "{\"error\": \"the program has no nothing\"}")
+    end_test_server(server)
+    return true
+end
+
+# A struct with an error can name a function as a type, and it calls nothing.
+function test_show_gives_no_caller_for_a_function_as_a_type()
+    declares(outside_effect)
+    server = make_query_server()
+    change_query(server, "main", "set", String[], "function turn(count::Int)\n return count\nend\nstruct Odd\n part::turn\nend\nfunction start()\n return turn(1)\nend")
+    check_parts(ask_query(server, ["show", "main", "turn"]), ["\"callers\": [\"start()\"]"])
+    check_parts(ask_uses(server, "turn"), ["[{\"slot\": \"Odd\", \"lines\": [\"part::turn\"]}, {\"slot\": \"start()\", \"lines\": [\"return turn(1)\"]}]"])
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- comparisons
+
+function test_compare_gives_the_changed_lines_in_both_directions()
+    declares(outside_effect)
+    server = make_query_server()
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    check_text(compare_query_branches(server, "main", "agent-a"), "{\"changes\": []}")
+    change_query(server, "agent-a", "set", String[], "function compute_price(count::Int)\n    # ten are cheaper\n    if count >= 10\n        return count * PRICE - 100\n    end\n    return count * PRICE\nend")
+    check_text(compare_query_branches(server, "main", "agent-a"), combine_texts([
+        "{\"changes\": [{\"slot\": \"compute_price(Int)\", \"change\": \"changed\", \"lines\": [{\"line\": 2, \"old\": [], \"new\": [\"    # ten are cheaper\", \"    if count >= 10\", ",
+        "\"        return count * PRICE - 100\", \"    end\"]}]}]}"]))
+    check_parts(compare_query_branches(server, "agent-a", "main"),
+                ["\"lines\": [{\"line\": 2, \"old\": [\"    # ten are cheaper\", \"    if count >= 10\", \"        return count * PRICE - 100\", \"    end\"], \"new\": []}]"])
+    end_test_server(server)
+    return true
+end
+
+# A new name is one change, and the definitions with the name are equal.
+function test_compare_gives_each_kind_of_change()
+    declares(outside_effect)
+    server = make_query_server()
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    change_query(server, "agent-a", "set", String[], "function compute_price(count::Int)\n    # ten are cheaper\n    if count >= 10\n        return count * PRICE - 100\n    end\n    return count * PRICE\nend")
+    change_query(server, "agent-a", "rename", ["Order", "Purchase"], "")
+    change_query(server, "agent-a", "move", ["PRICE", "price.gl"], "")
+    change_query(server, "agent-a", "set", String[], "function other()\n return 1\nend")
+    change_query(server, "agent-a", "delete", ["test_income"], "")
+    check_text(cut_query_lines(compare_query_branches(server, "main", "agent-a")), combine_texts([
+        "{\"changes\": [{\"slot\": \"PRICE\", \"change\": \"moved\", \"group\": \"price.gl\"}, {\"slot\": \"Purchase\", \"change\": \"renamed\", \"old_name\": \"Order\"}, ",
+        "{\"slot\": \"compute_price(Int)\", \"change\": \"changed\"}, {\"slot\": \"main.gl\", \"change\": \"added\"}, {\"slot\": \"other()\", \"change\": \"added\", \"text\": \"function other()\\n    return 1\\nend\"}, {\"slot\": \"price.gl\", \"change\": \"added\"}, ",
+        "{\"slot\": \"test_income()\", \"change\": \"removed\", \"text\": \"function test_income()\\n    shop = make_test_shop()\\n    add_order!(shop, 1)\\n",
+        "    return compute_income(shop) == compute_price(1) + shop.count\\nend\"}]}"]))
+    end_test_server(server)
+    return true
+end
+
+# The line of a function is in the answer when its comment is another one, because no method says this.
+function test_compare_gives_the_comment_of_a_function()
+    declares(outside_effect)
+    server = make_query_server()
+    ask_good(server, ["branch", "agent-c", "main"], "")
+    change_query(server, "agent-c", "set", String[], "# The money.\nfunction compute_price end\nfunction compute_price(count::Int)\n return count\nend")
+    check_text(compare_query_branches(server, "main", "agent-c"), combine_texts([
+        "{\"changes\": [{\"slot\": \"compute_price\", \"change\": \"changed\", \"lines\": [{\"line\": 1, \"old\": [], \"new\": [\"# The money.\"]}]}, ",
+        "{\"slot\": \"compute_price(Int)\", \"change\": \"changed\", \"lines\": [{\"line\": 2, \"old\": [\"    return count * PRICE\"], \"new\": [\"    return count\"]}]}]}"]))
+    change_query(server, "agent-c", "set", String[], "# Says nothing.\nfunction pause end\nfunction pause(count::Int)\n return count\nend")
+    check_parts(compare_query_branches(server, "main", "agent-c"),
+                ["{\"slot\": \"pause\", \"change\": \"added\", \"text\": \"# Says nothing.\\nfunction pause end\"}, {\"slot\": \"pause(Int)\", \"change\": \"added\","])
+    end_test_server(server)
+    return true
+end
+
+# A thing that went away has its name in the first program, where another thing can have the same one.
+function test_compare_names_a_removed_thing_as_the_first_program_does()
+    declares(outside_effect)
+    server = make_query_server()
+    change_query(server, "main", "set", ["other.gl"], "const OTHER = 1")
+    change_query(server, "main", "rename", ["OTHER", "PRICE"], "")
+    ask_good(server, ["branch", "agent-d", "main"], "")
+    number = find_numbered_name(ask_query(server, ["list", "agent-d", "--in", "other.gl"]), "PRICE")
+    change_query(server, "agent-d", "delete", [number], "")
+    check_text(hide_numbers(compare_query_branches(server, "main", "agent-d")), "{\"changes\": [{\"slot\": \"PRICEₙ\", \"change\": \"removed\", \"text\": \"const PRICEₙ = 1\"}]}")
+    end_test_server(server)
+    return true
+end
+
+# With the same text, a name can mean another thing.
+function test_compare_says_bound_for_a_name_of_another_thing()
+    declares(outside_effect)
+    server = make_query_server()
+    ask_good(server, ["branch", "agent-b", "main"], "")
+    change_query(server, "agent-b", "delete", ["PRICE"], "")
+    change_query(server, "agent-b", "set", ["shop.gl"], "const PRICE = 250")
+    number = find_numbered_name(ask_query(server, ["show", "agent-b", "compute_price(Int)"]), "PRICE")
+    change_query(server, "agent-b", "bind", [number, "PRICE"], "")
+    check_parts(compare_query_branches(server, "main", "agent-b"), ["{\"slot\": \"compute_price(Int)\", \"change\": \"bound\"}"])
+    end_test_server(server)
+    return true
+end
+
+# A struct has a text of its own, so its method does not say its change.
+function test_compare_gives_a_removed_struct_and_its_method()
+    declares(outside_effect)
+    server = make_query_server()
+    ask_good(server, ["branch", "agent-e", "main"], "")
+    change_query(server, "agent-e", "set", ["shop.gl"], "struct Box\n size::Int\nend\nfunction Box(text::String)\n return Box(ncodeunits(text))\nend")
+    ask_good(server, ["branch", "agent-f", "agent-e"], "")
+    change_query(server, "agent-f", "delete", ["Box"], "")
+    answer = compare_query_branches(server, "agent-e", "agent-f")
+    check_text(list_field_values(answer, "slot"), "Box\nBox(String)")
+    check_text(list_field_values(answer, "change"), "removed\nremoved")
+    end_test_server(server)
+    return true
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- limits
+
+# The count of the functions `work_…` and `measure_…` of the large program.
+const QUERY_WORK_COUNT = 250
+const QUERY_MEASURE_COUNT = 100
+
+# A program whose answers have more entries than one answer takes: many functions that use a constant and a method, and many that read a field of an
+# object without a type.
+function make_large_query_program()::String
+    parts = ["const LIMIT = 1\nstruct Box\nend\nfunction wrap(box::Box)\n return 1\nend\nfunction wrap(count::Int)\n return count\nend\n"]
+    for index in 1:QUERY_WORK_COUNT
+        push!(parts, combine_texts(["# The comment of ÿ.\nfunction work_", make_number_text(index), "()\n return wrap(LIMIT)\nend\n"]))
+    end
+    for index in 1:QUERY_MEASURE_COUNT
+        field = "width"
+        if rem(index, 2) == 1
+            field = "size"
+        end
+        push!(parts, combine_texts(["function measure_", make_number_text(index), "()\n return wrap(Box()) + guess().", field, "\nend\n"]))
+    end
+    return combine_texts(parts)
+end
+
+function count_query_entries(answer::String)::Int
+    count = 0
+    for place in 1:ncodeunits(answer)
+        if has_text_at(answer, place, "{\"slot\"")
+            count = count + 1
+        end
+    end
+    return count
+end
+
+# The characters of an answer, as the limit counts them.
+function count_query_characters(answer::String)::Int
+    bytes = UInt8[]
+    append_text!(bytes, answer)
+    return count_characters(bytes)
+end
+
+# A limited answer is about as large as the limit and says how many entries it leaves out. With `--all`, it has each entry.
+function check_query_limit(server::TestServer, words::Vector{String}, total::Int)
+    answer = ask_server(server, words)
+    size = count_query_characters(answer)
+    if !(100 * size > 95 * ANSWER_LIMIT && size < ANSWER_LIMIT + 100)
+        error(combine_texts([join_texts(words, " "), " has ", make_number_text(size), " characters"]))
+    end
+    left_out = read_number_field(answer, "left_out")
+    if count_query_entries(answer) + left_out != total
+        error(combine_texts([join_texts(words, " "), ": ", make_number_text(count_query_entries(answer)), " entries and ", make_number_text(left_out), " left out"]))
+    end
+    all_words = copy(words)
+    push!(all_words, "--all")
+    answer = ask_server(server, all_words)
+    if count_query_entries(answer) != total || has_text_part(answer, "left_out")
+        error(combine_texts([join_texts(all_words, " "), ": ", make_number_text(count_query_entries(answer)), " entries"]))
+    end
+end
+
+function make_large_query_server()::TestServer
+    server = make_test_server()
+    change_query(server, "main", "set", String[], make_large_query_program())
+    return server
+end
+
+function test_uses_of_a_constant_has_a_limit()
+    declares(outside_effect)
+    server = make_large_query_server()
+    check_query_limit(server, ["uses", "main", "LIMIT"], QUERY_WORK_COUNT)
+    end_test_server(server)
+    return true
+end
+
+function test_uses_of_a_method_has_a_limit()
+    declares(outside_effect)
+    server = make_large_query_server()
+    check_query_limit(server, ["uses", "main", "wrap(Int)"], QUERY_WORK_COUNT)
+    end_test_server(server)
+    return true
+end
+
+function test_list_of_a_text_has_a_limit()
+    declares(outside_effect)
+    server = make_large_query_server()
+    check_query_limit(server, ["list", "main", "ÿ"], QUERY_WORK_COUNT)
+    end_test_server(server)
+    return true
+end
+
+function test_list_of_a_group_has_a_limit()
+    declares(outside_effect)
+    server = make_large_query_server()
+    check_query_limit(server, ["list", "main", "--in", "main.gl"], QUERY_WORK_COUNT + QUERY_MEASURE_COUNT + 4)
+    end_test_server(server)
+    return true
+end
+
+# When the lines of all changes do not fit, the answer has the name of each changed definition. With `--all`, it has the lines.
+function test_compare_has_a_limit()
+    declares(outside_effect)
+    server = make_large_query_server()
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    parts = String[]
+    for index in 1:QUERY_WORK_COUNT
+        push!(parts, combine_texts(["function work_", make_number_text(index), "()\n return LIMIT + 1\nend\n"]))
+    end
+    change_query(server, "agent-a", "set", String[], combine_texts(parts))
+    answer = ask_server(server, ["compare", "main", "agent-a"])
+    size = count_query_characters(answer)
+    if count_text_places(answer, "\"work_") != QUERY_WORK_COUNT || count_query_entries(answer) != 0 || has_text_part(answer, "left_out") || size >= ANSWER_LIMIT + 100
+        error(combine_texts(["compare has ", make_number_text(size), " characters: ", answer]))
+    end
+    answer = ask_server(server, ["compare", "main", "agent-a", "--all"])
+    if count_query_entries(answer) != QUERY_WORK_COUNT || count_query_characters(answer) <= ANSWER_LIMIT || has_text_part(answer, "left_out")
+        error(combine_texts(["compare --all has ", make_number_text(count_query_entries(answer)), " entries"]))
+    end
+    end_test_server(server)
+    return true
+end
+
+# All texts are there, and only the first ones have their lines.
+function check_query_texts(texts::Vector{FoundText}, total::Int, expected::Int)
+    with_lines = 0
+    for text in texts
+        if length(text.lines) > 0
+            with_lines = with_lines + 1
+        end
+    end
+    if length(texts) != total || with_lines != expected
+        error(combine_texts([make_number_text(length(texts)), " texts, ", make_number_text(with_lines), " with lines"]))
+    end
+end
+
+# The compiler makes no more lines than fit: a definition counts for 28 letters, and its lines for their letters.
+function test_the_compiler_makes_no_more_lines_than_fit()
+    declares(outside_effect)
+    server = make_large_query_server()
+    store = open_test_store(server)
+    holder = make_holder()
+    number = get_read_program(store, holder, "main")
+    bound = open_read_program(store, holder, "main", number)
+    all_groups = make_group_part(Int[])
+    definition_size = 20 * (28 + ncodeunits("# The comment of ÿ.") - 1)          # `ÿ` has two bytes and is one letter
+    check_query_texts(find_definitions(bound, "ÿ", all_groups, definition_size - 1), QUERY_WORK_COUNT, 20)
+    check_query_texts(find_definitions(bound, "ÿ", all_groups, definition_size), QUERY_WORK_COUNT, 21)
+    wrap = find_things(bound, "wrap(Int)")[1]
+    use_size = 20 * (28 + ncodeunits("return wrap(LIMIT)"))
+    check_query_texts(find_uses(bound, wrap, all_groups, use_size - 1), QUERY_WORK_COUNT, 20)
+    check_query_texts(find_uses(bound, wrap, all_groups, use_size), QUERY_WORK_COUNT, 21)
+    box_size = find_field_references(bound, "Box.size")[1]
+    field_size = 20 * (28 + ncodeunits("return wrap(Box()) + guess().size"))
+    check_query_texts(find_open_field_uses(bound, box_size, all_groups, field_size - 1).unbound, div(QUERY_MEASURE_COUNT, 2), 20)
+    check_query_texts(find_open_field_uses(bound, box_size, all_groups, field_size).unbound, div(QUERY_MEASURE_COUNT, 2), 21)
+    disconnect_store!(store)
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- usage
+
+function check_query_usage(server::TestServer, words::Vector{String})
+    check_text(ask_server(server, words), write_usage(words[1]))
+    if !starts_with(write_usage(words[1]), "usage:")
+        error(write_usage(words[1]))
+    end
+end
+
+function test_a_wrong_query_gets_the_help()
+    declares(outside_effect)
+    server = make_query_server()
+    check_query_usage(server, ["uses", "main"])
+    check_query_usage(server, ["uses"])
+    check_query_usage(server, ["uses", "main", "--in", "shop.gl"])
+    check_query_usage(server, ["uses", "main", "PRICE", "--in"])
+    check_query_usage(server, ["list"])
+    check_query_usage(server, ["list", "main", "a", "b"])
+    check_query_usage(server, ["compare", "main"])
+    check_query_usage(server, ["compare", "main", "main", "--in"])
+    check_query_usage(server, ["compare", "main", "main", "--names", "--counts"])
+    check_query_usage(server, ["show"])
+    check_text(ask_query(server, ["compare", "main", "nobody"]), "{\"error\": \"there is no branch nobody\"}")
+    check_text(ask_query(server, ["compare", "main", "main", "main"]), "{\"error\": \"the two programs have no main\"}")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------- the lines between two texts
+
+# The new text that the changes make out of the old one.
+function apply_query_changes(old::String, changes::Vector{LineChange})::String
+    lines = split_lines(old)
+    result = String[]
+    place = 1
+    for change in changes
+        while place < change.line
+            push!(result, lines[place])
+            place = place + 1
+        end
+        for old_line in change.old
+            check_text(lines[place], old_line)
+            place = place + 1
+        end
+        for new_line in change.new
+            push!(result, new_line)
+        end
+    end
+    while place <= length(lines)
+        push!(result, lines[place])
+        place = place + 1
+    end
+    return join_texts(result, "\n")
+end
+
+# The changes, each as `line:count of old lines:count of new lines`. The changes make the new text out of the old one.
+function show_query_changes(old::String, new::String)::String
+    changes = compare_texts(old, new)
+    check_text(apply_query_changes(old, changes), new)
+    shown = String[]
+    for change in changes
+        push!(shown, combine_texts([make_number_text(change.line), ":", make_number_text(length(change.old)), ":", make_number_text(length(change.new))]))
+    end
+    return join_texts(shown, " ")
+end
+
+function test_compare_texts_keeps_as_many_lines_as_possible()
+    check_text(show_query_changes("a\nb\nend", "a\nb\nend"), "")
+    check_text(show_query_changes("", "a\nb"), "1:0:2")
+    check_text(show_query_changes("a\nb", ""), "1:2:0")
+    check_text(show_query_changes("a\nb\nc\nend", "a\nx\nc\nend"), "2:1:1")
+    check_text(show_query_changes("a\na\nb\na\na", "a\nb\na\na\na"), "2:1:0 4:0:1")
+    check_text(show_query_changes("é\n\nend", "\né\nend"), "1:1:0 3:0:1")
+    check_text(show_query_changes("a\nb\nc\nd\ne\nf", "a\nb\nx\nd\ne\nf"), "3:1:1")
+    # The two texts share one line, an "a", so four lines change.
+    check_text(show_query_changes("a\na\nb", "c\nc\na"), "1:1:2 3:1:0")
+    # "abcabba" and "cbabac" share four lines, so the changes have 3 and 2 lines.
+    changes = compare_texts("a\nb\nc\na\nb\nb\na", "c\nb\na\nb\na\nc")
+    check_text(apply_query_changes("a\nb\nc\na\nb\nb\na", changes), "c\nb\na\nb\na\nc")
+    count = 0
+    for change in changes
+        count = count + length(change.old) + length(change.new)
+    end
+    if count != 5
+        error(make_number_text(count))
+    end
+    return true
+end
+
+# With more pairs of lines than the table takes, the changes still make the new text.
+function test_compare_texts_takes_a_text_that_is_too_long_for_its_table()
+    old = String[]
+    new = ["0"]
+    for index in 1:3000
+        push!(old, make_number_text(index))
+        if rem(index, 2) == 0
+            push!(new, make_number_text(index))
+        end
+    end
+    push!(new, "1")
+    old_text = join_texts(old, "\n")
+    new_text = join_texts(new, "\n")
+    check_text(apply_query_changes(old_text, compare_texts(old_text, new_text)), new_text)
+    return true
+end

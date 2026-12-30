@@ -829,6 +829,8 @@ function make_operation(generator::LanguageGenerator)
     free_count = is_called || name == "getindex" ? count - 1 : name == "setindex!" ? count - 2 : 0
     default_count = free_count > 0 && has_chance(generator, 0.25) ? choose(generator, 1:free_count) : 0
     result_type = is_comparison_name(name) ? "Bool" : name == "setindex!" || is_called && has_chance(generator, 0.15) ? "" : choose(generator, generator.types)
+    # The library turns each `Real` into a `Float64`, so the conversion of a struct below `Real` gives a value of the type.
+    name in REAL_TYPES && find_upper_type(generator, argument_types[1]) <: Real && (result_type = name)
     # No method of the call of a struct has a keyword here. `KeywordListComparison.jl` compares such methods.
     return LanguageFunction(name, argument_types, default_count, is_called && name != "::" && has_chance(generator, 0.2) ? make_keywords(generator) : LanguageKeyword[], result_type)
 end

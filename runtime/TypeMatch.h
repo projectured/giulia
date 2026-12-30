@@ -418,7 +418,11 @@ static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type
     if (*form == TYPE_FORM_PARAMETER) {
         TypeSet held = *type;
         if (held.count) held.types[0] = get_stored_type(held.types[0]);
-        if (held.count && holds_val(match->table, get_member_type(held.types[0]))) stop_match(match->table, "a type parameter that is the type of a `Val`");
+        if (held.count && holds_val(match->table, get_member_type(held.types[0]))) {
+            // A `Val` that is not below the limit fits no such method, whatever type the type parameter has.
+            if (!fit_type(match, choices, type, match->parameters[form[1]] + 1)) return false;
+            stop_match(match->table, "a type parameter that is the type of a `Val`");
+        }
         if (held.count == 1 && held.types[0] < 0 && misses_limit(match, choices, &held, match->parameters[form[1]] + 1)) return false;
         add_lower_type(match, form[1], &held);
         match->value_counts[form[1]]++;
