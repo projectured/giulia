@@ -306,7 +306,8 @@ is green after about 22 minutes in place of 26. The price is that a run shows on
 
 Only 19 machines worked for the run, because ProjecturEd used one. So one job of each round waited, and the next round waited for it. In the first round it was the job with the prepared store, the second longest one. A calculation with 19 machines and
 the recorded seconds gives 29.2 minutes, so it fits the real run. With 18 jobs for each round it gives 24.6 minutes with 18 machines and 24.3 minutes with 19 or 20. So a round has 18 jobs, and an entry at most 36, which is less than the
-40 of the owner. The warning still comes at 312 minutes of tests, which is now the time of all 36 jobs.
+40 of the owner. The warning still comes at 312 minutes of tests, which is now the time of all 36 jobs. The owner, on the same day: "yes, land
+two-places-stay-free with the next complete land".
 
 **What grew, and the room that is left.** All kinds need 285 minutes of tests on 2026-12-30, so 27 minutes are left before the warning. The first column has the medians of nine runs before, and the second one those of three runs with recorded times:
 
