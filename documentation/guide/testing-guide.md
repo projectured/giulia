@@ -103,6 +103,9 @@ The first run of new code costs up to 17 points of the limit more, because Julia
 So the command runs a file that is over its limit one more time, and the second run counts. A source file of the package that changes during a run costs much more: the next test process builds the package, and one build needs 624 G
 instructions. So when a file is still over its limit, run it again without an edit beside it.
 
+On a branch that changes the compiler, `CloneTest` can be over its limit until the branch has [a new seed](build-guide.md#a-new-seed): the server of the old seed makes a server with another compiler, and this one makes the code of all functions
+again. On 2026-12-31 one such branch needed 555 G instructions with the old seed and 475 G with a new one.
+
 When a file comes near its limit, make its tests cheaper, move random rounds to the [random comparison](#the-random-comparisons) of the part, or divide the file. Only the owner
 changes a limit, in a commit of its own.
 

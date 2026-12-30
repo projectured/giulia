@@ -18,35 +18,33 @@ end
 
 # The numbers of 32 bits in a text with 8 digits for each.
 function read_hex_numbers(text::String)
-    numbers = UInt64[]
+    numbers = UInt32[]
     for start in 0:(div(ncodeunits(text), 8) - 1)
-        number = UInt64(0)
+        number = UInt32(0)
         for place in 1:8
-            number = number << 4 | UInt64(read_hex_digit(get_byte(text, 8 * start + place)))
+            number = number << 4 | UInt32(read_hex_digit(get_byte(text, 8 * start + place)))
         end
         push!(numbers, number)
     end
     return numbers
 end
 
-const LOW_BITS = 4294967295                  # 32 bits
-
-function turn_right(number::UInt64, count::Int)
-    return (number >>> count | number << (32 - count)) & UInt64(LOW_BITS)
+function turn_right(number::UInt32, count::Int)
+    return number >>> count | number << (32 - count)
 end
 
 # Take 64 bytes into the 8 numbers of the hash.
-function add_hash_block!(hash::Vector{UInt64}, numbers::Vector{UInt64}, words::Vector{UInt64}, bytes::Vector{UInt8}, start::Int)
+function add_hash_block!(hash::Vector{UInt32}, numbers::Vector{UInt32}, words::Vector{UInt32}, bytes::Vector{UInt8}, start::Int)
     for index in 1:16
         place = start + 4 * (index - 1)
-        words[index] = UInt64(bytes[place]) << 24 | UInt64(bytes[place + 1]) << 16 | UInt64(bytes[place + 2]) << 8 | UInt64(bytes[place + 3])
+        words[index] = UInt32(bytes[place]) << 24 | UInt32(bytes[place + 1]) << 16 | UInt32(bytes[place + 2]) << 8 | UInt32(bytes[place + 3])
     end
     for index in 17:64
         first = words[index - 15]
         second = words[index - 2]
         first_sum = xor(xor(turn_right(first, 7), turn_right(first, 18)), first >>> 3)
         second_sum = xor(xor(turn_right(second, 17), turn_right(second, 19)), second >>> 10)
-        words[index] = (words[index - 16] + first_sum + words[index - 7] + second_sum) & UInt64(LOW_BITS)
+        words[index] = words[index - 16] + first_sum + words[index - 7] + second_sum
     end
     a = hash[1]
     b = hash[2]
@@ -58,22 +56,22 @@ function add_hash_block!(hash::Vector{UInt64}, numbers::Vector{UInt64}, words::V
     h = hash[8]
     for index in 1:64
         first = xor(xor(turn_right(e, 6), turn_right(e, 11)), turn_right(e, 25))
-        choice = xor(e & f, xor(e, UInt64(LOW_BITS)) & g)
+        choice = xor(g, e & xor(f, g))
         sum = h + first + choice + numbers[index] + words[index]
         second = xor(xor(turn_right(a, 2), turn_right(a, 13)), turn_right(a, 22))
         majority = xor(xor(a & b, a & c), b & c)
         h = g
         g = f
         f = e
-        e = (d + sum) & UInt64(LOW_BITS)
+        e = d + sum
         d = c
         c = b
         b = a
-        a = (sum + second + majority) & UInt64(LOW_BITS)
+        a = sum + second + majority
     end
     results = [a, b, c, d, e, f, g, h]
     for index in 1:8
-        hash[index] = (hash[index] + results[index]) & UInt64(LOW_BITS)
+        hash[index] = hash[index] + results[index]
     end
 end
 
@@ -81,9 +79,9 @@ end
 function compute_sha256(bytes::Vector{UInt8})
     hash = read_hex_numbers(START_NUMBERS)
     numbers = read_hex_numbers(ROUND_NUMBERS)
-    words = UInt64[]
+    words = UInt32[]
     for index in 1:64
-        push!(words, UInt64(0))
+        push!(words, UInt32(0))
     end
     block_count = div(length(bytes), 64)
     for block in 1:block_count
@@ -114,11 +112,11 @@ function make_last_hash_blocks(bytes::Vector{UInt8})
 end
 
 # The digits of some numbers with 32 bits, 8 for each.
-function write_hash_digits(hash::Vector{UInt64})
+function write_hash_digits(hash::Vector{UInt32})
     digits = UInt8[]
     for number in hash
         for place in 0:7
-            push!(digits, codeunit(HEX_DIGITS, Int((number >>> (28 - 4 * place)) & UInt64(15)) + 1))
+            push!(digits, codeunit(HEX_DIGITS, Int((number >>> (28 - 4 * place)) & UInt32(15)) + 1))
         end
     end
     return make_text(digits)
