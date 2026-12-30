@@ -107,11 +107,12 @@ show_old(ask, branch, thing, version) = read_json_value(ask("show", branch, thin
 
     @testset "what a call of a macro defines has the versions of the call" begin
         with_versions() do ask, refuse, edit
-            ask("set", "main"; input = "macro constant(name, value)\n    return quote\n        const \$(name) = \$(value)\n    end\nend\n")
-            call = first(split(only(edit("set", "main"; input = "@constant FIRST 1")), ' '))
-            @test edit("set", "main"; input = "$call FIRST 2") == ["$call changed 1-2"]
-            # The name of a thing that a call defines means the call.
-            @test list_versions(ask("versions", "main", "FIRST")) == list_versions(ask("versions", "main", call)) == [2 => [1], 1 => []]
+            ask("set", "main"; input = "macro define(target)\n    return target\nend\n")
+            make_call(value) = "begin\n    const FIRST = $value\n    struct Point\n        size::Int\n    end\n    function fold end\nend\n"
+            call = first(split(only(edit("set", "main"; input = "@define $(make_call(1))")), ' '))
+            @test edit("set", "main"; input = "$call $(make_call(2))") == ["$call changed 1-2"]
+            # One list for the call and for each thing that it defines.
+            @test all(thing -> list_versions(ask("versions", "main", thing)) == [2 => [1], 1 => []], (call, "FIRST", "Point", "Point.size", "fold"))
         end
     end
 
@@ -187,7 +188,7 @@ show_old(ask, branch, thing, version) = read_json_value(ask("show", branch, thin
                     ask("branch", "side", "main"), ask("set", "side"; input = make_wrap("Int", "x + 1")), ask("set", "side"; input = make_wrap("Int", "x + 2")), ask("save", "side", files), commit_folder(files)
                     git(files, "checkout", "-q", "main")
                     ask("set", "main"; input = "const LIMIT = 9"), ask("save", "main", files), commit_folder(files)
-                    ask("merge", "side", "main"), git(files, "merge", "-q", "--no-commit", "--no-ff", "side"), ask("save", "main", files), commit_folder(files)
+                    ask("merge", "side", "main"), git(files, "merge", "-q", "--no-commit", "-s", "ours", "side"), ask("save", "main", files), commit_folder(files)
                     ask_other("load", files, "main")
                     # The other store never saw the first edit of the side branch, so its numbers are its own.
                     @test list_versions(ask("versions", "main", "wrap(Int)")) == [3 => [2], 2 => [1], 1 => []]

@@ -78,6 +78,28 @@ read_new_parts(folder, number) = Set(run_store_query(folder, """
 "An answer without the versions of the definitions, which the server in Julia does not number, and which can differ in two stores."
 remove_versions(text) = replace(text, r", \"(?:function_|type_)?version\": (?:\d+|\{[^}]*\})" => "")
 
+# The names of a list in an answer, and the field with the count of them when they do not fit.
+const COUNTED_LISTS = ["callers" => "caller_count", "used" => "used_count", "calls" => "call_count"]
+
+"""
+Whether two answers of an edit say the same, when the versions used a part of the limit of the first one, which then has fewer entries. The shorter one of two lists must be the start of the
+longer one, with an equal number of entries together with those that `left_out` counts, and the count of the names in a list can stand in its place.
+"""
+function is_same_in_limit(found::AbstractDict, expected::AbstractDict)
+    count_names(entry, list, count) = haskey(entry, list) ? length(entry[list]) : get(entry, count, nothing)
+    all(((list, count),) -> count_names(found, list, count) == count_names(expected, list, count), COUNTED_LISTS) || return false
+    count_entries(list, name) = name == "open_uses" ? sum(use -> length(use["definitions"]), list; init = 0) : length(list)
+    count_all(entry, name) = count_entries(get(entry, name, []), name) + get(get(entry, "left_out", Dict()), name, 0)
+    return all(setdiff(union(keys(found), keys(expected)), ["left_out"; first.(COUNTED_LISTS); last.(COUNTED_LISTS)])) do name
+        value, other = get(found, name, nothing), get(expected, name, nothing)
+        value isa Vector || other isa Vector || return is_same_in_limit(value, other)
+        # The number of the definitions in each entry of `open_uses` is a part of the number of all.
+        return (name == "definitions" || count_all(found, name) == count_all(expected, name)) && is_same_in_limit(something(value, []), something(other, []))
+    end
+end
+is_same_in_limit(found::Vector, expected::Vector) = all(((value, other),) -> is_same_in_limit(value, other), zip(found, expected))
+is_same_in_limit(found, expected) = isequal(found, expected)
+
 "The number of a question in the store of the server in the language is that of its name, times this, and its kind, as `server/StoredQuestion.gl` says."
 const KIND_ROOM = 64
 

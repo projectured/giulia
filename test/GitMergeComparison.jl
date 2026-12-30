@@ -1,7 +1,7 @@
 # The random comparison of small merges through git. Two servers in the language share four branches through a git repository, and a third one has all four
 # branches itself. Each merge gives the same answer and the same program in both ways.
 
-load_helpers("GitUse", "NewServerUse", "SmallMergeComparison")
+load_helpers("GitUse", "NewServerUse", "SmallMergeComparison", "VersionModel")
 
 """
 A branch: the server whose agents edit it, the folder with its files, and its last commit. Each edit of a branch also changes a constant with the name of the
@@ -39,6 +39,8 @@ function compare_git_merges(random, step_count; has_all_commits = rand(random) <
             with_new_server(folders[2]; seed = seeds[2]) do right
                 with_new_server(folders[3]; seed = seeds[3]) do single
                     make_git_steps!(counts, random, step_count, [left, right], single, folders[4], folders[5], has_all_commits)
+                    # Each store gives its versions their own numbers, and none of them means two things there.
+                    foreach(check_store_versions, folders[1:3])
                 end
             end
         end

@@ -372,10 +372,13 @@ function get_edit_result(answer, field)
     return filter(((key, _),) -> !(key in ("ran_count", "compiled_count")), value)
 end
 
-"An answer of the server as JSON, or an object with the text when the answer is no object, as after a kill."
+"""
+An answer of the server as JSON, or an object with the text when the answer is no object, as after a kill. It has no versions, because two branches that make the same edit give their
+definitions two numbers.
+"""
 function read_answer_or_text((code, text))
     try
-        return read_json_answer((code, text))
+        return read_json_answer((code, remove_versions(text)))
     catch
         return Dict{String,Any}("code" => code, "text" => text)
     end

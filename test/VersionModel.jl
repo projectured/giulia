@@ -52,6 +52,31 @@ struct VersionHistory
 end
 VersionHistory() = VersionHistory(Dict(0 => VersionedProgram(0, [], Dict(), Dict())), Dict(), Dict())
 
+"Describe a version of a definition for an error."
+name_version(program, thing, state, version, number) = "the version $version of $(get(program.names, thing, state[1])) ($thing) in the program $number"
+
+"Stop when the version of a definition says something else than in another program. A number never means two things."
+function record_states!(history::VersionHistory, number, program, versions, states)
+    for (thing, state) in states
+        known = get!(history.states, (thing, get(versions, thing, 1)), state)
+        isequal(known, state) || error("$(name_version(program, thing, state, get(versions, thing, 1), number)) said something else before:\n$known\nand now\n$state")
+    end
+end
+
+"""
+Check that no version of a definition means two things in all programs that a store has now, also after loads and collects. The other rules need the programs that a `collect` deleted, so only
+`add_versioned_program!` checks them.
+"""
+function check_store_versions(folder)
+    history, programs, versions = VersionHistory(), Dict(0 => Giulia.EMPTY_PROGRAM.program), Dict(0 => Dict{String,Int}())
+    for (number, parent) in run_store_query(folder, "SELECT number, parent FROM programs ORDER BY number")
+        changes = [Giulia.PartChange(thing, part, version) for (thing, part, version) in read_new_parts(folder, number)]
+        programs[number] = Giulia.apply_changes(change -> Giulia.make_content(change.version), programs[parent], changes)
+        versions[number] = read_versions(folder, number, versions[parent])
+        record_states!(history, number, programs[number], versions[number], describe_states(programs[number], versions[number]))
+    end
+end
+
 """
 Add a new program of a store, and stop when a definition has a version that the rules do not allow: a definition that says the same as in the parent keeps its version, one that says the same as
 in another program from which a merge took it has the version there, and each other one has the number after all that it ever had.
@@ -60,10 +85,10 @@ function add_versioned_program!(history::VersionHistory, folder, number, parent,
     versions = read_versions(folder, number, history.programs[parent].versions)
     states = describe_states(program, versions)
     old = history.programs[parent]
+    record_states!(history, number, program, versions, states)
     for (thing, state) in states
         version = get(versions, thing, 1)
-        fail(message) = error("the version $version of $(get(program.names, thing, state[1])) ($thing) in the program $number: $message")
-        isequal(get!(history.states, (thing, version), state), state) || fail("it said something else before:\n$(history.states[(thing, version)])\nand now\n$state")
+        fail(message) = error("$(name_version(program, thing, state, version, number)): $message")
         if isequal(get(old.states, thing, nothing), state)
             version == get(old.versions, thing, 1) || fail("the program $parent has the same definition with the version $(get(old.versions, thing, 1))")
             continue
