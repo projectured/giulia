@@ -3574,7 +3574,9 @@ needed a new folder.
 - **A type that stands at two arguments is one exact type in Julia.** So `f(a::A, b::A) where {A}` is not `f(Any, Any)`, but `f(a::A, b::B) where {A, B<:A}` is. The limit of a parameter takes its place
   only when each use is a bound from above, and at most one use is the type of an argument itself.
 - **A definition that the checker does not know yet blocks what could use it.** A call with as many values as a refused method has this method as its obstacle, unless another method has exactly the
-  types of the call. So a call never runs another method than stock Julia does because one is refused.
+  types of the call. So a call never runs another method than stock Julia does because one is refused. For a type as a value and for a `Val`, the exact types are not enough: `getindex(::Registry, ::Type{Int})`
+  wins against `getindex(::Registry, ::DataType)` for the value `Int`. There, a refused method that can take the values is the obstacle too. The slot of a function of the language does not say which type the value
+  is, so `registry[String]` waits as `registry[Int]` does.
 - **A type that no text names as it is has a space before its brace,** as `Shared {Int}`, `Closure {1, f(Int)}` and `Typeof {width}`. Only the last one has a written form, which is `typeof(width)`
   ([decision 269](#269-typeoff-is-the-type-of-a-function-at-each-place-of-a-type)). The name of a type of a program never has this space. So a
   struct `Shared{T}` of a program is another type than the box of a shared variable, and the program can have each name that it has in Julia.
