@@ -288,21 +288,28 @@ function replace_old_code(server::TestServer)
     check_parts(change_good(server, "other", "set", String[], combine_texts(tests)), ["\"passed\": 30"])
 end
 
-# The process of the program stands still in the middle of a step, and it did not take the edit yet. So it goes on with the old code after the `collect`, whose file stays.
+# The process of the program stands still in the middle of a step, and it did not take the edit yet. So it goes on with the old code after the `collect`, whose file stays. The request
+# of the run stands still too: it makes the message with the new code, and before the `collect` this code goes into the old file.
 function test_program_that_runs_keeps_its_code()
     declares(outside_effect)
     server = start_test_server()
-    run = run_main(server, combine_texts([make_count_method(1), "function make_state()\n    return 0\nend\nfunction advance(state::Int)\n    return count_calls(28)\nend"]), "0")
+    change_good(server, "main", "set", String[], combine_texts([make_count_method(1), "function make_state()\n    return 0\nend\nfunction advance(state::Int)\n    return count_calls(28)\nend"]))
+    known = list_children(server.process)
+    run = start_run(server, "main", "0")
+    check_parts(read_line_bytes(run.output), ["{\"program\": 2, \"changed\": ["])
+    request = wait_for_new_processes(server, known, 1)[1]
     ask_good(server, ["branch", "other", "main"], "")
     check_text(read_line_bytes(run.output), "{\"step\": 0, \"state\": 0}")
     check_number(read_number_field(read_line_bytes(run.output), "state"), 514229)
     send_signal(run.process, STOP_SIGNAL)
+    send_signal(request, STOP_SIGNAL)
     old_file = make_code_path(1)
     change_good(server, "main", "set", String[], make_count_method(2))
     replace_old_code(server)
     if !has_file(old_file)
         error("the code file of the program that runs went away")
     end
+    send_signal(request, CONTINUE_SIGNAL)
     send_signal(run.process, CONTINUE_SIGNAL)
     line = read_line_bytes(run.output)
     while is_state_line(line)

@@ -1215,6 +1215,10 @@ The number of parts is fixed. Each part ends with its tests green, the documents
       So neither a slow computer nor a load changes which process the test finds, because both numbers are processor time. With 0.5 s in place of 0.1 s, the part `ServerStoreProgramTest` went over its limit of instructions. With 0.1 s it needed 86 to 98 % when it ran alone.
       The rest came from the tests of the profile: five of them work for one second each, and one second of a simple loop counts up to 35 G instructions, 8 % of the limit. Their program now divides in each step, so it works as long
       with fewer instructions, and the part needs 74 % alone.
+    - *A third test followed the order of two processes.* The rounds under load found it before a land: `test_program_that_runs_keeps_its_code` said that the old code file stays. The test stopped the process of the program and
+      then edited it. The request of the run still worked, and it made the message for the program from the newest code file. When it did this before the `collect` wrote the new file, the new code was in the old file. So the program
+      still used the old file at the end, and the server was right to keep it. The same steps in a script gave the old file 12 of 12 times when the request came first, and 6 of 6 times no old file when the request stood still too.
+      The test now stops the request of the run together with the program.
   - **Six more files have tests in Giulia:** what an update of an instance keeps and refuses (`InstanceUpdateTest`, 59 tests, from the second half of `InstanceCommandTest.jl`), the uses of a field that only the run finds (`FieldUseTest`, 70,
     from the first half of `FieldNameServerTest.jl`), own operations (`OwnOperationTest`, 13, `OperationErrorTest`, 13, and `CallMethodTest`, 13, from `OperationServerTest.jl`), and the short forms (`ShortFormServerTest`, 2). A constant that
     holds a struct is in `ComputedConstantServerTest.gl`, and a struct that becomes mutable is in `TypeQuestionServerTest.gl`. `server-tests` has 1,205 tests.
