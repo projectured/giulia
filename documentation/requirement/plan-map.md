@@ -3,10 +3,10 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-30, 17:57. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-30, 19:28. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 47 open plans in the pictures have 261 steps: 113 are done and on `main`, and 148 are open. The port of the editor is a
-plan of another repository, with 6 more steps. The 31 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
+The 47 open plans in the pictures have 261 steps: 114 are done and on `main`, and 147 are open. The port of the editor is a
+plan of another repository, with 6 more steps. The 32 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
 
 ## The progress of each plan
 
@@ -209,7 +209,7 @@ those of `main`.
 | on `main` | A4 | Done: `[f(x) for x in items if …]` makes a list as in Julia. `nameof(typeof(f))` and the log of Julia are on `main` too. |
 | on `main` | A5 | Done: the log of Julia with its levels, `ConsoleLogger`, `global_logger` and `with_logger`. The macros `@info` and `@warn` come after the macros of the language. |
 | on `main` | outside of the pictures | Done: a `set` runs only the tests that a change reaches. A `set` that no test reaches needs 1.4 s in the store with all platform tests of the editor. It needed 60 to 71 s before. |
-| `memory-joined` | Own memory 2, Kept answers of a test 2, Profile 4 | Built. A test before the land found a fault of the memory, and its repair is in work: a block with a memory of its own that goes away in one step at its end, the kept answers of a test, and the list of the values that stay alive. The compiler needs 454 MB in place of 589 MB for its own source. |
+| `memory-joined` | Own memory 2, Kept answers of a test 2, Profile 4 | Built, with the repair of a fault of the memory that a test found: a block with a memory of its own that goes away in one step at its end, the kept answers of a test, and the list of the values that stay alive. The compiler needs 454 MB in place of 589 MB for its own source. |
 | on `main` | Profile 3 and 4 | Done: `giulia profile --memory` names the functions that take the memory, and a server writes a profile of its own. In the first check of the whole editor, 42 % of all bytes are short parts of texts. The list of the values that stay alive is a proposal. |
 | `missing-and-empty-union` | More code of Julia 4 | Built on the branch: `missing`, and `Union{}` as a type and as a value. The owner decided on 2026-12-30 that a test with `===` and the only value of a type tells the type of the variable. |
 | `task-storage` | E5, part 1 | Built: the names that Julia has with one thread, and `task_local_storage`. A program still has one thread. |
@@ -248,14 +248,18 @@ those of `main`.
 | `store-identifier` | Copy 2 | At rest: it gives the small number of a thing a store of its own, and the plan of the names removes the small numbers. The plan says which part of it stays. |
 | `definition-versions` | Names and versions 1 and 2 | The probe is done: in 18.5 % of the commits of ProjecturEd with code, somebody uses a word that is new in another module, so the owner decided that an edit moves the link itself. Step 2 is in work: each definition has the number of its version, `giulia versions` lists them, and `show --version` prints an older one. |
 | `namespaces` | Names and versions 3 | In work since 2026-12-30: the store and the compiler know namespaces. A namespace and a definition can not have the same word. |
-| `type-as-a-function` | B4, step 4.5 of the plan of the calls | Built: `type(value)` for a type that only the run knows. Of 100 calls, 93 give the result of Julia, and seven are refused with a message. |
+| `type-as-a-function` | B4, step 4.5 of the plan of the calls | In work: `type(value)` for a type that only the run knows. Of 100 calls, 93 give the result of Julia, and seven are refused with a message. |
 | `new-code-in-a-program` | New code in a program 1 to 3 | Built, and it waits for its place: a program runs a new expression with given values. |
 | `late-code-for-each-test` | A test makes only the code that it calls 3 | Built. Its last measures are open. |
 | `marks-without-copies` | Less garbage 2 | Built: the first check of the compiler needs 5.9 % fewer instructions, and the load of 10,000 functions 9.0 % fewer. It lands after `memory-joined`, with a word of the owner. |
 | on `main` | Limits of the tests 2 | Done since 2026-12-30: the jobs of a land share one build, the test files run first, and the first red job ends the run. A land with all kinds of comparisons needs 299 machine minutes in place of 363. The count of the machines at GitHub is the limit now. |
 | on `main` | outside of the pictures | Done: the repairs of twelve faults with one new seed, such as an own function with the name of one of the library, and the text of errors. |
 | on `main` | A5 | Done: `sum`, `reduce` and the other folds take each value that a loop takes, 74 functions that the packages for tables need, and a program runs its `atexit` functions after SIGTERM, as in Julia. |
-| `program-changes-probe` | A program changes itself 1 | In work since 2026-12-30: a small program changes between two versions 1,000 times, with a task that waits and with old closures. |
+| on `main` | A program changes itself 1 | Done: the probe. A small program changed 57,000 times between 24 versions, and each result was that of a new executable. It stands still for 0.02 ms, and 5.5 ms at most. The first change to a version with changed closures needs a longer preparation, and step 2 must move this work to the edit. |
+| `program-changes-edit` | A program changes itself 2 | In work since 2026-12-30: a program writes an edit into its store and then changes to it. |
+| on `main` | outside of the pictures | Done: 13 test files with 1,834 checks of programs that look for faults, which run at each land. A test whose types have very long names does not run again at each request. |
+| `converted-tests` | No Julia 5 | In work: about 830 programs with the recorded results of Julia take the place of the Julia tests that compare with Julia. |
+| `short-unions` | More code of Julia | In work: a union with a type and a type below it means the shorter union, as in Julia. |
 | `open-field-names` | More code of Julia | Built: a loop over `fieldnames(typeof(item))` gives names of the type `Union{Int,Symbol}`, as in Julia. |
 | `matrix-of-the-library` | Matrices 2 | Built: the matrix is a type of the library. A read or a write of one item of an own array stands in the caller when its body has at most 64 nodes. |
 | on `main` | E6 | The design is approved: an instance keeps its tasks between two requests, all on one thread. It comes before the threads of E5, and the commands that its first part needs are on `main` now. |
