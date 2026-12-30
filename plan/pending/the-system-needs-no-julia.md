@@ -1208,7 +1208,8 @@ The number of parts is fixed. Each part ends with its tests green, the documents
     - *`test_forms_after_changed_equality` reached the 1 s.* The run with 0.3 s had named it and three others, and the assistant left them as they were. A limit says only yes or no, and it changes with the load of the computer. So a changed copy
       of the server now wrote the processor time of each test. The 883 of the 1,191 tests that need more than 0.02 s need 42 s together. 8 of them needed more than 0.2 s and none more than 0.25 s, when the computer had little other work. The tests above 0.2 s are in two or three parts
       now, and no test needs more than 0.19 s: the forms and the errors of an own comparison, the values of an executable, an index that is no number, and the agent that does not read. The write of the large log of `KeeperTest.gl` is in another process.
-      The same test needs up to 1.5 times as long when the computer has much other work.
+      The same test needs up to 1.5 times as long when the computer has much other work. So the slowest tests of `FaultPlaceTest.gl` are in two parts too, and the wait for the slow writer looks each 25 ms and not each 5 ms: each look
+      uses the time of the test, and a slow computer needs more looks.
     - *`test_end_of_process_that_writes_results` looked at a wrong process.* It ends the process that writes the results of the tests, and it took the first process that holds the lock of the store. The process of the request
       also holds this lock, for the short time in which it writes the edit. On a slow computer the test saw this one. The server was right. A trigger that makes the write of the edit slow gives the same error on the computer of the owner.
       The test now takes a process that used 0.1 s of processor time while it held the lock (`wait_for_slow_writer`). A process of a small edit uses at most 0.006 s with the lock (60 edits), and the slow write of the test needs minutes.
@@ -1221,7 +1222,7 @@ The number of parts is fixed. Each part ends with its tests green, the documents
       The test now stops the request of the run together with the program.
   - **Six more files have tests in Giulia:** what an update of an instance keeps and refuses (`InstanceUpdateTest`, 59 tests, from the second half of `InstanceCommandTest.jl`), the uses of a field that only the run finds (`FieldUseTest`, 70,
     from the first half of `FieldNameServerTest.jl`), own operations (`OwnOperationTest`, 13, `OperationErrorTest`, 13, and `CallMethodTest`, 13, from `OperationServerTest.jl`), and the short forms (`ShortFormServerTest`, 2). A constant that
-    holds a struct is in `ComputedConstantServerTest.gl`, and a struct that becomes mutable is in `TypeQuestionServerTest.gl`. `server-tests` has 1,205 tests.
+    holds a struct is in `ComputedConstantServerTest.gl`, and a struct that becomes mutable is in `TypeQuestionServerTest.gl`. `server-tests` has 1,208 tests.
   - **The compiler and the checker, each apart.** A test can name the functions that the compiler checked again since a record of the store (`list_checked_since` in `CallMethodTest.gl`), and those whose machine code is new (`set_and_list` in
     `LanguageServerTest.gl`), as `measure_edit` of `EditCost.jl` does it.
   - **What did not move from these files.** To part 3: the two sets of `OwnPrintTest.jl` that ask stock Julia, and the towers of Hanoi of `NumberTextTest.jl`.

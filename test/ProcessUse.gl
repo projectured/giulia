@@ -128,5 +128,9 @@ function make_process_path(process::Int, name::String)::String
 end
 
 function wait_shortly()
-    ccall((:poll, LIBC), Int32, (Ptr{UInt8}, UInt64, Int32), UInt8[], UInt64(0), Int32(5))
+    wait_for_time(5)
+end
+
+function wait_for_time(milliseconds::Int)
+    ccall((:poll, LIBC), Int32, (Ptr{UInt8}, UInt64, Int32), UInt8[], UInt64(0), Int32(milliseconds))
 end

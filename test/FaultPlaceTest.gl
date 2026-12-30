@@ -236,13 +236,17 @@ function show_calls(calls::Vector{String}, first::Int, last::Int)::String
     return join_texts(shown, "\n")
 end
 
-function test_calls_at_fault_of_executable()
-    declares(outside_effect)
+# Some of the kinds. All of them in one test need too much of the time of a test.
+function check_calls_at_faults(first::Int, last::Int)::Bool
+    kinds = String[]
+    for index in first:last
+        push!(kinds, EXACT_KINDS[index])
+    end
     server = make_test_server()
-    change_good(server, "main", "set", String[], write_fault_tests(EXACT_KINDS))
+    change_good(server, "main", "set", String[], write_fault_tests(kinds))
     tests = ask_server(server, ["test", "main", "--all"])
     path = build_main(server, "native", String[])
-    for kind in EXACT_KINDS
+    for kind in kinds
         answer = explain_kind(server, path, kind)
         found = list_fault_calls(answer)
         expected = list_test_calls(tests, kind)
@@ -257,6 +261,16 @@ function test_calls_at_fault_of_executable()
     end
     end_test_server(server)
     return true
+end
+
+function test_calls_at_first_faults_of_executable()
+    declares(outside_effect)
+    return check_calls_at_faults(1, 9)
+end
+
+function test_calls_at_other_faults_of_executable()
+    declares(outside_effect)
+    return check_calls_at_faults(10, length(EXACT_KINDS))
 end
 
 # A broken declaration has its calls, which a test does not give. A `finally` keeps the calls of the first throw, and a `catch` that throws again keeps its place.
@@ -302,12 +316,11 @@ function test_many_calls_at_fault()
 end
 
 # The names come from a small file, and from one for each processor and each safety level.
-function test_calls_of_each_kind_of_executable()
-    declares(outside_effect)
+function check_calls_of_executables(kinds::Vector{Vector{String}})::Bool
     server = make_test_server()
     change_good(server, "main", "set", String[], write_fault_tests(["deep", "finally"]))
     tests = ask_server(server, ["test", "main", "--all"])
-    for options in [["--small"], ["--processor", "x86-64"], ["--safety", "1"], ["--safety", "0"]]
+    for options in kinds
         path = build_main(server, "other", options)
         for kind in ["deep", "finally"]
             check_text(join_texts(list_fault_calls(explain_kind(server, path, kind)), "\n"), join_texts(list_test_calls(tests, kind), "\n"))
@@ -315,6 +328,16 @@ function test_calls_of_each_kind_of_executable()
     end
     end_test_server(server)
     return true
+end
+
+function test_calls_of_executable_for_file_and_processor()
+    declares(outside_effect)
+    return check_calls_of_executables([["--small"], ["--processor", "x86-64"]])
+end
+
+function test_calls_of_executable_at_each_safety_level()
+    declares(outside_effect)
+    return check_calls_of_executables([["--safety", "1"], ["--safety", "0"]])
 end
 
 function check_no_names(server::TestServer, path::String, input::String, reason::String)
@@ -348,6 +371,11 @@ function test_fault_with_other_numbers()
     return first_refused > 1 && first_refused < last_named && last_named < 160
 end
 
+# The program of the faults after an edit of a function that each fault calls.
+function change_places()::String
+    return replace_text(FAULT_PLACES, "value + 1 + read_item", "value + 2 + read_item")
+end
+
 # A file with other code gets no names, and after an edit the names are still those of the program of the file.
 function test_fault_of_other_file()
     declares(outside_effect)
@@ -364,17 +392,27 @@ function test_fault_of_other_file()
         check_no_names(server, file, message, " is no file of `giulia build`")
     end
     check_no_names(server, path, replace_text(message, "program 2", "program 3"), " is made from program 2, and the input from program 3")
-    new_program = replace_text(FAULT_PLACES, "value + 1 + read_item", "value + 2 + read_item")
-    change_good(server, "main", "set", String[], new_program)
+    change_good(server, "main", "set", String[], change_places())
     check_text(join_texts(list_fault_calls(explain_kind(server, path, "deep")), "\n"), join_texts(calls, "\n"))
+    end_test_server(server)
+    return length(calls) == 5
+end
+
+# Another store has no program with this number, or another one.
+function test_fault_of_other_store()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", String[], FAULT_PLACES)
+    path = build_main(server, "native", String[])
+    message = run_to_fault(path, "deep")
     other = make_test_server()
     check_no_names(other, path, message, "the store has no program 2")
-    change_good(other, "main", "set", String[], new_program)
+    change_good(other, "main", "set", String[], change_places())
     check_no_names(other, path, message, " is not the one of this store")
     # After the same build, the other store has the same numbers for its functions, so only the code says that the file is not its own.
     build_main(other, "native", String[])
     check_no_names(other, path, message, " is not the one of this store")
     end_test_server(other)
     delete_test_folder(server.folder)
-    return length(calls) == 5
+    return true
 end

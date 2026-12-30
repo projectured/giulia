@@ -1069,13 +1069,13 @@ function test_function_with_many_methods()
 end
 
 # The most megabytes that the process of an edit had when it writes its program. It waits there, and the test ends it.
-function measure_request_memory(reserve::String)::Int
+function measure_request_memory(reserve::String, functions::String)::Int
     set_environment("GIULIA_SEARCH_RESERVE", reserve)
     server = start_test_server()
     set_main(server, "const LIMIT = 1")
     wait_for_holders(server, 1)
     make_slow_write(server, "UPDATE ON branches")
-    edit = start_edit(server, "main", find_main_program(server), make_work_functions(5000, 0))
+    edit = start_edit(server, "main", find_main_program(server), functions)
     writer = wait_for_slow_writer(server.process)
     # The write of the rows before the slow one takes memory too. The slow one only uses the processor, so the process is there when it worked for 0.1 s and took no more memory.
     size = -1
@@ -1085,7 +1085,7 @@ function measure_request_memory(reserve::String)::Int
             size = read_memory_line(writer, "VmHWM:")
             start = read_processor_time(writer)
         end
-        wait_shortly()
+        wait_for_time(SLOW_WRITE_LOOK)
     end
     send_signal(writer, 9)
     check_refusal(finish_any_edit(edit), REQUEST_ENDED)
@@ -1096,8 +1096,9 @@ end
 # All memory of the process of a request goes back at its end, so it searches late for free memory when the machine has more than the reserve.
 function test_late_search_of_request()
     declares(outside_effect)
-    late = measure_request_memory("0")
-    usual = measure_request_memory("100000000")
+    functions = make_work_functions(5000, 0)
+    late = measure_request_memory("0", functions)
+    usual = measure_request_memory("100000000", functions)
     if late < usual + 50
         error(combine_texts(["the largest memory of the two requests in megabytes: ", show_numbers([late, usual])]))
     end

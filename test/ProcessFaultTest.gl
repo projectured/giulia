@@ -28,6 +28,7 @@ function find_writer(process::Int)::Int
 end
 
 const SLOW_WRITE_TIME = 100000000            # nanoseconds of processor time
+const SLOW_WRITE_LOOK = 25                   # milliseconds between two looks for it, because each look uses the time of the test
 
 # Wait until a process below another one is in the slow write of `make_slow_write`, and return it. A request also writes other rows, such as its edit, and it holds the same lock then. But a
 # process of an edit of such a small program needs at most 0.006 s of processor time with the lock, and the slow write needs minutes.
@@ -40,10 +41,10 @@ function wait_for_slow_writer(process::Int)::Int
                 if read_processor_time(writer) >= limit
                     return writer
                 end
-                wait_shortly()
+                wait_for_time(SLOW_WRITE_LOOK)
             end
         end
-        wait_shortly()
+        wait_for_time(SLOW_WRITE_LOOK)
     end
 end
 
