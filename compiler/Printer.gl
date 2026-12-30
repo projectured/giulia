@@ -856,12 +856,17 @@ function print_function_name!(printer::Printer, node::Node)
         print_list!(printer, [node.children[1].children[1]], 1, 0)
         print!(printer, ")")
     elseif node.kind == NODE_FUNCTION && has_name_braces(node) && node.name == NAME_ARRAY
-        # The text of the type can be `Matrix{T}`, and a method of a type of the language has the name of the type.
+        # A method of a type of the language has a `Base.` before the type. `Array{T,2}` has the name `Matrix{T}`, as each other type in the text.
         texts = String[]
         for part in node.children[4].children
             push!(texts, get_name_text(printer, part.name))
         end
-        print!(printer, combine_texts([get_method_name(printer.names, NAME_ARRAY), "{", join_texts(texts, ","), "}"]))
+        name = NAME_ARRAY
+        if length(texts) == 2 && texts[2] == "2"
+            name = NAME_MATRIX
+            pop!(texts)
+        end
+        print!(printer, combine_texts([get_method_name(printer.names, name), "{", join_texts(texts, ","), "}"]))
     elseif node.kind == NODE_FUNCTION && find_made_type(printer.names, node) != 0
         print_name!(printer, find_made_type(printer.names, node))
     elseif node.kind == NODE_FUNCTION && takes_methods(node.name)

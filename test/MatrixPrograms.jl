@@ -43,6 +43,20 @@ const MATRIX_TYPES = """
     end
     Base.Array{Bool,2}(grid::Grid) = fill(true, 1, length(grid.items))
     Base.Array(grid::Grid) = grid.items
+    struct Rows
+        columns::Vector{Vector{Float64}}
+    end
+    Base.Matrix(rows::Rows) = Matrix{Float64}(rows)
+    function Base.Matrix{T}(rows::Rows) where {T}
+        matrix = Matrix{T}(undef, length(rows.columns[1]), length(rows.columns))
+        for place in 1:length(rows.columns)
+            matrix[:, place] = rows.columns[place]
+        end
+        return matrix
+    end
+    Base.Array(rows::Rows) = Matrix(rows)
+    Base.Array{T}(rows::Rows) where {T} = Matrix{T}(rows)
+    make_from(type, value) = type(value)
     struct Table <: AbstractMatrix{Int}
         height::Int
         width::Int
