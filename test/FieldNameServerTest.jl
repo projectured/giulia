@@ -1477,7 +1477,7 @@ const OPEN_USE = "function read_open(item::Item)\n    return item.parts\nend\nfu
         for (method, errors) in ((HOLDING_METHOD, held), (DECLARING_METHOD, declared))
             answer = edit_and_check(errors, ["test_open"], "set"; input = method)
             @test contains(answer, "\"blocked_count\": 2,") && find_blocked(ask("test")) == ["test_open"]
-            @test contains(ask("explain", "test_open()"), "test_open() can not run, because $(method == HOLDING_METHOD ? "hold(Any) where {Vector{Int}}" : "getproperty(Sheet, Symbol) where {.parts of Sheet}") has an error")
+            @test contains(ask("explain", "test_open()"), "test_open() can not run, because $(only(first.(errors))) has an error")
         end
         edit_and_check([], [], "delete", "getproperty(Sheet, Symbol)")
         # A new struct below an abstract type brings the code to an own method that stays as it is.
