@@ -183,6 +183,22 @@ Each step has a land of its own, and it updates the documents of its part and [n
   - A definition that an agent deletes and writes again is a new thing for the store, as today. So it starts with version 1.
   - `show --version` finds the versions of all branches, and it is a merge in the memory of the request. It is refused when the version does not fit into the program any more.
 
+  **The three limits hold.** Measured on 2026-12-30 with the versions (87ae1ed53) and without them (2bd535854), in instructions, on the base before the last merge of `main`:
+
+  | Measure | Difference | Limit |
+  |---|---|---|
+  | `load` into an empty store, 10,000 functions | +0.14 % | +2 % |
+  | an edit with its tests, 10,000 functions, no other function reaches the edited one | +1.80 % | +2 % |
+  | the same, one function reaches all | +0.11 % | +2 % |
+  | the same, all functions reach the edited one | -9.5 % | +2 % |
+  | an edit with its tests, the small example | +0.58 % | +2 % |
+  | the size of the store after 1,000 edits, 2,000 functions | 6.70 to 6.80 MB, +1.6 % | +5 % |
+
+  - The history itself grows by 8.4 % more: 1.43 MB in place of 1.32 MB for 1,000 edits. So the difference of the whole store goes toward this number when a history gets long.
+  - A `load` of one more commit has 2.0 % more, which is over the step of its record. A profile shows one more search for free memory in this request. Without the search, the versions add no measurable work. The final exact run
+    measures this row again.
+  - An edit that no test reaches has 0.86 % more. A rename of a function with 1,000 callers has 3.5 % more, which is 71,000 instructions, and it stays below its record.
+
   **To do when `main` with the repair of the fault 387 comes into the branch.** That repair stores the program of the agent when it merges an edit of an older program. Git shows no conflict here, so `store_edit!` needs a change by hand, in this order:
   1. `store_program!` writes the program of the agent, with an empty list as `sources`.
   2. `keep_written_parts!` makes this program the stored one of `edited`.
