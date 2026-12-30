@@ -296,12 +296,13 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     closures = ["@m (x -> begin\n y = x\n y\nend) b", "f(a) = :(map(x -> x, a))", "f(a) = quote\n map(a) do x\n  y = x\n  y\n end\nend", "@m @n(function (x)\n x\nend)", "f(a) = map(x -> begin\n y = x\n return y\nend, a)"]
     @test all(text -> find_printer_fault(text) === nothing, closures)
     @test map(list_function_forms, closures) == [["->"], ["->"], ["->", "do"], ["function"], []]
-    # A `function` with a name directly in the code for a macro is a definition, and one in parentheses is a function in another one. One text can have both.
-    is_local = ["|" => false, "(|)" => true, "(@inline |)" => true, "@inline (|)" => true, "@inline |" => false, "begin\n |\n a\nend" => false, "(begin\n |\n a\nend)" => true, "(a; |; b)" => true, "begin\n (|)\n a\nend" => true, "f(|)" => true]
+    # A `function` with a name directly in the code for a macro is a definition, and one in parentheses is a function in another one. One text can have both. A
+    # function with a mark is the last part of a call.
+    is_local = ["|" => false, "(|)" => true, "(@inline |)" => true, "@inline (|)" => true, "@inline(|)" => true, "@inline |" => false, "begin\n |\n a\nend" => false, "(begin\n |\n a\nend)" => true, "(a; |; b)" => true, "begin\n (|)\n a\nend" => true, "f(|)" => true]
     write_place(place, name) = replace(place, "|" => "function $name(x)\n h(x)\n return x\nend")
-    texts = ["$start$(write_place(first, "g")) $(write_place(second, "k"))$stop" for (first, _) in is_local for (second, _) in is_local for (start, stop) in ("@m " => "", "f(a) = quote\n @m " => "\nend", "f(a) = :(@m " => ")")]
+    texts = ["$start$(write_place(first, "g")) $(write_place(second, "k"))$stop" for (first, _) in is_local if !contains(first, "@inline") for (second, _) in is_local for (start, stop) in ("@m " => "", "f(a) = quote\n @m " => "\nend", "f(a) = :(@m " => ")")]
     @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0) && all(text -> find_printer_fault(text) === nothing, texts)
-    @test all(contains(only(JuliaReader.describe_definitions("@m $(write_place(place, "g")) 1")), "(closure g ") == is_closure for (place, is_closure) in is_local)
+    @test all(contains(only(JuliaReader.describe_definitions("@m 1 $(write_place(place, "g"))")), "(closure g ") == is_closure for (place, is_closure) in is_local)
     # The printer gives a tuple that nobody uses to `_`, also in the last line of a method and of a closure.
     tuples = ["function f(x::Vector{Int})\n Tuple(x)\nend", "function f(x::Vector{Int})\n g = function (y)\n  h(y)\n  Tuple(x)\n end\n return g\nend", "function f(x::Vector{Int})\n if h(x)\n  Tuple(x)\n end\nend"]
     @test map(find_printer_fault, tuples) == [nothing, nothing, nothing]

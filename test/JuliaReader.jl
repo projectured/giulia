@@ -976,9 +976,9 @@ function find_local_functions!(ends, node, is_enclosed)
         end
         JuliaSyntax.kind(name) == K"Identifier" && push!(ends, JuliaSyntax.last_byte(name))
     end
-    # A mark such as `@inline` can stand before the function, also in the parentheses.
-    are_enclosed = kind == K"parens" || kind == K"block" && (is_enclosed || JuliaSyntax.has_flags(node, JuliaSyntax.PARENS_FLAG)) ||
-                   kind == K"macrocall" && is_enclosed && endswith(JuliaSyntax.sourcetext(first(JuliaSyntax.children(node))), r"inline|inbounds")
+    # A mark such as `@inline` can stand before the function, in the parentheses or before them.
+    can_hold_function = kind == K"block" || kind == K"macrocall" && endswith(JuliaSyntax.sourcetext(first(JuliaSyntax.children(node))), r"inline|inbounds")
+    are_enclosed = kind == K"parens" || can_hold_function && (is_enclosed || JuliaSyntax.has_flags(node, JuliaSyntax.PARENS_FLAG))
     for child in something(JuliaSyntax.children(node), ())
         # The parentheses of `:(…)` are no part of its code.
         parts = kind == K"quote" && JuliaSyntax.kind(child) == K"parens" ? JuliaSyntax.children(child) : (child,)
