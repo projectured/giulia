@@ -434,6 +434,22 @@ function kill_requests(process::Int)
     end
 end
 
+# The count of the programs after a `collect` behind a `start` whose request died. The process of the new instance can live for a short time after its request. Until it ends or takes requests,
+# `collect` is refused, and the answer says to try again.
+function collect_after_dead_start(server::TestServer, name::String)::Int
+    for look in 1:4000
+        send_request(server, ["stop", name], "")
+        wait_for_instance_requests()
+        answer = send_request(server, ["collect"], "")
+        if answer.is_good
+            return count_kept_programs(answer.text)
+        end
+        check_parts(answer.text, [combine_texts(["the instance ", name, " runs a request, and `collect` must keep its program; try again later"])])
+        wait_shortly()
+    end
+    error("the process of the instance does not end")
+end
+
 # The request dies after its row and before its answer.
 function test_row_of_dead_instance_request()
     declares(outside_effect)
@@ -448,8 +464,7 @@ function test_row_of_dead_instance_request()
     end
     kill_requests(server.process)
     finish_program(client)
-    send_request(server, ["stop", "a"], "")
-    check_number(collect_alone(server), 2)
+    check_number(collect_after_dead_start(server, "a"), 2)
     check_number(count_instance_rows(server), 0)
     end_test_server(server)
     return true

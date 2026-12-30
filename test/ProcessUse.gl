@@ -54,14 +54,26 @@ function wait_for_sleeping_process(process::Int, known::Vector{Int})::Int
     error("no request waits for its write")
 end
 
-# Add the processes below another one that sleep for a time, as SQLite does it between two tries to write. A process that waits for a file, a message or a child is none of them.
+# Add the processes below another one that sleep for a time, as SQLite does it between two tries to write. A process that waits for a file, a message or a child is none of them. The keeper of the
+# store is none of them either, and it has a file that it watches: after each change it sleeps in steps of a second, so it can start to sleep at each time. The request of `run` watches a file too, so
+# this function does not find it.
 function add_sleeping_processes!(found::Vector{Int}, process::Int)
     for child in list_children(process)
-        if has_text_part(read_process_file(child, "wchan"), "nanosleep")
+        if has_text_part(read_process_file(child, "wchan"), "nanosleep") && !has_watched_file(child)
             push!(found, child)
         end
         add_sleeping_processes!(found, child)
     end
+end
+
+# Whether a process watches a file, as the keeper of a store does before its first sleep.
+function has_watched_file(process::Int)::Bool
+    for file in 3:63
+        if has_text_part(read_process_file(process, combine_texts(["fdinfo/", make_number_text(file)])), "inotify")
+            return true
+        end
+    end
+    return false
 end
 
 # The processes that a process started and that did not end, or that wait for it after their end.

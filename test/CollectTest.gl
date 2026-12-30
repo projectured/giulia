@@ -12,7 +12,6 @@ end
 
 # Send a request, and stop its process after it read the store and before it writes. The request waits for this test, which holds the lock of the one that writes.
 function pause_before_write(server::TestServer, words::Vector{String}, input::String)::PausedRequest
-    # The keeper of the store sleeps too.
     known = Int[]
     add_sleeping_processes!(known, server.process)
     store = open_test_store(server)

@@ -1220,6 +1220,14 @@ The number of parts is fixed. Each part ends with its tests green, the documents
       then edited it. The request of the run still worked, and it made the message for the program from the newest code file. When it did this before the `collect` wrote the new file, the new code was in the old file. So the program
       still used the old file at the end, and the server was right to keep it. The same steps in a script gave the old file 12 of 12 times when the request came first, and 6 of 6 times no old file when the request stood still too.
       The test now stops the request of the run together with the program.
+    - *Three more tests did not hold in each order of the processes, or in each case of chance.* Two more rounds under load found them, one time each. The server was right each time, and each cause has a proof with a forced order:
+      - `test_start_between_two_steps_of_collect` stopped the keeper of the store in place of the request. `pause_before_write` holds the lock of the one that writes, and it takes the process that sleeps then. The keeper sleeps in steps of a
+        second after each change. When it started to sleep after the first look, the test took it. With the keeper held by a signal until then, this happens each time. The helper now leaves out each process that watches a file
+        (`has_watched_file`), and the keeper has its watch before its first sleep. All tests that stop a request before its write use this helper.
+      - `test_edits_of_one_branch_by_many_agents` wanted the two definitions of an agent beside each other. The keys of the new things of an edit start with two digits by chance, so two agents have the same digits in 1 of 1,296 cases, and then
+        their definitions are between each other. 1,885 pairs of edits in a script gave this 2 times. The check now asks for each definition alone, because the test says that no edit is lost.
+      - `test_row_of_dead_instance_request` ended the request of a `start`, and the process of the new instance lived a moment longer. `collect` is refused until it ends, and its answer says to try again. With this process held by a signal,
+        `collect` gives this answer each time. The test now tries again after this one answer, and keeps its checks of the programs and the rows.
   - **Six more files have tests in Giulia:** what an update of an instance keeps and refuses (`InstanceUpdateTest`, 59 tests, from the second half of `InstanceCommandTest.jl`), the uses of a field that only the run finds (`FieldUseTest`, 70,
     from the first half of `FieldNameServerTest.jl`), own operations (`OwnOperationTest`, 13, `OperationErrorTest`, 13, and `CallMethodTest`, 13, from `OperationServerTest.jl`), and the short forms (`ShortFormServerTest`, 2). A constant that
     holds a struct is in `ComputedConstantServerTest.gl`, and a struct that becomes mutable is in `TypeQuestionServerTest.gl`. `server-tests` has 1,208 tests.
