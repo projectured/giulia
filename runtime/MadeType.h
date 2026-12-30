@@ -1151,7 +1151,8 @@ static KeptTypes *kept_types;
 // `complete_selected_types` needs, and its address has the mark.
 static const int64_t *keep_selected_types(char **table, const int64_t *method, const int64_t *types, int64_t count) {
     TypeSet found[PARAMETER_LIMIT] = {0};
-    fits_method(table, method, types, count, NULL, found, NULL);
+    bool needs_parts;                   // `find_winner` found that the types in a tuple do not decide
+    fits_method(table, method, types, count, NULL, found, &needs_parts);
     int64_t selected[PARAMETER_LIMIT] = {0};
     for (int64_t index = 0; index < method[0]; index++) {
         if (found[index].count == 1 && is_part_value(found[index].types[0])) {

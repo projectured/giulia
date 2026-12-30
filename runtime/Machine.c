@@ -2979,7 +2979,7 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
         words[method] = word;
         needs_parts[method] = false;
         if (methods[0] & FORMS_MARK) {
-            fits[method] = fits_method(table, word, types, count, reads, NULL, &needs_parts[method]) && !needs_parts[method];
+            fits[method] = fits_method(table, word, types, count, reads, NULL, &needs_parts[method]);
             word = skip_method(word, count);
             continue;
         }

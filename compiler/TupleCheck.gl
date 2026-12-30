@@ -636,7 +636,8 @@ function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
 end
 
 # The error of `check_tuple_selection!` for the slot of a call, or "". It compares the call with each method that can fit it, and many bodies of a program have the same call, such as
-# `getproperty(Any, Symbol)`. So it is a question of its own. A written type of an `invoke` selects itself.
+# `getproperty(Any, Symbol)`. So it is a question of its own. A written type of an `invoke` selects itself. A value of an open type is no error: the run looks at the types in a tuple only when
+# they decide which method wins (`selects_by_parts`).
 function compute_tuple_obstacle(program::Program, call::Int)
     names = program.names
     types = get_selecting_types(names, call)
@@ -646,7 +647,7 @@ function compute_tuple_obstacle(program::Program, call::Int)
         method_types = get_method_types(program, method)
         for place in 1:length(types)
             needs_type = names_tuple(names, types[place]) && !is_open_type(program, types[place]) && !is_exact_type(program, types[place]) && needs_tuple_type(program, method, place)
-            needs_test = !has_number(written, place) && needs_tuple_test(program, types[place], method_types[place])
+            needs_test = !has_number(written, place) && !is_open_type(program, types[place]) && needs_tuple_test(program, types[place], method_types[place])
             if needs_type || needs_test && has_slot_mark(names, [method_types[place]])
                 return combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ", get_text(names, types[place]), NOT_IN_RUN_YET])
             elseif needs_test
@@ -657,6 +658,25 @@ function compute_tuple_obstacle(program::Program, call::Int)
         end
     end
     return ""
+end
+
+# Whether the types in a tuple can say which method wins for the values of a call, because one of the methods has a tuple type at the place of a value of an open type. The run process then
+# compares the values with the types of the methods, and not only the type number of each value.
+function selects_by_parts(program::Program, call::Int, methods::Vector{Int})
+    types = get_selecting_types(program.names, call)
+    if !has_run_tuple(program, types)
+        return false
+    end
+    written = list_written_places(program.names, call)
+    for method in methods
+        method_types = get_method_types(program, get_positional_slot(program.names, method))
+        for place in 1:length(types)
+            if !has_number(written, place) && is_open_type(program, types[place]) && needs_tuple_test(program, types[place], method_types[place])
+                return true
+            end
+        end
+    end
+    return false
 end
 
 # Whether the call of a function as a value would select a method by the types in a tuple: two methods take the same count of values, and one of them takes a tuple.

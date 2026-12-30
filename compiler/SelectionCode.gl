@@ -431,7 +431,7 @@ function find_direct_calls(program::Program, call::Int)
     names = program.names
     types = get_selecting_types(names, call)
     possible = find_possible_methods(program, call)
-    if length(possible) > DIRECT_CALL_LIMIT || needs_forms(program, possible) || has_type_key(program, call)
+    if length(possible) > DIRECT_CALL_LIMIT || needs_forms(program, possible) || has_type_key(program, call) || selects_by_parts(program, call, possible)
         return DirectCalls(Int[], Int[], 0)
     end
     slots = Int[]
@@ -1276,7 +1276,7 @@ function compute_methods_block(program::Program, slot::Int)
     checker = make_slot_checker(program, slot)
     count = length(methods)
     takes_types = selects_by_types(program, methods)
-    has_forms = needs_forms(program, methods) || has_key
+    has_forms = needs_forms(program, methods) || has_key || selects_by_parts(program, call, methods)
     if !is_question && find_call_operation(program, call) != 0
         count = count + LANGUAGE_MARK
     end
