@@ -1205,6 +1205,8 @@ function write_placed!(writer::LlvmWriter, node::Node, value::String, from::Int,
     if needs_run_change(program, from, to)
         note_node!(writer, node)
         return write_run_change!(writer, value, from, to)
+    elseif changes_parts(program, from, to)
+        return write_placed_tuple!(writer, node, value, from, to)
     elseif type == 0
         return write_converted!(writer, value, from, to)
     end
@@ -1624,7 +1626,7 @@ function write_field_store!(writer::LlvmWriter, node::Node, place::Node, object:
         note_open_write!(writer, object, make_number_text(fixed_place.place))
         return placed
     elseif struct_type == 0
-        if find_placed_type(program, type, place.type) != 0 || needs_run_change(program, type, place.type) || is_placed_call(source)
+        if find_placed_type(program, type, place.type) != 0 || needs_run_change(program, type, place.type) || changes_parts(program, type, place.type) || is_placed_call(source)
             write_field_search!(writer, HELPER_FIND_FIELD, place, object)
         end
         # A tuple with names gets the written types of the place here too.

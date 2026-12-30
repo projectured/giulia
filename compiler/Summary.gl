@@ -1256,6 +1256,12 @@ function add_placed_throws!(facts::LocalFacts, checker::FunctionChecker, found::
         end
         add_open_step!(facts, STEP_OPEN_USE, get_number!(program.names, "convert"), node.number)
         add_change_make!(facts, checker, found, type, node)
+    elseif changes_parts(program, found, type)
+        parts = get_part_types(program.names, get_needed_type(program.names, type))
+        found_parts = get_part_types(program.names, found)
+        for index in 1:length(parts)
+            add_placed_throws!(facts, checker, found_parts[index], parts[index], node)
+        end
     end
 end
 

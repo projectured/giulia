@@ -3461,6 +3461,8 @@ What the step has, with choices of the assistant:
 - *`hasfield`, `hasproperty`, `getproperty` and `setproperty!` throw a `MethodError` for a value that is no symbol,* as Julia does. The question to the owner named the `TypeError` for all functions. Only `getfield`, `setfield!`, `isdefined` and
   `fieldtype` throw it in Julia.
 - *`getproperty(pair, 1)` is `pair[1]`,* and `fieldtype(T, 1)` is the type of the first field.
+- *A place changes each part of a tuple.* `push!(found, (name = name, list_view = nothing))` of the editor has a `name` of an open type and rows of the type `@NamedTuple{name::Symbol,list_view::Union{Nothing,Symbol}}`. The place took
+  only a tuple whose parts all have the types of the row. Now it changes each part, as `convert` of Julia does (`changes_parts` in `compiler/Subtype.gl`). A part that needs a method of `convert` stays an error of the edit.
 - *42 loops of the converted editor can lose a form of the converter:* it writes `names = fieldnames(typeof(value))` before the loop. The converter is the work of another session.
 
 **A type parameter that only the run knows.** `fieldcount(T)`, `fieldnames(T)`, `hasfield(T, name)` and `fieldtype(T, name)` with `value::T` ended the run when only the run knew `T`, also for a plain struct: "the type T in a call that selects its method in

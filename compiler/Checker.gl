@@ -2718,7 +2718,7 @@ function place_variable_value!(checker::FunctionChecker, node::Node, name::Int, 
         return 0
     elseif find_placed_type(program, found, type) != 0
         return find_placed_type(program, found, type)
-    elseif needs_run_change(program, found, type)
+    elseif needs_run_change(program, found, type) || changes_parts(program, found, type)
         return 0
     end
     return found

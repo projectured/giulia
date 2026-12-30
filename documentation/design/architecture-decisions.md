@@ -7363,4 +7363,8 @@ proposal of the assistant, and the owner approved it with the plan on 2026-12-30
   Four of them throw a `MethodError` there and no `TypeError`, because Julia writes the type `Symbol` at the argument.
 - **The call has the type `Tuple{Vararg{Union{Int,Symbol}}}`,** and the loop has no rule of its own. This is a choice of the assistant. Julia finds the union of a tuple of numbers and a tuple of symbols, which the language does not have.
 - **Where the compiler knows the type of `item`, nothing changes:** each name is a `Symbol` or an `Int`. So an exact code of a method has the time of before.
+- **The price:** a loop over the 3 fields of an open struct takes 3,466 instructions with an open name, and 2,606 with a name that is only a symbol. With the names in a variable before the loop, it was 3,817 and is 3,463.
+- **A place changes each part of a tuple,** as `convert` of Julia does: `push!(rows, (name = name, size = 1))` with such a `name` and with rows of the type `@NamedTuple{name::Symbol,size::Float64}`. This is a choice of the
+  assistant. Without it, no loop can put its `name` into such a row, because a `Union{Int,Symbol}` is no `Symbol`. The code does it part by part (`changes_parts` in
+  [Subtype.gl](../../compiler/Subtype.gl)). The rejected way is a method of the library for each count of parts: it can not take a tuple with names.
 - **Shown by:** [OpenNameTest.jl](../../test/OpenNameTest.jl) with stock Julia: each function with each kind of name and of value.
