@@ -46,6 +46,10 @@ const COMMON_PAIRS = [
      ("[1, 2]", "Union{Nothing,Int}[2, nothing]"), ("[1.0, NaN, -0.0, NaN]", "[NaN, 0.0, 1.0]"), ("(0.0, 1.0)", "Set([-0.0, 1.0])"),
      ("open_value([1, 2, 3])", "open_value((3, 1))"), ("open_value(1:5)", "open_value(3:7)"), ("open_value(Set([1, 2]))", "[2]"), ("open_value((:a, :b))", "[:b]")]]
 
+# Each pair of types has machine code of its own, and one program with all pairs needs 3,500 MB. So two programs share the pairs, and the memory of the first one is free before the second one starts.
 @testset "the common items of two collections" begin
-    @test compare_bodies(COMPUTED_LIBRARY, COMMON_FUNCTIONS, ["return describe_common($items, $others)" for (items, others) in COMMON_PAIRS]) == []
+    for pairs in (COMMON_PAIRS[1:2:end], COMMON_PAIRS[2:2:end])
+        GC.gc()
+        @test compare_bodies(COMPUTED_LIBRARY, COMMON_FUNCTIONS, ["return describe_common($items, $others)" for (items, others) in pairs]) == []
+    end
 end
