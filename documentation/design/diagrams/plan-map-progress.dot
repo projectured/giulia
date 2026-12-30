@@ -20,7 +20,7 @@ digraph plan_map_progress {
   WT [label="Written text\nof code\n3 of 4 done", group=WT];
   X [label="Executables\n4 of 5 done", group=X];
   NC [label="New code in a program,\nas with eval\n0 of 6 done", group=NC];
-  PC [label="A program changes\nitself\n0 of 5 done", group=PC];
+  PC [label="A program changes\nitself\n1 of 5 done", group=PC];
   OP [label="Options for the\nmachine code\n0 of 12 done", group=OP];
   K [label="Compiler\n6 of 8 done", group=K];
   N [label="No Julia\n4 of 6 done", group=N];
@@ -59,6 +59,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  PC1 [label="1 · probe with a\nsmall program", group=PC];
   LE3 [label="3 · documents", group=LE];
   LE2 [label="2 · program of\nthe agent", group=LE];
   LE1 [label="1 · test", group=LE];
@@ -190,8 +191,8 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  PC2 [label="2 · edit from\ninside\n(in work)", group=PC];
   NV3 [label="3 · namespaces\nin the store\n(in work)", group=NV];
-  PC1 [label="1 · probe with a\nsmall program\n(in work)", group=PC];
   E5 [label="5 · threads\n(designed, 1 of its\n8 parts in work)", group=E];
   GA2 [label="2 · count of the\nplaces, and the\nfirst (in work)", group=GA];
   TL2 [label="2 · jobs at\nGitHub\n(in use, proof runs)", group=TL];
@@ -263,7 +264,6 @@ digraph plan_map_progress {
   NC4 [label="4 · functions\nand types", group=NC];
   NC5 [label="5 · small store\nfor another\ncomputer", group=NC];
   NC6 [label="6 · the editor\nuses it", group=NC];
-  PC2 [label="2 · edit from\ninside", group=PC];
   PC3 [label="3 · ProjecturEd\nchanges how\nit draws", group=PC];
   PC4 [label="4 · tools of\nthe agent", group=PC];
   PC5 [label="5 · a prompt adds\na gradient", group=PC];
