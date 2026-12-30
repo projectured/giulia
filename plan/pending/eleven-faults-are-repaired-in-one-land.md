@@ -1,6 +1,6 @@
-# Ten faults of the night of 2026-12-30 are repaired in one land
+# Eleven faults are repaired in one land
 
-> **Status (2026-12-30):** the ten repairs are built and have their tests. The land waits for the branches before it. The user approved the repairs, the land and the push, with the conditions of section 1.
+> **Status (2026-12-30):** the repairs are built and have their tests. Ten are of the faults that the night of 2026-12-30 and the tests of the converted programs found, and one is of fault 100. The land waits for the branches before it. The user approved the repairs, the land and the push, with the conditions of section 1.
 
 ## 1. The words of the user
 
@@ -18,12 +18,15 @@
   It holds only for the functions of the language, with a type or a `Val` as an argument, and only while the program has the error. The user rejected way B (block only the calls that can be `Int`: the call does not say which
   type it has) and way C (leave this repair out: `registry[Int]` stays wrong with no message).
 
+- **2026-12-30, 10:36, "Lands: yes":** the repair of fault 100 of the session "Giulia restrictions" joins this land, with the same conditions and one push.
+
 ## 2. The faults
 
 Each repair is one commit with a test that fails without it.
 
 | Fault | What went wrong | The repair |
 |---|---|---|
+| 100 | a test behind `chosen = () -> open_it(Taker(2))` ended with "a fault in the server", because the edit counted no blocked function | the search for the functions that reach an error goes on through the code of a closure |
 | 345 | `one, other = pair` with `pair::Pair{<:Integer,Int}` gave `one` the type `<:Integer`, and the server ended with "the index 1 is outside" | `is_pair_type`: a pair with a limit in its braces gives its parts as a pair without all its types |
 | 352 | a test that ended because two methods fit and none wins did not run again when the function got a method that wins | `select_row` in `runtime/Machine.c` writes the selection into the record before it looks for the winner |
 | 353 | after a start of the server, a field that a struct got did not reach the open uses of its name: a correct program had an error | `update_field_structs!` asks for the uses in the store too |
@@ -41,6 +44,6 @@ Each repair is one commit with a test that fails without it.
 - [x] The 20 rounds of the random comparisons that found the faults in the night: 19 have no difference. `forms` 202612300008 has 2, and the base has the same two: `compare --names` calls a definition changed that
   the full answer calls bound. It is not one of the ten faults.
 - [x] The rule of 362 against `Base.morespecific` of stock Julia: 1,164 pairs of a union and a type, all equal.
-- [ ] The near files of the ten repairs together.
+- [ ] The near files of the eleven repairs together.
 - [ ] One seed on `main` with the branches before this land, all tests, and the exact measures against the record of `main`.
 - [ ] The number of the calls in the converted ProjecturEd and IDE that the repairs of 362 and 377 stop. A search in the text found none for 377.
