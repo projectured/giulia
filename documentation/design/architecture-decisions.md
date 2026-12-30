@@ -7537,6 +7537,8 @@ get_size((size = "text",))     # "text". With the type `Int` for the use, the ru
   `size` is an `Int`. With `Any`, the run process has to change the value, and it can not change `(value = 1,)` into `@NamedTuple{value}`: a program that runs before would end.
 - **Cost:** the run selects each operation with the result of a read. One round of a loop with `total = total + item.size + 1` needs 13 ns in place of 2.2 ns (stock Julia: 36 ns). With `item.size::Int` it needs 9 ns, because the read still makes a box, and with
   `item::Item` 2.2 ns, as before. A part of a tuple needs a box, so the read can take memory, and a method with `declares(makes_nothing)` needs `item::Item` too.
+- **A condition with a calculation is refused,** such as `requires(item.size * 2 < 10)` with an open `item`, and so is such a calculation in a method with `keeps(reads_only)`. The type of the fields was no proof there: the value can be a tuple whose part has an own
+  `*` that changes something. `item::Item`, `item.size::Int` and `item isa Item &&` are the ways out. No condition of the compiler, of the server or of the library needed a change.
 - **Rejected: the type of the fields, as [decision 164](#164-a-tuple-with-names-has-the-type-of-julia) had it,** "because a tuple is rare there and a field of a struct is not". The run then ends for a tuple with a part of another type, where Julia gives a value.
 - **Shown by:** "a use takes a part of each type, also when all fields with the name have one type" and "a read gives `Any` when a tuple with names can be the value, and else the type of the fields" and
   "a write into a value of the type `Any` has the type of the fields" in [OpenPartTest.jl](../../test/OpenPartTest.jl).

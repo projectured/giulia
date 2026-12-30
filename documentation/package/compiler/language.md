@@ -2233,6 +2233,8 @@ end
 - **A read gives `Any`** when the value can also be a tuple with names, as for `item` without a type, because a part of a tuple can have each type
   ([decision 336](../../design/architecture-decisions.md#336-a-read-of-a-field-gives-any-when-a-tuple-can-be-the-value)). Then the run selects each operation with the result, such as `item.size + 1`, and the read can take memory. In code that must be fast,
   and in a method with `declares(makes_nothing)`, write a type for the argument, as in `item::Item`. The type of the result, as in `item.size::Int`, helps less, because the read still makes a box.
+- **A condition can not compute with such a field.** `requires(item.size * 2 < 10)` is an error when the type of `item` is not known, as for each other open value: the run selects the method of `*`, and this method can change something. The same holds for
+  `provides(…)` and for a method with `keeps(reads_only)`, `keeps(no_outside_effect)` or `keeps(same_result)`. Write `item::Item`, `item.size::Int`, or `item isa Item &&` before the use.
 - **For each other type of the value,** such as an abstract type `Item` of the program or `Union{Label,Point}`, the result has the type that the fields with this name have, in the structs that the value can be. When these fields have
   two types, it is the same type as for a call that selects one of two methods with these results.
 - **When no struct of the program has the field,** a use whose value can have each type gets a warning, because a tuple with names can have the name

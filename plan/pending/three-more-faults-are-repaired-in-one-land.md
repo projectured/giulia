@@ -1,6 +1,6 @@
 # Three more faults are repaired in one land
 
-> **Status (2026-12-30):** the repairs of the faults 271, 354 and 252 are built and joined on the branch `later-repairs` above [the land of the faults of one night](the-faults-of-one-night-are-repaired-in-one-land.md), which goes first. The user
+> **Status (2026-12-30):** the repairs of the faults 271, 354 and 252 are built and joined on the branch `later-repairs` above [the land of the faults of one night](../done/the-faults-of-one-night-are-repaired-in-one-land.md), which goes first. The user
 > approved the land and the push, with the conditions of section 1.
 
 ## 1. The words of the user
