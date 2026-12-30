@@ -3,7 +3,7 @@
 > **Status (2026-12-24):** written after three answers of the owner, and approved by the owner on the same day, with the start of step 1. Section 2 says which decisions are the
 > owner's. All others are proposals of the assistant, and the owner approved them with the plan. Step 1, the probe, is done, and its four answers stand in section 5.1.
 > The owner started step 2 on 2026-12-25: "Yes, start step 2 of the Julia tests plan". It is done, and section 5.2 says what it built.
-> The owner approved step 3 on 2026-12-30: build it on a branch, and ask again before its land and its push. It is built, and section 5.3 says what it is. It is done when three nights gave a report.
+> The owner approved step 3 on 2026-12-30: build it on a branch, and ask again before its land and its push. The owner approved both on the same day. It is built, and section 5.3 says what it is. It is done when three nights gave a report.
 > Step 4 is not started, and it needs a word of the owner.
 
 ## 1. The goal
