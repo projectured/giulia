@@ -1562,7 +1562,7 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
         check_result!(checker, statement)
     elseif statement.kind == NODE_RETURN
         if length(statement.children) > 0
-            statement.children[1].type = find_call_type!(checker, statement.children[1])
+            keep_call_type!(statement.children[1], find_call_type!(checker, statement.children[1]))
         end
         if checker.is_request
             add_request_value!(checker, statement, NAME_NOTHING)
@@ -5046,9 +5046,9 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_DROP
         call = node.children[1]
         if is_shown_name(call.name)
-            call.type = find_print_method_type!(checker, call, find_argument_types!(checker, call))
+            keep_call_type!(call, find_print_method_type!(checker, call, find_argument_types!(checker, call)))
         else
-            call.type = find_call_type!(checker, call)
+            keep_call_type!(call, find_call_type!(checker, call))
         end
         return NAME_NOTHING
     elseif node.name == NAME_REPR
@@ -5115,12 +5115,12 @@ function find_show_type!(checker::FunctionChecker, node::Node)
     part = make_shown_part(checker, node.children[2], types[2])
     if part.kind == NODE_NONE || types[2] == NAME_BOOL || types[2] == NAME_FLOAT32
         call = make_inner_node(node, NODE_CALL, NAME_SHOW, node.children)
-        call.type = find_print_method_type!(checker, call, types)
+        keep_call_type!(call, find_print_method_type!(checker, call, types))
     else
         text = make_inner_node(node, NODE_CALL, NAME_STRING_CALL, [part])
         text.type = find_joined_text_type!(checker, text)
         call = make_inner_node(node, NODE_CALL, NAME_WRITE, [node.children[1], text])
-        call.type = find_selected_type!(checker, call, [types[1], NAME_STRING])
+        keep_call_type!(call, find_selected_type!(checker, call, [types[1], NAME_STRING]))
     end
     node.name = NAME_DROP
     node.children = [call]
@@ -5143,7 +5143,7 @@ function find_shown_error_type!(checker::FunctionChecker, node::Node)
         return NAME_NOTHING
     end
     call = make_inner_node(node, NODE_CALL, NAME_SHOWERROR, node.children)
-    call.type = find_print_method_type!(checker, call, types)
+    keep_call_type!(call, find_print_method_type!(checker, call, types))
     node.name = NAME_DROP
     node.children = [call]
     return NAME_NOTHING
@@ -5465,7 +5465,7 @@ function find_print_type!(checker::FunctionChecker, node::Node)
             push!(value_types, part_types[index])
         end
         call = make_inner_node(node, NODE_CALL, NAME_PRINT, values)
-        call.type = find_print_method_type!(checker, call, value_types)
+        keep_call_type!(call, find_print_method_type!(checker, call, value_types))
         node.name = NAME_DROP
         node.children = [call]
         return NAME_NOTHING
@@ -5477,7 +5477,7 @@ function find_print_type!(checker::FunctionChecker, node::Node)
         text = parts[1]
     end
     call = make_inner_node(node, NODE_CALL, NAME_WRITE, [node.children[1], text])
-    call.type = find_selected_type!(checker, call, [types[1], NAME_STRING])
+    keep_call_type!(call, find_selected_type!(checker, call, [types[1], NAME_STRING]))
     node.name = NAME_DROP
     node.children = [call]
     return NAME_NOTHING
@@ -5867,8 +5867,7 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
     if is_run && !check_tuple_selection!(checker, node, slot)
         return 0
     elseif is_run
-        call.type = find_select_type!(checker, call, slot)
-        return call.type
+        return keep_call_type!(call, find_select_type!(checker, call, slot))
     end
     value_types = Int[]
     for index in 1:length(written_types)

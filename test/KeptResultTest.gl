@@ -973,9 +973,9 @@ function test_edit_of_field_runs_only_its_uses()
                                 # A new field at the end and one before the others compile no function that finds the field by its name.
                                 TestedEdit(["set"], "struct Item\n    size::Int\n    weight::Int\n    height::Int\nend\nfunction make_item(size::Int)\n    return Item(size, 0, 0)\nend\n", "17 10 "),
                                 TestedEdit(["set"], "struct Item\n    depth::Int\n    size::Int\n    weight::Int\n    height::Int\nend\nfunction make_item(size::Int)\n    return Item(0, size, 0, 0)\nend\n", "17 10 "),
-                                # A new struct with such a field does nothing. When its field has another type, each `item.size` of an open type has the type `Any`.
+                                # A new struct with such a field does nothing, also when its field has another type: each `item.size` of an open type has the type `Any`.
                                 TestedEdit(["set"], "struct Same\n    size::Int\nend\n", "0 0 "),
-                                TestedEdit(["set"], "struct Wide\n    size::String\nend\n", "10 5 "),
+                                TestedEdit(["set"], "struct Wide\n    size::String\nend\n", "0 0 "),
                                 # A use that gets a known struct.
                                 TestedEdit(["set"], "function find_1(item::Item)\n    return item.size === 1\nend\n", "2 1 ")])
     end_test_server(server)
