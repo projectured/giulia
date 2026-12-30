@@ -366,6 +366,9 @@ function put_slot_name!(program::Program, slot::Int, tree::Node)
         object = 0                           # the name of the object can mean another value, of another struct, so no use has the number of the field
     end
     field = find_slot_name(names, slot)
+    if ask_shown_name(program, field) == ""
+        return false                         # an edit took the field away
+    end
     put_name!(tree.children[3], argument.name, field, get_number!(names, ask_shown_name(program, field)), object, struct_type)
     return true
 end

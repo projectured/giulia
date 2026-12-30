@@ -293,12 +293,12 @@ function find_given_variable(steps::Node)
     return 0
 end
 
-# Whether a part of a node, outside the closures in it, gives a variable a value. The name of a `catch` can be that of a variable of the function.
+# Whether a part of a node, outside the closures in it, gives a variable a value.
 function assigns_variable(node::Node)::Bool
-    if node.kind == NODE_ASSIGNMENT && node.children[1].kind != NODE_FIELD && node.children[1].kind != NODE_INDEX || node.kind == NODE_LET || node.kind == NODE_TRY && node.name != 0
+    if gives_variable(node) || node.kind == NODE_LET
         return true
     elseif node.kind == NODE_CLOSURE
-        return node.name != 0
+        return false
     end
     for child in node.children
         if length(child.children) > 0 && assigns_variable(child)
@@ -310,14 +310,16 @@ end
 
 # Give each variable that a node assigns its type of now from before.
 function return_assigned_types!(checker::FunctionChecker, node::Node, types::Vector{Int})
+    if gives_variable(node)
+        for name in list_given_names(checker.program.names, node)
+            variable = find_checked_variable(checker, name)
+            if variable != 0 && variable <= length(types)
+                checker.now_types[variable] = types[variable]
+            end
+        end
+    end
     if node.kind == NODE_CLOSURE
         return
-    end
-    for name in list_changed_names(checker.program.names, node)
-        variable = find_checked_variable(checker, name)
-        if variable != 0 && variable <= length(types)
-            checker.now_types[variable] = types[variable]
-        end
     end
     for child in node.children
         return_assigned_types!(checker, child, types)

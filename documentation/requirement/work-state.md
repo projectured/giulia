@@ -41,10 +41,10 @@ The places 1 to 12 landed on 2026-12-28 and 2026-12-29. After them came `cheaper
 | --- | --- | --- |
 | `open-arenas` | the smallest executable, the same with `--small`, the machine code of the compiler, and the compiler as a file | 6.2 %, 5.7 %, 2.6 % and 2.1 % |
 | `memory-joined` | the file `giulia`, the small run process that it carries, the seed, and the load of one more commit | 7.0 %, 5.9 %, 2.3 % and 3.4 % |
-| `values-of-a-try`, a part of `language-repairs` | the memory of a round of the compiler, and one of 16 small programs | 2.6 %, and 20 kB |
 | `merge-brings-reached-methods` | some merges in a program of 10,000 functions | up to 0.4 s |
 | `open-field-is-any`, a part of `language-repairs` | the read of a field of an open type in a loop | 13 ns in place of 2 ns. Julia needs 35 ns. |
 | `language-repairs` | the read of a field of an open type through a function with `@noinline` | 2.9 % more instructions |
+| `language-repairs` | the report of a failed test with 100 reads of a field of an open type | 9.6 % more instructions |
 | `open-field-names` | a loop over the names of the fields, and a small executable with such a loop | 33 % more instructions, and 1.2 % |
 
 ## The branches in work
@@ -69,7 +69,6 @@ The owner approved the work on these branches. Each land still needs its own wor
 | `program-changes-edit` | Giulia live program copy | step 2 of [a program changes itself](../../plan/pending/a-program-changes-itself.md): a program writes an edit into its store and changes to it | in work since 2026-12-30 with the word of the owner. It stands on `program-changes-probe`, whose code does not land. Its own land needs a new word. |
 | `matrix-of-the-library` | Giulia text and number | step 2 of [the matrices](../../plan/pending/a-matrix-is-a-type-of-the-library.md) | built. The owner chose the limit of 64 nodes for a read or a write that stands in its caller. Its land needs a word of the owner. |
 | `order-values` | Giulia ranges and lists | the order values of Julia, such as `Base.Order.Reverse` | in work: a sort is faster now, but an executable with a sort grows by about 175 kB. |
-| `caught-name-is-assigned` | Giulia adversarial | the repair of fault 405 | built: 3,200 random programs give the result of Julia, and 100 of them did not before. It stands on `language-repairs`, and its land needs a word of the owner. |
 | `short-unions` | Giulia server faults | a union with a type and a type below it means the shorter union, as in Julia. It repairs fault 342. | step 2 of 5 is built, but the load of the whole ProjecturEd needs too much memory, and the cause is not known yet. The owner approved the steps 2 to 5 on a branch. |
 | `choice-in-a-default` | Giulia team | the repair of fault 399 | built. Its land needs a word of the owner. |
 | `converted-tests` | Giulia bootstrap | the first land of the recorded programs | its programs are recorded again with the `main` of today. It is place 25. |
@@ -132,7 +131,6 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 265, 358 | in work by "Giulia ranges and lists" | its land |
 | 399 | `choice-in-a-default` | its land |
 | 401 | in work by "Giulia compatibility" | its land |
-| 405 | `caught-name-is-assigned` | its land |
 | 266, 388 | `abstract-vector-value` | its land |
 | 323 | `compiler-says-what-it-needs` | its land |
 | 107 | no branch | no land brings it: the repair changes only the server in Julia, so the fault stays open until that server is gone |
@@ -143,7 +141,6 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | Fault | What goes wrong | What shows it |
 | --- | --- | --- |
 | 342 | with `Round <: Shape`, `pick(::Union{Type{<:Shape},Type{Round}})` wins against `pick(::Type{<:Union{Round,String}})` for `pick(Circle)`, and Julia takes the other one. The cause: Julia leaves out a member of a union that is below another member. The owner chose the rule of Julia on 2026-12-30, and the repair is in work on `short-unions`. | a program from "Giulia server faults" |
-| 405 | `catch failure` in a loop or in another `try`, where `failure` has a value before it: a later read gives the old value, or an address of the memory as a number. ProjecturEd has no such place. | `VariableOfCatch.jl` |
 | 407 | a test whose process a function of C ends has a wrong outcome: `ccall(:exit, …)` with the number 0 counts as passed | a program from "Giulia server faults" |
 | 401 | `Some([1]) == Some([1])` is `false`, and Julia gives `true`: the library has no `==`, `isequal` and `hash` for `Some` | a call of one line from "Giulia compatibility" |
 | 380 | `Vector{<:Any} === Vector` is true, and Julia gives false. `==` is right. | a program from "Giulia memory profiler" |

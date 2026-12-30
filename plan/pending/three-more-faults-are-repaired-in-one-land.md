@@ -52,4 +52,4 @@ method of its own for these calls, and the compiler does not see yet that this m
 - [x] 6,000 random programs with calls of lists: no program is refused that ran before the repair of 252, and 558 more run. One gives another result than stock Julia, before the repair too (fault 384).
 - [ ] The 2,400 programs with default values: no program is refused that `main` runs.
 - [x] The large converted program loads with the errors and the warnings of `main`: 0 errors, 0 blocked calls, and 5,469 warnings that are equal line for line.
-- [ ] One new seed, all tests, and the exact measures against the record of `main`.
+- [x] One new seed, all tests, and the exact measures against the record of `main`. Done on 2026-12-30 in `language-repairs` with the seed d2cffb8e2. The land runs all tests on GitHub.
