@@ -50,7 +50,8 @@ process of its own. At most 8 run at the same time, and fewer with fewer cores o
 `/proc/<pid>/smaps_rollup`. A page that many processes share counts in each one only for its part, so a fork that only reads the memory of its parent
 adds little. A process that still uses the memory of its parent, because its own program did not start yet, adds nothing. The runner reads this file only for the processes of the test files, because one read takes about 0.4 ms. [Workers.jl](../../test/Workers.jl) starts the processes. When one reaches
 its limit, the answer says which test ran and in which lines. When the memory of the machine is
-full, the system ends a process. Such a file runs again when there is room, at most two more times. Each process has a group of its own for the processes that it starts, such as a server. This group ends
+full, the system ends a process with the signal 9, or a program that guards the memory, such as `earlyoom`, ends it with the signal 15. Such a file runs again when there is room, at most two more times, and
+the answer has a line for each try before: `the file ran again, because the try 1 ended with the signal 15, as a program that guards the memory does`. Each process has a group of its own for the processes that it starts, such as a server. This group ends
 with the file, and also when someone stops the command. A path in place of a name runs a file that is not a part of the tests, with all
 the helpers.
 
@@ -667,7 +668,7 @@ A random edit can miss what the kind compares: an edit that breaks the start fun
 table of the kinds in [run-comparisons.jl](../../test/run-comparisons.jl) can name a count and its least mean for a round, and the comparison does not pass with a smaller mean.
 
 The last line of a comparison has its memory: the most memory of a process, the number of processes at the same time, the least free memory of the machine, and how many processes
-the system ended. The system ends a process when the memory is full, and the command then runs it again, at most two times. So a number over 0 there says that the kind
+ended because the memory was full. The system or a program that guards the memory ends such a process, and the command then runs it again, at most two times. So a number over 0 there says that the kind
 needs fewer processes at the same time, also when no round has a fault. A runner of GitHub has 16 GB for up to 4 processes.
 
 Two rounds of `conditions` used 1,343 MB in a process, so a job with 5 GB is enough for a few rounds. But a random edit can make a test that fills the memory, and such a test has 4 GB before the run process

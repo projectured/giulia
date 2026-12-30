@@ -7,8 +7,8 @@ include("ProcessFolder.jl")
 const PROCESS_LIMIT = 8
 # A process needs about this much memory, so a machine with less free memory gets fewer processes.
 const MEMORY_OF_A_PROCESS = 2^30
-const WAIT_FOR_PLACE, WAIT_FOR_ROOM, INTERVAL = 2.0, 60.0, 0.02
-const SIGNAL_KILL, SIGNAL_SHOW = 9, 10
+const WAIT_FOR_PLACE, WAIT_FOR_ROOM, WAIT_AFTER_SIGNAL, INTERVAL = 2.0, 60.0, 10.0, 0.02
+const SIGNAL_KILL, SIGNAL_SHOW, SIGNAL_TERMINATE = 9, 10, 15
 const OUTPUT_LIMIT = 100 * 2^20
 # The start of the line that a process prints when it ended a piece of its work.
 const RESULT_MARK = "#result "
@@ -28,7 +28,7 @@ end
 How a job ended. `fault` is empty when the exit code is 0. `places` holds the lines that ran when the job reached its time limit or crashed, with
 the line of the last call first. `memory` is the most memory that the processes of the job had without files, in bytes. A page that they share
 counts one time. `instructions` is the count of the instructions in user mode of the processes of the job that ended before the job, or `nothing`
-when this machine can not count them. `tries` is how often the job ran, and all but `memory` is from the last time.
+when this machine can not count them. `old_faults` has the fault of each try before the last one, and all but `memory` is from the last try.
 """
 struct JobResult
     job::Job
@@ -38,10 +38,13 @@ struct JobResult
     time::Float64
     memory::Int
     instructions::Union{Int,Nothing}
-    tries::Int
+    old_faults::Vector{String}
 end
 
+# How a job ends when the memory of the machine is full: the system ends it, or a program that guards the memory, such as `earlyoom`. The runner itself never sends SIGTERM.
 const ENDED_BY_SYSTEM = "ended by the system, as it does when the memory is full"
+const ENDED_BY_GUARD = "ended with the signal $SIGNAL_TERMINATE, as a program that guards the memory does"
+const FAULTS_OF_FULL_MEMORY = (ENDED_BY_SYSTEM, ENDED_BY_GUARD)
 const ENDED_BY_TIME = "the time of all jobs ended"
 
 "The command that starts Julia with the packages of a project."
@@ -73,15 +76,15 @@ The time limit starts again after each piece of work that the process ended. Whe
 function run_job(job; limits...)
     result = try_job(job; limits...)
     for _ in 1:2
-        result.fault == ENDED_BY_SYSTEM || break
+        result.fault in FAULTS_OF_FULL_MEMORY || break
         timedwait(() -> Sys.free_memory() > 2 * result.memory, WAIT_FOR_ROOM)
-        result = try_job(job, result.tries + 1, result.memory; limits...)
+        result = try_job(job, [result.old_faults; result.fault], result.memory; limits...)
     end
     return result
 end
 
 "Run a job one time, and stop it at `end_time`. `memory` is the most memory that it had in the tries before."
-function try_job(job, tries = 1, memory = 0; time_limit, memory_limit, instruction_limit = typemax(Int), end_time = Inf)
+function try_job(job, old_faults = String[], memory = 0; time_limit, memory_limit, instruction_limit = typemax(Int), end_time = Inf)
     start, fault, output, pipe = time(), "", IOBuffer(), Pipe()
     start_of_piece = start
     memory_limit, instruction_limit = max(memory_limit, job.own_memory), max(instruction_limit, job.own_instructions)
@@ -92,13 +95,19 @@ function try_job(job, tries = 1, memory = 0; time_limit, memory_limit, instructi
     push!(GROUPS_OF_JOBS, group)
     close(pipe.in)
     counter = prepare_job_process(group)
+    # Julia prints the signal that ends it, with its own number, because a process that the job started can print one too. After a signal of another process, such as SIGTERM, it then runs the
+    # actions of `atexit`. One of them can end the process with an exit code. Or it needs a compile while the thread that runs it is in another compile, and then it waits without an end.
+    signal, time_of_signal, start_of_signal = 0, Inf, "[$group] signal "
     reading = @async for line in eachline(pipe; keep = true)
         write(output, line)
         startswith(line, RESULT_MARK) && (start_of_piece = time())
+        startswith(line, start_of_signal) && (signal = parse(Int, match(r"^\d+", chopprefix(line, start_of_signal)).match))
+        signal == 0 || (time_of_signal = time())
     end
     get_output() = String(take!(copy(output)))
     has_ended(seconds) = timedwait(() -> process_exited(process), seconds; pollint = INTERVAL) == :ok
     while !has_ended(0.1)
+        time() - time_of_signal > WAIT_AFTER_SIGNAL && break
         # A process can fill much memory in the time for which the table of the groups holds.
         memory = max(memory, get(get_memory_of_groups(), group, 0), something(read_memory(group), 0))
         if time() - start_of_piece > time_limit
@@ -119,11 +128,12 @@ function try_job(job, tries = 1, memory = 0; time_limit, memory_limit, instructi
     send_signal(group, SIGNAL_KILL)
     wait(process)
     delete!(GROUPS_OF_JOBS, group)
-    if isempty(fault) && !success(process)
-        fault = process.termsignal == 0 ? "failed" : process.termsignal == SIGNAL_KILL ? ENDED_BY_SYSTEM : "ended with the signal $(process.termsignal)"
-    end
     # A process that left its group can hold the pipe.
     timedwait(() -> istaskdone(reading), WAIT_FOR_PLACE; pollint = INTERVAL)
+    if isempty(fault) && !success(process)
+        signal == 0 && (signal = process.termsignal)
+        fault = signal == 0 ? "failed" : signal == SIGNAL_KILL ? ENDED_BY_SYSTEM : signal == SIGNAL_TERMINATE ? ENDED_BY_GUARD : "ended with the signal $signal"
+    end
     close(pipe)
     # A process of the group can still write a file until the signal ends it.
     timedwait(() -> remove_folder(folder), WAIT_FOR_PLACE; pollint = INTERVAL)
@@ -131,7 +141,7 @@ function try_job(job, tries = 1, memory = 0; time_limit, memory_limit, instructi
     if isempty(fault) && instructions !== nothing && instructions > instruction_limit
         fault = "over the limit of $(instruction_limit ÷ 10^9) G instructions"
     end
-    return JobResult(job, fault, isempty(fault) ? String[] : find_places(get_output()), get_output(), time() - start, memory, instructions, tries)
+    return JobResult(job, fault, isempty(fault) ? String[] : find_places(get_output()), get_output(), time() - start, memory, instructions, old_faults)
 end
 
 "The command of a job, behind a shell that stops itself first, so that `prepare_job_process` can prepare the process before the command runs in it."

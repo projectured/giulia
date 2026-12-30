@@ -248,7 +248,7 @@ function make_key₇₁₀₆(keys::Vector{K}, key::S)::K where {K, S}
     made = make_item(keys, key)
     if !isequal(made, key)
         type = K
-        throw(ArgumentError(string("the key is not a valid key for type ", type)))
+        throw(TypeError(Symbol("dict key"), "", type, key))
     end
     return made
 end
@@ -367,6 +367,10 @@ end
 
 # A key of another type than `T` is a `TypeError`, as in Julia, and the set stays as it was.
 function Base.push!(set::IdSet{T}, key::S)::IdSet{T} where {S, T}
+    if !(key isa T)
+        type = T
+        throw(TypeError(Symbol("dict key"), "", type, key))
+    end
     new_key = key::T
     if find_same_key(set.keys, set.index, key) == 0
         add_key!(set, new_key, make_object_hash(objectid(key)))
@@ -385,6 +389,35 @@ function Base.push!(set::Set{T}, key::S)::Set{T} where {S, T}
         set.keys[number] = new_key
     end
     return set
+end
+
+# Whether a set has a key. A key that it does not have goes into it, and the set is searched one time for both.
+function in!₉₆₅₀(key::S, set::Set{T})::Bool where {S, T}
+    new_key = make_item(set.keys, key)
+    key_hash = make_key_hash(hash(new_key))
+    if find_equal_key(set.keys, set.index, new_key, key_hash) != 0
+        return true
+    end
+    add_key!(set, new_key, key_hash)
+    return false
+end
+
+function in!₉₆₅₀(key::S, set::U)::Bool where {S, U<:AbstractSet}
+    if key in set
+        return true
+    end
+    push!(set, key)
+    return false
+end
+
+# The program expects `count` keys. Each list of a set grows by two times when it is full, so the hint changes nothing.
+function sizehint!₇₁₆₈(set::U, count::Int)::U where {U<:AbstractSet}
+    return set
+end
+
+# In Julia, the hint of an `IdSet` has no value.
+function sizehint!₇₁₆₈(set::IdSet{T}, count::Int)::Nothing where {T}
+    return nothing
 end
 
 # Take the key with a number out of a set.
@@ -501,6 +534,8 @@ end
 function copy_keys₇₁₁₆(set::U)::Set{T} where {T, U<:IndexedSet{T}}
     return Set(collect(set))
 end
+
+function union₇₁₁₇ end
 
 function union₇₁₁₇(first::U, items::I) where {U<:IndexedSet, I}
     return union!(copy_keys(first), items)
