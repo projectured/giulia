@@ -1233,7 +1233,16 @@ end
 function test_printer_keeps_a_method_of_the_type_array()
     made = "function Base.Array{T,2}(matrix::A) where {T, A<:AbstractMatrix}\n    return Array{T,2}(undef, size(matrix))\nend\n"
     text = print_text(made)
-    return text == "function Base.Array{T,2}(matrix::A) where {T, A<:AbstractMatrix}\n    return Matrix{T}(undef, size(matrix))\nend\n" && print_text(text) == text
+    if text != "function Base.Array{T,2}(matrix::A) where {T, A<:AbstractMatrix}\n    return Matrix{T}(undef, size(matrix))\nend\n" || print_text(text) != text
+        return false
+    end
+    for start in ["Base.Array{Int,2}(grid::Grid)", "Base.Array{T,1}(grid::Grid) where {T}", "Base.Array{T,N}(grid::Grid{T,N}) where {T, N}", "Base.Array(grid::Grid)"]
+        kept = combine_texts(["function ", start, "\n    return grid.items\nend\n"])
+        if print_text(kept) != kept
+            return false
+        end
+    end
+    return true
 end
 
 # A long signature with type parameters has a place for a new line, and no line is too long. Each test takes a part of the counts of
