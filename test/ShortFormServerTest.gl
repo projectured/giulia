@@ -1,0 +1,83 @@
+# The short forms of the language in the store, such as `area(box) = …` and `x += 1`: an edit from a short form to the long one, and back, changes the text and compiles nothing.
+
+# One definition with the short form and with the long one.
+struct FormPair
+    name::String     # the name of its function
+    short::String
+    long::String
+end
+
+function list_form_pairs()::Vector{FormPair}
+    return [FormPair("area", "area(box::Box)::Int = box.width * box.height", "function area(box::Box)::Int\n    return box.width * box.height\nend"),
+            FormPair("grow!", "function grow!(box::Box, sizes::Vector{Int})\n    box.width += 1\n    sizes[1] *= 2\n    return box\nend",
+                     "function grow!(box::Box, sizes::Vector{Int})\n    box.width = box.width + 1\n    sizes[1] = sizes[1] * 2\n    return box\nend"),
+            FormPair("is_small", "is_small(size::Int) = 0 < size <= 9", "function is_small(size::Int)\n    return 0 < size && size <= 9\nend"),
+            FormPair("is_other", "is_other(size::Int, other::Int) = size ≠ other", "is_other(size::Int, other::Int) = size != other"),
+            FormPair("count_pairs", "function count_pairs(count::Int)\n    total = 0\n    for i = 1:count, j = i:count\n        total += 1\n    end\n    return total\nend",
+                     "function count_pairs(count::Int)\n    total = 0\n    for i in 1:count\n        for j in i:count\n            total = total + 1\n        end\n    end\n    return total\nend"),
+            FormPair("use_numbers", "function use_numbers(x::Int)\n    return 2x + 3(x + 1) + 0x1f\nend", "function use_numbers(x::Int)\n    return 2 * x + 3 * (x + 1) + UInt8(31)\nend"),
+            FormPair("get_last", "@inline function get_last(items::Vector{Int})\n    @inbounds return items[end]\nend", "function get_last(items::Vector{Int})\n    return items[end]\nend"),
+            FormPair("half", "function half(x::Int)\n    requires(0 <= x <= 0x64)\n    return x ÷ 2\nend", "function half(x::Int)\n    requires(0 <= x && x <= UInt8(100))\n    return x ÷ 2\nend"),
+            FormPair("double", "\"\"\"\nTwo times a number.\n\"\"\"\ndouble(x::Int) = 2x", "double(x::Int) = 2x")]
+end
+
+const SHORT_FORM_TESTS = """
+    mutable struct Box
+        "How wide it is."
+        width::Int
+        height::Int
+    end
+    test_area() = area(Box(2, 3)) == 6
+    test_grow() = area(grow!(Box(2, 3), [1])) == 9
+    test_small() = is_small(9) && !is_small(10) && !is_small(0)
+    test_other() = is_other(1, 2)
+    test_pairs() = count_pairs(3) == 6
+    test_numbers() = use_numbers(1) == 39
+    test_last() = get_last([1, 2]) == 2
+    test_half() = half(9) == 4
+    test_double() = double(4) == 8
+    """
+
+function make_short_form_server()::TestServer
+    server = make_test_server()
+    texts = String[]
+    for pair in list_form_pairs()
+        push!(texts, pair.short)
+    end
+    push!(texts, SHORT_FORM_TESTS)
+    check_parts(change_good(server, "main", "set", String[], join_texts(texts, "\n")), ["\"passed\": 9"])
+    return server
+end
+
+# Check that an edit of the text compiles nothing and runs nothing, and that the program has the new text.
+function check_form_edit(server::TestServer, name::String, text::String)::Bool
+    check_text(show_edit_work(server, "set", String[], text), "0 0 ")
+    written = replace_text(replace_text(text, "\"", "\\\""), "\n", "\\n")
+    return check_parts(ask_server(server, ["show", "main", name]), [written])
+end
+
+function test_edit_of_form_compiles_nothing()
+    declares(outside_effect)
+    server = make_short_form_server()
+    for pair in list_form_pairs()
+        check_form_edit(server, pair.name, pair.long)
+        check_form_edit(server, pair.name, pair.short)
+    end
+    check_parts(ask_server(server, ["test", "main"]), ["\"passed\": 9"])
+    end_test_server(server)
+    return true
+end
+
+# All forms in one edit, and then another meaning of one of them.
+function test_edit_of_all_forms_compiles_nothing()
+    declares(outside_effect)
+    server = make_short_form_server()
+    texts = String[]
+    for pair in list_form_pairs()
+        push!(texts, pair.long)
+    end
+    check_text(show_edit_work(server, "set", String[], join_texts(texts, "\n")), "0 0 ")
+    check_text(show_edit_work(server, "set", String[], "is_small(size::Int) = 0 < size < 9"), "2 1 test_small")
+    end_test_server(server)
+    return true
+end

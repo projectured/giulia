@@ -216,6 +216,58 @@ function reset₇₂(event::Event)
     return nothing
 end
 
+# A count of permits. Julia calls it `Base.Semaphore`. At most `limit` tasks have a permit at a time, and `acquire` waits until one is free. Any task can give a
+# permit back with `release`.
+mutable struct Semaphore₉₆₁₆
+    limit₉₆₁₉::Int
+    taken₉₆₂₀::Int
+    freed₉₆₂₁::LockedCondition
+
+    function Semaphore₉₆₁₆(limit::Int)
+        if limit <= 0
+            throw(ArgumentError("Semaphore size must be > 0"))
+        end
+        return new(limit, 0, LockedCondition())
+    end
+end
+
+function acquire₉₆₁₇(semaphore::Semaphore)::Nothing
+    lock(semaphore.freed)
+    try
+        while semaphore.taken >= semaphore.limit
+            wait(semaphore.freed)
+        end
+        semaphore.taken = semaphore.taken + 1
+    finally
+        unlock(semaphore.freed)
+    end
+    return nothing
+end
+
+# Call a function while the task has a permit.
+function acquire₉₆₁₇(action::Function, semaphore::Semaphore)
+    acquire(semaphore)
+    try
+        return action()
+    finally
+        release(semaphore)
+    end
+end
+
+function release₉₆₁₈(semaphore::Semaphore)::Nothing
+    lock(semaphore.freed)
+    try
+        if semaphore.taken <= 0
+            error("release count must match acquire count")
+        end
+        semaphore.taken = semaphore.taken - 1
+        notify(semaphore.freed; all = false)
+    finally
+        unlock(semaphore.freed)
+    end
+    return nothing
+end
+
 # A timer ends the waits for it one time, or again and again with an interval. A task of its own wakes the others at each time. It waits for the first time from
 # the moment when the program makes the timer, so late timers come in the order of their times. The task that calls the function of the timer has a list of its
 # own, because it comes before each other task that waits.

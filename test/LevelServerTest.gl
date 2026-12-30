@@ -1,0 +1,1079 @@
+# What a run says when it ends by itself or by a check of level 2: the type of an exception, the reason of a broken declaration, the calls of tasks that wait for each
+# other, and the reports of such tests. A test also has a clock of its own. The level is that of the process of the test, which is 2; a request with
+# `--safety 1` or `--safety 0` has no check.
+
+# A server whose branch `main` has a program without an error.
+function make_level_server(program::String)::TestServer
+    server = make_test_server()
+    change_good(server, "main", "set", String[], program)
+    return server
+end
+
+# A whole server with the instance `first` of the program that these texts give, one edit after the other.
+function start_level_instance(texts::Vector{String})::TestServer
+    server = start_test_server()
+    for text in texts
+        change_good(server, "main", "set", String[], text)
+    end
+    ask_good(server, ["start", "main", "first"], "")
+    return server
+end
+
+function ask_tests(server::TestServer)::String
+    return ask_server(server, ["test", "main"])
+end
+
+function ask_tests_at_level(server::TestServer, level::String)::String
+    return ask_server(server, ["test", "main", "--safety", level])
+end
+
+function ask_report(server::TestServer, slot::String)::String
+    return ask_server(server, ["explain", "main", slot])
+end
+
+function ask_facts(server::TestServer, slot::String)::String
+    return ask_server(server, ["explain", "main", slot, "--facts"])
+end
+
+# The answer of a code that the instance `first` computes.
+function ask_level_instance(server::TestServer, code::String)::String
+    return ask_server(server, ["evaluate", "first", code])
+end
+
+# ------------------------------------------------------------------------------------------------ the exceptions of a stopped run
+
+const STOPPED_PROGRAM = """
+    struct NotFound <: Exception
+        key::String
+    end
+    function find_key(keys::Vector{String}, key::String)
+        requires(key != "bad")
+        for index in 1:length(keys)
+            if keys[index] == key
+                return index
+            end
+        end
+        throw(NotFound(key))
+    end
+    function test_thrown()
+        return find_key(["a"], "b") == 1
+    end
+    function test_number()::Bool
+        throw(7)
+    end
+    function test_domain()::Bool
+        throw(DomainError(3, "the domain"))
+    end
+    function test_index()
+        keys = ["a"]
+        return keys[find_key(["b", "a"], "a")] == "a"
+    end
+    function test_limit()
+        exponent = 30000
+        return 1.5^exponent > 1.0
+    end
+    function test_condition()
+        return find_key(["a"], "bad") == 1
+    end
+    mutable struct Cell
+        value::String
+        function Cell()
+            return new()
+        end
+    end
+    function test_field()
+        return Cell().value == "a"
+    end
+    """
+
+# The answer of a run that stopped names the type of its exception, its text and, for a broken condition or a field without a value, the method or the field.
+function test_exceptions_of_stopped_runs()
+    declares(outside_effect)
+    server = make_level_server(STOPPED_PROGRAM)
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_condition()\", \"outcome\": \"stopped\", \"exception\": \"ConditionError\", \"reason\": \"the caller broke `key != \\\"bad\\\"` of `find_key(Vector{String}, String)`\", \"calls\": [{\"method\": \"find_key(Vector{String}, String)\", \"expression\": \"requires(key != \\\"bad\\\")\"}, {\"method\": \"test_condition()\", \"expression\": \"find_key([\\\"a\\\"], \\\"bad\\\")\"}], \"used\": [\"find_key(Vector{String}, String)\", \"test_condition()\"]}, {\"test\": \"test_domain()\", \"outcome\": \"stopped\", \"exception\": \"DomainError\", \"reason\": \"DomainError(3, \\\"the domain\\\")\", \"calls\": [{\"method\": \"test_domain()\", \"expression\": \"throw(DomainError(3, \\\"the domain\\\"))\"}], \"used\": [\"test_domain()\"]}, {\"test\": \"test_field()\", \"outcome\": \"stopped\", \"exception\": \"UndefRefError\", \"reason\": \"the program reads the field `value` of Cell before its first write\", \"calls\": [{\"method\": \"test_field()\", \"expression\": \"Cell().value\"}], \"used\": [\"Cell()\", \"test_field()\"]}, {\"test\": \"test_index()\", \"outcome\": \"stopped\", \"exception\": \"BoundsError\", \"reason\": \"the index 2 is outside, the number of elements is 1\", \"calls\": [{\"method\": \"test_index()\", \"expression\": \"keys[find_key([\\\"b\\\", \\\"a\\\"], \\\"a\\\")]\"}], \"used\": [\"find_key(Vector{String}, String)\", \"test_index()\"]}, {\"test\": \"test_limit()\", \"outcome\": \"stopped\", \"reason\": \"the exponent 30000 of a float is outside of -4096 to 24576, where Julia computes the power with `log` and `exp`, which the language does not have\", \"used\": [\"test_limit()\"]}, {\"test\": \"test_number()\", \"outcome\": \"stopped\", \"exception\": \"Int\", \"reason\": \"7\", \"calls\": [{\"method\": \"test_number()\", \"expression\": \"throw(7)\"}], \"used\": [\"test_number()\"]}, {\"test\": \"test_thrown()\", \"outcome\": \"stopped\", \"exception\": \"NotFound\", \"reason\": \"NotFound(\\\"b\\\")\", \"calls\": [{\"method\": \"find_key(Vector{String}, String)\", \"expression\": \"throw(NotFound(key))\"}, {\"method\": \"test_thrown()\", \"expression\": \"find_key([\\\"a\\\"], \\\"b\\\")\"}], \"used\": [\"find_key(Vector{String}, String)\", \"test_thrown()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(ask_report(server, "test_thrown()"), "{\"test\": \"test_thrown()\", \"outcome\": \"stopped\", \"exception\": \"NotFound\", \"reason\": \"NotFound(\\\"b\\\")\", \"calls\": [{\"method\": \"find_key(Vector{String}, String)\", \"expression\": \"throw(NotFound(key))\"}, {\"method\": \"test_thrown()\", \"expression\": \"find_key([\\\"a\\\"], \\\"b\\\")\"}], \"passed_in\": null, \"ended\": {\"exception\": \"NotFound\", \"reason\": \"NotFound(\\\"b\\\")\", \"call\": \"find_key([\\\"a\\\"], \\\"b\\\")\", \"expression\": \"throw(NotFound(key))\", \"callers\": [{\"call\": \"test_thrown()\", \"expression\": \"find_key([\\\"a\\\"], \\\"b\\\")\"}]}, \"last_calls\": [{\"call\": \"find_key([\\\"a\\\"], \\\"b\\\")\", \"result\": null}]}\n")
+    end_test_server(server)
+    return true
+end
+
+# After new names of the type, the method and the field, the answers and the report have the new names.
+function test_exceptions_of_stopped_runs_after_new_names()
+    declares(outside_effect)
+    server = make_level_server(STOPPED_PROGRAM)
+    ask_tests(server)
+    change_good(server, "main", "rename", ["NotFound", "Missing"], "")
+    change_good(server, "main", "rename", ["find_key", "search_key"], "")
+    change_good(server, "main", "rename", ["Cell.value", "content"], "")
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_condition()\", \"outcome\": \"stopped\", \"exception\": \"ConditionError\", \"reason\": \"the caller broke `key != \\\"bad\\\"` of `search_key(Vector{String}, String)`\", \"calls\": [{\"method\": \"search_key(Vector{String}, String)\", \"expression\": \"requires(key != \\\"bad\\\")\"}, {\"method\": \"test_condition()\", \"expression\": \"search_key([\\\"a\\\"], \\\"bad\\\")\"}], \"used\": [\"search_key(Vector{String}, String)\", \"test_condition()\"]}, {\"test\": \"test_domain()\", \"outcome\": \"stopped\", \"exception\": \"DomainError\", \"reason\": \"DomainError(3, \\\"the domain\\\")\", \"calls\": [{\"method\": \"test_domain()\", \"expression\": \"throw(DomainError(3, \\\"the domain\\\"))\"}], \"used\": [\"test_domain()\"]}, {\"test\": \"test_field()\", \"outcome\": \"stopped\", \"exception\": \"UndefRefError\", \"reason\": \"the program reads the field `content` of Cell before its first write\", \"calls\": [{\"method\": \"test_field()\", \"expression\": \"Cell().content\"}], \"used\": [\"Cell()\", \"test_field()\"]}, {\"test\": \"test_index()\", \"outcome\": \"stopped\", \"exception\": \"BoundsError\", \"reason\": \"the index 2 is outside, the number of elements is 1\", \"calls\": [{\"method\": \"test_index()\", \"expression\": \"keys[search_key([\\\"b\\\", \\\"a\\\"], \\\"a\\\")]\"}], \"used\": [\"search_key(Vector{String}, String)\", \"test_index()\"]}, {\"test\": \"test_limit()\", \"outcome\": \"stopped\", \"reason\": \"the exponent 30000 of a float is outside of -4096 to 24576, where Julia computes the power with `log` and `exp`, which the language does not have\", \"used\": [\"test_limit()\"]}, {\"test\": \"test_number()\", \"outcome\": \"stopped\", \"exception\": \"Int\", \"reason\": \"7\", \"calls\": [{\"method\": \"test_number()\", \"expression\": \"throw(7)\"}], \"used\": [\"test_number()\"]}, {\"test\": \"test_thrown()\", \"outcome\": \"stopped\", \"exception\": \"Missing\", \"reason\": \"Missing(\\\"b\\\")\", \"calls\": [{\"method\": \"search_key(Vector{String}, String)\", \"expression\": \"throw(Missing(key))\"}, {\"method\": \"test_thrown()\", \"expression\": \"search_key([\\\"a\\\"], \\\"b\\\")\"}], \"used\": [\"search_key(Vector{String}, String)\", \"test_thrown()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": [\"test_field()\", \"test_thrown()\"]}\n")
+    check_text(ask_report(server, "test_thrown()"), "{\"test\": \"test_thrown()\", \"outcome\": \"stopped\", \"exception\": \"Missing\", \"reason\": \"Missing(\\\"b\\\")\", \"calls\": [{\"method\": \"search_key(Vector{String}, String)\", \"expression\": \"throw(Missing(key))\"}, {\"method\": \"test_thrown()\", \"expression\": \"search_key([\\\"a\\\"], \\\"b\\\")\"}], \"passed_in\": null, \"ended\": {\"exception\": \"Missing\", \"reason\": \"Missing(\\\"b\\\")\", \"call\": \"search_key([\\\"a\\\"], \\\"b\\\")\", \"expression\": \"throw(Missing(key))\", \"callers\": [{\"call\": \"test_thrown()\", \"expression\": \"search_key([\\\"a\\\"], \\\"b\\\")\"}]}, \"last_calls\": [{\"call\": \"search_key([\\\"a\\\"], \\\"b\\\")\", \"result\": null}]}\n")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ an effect outside of the program
+
+# A call with a value of an open type selects its method when the program runs. So the compiler can not say whether the callers have an effect outside of the program:
+# the declaration of `sum_sources` counts, and no test has an error.
+const EFFECT_PROGRAM = """
+    const LIBC = "libc.so.6"
+    abstract type Source end
+    struct Fixed <: Source
+        number::Int
+    end
+    struct Parent <: Source
+        scale::Int
+    end
+    function read_source(source::Fixed)
+        return source.number
+    end
+    function read_source(source::Parent)
+        return source.scale
+    end
+    function sum_sources(sources::Vector{Source})
+        declares(no_outside_effect)
+        sum = 0
+        for source in sources
+            sum = sum + read_source(source)
+        end
+        return sum
+    end
+    function read_same(source::Source)
+        declares(same_result)
+        return read_source(source)
+    end
+    function make_sources()
+        sources = Source[]
+        push!(sources, Fixed(3))
+        push!(sources, Parent(4))
+        return sources
+    end
+    function test_sum()
+        return sum_sources(make_sources()) == 7
+    end
+    function test_sources()
+        sources = make_sources()
+        return read_source(sources[1]) + read_source(sources[2]) == 7
+    end
+    """
+
+const WITH_EFFECT = "function read_source(source::Parent)\n    return Int(ccall((:getppid, LIBC), Int32, ())) * 0 + source.scale\nend"
+const EFFECT_DECLARED_TEST = "function test_sources()\n    declares(outside_effect)\n    sources = make_sources()\n    return read_source(sources[1]) + read_source(sources[2]) == 7\nend"
+
+# An edit gives a method a C function. No definition has an error, and each test stops at the C function: at the test, or at the method that declares `no_outside_effect`.
+function test_run_reaches_c_function()
+    declares(outside_effect)
+    server = make_level_server(EFFECT_PROGRAM)
+    check_text(ask_tests(server), "{\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(set_main(server, WITH_EFFECT), "{\"program\": 3, \"changes\": [{\"slot\": \"read_source(Parent)\", \"change\": \"changed\", \"result\": {\"old\": \"Int\", \"new\": \"Int\"}}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [{\"test\": \"test_sources()\", \"outcome\": \"stopped\", \"reason\": \"the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function `getppid`\", \"used\": [\"ccall((:getppid, LIBC))\", \"make_sources()\", \"open read_source(Fixed)\", \"open read_source(Parent)\", \"read_source(Fixed)\", \"read_source(Parent)\", \"select read_source(Source)\", \"test_sources()\"]}, {\"test\": \"test_sum()\", \"outcome\": \"stopped\", \"reason\": \"`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`\", \"used\": [\"ccall((:getppid, LIBC))\", \"make_sources()\", \"open read_source(Fixed)\", \"open read_source(Parent)\", \"read_source(Fixed)\", \"read_source(Parent)\", \"select read_source(Source)\", \"sum_sources(Vector{Source})\", \"test_sum()\"]}], \"blocked\": [], \"compiled_count\": 3, \"ran_count\": 2}}\n")
+    check_text(ask_tests(server), "{\"passed\": 0, \"can_be_old_count\": 2, \"problems\": [{\"test\": \"test_sources()\", \"outcome\": \"stopped\", \"reason\": \"the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function `getppid`\", \"can_be_old\": true, \"used\": [\"ccall((:getppid, LIBC))\", \"make_sources()\", \"open read_source(Fixed)\", \"open read_source(Parent)\", \"read_source(Fixed)\", \"read_source(Parent)\", \"select read_source(Source)\", \"test_sources()\"]}, {\"test\": \"test_sum()\", \"outcome\": \"stopped\", \"reason\": \"`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`\", \"can_be_old\": true, \"used\": [\"ccall((:getppid, LIBC))\", \"make_sources()\", \"open read_source(Fixed)\", \"open read_source(Parent)\", \"read_source(Fixed)\", \"read_source(Parent)\", \"select read_source(Source)\", \"sum_sources(Vector{Source})\", \"test_sum()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# The report of a test that did not change has the call and the expression where the run ended.
+function test_report_of_run_that_reaches_c_function()
+    declares(outside_effect)
+    server = make_level_server(EFFECT_PROGRAM)
+    change_good(server, "main", "set", String[], WITH_EFFECT)
+    check_text(ask_report(server, "test_sources()"), "{\"test\": \"test_sources()\", \"outcome\": \"stopped\", \"reason\": \"the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function `getppid`\", \"passed_in\": 2, \"first_difference\": {\"call\": \"read_source(Parent(4))\", \"before\": \"4\", \"now\": \"the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function `getppid`\", \"callers\": [{\"call\": \"test_sources()\", \"expression\": \"read_source(sources[2])\"}]}, \"ended\": {\"reason\": \"the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function `getppid`\", \"call\": \"read_source(Parent(4))\", \"expression\": \"ccall((:getppid, LIBC), Int32, ())\", \"callers\": [], \"more_callers\": 1}}\n")
+    check_text(ask_report(server, "test_sum()"), "{\"test\": \"test_sum()\", \"outcome\": \"stopped\", \"reason\": \"`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`\", \"passed_in\": 2, \"first_difference\": {\"call\": \"read_source(Parent(4))\", \"before\": \"4\", \"now\": \"`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`\", \"callers\": [{\"call\": \"sum_sources([Fixed(3), Parent(4)])\", \"expression\": \"read_source(source)\"}, {\"call\": \"test_sum()\", \"expression\": \"sum_sources(make_sources())\"}]}, \"ended\": {\"reason\": \"`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`\", \"call\": \"read_source(Parent(4))\", \"expression\": \"ccall((:getppid, LIBC), Int32, ())\", \"callers\": [], \"more_callers\": 2}}\n")
+    end_test_server(server)
+    return true
+end
+
+# The levels 1 and 0 have no check. A C function without the pure declaration can give something else each time, so the answer counts the kept results.
+function test_no_effect_check_at_levels_1_and_0()
+    declares(outside_effect)
+    server = make_level_server(EFFECT_PROGRAM)
+    change_good(server, "main", "set", String[], WITH_EFFECT)
+    check_text(ask_tests_at_level(server, "1"), "{\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": [\"ccall((:getppid, LIBC))\", \"sum_sources(Vector{Source})\", \"test_sources()\", \"test_sum()\"], \"ran\": [\"test_sources()\", \"test_sum()\"]}\n")
+    check_text(ask_tests_at_level(server, "1"), "{\"passed\": 2, \"can_be_old_count\": 2, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(ask_tests_at_level(server, "0"), "{\"passed\": 2, \"can_be_old_count\": 2, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# A new name of the method compiles nothing, and the next reason has it. A test that declares `outside_effect` has no check.
+function test_no_effect_check_for_declared_test()
+    declares(outside_effect)
+    server = make_level_server(EFFECT_PROGRAM)
+    change_good(server, "main", "set", String[], WITH_EFFECT)
+    ask_tests(server)
+    change_good(server, "main", "rename", ["sum_sources", "add_sources"], "")
+    check_text(ask_tests(server), "{\"passed\": 0, \"can_be_old_count\": 2, \"problems\": [{\"test\": \"test_sources()\", \"outcome\": \"stopped\", \"reason\": \"the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function `getppid`\", \"can_be_old\": true, \"used\": [\"ccall((:getppid, LIBC))\", \"make_sources()\", \"open read_source(Fixed)\", \"open read_source(Parent)\", \"read_source(Fixed)\", \"read_source(Parent)\", \"select read_source(Source)\", \"test_sources()\"]}, {\"test\": \"test_sum()\", \"outcome\": \"stopped\", \"reason\": \"`add_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`\", \"can_be_old\": true, \"used\": [\"add_sources(Vector{Source})\", \"ccall((:getppid, LIBC))\", \"make_sources()\", \"open read_source(Fixed)\", \"open read_source(Parent)\", \"read_source(Fixed)\", \"read_source(Parent)\", \"select read_source(Source)\", \"test_sum()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    change_good(server, "main", "set", String[], EFFECT_DECLARED_TEST)
+    check_text(ask_tests(server), "{\"passed\": 1, \"can_be_old_count\": 2, \"problems\": [{\"test\": \"test_sum()\", \"outcome\": \"stopped\", \"reason\": \"`add_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`\", \"can_be_old\": true, \"used\": [\"add_sources(Vector{Source})\", \"ccall((:getppid, LIBC))\", \"make_sources()\", \"open read_source(Fixed)\", \"open read_source(Parent)\", \"read_source(Fixed)\", \"read_source(Parent)\", \"select read_source(Source)\", \"test_sum()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# A run of a request checks the declarations of the methods, and a run that stopped leaves no declaration active for the next one.
+function test_request_checks_declared_effect()
+    declares(outside_effect)
+    server = start_level_instance([EFFECT_PROGRAM, WITH_EFFECT])
+    check_text(ask_level_instance(server, "sum_sources(make_sources())"), "{\"instance\": \"first\", \"program\": 3, \"outcome\": \"stopped\", \"reason\": \"`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`\", \"changed\": [], \"milliseconds\": 0}\n")
+    check_text(ask_level_instance(server, "read_same(Parent(4))"), "{\"instance\": \"first\", \"program\": 3, \"outcome\": \"stopped\", \"reason\": \"`read_same(Source)` declares `same_result`, and its run called the function `getppid`\", \"changed\": [], \"milliseconds\": 0}\n")
+    check_text(ask_level_instance(server, "read_source(make_sources()[2])"), "{\"instance\": \"first\", \"program\": 3, \"outcome\": \"passed\", \"value\": \"4\", \"type\": \"Int\", \"changed\": [], \"milliseconds\": 0}\n")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ the clock of a test
+
+const WAIT_PROGRAM = """
+    const LIBC = "libc.so.6"
+    function wait_long(seconds::Float64)
+        start = time()
+        tasks = [(@async sleep(seconds)), (@async sleep(2.0 * seconds))]
+        for task in tasks
+            wait(task)
+        end
+        return time() - start
+    end
+    function test_wait()
+        return wait_long(1.0e6) >= 2.0e6
+    end
+    function test_start()
+        return time() == 1.7672256e9
+    end
+    function test_system()
+        declares(outside_effect)
+        return time() > 1.78e9 && ccall((:getppid, LIBC), Int32, ()) != Int32(0)
+    end
+    """
+
+const RIGHT_START = "function test_start()\n    return time() == 1.7672256e9\nend"
+const RIGHT_START_DECLARED = "function test_start()\n    declares(outside_effect)\n    return time() == 1.7672256e9\nend"
+
+# A test has a clock of its own and keeps its result. One that declares the effect has a result that can be old.
+function test_clock_and_kept_results_of_tests()
+    declares(outside_effect)
+    server = make_level_server(WAIT_PROGRAM)
+    check_text(ask_tests(server), "{\"passed\": 3, \"can_be_old_count\": 1, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(ask_tests(server), "{\"passed\": 3, \"can_be_old_count\": 1, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(set_main(server, "function test_start()\n    return time() == 1.0\nend"), "{\"program\": 3, \"changes\": [{\"slot\": \"test_start()\", \"change\": \"changed\", \"result\": {\"old\": \"Bool\", \"new\": \"Bool\"}}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 2, \"can_be_old_count\": 1, \"problems\": [{\"test\": \"test_start()\", \"outcome\": \"failed\", \"signal\": 0, \"used\": [\"test_start()\"]}], \"blocked\": [], \"compiled_count\": 1, \"ran_count\": 1}}\n")
+    end_test_server(server)
+    return true
+end
+
+# A test that declares the effect has the clock of the system, so a long sleep passes the time limit.
+function test_test_that_sleeps_past_its_limit()
+    declares(outside_effect)
+    server = make_level_server(WAIT_PROGRAM)
+    check_parts(set_main(server, "function test_start()\n    declares(outside_effect)\n    sleep(3600)\n    return true\nend"), ["\"test\": \"test_start()\", \"outcome\": \"time_over\"", "\"passed\": 2, \"can_be_old_count\": 1"])
+    end_test_server(server)
+    return true
+end
+
+# The report runs the test again with the same clock.
+function test_report_runs_with_the_clock_of_test()
+    declares(outside_effect)
+    server = make_level_server(WAIT_PROGRAM)
+    change_good(server, "main", "set", String[], "function test_start()\n    return wait_long(5.0) == 1.0\nend")
+    check_text(ask_report(server, "test_start()"), "{\"test\": \"test_start()\", \"outcome\": \"failed\", \"passed_in\": 2, \"first_difference\": {\"call\": \"test_start()\", \"before\": \"true\", \"now\": \"the call gives way to another task\", \"callers\": []}, \"last_calls\": [{\"call\": \"wait_long(5.0)\", \"result\": \"10.000004053115845\"}]}\n")
+    end_test_server(server)
+    return true
+end
+
+# A result that the store keeps at a safety level does not hold for the same test with the declaration.
+function test_kept_clock_result_at_each_level()
+    declares(outside_effect)
+    server = make_level_server(WAIT_PROGRAM)
+    check_text(ask_tests_at_level(server, "0"), "{\"passed\": 3, \"problems\": [], \"blocked\": [], \"compiled\": [\"ccall((:getppid, LIBC))\", \"test_start()\", \"test_wait()\"], \"ran\": [\"test_start()\", \"test_system()\", \"test_wait()\"]}\n")
+    check_text(ask_tests_at_level(server, "1"), "{\"passed\": 3, \"can_be_old_count\": 1, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(ask_tests_at_level(server, "2"), "{\"passed\": 3, \"can_be_old_count\": 1, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    change_good(server, "main", "set", String[], RIGHT_START_DECLARED)
+    check_text(ask_tests_at_level(server, "0"), "{\"passed\": 2, \"can_be_old_count\": 2, \"problems\": [{\"test\": \"test_start()\", \"outcome\": \"failed\", \"signal\": 0, \"can_be_old\": true, \"used\": [\"test_start()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(ask_tests_at_level(server, "1"), "{\"passed\": 2, \"can_be_old_count\": 2, \"problems\": [{\"test\": \"test_start()\", \"outcome\": \"failed\", \"signal\": 0, \"can_be_old\": true, \"used\": [\"test_start()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(ask_tests_at_level(server, "2"), "{\"passed\": 2, \"can_be_old_count\": 2, \"problems\": [{\"test\": \"test_start()\", \"outcome\": \"failed\", \"signal\": 0, \"can_be_old\": true, \"used\": [\"test_start()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ reports with tasks and closures
+
+const OPEN_STEP_PROGRAM = """
+    function run_closure(count::Int)
+        add = value -> value + count
+        return add(1)
+    end
+    function run_task(count::Int)
+        tasks = [(@async count + 1), (@async sleep(count))]
+        for task in tasks
+            wait(task)
+        end
+        return count
+    end
+    function test_closure()
+        return true
+    end
+    function test_task()
+        return true
+    end
+    """
+
+# A test now reaches a closure or a task: the report has the first difference and the calls.
+function test_report_of_test_that_now_reaches_closure_or_task()
+    declares(outside_effect)
+    server = make_level_server(OPEN_STEP_PROGRAM)
+    change_good(server, "main", "set", String[], "function test_closure()\n    return run_closure(5) == 1\nend\nfunction test_task()\n    return run_task(5) == 1\nend\n")
+    check_text(ask_report(server, "test_closure()"), "{\"test\": \"test_closure()\", \"outcome\": \"failed\", \"passed_in\": 2, \"first_difference\": {\"call\": \"test_closure()\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\", \"callers\": []}, \"last_calls\": [{\"call\": \"run_closure(5)\", \"result\": \"6\"}]}\n")
+    check_text(ask_report(server, "test_task()"), "{\"test\": \"test_task()\", \"outcome\": \"failed\", \"passed_in\": 2, \"first_difference\": {\"call\": \"test_task()\", \"before\": \"true\", \"now\": \"the call gives way to another task\", \"callers\": []}, \"last_calls\": [{\"call\": \"run_task(5)\", \"result\": \"5\"}]}\n")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ an exception that a declaration does not name
+
+const THROWS_PROGRAM = """
+    struct NotFound <: Exception
+        place::Int
+    end
+    struct Refused <: Exception
+        reason::String
+    end
+    function find_part(values::Vector{Int}, index::Int)
+        if index > length(values)
+            throw(NotFound(index))
+        end
+        return values[index]
+    end
+    function get_half(values::Vector{Int}, index::Int)
+        declares(throws, NotFound)
+        return div(find_part(values, index), 2)
+    end
+    function test_half()
+        return get_half([8], 1) == 4
+    end
+    function test_missing()
+        try
+            return get_half([8], 2) == 0
+        catch
+            return true
+        end
+    end
+    """
+
+const THROWS_OTHERS = "function find_part(values::Vector{Int}, index::Int)\n    if index > length(values)\n        throw(Refused(\"no\"))\n    end\n    return values[index + 1]\nend"
+
+# An edit lets a method throw other exceptions. No definition has an error, no `catch` takes the broken declaration, and the run ends at the throw.
+function test_run_throws_undeclared_exception()
+    declares(outside_effect)
+    server = make_level_server(THROWS_PROGRAM)
+    check_text(ask_tests(server), "{\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(set_main(server, THROWS_OTHERS), "{\"program\": 3, \"changes\": [{\"slot\": \"find_part(Vector{Int}, Int)\", \"change\": \"changed\", \"result\": {\"old\": \"Int\", \"new\": \"Int\"}}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [{\"test\": \"test_half()\", \"outcome\": \"stopped\", \"reason\": \"`get_half(Vector{Int}, Int)` declares `throws, NotFound`, and its run threw `BoundsError`\", \"used\": [\"find_part(Vector{Int}, Int)\", \"get_half(Vector{Int}, Int)\", \"test_half()\"]}, {\"test\": \"test_missing()\", \"outcome\": \"stopped\", \"reason\": \"`get_half(Vector{Int}, Int)` declares `throws, NotFound`, and its run threw `Refused`\", \"used\": [\"find_part(Vector{Int}, Int)\", \"get_half(Vector{Int}, Int)\", \"test_missing()\"]}], \"blocked\": [], \"compiled_count\": 3, \"ran_count\": 2}}\n")
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_half()\", \"outcome\": \"stopped\", \"reason\": \"`get_half(Vector{Int}, Int)` declares `throws, NotFound`, and its run threw `BoundsError`\", \"used\": [\"find_part(Vector{Int}, Int)\", \"get_half(Vector{Int}, Int)\", \"test_half()\"]}, {\"test\": \"test_missing()\", \"outcome\": \"stopped\", \"reason\": \"`get_half(Vector{Int}, Int)` declares `throws, NotFound`, and its run threw `Refused`\", \"used\": [\"find_part(Vector{Int}, Int)\", \"get_half(Vector{Int}, Int)\", \"test_missing()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# The report has the call and the expression that threw.
+function test_report_of_undeclared_exception()
+    declares(outside_effect)
+    server = make_level_server(THROWS_PROGRAM)
+    change_good(server, "main", "set", String[], THROWS_OTHERS)
+    check_text(ask_report(server, "test_half()"), "{\"test\": \"test_half()\", \"outcome\": \"stopped\", \"reason\": \"`get_half(Vector{Int}, Int)` declares `throws, NotFound`, and its run threw `BoundsError`\", \"passed_in\": 2, \"first_difference\": {\"call\": \"find_part([8], 1)\", \"before\": \"8\", \"now\": \"`get_half(Vector{Int}, Int)` declares `throws, NotFound`, and its run threw `BoundsError`\", \"callers\": [{\"call\": \"get_half([8], 1)\", \"expression\": \"find_part(values, index)\"}, {\"call\": \"test_half()\", \"expression\": \"get_half([8], 1)\"}]}, \"ended\": {\"reason\": \"`get_half(Vector{Int}, Int)` declares `throws, NotFound`, and its run threw `BoundsError`\", \"call\": \"find_part([8], 1)\", \"expression\": \"values[index + 1]\", \"callers\": [], \"more_callers\": 2}}\n")
+    check_text(ask_report(server, "test_missing()"), "{\"test\": \"test_missing()\", \"outcome\": \"stopped\", \"reason\": \"`get_half(Vector{Int}, Int)` declares `throws, NotFound`, and its run threw `Refused`\", \"passed_in\": 2, \"first_difference\": {\"call\": \"find_part([8], 2)\", \"before\": \"NotFound(2)\", \"now\": \"`get_half(Vector{Int}, Int)` declares `throws, NotFound`, and its run threw `Refused`\", \"callers\": [{\"call\": \"get_half([8], 2)\", \"expression\": \"find_part(values, index)\"}, {\"call\": \"test_missing()\", \"expression\": \"get_half([8], 2)\"}]}, \"ended\": {\"reason\": \"`get_half(Vector{Int}, Int)` declares `throws, NotFound`, and its run threw `Refused`\", \"call\": \"find_part([8], 2)\", \"expression\": \"throw(Refused(\\\"no\\\"))\", \"callers\": [], \"more_callers\": 2}}\n")
+    end_test_server(server)
+    return true
+end
+
+# At the levels 1 and 0 the exception ends the one test, and the `catch` of the other one takes it.
+function test_no_throws_check_at_levels_1_and_0()
+    declares(outside_effect)
+    server = make_level_server(THROWS_PROGRAM)
+    change_good(server, "main", "set", String[], THROWS_OTHERS)
+    check_text(ask_tests_at_level(server, "1"), "{\"passed\": 1, \"problems\": [{\"test\": \"test_half()\", \"outcome\": \"stopped\", \"exception\": \"BoundsError\", \"reason\": \"the index 2 is outside, the number of elements is 1\", \"calls\": [{\"method\": \"find_part(Vector{Int}, Int)\", \"expression\": \"values[index + 1]\"}, {\"method\": \"get_half(Vector{Int}, Int)\", \"expression\": \"find_part(values, index)\"}, {\"method\": \"test_half()\", \"expression\": \"get_half([8], 1)\"}], \"used\": [\"find_part(Vector{Int}, Int)\", \"get_half(Vector{Int}, Int)\", \"test_half()\"]}], \"blocked\": [], \"compiled\": [\"get_half(Vector{Int}, Int)\", \"test_half()\", \"test_missing()\"], \"ran\": [\"test_half()\", \"test_missing()\"]}\n")
+    check_text(ask_tests_at_level(server, "0"), "{\"passed\": 1, \"problems\": [{\"test\": \"test_half()\", \"outcome\": \"stopped\", \"exception\": \"BoundsError\", \"reason\": \"the index 2 is outside, the number of elements is 1\", \"calls\": [{\"method\": \"find_part(Vector{Int}, Int)\", \"expression\": \"values[index + 1]\"}, {\"method\": \"get_half(Vector{Int}, Int)\", \"expression\": \"find_part(values, index)\"}, {\"method\": \"test_half()\", \"expression\": \"get_half([8], 1)\"}], \"used\": [\"find_part(Vector{Int}, Int)\", \"get_half(Vector{Int}, Int)\", \"test_half()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# New names compile nothing, and the next reasons have them.
+function test_new_names_in_reason_of_throws()
+    declares(outside_effect)
+    server = make_level_server(THROWS_PROGRAM)
+    change_good(server, "main", "set", String[], THROWS_OTHERS)
+    ask_tests(server)
+    change_good(server, "main", "rename", ["get_half", "take_half"], "")
+    change_good(server, "main", "rename", ["NotFound", "Missing"], "")
+    change_good(server, "main", "rename", ["Refused", "Rejected"], "")
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_half()\", \"outcome\": \"stopped\", \"reason\": \"`take_half(Vector{Int}, Int)` declares `throws, Missing`, and its run threw `BoundsError`\", \"used\": [\"find_part(Vector{Int}, Int)\", \"take_half(Vector{Int}, Int)\", \"test_half()\"]}, {\"test\": \"test_missing()\", \"outcome\": \"stopped\", \"reason\": \"`take_half(Vector{Int}, Int)` declares `throws, Missing`, and its run threw `Rejected`\", \"used\": [\"find_part(Vector{Int}, Int)\", \"take_half(Vector{Int}, Int)\", \"test_missing()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": [\"test_missing()\"]}\n")
+    end_test_server(server)
+    return true
+end
+
+# A run of a request checks the declared exceptions, and a run that stopped leaves no record for the next one.
+function test_request_checks_declared_exceptions()
+    declares(outside_effect)
+    server = start_level_instance([THROWS_PROGRAM, THROWS_OTHERS])
+    check_text(ask_level_instance(server, "get_half([8], 1)"), "{\"instance\": \"first\", \"program\": 3, \"outcome\": \"stopped\", \"reason\": \"`get_half(Vector{Int}, Int)` declares `throws, NotFound`, and its run threw `BoundsError`\", \"changed\": [], \"milliseconds\": 0}\n")
+    check_text(ask_level_instance(server, "find_part([8], 1)"), "{\"instance\": \"first\", \"program\": 3, \"outcome\": \"stopped\", \"exception\": \"BoundsError\", \"reason\": \"the index 2 is outside, the number of elements is 1\", \"calls\": [{\"method\": \"find_part(Vector{Int}, Int)\", \"expression\": \"values[index + 1]\"}], \"changed\": [], \"milliseconds\": 0}\n")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ a method that declares that it makes nothing
+
+const NOTHING_PROGRAM = """
+    abstract type Shape end
+    mutable struct Ring <: Shape
+        size::Int
+    end
+    mutable struct Box <: Shape
+        sides::Vector{Int}
+    end
+    function get_size(shape::Ring)
+        return shape.size
+    end
+    function get_size(shape::Box)
+        return shape.sides[1]
+    end
+    function read_size(shape::Shape)
+        declares(makes_nothing)
+        return get_size(shape)
+    end
+    function read_ring(ring::Ring)
+        return read_size(ring)
+    end
+    function test_box()
+        return read_size(Box([4])) == 4
+    end
+    function test_ring()
+        return read_ring(Ring(4)) == 4
+    end
+    """
+
+const SIZE_WITH_COPY = "function get_size(shape::Box)\n    return copy(shape.sides)[1]\nend"
+
+# An edit makes a value behind a `makes_nothing`. No definition has an error, and the test stops at the end of the method that declares.
+function test_run_makes_a_value_behind_makes_nothing()
+    declares(outside_effect)
+    server = make_level_server(NOTHING_PROGRAM)
+    check_text(ask_tests(server), "{\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(set_main(server, SIZE_WITH_COPY), "{\"program\": 3, \"changes\": [{\"slot\": \"get_size(Box)\", \"change\": \"changed\", \"result\": {\"old\": \"Int\", \"new\": \"Int\"}}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 1, \"problems\": [{\"test\": \"test_box()\", \"outcome\": \"stopped\", \"reason\": \"`read_size(Shape)` declares `makes_nothing`, and its run made a value\", \"used\": [\"get_size(Box)\", \"open get_size(Box)\", \"read_size(Shape)\", \"select get_size(Shape)\", \"test_box()\"]}], \"blocked\": [], \"compiled_count\": 2, \"ran_count\": 1}}\n")
+    check_text(ask_tests(server), "{\"passed\": 1, \"problems\": [{\"test\": \"test_box()\", \"outcome\": \"stopped\", \"reason\": \"`read_size(Shape)` declares `makes_nothing`, and its run made a value\", \"used\": [\"get_size(Box)\", \"open get_size(Box)\", \"read_size(Shape)\", \"select get_size(Shape)\", \"test_box()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(ask_report(server, "test_box()"), "{\"test\": \"test_box()\", \"outcome\": \"stopped\", \"reason\": \"`read_size(Shape)` declares `makes_nothing`, and its run made a value\", \"passed_in\": 2, \"first_difference\": null, \"note\": \"the two runs differ, and no changed function did it\", \"ended\": {\"reason\": \"`read_size(Shape)` declares `makes_nothing`, and its run made a value\", \"call\": \"read_size(Box([4]))\", \"expression\": \"get_size(shape)\", \"callers\": [{\"call\": \"test_box()\", \"expression\": \"read_size(Box([4]))\"}]}, \"last_calls\": [{\"call\": \"read_size(Box([4]))\", \"result\": null}]}\n")
+    end_test_server(server)
+    return true
+end
+
+# The levels 1 and 0 have no check.
+function test_no_makes_nothing_check_at_levels_1_and_0()
+    declares(outside_effect)
+    server = make_level_server(NOTHING_PROGRAM)
+    change_good(server, "main", "set", String[], SIZE_WITH_COPY)
+    check_text(ask_tests_at_level(server, "1"), "{\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": [\"read_ring(Ring)\", \"read_size(Shape)\", \"test_box()\", \"test_ring()\"], \"ran\": [\"test_box()\", \"test_ring()\"]}\n")
+    check_text(ask_tests_at_level(server, "0"), "{\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# A caller of the method that declares makes no value by this declaration, and `explain` says whose declaration it is.
+function test_facts_of_makes_nothing()
+    declares(outside_effect)
+    server = make_level_server(NOTHING_PROGRAM)
+    change_good(server, "main", "set", String[], SIZE_WITH_COPY)
+    check_text(ask_facts(server, "read_size"), "{\"methods\": [{\"method\": \"read_size(Shape)\", \"facts\": {\"reads_only\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}, {\"method\": \"select get_size(Shape)\", \"step\": \"selects its method when the program runs\"}]}, \"no_outside_effect\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}, {\"method\": \"select get_size(Shape)\", \"step\": \"selects its method when the program runs\"}]}, \"ends\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}, {\"method\": \"select get_size(Shape)\", \"step\": \"selects its method when the program runs\"}]}, \"same_result\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}, {\"method\": \"select get_size(Shape)\", \"step\": \"selects its method when the program runs\"}]}, \"throws_nothing\": {\"value\": \"unknown\", \"types\": [\"Any\"], \"cause\": [{\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}, {\"method\": \"select get_size(Shape)\", \"step\": \"selects its method when the program runs\"}]}, \"exact_types\": {\"value\": \"no\", \"cause\": [{\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"the call get_size(Shape) selects its method when the program runs\"}]}, \"makes_nothing\": {\"value\": \"yes\", \"from\": \"the declaration\", \"cause\": [{\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}, {\"method\": \"select get_size(Shape)\", \"step\": \"selects its method when the program runs\"}]}, \"keeps_nothing\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}, {\"method\": \"select get_size(Shape)\", \"step\": \"selects its method when the program runs\"}]}, \"fresh_result\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}, {\"method\": \"select get_size(Shape)\", \"step\": \"selects its method when the program runs\"}]}, \"call_depth\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}, {\"method\": \"select get_size(Shape)\", \"step\": \"selects its method when the program runs\"}]}, \"made_bytes\": {\"value\": 0, \"from\": \"the declaration\", \"cause\": [{\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}, {\"method\": \"select get_size(Shape)\", \"step\": \"selects its method when the program runs\"}]}}}]}\n")
+    check_text(ask_facts(server, "read_ring"), "{\"methods\": [{\"method\": \"read_ring(Ring)\", \"facts\": {\"reads_only\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"read_ring(Ring)\", \"line\": 2, \"step\": \"calls read_size(Shape)\"}, {\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}, {\"method\": \"select get_size(Shape)\", \"step\": \"selects its method when the program runs\"}]}, \"no_outside_effect\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"read_ring(Ring)\", \"line\": 2, \"step\": \"calls read_size(Shape)\"}, {\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}, {\"method\": \"select get_size(Shape)\", \"step\": \"selects its method when the program runs\"}]}, \"ends\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"read_ring(Ring)\", \"line\": 2, \"step\": \"calls read_size(Shape)\"}, {\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}, {\"method\": \"select get_size(Shape)\", \"step\": \"selects its method when the program runs\"}]}, \"same_result\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"read_ring(Ring)\", \"line\": 2, \"step\": \"calls read_size(Shape)\"}, {\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}, {\"method\": \"select get_size(Shape)\", \"step\": \"selects its method when the program runs\"}]}, \"throws_nothing\": {\"value\": \"unknown\", \"types\": [\"Any\"], \"cause\": [{\"method\": \"read_ring(Ring)\", \"line\": 2, \"step\": \"calls read_size(Shape)\"}, {\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}, {\"method\": \"select get_size(Shape)\", \"step\": \"selects its method when the program runs\"}]}, \"exact_types\": {\"value\": \"no\", \"cause\": [{\"method\": \"read_ring(Ring)\", \"line\": 2, \"step\": \"calls read_size(Shape)\"}, {\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"the call get_size(Shape) selects its method when the program runs\"}]}, \"makes_nothing\": {\"value\": \"yes\", \"from\": \"a promise in what the method calls\", \"cause\": [{\"method\": \"read_ring(Ring)\", \"line\": 2, \"step\": \"calls read_size(Shape)\"}, {\"method\": \"read_size(Shape)\", \"step\": \"declares `makes_nothing`\"}]}, \"keeps_nothing\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"read_ring(Ring)\", \"line\": 2, \"step\": \"calls read_size(Shape)\"}, {\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}, {\"method\": \"select get_size(Shape)\", \"step\": \"selects its method when the program runs\"}]}, \"fresh_result\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"read_ring(Ring)\", \"line\": 2, \"step\": \"calls read_size(Shape)\"}, {\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}, {\"method\": \"select get_size(Shape)\", \"step\": \"selects its method when the program runs\"}]}, \"call_depth\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"read_ring(Ring)\", \"line\": 2, \"step\": \"calls read_size(Shape)\"}, {\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}, {\"method\": \"select get_size(Shape)\", \"step\": \"selects its method when the program runs\"}]}, \"made_bytes\": {\"value\": 0, \"from\": \"a promise in what the method calls\", \"cause\": [{\"method\": \"read_ring(Ring)\", \"line\": 2, \"step\": \"calls read_size(Shape)\"}, {\"method\": \"read_size(Shape)\", \"step\": \"declares `makes_nothing`\"}]}}}]}\n")
+    end_test_server(server)
+    return true
+end
+
+# A run in the pages of an instance: each call that made a value ends its run, and the next one starts without this fault.
+function test_request_checks_makes_nothing()
+    declares(outside_effect)
+    server = start_level_instance([NOTHING_PROGRAM, SIZE_WITH_COPY])
+    check_text(ask_level_instance(server, "read_size(Box([4]))"), "{\"instance\": \"first\", \"program\": 3, \"outcome\": \"stopped\", \"reason\": \"`read_size(Shape)` declares `makes_nothing`, and its run made a value\", \"changed\": [], \"milliseconds\": 0}\n")
+    check_text(ask_level_instance(server, "read_ring(Ring(4))"), "{\"instance\": \"first\", \"program\": 3, \"outcome\": \"passed\", \"value\": \"4\", \"type\": \"Int\", \"changed\": [], \"milliseconds\": 0}\n")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ the bytes that a method declares
+
+# The first array grows in its place in a run that does not keep its history. The second one uses the places of the elements that it dropped. For the third one the run
+# process does the `push!`, and each number gets a box. `change` is added to the number of bytes of each declaration, and `wrong` to the result of each test. The program
+# of `change_numbers!` has a comment: after the drops, its array has room for all 16 places again, and only the last number needs more.
+function make_bytes_program(change::Int, wrong::Int)::String
+    return combine_texts([
+        "function add_numbers!(numbers::Vector{Int}, count::Int)::Int\n    declares(makes, bytes = 496 * length(numbers) + ", make_number_text(change), ")\n",
+        "    for number in 1:count\n        push!(numbers, number)\n    end\n    return length(numbers)\nend\n",
+        "function turn_numbers!(numbers::Vector{Int}, count::Int)::Int\n    declares(makes, bytes = ", make_number_text(128 + change), ")\n",
+        "    for number in 1:count\n        push!(numbers, popfirst!(numbers))\n    end\n    return numbers[1]\nend\n",
+        "# After the drops, the array has room for all 16 places again, and only the last number needs more.\n",
+        "function change_numbers!(numbers::Vector{Int}, count::Int)::Int\n    declares(makes, bytes = ", make_number_text(16 + 32 * 8 + change), ")\n",
+        "    for number in 1:count\n        popfirst!(numbers)\n    end\n    for number in 0:count\n        push!(numbers, number)\n    end\n    return length(numbers)\nend\n",
+        "function add_open!(numbers::Any, count::Int)::Int\n    declares(makes, bytes = ", make_number_text(496 + 19 * 16 + change), ")\n",
+        "    for number in 1:count\n        push!(numbers, number)\n    end\n    return count\nend\n",
+        "function use_turned(count::Int)::Int\n    return turn_numbers!([1, 2, 3, 4, 5, 6, 7, 8], count)\nend\n",
+        "function test_add()\n    return add_numbers!([1], 19) == ", make_number_text(20 + wrong), "\nend\n",
+        "function test_open()\n    return add_open!([1], 19) == ", make_number_text(19 + wrong), "\nend\n",
+        "function test_turn()\n    return use_turned(100) == ", make_number_text(5 + wrong), "\nend\n",
+        "function test_change()\n    return change_numbers!([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], 10) == ", make_number_text(17 + wrong), "\nend\n"])
+end
+
+const TURNED_CALL = "change_numbers!([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], 10)"
+
+# Each method makes exactly the bytes that it declares, so each test passes.
+function test_run_with_the_declared_bytes()
+    declares(outside_effect)
+    server = make_level_server(make_bytes_program(0, 0))
+    check_text(ask_tests(server), "{\"passed\": 4, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(ask_report(server, "test_add()"), "{\"test\": \"test_add()\", \"outcome\": \"passed\"}\n")
+    check_text(ask_report(server, "test_open()"), "{\"test\": \"test_open()\", \"outcome\": \"passed\"}\n")
+    check_text(ask_report(server, "test_turn()"), "{\"test\": \"test_turn()\", \"outcome\": \"passed\"}\n")
+    check_text(ask_report(server, "test_change()"), "{\"test\": \"test_change()\", \"outcome\": \"passed\"}\n")
+    end_test_server(server)
+    return true
+end
+
+# `explain` runs a test that failed again and keeps its history. A run with a history makes the same bytes, so no declaration breaks.
+function test_reports_of_wrong_results_with_the_declared_bytes()
+    declares(outside_effect)
+    server = make_level_server(make_bytes_program(0, 1))
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_add()\", \"outcome\": \"failed\", \"signal\": 0, \"used\": [\"add_numbers!(Vector{Int}, Int)\", \"test_add()\"]}, {\"test\": \"test_change()\", \"outcome\": \"failed\", \"signal\": 0, \"used\": [\"change_numbers!(Vector{Int}, Int)\", \"test_change()\"]}, {\"test\": \"test_open()\", \"outcome\": \"failed\", \"signal\": 0, \"used\": [\"add_open!(Any, Int)\", \"select push!(Any, Int)\", \"test_open()\"]}, {\"test\": \"test_turn()\", \"outcome\": \"failed\", \"signal\": 0, \"used\": [\"test_turn()\", \"turn_numbers!(Vector{Int}, Int)\", \"use_turned(Int)\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(ask_report(server, "test_add()"), "{\"test\": \"test_add()\", \"outcome\": \"failed\", \"passed_in\": null, \"last_calls\": [{\"call\": \"add_numbers!([1], 19)\", \"result\": \"20\"}]}\n")
+    check_text(ask_report(server, "test_open()"), "{\"test\": \"test_open()\", \"outcome\": \"failed\", \"passed_in\": null, \"last_calls\": [{\"call\": \"add_open!([1], 19)\", \"result\": \"19\"}]}\n")
+    end_test_server(server)
+    return true
+end
+
+# The same for the arrays that drop elements.
+function test_reports_of_wrong_results_with_dropped_elements()
+    declares(outside_effect)
+    server = make_level_server(make_bytes_program(0, 1))
+    check_text(ask_report(server, "test_turn()"), "{\"test\": \"test_turn()\", \"outcome\": \"failed\", \"passed_in\": null, \"last_calls\": [{\"call\": \"use_turned(100)\", \"result\": \"5\"}]}\n")
+    check_text(ask_report(server, "test_change()"), "{\"test\": \"test_change()\", \"outcome\": \"failed\", \"passed_in\": null, \"last_calls\": [{\"call\": \"change_numbers!([1, 2, 3, 4, 5, 6, 7, 8, … 8 more], 10)\", \"result\": \"17\"}]}\n")
+    end_test_server(server)
+    return true
+end
+
+# One byte less in each declaration stops each test.
+function test_run_makes_more_bytes_than_declared()
+    declares(outside_effect)
+    server = make_level_server(make_bytes_program(-1, 0))
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_add()\", \"outcome\": \"stopped\", \"reason\": \"`add_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `496 * length(numbers) + -1`\", \"used\": [\"add_numbers!(Vector{Int}, Int)\", \"test_add()\"]}, {\"test\": \"test_change()\", \"outcome\": \"stopped\", \"reason\": \"`change_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `271`\", \"used\": [\"change_numbers!(Vector{Int}, Int)\", \"test_change()\"]}, {\"test\": \"test_open()\", \"outcome\": \"stopped\", \"reason\": \"`add_open!(Any, Int)` declares `makes`, and its run made more bytes than `799`\", \"used\": [\"add_open!(Any, Int)\", \"select push!(Any, Int)\", \"test_open()\"]}, {\"test\": \"test_turn()\", \"outcome\": \"stopped\", \"reason\": \"`turn_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `127`\", \"used\": [\"test_turn()\", \"turn_numbers!(Vector{Int}, Int)\", \"use_turned(Int)\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(ask_report(server, "test_add()"), "{\"test\": \"test_add()\", \"outcome\": \"stopped\", \"reason\": \"`add_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `496 * length(numbers) + -1`\", \"passed_in\": null, \"ended\": {\"reason\": \"`add_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `496 * length(numbers) + -1`\", \"call\": \"add_numbers!([1, 1, 2, 3, 4, 5, 6, 7, … 12 more], 19)\", \"expression\": \"declares(makes, bytes = 496 * length(numbers) + -1)\", \"callers\": [{\"call\": \"test_add()\", \"expression\": \"add_numbers!([1], 19)\"}]}, \"last_calls\": [{\"call\": \"add_numbers!([1], 19)\", \"result\": null}]}\n")
+    check_text(ask_report(server, "test_open()"), "{\"test\": \"test_open()\", \"outcome\": \"stopped\", \"reason\": \"`add_open!(Any, Int)` declares `makes`, and its run made more bytes than `799`\", \"passed_in\": null, \"ended\": {\"reason\": \"`add_open!(Any, Int)` declares `makes`, and its run made more bytes than `799`\", \"call\": \"add_open!([1, 1, 2, 3, 4, 5, 6, 7, … 12 more], 19)\", \"expression\": \"push!(numbers, number)\", \"callers\": [{\"call\": \"test_open()\", \"expression\": \"add_open!([1], 19)\"}]}, \"last_calls\": [{\"call\": \"add_open!([1], 19)\", \"result\": null}]}\n")
+    end_test_server(server)
+    return true
+end
+
+# The reports of the arrays that drop elements have the reason of the run.
+function test_report_of_more_bytes_with_dropped_elements()
+    declares(outside_effect)
+    server = make_level_server(make_bytes_program(-1, 0))
+    check_text(ask_report(server, "test_turn()"), "{\"test\": \"test_turn()\", \"outcome\": \"stopped\", \"reason\": \"`turn_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `127`\", \"passed_in\": null, \"ended\": {\"reason\": \"`turn_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `127`\", \"call\": \"turn_numbers!([5, 6, 7, 8, 1, 2, 3, 4], 100)\", \"expression\": \"numbers[1]\", \"callers\": [{\"call\": \"use_turned(100)\", \"expression\": \"turn_numbers!([1, 2, 3, 4, 5, 6, 7, 8], count)\"}, {\"call\": \"test_turn()\", \"expression\": \"use_turned(100)\"}]}, \"last_calls\": [{\"call\": \"use_turned(100)\", \"result\": null}]}\n")
+    check_text(ask_report(server, "test_change()"), "{\"test\": \"test_change()\", \"outcome\": \"stopped\", \"reason\": \"`change_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `271`\", \"passed_in\": null, \"ended\": {\"reason\": \"`change_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `271`\", \"call\": \"change_numbers!([11, 12, 13, 14, 15, 16, 0, 1, … 9 more], 10)\", \"expression\": \"popfirst!(numbers)\", \"callers\": [{\"call\": \"test_change()\", \"expression\": \"change_numbers!([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], 10)\"}]}, \"last_calls\": [{\"call\": \"change_numbers!([1, 2, 3, 4, 5, 6, 7, 8, … 8 more], 10)\", \"result\": null}]}\n")
+    end_test_server(server)
+    return true
+end
+
+# A run in the pages of an instance counts the same bytes.
+function test_request_with_the_declared_bytes()
+    declares(outside_effect)
+    server = start_level_instance([make_bytes_program(0, 0)])
+    check_text(ask_level_instance(server, "add_numbers!([1], 19)"), "{\"instance\": \"first\", \"program\": 2, \"outcome\": \"passed\", \"value\": \"20\", \"type\": \"Int\", \"changed\": [], \"milliseconds\": 0}\n")
+    check_text(ask_level_instance(server, "add_open!([1], 19)"), "{\"instance\": \"first\", \"program\": 2, \"outcome\": \"passed\", \"value\": \"19\", \"type\": \"Int\", \"changed\": [], \"milliseconds\": 0}\n")
+    check_text(ask_level_instance(server, "use_turned(100)"), "{\"instance\": \"first\", \"program\": 2, \"outcome\": \"passed\", \"value\": \"5\", \"type\": \"Int\", \"changed\": [], \"milliseconds\": 0}\n")
+    check_text(ask_level_instance(server, TURNED_CALL), "{\"instance\": \"first\", \"program\": 2, \"outcome\": \"passed\", \"value\": \"17\", \"type\": \"Int\", \"changed\": [], \"milliseconds\": 0}\n")
+    end_test_server(server)
+    return true
+end
+
+# A run in the pages of an instance ends at one byte more than the declaration.
+function test_request_makes_more_bytes_than_declared()
+    declares(outside_effect)
+    server = start_level_instance([make_bytes_program(-1, 0)])
+    check_text(ask_level_instance(server, "add_numbers!([1], 19)"), "{\"instance\": \"first\", \"program\": 2, \"outcome\": \"stopped\", \"reason\": \"`add_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `496 * length(numbers) + -1`\", \"changed\": [], \"milliseconds\": 0}\n")
+    check_text(ask_level_instance(server, "add_open!([1], 19)"), "{\"instance\": \"first\", \"program\": 2, \"outcome\": \"stopped\", \"reason\": \"`add_open!(Any, Int)` declares `makes`, and its run made more bytes than `799`\", \"changed\": [], \"milliseconds\": 0}\n")
+    check_text(ask_level_instance(server, "use_turned(100)"), "{\"instance\": \"first\", \"program\": 2, \"outcome\": \"stopped\", \"reason\": \"`turn_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `127`\", \"changed\": [], \"milliseconds\": 0}\n")
+    check_text(ask_level_instance(server, TURNED_CALL), "{\"instance\": \"first\", \"program\": 2, \"outcome\": \"stopped\", \"reason\": \"`change_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `271`\", \"changed\": [], \"milliseconds\": 0}\n")
+    end_test_server(server)
+    return true
+end
+
+# A caller reads a declared number, and `explain` says whose declaration it is. It can not read an expression of the arguments.
+function test_facts_of_declared_bytes()
+    declares(outside_effect)
+    server = make_level_server(make_bytes_program(-1, 0))
+    check_text(ask_facts(server, "turn_numbers!"), "{\"methods\": [{\"method\": \"turn_numbers!(Vector{Int}, Int)\", \"facts\": {\"reads_only\": {\"value\": \"no\", \"changes\": [\"numbers\"], \"cause\": [{\"method\": \"turn_numbers!(Vector{Int}, Int)\", \"line\": 4, \"step\": \"`popfirst!` changes a value\"}]}, \"no_outside_effect\": {\"value\": \"yes\"}, \"ends\": {\"value\": \"yes\"}, \"same_result\": {\"value\": \"yes\"}, \"throws_nothing\": {\"value\": \"unknown\", \"types\": [\"ArgumentError\", \"BoundsError\"], \"cause\": [{\"method\": \"turn_numbers!(Vector{Int}, Int)\", \"line\": 4, \"step\": \"can throw `ArgumentError`\"}]}, \"exact_types\": {\"value\": \"yes\"}, \"makes_nothing\": {\"value\": \"no\", \"cause\": [{\"method\": \"turn_numbers!(Vector{Int}, Int)\", \"line\": 4, \"step\": \"makes a value of the type `Vector{Int}`\"}]}, \"keeps_nothing\": {\"value\": \"yes\"}, \"fresh_result\": {\"value\": \"yes\"}, \"call_depth\": {\"value\": 1}, \"made_bytes\": {\"value\": 127, \"from\": \"the declaration\", \"cause\": [{\"method\": \"turn_numbers!(Vector{Int}, Int)\", \"line\": 4, \"step\": \"makes a value of the type `Vector{Int}`, in a loop\"}]}}}]}\n")
+    check_text(ask_facts(server, "use_turned"), "{\"methods\": [{\"method\": \"use_turned(Int)\", \"facts\": {\"reads_only\": {\"value\": \"yes\"}, \"no_outside_effect\": {\"value\": \"yes\"}, \"ends\": {\"value\": \"yes\"}, \"same_result\": {\"value\": \"yes\"}, \"throws_nothing\": {\"value\": \"unknown\", \"types\": [\"ArgumentError\", \"BoundsError\"], \"cause\": [{\"method\": \"use_turned(Int)\", \"line\": 2, \"step\": \"calls turn_numbers!(Vector{Int}, Int)\"}, {\"method\": \"turn_numbers!(Vector{Int}, Int)\", \"line\": 4, \"step\": \"can throw `ArgumentError`\"}]}, \"exact_types\": {\"value\": \"yes\"}, \"makes_nothing\": {\"value\": \"no\", \"cause\": [{\"method\": \"use_turned(Int)\", \"line\": 2, \"step\": \"makes a value of the type `Vector{Int}`\"}]}, \"keeps_nothing\": {\"value\": \"yes\"}, \"fresh_result\": {\"value\": \"yes\"}, \"call_depth\": {\"value\": 2, \"cause\": [{\"method\": \"use_turned(Int)\", \"line\": 2, \"step\": \"calls turn_numbers!(Vector{Int}, Int)\"}]}, \"made_bytes\": {\"value\": 239, \"from\": \"a promise in what the method calls\", \"cause\": [{\"method\": \"use_turned(Int)\", \"line\": 2, \"step\": \"calls turn_numbers!(Vector{Int}, Int)\"}, {\"method\": \"turn_numbers!(Vector{Int}, Int)\", \"step\": \"declares `makes`\"}]}}}]}\n")
+    check_text(ask_facts(server, "test_add"), "{\"methods\": [{\"method\": \"test_add()\", \"facts\": {\"reads_only\": {\"value\": \"yes\"}, \"no_outside_effect\": {\"value\": \"yes\"}, \"ends\": {\"value\": \"yes\"}, \"same_result\": {\"value\": \"yes\"}, \"throws_nothing\": {\"value\": \"yes\"}, \"exact_types\": {\"value\": \"yes\"}, \"makes_nothing\": {\"value\": \"no\", \"cause\": [{\"method\": \"test_add()\", \"line\": 2, \"step\": \"makes a value of the type `Vector{Int}`\"}]}, \"keeps_nothing\": {\"value\": \"yes\"}, \"fresh_result\": {\"value\": \"yes\"}, \"call_depth\": {\"value\": 2, \"cause\": [{\"method\": \"test_add()\", \"line\": 2, \"step\": \"calls add_numbers!(Vector{Int}, Int)\"}]}, \"made_bytes\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"test_add()\", \"line\": 2, \"step\": \"calls add_numbers!(Vector{Int}, Int)\"}, {\"method\": \"add_numbers!(Vector{Int}, Int)\", \"step\": \"declares `makes` with bytes that depend on its arguments\"}]}}}]}\n")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ what a method declares to change
+
+# A call with a value of an open type selects its method when the program runs. So the compiler can not say what `sum_sources` changes: its declaration counts, and no
+# method has an error.
+const CHANGES_PROGRAM = """
+    abstract type Source end
+    mutable struct Fixed <: Source
+        number::Int
+    end
+    mutable struct Used <: Source
+        number::Int
+        uses::Int
+    end
+    function read_source(source::Fixed)
+        return source.number
+    end
+    function read_source(source::Used)
+        return source.number
+    end
+    function sum_sources(sources::Vector{Source})
+        declares(reads_only)
+        sum = 0
+        for source in sources
+            sum = sum + read_source(source)
+        end
+        return sum
+    end
+    function make_sources()
+        sources = Source[]
+        push!(sources, Fixed(3))
+        push!(sources, Used(4, 0))
+        return sources
+    end
+    function test_sum()
+        return sum_sources(make_sources()) == 7
+    end
+    """
+
+const WITH_WRITE = "function read_source(source::Used)\n    source.uses = source.uses + 1\n    return source.number\nend"
+const WITH_SEARCH = "function read_source(source::Used)\n    GC.gc()\n    return source.number\nend"
+const WITH_FIELD = "function add_sources(sources::Vector{Source})\n    declares(writes, Used.uses)\n    sum = 0\n    for source in sources\n        sum = sum + read_source(source)\n    end\n    return sum\nend"
+
+# An edit lets a method change its argument. No definition has an error, and the test stops at the end of the method that declares.
+function test_run_writes_more_than_declared()
+    declares(outside_effect)
+    server = make_level_server(CHANGES_PROGRAM)
+    check_text(ask_tests(server), "{\"passed\": 1, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(set_main(server, WITH_WRITE), "{\"program\": 3, \"changes\": [{\"slot\": \"read_source(Used)\", \"change\": \"changed\", \"result\": {\"old\": \"Int\", \"new\": \"Int\"}}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [{\"test\": \"test_sum()\", \"outcome\": \"stopped\", \"reason\": \"`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the argument `sources`\", \"used\": [\"make_sources()\", \"open read_source(Fixed)\", \"open read_source(Used)\", \"read_source(Fixed)\", \"read_source(Used)\", \"select read_source(Source)\", \"sum_sources(Vector{Source})\", \"test_sum()\"]}], \"blocked\": [], \"compiled_count\": 2, \"ran_count\": 1}}\n")
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_sum()\", \"outcome\": \"stopped\", \"reason\": \"`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the argument `sources`\", \"used\": [\"make_sources()\", \"open read_source(Fixed)\", \"open read_source(Used)\", \"read_source(Fixed)\", \"read_source(Used)\", \"select read_source(Source)\", \"sum_sources(Vector{Source})\", \"test_sum()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(ask_report(server, "test_sum()"), "{\"test\": \"test_sum()\", \"outcome\": \"stopped\", \"reason\": \"`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the argument `sources`\", \"passed_in\": 2, \"first_difference\": {\"call\": \"read_source(Used(4, 0))\", \"place\": \"source.uses\", \"before\": \"0\", \"now\": \"1\", \"callers\": [{\"call\": \"sum_sources([Fixed(3), Used(4, 0)])\", \"expression\": \"read_source(source)\"}, {\"call\": \"test_sum()\", \"expression\": \"sum_sources(make_sources())\"}]}, \"ended\": {\"reason\": \"`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the argument `sources`\", \"call\": \"sum_sources([Fixed(3), Used(4, 1)])\", \"expression\": \"declares(reads_only)\", \"callers\": [{\"call\": \"test_sum()\", \"expression\": \"sum_sources(make_sources())\"}]}}\n")
+    end_test_server(server)
+    return true
+end
+
+const WITH_OTHER_FIELD_WRITE = "function sum_sources(sources::Vector{Source})\n    declares(writes, Used.uses)\n    sum = 0\n    for source in sources\n        sum = sum + read_source(source)\n    end\n    return sum\nend\nfunction read_source(source::Used)\n    source.number = source.number + 0\n    source.number = source.number + 1\n    return source.number - 1\nend"
+
+# A method that declares the field which it writes has a fault when its run changes another field.
+function test_run_writes_a_field_that_declaration_does_not_name()
+    declares(outside_effect)
+    server = make_level_server(CHANGES_PROGRAM)
+    check_text(set_main(server, WITH_OTHER_FIELD_WRITE), "{\"program\": 3, \"changes\": [{\"slot\": \"read_source(Used)\", \"change\": \"changed\", \"result\": {\"old\": \"Int\", \"new\": \"Int\"}}, {\"slot\": \"sum_sources(Vector{Source})\", \"change\": \"changed\", \"result\": {\"old\": \"Int\", \"new\": \"Int\"}}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [{\"test\": \"test_sum()\", \"outcome\": \"stopped\", \"reason\": \"`sum_sources(Vector{Source})` declares `writes`, and its run changed the argument `sources` at a place that the declaration does not name\", \"used\": [\"make_sources()\", \"open read_source(Fixed)\", \"open read_source(Used)\", \"read_source(Fixed)\", \"read_source(Used)\", \"select read_source(Source)\", \"sum_sources(Vector{Source})\", \"test_sum()\"]}], \"blocked\": [], \"compiled_count\": 3, \"ran_count\": 1}}\n")
+    end_test_server(server)
+    return true
+end
+
+# A search for free memory changes the memory of the run.
+function test_run_changes_memory_behind_reads_only()
+    declares(outside_effect)
+    server = make_level_server(CHANGES_PROGRAM)
+    check_text(set_main(server, WITH_SEARCH), "{\"program\": 3, \"changes\": [{\"slot\": \"read_source(Used)\", \"change\": \"changed\", \"result\": {\"old\": \"Int\", \"new\": \"Int\"}}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [{\"test\": \"test_sum()\", \"outcome\": \"stopped\", \"reason\": \"`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the memory of the run with `GC.gc`\", \"used\": [\"make_sources()\", \"open read_source(Fixed)\", \"open read_source(Used)\", \"read_source(Fixed)\", \"read_source(Used)\", \"select read_source(Source)\", \"sum_sources(Vector{Source})\", \"test_sum()\"]}], \"blocked\": [], \"compiled_count\": 2, \"ran_count\": 1}}\n")
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_sum()\", \"outcome\": \"stopped\", \"reason\": \"`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the memory of the run with `GC.gc`\", \"used\": [\"make_sources()\", \"open read_source(Fixed)\", \"open read_source(Used)\", \"read_source(Fixed)\", \"read_source(Used)\", \"select read_source(Source)\", \"sum_sources(Vector{Source})\", \"test_sum()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# The levels 1 and 0 have no check.
+function test_no_changes_check_at_levels_1_and_0()
+    declares(outside_effect)
+    server = make_level_server(CHANGES_PROGRAM)
+    change_good(server, "main", "set", String[], WITH_SEARCH)
+    check_text(ask_tests_at_level(server, "1"), "{\"passed\": 1, \"problems\": [], \"blocked\": [], \"compiled\": [\"sum_sources(Vector{Source})\", \"test_sum()\"], \"ran\": [\"test_sum()\"]}\n")
+    check_text(ask_tests_at_level(server, "0"), "{\"passed\": 1, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# A new name compiles nothing, and the next reason has it. A method that declares the field which the run changes has no fault.
+function test_new_name_in_reason_of_changes()
+    declares(outside_effect)
+    server = make_level_server(CHANGES_PROGRAM)
+    change_good(server, "main", "set", String[], WITH_SEARCH)
+    ask_tests(server)
+    change_good(server, "main", "rename", ["sum_sources", "add_sources"], "")
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_sum()\", \"outcome\": \"stopped\", \"reason\": \"`add_sources(Vector{Source})` declares `reads_only`, and its run changed the memory of the run with `GC.gc`\", \"used\": [\"add_sources(Vector{Source})\", \"make_sources()\", \"open read_source(Fixed)\", \"open read_source(Used)\", \"read_source(Fixed)\", \"read_source(Used)\", \"select read_source(Source)\", \"test_sum()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    change_good(server, "main", "set", String[], WITH_WRITE)
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_sum()\", \"outcome\": \"stopped\", \"reason\": \"`add_sources(Vector{Source})` declares `reads_only`, and its run changed the argument `sources`\", \"used\": [\"add_sources(Vector{Source})\", \"make_sources()\", \"open read_source(Fixed)\", \"open read_source(Used)\", \"read_source(Fixed)\", \"read_source(Used)\", \"select read_source(Source)\", \"test_sum()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    change_good(server, "main", "set", String[], WITH_FIELD)
+    check_text(ask_tests(server), "{\"passed\": 1, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# A run of a request checks what a method declares to change, and a run that stopped leaves no declaration active for the next one.
+function test_request_checks_declared_changes()
+    declares(outside_effect)
+    server = start_level_instance([CHANGES_PROGRAM, WITH_SEARCH])
+    check_text(ask_level_instance(server, "sum_sources(make_sources())"), "{\"instance\": \"first\", \"program\": 3, \"outcome\": \"stopped\", \"reason\": \"`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the memory of the run with `GC.gc`\", \"changed\": [], \"milliseconds\": 0}\n")
+    check_text(ask_level_instance(server, "read_source(make_sources()[2])"), "{\"instance\": \"first\", \"program\": 3, \"outcome\": \"passed\", \"value\": \"4\", \"type\": \"Int\", \"changed\": [], \"milliseconds\": 0}\n")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ the measures of methods and loops
+
+# A method with a measure. `first` and `second` call each other, and both have a measure. One measure cuts the cycle of `is_even` and `is_odd`.
+function make_count_up(measure::String)::String
+    return combine_texts(["function count_up(depth::Int, limit::Int)::Int\n    declares(ends, measure = ", measure,
+                          ")\n    if depth >= limit\n        return 0\n    end\n    return 1 + count_up(depth + 1, limit)\nend"])
+end
+
+function make_is_even(measure::String)::String
+    return combine_texts(["function is_even(number::Int)::Bool\n    declares(ends, measure = ", measure,
+                          ")\n    if number == 0\n        return true\n    end\n    return is_odd(number - 1)\nend"])
+end
+
+# A loop in a loop starts with a new limit at each pass of the outer one, and so does the loop of a call inside of a call. An exception that leaves a loop leaves nothing
+# behind.
+function make_search(measure::String)::String
+    return combine_texts(["function search(values::Vector{Int}, value::Int)\n    low = 1\n    high = length(values)\n    while low < high\n        declares(ends, measure = ", measure,
+                          ")\n        middle = div(low + high, 2)\n        if values[middle] < value\n            low = middle + 1\n        else\n            high = middle\n",
+                          "        end\n    end\n    return low\nend"])
+end
+
+function make_count_pairs(measure::String)::String
+    return combine_texts(["function count_pairs(size::Int)\n    count = 0\n    outer = size\n    while outer > 0\n        declares(ends, measure = outer)\n",
+                          "        inner = outer\n        while true\n            declares(ends, measure = ", measure, ")\n            if inner == 0\n                break\n",
+                          "            end\n            inner = inner - 1\n            count = count + 1\n        end\n        outer = outer - 1\n    end\n    return count\nend"])
+end
+
+const MEASURE_REST = """
+    function is_odd(number::Int)::Bool
+        if number == 0
+            return false
+        end
+        return is_even(number - 1)
+    end
+    function first(number::Int)::Int
+        declares(ends, measure = number)
+        if number == 0
+            return 0
+        end
+        return 1 + second(number)
+    end
+    function second(number::Int)::Int
+        declares(ends, measure = number)
+        return 1 + first(number - 1)
+    end
+    function test_count()
+        return count_up(0, 3) == 3 && is_even(4) && first(3) == 6 && count_up(1, 2) == 1
+    end
+    function count_calls(depth::Int)::Int
+        declares(ends, measure = depth)
+        count = 1
+        rest = depth
+        while rest > 0
+            declares(ends, measure = rest)
+            rest = rest - 1
+            count = count + count_calls(rest)
+        end
+        return count
+    end
+    function skip_faults(values::Vector{Int})
+        place = 0
+        count = 0
+        while place < length(values)
+            declares(ends, measure = length(values) - place)
+            place = place + 1
+            try
+                while true
+                    declares(ends, measure = 10 - values[place])
+                    values[place] = values[place] + div(6, values[place])
+                end
+            catch
+                count = count + 1
+                continue
+            end
+        end
+        return count
+    end
+    function count_named(start::Int; step::Int = 1)
+        count = 0
+        while start > 0
+            declares(ends, measure = start)
+            start = start - step
+            count = count + 1
+        end
+        return count
+    end
+    function test_loops()
+        return search([1, 3, 5, 7], 5) == 3 && count_pairs(3) == 6 && count_calls(4) == 16 && skip_faults([0, 0]) == 2 && count_named(3) == 3
+    end
+    """
+
+function make_measure_program()::String
+    return join_texts([make_count_up("limit - depth"), make_is_even("number"), make_search("high - low"), make_count_pairs("inner"), MEASURE_REST], "\n")
+end
+
+# Each of these edits breaks a measure of a method and one of a loop, so each run of the tests has both reasons.
+function make_growing_measures()::String
+    return join_texts([make_count_up("depth"), make_search("high + low")], "\n")
+end
+
+function make_negative_measures()::String
+    return join_texts([make_count_up("limit - depth - 4"), make_search("high - low"), make_count_pairs("inner - 1")], "\n")
+end
+
+function make_constant_measure()::String
+    return join_texts([make_count_up("limit - depth"), make_is_even("2"), "function test_loops()\n    return count_named(3; step = 0) == 3\nend"], "\n")
+end
+
+# A server after the three edits, one after the other, each with a run of the tests.
+function make_server_with_constant_measure()::TestServer
+    server = make_level_server(make_measure_program())
+    change_good(server, "main", "set", String[], make_growing_measures())
+    change_good(server, "main", "set", String[], make_negative_measures())
+    change_good(server, "main", "set", String[], make_constant_measure())
+    return server
+end
+
+# A measure that grows has no error, because the compiler does not show that a measure gets smaller. The run ends at the second call, and at the pass in which the search goes to the right.
+function test_run_with_measure_that_grows()
+    declares(outside_effect)
+    server = make_level_server(make_measure_program())
+    check_text(ask_tests(server), "{\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(set_main(server, make_growing_measures()), "{\"program\": 3, \"changes\": [{\"slot\": \"count_up(Int, Int)\", \"change\": \"changed\", \"result\": {\"old\": \"Int\", \"new\": \"Int\"}}, {\"slot\": \"search(Vector{Int}, Int)\", \"change\": \"changed\", \"result\": {\"old\": \"Int\", \"new\": \"Int\"}}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [{\"test\": \"test_count()\", \"outcome\": \"stopped\", \"reason\": \"`count_up(Int, Int)` declares `ends`, and its measure is not smaller than the measure of the call of `count_up(Int, Int)` that it runs in\", \"used\": [\"count_up(Int, Int)\", \"test_count()\"]}, {\"test\": \"test_loops()\", \"outcome\": \"stopped\", \"reason\": \"`search(Vector{Int}, Int)` declares `ends` for a `while`, and its measure `high + low` is not smaller than at the pass before\", \"used\": [\"search(Vector{Int}, Int)\", \"test_loops()\"]}], \"blocked\": [], \"compiled_count\": 2, \"ran_count\": 2}}\n")
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_count()\", \"outcome\": \"stopped\", \"reason\": \"`count_up(Int, Int)` declares `ends`, and its measure is not smaller than the measure of the call of `count_up(Int, Int)` that it runs in\", \"used\": [\"count_up(Int, Int)\", \"test_count()\"]}, {\"test\": \"test_loops()\", \"outcome\": \"stopped\", \"reason\": \"`search(Vector{Int}, Int)` declares `ends` for a `while`, and its measure `high + low` is not smaller than at the pass before\", \"used\": [\"search(Vector{Int}, Int)\", \"test_loops()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# The reports have the call and the declaration where the run ended.
+function test_reports_of_measure_that_grows()
+    declares(outside_effect)
+    server = make_level_server(make_measure_program())
+    change_good(server, "main", "set", String[], make_growing_measures())
+    check_text(ask_report(server, "test_count()"), "{\"test\": \"test_count()\", \"outcome\": \"stopped\", \"reason\": \"`count_up(Int, Int)` declares `ends`, and its measure is not smaller than the measure of the call of `count_up(Int, Int)` that it runs in\", \"passed_in\": 2, \"first_difference\": {\"call\": \"count_up(1, 3)\", \"before\": \"2\", \"now\": \"`count_up(Int, Int)` declares `ends`, and its measure is not smaller than the measure of the call of `count_up(Int, Int)` that it runs in\", \"callers\": [{\"call\": \"count_up(0, 3)\", \"expression\": \"count_up(depth + 1, limit)\"}, {\"call\": \"test_count()\", \"expression\": \"count_up(0, 3)\"}]}, \"ended\": {\"reason\": \"`count_up(Int, Int)` declares `ends`, and its measure is not smaller than the measure of the call of `count_up(Int, Int)` that it runs in\", \"call\": \"count_up(1, 3)\", \"expression\": \"declares(ends, measure = depth)\", \"callers\": [], \"more_callers\": 2}}\n")
+    check_text(ask_report(server, "test_loops()"), "{\"test\": \"test_loops()\", \"outcome\": \"stopped\", \"reason\": \"`search(Vector{Int}, Int)` declares `ends` for a `while`, and its measure `high + low` is not smaller than at the pass before\", \"passed_in\": 2, \"first_difference\": {\"call\": \"search([1, 3, 5, 7], 5)\", \"before\": \"3\", \"now\": \"`search(Vector{Int}, Int)` declares `ends` for a `while`, and its measure `high + low` is not smaller than at the pass before\", \"callers\": [{\"call\": \"test_loops()\", \"expression\": \"search([1, 3, 5, 7], 5)\"}]}, \"ended\": {\"reason\": \"`search(Vector{Int}, Int)` declares `ends` for a `while`, and its measure `high + low` is not smaller than at the pass before\", \"call\": \"search([1, 3, 5, 7], 5)\", \"expression\": \"declares(ends, measure = high + low)\", \"callers\": [], \"more_callers\": 1}}\n")
+    end_test_server(server)
+    return true
+end
+
+# A measure below 0 ends the run at the first call. The second loop of `count_pairs` with a measure is the inner one.
+function test_run_with_measure_below_zero()
+    declares(outside_effect)
+    server = make_level_server(make_measure_program())
+    change_good(server, "main", "set", String[], make_negative_measures())
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_count()\", \"outcome\": \"stopped\", \"reason\": \"`count_up(Int, Int)` declares `ends`, and its measure is less than 0\", \"used\": [\"count_up(Int, Int)\", \"test_count()\"]}, {\"test\": \"test_loops()\", \"outcome\": \"stopped\", \"reason\": \"`count_pairs(Int)` declares `ends` for a `while`, and its measure `inner - 1` is less than 0\", \"used\": [\"count_pairs(Int)\", \"search(Vector{Int}, Int)\", \"test_loops()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# The nearest call of `is_even` is two calls away, behind a call of `is_odd`. The loop is that of a method with a keyword.
+function test_run_with_measure_that_stays()
+    declares(outside_effect)
+    server = make_level_server(make_measure_program())
+    change_good(server, "main", "set", String[], make_constant_measure())
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_count()\", \"outcome\": \"stopped\", \"reason\": \"`is_even(Int)` declares `ends`, and its measure is not smaller than the measure of the call of `is_even(Int)` that it runs in\", \"used\": [\"count_up(Int, Int)\", \"is_even(Int)\", \"is_odd(Int)\", \"test_count()\"]}, {\"test\": \"test_loops()\", \"outcome\": \"stopped\", \"reason\": \"`count_named(Int)` declares `ends` for a `while`, and its measure `start` is not smaller than at the pass before\", \"used\": [\"count_named(Int; step::Int)\", \"test_loops()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(ask_report(server, "test_loops()"), "{\"test\": \"test_loops()\", \"outcome\": \"stopped\", \"reason\": \"`count_named(Int)` declares `ends` for a `while`, and its measure `start` is not smaller than at the pass before\", \"passed_in\": 2, \"first_difference\": {\"call\": \"test_loops()\", \"before\": \"true\", \"now\": \"`count_named(Int)` declares `ends` for a `while`, and its measure `start` is not smaller than at the pass before\", \"callers\": []}, \"ended\": {\"reason\": \"`count_named(Int)` declares `ends` for a `while`, and its measure `start` is not smaller than at the pass before\", \"call\": \"count_named(3, 0)\", \"expression\": \"declares(ends, measure = start)\", \"callers\": [{\"call\": \"test_loops()\", \"expression\": \"count_named(3; step = 0)\"}]}, \"last_calls\": [{\"call\": \"count_named(3, 0)\", \"result\": null}]}\n")
+    end_test_server(server)
+    return true
+end
+
+# The method ends by the measure of its loop.
+function test_facts_of_loop_measure()
+    declares(outside_effect)
+    server = make_level_server(make_measure_program())
+    check_text(ask_server(server, ["show", "main", "search"]), "{\"program\": 2, \"slot\": \"search(Vector{Int}, Int)\", \"group\": \"main.gl\", \"text\": \"function search(values::Vector{Int}, value::Int)\\n    low = 1\\n    high = length(values)\\n    while low < high\\n        declares(ends, measure = high - low)\\n        middle = (low + high) ÷ 2\\n        if values[middle] < value\\n            low = middle + 1\\n        else\\n            high = middle\\n        end\\n    end\\n    return low\\nend\", \"result\": \"Int\", \"callers\": [\"test_loops()\"], \"errors\": [], \"blocked_by\": null}\n")
+    check_text(ask_facts(server, "search"), "{\"methods\": [{\"method\": \"search(Vector{Int}, Int)\", \"facts\": {\"reads_only\": {\"value\": \"yes\"}, \"no_outside_effect\": {\"value\": \"yes\"}, \"ends\": {\"value\": \"yes\", \"from\": \"the measure of a loop\", \"cause\": [{\"method\": \"search(Vector{Int}, Int)\", \"line\": 4, \"step\": \"a `while` ends by its measure\"}]}, \"same_result\": {\"value\": \"yes\"}, \"throws_nothing\": {\"value\": \"unknown\", \"types\": [\"BoundsError\"], \"cause\": [{\"method\": \"search(Vector{Int}, Int)\", \"line\": 7, \"step\": \"can throw `BoundsError`\"}]}, \"exact_types\": {\"value\": \"yes\"}, \"makes_nothing\": {\"value\": \"yes\"}, \"keeps_nothing\": {\"value\": \"yes\"}, \"fresh_result\": {\"value\": \"yes\"}, \"call_depth\": {\"value\": 1}, \"made_bytes\": {\"value\": 0}}}]}\n")
+    end_test_server(server)
+    return true
+end
+
+# A run that stopped leaves no measure active for the next request.
+function test_request_checks_measures_of_methods()
+    declares(outside_effect)
+    server = start_level_instance([make_measure_program(), make_constant_measure()])
+    check_text(ask_level_instance(server, "is_even(4)"), "{\"instance\": \"first\", \"program\": 3, \"outcome\": \"stopped\", \"reason\": \"`is_even(Int)` declares `ends`, and its measure is not smaller than the measure of the call of `is_even(Int)` that it runs in\", \"changed\": [], \"milliseconds\": 0}\n")
+    check_text(ask_level_instance(server, "is_even(0) && first(2) == 4"), "{\"instance\": \"first\", \"program\": 3, \"outcome\": \"passed\", \"value\": \"true\", \"type\": \"Bool\", \"changed\": [], \"milliseconds\": 0}\n")
+    check_text(ask_level_instance(server, "count_named(3; step = 0)"), "{\"instance\": \"first\", \"program\": 3, \"outcome\": \"stopped\", \"reason\": \"`count_named(Int)` declares `ends` for a `while`, and its measure `start` is not smaller than at the pass before\", \"changed\": [], \"milliseconds\": 0}\n")
+    check_text(ask_level_instance(server, "count_calls(3)"), "{\"instance\": \"first\", \"program\": 3, \"outcome\": \"passed\", \"value\": \"8\", \"type\": \"Int\", \"changed\": [], \"milliseconds\": 0}\n")
+    end_test_server(server)
+    return true
+end
+
+# A request has no facts, so its run checks no measure of its own loops.
+function test_request_has_no_check_of_its_own_loops()
+    declares(outside_effect)
+    server = start_level_instance([make_measure_program()])
+    check_text(ask_level_instance(server, "count = 3\nwhile count > 0\n    declares(ends, measure = 5)\n    count = count - 1\nend\ncount"), "{\"instance\": \"first\", \"program\": 2, \"outcome\": \"passed\", \"value\": \"0\", \"type\": \"Int\", \"changed\": [\"count\"], \"milliseconds\": 0}\n")
+    end_test_server(server)
+    return true
+end
+
+# A new name compiles nothing, and the next reason has it.
+function test_new_name_in_reason_of_measure()
+    declares(outside_effect)
+    server = make_server_with_constant_measure()
+    change_good(server, "main", "rename", ["is_even", "has_even_size"], "")
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_count()\", \"outcome\": \"stopped\", \"reason\": \"`has_even_size(Int)` declares `ends`, and its measure is not smaller than the measure of the call of `has_even_size(Int)` that it runs in\", \"used\": [\"count_up(Int, Int)\", \"has_even_size(Int)\", \"is_odd(Int)\", \"test_count()\"]}, {\"test\": \"test_loops()\", \"outcome\": \"stopped\", \"reason\": \"`count_named(Int)` declares `ends` for a `while`, and its measure `start` is not smaller than at the pass before\", \"used\": [\"count_named(Int; step::Int)\", \"test_loops()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# The levels 1 and 0 have no check.
+function test_no_measure_check_at_levels_1_and_0()
+    declares(outside_effect)
+    server = make_level_server(make_measure_program())
+    change_good(server, "main", "set", String[], join_texts([make_search("high + low"), "function test_loops()\n    return search([1, 3, 5, 7], 5) == 3\nend"], "\n"))
+    check_text(ask_tests(server), "{\"passed\": 1, \"problems\": [{\"test\": \"test_loops()\", \"outcome\": \"stopped\", \"reason\": \"`search(Vector{Int}, Int)` declares `ends` for a `while`, and its measure `high + low` is not smaller than at the pass before\", \"used\": [\"search(Vector{Int}, Int)\", \"test_loops()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(ask_tests_at_level(server, "1"), "{\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": [\"count_up(Int, Int)\", \"first(Int)\", \"is_even(Int)\", \"is_odd(Int)\", \"search(Vector{Int}, Int)\", \"second(Int)\", \"test_count()\", \"test_loops()\"], \"ran\": [\"test_count()\", \"test_loops()\"]}\n")
+    check_text(ask_tests_at_level(server, "0"), "{\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ the depth of the calls of a method
+
+const DEPTH_PROGRAM = """
+    const MOST_CALLS = 3
+    function climb(number::Int)::Int
+        declares(ends, depth = MOST_CALLS)
+        if number == 1
+            return 1
+        end
+        return climb(number - 1) + 1
+    end
+    function test_climb()
+        return climb(3) == 3
+    end
+    function test_deep()
+        return climb(4) == 4
+    end
+    """
+
+# More calls of a method than its depth wait inside each other: the run ends.
+function test_run_with_more_calls_than_depth()
+    declares(outside_effect)
+    server = make_level_server(DEPTH_PROGRAM)
+    check_text(ask_tests(server), "{\"passed\": 1, \"problems\": [{\"test\": \"test_deep()\", \"outcome\": \"stopped\", \"reason\": \"`climb(Int)` declares `ends`, and more calls of it than its depth `MOST_CALLS` wait inside each other\", \"used\": [\"climb(Int)\", \"test_deep()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(ask_report(server, "test_deep()"), "{\"test\": \"test_deep()\", \"outcome\": \"stopped\", \"reason\": \"`climb(Int)` declares `ends`, and more calls of it than its depth `MOST_CALLS` wait inside each other\", \"passed_in\": null, \"ended\": {\"reason\": \"`climb(Int)` declares `ends`, and more calls of it than its depth `MOST_CALLS` wait inside each other\", \"call\": \"climb(1)\", \"expression\": \"declares(ends, depth = MOST_CALLS)\", \"callers\": [{\"call\": \"climb(2)\", \"expression\": \"climb(number - 1)\"}, {\"call\": \"climb(3)\", \"expression\": \"climb(number - 1)\"}, {\"call\": \"climb(4)\", \"expression\": \"climb(number - 1)\"}, {\"call\": \"test_deep()\", \"expression\": \"climb(4)\"}]}, \"last_calls\": [{\"call\": \"climb(4)\", \"result\": null}]}\n")
+    end_test_server(server)
+    return true
+end
+
+# A new value of the constant of the depth runs the tests again.
+function test_new_depth_runs_tests_again()
+    declares(outside_effect)
+    server = make_level_server(DEPTH_PROGRAM)
+    check_text(set_main(server, "const MOST_CALLS = 4"), "{\"program\": 3, \"changes\": [{\"slot\": \"MOST_CALLS\", \"change\": \"changed\"}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled_count\": 1, \"ran_count\": 2}}\n")
+    check_text(ask_tests(server), "{\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(set_main(server, "const MOST_CALLS = 2"), "{\"program\": 4, \"changes\": [{\"slot\": \"MOST_CALLS\", \"change\": \"changed\"}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [{\"test\": \"test_climb()\", \"outcome\": \"stopped\", \"reason\": \"`climb(Int)` declares `ends`, and more calls of it than its depth `MOST_CALLS` wait inside each other\", \"used\": [\"climb(Int)\", \"test_climb()\"]}, {\"test\": \"test_deep()\", \"outcome\": \"stopped\", \"reason\": \"`climb(Int)` declares `ends`, and more calls of it than its depth `MOST_CALLS` wait inside each other\", \"used\": [\"climb(Int)\", \"test_deep()\"]}], \"blocked\": [], \"compiled_count\": 1, \"ran_count\": 2}}\n")
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_climb()\", \"outcome\": \"stopped\", \"reason\": \"`climb(Int)` declares `ends`, and more calls of it than its depth `MOST_CALLS` wait inside each other\", \"used\": [\"climb(Int)\", \"test_climb()\"]}, {\"test\": \"test_deep()\", \"outcome\": \"stopped\", \"reason\": \"`climb(Int)` declares `ends`, and more calls of it than its depth `MOST_CALLS` wait inside each other\", \"used\": [\"climb(Int)\", \"test_deep()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# The depth of a test comes from the declaration of the method that it calls.
+function test_facts_of_call_depth()
+    declares(outside_effect)
+    server = make_level_server(DEPTH_PROGRAM)
+    change_good(server, "main", "set", String[], "const MOST_CALLS = 2")
+    check_text(ask_facts(server, "test_deep()"), "{\"methods\": [{\"method\": \"test_deep()\", \"facts\": {\"reads_only\": {\"value\": \"yes\"}, \"no_outside_effect\": {\"value\": \"yes\"}, \"ends\": {\"value\": \"yes\", \"from\": \"a promise in what the method calls\", \"cause\": [{\"method\": \"test_deep()\", \"line\": 2, \"step\": \"calls climb(Int)\"}, {\"method\": \"climb(Int)\", \"step\": \"declares `ends`\"}]}, \"same_result\": {\"value\": \"yes\"}, \"throws_nothing\": {\"value\": \"yes\"}, \"exact_types\": {\"value\": \"yes\"}, \"makes_nothing\": {\"value\": \"yes\"}, \"keeps_nothing\": {\"value\": \"yes\"}, \"fresh_result\": {\"value\": \"yes\"}, \"call_depth\": {\"value\": 3, \"from\": \"a promise in what the method calls\", \"cause\": [{\"method\": \"test_deep()\", \"line\": 2, \"step\": \"calls climb(Int)\"}, {\"method\": \"climb(Int)\", \"line\": 6, \"step\": \"calls climb(Int), which is in the same cycle of calls\"}]}, \"made_bytes\": {\"value\": 0}}}]}\n")
+    check_text(ask_facts(server, "climb"), "{\"methods\": [{\"method\": \"climb(Int)\", \"facts\": {\"reads_only\": {\"value\": \"yes\"}, \"no_outside_effect\": {\"value\": \"yes\"}, \"ends\": {\"value\": \"yes\", \"from\": \"the declarations of the cycle of calls\", \"cause\": [{\"method\": \"climb(Int)\", \"line\": 6, \"step\": \"calls climb(Int), which is in the same cycle of calls\"}]}, \"same_result\": {\"value\": \"yes\"}, \"throws_nothing\": {\"value\": \"yes\"}, \"exact_types\": {\"value\": \"yes\"}, \"makes_nothing\": {\"value\": \"yes\"}, \"keeps_nothing\": {\"value\": \"yes\"}, \"fresh_result\": {\"value\": \"yes\"}, \"call_depth\": {\"value\": 2, \"from\": \"the declarations of the cycle of calls\", \"cause\": [{\"method\": \"climb(Int)\", \"line\": 6, \"step\": \"calls climb(Int), which is in the same cycle of calls\"}]}, \"made_bytes\": {\"value\": 0}}}]}\n")
+    end_test_server(server)
+    return true
+end
+
+# The calls of a request count too, and a run that stopped leaves no call behind.
+function test_request_checks_call_depth()
+    declares(outside_effect)
+    server = start_level_instance([DEPTH_PROGRAM])
+    check_text(ask_level_instance(server, "climb(4)"), "{\"instance\": \"first\", \"program\": 2, \"outcome\": \"stopped\", \"reason\": \"`climb(Int)` declares `ends`, and more calls of it than its depth `MOST_CALLS` wait inside each other\", \"changed\": [], \"milliseconds\": 0}\n")
+    check_text(ask_level_instance(server, "climb(3)"), "{\"instance\": \"first\", \"program\": 2, \"outcome\": \"passed\", \"value\": \"3\", \"type\": \"Int\", \"changed\": [], \"milliseconds\": 0}\n")
+    end_test_server(server)
+    return true
+end
+
+# A new name of the constant compiles nothing, and the next reason has it. The levels 1 and 0 have no check.
+function test_new_name_of_depth_in_reason()
+    declares(outside_effect)
+    server = make_level_server(DEPTH_PROGRAM)
+    change_good(server, "main", "set", String[], "const MOST_CALLS = 2")
+    change_good(server, "main", "rename", ["MOST_CALLS", "LARGEST_WAY"], "")
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_climb()\", \"outcome\": \"stopped\", \"reason\": \"`climb(Int)` declares `ends`, and more calls of it than its depth `LARGEST_WAY` wait inside each other\", \"used\": [\"climb(Int)\", \"test_climb()\"]}, {\"test\": \"test_deep()\", \"outcome\": \"stopped\", \"reason\": \"`climb(Int)` declares `ends`, and more calls of it than its depth `LARGEST_WAY` wait inside each other\", \"used\": [\"climb(Int)\", \"test_deep()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(ask_tests_at_level(server, "1"), "{\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": [\"climb(Int)\", \"test_climb()\", \"test_deep()\"], \"ran\": [\"test_climb()\", \"test_deep()\"]}\n")
+    check_text(ask_tests_at_level(server, "0"), "{\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ checks in closures
+
+const CLOSURE_CHECK_PROGRAM = """
+    function count_passes(start::Int; step::Int = 1)
+        down = (limit::Int) -> begin
+            passes = 0
+            while start > limit
+                declares(ends, measure = start)
+                start = start - step
+                passes = passes + 1
+            end
+            return passes
+        end
+        return down(0)
+    end
+    function call_quietly(action::Function, value::Int)
+        declares(throws_nothing)
+        return action(value)
+    end
+    function test_passes()
+        return count_passes(3) == 3
+    end
+    function test_quietly()
+        return call_quietly((value::Int) -> div(6, value), 2) === 3
+    end
+    """
+
+const BROKEN_CLOSURES = "function test_passes()\n    return count_passes(3; step = 0) == 3\nend\nfunction test_quietly()\n    return call_quietly((value::Int) -> div(6, value), 0) === 3\nend"
+
+# A run ends in a closure, and the reason names the method whose text declares.
+function test_run_ends_in_closure()
+    declares(outside_effect)
+    server = make_level_server(CLOSURE_CHECK_PROGRAM)
+    check_text(ask_tests(server), "{\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    check_text(set_main(server, BROKEN_CLOSURES), "{\"program\": 3, \"changes\": [{\"slot\": \"test_passes()\", \"change\": \"changed\", \"result\": {\"old\": \"Bool\", \"new\": \"Bool\"}}, {\"slot\": \"test_quietly()\", \"change\": \"changed\", \"result\": {\"old\": \"Bool\", \"new\": \"Bool\"}}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [{\"test\": \"test_passes()\", \"outcome\": \"stopped\", \"reason\": \"`count_passes(Int)` declares `ends` for a `while`, and its measure `start` is not smaller than at the pass before\", \"used\": [\"closure 1 of count_passes(Int; step::Int)(Int)\", \"count_passes(Int; step::Int)\", \"test_passes()\"]}, {\"test\": \"test_quietly()\", \"outcome\": \"stopped\", \"reason\": \"`call_quietly(Function, Int)` declares `throws_nothing`, and its run threw `DivideError`\", \"used\": [\"call_quietly(Function, Int)\", \"called closure 1 of test_quietly()(Int)\", \"closure 1 of test_quietly()(Int)\", \"test_quietly()\"]}], \"blocked\": [], \"compiled_count\": 2, \"ran_count\": 2}}\n")
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_passes()\", \"outcome\": \"stopped\", \"reason\": \"`count_passes(Int)` declares `ends` for a `while`, and its measure `start` is not smaller than at the pass before\", \"used\": [\"closure 1 of count_passes(Int; step::Int)(Int)\", \"count_passes(Int; step::Int)\", \"test_passes()\"]}, {\"test\": \"test_quietly()\", \"outcome\": \"stopped\", \"reason\": \"`call_quietly(Function, Int)` declares `throws_nothing`, and its run threw `DivideError`\", \"used\": [\"call_quietly(Function, Int)\", \"called closure 1 of test_quietly()(Int)\", \"closure 1 of test_quietly()(Int)\", \"test_quietly()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# The reports have the expression in the closure where the run ended.
+function test_reports_of_run_that_ends_in_closure()
+    declares(outside_effect)
+    server = make_level_server(CLOSURE_CHECK_PROGRAM)
+    change_good(server, "main", "set", String[], BROKEN_CLOSURES)
+    check_text(ask_report(server, "test_passes()"), "{\"test\": \"test_passes()\", \"outcome\": \"stopped\", \"reason\": \"`count_passes(Int)` declares `ends` for a `while`, and its measure `start` is not smaller than at the pass before\", \"passed_in\": 2, \"first_difference\": {\"call\": \"test_passes()\", \"before\": \"true\", \"now\": \"`count_passes(Int)` declares `ends` for a `while`, and its measure `start` is not smaller than at the pass before\", \"callers\": []}, \"ended\": {\"reason\": \"`count_passes(Int)` declares `ends` for a `while`, and its measure `start` is not smaller than at the pass before\", \"call\": \"closure 1 of count_passes(Int; step::Int)(0)\", \"expression\": \"declares(ends, measure = start)\", \"callers\": [{\"call\": \"count_passes(3, 0)\", \"expression\": \"down(0)\"}, {\"call\": \"test_passes()\", \"expression\": \"count_passes(3; step = 0)\"}]}, \"last_calls\": [{\"call\": \"count_passes(3, 0)\", \"result\": null}]}\n")
+    check_text(ask_report(server, "test_quietly()"), "{\"test\": \"test_quietly()\", \"outcome\": \"stopped\", \"reason\": \"`call_quietly(Function, Int)` declares `throws_nothing`, and its run threw `DivideError`\", \"passed_in\": 2, \"first_difference\": {\"call\": \"test_quietly()\", \"before\": \"true\", \"now\": \"`call_quietly(Function, Int)` declares `throws_nothing`, and its run threw `DivideError`\", \"callers\": []}, \"ended\": {\"reason\": \"`call_quietly(Function, Int)` declares `throws_nothing`, and its run threw `DivideError`\", \"call\": \"closure 1 of test_quietly()(0)\", \"expression\": \"6 ÷ value\", \"callers\": [{\"call\": \"call_quietly(closure 1 of test_quietly(), 0)\", \"expression\": \"action(value)\"}, {\"call\": \"test_quietly()\", \"expression\": \"call_quietly((value::Int) -> 6 ÷ value, 0)\"}]}, \"last_calls\": [{\"call\": \"call_quietly(closure 1 of test_quietly(), 0)\", \"result\": null}]}\n")
+    end_test_server(server)
+    return true
+end
+
+# A new name of the method is in the reason without a new compilation.
+function test_new_name_in_reason_of_closure()
+    declares(outside_effect)
+    server = make_level_server(CLOSURE_CHECK_PROGRAM)
+    change_good(server, "main", "set", String[], BROKEN_CLOSURES)
+    ask_tests(server)
+    change_good(server, "main", "rename", ["count_passes", "count_steps"], "")
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_passes()\", \"outcome\": \"stopped\", \"reason\": \"`count_steps(Int)` declares `ends` for a `while`, and its measure `start` is not smaller than at the pass before\", \"used\": [\"closure 1 of count_steps(Int; step::Int)(Int)\", \"count_steps(Int; step::Int)\", \"test_passes()\"]}, {\"test\": \"test_quietly()\", \"outcome\": \"stopped\", \"reason\": \"`call_quietly(Function, Int)` declares `throws_nothing`, and its run threw `DivideError`\", \"used\": [\"call_quietly(Function, Int)\", \"called closure 1 of test_quietly()(Int)\", \"closure 1 of test_quietly()(Int)\", \"test_quietly()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
+    end_test_server(server)
+    return true
+end
+
+# A run of a request has the reason too. A loop in a closure of the request has no check, as each loop of the request.
+function test_request_checks_closures()
+    declares(outside_effect)
+    server = start_level_instance([CLOSURE_CHECK_PROGRAM])
+    check_text(ask_level_instance(server, "count_passes(3; step = 0)"), "{\"instance\": \"first\", \"program\": 2, \"outcome\": \"stopped\", \"reason\": \"`count_passes(Int)` declares `ends` for a `while`, and its measure `start` is not smaller than at the pass before\", \"changed\": [], \"milliseconds\": 0}\n")
+    check_text(ask_level_instance(server, "down = (count::Int) -> begin\n    while count > 0\n        declares(ends, measure = 5)\n        count = count - 1\n    end\n    return count\nend\ndown(3)"), "{\"instance\": \"first\", \"program\": 2, \"outcome\": \"passed\", \"value\": \"0\", \"type\": \"Int\", \"changed\": [\"down\"], \"milliseconds\": 0}\n")
+    end_test_server(server)
+    return true
+end

@@ -3057,6 +3057,14 @@ What the language has for open values then does the work: a field by its name, a
   - *The same for a value of a struct with a call (fault 100),* as in `chosen = open_it(Taker(2))` and `chosen(row)`. The repair of fault 177 covers it, except for a closure that makes the value, as in `chosen = () -> open_it(Taker(2))`. The
     search for the functions that reach an error stopped at the code of the closure, so the answer to the edit counted no blocked function, and the test ended with "a fault in the server". The code of a closure is a part of its function, so the
     search in the server (`list_made_callers`) goes on through it.
+  - *The name in `error_in` (fault 57)* was that of a code that the compiler makes, as in `"error_in": "default get_item(Row) where {_}"`, or that of a method without an error, when the method calls itself. Now both servers follow
+    proposal 6 of `the-compiler-names-all-and-never-picks-one.md`: the name is the first definition in the alphabet that has an error and that the test can reach. The list of the errors in the same answer has this name.
+    `find_error_definition` gives the definition for a slot, and `compute_obstacles` in the server and `find_obstacles` in `src/Program.jl` search from the definitions in the order of their names. The search from another definition ends at
+    a function with an error of its own, because no run passes this function. *Rejected:* search through such a function too. The compiler does not know each call of it, so the comparison `obstacles` found a branch that named another
+    definition than a new branch with the same text (seed 2009). The comparison now also checks that each name is in the list of the errors.
+  - *The cost of the repairs of the faults 100 and 57,* measured on 2026-12-30 with the source of the compiler, 1,000 more tests and 1,000 functions with a closure. An edit with an error in `combine_texts`, which blocks 3,627 functions,
+    needs 495.7 million instructions before, the same with the repair of fault 100, and 480.5 million with both. An edit with an error in the call of a struct, which blocks 2 functions, needs 794.5, 805.1 and 805.1 million. `CloneTest` needs
+    110 % of its limit in place of 94 % with the repair of fault 100, and the same with both, until git has a new seed.
   - *The source of the compiler calls no function that the compiler makes,* such as `==` of two arrays, because its own build knows only the slots of definitions. The build names such a call now.
   - *What the merge with the branch `tuples-of-each-length` must do,* from its session on 2026-12-24: `select_method` gives a function that throws the `MethodError` when no method fits, so `find_winner` gives -2 for
     two methods without a winner, and `stop_selection` is `write_selection_reason`. The number of the methods in a block is `methods[0] & (LANGUAGE_MARK - 1)`, and the bit 34 is `CALLED_MARK`. `Tuple` is an abstract
@@ -3570,6 +3578,49 @@ closure in the loop, passes this check, and the next pass writes it again. `lamb
 
 **Giulia stays as it is, and this gets no fault number.** The session that coordinates the work chose this on 2026-12-28 on a proposal of the assistant, and the owner can change it. The reason is the table: a read after the loop, or a first value before it, changes what the
 closures give, so a person can know no rule. A test of Giulia alone holds `[2, 2]`. No report went to Julia: that needs a word of the owner.
+
+### The whole editor on 2026-12-28: the choice of a method in the start, and the values of a key
+
+Measured with the fourth build of the whole ProjecturEd as an executable (Giulia ed57a2ff6), in a hidden window where the processor draws. Other jobs ran beside it, so differences below 10 % say nothing. A copy of the run process with
+counters stood in front of the same program, so no new build was necessary.
+
+**The start.** The first picture comes after 719 ms, the middle of 10 starts. Until then the run makes 2.3 million choices in 1,762 kinds of calls, and 3.0 million look ups in the table. 67 % of the look ups ask the same as the look up
+before for this call. 7,304 rows are new. All choices together need about 130 ms. Two ways make them cheaper, and both together save less than 10 % of the start, so none is built:
+
+| Way | It saves in the start |
+|---|---|
+| the executable keeps the rows of a trial start | at most 30 ms, the time of the new rows |
+| each call keeps its last row | about 15 to 25 ms, an estimate |
+
+**A key press** in a JSON file of 1,004 lines, with the caret in a text:
+
+| | letter | back | right | left |
+|---|---:|---:|---:|---:|
+| from the key to the new picture, the middle | 22 ms | 35 ms | 30 ms | 23 ms |
+| memory for new values, the mean of 10 | 39 MB | 52 MB | 46 MB | 39 MB |
+
+A search for free memory starts after 256 MB of new values, so about each seventh key waits for one. It needs 242 ms, the middle of 14. In a file of 14 lines on the screen, a key needs 16 to 18 ms and a wait 44 to 74 ms.
+
+**One function makes about half of the memory of a letter:** `compute_font_path`, which finds the file of a font (52 % of the bytes and 23 % of the time of a key without a search). It compares the name of the family with that of each font
+of the editor:
+
+```julia
+function _is_same_family(a::AbstractString, b::AbstractString)
+    ncodeunits(a) == ncodeunits(b) || return false
+    for (x, y) in zip(a, b)
+        lowercase(x) == lowercase(y) || return false
+    end
+    true
+end
+```
+
+In Julia it allocates nothing, and `test/platform/document/FontFaceTest.jl` of ProjecturEd checks this. Julia compiles it for two values of the type `String`. Giulia has one code for each `AbstractString`, so each character, each place and each
+pair of them is a value in a box: 462,000 characters, 446,000 numbers and 197,000 tuples in one key, for the whole key. The converter also writes `zip(collect(a), collect(b))`, because a `zip` takes only an array or a tuple behind its first list.
+
+- **The exact code for each method makes no box here.** The owner decided on 2026-12-28 that each method gets such code without a mark in the text, as in Julia, and the branch `exact-codes-for-each-method` builds it. So this function needs no
+  change of its own. At most, it saves the 52 % of the bytes and the 23 % of the time, and the waits come half as often. This is a bound and not a measure.
+- **`zip` with a text behind its first list** saves only the arrays of `collect`, about 11 % of the bytes.
+- **Not measured:** the bytes of the same key in Julia, a computer with a graphics card, and other kinds of files.
 
 ### Not in step 4
 

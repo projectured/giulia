@@ -37,11 +37,15 @@ function find_variable₈₃₇₉(name::String)::Union{Nothing,String}
     return unsafe_string(address)
 end
 
-# The variables as C has them: the address of a text such as `A=1` for each one, and the address 0 after the last one.
+# The list of the variables as C has it now: the address of a text such as `A=1` for each one, and the address 0 after the last one.
+function find_variable_list₉₆₁₄()::Ptr{Ptr{UInt8}}
+    return unsafe_load(ccall((:dlsym, LIBC), Ptr{Ptr{Ptr{UInt8}}}, (Ptr{Nothing}, Ptr{UInt8}),
+                             C_NULL, "environ"))
+end
+
+# A copy of this list.
 function list_variable_addresses₈₃₈₀()::Vector{Ptr{UInt8}}
-    place = ccall((:dlsym, LIBC), Ptr{Ptr{Ptr{UInt8}}}, (Ptr{Nothing}, Ptr{UInt8}), C_NULL,
-                  "environ")
-    list = unsafe_load(place)
+    list = find_variable_list()
     addresses = Ptr{UInt8}[]
     while list != C_NULL && unsafe_load(list, length(addresses) + 1) != C_NULL
         push!(addresses, unsafe_load(list, length(addresses) + 1))
@@ -103,7 +107,41 @@ function delete!₇₁₁₄(environment::EnvDict, name::String)::EnvDict
     return environment
 end
 
-# The place of the `=` after the name of a variable. A name has at least one letter, which can be a `=`.
+# The name and the value of a variable, with the first `=` of its text between them. The text can come from another process without a `=`, and then it is no variable.
+function split_variable₉₆₁₅(text::String)::Union{Nothing,Pair{String,String}}
+    for place in 1:ncodeunits(text)
+        if codeunit(text, place) == UInt8(61)
+            return copy_bytes(text, 1, place - 1) => copy_bytes(text, place + 1, ncodeunits(text))
+        end
+    end
+    return nothing
+end
+
+# A loop gives the variables in the order of the system. The state is the place of the last one in the list of C, which each step reads again. So the loop sees each change of the
+# program, as in Julia: after the end of a variable that the loop had, the next ones move one place forward, and the loop leaves one out.
+function Base.iterate(environment::EnvDict,
+                      state::Int = 0)::Union{Nothing,Tuple{Pair{String,String},Int}}
+    list = find_variable_list()
+    place = state + 1
+    while list != C_NULL && unsafe_load(list, place) != C_NULL
+        variable = split_variable(unsafe_string(unsafe_load(list, place)))
+        if variable isa Pair{String,String}
+            return (variable, place)
+        end
+        place = place + 1
+    end
+    return nothing
+end
+
+function Base.length(environment::EnvDict)::Int
+    count = 0
+    for variable in environment
+        count = count + 1
+    end
+    return count
+end
+
+# The place of the `=` after the name in a text of a command. A name has at least one letter there, which can be a `=`, as in Julia.
 function find_name_end₈₃₈₂(text::String)::Int
     for index in 2:ncodeunits(text)
         if codeunit(text, index) == UInt8(61)
@@ -113,17 +151,11 @@ function find_name_end₈₃₈₂(text::String)::Int
     return 0
 end
 
-# The names of all variables. A text without a `=` is none.
+# The names of all variables.
 function keys₇₁₅₃(environment::EnvDict)::Vector{String}
     names = String[]
-    for address in list_variable_addresses()
-        if address != C_NULL
-            text = unsafe_string(address)
-            place = find_name_end(text)
-            if place != 0
-                push!(names, copy_bytes(text, 1, place - 1))
-            end
-        end
+    for (name, value) in environment
+        push!(names, name)
     end
     return names
 end

@@ -141,7 +141,7 @@ const NO_ORDER = "there is no method isless(Label, Label) for the order of two v
         @test !contains(ask("set"; input = reading), "\"with T = ")
         answer = ask("set"; input = "function test_numbers()\n    return read_items([1]) == 1\nend")
         @test [(slot, line, first(split(message, ": "))) for (slot, line, message) in get_warnings(answer) if startswith(message, "with ")] == [("read_items(Vector)", 3, "with T = Int")]
-        @test contains(answer, "{\"test\": \"test_numbers()\", \"error_in\": \"read_items(Vector) where {Int}\"}") && contains(ask("explain", "test_texts()"), "passed")
+        @test contains(answer, "{\"test\": \"test_numbers()\", \"error_in\": \"read_items(Vector)\"}") && contains(ask("explain", "test_texts()"), "passed")
         ask("show", "read_items"), ask("show", "test_numbers"), ask("explain", "test_numbers()")
         @test !contains(ask("delete", "test_numbers"), "\"with T = ")
         ask("rename", "get_largest", "find_largest"), ask("rename", "Box", "Case"), ask("rename", "Label", "Tag")
@@ -450,7 +450,7 @@ end
         @test contains(answer, "\"errors\": [{\"slot\": \"repeat_free(Any, Int)\", \"line\": 5, \"message\": \"$message\"}]")
         @test contains(ask("show", "repeat_free"), "\"errors\": [{\"line\": 5, \"message\": \"$message\"}]")
         @test contains(ask("show", "test_repeat"), "\"blocked_by\": \"repeat_free(Any, Int) where {Int}\"")
-        @test contains(ask("explain", "test_repeat()"), "test_repeat() can not run, because repeat_free(Any, Int) where {Int} has an error")
+        @test contains(ask("explain", "test_repeat()"), "test_repeat() can not run, because repeat_free(Any, Int) has an error")
         # A traced run shows a value with types inside each other.
         small, large = ask("explain", "test_small()"), ask("explain", "test_large()")
         @test contains(small, "\"outcome\": \"failed\"") && contains(large, "\"outcome\": \"stopped\", \"reason\": \"a call of grow(T, Int) with T = Box{Box{Box{Box{Box{Box{Box{Box{Int}}}}}}}}, which has more than 8 types")
@@ -492,7 +492,7 @@ end
         message = "with T = Nothing: again(Any) calls itself and has no written result type"
         @test contains(answer, "\"errors\": [{\"slot\": \"again(Any)\", \"line\": 2, \"message\": \"$message\"}]")
         @test contains(ask("show", "again"), "\"errors\": [{\"line\": 2, \"message\": \"$message\"}]")
-        @test contains(ask("explain", "test_again()"), "can not run, because again(Any) where {Nothing} has an error")
+        @test contains(ask("explain", "test_again()"), "can not run, because again(Any) has an error")
         # The same through a second method.
         answer = ask("set"; input = """
             function go(value::T) where {T}
@@ -562,7 +562,7 @@ end
                 """)
             message = "{\"slot\": \"walk(Any)\", \"line\": 2, \"message\": \"with T = Box{Int}: walk(Any) calls itself and has no written result type\"}"
             @test (caller, count("walk(Any) calls itself", answer), contains(answer, message)) == (caller, 1, true)
-            @test (caller, contains(ask("explain", "test_walk()"), "test_walk() can not run, because walk(Any) where {Box{Int}} has an error")) == (caller, true)
+            @test (caller, contains(ask("explain", "test_walk()"), "test_walk() can not run, because walk(Any) has an error")) == (caller, true)
         end
         # The circle goes through a call that selects its method when the program runs. `climb(value)` calls itself with a larger type each time.
         answer = ask("set"; input = """
@@ -607,7 +607,7 @@ end
         for method in ("measure(Any)", "measure(Int, Any)", "measure(Bool)")
             @test (method, contains(ask("show", method), "\"errors\": [], \"blocked_by\": \"measure\"")) == (method, true)
         end
-        @test ask("explain", "test_measure()") == "{\"error\": \"test_measure() can not run, because keeps measure has an error\"}\n"
+        @test ask("explain", "test_measure()") == "{\"error\": \"test_measure() can not run, because measure has an error\"}\n"
         ask("set"; input = "keeps(measure, reads_only)")
         @test contains(ask("test"), "\"passed\": 1, \"problems\": []")
     end
@@ -1334,6 +1334,144 @@ end
     end
 end
 
+# The name is that of a definition in the list of the errors: the first one in the order of the names that the test can reach.
+@testset "a blocked test names a definition with an error, in both servers" begin
+    row = "struct Item\n    size::Int\nend\nstruct Row{T}\n    items::Vector{T}\nend\nfunction open_it(value)::Any\n    return value\nend\n"
+    find_names(answer) = [String(found[1]) for found in eachmatch(r"\"error_in\": \"([^\"]*)\"", answer)]
+    cases = [
+        # The error is behind a default value of a method that calls itself and has no error.
+        ("find_second(Any, Any)", """
+            function find_first(x::T, y = find_second(x))::Int where {T}
+                before = find_first(Item(1))
+                return 1
+            end
+            function find_second(x::T, y = 1)::Any where {T}
+                return missing_function(x)
+            end
+            function test_name()
+                find_first(1)
+                return true
+            end
+            """),
+        # The small code that computes a default value.
+        ("find_first(Any, Int)", """
+            function find_first(x::T, y::Int = 1) where {T}
+                before = find_first(Item(1))
+                return 1
+            end
+            function test_name()
+                find_first(1)
+                return true
+            end
+            """),
+        # A general code, which only a call that selects its method reaches.
+        ("get_item(Row, Int)", """
+            keeps(get_item, no_outside_effect)
+            function get_item(row::Row{T}, place::Int)::Int where {T}
+                return row.items[place]
+            end
+            function test_name()
+                return get_item(open_it(Row([1, 2])), 2) == 2
+            end
+            """),
+        # Two definitions with an error. The first call is that of the second name.
+        ("draw_first()", """
+            function draw_first()::Int
+                return lost_first
+            end
+            function draw_second()::Int
+                return lost_second
+            end
+            function draw_both()
+                return draw_second() + draw_first()
+            end
+            function test_name()
+                return draw_both() == 1
+            end
+            """),
+        # A function with an error of its own does not run, so the test does not reach the first name.
+        ("draw_late()", """
+            function draw_first()::Int
+                return lost_first
+            end
+            function draw_late()::Int
+                return draw_first() + lost_late
+            end
+            function test_name()
+                return draw_late() == 1
+            end
+            """),
+        # The error of a struct, and one of a function with a later name.
+        ("Case", """
+            struct Case
+                size::Missing
+            end
+            function make_case()::Int
+                return length(Case[])
+            end
+            function test_name()
+                return make_case() + zero_of() == 1
+            end
+            function zero_of()::Int
+                return lost_zero
+            end
+            """),
+    ]
+    for (name, text) in cases
+        with_both_servers() do ask
+            answer = ask("set"; input = row * text)
+            @test find_names(answer) == [name] && contains(answer, "{\"slot\": \"$name\", \"line\": ")
+            @test find_names(ask("test")) == [name]
+        end
+    end
+end
+
+# Only the run selects a method of a function that is a value, so the check itself asks for the general codes behind the value.
+@testset "an error in a general code that only a function as a value reaches stands in the method, in both servers" begin
+    start = """
+        struct Row{T}
+            items::Vector{T}
+        end
+        function open_it(value)::Any
+            return value
+        end
+        """
+    plain = "function get_item(row::Row{T}, place::Int = 1)::Int where {T}\n    return row.items[place]\nend\n"
+    number = "function get_item(number::Int, place::Int)\n    return number\nend\n"
+    line = "keeps(get_item, no_outside_effect)\n"
+    found = "for a call that selects in the run: "
+    is_blocked(answer) = contains(answer, "\"blocked\": [{\"test\": \"test_open()\", ") && !contains(answer, "fault in the server")
+    for call in ("chosen(Row([1, 2]), 2) == 2", "chosen(Row([1, 2])) == 1")
+        with_both_servers() do ask
+            answer = ask("set"; input = start * plain * line * "function test_open()\n    chosen = open_it(get_item)\n    return $call\nend\n")
+            @test (call, contains(answer, found), contains(answer, "\"blocked_count\": 1, ")) == (call, true, true)
+            @test (call, is_blocked(ask("test"))) == (call, true)
+        end
+    end
+    # The method with type parameters comes after the function that has the value, and goes again.
+    with_both_servers() do ask
+        answer = ask("set"; input = start * number * line * "function test_open()\n    chosen = open_it(get_item)\n    return chosen(7, 2) == 7\nend\n")
+        @test contains(answer, "\"errors\": [], \"blocked_count\": 0, ") && contains(answer, "\"passed\": 1, ")
+        answer = ask("set"; input = plain)
+        @test contains(answer, found) && contains(answer, "\"blocked_count\": 1, ")
+        @test is_blocked(ask("test"))
+        # With an error in the method itself, the answer shows only this one. The error of the general code comes back with the repair of the method.
+        answer = ask("set"; input = "function get_item(row::Row{T}, place::Int = 1)::Int where {T}\n    return find_nothing(row)\nend\n")
+        @test contains(answer, "there is no function or struct find_nothing") && !contains(answer, found)
+        @test contains(ask("set"; input = plain), found)
+        answer = ask("delete", "get_item(Row, Int)")
+        @test contains(answer, "\"errors\": [], \"blocked_count\": 0, ") && contains(ask("test"), "\"passed\": 1, ")
+    end
+    # After the edit of the struct, the method has an error. The general code for the struct before can still stand in the store, and the answer about the test names the method.
+    with_new_server(mktempdir()) do send
+        limited = "function get_item(row::Row{T}, place::Int = 1) where {T<:AbstractString}\n    return row.items[place]\nend\n"
+        send("set", "main"; input = start * limited * "function test_open()\n    chosen = open_it(get_item)\n    return chosen(Row([1, 2]), 2) == 2\nend\n")
+        answer = last(send("set", "main"; input = "struct Row\n    items::Vector{Int}\nend\n"))
+        @test contains(answer, "Row has no type parameters") && !contains(answer, found)
+        @test contains(last(send("test", "main")), "\"blocked\": [{\"test\": \"test_open()\", \"error_in\": \"get_item(Row{<:AbstractString}, Int)\"}]")
+    end
+end
+
 # No answer about a function says where it puts a value of a struct into the place of an open type, so the check walks through the descriptions of the types that the code names.
 @testset "an error in a general code that only the call of a struct reaches stands in the method, in both servers" begin
     start = """
@@ -1378,6 +1516,34 @@ end
         @test contains(answer, found) && contains(answer, "\"blocked_count\": 1, ")
         @test is_blocked(ask("test"))
         @test is_good(ask("delete", "(::Taker)(Row)"))
+    end
+end
+
+# The test needs `find_number`, which has an error, so the code of its closure is made for no run, and the check must ask for the slots that the closure calls. The method has an error too, and the
+# call without `place` is a small code with an error of its own.
+@testset "the errors behind the closure of a blocked function are the same in a new program and after edits, in both servers" begin
+    start = """
+        struct Row
+            items::Vector{Int}
+        end
+        function get_item(row::Row{T}, place::Int = 1) where {T}
+            return row.items[place]
+        end
+        function apply_to(number, by)
+            return by(Row([1, 2]))
+        end
+        function test_open()
+            return apply_to(find_number(), (row::Row) -> get_item(row)) == 1
+        end
+        """
+    wrong = "function find_number()\n    return lost\nend\n"
+    list_all_errors(answer) = match(r"\"errors\": \[.*?\], \"blocked_count\": \d+"s, answer).match
+    # Each answer is the same in both servers.
+    with_both_servers() do ask
+        errors = list_all_errors(ask("set"; input = start * wrong))
+        @test contains(errors, "there is no variable or constant lost") && contains(errors, "Row has no type parameters")
+        ask("set"; input = "function find_number()\n    return 1\nend\n")
+        @test list_all_errors(ask("set"; input = wrong)) == errors
     end
 end
 

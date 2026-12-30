@@ -457,3 +457,27 @@ end
     messages = last.(find_errors(ask_about("$(methods)function run(text::String)\n    return pick($value)\nend\n")))
     @test length(messages) == (has_winner ? 0 : 1) && all(contains("and none of them accepts fewer types"), messages)
 end
+
+# The run process reads a type in a value of an open type as the word of a type, and not as the number of a tuple type.
+@testset "a type and a `Val` that only the run knows, beside a method with a tuple type" begin
+    program = """
+        struct Reader
+            size::Int
+        end
+        function hide(value::Any)::Any
+            return value
+        end
+        function (reader::Reader)(kind::Type{Int})
+            return "the type Int"
+        end
+        function (reader::Reader)(pair::Tuple{T,T}) where {T}
+            return "a pair"
+        end
+        function (reader::Reader)(value::Any)
+            return "a value"
+        end
+        """
+    text, runs = make_call_program(program, ["hide(Reader(1))(hide($value))" for value in ("Int", "String", "Vector{Int}", "Val(1)", "5", "\"a\"")])
+    @test find_errors(ask_about(text)) == []
+    @test find_differences(text, runs) == []
+end

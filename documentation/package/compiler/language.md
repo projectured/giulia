@@ -234,7 +234,7 @@ among the methods as in Julia.
 - **Each place that holds the value has the type `Val`.** The checker refuses `Val{:dark}` as the type of a field, of an element, of a variable, of a keyword and of a result, and behind `isa`. It also refuses `Val` and `Val{:dark}` as
   values, `typeof` of a `Val`, and an array such as `[Val(:a)]` without a written type, because Julia gives them the type with the value in its braces. Write `Val[Val(:a)]`.
 - **A type parameter can not be the type of a `Val`.** The checker refuses the call `f(Val(:dark))` of `f(x::T) where {T}`, and `Box(Val(:dark))` for a `Box{T}`, because `T` is `Val{:dark}` in Julia. A run stops there when
-  only the run knows the value. In braces, as in `Vector{Val}`, `T` can be `Val`.
+  only the run knows the value. A method whose limit is not above the `Val`, such as `f(x::P) where {P<:Period}`, does not fit, so the call takes another method. In braces, as in `Vector{Val}`, `T` can be `Val`.
 
 ### A number as a part of a type
 
@@ -2039,7 +2039,7 @@ count = call_system(:pread, file, bytes, 0)      # `bytes` has `count` elements 
 | `:poll` | the number of an open file, and the events of the C function `poll` that end the wait, such as 1 for bytes to read and 4 for room for more bytes. The result is the events that came ([below](#a-wait-for-an-open-file)). |
 | `:write` | the number of an open file, a `String` or a `Vector{UInt8}`, and the place of the first byte to write, where 0 is the first one of the value. It writes what the file takes now and gives the count of these bytes, or -11 when a file that never waits has no room. |
 | `:print_error` | a `String` for the standard error output. It goes where [a print](#a-print) goes, but to the other output. |
-| `:peekinput` | a `Vector{UInt8}`, which gets the next bytes of the standard input. They stay the next ones. The result is their count, 0 at the end of the input, or -11 when a read would wait. |
+| `:peekinput` | a `Vector{UInt8}`, which gets the next bytes of the standard input. They stay the next ones. The result is their count, 0 at the end of the input, -11 when a read would wait, or -4 when a signal came during the look. |
 | `:skipinput` | how many of these bytes the program used |
 | `:fflush` | no value. The text of the prints that an executable holds in its [buffer](../runtime/executable.md#the-output) goes out. |
 | `:outputfile` | 1 or 2. The result is the open file that a program gets as the output or the error output of this process: the same number in an executable, and a pipe to the output of the run in a run of the server. |

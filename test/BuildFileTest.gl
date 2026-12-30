@@ -1,0 +1,1020 @@
+# The files of `giulia build`: what a file holds and needs, for which processor its code is, what a later build makes again, and how a run ends.
+
+# Prints the number of the words of a file.
+const COUNT_WORDS_PROGRAM = """
+    const LIBC = "libc.so.6"
+
+    function write_text(text::String)
+        ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
+    end
+
+    function make_number_text(number::Int)
+        digits = UInt8[]
+        rest = number
+        while rest > 0 || length(digits) == 0
+            push!(digits, UInt8(48 + rem(rest, 10)))
+            rest = div(rest, 10)
+        end
+        bytes = UInt8[]
+        while length(digits) > 0
+            push!(bytes, pop!(digits))
+        end
+        return String(copy(bytes))
+    end
+
+    function is_space(byte::UInt8)
+        return byte == UInt8(32) || byte == UInt8(10) || byte == UInt8(9)
+    end
+
+    function count_words(arguments::Vector{String})::Int
+        if length(arguments) != 1
+            write_text("give one file\\n")
+            return 2
+        end
+        file = ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32), arguments[1], Int32(0))
+        if file < Int32(0)
+            write_text("can not open the file\\n")
+            return 1
+        end
+        bytes = UInt8[]
+        while length(bytes) < 4096
+            push!(bytes, UInt8(0))
+        end
+        count = 0
+        is_in_word = false
+        size = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, length(bytes))
+        while size > 0
+            for index in 1:size
+                if !is_space(bytes[index]) && !is_in_word
+                    count = count + 1
+                end
+                is_in_word = !is_space(bytes[index])
+            end
+            size = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, length(bytes))
+        end
+        ccall((:close, LIBC), Int32, (Int32,), file)
+        write_text(make_number_text(count))
+        write_text("\\n")
+        return 0
+    end
+    """
+
+const COUNT_WORDS = "count_words(Vector{String})"
+
+# The functions of a file of `count_words`: four of the program, four of the C library, the descriptions of `Vector{UInt8}` and `String`, whose values the program makes, the
+# description of `UInt8`, which the one of `Vector{UInt8}` names for the print, and the one of `Vector{String}`, the type of the arguments. The descriptions of `String` and `UInt8` name the
+# types above them, which are `AbstractString`, `Unsigned`, `Integer`, `Real` and `Number`.
+const COUNT_WORDS_FUNCTIONS = 17
+
+const NOTES = "one two  three\nfour\n\n five six seven eight nine ten eleven twelve\n"
+
+function make_build_server(program::String)::TestServer
+    server = make_test_server()
+    change_good(server, "main", "set", String[], program)
+    return server
+end
+
+# Build a function of `main` into a file of the folder of the server, and return the answer.
+function build_file(server::TestServer, start::String, name::String, options::Vector{String})::String
+    words = ["build", "main", start, combine_texts([server.folder, "/", name])]
+    for option in options
+        push!(words, option)
+    end
+    return ask_good(server, words, "")
+end
+
+function get_built_path(server::TestServer, name::String)::String
+    return combine_texts([server.folder, "/", name])
+end
+
+function write_notes(server::TestServer)::String
+    path = combine_texts([server.folder, "/notes.txt"])
+    write_file(path, NOTES)
+    return path
+end
+
+# Run a command, and check its exit code, its output, and the start of its messages. Behind the start, a run names the calls that waited. An empty start means no message.
+function check_run(words::Vector{String}, code::Int, output::String, message::String)
+    ended = run_program(words, UInt8[])
+    if ended.code != code || ended.output != output || !has_text_at(ended.message, 1, message) || (message == "" && ended.message != "")
+        error(combine_texts([join_texts(words, " "), " gives the code ", make_number_text(ended.code), ", the output:\n", ended.output, "\nand the message:\n", ended.message, "\nexpected: ",
+                             make_number_text(code), ", ", output, ", ", message]))
+    end
+end
+
+# The number of 64 bits at a place of the bytes of a file, from the start of the file.
+function read_word_of_file(bytes::String, place::Int)::Int
+    number = 0
+    for index in 1:8
+        number = number | (get_byte(bytes, place + index) << (8 * (index - 1)))
+    end
+    return number
+end
+
+# The place of the list in a file, behind the bytes of the run process.
+function find_list_place(bytes::String)::Int
+    return read_word_of_file(bytes, ncodeunits(bytes) - 16)
+end
+
+# The text of the source of a file that says for which processor its code is.
+function read_processor_line(bytes::String)::String
+    # The source is behind the list, and the names of the run process can have the same word.
+    first = find_text_place(bytes, "\nprocessor ", find_list_place(bytes)) + 11
+    return get_text_part(bytes, first, find_text_place(bytes, "\n", first) - 1)
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------- what a file needs
+
+function test_executable_and_its_libraries()
+    declares(outside_effect)
+    server = make_build_server(COUNT_WORDS_PROGRAM)
+    path = get_built_path(server, "count-words")
+    answer = build_file(server, COUNT_WORDS, "count-words", String[])
+    check_parts(answer, [combine_texts(["\"file\": \"", path, "\""]), "\"libraries\": [\"libc.so.6\"]"])
+    check_number(read_number_field(answer, "functions"), COUNT_WORDS_FUNCTIONS)
+    check_number(read_number_field(answer, "size"), ncodeunits(read_file(path)))
+    notes = write_notes(server)
+    check_run([path, notes], 0, "12\n", "")
+    check_run([path], 2, "give one file\n", "")
+    # It needs no library of Giulia, LLVM or SQLite. The loader of Linux names each file that it loads.
+    ended = run_program(["/usr/bin/env", "LD_DEBUG=files", path, notes], UInt8[])
+    count = 0
+    for line in split_lines(ended.message)
+        if has_text_part(line, "file=") && has_text_part(line, "generating link map")
+            count = count + 1
+            check_parts(line, ["file=libc.so.6 "])
+        end
+    end
+    end_test_server(server)
+    return check_number(count, 1)
+end
+
+# The container has only the C library and its loader, and no other program.
+function test_executable_in_container()
+    declares(outside_effect)
+    library = "/lib/x86_64-linux-gnu/libc.so.6"
+    loader = "/lib64/ld-linux-x86-64.so.2"
+    if run_program(["/usr/bin/env", "bwrap", "--ro-bind", "/", "/", "true"], UInt8[]).code != 0
+        # This machine can not make a container.
+        return true
+    end
+    server = make_build_server(COUNT_WORDS_PROGRAM)
+    build_file(server, COUNT_WORDS, "count-words", String[])
+    notes = write_notes(server)
+    container = ["/usr/bin/env", "bwrap", "--ro-bind", library, library, "--ro-bind", loader, loader, "--ro-bind", get_built_path(server, "count-words"), "/count-words", "--ro-bind", notes, "/notes.txt",
+                 "--proc", "/proc", "--dev", "/dev"]
+    other = copy(container)
+    push!(container, "/count-words")
+    push!(container, "/notes.txt")
+    check_run(container, 0, "12\n", "")
+    for word in ["/bin/sh", "-c", "true"]
+        push!(other, word)
+    end
+    has_shell = run_program(other, UInt8[]).code == 0
+    end_test_server(server)
+    return !has_shell
+end
+
+function run_or_stop(words::Vector{String})
+    ended = run_program(words, UInt8[])
+    if ended.code != 0
+        error(combine_texts([join_texts(words, " "), ": ", ended.message]))
+    end
+end
+
+# `libouter.so` needs `libinner.so`, and only the second one differs between two folders.
+function make_two_libraries(server::TestServer, folder::String, number::Int)
+    source = combine_texts([server.folder, "/source.c"])
+    inner = combine_texts([folder, "/libinner.so"])
+    write_file(source, combine_texts(["int give_inner(void) { return ", make_number_text(number), "; }\n"]))
+    run_or_stop(["/usr/bin/env", "cc", "-shared", "-fPIC", source, "-Wl,-soname,libinner.so", "-o", inner])
+    write_file(source, "int give_inner(void);\nint give_outer(void) { return 10 + give_inner(); }\n")
+    run_or_stop(["/usr/bin/env", "cc", "-shared", "-fPIC", source, inner, "-Wl,-soname,libouter.so", "-o", combine_texts([folder, "/libouter.so"])])
+end
+
+# An executable looks for its C libraries first in the folder `lib` beside its own folder.
+function test_libraries_beside_executable()
+    declares(outside_effect)
+    server = make_build_server("const OUTER = \"libouter.so\"\n\nfunction give_number()::Int\n    return Int(ccall((:give_outer, OUTER), Int32, ()))\nend\n")
+    editor = combine_texts([server.folder, "/editor"])
+    system = combine_texts([server.folder, "/system"])
+    run_or_stop(["/usr/bin/env", "mkdir", "-p", combine_texts([editor, "/bin"]), combine_texts([editor, "/lib"]), system])
+    make_two_libraries(server, system, 2)
+    make_two_libraries(server, combine_texts([editor, "/lib"]), 1)
+    build_file(server, "give_number()", "editor/bin/whole", String[])
+    build_file(server, "give_number()", "editor/bin/small", ["--small"])
+    # The variable stands for the folders of the system.
+    with_system = combine_texts(["LD_LIBRARY_PATH=", system])
+    for name in ["whole", "small"]
+        path = combine_texts([editor, "/bin/", name])
+        check_run([path], 11, "", "")
+        check_run(["/usr/bin/env", with_system, path], 11, "", "")
+    end
+    # The folder can move, and a link can name the file.
+    moved = combine_texts([server.folder, "/other place"])
+    link = combine_texts([server.folder, "/link"])
+    rename_file(editor, moved)
+    whole = combine_texts([moved, "/bin/whole"])
+    small = combine_texts([moved, "/bin/small"])
+    run_or_stop(["/usr/bin/env", "ln", "-s", whole, link])
+    check_run([whole], 11, "", "")
+    check_run([link], 11, "", "")
+    # Without the file in `lib`, the program takes the one of the system.
+    delete_file(combine_texts([moved, "/lib/libinner.so"]))
+    check_run(["/usr/bin/env", with_system, whole], 12, "", "")
+    delete_file(combine_texts([moved, "/lib/libouter.so"]))
+    for round in 1:2
+        check_run(["/usr/bin/env", with_system, small], 12, "", "")
+        ended = run_program([small], UInt8[])
+        check_number(ended.code, 1)
+        check_parts(ended.message, ["libouter.so: cannot open shared object file"])
+        delete_folder(combine_texts([moved, "/lib"]))
+    end
+    run_or_stop(["/usr/bin/env", "rm", "-r", moved, system])
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the small run process
+
+# Whether a file has a name with a zero byte before and behind it, as in the names for a debugger.
+function has_symbol_name(bytes::String, name::String)::Bool
+    zero = make_text([UInt8(0)])
+    return has_text_part(bytes, combine_texts([zero, name, zero]))
+end
+
+# An executable starts with the small run process that `giulia` carries, which has no code of the server.
+function test_run_process_of_executable()
+    declares(outside_effect)
+    server = make_build_server(COUNT_WORDS_PROGRAM)
+    build_file(server, COUNT_WORDS, "count-words", String[])
+    bytes = read_file(get_built_path(server, "count-words"))
+    run_process = get_text_part(bytes, 1, find_list_place(bytes))
+    for name in ["run_executable", "call_function"]
+        if !has_symbol_name(run_process, name)
+            error(combine_texts(["the run process has no name ", name]))
+        end
+    end
+    for name in ["start_server", "run_instance", "run_tests"]
+        if has_text_part(run_process, name)
+            error(combine_texts(["the run process has the name ", name]))
+        end
+    end
+    # The small run process alone is a file without a program.
+    alone = combine_texts([server.folder, "/alone"])
+    write_file(alone, run_process)
+    allow_running(alone)
+    check_run([alone], 1, "", combine_texts([alone, ": this file has no program\n"]))
+    end_test_server(server)
+    return true
+end
+
+# A build with `--small` leaves out the names for a debugger, and its file runs as the one without it.
+function test_small_build()
+    declares(outside_effect)
+    server = make_build_server(COUNT_WORDS_PROGRAM)
+    # The files have one name in folders of their own, because a file names itself in each line of a fault.
+    for name in ["whole", "small", "again"]
+        make_folder(combine_texts([server.folder, "/", name]))
+    end
+    whole_answer = build_file(server, COUNT_WORDS, "whole/count-words", String[])
+    small_answer = build_file(server, COUNT_WORDS, "small/count-words", ["--small"])
+    build_file(server, COUNT_WORDS, "again/count-words", String[])
+    whole_path = get_built_path(server, "whole/count-words")
+    small_path = get_built_path(server, "small/count-words")
+    whole = read_file(whole_path)
+    small = read_file(small_path)
+    check_number(read_number_field(whole_answer, "size"), ncodeunits(whole))
+    check_number(read_number_field(small_answer, "size"), ncodeunits(small))
+    if whole != read_file(get_built_path(server, "again/count-words"))
+        error("a second build without the option gives another file")
+    end
+    whole_list = find_list_place(whole)
+    small_list = find_list_place(small)
+    # The machine code of the program goes from the place in the list to the end, which has 16 bytes.
+    whole_code = get_text_part(whole, read_word_of_file(whole, whole_list + 40) + 1, ncodeunits(whole) - 16)
+    small_code = get_text_part(small, read_word_of_file(small, small_list + 40) + 1, ncodeunits(small) - 16)
+    if ncodeunits(small) >= ncodeunits(whole) || small_code != whole_code
+        error("the small file is not smaller, or it has other code")
+    end
+    # The last header of a section has the place where the loaded bytes end. They are the same in both files, but for the place and the count of these headers in the first 64 bytes.
+    loaded = read_word_of_file(small, small_list - 64 + 24)
+    for index in 1:loaded
+        if get_byte(whole, index) != get_byte(small, index) && !(index >= 41 && index <= 48) && !(index >= 61 && index <= 64)
+            error(combine_texts(["the loaded byte ", make_number_text(index), " differs"]))
+        end
+    end
+    if small_list <= loaded || small_list >= loaded + 2300
+        error("the small run process has more than its loaded bytes and its headers")
+    end
+    if !has_symbol_name(get_text_part(whole, 1, whole_list), "run_executable") || has_text_part(get_text_part(small, 1, small_list), "run_executable")
+        error("the names for a debugger are in the wrong file")
+    end
+    for argument in [write_notes(server), combine_texts([server.folder, "/missing.txt"])]
+        ended = run_program([whole_path, argument], UInt8[])
+        check_run([small_path, argument], ended.code, ended.output, ended.message)
+    end
+    end_test_server(server)
+    return true
+end
+
+# The option can stand at each place, and the command makes a whole path from the name of the file at each of them.
+function test_places_of_build_options()
+    declares(outside_effect)
+    server = start_test_server()
+    change_good(server, "main", "set", String[], COUNT_WORDS_PROGRAM)
+    # The command `giulia` runs in the folder of the store.
+    small = ""
+    for words in [["build", "--small", "main", COUNT_WORDS, "count-words"], ["build", "main", "--small", COUNT_WORDS, "count-words"], ["build", "main", COUNT_WORDS, "--small", "count-words"]]
+        delete_file("count-words")
+        ended = run_program(make_command(server, words), UInt8[])
+        check_parts(ended.output, [combine_texts(["\"file\": \"", server.folder, "/count-words\""])])
+        bytes = read_file("count-words")
+        if small == ""
+            small = bytes
+        elseif bytes != small
+            error(combine_texts(["another file for ", join_texts(words, " ")]))
+        end
+    end
+    ended = run_program(make_command(server, ["build", "--processor", "x86-64", "main", "--small", "--safety", "1", COUNT_WORDS, "general"]), UInt8[])
+    check_parts(ended.output, [combine_texts(["\"file\": \"", server.folder, "/general\""]), "\"safety\": 1", "\"processor\": \"x86-64\""])
+    unknown = run_program(make_command(server, ["build", "main", COUNT_WORDS, "unknown", "--smaller"]), UInt8[])
+    check_parts(combine_texts([unknown.output, unknown.message]), ["usage:"])
+    is_missing = !has_file("unknown")
+    end_test_server(server)
+    return is_missing && unknown.code == 1
+end
+
+# --------------------------------------------------------------------------------------------------------------------------------- the processor
+
+# LLVM uses vector instructions for both loops, so the code depends on the processor.
+const SHOW_SUMS_PROGRAM = """
+    function add_numbers(numbers::Vector{Int})::Int
+        total = 0
+        for index in 1:length(numbers)
+            total = total + numbers[index] * numbers[index]
+        end
+        return total
+    end
+
+    function scale_values!(values::Vector{Float64}, factor::Float64)
+        for index in 1:length(values)
+            values[index] = values[index] * factor + 0.1
+        end
+    end
+
+    function test_numbers()
+        return add_numbers([1, 2, 3]) == 14
+    end
+
+    function show_sums(arguments::Vector{String})
+        numbers = Int[]
+        values = Float64[]
+        for number in 1:1000
+            push!(numbers, number)
+            push!(values, 1.0 / Float64(number))
+        end
+        scale_values!(values, 3.7)
+        total = 0.0
+        for index in 1:length(values)
+            total = total + values[index]
+        end
+        println(add_numbers(numbers), " ", total)
+    end
+    """
+
+# The instruction sets of LLVM that a program without a word about them can not get, because each x86-64 processor has them, because they come together with a set of the table of
+# `runtime/Processor.c`, or because LLVM uses them only for a call that names the instruction.
+const UNUSED_INSTRUCTION_SETS = " 64bit cmov cx8 fxsr mmx sse sse2 crc32 avx10.1 ccmp cf jmpabs ndd nf ppx push2pop2 zu evex512 amx-avx512 amx-bf16 amx-complex amx-fp16 amx-fp8 amx-int8 amx-movrs amx-tile avx512bmm cldemote clflushopt clwb clzero enqcmd fsgsbase hreset invpcid kl lwp movdir64b movdiri movrs mwaitx pconfig pku prefetchi prfchw ptwrite raoint rdpid rdpru rdrnd rdseed rtm serialize sgx sha512 shstk sm3 sm4 tsxldtrk uintr usermsr waitpkg wbnoinvd widekl xsave xsavec xsaveopt xsaves "
+
+# The place of the word with the instruction sets that the code of a file can use, from the start of the file.
+function find_instruction_sets(bytes::String)::Int
+    return find_list_place(bytes) + 12 * 8
+end
+
+# A build makes code for the processor of this machine, and with `--processor x86-64` for each one.
+function test_processor_of_build()
+    declares(outside_effect)
+    server = make_build_server(SHOW_SUMS_PROGRAM)
+    start = "show_sums(Vector{String})"
+    native_answer = build_file(server, start, "native", String[])
+    general_answer = build_file(server, start, "general", ["--processor", "x86-64"])
+    native = read_file(get_built_path(server, "native"))
+    general = read_file(get_built_path(server, "general"))
+    check_text(list_field_values(native_answer, "processor"), read_processor_line(native))
+    check_text(find_processor().name, read_processor_line(native))
+    check_text(list_field_values(general_answer, "processor"), "x86-64")
+    check_text(read_processor_line(general), "x86-64")
+    # The test of the program made the code of `add_numbers` for this machine, and only a build for this machine uses it again.
+    functions = read_number_field(native_answer, "functions")
+    check_number(read_number_field(general_answer, "functions"), functions)
+    check_number(read_number_field(general_answer, "compiled"), functions)
+    if read_number_field(native_answer, "compiled") >= functions
+        error(native_answer)
+    end
+    check_number(read_word_of_file(general, find_instruction_sets(general)), 0)
+    for name in ["native", "general"]
+        check_run([get_built_path(server, name)], 0, "333833500 127.69624218403634\n", "")
+    end
+    build_file(server, start, "named", ["--processor", "native"])
+    if read_file(get_built_path(server, "named")) != native
+        error("the option --processor native gives another file")
+    end
+    for options in [["--processor", "i486"], ["--processor"], ["--processor", "native", "--processor", "native"]]
+        words = ["build", "main", start, get_built_path(server, "wrong")]
+        for option in options
+            push!(words, option)
+        end
+        answer = send_request(server, words, "")
+        check_parts(answer.text, ["the option --processor takes native or x86-64"])
+        if answer.is_good || has_file(get_built_path(server, "wrong"))
+            error("a build with a wrong processor made a file")
+        end
+    end
+    end_test_server(server)
+    return true
+end
+
+# The file names each instruction set that LLVM can use here. A set that is new in LLVM needs a place in the table of the run process or in the list of this test.
+function test_instruction_sets_of_file()
+    declares(outside_effect)
+    server = make_build_server(SHOW_SUMS_PROGRAM)
+    build_file(server, "show_sums(Vector{String})", "show-sums", String[])
+    path = get_built_path(server, "show-sums")
+    bytes = read_file(path)
+    place = find_instruction_sets(bytes)
+    sets = read_word_of_file(bytes, place)
+    own_count = 0
+    while sets != 0
+        own_count = own_count + (sets & 1)
+        sets = sets >>> 1
+    end
+    # No processor has all instruction sets, because some are only of Intel and others only of AMD. The run process names each set of its table that this processor does not have.
+    file = check_call(open_file(path, OPEN_WRITE), "open the executable")
+    all_sets = UInt8[]
+    append_word!(all_sets, (1 << 62) - 1)
+    write_at(file, place, all_sets)
+    close_file(file)
+    ended = run_program([path], UInt8[])
+    check_number(ended.code, 1)
+    check_text(ended.output, "")
+    first = "show-sums: this processor does not have "
+    last = "; `giulia build` with `--processor x86-64` makes a file for each x86-64 processor\n"
+    check_parts(ended.message, [first, last, "fma4"])
+    missing_sets = combine_texts([", ", get_text_part(ended.message, ncodeunits(first) + 1, find_text_place(ended.message, last, 1) - 1), ","])
+    known_count = 0
+    for feature in split_lines(replace_text(find_processor().features, ",", "\n"))
+        name = get_text_part(feature, 2, ncodeunits(feature))
+        if get_byte(feature, 1) == 43 && !has_text_part(UNUSED_INSTRUCTION_SETS, combine_texts([" ", name, " "]))
+            known_count = known_count + 1
+            if has_text_part(missing_sets, combine_texts([", ", name, ","]))
+                error(combine_texts(["the run process does not find the set ", name]))
+            end
+        end
+    end
+    end_test_server(server)
+    return check_number(own_count, known_count)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the builds after an edit
+
+const IS_SPACE_WITH_RETURN = "function is_space(byte::UInt8)\n    return byte == UInt8(32) || byte == UInt8(10) || byte == UInt8(9) || byte == UInt8(13)\nend\n"
+
+# The count of the kept or the deleted code in the answer of a `collect`.
+function read_code_count(answer::String, part::String)::Int
+    first = find_text_place(answer, combine_texts(["\"", part, "\": {"]), 1)
+    return read_number_field(get_text_part(answer, first, find_text_place(answer, "}", first)), "code")
+end
+
+# A second build compiles only the function that an edit changed, and one program gives the same bytes. `collect` keeps the general code of each function of a branch, and the code that calls a
+# start function.
+function test_build_after_edit_and_collect()
+    declares(outside_effect)
+    server = make_build_server(COUNT_WORDS_PROGRAM)
+    check_number(read_number_field(build_file(server, COUNT_WORDS, "count-1", String[]), "compiled"), COUNT_WORDS_FUNCTIONS)
+    check_number(read_number_field(build_file(server, COUNT_WORDS, "count-2", String[]), "compiled"), 0)
+    change_good(server, "main", "set", String[], IS_SPACE_WITH_RETURN)
+    check_number(read_number_field(build_file(server, COUNT_WORDS, "count-3", String[]), "compiled"), 1)
+    old = read_file(get_built_path(server, "count-1"))
+    new = read_file(get_built_path(server, "count-3"))
+    if old != read_file(get_built_path(server, "count-2")) || old == new
+        error("one program gives two files, or two programs give one file")
+    end
+    notes = combine_texts([server.folder, "/notes.txt"])
+    write_file(notes, "one\rtwo\r\n")
+    check_run([get_built_path(server, "count-2"), notes], 0, "1\n", "")
+    check_run([get_built_path(server, "count-3"), notes], 0, "2\n", "")
+    # Only the old code of `is_space` goes away. The C functions and the types are slots without a thing, and their code stays too.
+    collected = ask_good(server, ["collect"], "")
+    check_number(read_code_count(collected, "deleted"), 1)
+    check_number(read_code_count(collected, "kept"), COUNT_WORDS_FUNCTIONS + 1)
+    check_number(read_number_field(build_file(server, COUNT_WORDS, "count-4", String[]), "compiled"), 0)
+    if read_file(get_built_path(server, "count-4")) != new
+        error("the build after a collect gives another file")
+    end
+    collected = ask_good(server, ["collect"], "")
+    check_number(read_code_count(collected, "deleted"), 0)
+    check_number(read_code_count(collected, "kept"), COUNT_WORDS_FUNCTIONS + 1)
+    end_test_server(server)
+    return true
+end
+
+const DIRECT_CODE_PROGRAM = """
+    abstract type Shape end
+    struct Dot <: Shape
+        size::Int
+    end
+    struct Line <: Shape
+        size::Int
+    end
+    function measure(dot::Dot)::Int
+        return dot.size + 1
+    end
+    function measure(line::Line)::Int
+        return 2 * line.size
+    end
+    function make_shape(size::Int)::Shape
+        if size > 3
+            return Line(size)
+        end
+        return Dot(size)
+    end
+    function start()::Int
+        return measure(make_shape(2)) + measure(make_shape(5))
+    end
+    """
+
+# The rows of the answers with the code of a selection for a file, which only a build asks for: the records, the states and the readers.
+function count_direct_code(server::TestServer)::String
+    kind = combine_texts([" % ", make_number_text(KIND_ROOM), " = ", make_number_text(ASK_DIRECT_CODE)])
+    counts = String[]
+    for query in ["records WHERE question", "states WHERE question", "readers WHERE reader"]
+        push!(counts, make_number_text(count_in_store(server, combine_texts(["SELECT COUNT(*) FROM ", query, kind]))))
+    end
+    return join_texts(counts, " ")
+end
+
+# A build keeps its answers as records without a state, so the next build makes only those that an edit changed.
+function test_records_of_build()
+    declares(outside_effect)
+    server = make_build_server(DIRECT_CODE_PROGRAM)
+    path = get_built_path(server, "start")
+    build_file(server, "start()", "start", ["--safety", "1"])
+    check_text(count_direct_code(server), "0 0 0")
+    build_file(server, "start()", "start", String[])
+    check_run([path], 13, "", "")
+    bytes = read_file(path)
+    direct = count_direct_code(server)
+    if direct == "0 0 0" || !has_text_part(direct, " 0 0")
+        error(direct)
+    end
+    records = count_in_store(server, "SELECT COUNT(*) FROM records WHERE first_read > 0")
+    build_file(server, "start()", "start", String[])
+    check_number(count_in_store(server, "SELECT COUNT(*) FROM records WHERE first_read > 0"), records)
+    if read_file(path) != bytes
+        error("the second build gives another file")
+    end
+    # No selection names this function.
+    change_good(server, "main", "set", String[], "function make_shape(size::Int)::Shape\n    if size > 5\n        return Line(size)\n    end\n    return Dot(size)\nend\n")
+    build_file(server, "start()", "start", String[])
+    check_run([path], 9, "", "")
+    check_text(count_direct_code(server), direct)
+    # The selection names each method that can fit, and a new method is one more. The edit makes no code for a file, and the next build makes it.
+    change_good(server, "main", "set", String[], "struct Box <: Shape\n    size::Int\nend\n\nfunction measure(box::Box)::Int\n    return 3 * box.size\nend\n")
+    check_text(count_direct_code(server), direct)
+    build_file(server, "start()", "start", String[])
+    check_run([path], 9, "", "")
+    bytes = read_file(path)
+    after = count_direct_code(server)
+    if after == direct || !has_text_part(after, " 0 0")
+        error(combine_texts([direct, " and then ", after]))
+    end
+    # `collect` deletes the records without a state, and the next build makes them again.
+    ask_good(server, ["collect"], "")
+    check_text(count_direct_code(server), "0 0 0")
+    build_file(server, "start()", "start", String[])
+    is_made_again = read_file(path) == bytes && count_direct_code(server) != "0 0 0"
+    end_test_server(server)
+    return is_made_again
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the refused builds
+
+function test_functions_that_start_no_executable()
+    declares(outside_effect)
+    server = make_test_server()
+    change_main(server, "set", String[], """
+        function count_letters(text::String)::Int
+            return ncodeunits(text)
+        end
+        function count_lines(arguments::Vector{String})::Int
+            return count_breaks(arguments[1])
+        end
+        function find_size(value::Int)::Int
+            return value + :a
+        end
+        function find_size(value::String)::Int
+            return ncodeunits(value)
+        end
+        function find_any_size(value)
+            return find_size(value)
+        end
+        function show_size(arguments::Vector{String})::Int
+            return find_any_size(arguments[1])
+        end
+        """)
+    path = get_built_path(server, "count")
+    check_refusal(send_request(server, ["build", "main", "count_chapters(Vector{String})", path], ""), "the program has no count_chapters(Vector{String})")
+    check_parts(send_request(server, ["build", "main", "count_letters(String)", path], "").text,
+                ["count_letters(String) gives Int, but an executable starts with a function that takes Vector{String} or nothing"])
+    check_parts(send_request(server, ["build", "main", "count_lines(Vector{String})", path], "").text, ["count_lines(Vector{String}) reaches errors", "count_breaks"])
+    # A call that selects its method when the program runs can reach a method with an error too.
+    check_parts(send_request(server, ["build", "main", "show_size(Vector{String})", path], "").text,
+                ["show_size(Vector{String}) reaches errors", "find_size(Int), line 2: `+` needs two numbers, it gets"])
+    is_missing = !has_file(path)
+    end_test_server(server)
+    return is_missing
+end
+
+# ---------------------------------------------------------------------------------------------------------------------------------- the ends of a run
+
+const ENDS_PROGRAM = """
+    const LIBC = "libc.so.6"
+    const GREETING = "LIBRARY"
+
+    function write_text(text::String)
+        return ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
+    end
+
+    # The text of the error holds a zero byte, which the file writes too.
+    function stop_with_error(arguments::Vector{String})::Int
+        words = "the notes are missing"
+        bytes = UInt8[]
+        for index in 1:ncodeunits(words)
+            push!(bytes, codeunit(words, index))
+        end
+        push!(bytes, UInt8(0))
+        push!(bytes, UInt8(33))
+        if length(arguments) == 1
+            error(String(copy(bytes)))
+        end
+        return 0
+    end
+
+    struct Mark
+        place::Int
+        notes::Vector{String}
+    end
+
+    function make_mark(place::Int)
+        provides(mark -> mark.place < 3)
+        return Mark(place, ["far"])
+    end
+
+    # A `catch` takes the exception of `error`, and a throw without a `catch` ends the run with the print of the value.
+    function throw_mark()::Int
+        count = 0
+        try
+            error("taken")
+        catch exception
+            if exception isa ErrorException
+                count = ncodeunits(exception.msg)
+            end
+        end
+        throw(Mark(count, ["thrown"]))
+    end
+
+    # LLVM makes a loop of `go_deep(depth + 1) + 1`, because an addition is associative and commutative. A subtraction keeps the calls.
+    function go_deep(depth::Int)::Int
+        return depth - go_deep(depth + 1)
+    end
+
+    function fill_memory()::Int
+        bytes = UInt8[]
+        while length(bytes) >= 0
+            push!(bytes, UInt8(1))
+        end
+        return 0
+    end
+
+    abstract type Shape end
+
+    struct Box <: Shape
+        size::Int
+    end
+
+    struct Ball <: Shape
+        size::Int
+    end
+
+    function combine(first::Box, second::Shape)::Int
+        return 0
+    end
+
+    function combine(first::Shape, second::Box)::Int
+        return 1
+    end
+
+    function measure(box::Box)::Int
+        return box.size
+    end
+
+    function make_shapes()
+        shapes = Shape[]
+        push!(shapes, Box(1))
+        push!(shapes, Ball(2))
+        return shapes
+    end
+
+    # The function of an executable for each end of a run, by its name.
+    function start_end(arguments::Vector{String})::Int
+        name = arguments[1]
+        if name == "hello"
+            write_text("Hello, world!\\n")
+        elseif name == "large"
+            return 256
+        elseif name == "negative"
+            return -1
+        elseif name == "error"
+            return stop_with_error(arguments)
+        elseif name == "outside"
+            return ncodeunits(arguments[5])
+        elseif name == "provides"
+            return make_mark(5).place
+        elseif name == "throw"
+            return throw_mark()
+        elseif name == "stack"
+            return go_deep(0)
+        elseif name == "memory"
+            return fill_memory()
+        elseif name == "searches"
+            for round in 1:3
+                GC.gc()
+            end
+            return 3
+        elseif name == "crash"
+            return ccall((:strlen, LIBC), Int, (Int,), 0)
+        elseif name == "greeting"
+            return ccall((:give_seven, GREETING), Int, (Int,), 1)
+        elseif name == "combine"
+            shapes = make_shapes()
+            return combine(shapes[1], shapes[1])
+        elseif name == "measure"
+            return measure(make_shapes()[2])
+        end
+        return 0
+    end
+    """
+
+function start_ends_server(library::String)::TestServer
+    server = make_build_server(replace_text(ENDS_PROGRAM, "LIBRARY", library))
+    build_file(server, "start_end(Vector{String})", "ends", String[])
+    return server
+end
+
+const ENDS_ORIGIN = "ends: made from program 2 of main"
+
+# Check a run of the program of the ends. The last line of a fault says which program the file has.
+function check_end(server::TestServer, name::String, code::Int, output::String, message::String)
+    path = get_built_path(server, "ends")
+    if message == ""
+        check_run([path, name], code, output, "")
+        return
+    end
+    ended = run_program([path, name], UInt8[])
+    if ended.code != code || ended.output != output || !has_text_at(ended.message, 1, combine_texts(["ends: ", message, "\n"]))
+        error(combine_texts([name, " gives the code ", make_number_text(ended.code), ", the output ", ended.output, " and the message ", ended.message, "\nexpected: ", message]))
+    end
+    check_parts(ended.message, [ENDS_ORIGIN])
+end
+
+# Each end of a run has its exit code and its lines.
+function test_ends_of_run()
+    declares(outside_effect)
+    server = start_ends_server("libnothing.so")
+    check_end(server, "hello", 0, "Hello, world!\n", "")
+    check_end(server, "large", 1, "", "the exit code 256 is not from 0 to 255")
+    check_end(server, "negative", 1, "", "the exit code -1 is not from 0 to 255")
+    check_end(server, "error", 1, "", combine_texts(["the notes are missing", make_text([UInt8(0)]), "!"]))
+    check_end(server, "outside", 1, "", "the index 5 is outside, the number of elements is 1")
+    check_end(server, "provides", 1, "", "`make_mark(Int)` broke its `mark.place < 3`, with mark = Mark(5, [\"far\"])")
+    check_end(server, "throw", 1, "", "Mark(5, [\"thrown\"])")
+    check_end(server, "stack", 1, "", "the stack is full")
+    check_end(server, "measure", 1, "", "no method fits the call measure(Shape) with the types of its values")
+    check_end(server, "greeting", 1, "", "could not load library \"libnothing.so\"\nlibnothing.so: cannot open shared object file: No such file or directory")
+    # The methods have the order of the long numbers of the things in their slots, which a new store draws by chance.
+    ended = run_program([get_built_path(server, "ends"), "combine"], UInt8[])
+    check_number(ended.code, 1)
+    first = "ends: the call combine(Shape, Shape) fits "
+    last = " with the types of its values, and none of them accepts fewer types\n"
+    if !has_text_at(ended.message, 1, combine_texts([first, "combine(Box, Shape) and combine(Shape, Box)", last]))
+        check_parts(ended.message, [combine_texts([first, "combine(Shape, Box) and combine(Box, Shape)", last])])
+    end
+    end_test_server(server)
+    return true
+end
+
+# A system gives a process fewer addresses, or a function of C crashes.
+function test_ends_of_run_with_limits()
+    declares(outside_effect)
+    server = start_ends_server("libnothing.so")
+    path = get_built_path(server, "ends")
+    check_run(["/bin/sh", "-c", combine_texts(["ulimit -c 0; ulimit -v 1000000; exec ", path, " hello"])], 0, "Hello, world!\n", "")
+    # The stack takes 256 MB of the addresses. The region gets the half of the largest size that fits in the rest: more than a quarter of the rest, and at most its half.
+    ended = run_program(["/bin/sh", "-c", combine_texts(["ulimit -c 0; ulimit -v 1000000; exec ", path, " memory"])], UInt8[])
+    start = "ends: the run used "
+    check_number(ended.code, 1)
+    check_parts(ended.message, [start, " bytes of memory\n", ENDS_ORIGIN])
+    used = read_program_number(get_text_part(ended.message, ncodeunits(start) + 1, find_text_place(ended.message, " bytes", 1) - 1))
+    if used <= 180000000 || used > 390000000
+        error(ended.message)
+    end
+    # The process has no control after a crash in C, so the system ends it with the signal. Many systems give a crash to a program that writes a report, one crash after the other, and the
+    # process ends only after its report. Such a program gets a crash also with the limit 0, and none with the limit of 1 byte.
+    check_run(["/usr/bin/env", "prlimit", "--core=1:1", path, "crash"], FIRST_SIGNAL_CODE + 11, "", "")
+    end_test_server(server)
+    return true
+end
+
+# The report about the searches: each run adds its line and keeps its end, also a run that breaks.
+function test_report_about_searches()
+    declares(outside_effect)
+    server = start_ends_server("libnothing.so")
+    path = get_built_path(server, "ends")
+    report = combine_texts([server.folder, "/searches"])
+    # Only the searches of `GC.gc()`.
+    settings = ["/usr/bin/env", "-u", "GIULIA_SEARCH_EACH_CHECKS", "GIULIA_SEARCH_EACH=4611686018427387904"]
+    alone = copy(settings)
+    push!(alone, path)
+    push!(alone, "searches")
+    check_run(alone, 3, "", "")
+    has_report = has_file(report)
+    push!(settings, combine_texts(["GIULIA_SEARCH_REPORT=", report]))
+    push!(settings, path)
+    searches = copy(settings)
+    push!(searches, "searches")
+    check_run(searches, 3, "", "")
+    push!(settings, "large")
+    check_run(settings, 1, "", "ends: the exit code 256 is not from 0 to 255\n")
+    lines = split_lines(read_file(report))
+    check_parts(lines[1], ["searches 3 longest_ns ", " threads 1"])
+    check_text(lines[2], "searches 0 longest_ns 0 threads 0")
+    if read_program_number(get_text_part(lines[1], 23, find_text_place(lines[1], " threads", 1) - 1)) <= 0
+        error(lines[1])
+    end
+    missing_path = combine_texts([server.folder, "/no-folder/searches"])
+    check_run(["/usr/bin/env", combine_texts(["GIULIA_SEARCH_REPORT=", missing_path]), path, "hello"], 0, "Hello, world!\n",
+              combine_texts(["cannot write the report about the searches to ", missing_path, "\n"]))
+    end_test_server(server)
+    return !has_report
+end
+
+# A library in C that an executable calls, and that is gone at the next run.
+function test_library_that_is_gone()
+    declares(outside_effect)
+    server = make_test_server()
+    library = combine_texts([server.folder, "/libgreeting.so"])
+    source = combine_texts([server.folder, "/greeting.c"])
+    write_file(source, "long give_seven(long one) { return one + 6; }\n")
+    run_or_stop(["/usr/bin/env", "cc", "-shared", "-fPIC", "-o", library, source])
+    change_good(server, "main", "set", String[], replace_text(ENDS_PROGRAM, "LIBRARY", library))
+    build_file(server, "start_end(Vector{String})", "ends", String[])
+    check_end(server, "greeting", 7, "", "")
+    delete_file(library)
+    check_end(server, "greeting", 1, "", combine_texts(["could not load library \"", library, "\"\n", library, ": cannot open shared object file: No such file or directory"]))
+    end_test_server(server)
+    return true
+end
+
+# ---------------------------------------------------------------------------------------------------------------------------- the searches for values
+
+# The count of the threads that the only search of a run had.
+function find_search_threads(server::TestServer, name::String, variable::String)::String
+    report = combine_texts([server.folder, "/searches"])
+    if has_file(report)
+        delete_file(report)
+    end
+    words = ["/usr/bin/env", "-u", "GIULIA_SEARCH_EACH_CHECKS", "GIULIA_SEARCH_EACH=4611686018427387904", combine_texts(["GIULIA_SEARCH_REPORT=", report])]
+    if variable != ""
+        push!(words, combine_texts(["GIULIA_SEARCH_THREADS=", variable]))
+    end
+    push!(words, get_built_path(server, name))
+    check_run(words, 10, "", "")
+    line = split_lines(read_file(report))[1]
+    check_parts(line, ["searches 1 longest_ns "])
+    first = find_text_place(line, " threads ", 1) + 9
+    return get_text_part(line, first, ncodeunits(line))
+end
+
+# An executable has the number of the threads of a search from its build, and the variable is stronger.
+function test_search_threads_of_executable()
+    declares(outside_effect)
+    server = make_build_server("""
+        struct Entry
+            next::Union{Nothing,Entry}
+        end
+        function keep_entries()::Int
+            entries = Entry[]
+            for index in 1:1000
+                push!(entries, Entry(nothing))
+            end
+            GC.gc()
+            return div(length(entries), 100)
+        end
+        """)
+    build_file(server, "keep_entries()", "one", String[])
+    build_file(server, "keep_entries()", "three", ["--search-threads", "3"])
+    variables = ["", "1", "4"]
+    for index in 1:3
+        check_text(find_search_threads(server, "one", variables[index]), ["1", "1", "4"][index])
+        check_text(find_search_threads(server, "three", variables[index]), ["3", "1", "4"][index])
+    end
+    ended = run_program(["/usr/bin/env", "GIULIA_SEARCH_THREADS=65", get_built_path(server, "one")], UInt8[])
+    check_parts(ended.message, ["GIULIA_SEARCH_THREADS is not a number from 1 to 64"])
+    end_test_server(server)
+    return ended.code != 0
+end
+
+# The limit of a search follows the values that live. Each run makes 1,700 blocks of 100 kB, which take two pages each, so 223 MB together, and keeps the first ones. With almost nothing alive, a
+# search starts after each 67 MB. With 1 MB alive, it is the same. With 9 MB alive, the first search gives up, and the next one would start at 268 MB. Each kept block has a number of its own, so the
+# exit code says that no search changed one of them.
+function test_limit_of_search()
+    declares(outside_effect)
+    server = make_build_server("""
+        function run_blocks(arguments::Vector{String})::Int
+            kept = 10 * (Int(codeunit(arguments[1], 1)) - 48)
+            block = UInt8[]
+            for index in 1:100000
+                push!(block, UInt8(1))
+            end
+            blocks = Vector{UInt8}[]
+            for index in 1:1700
+                made = copy(block)
+                made[100000] = UInt8(rem(index, 100))
+                if index <= kept
+                    push!(blocks, made)
+                end
+            end
+            for index in 1:length(blocks)
+                if blocks[index][1] != UInt8(1) || blocks[index][100000] != UInt8(rem(index, 100))
+                    return 1
+                end
+            end
+            return length(blocks)
+        end
+        """)
+    build_file(server, "run_blocks(Vector{String})", "blocks", String[])
+    report = combine_texts([server.folder, "/searches"])
+    codes = [0, 10, 90]
+    tens = ["0", "1", "9"]
+    for index in 1:3
+        check_run(["/usr/bin/env", "-u", "GIULIA_SEARCH_EACH", "-u", "GIULIA_SEARCH_EACH_CHECKS", "-u", "GIULIA_MOVE_ALL", "-u", "GIULIA_CHECK_MEMORY", combine_texts(["GIULIA_SEARCH_REPORT=", report]),
+                   get_built_path(server, "blocks"), tens[index]], codes[index], "", "")
+    end
+    lines = split_lines(read_file(report))
+    for index in 1:3
+        check_parts(lines[index], [["searches 3 ", "searches 3 ", "searches 0 "][index]])
+    end
+    end_test_server(server)
+    return true
+end
+
+# --------------------------------------------------------------------------------------------------------------------------------------- two stores
+
+# Two stores build one program with a `provides` about a struct to the same bytes, and the reason has the name of the struct. Each store gives the struct another long number.
+function test_equal_files_of_two_stores()
+    declares(outside_effect)
+    program = """
+        struct Share
+            part::Int
+        end
+        struct Mark
+        end
+        function make_share(part::Int)
+            provides(share -> share.part <= 100)
+            return Share(part)
+        end
+        function make_mark(count::Int)
+            provides(mark -> count < 2)
+            return Mark()
+        end
+        function show_share(arguments::Vector{String})::Int
+            make_mark(length(arguments))
+            return make_share(length(arguments) * 500).part
+        end
+        """
+    one = make_build_server(program)
+    build_file(one, "show_share(Vector{String})", "share", String[])
+    other = make_build_server(program)
+    build_file(other, "show_share(Vector{String})", "share", String[])
+    path = get_built_path(other, "share")
+    if read_file(get_built_path(one, "share")) != read_file(path)
+        error("the two files differ")
+    end
+    check_run([path, "x"], 1, "", "share: `make_share(Int)` broke its `share.part <= 100`, with share = Share(500)\n")
+    # A struct without fields has no value in memory, and the reason has its print.
+    check_run([path, "x", "y"], 1, "", "share: `make_mark(Int)` broke its `count < 2`, with mark = Mark()\n")
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end

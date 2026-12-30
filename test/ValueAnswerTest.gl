@@ -1,0 +1,455 @@
+# The answers of the server about programs whose values are closures and tuples: the callers, the ends and the differences of a run, a new name of what a closure or the type of a
+# tuple names, and a merge.
+
+const CLOSURE_ANSWER_PROGRAM = """
+    struct Cell
+        name::String
+        compute::Function
+    end
+    function double(value::Int)::Int
+        return 2 * value
+    end
+    function make_adder(limit::Int)
+        return (value::Int) -> value + limit
+    end
+    function each(f::Function, numbers::Vector{Int})
+        for number in numbers
+            f(number)
+        end
+    end
+    function sum_all(numbers::Vector{Int}, limit::Int)
+        found = Int[]
+        each(numbers) do number::Int
+            if number > limit
+                push!(found, double(number))
+            end
+        end
+        total = 0
+        for number in found
+            total = total + number
+        end
+        return total
+    end
+    function apply(cell::Cell, value::Int)
+        return cell.compute(value)::Int
+    end
+    function count_large(numbers::Vector{Int})
+        count = 0
+        each(numbers) do number::Int
+            if number > 4
+                count = count + 1
+            end
+        end
+        return count
+    end
+    function find_depth(value::Int)
+        calls = 0
+        function walk(rest::Int)::Int
+            calls = calls + 1
+            if rest < 1
+                return calls
+            end
+            return walk(rest - 2)
+        end
+        return walk(value)
+    end
+    function test_large()
+        return count_large([1, 5, 9]) == 2
+    end
+    function test_depth()
+        return find_depth(5) == 4
+    end
+    function apply_twice(cell::Cell, value::Int)
+        return apply(cell, apply(cell, value))
+    end
+    function put_value(numbers::Vector{Int}, value::Int)
+        numbers[1] = value
+    end
+    function fill_one(cell::Cell, numbers::Vector{Int})
+        cell.compute(numbers, 1)
+    end
+    function test_twice()
+        return apply_twice(Cell("a", make_adder(1)), 2) == 4
+    end
+    function test_put()
+        numbers = [0]
+        fill_one(Cell("a", put_value), numbers)
+        return numbers[1] == 1
+    end
+    function test_wrong()
+        cell = Cell("a", make_adder(1))
+        return cell.compute(2)::Int == 4
+    end
+    function test_sum()
+        return sum_all([1, 2, 3], 1) == 10
+    end
+    function test_adder()
+        return make_adder(3)(4) == 7
+    end
+    function test_cell()
+        return apply(Cell("a", make_adder(1)), 2) == 3 && apply(Cell("b", double), 4) == 8
+    end
+    function test_count()
+        return apply(Cell("a", () -> 1), 2) == 3
+    end
+    function test_type()
+        return apply(Cell("a", (value::Int) -> "a"), 2) == 3
+    end
+    function test_nothing()
+        return apply(Cell("a", (value::Int) -> each(double, [value])), 2) == 3
+    end
+    function test_index()
+        return apply(Cell("a", (value::Int) -> [1, 2][value]), 3) == 3
+    end
+    """
+
+function make_closure_server()::TestServer
+    server = make_test_server()
+    set_main(server, CLOSURE_ANSWER_PROGRAM)
+    return server
+end
+
+# The method that has the closure is the caller of what the closure calls.
+function test_callers_in_closures()
+    declares(outside_effect)
+    server = make_closure_server()
+    check_text(ask_server(server, ["show", "main", "double"]), "{\"program\": 2, \"slot\": \"double(Int)\", \"group\": \"main.gl\", \"text\": \"function double(value::Int)::Int\\n    return 2 * value\\nend\", \"result\": \"Int\", \"callers\": [\"sum_all(Vector{Int}, Int)\"], \"errors\": [], \"blocked_by\": null}\n")
+    check_text(ask_server(server, ["show", "main", "sum_all"]), "{\"program\": 2, \"slot\": \"sum_all(Vector{Int}, Int)\", \"group\": \"main.gl\", \"text\": \"function sum_all(numbers::Vector{Int}, limit::Int)\\n    found = Int[]\\n    each(numbers) do number::Int\\n        if number > limit\\n            push!(found, double(number))\\n        end\\n    end\\n    total = 0\\n    for number in found\\n        total = total + number\\n    end\\n    return total\\nend\", \"result\": \"Int\", \"callers\": [\"test_sum()\"], \"errors\": [], \"blocked_by\": null}\n")
+    check_text(ask_server(server, ["show", "main", "find_depth"]), "{\"program\": 2, \"slot\": \"find_depth(Int)\", \"group\": \"main.gl\", \"text\": \"function find_depth(value::Int)\\n    calls = 0\\n    function walk(rest::Int)::Int\\n        calls = calls + 1\\n        if rest < 1\\n            return calls\\n        end\\n        return walk(rest - 2)\\n    end\\n    return walk(value)\\nend\", \"result\": \"Int\", \"callers\": [\"test_depth()\"], \"errors\": [], \"blocked_by\": null}\n")
+    check_text(ask_server(server, ["uses", "main", "double"]), "{\"program\": 2, \"uses\": [{\"thing\": \"double\", \"definitions\": [{\"slot\": \"sum_all(Vector{Int}, Int)\", \"lines\": [\"push!(found, double(number))\"]}, {\"slot\": \"test_cell()\", \"lines\": [\"return apply(Cell(\\\"a\\\", make_adder(1)), 2) == 3 && apply(Cell(\\\"b\\\", double), 4) == 8\"]}, {\"slot\": \"test_nothing()\", \"lines\": [\"return apply(Cell(\\\"a\\\", (value::Int) -> each(double, [value])), 2) == 3\"]}]}]}\n")
+    end_test_server(server)
+    return true
+end
+
+# The number of the values is wrong, the result has another type, there is no result, and the run ends in the code of a closure. The last test only fails.
+function test_ends_in_closures()
+    declares(outside_effect)
+    server = make_closure_server()
+    check_text(ask_server(server, ["explain", "main", "test_count()"]), "{\"test\": \"test_count()\", \"outcome\": \"stopped\", \"exception\": \"MethodError\", \"reason\": \"no method fits the call of closure 1 of test_count() with 1 value\", \"calls\": [{\"method\": \"apply(Cell, Int)\", \"expression\": \"cell.compute(value)\"}, {\"method\": \"test_count()\", \"expression\": \"apply(Cell(\\\"a\\\", () -> 1), 2)\"}], \"passed_in\": null, \"ended\": {\"exception\": \"MethodError\", \"reason\": \"no method fits the call of closure 1 of test_count() with 1 value\", \"call\": \"apply(Cell(\\\"a\\\", closure 1 of test_count()), 2)\", \"expression\": \"cell.compute(value)\", \"callers\": [{\"call\": \"test_count()\", \"expression\": \"apply(Cell(\\\"a\\\", () -> 1), 2)\"}]}, \"last_calls\": [{\"call\": \"apply(Cell(\\\"a\\\", closure 1 of test_count()), 2)\", \"result\": null}]}\n")
+    check_text(ask_server(server, ["explain", "main", "test_type()"]), "{\"test\": \"test_type()\", \"outcome\": \"stopped\", \"exception\": \"TypeError\", \"reason\": \"the value has the type String, and its place needs a value of the type Int64\", \"calls\": [{\"method\": \"apply(Cell, Int)\", \"expression\": \"cell.compute(value)::Int\"}, {\"method\": \"test_type()\", \"expression\": \"apply(Cell(\\\"a\\\", (value::Int) -> \\\"a\\\"), 2)\"}], \"passed_in\": null, \"ended\": {\"exception\": \"TypeError\", \"reason\": \"the value has the type String, and its place needs a value of the type Int64\", \"call\": \"apply(Cell(\\\"a\\\", closure 1 of test_type()), 2)\", \"expression\": \"cell.compute(value)::Int\", \"callers\": [{\"call\": \"test_type()\", \"expression\": \"apply(Cell(\\\"a\\\", (value::Int) -> \\\"a\\\"), 2)\"}]}, \"last_calls\": [{\"call\": \"apply(Cell(\\\"a\\\", closure 1 of test_type()), 2)\", \"result\": null}]}\n")
+    check_text(ask_server(server, ["explain", "main", "test_nothing()"]), "{\"test\": \"test_nothing()\", \"outcome\": \"stopped\", \"reason\": \"the called function gives no value, and the place of its call needs one\", \"passed_in\": null, \"ended\": {\"reason\": \"the called function gives no value, and the place of its call needs one\", \"call\": \"apply(Cell(\\\"a\\\", closure 1 of test_nothing()), 2)\", \"expression\": \"cell.compute(value)\", \"callers\": [{\"call\": \"test_nothing()\", \"expression\": \"apply(Cell(\\\"a\\\", (value::Int) -> each(double, [value])), 2)\"}]}, \"last_calls\": [{\"call\": \"apply(Cell(\\\"a\\\", closure 1 of test_nothing()), 2)\", \"result\": null}]}\n")
+    check_text(ask_server(server, ["explain", "main", "test_index()"]), "{\"test\": \"test_index()\", \"outcome\": \"stopped\", \"exception\": \"BoundsError\", \"reason\": \"the index 3 is outside, the number of elements is 2\", \"calls\": [{\"method\": \"closure 1 of test_index()(Int)\", \"expression\": \"[1, 2][value]\"}, {\"method\": \"apply(Cell, Int)\", \"expression\": \"cell.compute(value)\"}, {\"method\": \"test_index()\", \"expression\": \"apply(Cell(\\\"a\\\", (value::Int) -> [1, 2][value]), 3)\"}], \"passed_in\": null, \"ended\": {\"exception\": \"BoundsError\", \"reason\": \"the index 3 is outside, the number of elements is 2\", \"call\": \"closure 1 of test_index()(3)\", \"expression\": \"[1, 2][value]\", \"callers\": [{\"call\": \"apply(Cell(\\\"a\\\", closure 1 of test_index()), 3)\", \"expression\": \"cell.compute(value)\"}, {\"call\": \"test_index()\", \"expression\": \"apply(Cell(\\\"a\\\", (value::Int) -> [1, 2][value]), 3)\"}]}, \"last_calls\": [{\"call\": \"apply(Cell(\\\"a\\\", closure 1 of test_index()), 3)\", \"result\": null}]}\n")
+    check_text(ask_server(server, ["explain", "main", "test_wrong()"]), "{\"test\": \"test_wrong()\", \"outcome\": \"failed\", \"passed_in\": null, \"last_calls\": [{\"call\": \"make_adder(1)\", \"result\": \"closure 1 of make_adder(Int)\"}, {\"call\": \"closure 1 of make_adder(Int)(2)\", \"result\": \"3\"}]}\n")
+    end_test_server(server)
+    return true
+end
+
+function make_closure_edit(test::String, old::String, new::String, difference::String)::ExplainedEdit
+    return ExplainedEdit(test, replace_text(CLOSURE_ANSWER_PROGRAM, old, new), difference)
+end
+
+function test_differences_in_closures()
+    declares(outside_effect)
+    return check_differences(CLOSURE_ANSWER_PROGRAM, [
+        make_closure_edit("test_sum()", "number > limit", "number > 2", "closure 1 of sum_all(Vector{Int}, Int)(2) | length(found) | 1; element 1 is 4 | 0"),
+        make_closure_edit("test_adder()", "value + limit", "value - limit", "closure 1 of make_adder(Int)(4) | result | 7 | 1"),
+        make_closure_edit("test_cell()", "value + limit", "value - limit", "closure 1 of make_adder(Int)(2) | result | 3 | 1"),
+        make_closure_edit("test_twice()", "value + limit", "value - limit", "closure 1 of make_adder(Int)(2) | result | 3 | 1"),
+        # A function that calls a value is a caller of its code, and a write in this code is a difference of the changed function.
+        make_closure_edit("test_put()", "(numbers, 1)", "(numbers, 2)", "fill_one(Cell(\"a\", typeof(put_value)), [0]) | numbers[1] | 1 | 2"),
+        make_closure_edit("test_sum()", "2 * value", "3 * value", "double(2) | result | 4 | 6"),
+        make_closure_edit("test_cell()", "2 * value", "3 * value", "double(4) | result | 8 | 12")])
+end
+
+# A closure changes a variable that its method reads, which lies in a box, and a local function calls itself.
+function test_differences_in_shared_variables()
+    declares(outside_effect)
+    return check_differences(CLOSURE_ANSWER_PROGRAM, [
+        make_closure_edit("test_large()", "count + 1", "count + 2", "closure 1 of count_large(Vector{Int})(5) | count | 1 | 2"),
+        make_closure_edit("test_depth()", "rest - 2", "rest - 1", "closure 1 of find_depth(Int)(5) | result | 4 | 6")])
+end
+
+# A call of a closure in a chain of calls: the report of `test_twice()` names both callers.
+function test_callers_of_changed_closure()
+    declares(outside_effect)
+    server = make_closure_server()
+    ask_server(server, ["test", "main"])
+    set_main(server, replace_text(CLOSURE_ANSWER_PROGRAM, "value + limit", "value - limit"))
+    check_text(ask_server(server, ["explain", "main", "test_twice()"]), "{\"test\": \"test_twice()\", \"outcome\": \"failed\", \"passed_in\": 2, \"first_difference\": {\"call\": \"closure 1 of make_adder(Int)(2)\", \"place\": \"result\", \"before\": \"3\", \"now\": \"1\", \"callers\": [{\"call\": \"apply(Cell(\\\"a\\\", closure 1 of make_adder(Int)), 2)\", \"expression\": \"cell.compute(value)\"}, {\"call\": \"apply_twice(Cell(\\\"a\\\", closure 1 of make_adder(Int)), 2)\", \"expression\": \"apply(cell, value)\"}, {\"call\": \"test_twice()\", \"expression\": \"apply_twice(Cell(\\\"a\\\", make_adder(1)), 2)\"}]}}\n")
+    end_test_server(server)
+    return true
+end
+
+# A method can not run when it can reach a method with an error: by the call in its closure, or because it has the function as a value, also in a closure.
+function test_error_behind_closures()
+    declares(outside_effect)
+    server = make_closure_server()
+    check_parts(set_main(server, replace_text(CLOSURE_ANSWER_PROGRAM, "2 * value", "2 * other")),
+                ["\"errors\": [{\"slot\": \"double(Int)\", \"line\": 2, \"message\": \"there is no variable or constant other\"}], \"blocked_count\": 4",
+                 combine_texts(["\"blocked\": [{\"test\": \"test_cell()\", \"error_in\": \"double(Int)\"}, {\"test\": \"test_nothing()\", \"error_in\": \"double(Int)\"}, ",
+                                "{\"test\": \"test_sum()\", \"error_in\": \"double(Int)\"}]"])])
+    end_test_server(server)
+    return true
+end
+
+# The closure that was the first one of its method is the second one now, and the tests that pass still pass.
+function test_new_closure_before_another()
+    declares(outside_effect)
+    server = make_closure_server()
+    check_parts(set_main(server, replace_text(CLOSURE_ANSWER_PROGRAM, "make_adder(limit::Int)\n", "make_adder(limit::Int)\n    show = () -> limit\n")),
+                [combine_texts(["\"changes\": [{\"slot\": \"make_adder(Int)\", \"change\": \"changed\", \"result\": {\"old\": \"closure 1 of make_adder(Int)\", ",
+                                "\"new\": \"closure 2 of make_adder(Int)\"}, \"callers\": [\"test_adder()\", \"test_cell()\", \"test_twice()\", \"test_wrong()\"]}], ",
+                                "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 7, "])])
+    end_test_server(server)
+    return true
+end
+
+# The closure of `sum_all` holds a variable with the new name of the function, so the shown call in it has a number. The shown text gives the same program.
+function test_new_name_that_closure_holds()
+    declares(outside_effect)
+    server = make_closure_server()
+    change_main(server, "rename", ["double", "limit"], "")
+    check_text(hide_numbers(ask_server(server, ["show", "main", "sum_all"])), "{\"program\": 3, \"slot\": \"sum_all(Vector{Int}, Int)\", \"group\": \"main.gl\", \"text\": \"function sum_all(numbers::Vector{Int}, limit::Int)\\n    found = Int[]\\n    each(numbers) do number::Int\\n        if number > limit\\n            push!(found, limitₙ(number))\\n        end\\n    end\\n    total = 0\\n    for number in found\\n        total = total + number\\n    end\\n    return total\\nend\", \"result\": \"Int\", \"callers\": [\"test_sum()\"], \"errors\": [], \"blocked_by\": null}\n")
+    check_parts(change_main(server, "set", ["--whole"], ask_server(server, ["show", "main"])), ["\"changes\": [], \"errors\": []"])
+    # One branch changes the closure, and the other one gives the function another name.
+    ask_good(server, ["branch", "other", "main"], "")
+    change_good(server, "other", "rename", ["limit", "twice"], "")
+    change_good(server, "main", "set", ["--whole"], replace_text(ask_server(server, ["show", "main"]), "number > limit", "number > 2"))
+    check_parts(ask_good(server, ["merge", "other", "main"], ""), ["\"errors\": []"])
+    check_text(ask_server(server, ["show", "main", "sum_all"]), "{\"program\": 6, \"slot\": \"sum_all(Vector{Int}, Int)\", \"group\": \"main.gl\", \"text\": \"function sum_all(numbers::Vector{Int}, limit::Int)\\n    found = Int[]\\n    each(numbers) do number::Int\\n        if number > 2\\n            push!(found, twice(number))\\n        end\\n    end\\n    total = 0\\n    for number in found\\n        total = total + number\\n    end\\n    return total\\nend\", \"result\": \"Int\", \"callers\": [\"test_sum()\"], \"errors\": [], \"blocked_by\": null}\n")
+    end_test_server(server)
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------ tuples
+
+const TUPLE_ANSWER_PROGRAM = """
+    abstract type Source end
+    mutable struct Counter <: Source
+        total::Int
+    end
+    struct Problem <: Exception
+        value::Any
+    end
+    function read_total(counter::Counter)
+        counter.total = counter.total + 1
+        return counter.total
+    end
+    function add_total(pair::Tuple{Counter,Int}, limit::Int)::Int
+        requires(pair[2] < limit)
+        counter, number = pair
+        return counter.total + number
+    end
+    function read_pair(pair::Tuple{Source,Int})
+        declares(reads_only)
+        return read_total(pair[1]) + pair[2]
+    end
+    function read_items(items::Vector{Any}, pair::Tuple{Source,Int})
+        declares(writes, pair)
+        item = items[1]
+        if item isa Tuple{Source,Int}
+            return read_total(item[1]) + read_total(pair[1])
+        end
+        return 0
+    end
+    function make_items(total::Int)
+        items = Any[]
+        push!(items, (Counter(total), 2))
+        return items
+    end
+    function test_add()
+        return add_total((Counter(1), 2), 5) == 3
+    end
+    function test_limit()
+        return add_total((Counter(1), 7), 5) == 8
+    end
+    function test_pair()
+        return read_pair((Counter(1), 2)) == 4
+    end
+    function test_items()
+        return read_items(make_items(1), (Counter(3), 1)) == 6
+    end
+    function test_shared()
+        counter = Counter(1)
+        items = Any[]
+        push!(items, (counter, 2))
+        return read_items(items, (counter, 1)) == 5
+    end
+    function test_throw()
+        items = make_items(1)
+        if length(items) == 1
+            throw(Problem((1, items[1], ())))
+        end
+        return true
+    end
+    function read_counters(counters::Tuple{Vararg{Source}}, others::Tuple)
+        declares(writes, others)
+        return length(others) + read_total(counters[1])
+    end
+    function test_counters()
+        return read_counters((Counter(1), Counter(2)), (Counter(3), 1)) == 4
+    end
+    function test_thrown()
+        items = make_items(1)
+        if length(items) == 1
+            throw(items[1])
+        end
+        return true
+    end
+    """
+
+const TUPLE_SWAP = """
+    function swap(pair::Tuple{Counter,Int})::Tuple{Int,Counter}
+        return (pair[2], pair[1])
+    end
+    function test_swap()
+        return swap((Counter(1), 3))[1] == 3
+    end
+    """
+
+# The same program with names of the parts. An argument converts nothing, so a function gives the tuple with a part of the type `Source`.
+const NAMED_TUPLE_ANSWER_PROGRAM = """
+    abstract type Source end
+    mutable struct Counter <: Source
+        total::Int
+    end
+    struct Problem <: Exception
+        value::Any
+    end
+    function read_total(counter::Counter)
+        counter.total = counter.total + 1
+        return counter.total
+    end
+    function add_total(pair::@NamedTuple{counter::Counter,step::Int}, limit::Int)::Int
+        requires(pair.step < limit)
+        counter, number = pair
+        return counter.total + number
+    end
+    function make_pair(counter::Counter, step::Int)::@NamedTuple{source::Source,step::Int}
+        return (source = counter, step = step)
+    end
+    function read_pair(pair::@NamedTuple{source::Source,step::Int})
+        declares(reads_only)
+        return read_total(pair.source) + pair.step
+    end
+    function read_items(items::Vector{Any}, pair::@NamedTuple{source::Source,step::Int})
+        declares(writes, pair)
+        item = items[1]
+        if item isa @NamedTuple{source::Source,step::Int}
+            return read_total(item.source) + read_total(pair.source)
+        end
+        return 0
+    end
+    function make_items(total::Int)
+        items = Any[]
+        push!(items, make_pair(Counter(total), 2))
+        return items
+    end
+    function test_add()
+        return add_total((counter = Counter(1), step = 2), 5) == 3
+    end
+    function test_limit()
+        return add_total((counter = Counter(1), step = 7), 5) == 8
+    end
+    function test_pair()
+        return read_pair(make_pair(Counter(1), 2)) == 4
+    end
+    function test_items()
+        return read_items(make_items(1), make_pair(Counter(3), 1)) == 6
+    end
+    function test_shared()
+        counter = Counter(1)
+        items = Any[]
+        push!(items, make_pair(counter, 2))
+        return read_items(items, make_pair(counter, 1)) == 5
+    end
+    function test_throw()
+        items = make_items(1)
+        if length(items) == 1
+            throw(Problem((first = 1, item = (counter = Counter(1), step = 2), rest = (;))))
+        end
+        return true
+    end
+    """
+
+const NAMED_TUPLE_SWAP = """
+    function swap(pair::@NamedTuple{counter::Counter,step::Int})::@NamedTuple{step::Int,counter::Counter}
+        return (step = pair.step, counter = pair.counter)
+    end
+    function test_swap()
+        return swap((counter = Counter(1), step = 3)).step == 3
+    end
+    """
+
+# The exception, the reason and the call of the end of each test, one test in a line.
+function list_ends(server::TestServer, tests::Vector{String})::String
+    lines = String[]
+    for test in tests
+        answer = ask_server(server, ["explain", "main", test])
+        place = find_text_place(answer, "\"ended\": {", 1)
+        ended = get_text_part(answer, place, ncodeunits(answer))
+        push!(lines, combine_texts([test, ": ", read_next_field(ended, "exception", 1), " | ", read_next_field(ended, "reason", 1), " | ", read_next_field(ended, "call", 1)]))
+    end
+    return join_texts(lines, "\n")
+end
+
+# The check of a declaration reads the objects that a tuple holds, also in a place of an open type. An object in two arguments, of which the declaration names one, has no check.
+# After a new name of the struct, each answer has the new name, and nothing compiles again.
+function test_ends_with_tuples()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, TUPLE_ANSWER_PROGRAM)
+    check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": 2, "])
+    check_text(list_ends(server, ["test_limit()", "test_pair()", "test_items()", "test_throw()", "test_counters()", "test_thrown()"]), "test_limit(): ConditionError | the caller broke `pair[2] < limit` of `add_total(Tuple{Counter,Int}, Int)` | add_total((Counter(1), 7), 5)\ntest_pair(): null | `read_pair(Tuple{Source,Int})` declares `reads_only`, and its run changed the argument `pair` | read_pair((Counter(2), 2))\ntest_items(): null | `read_items(Vector{Any}, Tuple{Source,Int})` declares `writes`, and its run changed the argument `items` at a place that the declaration does not name | read_items([(Counter(2), 2)], (Counter(4), 1))\ntest_throw(): Problem | Problem((1, (Counter(1), 2), ())) | test_throw()\ntest_counters(): null | `read_counters(Tuple{Vararg{Source}}, Tuple)` declares `writes`, and its run changed the argument `counters` at a place that the declaration does not name | read_counters((Counter(2), Counter(2)), (Counter(3), 1))\ntest_thrown(): Tuple{Counter, Int64} | (Counter(1), 2) | test_thrown()")
+    change_main(server, "rename", ["Counter", "Tally"], "")
+    check_text(list_problem_reasons(ask_server(server, ["test", "main"])), "test_counters(): `read_counters(Tuple{Vararg{Source}}, Tuple)` declares `writes`, and its run changed the argument `counters` at a place that the declaration does not name\ntest_items(): `read_items(Vector{Any}, Tuple{Source,Int})` declares `writes`, and its run changed the argument `items` at a place that the declaration does not name\ntest_limit(): the caller broke `pair[2] < limit` of `add_total(Tuple{Tally,Int}, Int)`\ntest_pair(): `read_pair(Tuple{Source,Int})` declares `reads_only`, and its run changed the argument `pair`\ntest_throw(): Problem((1, (Tally(1), 2), ()))\ntest_thrown(): (Tally(1), 2)")
+    end_test_server(server)
+    return true
+end
+
+function test_ends_with_named_tuples()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, NAMED_TUPLE_ANSWER_PROGRAM)
+    check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": 2, "])
+    check_text(list_ends(server, ["test_limit()", "test_pair()", "test_items()", "test_throw()"]), "test_limit(): ConditionError | the caller broke `pair.step < limit` of `add_total(@NamedTuple{counter::Counter,step::Int}, Int)` | add_total((counter = Counter(1), step = 7), 5)\ntest_pair(): null | `read_pair(@NamedTuple{source::Source,step::Int})` declares `reads_only`, and its run changed the argument `pair` | read_pair((source = Counter(2), step = 2))\ntest_items(): null | `read_items(Vector{Any}, @NamedTuple{source::Source,step::Int})` declares `writes`, and its run changed the argument `items` at a place that the declaration does not name | read_items([(source = Counter(2), step = 2)], (source = Counter(4), step = 1))\ntest_throw(): Problem | Problem((first = 1, item = (counter = Counter(1), step = 2), rest = NamedTuple())) | test_throw()")
+    change_main(server, "rename", ["Counter", "Tally"], "")
+    check_text(list_problem_reasons(ask_server(server, ["test", "main"])), "test_items(): `read_items(Vector{Any}, @NamedTuple{source::Source,step::Int})` declares `writes`, and its run changed the argument `items` at a place that the declaration does not name\ntest_limit(): the caller broke `pair.step < limit` of `add_total(@NamedTuple{counter::Tally,step::Int}, Int)`\ntest_pair(): `read_pair(@NamedTuple{source::Source,step::Int})` declares `reads_only`, and its run changed the argument `pair`\ntest_throw(): Problem((first = 1, item = (counter = Tally(1), step = 2), rest = NamedTuple()))")
+    end_test_server(server)
+    return true
+end
+
+# The type of a tuple uses the struct that it names, and a pattern of names reads no field.
+function test_uses_in_types_of_tuples()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, TUPLE_ANSWER_PROGRAM)
+    check_text(ask_server(server, ["uses", "main", "Counter"]), "{\"program\": 2, \"uses\": [{\"thing\": \"Counter\", \"definitions\": [{\"slot\": \"read_total(Counter)\", \"lines\": [\"function read_total(counter::Counter)\"]}, {\"slot\": \"add_total(Tuple{Counter,Int}, Int)\", \"lines\": [\"function add_total(pair::Tuple{Counter,Int}, limit::Int)::Int\"]}, {\"slot\": \"make_items(Int)\", \"lines\": [\"push!(items, (Counter(total), 2))\"]}, {\"slot\": \"test_add()\", \"lines\": [\"return add_total((Counter(1), 2), 5) == 3\"]}, {\"slot\": \"test_limit()\", \"lines\": [\"return add_total((Counter(1), 7), 5) == 8\"]}, {\"slot\": \"test_pair()\", \"lines\": [\"return read_pair((Counter(1), 2)) == 4\"]}, {\"slot\": \"test_items()\", \"lines\": [\"return read_items(make_items(1), (Counter(3), 1)) == 6\"]}, {\"slot\": \"test_shared()\", \"lines\": [\"counter = Counter(1)\"]}, {\"slot\": \"test_counters()\", \"lines\": [\"return read_counters((Counter(1), Counter(2)), (Counter(3), 1)) == 4\"]}]}]}\n")
+    check_text(ask_server(server, ["uses", "main", "Counter.total"]), "{\"program\": 2, \"uses\": [{\"thing\": \"Counter.total\", \"definitions\": [{\"slot\": \"read_total(Counter)\", \"lines\": [\"counter.total = counter.total + 1\", \"return counter.total\"]}, {\"slot\": \"add_total(Tuple{Counter,Int}, Int)\", \"lines\": [\"return counter.total + number\"]}]}]}\n")
+    set_main(server, NAMED_TUPLE_ANSWER_PROGRAM)
+    check_text(list_field_values(ask_server(server, ["uses", "main", "Counter"]), "slot"), "read_total(Counter)\nadd_total(Tuple{Counter,Int}, Int)\nmake_items(Int)\ntest_add()\ntest_limit()\ntest_pair()\ntest_items()\ntest_shared()\ntest_throw()\ntest_counters()\nadd_total(@NamedTuple{counter::Counter,step::Int}, Int)\nmake_pair(Counter, Int)")
+    end_test_server(server)
+    return true
+end
+
+# One branch gives the struct another name, and the other one uses it in a new type of a tuple. Then a struct in a tuple of an open place gets a field. The last program goes
+# through the files into another store.
+function check_new_name_in_tuples(program::String, swap::String, merged::String, errors::String)
+    server = make_test_server()
+    folder = make_load_repository(server)
+    set_main(server, program)
+    ask_good(server, ["branch", "agent", "main"], "")
+    change_main(server, "rename", ["Counter", "Tally"], "")
+    change_branch(server, "agent", "set", String[], swap)
+    ask_good(server, ["merge", "agent", "main"], "")
+    check_parts(ask_server(server, ["show", "main", "swap"]), [merged])
+    check_text(show_errors(set_main(server, "mutable struct Tally <: Source\n    total::Int\n    uses::Int\nend")), errors)
+    commit_load_program(server, folder, "edit")
+    other = make_test_server()
+    ask_load(other, ["load", folder, "main"], "")
+    check_load_same(server, other, "main", "main")
+    end_test_server(other)
+    end_test_server(server)
+end
+
+function test_new_name_in_types_of_tuples()
+    declares(outside_effect)
+    check_new_name_in_tuples(TUPLE_ANSWER_PROGRAM, TUPLE_SWAP, "function swap(pair::Tuple{Tally,Int})::Tuple{Int,Tally}", "make_items(Int): Tally has 2 fields, it gets 1 values\ntest_add(): Tally has 2 fields, it gets 1 values\ntest_counters(): Tally has 2 fields, it gets 1 values\ntest_counters(): Tally has 2 fields, it gets 1 values\ntest_counters(): Tally has 2 fields, it gets 1 values\ntest_items(): Tally has 2 fields, it gets 1 values\ntest_limit(): Tally has 2 fields, it gets 1 values\ntest_pair(): Tally has 2 fields, it gets 1 values\ntest_shared(): Tally has 2 fields, it gets 1 values\ntest_swap(): Tally has 2 fields, it gets 1 values")
+    return true
+end
+
+function test_new_name_in_types_of_named_tuples()
+    declares(outside_effect)
+    check_new_name_in_tuples(NAMED_TUPLE_ANSWER_PROGRAM, NAMED_TUPLE_SWAP, "function swap(pair::@NamedTuple{counter::Tally,step::Int})::@NamedTuple{step::Int,counter::Tally}", "make_items(Int): Tally has 2 fields, it gets 1 values\ntest_add(): Tally has 2 fields, it gets 1 values\ntest_items(): Tally has 2 fields, it gets 1 values\ntest_limit(): Tally has 2 fields, it gets 1 values\ntest_pair(): Tally has 2 fields, it gets 1 values\ntest_shared(): Tally has 2 fields, it gets 1 values\ntest_swap(): Tally has 2 fields, it gets 1 values\ntest_throw(): Tally has 2 fields, it gets 1 values")
+    return true
+end
