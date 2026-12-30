@@ -72,6 +72,10 @@ for step in 1:CHANGE_COUNT
     global now, steps = rand(RANDOM, 1:length(RANDOM_VERSIONS)), step
     global count, shape
     choices, name = CHOICES[now], RANDOM_VERSIONS[now].name
+    if rand(RANDOM) < 0.1
+        refused = rand(RANDOM, ["step", "field"])
+        check("the refusal before the change $step", first(ask_line(probe, "change $(PROGRAMS[refused])"), 8), "refused:")
+    end
     answer = ask_line(probe, "change $(PROGRAMS[name])")
     startswith(answer, "changed to") || (check("the change $step to $name", answer, "changed to"); break)
     note_version(now)

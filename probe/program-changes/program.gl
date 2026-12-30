@@ -113,6 +113,11 @@ end
     return
 end
 
+# `many-functions.jl` gives this function very many others that it calls.
+@noinline function compute_sum()
+    return 0
+end
+
 function draw_picture()
     lines = String[]
     for shape in make_shapes()
@@ -216,6 +221,8 @@ function answer_command(state::ProbeState, words::Vector{String})
         put!(state.ticks, 1)
         yield()
         println("count ", state.count)
+    elseif words[1] == "sum"
+        println(compute_sum())
     elseif words[1] == "change"
         change_version(state, parse(Int, words[2]))
     elseif words[1] == "times"

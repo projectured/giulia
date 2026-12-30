@@ -6,13 +6,7 @@ load_helpers("NewServerUse")
 foreach(name -> delete!(ENV, name), ("GIULIA_CHECK_MEMORY", "GIULIA_SEARCH_EACH", "GIULIA_SEARCH_EACH_CHECKS", "GIULIA_MOVE_ALL"))
 include("versions.jl")
 
-function show_step(name, action; shows_all = false)
-    time = @elapsed code, answer = action()
-    println(name, ": exit code ", code, ", ", round(time; digits = 1), " s")
-    (code != 0 || shows_all || !contains(answer, "\"errors\": []") && contains(answer, "\"errors\"")) && println(first(something(findfirst("\"errors\": [", answer), 1:0) == 1:0 ? answer : answer[findfirst("\"errors\": [", answer)[1]:end], 1500))
-    flush(stdout)
-    return code == 0 ? answer : ""
-end
+include("Builds.jl")
 
 # A copy of the library in a repository with one commit: `load` brings each commit of the history, and the probe needs only the last one.
 function copy_library()
@@ -47,13 +41,8 @@ with_new_server(STORE) do send
     end
     show_step("merge", () -> send("merge", "giulia-compiler", "main", "--only", "compiler_change_program!", "compiler_open_program_changer", "run_code", "showerror", "--with-used"; limit = 120)) == "" && error("the last step failed")
     open(joinpath(FOLDER, "programs"), "w") do file
-        for (name, base, edit) in versions
-            show_step("branch $name", () -> send("branch", name, base)) == "" && error("the last step failed")
-            isempty(edit) || show_step("set $name", () -> send("set", name; input = edit, limit = 120)) == "" && error("the last step failed")
-            answer = show_step("build $name", () -> send("build", name, "run_probe()", joinpath(FOLDER, name); limit = 280))
-            isempty(answer) && error("the last step failed")
-            println(file, name, " ", match(r"\"program\": (\d+)", answer)[1])
-            flush(file)
+        for version in versions
+            build_version(send, file, version...)
         end
     end
 end
