@@ -18,6 +18,12 @@ const TUPLE_VALUES = """
     function open_real(first::Int)::@NamedTuple{a::Real, b::Int}
         return (a = first, b = 2)
     end
+    function find_real(count::Int)::Union{Nothing,@NamedTuple{a::Real, b::String}}
+        if count > 0
+            return (a = count, b = "x")
+        end
+        return nothing
+    end
     function open_union(value::Int)::@NamedTuple{a::Union{Nothing,Int}}
         return (a = value,)
     end
@@ -29,6 +35,9 @@ const FORMS = [
     (HOLDER, "T", ["(a = Box(1),)", "open_holder(Box(1))", "(b = Box(1),)", "(a = 1,)"]),
     ("@NamedTuple{a::Any, b::T}", "T", ["(a = 1, b = 2)", "open_first(1)", "(b = 2, a = 1)"]),
     ("@NamedTuple{a::Real, b::T}", "T", ["(a = 1, b = 2)", "open_real(1)", "open_first(1)"]),
+    # No part of a written type changes, so these methods do not take a value with the type `Real` for `a`, also when `nothing` can stand in the place of the tuple.
+    ("@NamedTuple{a::Union{Int,Nothing}, b::T}", "T", ["find_real(1)", "find_real(0)", "open_real(1)", "(a = 1, b = \"x\")"]),
+    ("@NamedTuple{a::T, b::String}", "T<:Integer", ["find_real(1)", "find_real(0)", "(a = 1, b = \"x\")"]),
     ("@NamedTuple{a::Holder, b::T}", "T", ["(a = Box(1), b = 2)"]),
     ("@NamedTuple{a::Holder{Int}, b::T}", "T", ["(a = Box(1), b = 2)"]),
     ("@NamedTuple{a::T, b::T}", "T", ["(a = 1, b = 2)", "(a = 1, b = \"x\")"]),
@@ -51,6 +60,7 @@ const FORMS = [
     ("Box{<:$HOLDER}", "T", ["Box((a = Box(1),))", "Box(open_holder(Box(1)))"]),
     # The parts of a tuple without names are only below the written types.
     ("Tuple{Holder{T},Int}", "T", ["(Box(1), 1)", "(1, 1)"]),
+    ("Tuple{Union{Int,Nothing},T}", "T", ["(1, \"x\")", "(nothing, 1)", "(1.5, 1)"]),
     ("Tuple{Tuple{Holder{T}},Int}", "T", ["((Box(1),), 1)"]),
     ("Vector{Tuple{Holder{T}}}", "T", ["[(Box(1),)]"]),
 ]
