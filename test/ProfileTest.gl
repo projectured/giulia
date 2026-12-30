@@ -237,10 +237,10 @@ end
 
 # ------------------------------------------------------------------------------------------------ the time
 
-# A run needs about 6 ms, so the profile has all its samples long before its time ends.
+# A run needs about 6 ms, and the samples need about 1.2 s of processor time. The time of a profile is real time, so the test gives enough of it also for a busy machine.
 function test_profile_names_function_with_most_time()
     declares(outside_effect)
-    answer = profile_program(REPORT_PROGRAM, ["test_reports"])
+    answer = profile_program(REPORT_PROGRAM, ["test_reports", "--time", "25"])
     check_amount(answer, "runs", 11, 1000000)
     check_amount(answer, "samples", 1000, 1000000)
     check_amount(answer, "unknown", 0, 1)
@@ -252,10 +252,18 @@ function test_profile_names_function_with_most_time()
     return !has_text_part(answer, "\"end\"") && ncodeunits(answer) < 4096
 end
 
-# A run that is shorter than the step between two samples has samples too, because the next run goes on with the step. Each run is a process of its own, so the count of the samples follows the load of the machine.
+# A run that is shorter than the step between two samples has samples too, because the next run goes on with the step. Each run is a process of its own, so the count of the samples follows the load of the machine:
+# when 1 s gives too few of them, the next profile has two times as long.
 function test_profile_of_short_function()
     declares(outside_effect)
-    answer = profile_program(REPORT_PROGRAM, ["test_report", "--time", "1"])
+    server = make_profile_server(REPORT_PROGRAM)
+    seconds = 1
+    answer = profile_function(server, ["test_report", "--time", "1"])
+    while read_number_field(answer, "samples") < 10 && seconds < 8
+        seconds = 2 * seconds
+        answer = profile_function(server, ["test_report", "--time", make_number_text(seconds)])
+    end
+    end_test_server(server)
     check_amount(answer, "runs", 11, 1000000)
     check_amount(answer, "samples", 10, 1000000)
     return check_parts(answer, ["{\"program\": 2, \"function\": \"test_report()\", ", "\"methods\": [{\"method\": \"find_word(String, String)\", "])

@@ -17,15 +17,27 @@ const INSTANCE_PROGRAM = """
         return index % 7
     end
 
-    function count_forever()
-        total = 0
-        while total >= 0
-            total = (total + 1) % 1000
-        end
-        return total
+    const LIBC = "libc.so.6"
+
+    # The processor time of this thread in milliseconds, with the clock `CLOCK_THREAD_CPUTIME_ID`.
+    function read_thread_time()::Int
+        numbers = [0, 0]
+        ccall((:clock_gettime, LIBC), Int32, (Int32, Ptr{Int}), Int32(3), numbers)
+        return numbers[1] * 1000 + div(numbers[2], 1000000)
     end
 
-    const LIBC = "libc.so.6"
+    # Print a number after each tenth of a second of processor time, without an end.
+    function print_tenths()
+        start = read_thread_time()
+        tenth = 1
+        while tenth > 0
+            if read_thread_time() - start >= 100 * tenth
+                print(tenth, " ")
+                tenth += 1
+            end
+        end
+        return tenth
+    end
 
     function go_deep(depth::Int)::Int
         if depth == 0
@@ -553,11 +565,11 @@ function test_update_and_time_of_instance()
     check_parts(answer, ["\"value\": \"1\""])
     check_text(evaluate_code(server, "a", "table.rows"), "[1, 2]")
     check_parts(show_instance(server, "a"), [combine_texts(["\"program\": ", newest, ", "])])
-    # A request that needs more than its time.
-    late = send_request(server, ["evaluate", "a", "count_forever()", "--time", "1"], "")
-    check_parts(late.text, ["\"outcome\": \"time_over\""])
-    milliseconds = read_number_field(late.text, "milliseconds")
-    if milliseconds < 900 || milliseconds >= 5000
+    # A request that needs more than its time. The limit counts processor time, so the code prints its own processor time: 1 s has nine or ten full tenths. The answer has the real time,
+    # which is longer on a busy machine.
+    late = send_request(server, ["evaluate", "a", "print_tenths()", "--time", "1"], "")
+    check_parts(late.text, ["\"outcome\": \"time_over\"", "\"output\": \"1 2 3 4 5 6 7 8 9 "])
+    if has_text_part(late.text, " 12 ") || read_number_field(late.text, "milliseconds") < 900
         error(late.text)
     end
     wrong = send_request(server, ["evaluate", "a", "1", "--time", "0"], "")
@@ -992,13 +1004,6 @@ function show_numbered_instances(server::TestServer)::String
     return join_texts(sort_shown_texts(names), " ")
 end
 
-function stop_instance(server::TestServer, name::String)
-    ask_good(server, ["stop", name], "")
-    while has_file(combine_texts([INSTANCE_FOLDER, "/", name]))
-        wait_shortly()
-    end
-end
-
 function check_failed_exchange(server::TestServer, words::Vector{String}, reason::String)::String
     all_words = ["exchange-instances"]
     for word in words
@@ -1186,10 +1191,11 @@ function test_start_that_fails()
     for words in [["start", "main", "a"], ["start", "main", "a", "--no-backup"]]
         answer = send_request(server, words, "")
         check_parts(answer.text, ["{\"error\": \"the instance a can not start, because the request that gives it the variable `program` failed: ", "there is no program"])
-        check_text(list_instance_names(server), "")
+        # The instance answers the server, and then it ends. Until its end, `instances` says that it is busy.
         while has_instance_process(server.process)
             wait_shortly()
         end
+        check_text(list_instance_names(server), "")
     end
     end_test_server(server)
     return is_empty

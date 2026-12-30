@@ -829,8 +829,9 @@ function test_ends_of_run_with_limits()
     if used <= 180000000 || used > 390000000
         error(ended.message)
     end
-    # The process has no control after a crash in C, so the system ends it with the signal.
-    check_run(["/bin/sh", "-c", combine_texts(["ulimit -c 0; exec ", path, " crash"])], FIRST_SIGNAL_CODE + 11, "", "")
+    # The process has no control after a crash in C, so the system ends it with the signal. Many systems give a crash to a program that writes a report, one crash after the other, and the
+    # process ends only after its report. Such a program gets a crash also with the limit 0, and none with the limit of 1 byte.
+    check_run(["/usr/bin/env", "prlimit", "--core=1:1", path, "crash"], FIRST_SIGNAL_CODE + 11, "", "")
     end_test_server(server)
     return true
 end

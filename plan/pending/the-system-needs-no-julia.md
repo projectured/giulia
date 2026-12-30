@@ -1228,6 +1228,19 @@ The number of parts is fixed. Each part ends with its tests green, the documents
         their definitions are between each other. 1,885 pairs of edits in a script gave this 2 times. The check now asks for each definition alone, because the test says that no edit is lost.
       - `test_row_of_dead_instance_request` ended the request of a `start`, and the process of the new instance lived a moment longer. `collect` is refused until it ends, and its answer says to try again. With this process held by a signal,
         `collect` gives this answer each time. The test now tries again after this one answer, and keeps its checks of the programs and the rows.
+    - *Four more tests followed the time of the machine.* Four copies of the part with the instances ran at the same time on two processors, for 20 rounds before the repairs and 20 rounds after them. The server was right each time:
+      - `test_update_and_time_of_instance` wanted that a request with `--time 1` ends in less than 5 s. The limit counts processor time, and the test read `milliseconds` of the answer, which is real time. 1 s of processor time took 5.1 to 6.0 s
+        there, in 7 of 20 rounds. The code of the test now prints its own processor time, so the test sees that the limit comes after nine full tenths of a second and before the twelfth.
+      - `test_ends_of_run_with_limits` ended at the alarm after 30 s. It runs a program that crashes, and the kernel gives a crash to the program that writes the reports of the system. `ulimit -c 0` does not stop this when the kernel writes to
+        a pipe. One report took 1,075 ms, four crashes at the same time took 1.1, 2.1, 3.1 and 4.1 s, because each report waits for the one before, and one took 49 s beside the rounds. With the limit of 1 byte, which the kernel takes as "no
+        report", the crash takes 2 ms.
+      - `test_start_that_fails` wanted that `instances` is empty at once after a `start` that failed. An instance ends after its answer to `stop`, and until then it still has its socket, so a request finds it busy. The steps of the test gave
+        this in 1 of 312 rounds. The test now waits for the end of the process before it looks. Six places of `InstanceCollectTest.gl` asked `collect` directly after `stop`, which has the same cause. They now use `stop_instance`, which waits.
+      - `test_profile_names_function_with_most_time` did not stop yet. A measure with eight times less processor time gave its profile 903 samples in 10 s, and it wants 1,000. It now gives the profile 25 s, and a quiet machine needs 1.3 s of
+        them. The profile of a short function had 9 to 20 samples in 1 s there, and the test wants 10. It now asks again with two times as long.
+    - *The alarm of 30 s has room for a computer that is about eight times slower.* A measure took the real time of each of the 1,267 tests, alone and with seven parts on two processors. Alone, the longest one that needs the processor took
+      5.6 s (`test_run_that_ends_in_copy_of_constant`, 19.1 s under this load). The nearest one to the alarm is `test_report_of_run_without_end`: 3.5 s alone and 26.6 s under the load, because it lets a program without an end run to its limit
+      several times.
   - **Six more files have tests in Giulia:** what an update of an instance keeps and refuses (`InstanceUpdateTest`, 59 tests, from the second half of `InstanceCommandTest.jl`), the uses of a field that only the run finds (`FieldUseTest`, 70,
     from the first half of `FieldNameServerTest.jl`), own operations (`OwnOperationTest`, 13, `OperationErrorTest`, 13, and `CallMethodTest`, 13, from `OperationServerTest.jl`), and the short forms (`ShortFormServerTest`, 2). A constant that
     holds a struct is in `ComputedConstantServerTest.gl`, and a struct that becomes mutable is in `TypeQuestionServerTest.gl`. `server-tests` has 1,208 tests.

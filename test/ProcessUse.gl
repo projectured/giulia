@@ -146,3 +146,11 @@ end
 function wait_for_time(milliseconds::Int)
     ccall((:poll, LIBC), Int32, (Ptr{UInt8}, UInt64, Int32), UInt8[], UInt64(0), Int32(milliseconds))
 end
+
+# Stop an instance, and wait for its end. It ends after its answer, and until then a request finds it busy.
+function stop_instance(server::TestServer, name::String)
+    ask_good(server, ["stop", name], "")
+    while has_file(combine_texts([INSTANCE_FOLDER, "/", name]))
+        wait_shortly()
+    end
+end
