@@ -251,6 +251,9 @@ const USER_TEXT = """
     function find_user(text::String)::String
         return username()
     end
+    function find_processor_count(text::String)::String
+        return string(count_processors())
+    end
     function find_user_by_number(text::String)::String
         return string(find_user_text(UInt32(parse(Int, text)), USER_NAME, 1))
     end
@@ -340,7 +343,7 @@ end
     withenv(() -> (@test only(run_calls(program, ["find_home" => ""])).text |> contains("homedir(): no such file or directory (ENOENT)")), "HOME" => nothing)
 end
 
-@testset "the name of a user is that of stock Julia" begin
+@testset "the name of a user and the count of the processors are those of stock Julia" begin
     program = compile_program(join((OUTSIDE_LIBRARY, USER_TEXT), "\n"))
     find_user_in_julia(number) = something(Libc.getpwuid(number, false), (; username = "-2")).username
     # The user 3999999999 does not exist.
@@ -352,4 +355,6 @@ end
     are_same_users = others == find_user_in_julia.(numbers)
     @test are_same_users
     @test length(numbers) > 1 && last(others) == "-2"
+    # Stock Julia takes the variable `JULIA_CPU_THREADS` before the count of the system.
+    @test only(run_calls(program, ["find_processor_count" => ""])).text == string(get(ENV, "JULIA_CPU_THREADS", "") == "" ? Sys.CPU_THREADS : ccall(:jl_cpu_threads, Int32, ()))
 end
