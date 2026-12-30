@@ -41,11 +41,10 @@ The places 1 to 12 landed on 2026-12-28 and 2026-12-29. After them came `cheaper
 | --- | --- | --- |
 | `open-arenas` | the smallest executable, the same with `--small`, the machine code of the compiler, and the compiler as a file | 6.2 %, 5.7 %, 2.6 % and 2.1 % |
 | `memory-joined` | the file `giulia`, the small run process that it carries, the seed, and the load of one more commit | 7.0 %, 5.9 %, 2.3 % and 3.4 % |
-| `values-of-a-try`, a part of `language-repairs` | the memory of a round of the compiler, and one of 16 small programs | 2.6 %, and 20 kB |
 | `merge-brings-reached-methods` | some merges in a program of 10,000 functions | up to 0.4 s |
 | `open-field-is-any`, a part of `language-repairs` | the read of a field of an open type in a loop | 13 ns in place of 2 ns. Julia needs 35 ns. |
 | `language-repairs` | the read of a field of an open type through a function with `@noinline` | 2.9 % more instructions |
-| `language-repairs` | the report of a failed test with 100 reads of a field of an open type, and the rename of a field with 1000 such reads | 9.6 % and 3.0 % more instructions |
+| `language-repairs` | the report of a failed test with 100 reads of a field of an open type | 9.6 % more instructions |
 | `open-field-names` | a loop over the names of the fields, and a small executable with such a loop | 33 % more instructions, and 1.2 % |
 
 ## The branches in work

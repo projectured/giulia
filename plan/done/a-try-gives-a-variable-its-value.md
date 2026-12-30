@@ -1,6 +1,6 @@
 # A `try` gives a variable its value
 
-**State, 2026-12-30:** approved for the branch `values-of-a-try`. The land needs a word of its own.
+**State, 2026-12-30:** complete, and a part of the land `language-repairs`.
 
 ## 1. The problem
 
@@ -58,7 +58,7 @@ The rule needs the branch `variables-of-blocks` (decision 324, fault 346). Witho
     moment. The source of the compiler is not longer.
   - The merge of 859d8ce65 (faults 385 and 386) is behind these measures. The land needs one seed and one exact run behind the merge of `main`.
 - [x] **The word for the land:** "Lands: I approve" (2026-12-30, 14:09 UTC). The question named the memory of a compiler round (+2.6 %) and the memory of one of 16 programs (+20 kB, 12 %).
-- [ ] **The land** is a part of `language-repairs`, with `later-repairs`, `macro-prints` and `open-field-is-any`. That branch makes the one seed and the one exact run.
+- [x] **The land** is a part of `language-repairs`, with `later-repairs`, `macro-prints` and `open-field-is-any`. That branch has the one seed (d2cffb8e2) and the one exact run. The memory of a compiler round and of the 16 small programs is no longer more than 2 % worse than the record.
 
 ## 6. Fault 405: a variable that gets the exception of a `catch` keeps its older type
 

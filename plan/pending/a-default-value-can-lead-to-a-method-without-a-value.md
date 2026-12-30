@@ -38,4 +38,4 @@ The run of `value = pick()` ended with signal 11, because `pick(size::Int)` wins
 - [ ] The random programs of "Giulia adversarial": 3,600 with calls of lists and 2,400 with default values. Each program that `main` runs and this branch refuses is a use of a value as in section 1.
 - [ ] The 11 programs that end with signal 11 on `main`.
 - [ ] The large converted program loads with the errors and the warnings of `main`.
-- [ ] One new seed, all tests, and the exact measures against the record of `main`.
+- [x] One new seed, all tests, and the exact measures against the record of `main`. Done on 2026-12-30 in `language-repairs` with the seed d2cffb8e2. The land runs all tests on GitHub.
