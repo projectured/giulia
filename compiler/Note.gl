@@ -265,9 +265,8 @@ function get_function_form(reader::NoteReader, node::Node)
         return ""
     end
     start = find_code_start(reader, node)
-    while node.kind == NODE_CLOSURE && get_byte(reader.text, start) == 40
-        # `@inline (function g(x) … end)`: the mark stands before the parentheses.
-        start = find_next_code(reader, start + 1)
+    if node.kind == NODE_CLOSURE
+        start = find_function_start(reader, start)
     end
     if is_word_at(reader.text, start, "function")
         if node.kind == NODE_CLOSURE
@@ -293,6 +292,15 @@ function get_function_form(reader::NoteReader, node::Node)
         return "="
     end
     return ""
+end
+
+# The place of a closure behind its mark, without the parentheses around it: `@inline (function g(x) … end)` has the mark before them.
+function find_function_start(reader::NoteReader, first::Int)
+    place = first
+    while get_byte(reader.text, place) == 40
+        place = find_next_code(reader, place + 1)
+    end
+    return place
 end
 
 function get_operation_form(reader::NoteReader, node::Node)
