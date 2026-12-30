@@ -1060,6 +1060,8 @@ end
 | `Base.get(io, key, default)` | the value of the key, with the type `Any`. An output without keys gives `default`. |
 | `repr(value; context = io)` | the text of `show` with the keys of `io`. `nothing` stands for no keys. |
 
+- **An output can have an open type,** as the `io` of `sprint(io -> show(IOContext(io, :limit => true), value))`. A value that is no `IO` then throws the `MethodError` of Julia, after the call computed the value of each key. The `args` of
+  this exception have each key and its value, where Julia has the pair.
 - **Two keys have a meaning for the print of the language,** as in Julia. With `:limit => true`, an array shows only its first and its last elements. `:typeinfo` is the type that the reader of the text knows already, so
   `[1.5f0]` prints as `Float32[1.5]`. The print of an array sets it for its elements.
 - **`:compact` changes nothing** in the print of the language. In Julia, a float then has fewer digits. An own `show` can read it, as each other key.
@@ -3389,6 +3391,7 @@ Each of them has a plan:
   whole text. Julia writes one value after the other. A `print(io, a, b)` does this too.
 - `IOBuffer` takes no keyword, such as `read` or `sizehint`.
 - `context = :limit => true` of `repr` and `sprint` is refused, because their `context` is an `IO`. A program writes `context = IOContext(IOBuffer(), :limit => true)`. In the same way, `IOContext(io, pair)` and `with(f, pair)` need the sign `=>` in their brackets.
+  When only the run knows that a value is a pair, `IOContext(io, value)` ends the run.
 - `print` as a value takes an output and one value, so `f(io, 1, 2)` with `f = print` is refused. When only the run knows that `f` is `print`, such a call ends the run, and no `catch` takes this end. The same holds for `show` with one value.
   `println` is no value.
 - An own method of `showerror` has two arguments. Julia also takes one with a third argument for the calls that waited.

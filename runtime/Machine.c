@@ -612,10 +612,20 @@ static RARE void add_keyword_types(char **table, const Tuple *keywords);
 // Whether the text needs the keywords of the call, whose names only the run knows.
 static bool needs_keywords(void) { return method_text.size > 0 && method_text.bytes[method_text.size - 1] == ';'; }
 
-// Ends such a text with the types of the values of the refused call. Each other text stays as it is.
+// Ends such a text with the types of the values of the refused call. Each other text stays as it is. An `IOContext` gets each key and its value in two values, and a pair in Julia.
 static RARE void finish_method_text(char **table) {
+    static const char output_start[] = "no method matching IOContext(";
     if (method_text.size == 0 || method_text.bytes[method_text.size - 1] != '(') return;
-    for (int64_t index = 0; index < refused_call.count; index++) add_value_argument(table, refused_call.values[index]);
+    bool has_pairs = refused_call.count > 2 && method_text.size == sizeof output_start - 1 && memcmp(method_text.bytes, output_start, sizeof output_start - 1) == 0;
+    int64_t single_count = has_pairs ? 1 : refused_call.count;
+    for (int64_t index = 0; index < single_count; index++) add_value_argument(table, refused_call.values[index]);
+    for (int64_t index = single_count; index < refused_call.count; index += 2) {
+        add_method_text(&method_text, ", ::Pair{");
+        add_value_type(table, refused_call.values[index]);
+        add_method_text(&method_text, ", ");
+        add_value_type(table, refused_call.values[index + 1]);
+        add_method_text(&method_text, "}");
+    }
     add_method_text(&method_text, ")");
 }
 
