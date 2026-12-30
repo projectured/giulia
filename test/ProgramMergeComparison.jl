@@ -59,7 +59,7 @@ end
 Make random edits, some of them in an older program, small merges, full merges and collects in three branches of a server, and check each merge. Return how many steps of each kind there were.
 """
 function compare_program_merges(random, step_count)
-    counts = Dict(name => 0 for name in (:different, :edits, :merged_edits, :refused, :small, :known, :used, :replaced, :full, :unchanged, :conflicts, :field_conflicts, :decisions, :unclear, :same_types, :rules, :collects, :versions, :shown, :returned))
+    counts = Dict(name => 0 for name in (:different, :edits, :merged_edits, :refused, :small, :known, :used, :replaced, :full, :unchanged, :conflicts, :field_conflicts, :decisions, :unclear, :same_types, :rules, :collects, :versions, :first_versions, :shown, :returned))
     mktempdir() do folder
         with_new_server(folder; seed = rand(random, 1:1_000_000)) do send
             programs, branches, history = Dict{Int,StoredProgram}(), Dict{String,Int}(), VersionHistory()
@@ -95,6 +95,7 @@ function run_random_step!(counts, random, programs, history, branches, folder, s
         counts[:collects] += 1
         code, answer = send("collect")
         code == 0 || error("a collect gives $answer")
+        ask_first_versions!(counts, programs, history, branches, folder, send)
     elseif choice < 0.8
         counts[:small] += 1
         named = choose_things(random, programs[branches[source]].checked.program, programs[branches[target]].checked.program)
@@ -111,6 +112,29 @@ function run_random_step!(counts, random, programs, history, branches, folder, s
     else
         counts[:rules] += 1
         check_order!(counts, random, programs, history, branches, folder, send, source, target)
+    end
+end
+
+"""
+After a `collect`, ask each branch for the first version of each definition with the row 0. Such a program got a parent with a later version, and it has no other row of the definition when only the
+version is another one.
+"""
+function ask_first_versions!(counts, programs, history, branches, folder, send)
+    kept = [history.programs[number] for (number,) in run_store_query(folder, "SELECT number FROM programs")]
+    for (thing,) in run_store_query(folder, "SELECT DISTINCT texts.text FROM changes JOIN texts ON texts.number = thing WHERE part = ? AND version = 0 ORDER BY thing", PART_VERSION)
+        any(program -> haskey(program.states, thing) && get(program.versions, thing, 1) == 1, kept) || continue
+        for (branch, number) in sort!(collect(branches))
+            haskey(history.programs[number].states, thing) || continue
+            reference = show_reference(programs[number].checked, thing)
+            code, answer = send("show", branch, reference, "--version", "1")
+            contains(answer, "more than one thing has the name") && continue
+            code == 0 || contains(answer, "does not fit into the program") || error("the version 1 of $reference in $branch gives $answer")
+            counts[:first_versions] += 1
+            get(history.programs[number].versions, thing, 1) == 1 || continue
+            code, answer = send("versions", branch, reference, "--all")
+            code == 0 || error("the versions of $reference give $answer")
+            check_versions_answer(history, answer, number, thing, true)
+        end
     end
 end
 
