@@ -22,6 +22,7 @@ mutable struct OwnStore
     compiler::Int                            # the number of the compiler that made the answers of this program
     machine::Int                             # the number of the text that says what makes its machine code
     settings::String                         # the settings of this compiler in the server that built the program
+    has_readers::Bool                        # whether the store has the rows of `build_readers` for the whole build
     last_slot::Int                           # the largest number of a slot at the first read of the build, or 0. The program gives larger numbers to its own new slots.
 end
 
@@ -44,7 +45,7 @@ end
 
 # The facts at the end of the file that runs. The folder is "" when the file has none, as the file of the command `giulia`.
 function read_own_facts()
-    own = OwnStore("", 0, 0, 0, 0, 0, "", 0)
+    own = OwnStore("", 0, 0, 0, 0, 0, "", false, 0)
     file = open_file(OWN_FILE, OPEN_READ)
     if file < 0
         return own
@@ -88,6 +89,7 @@ function start_reading_own_store!(own::OwnStore)::String
         if own.program != 0
             own.compiler = read_first_number(own.database, combine_texts(["SELECT compiler", place]))
             own.machine = read_first_number(own.database, combine_texts(["SELECT machine", place]))
+            own.has_readers = read_first_number(own.database, combine_texts(["SELECT has_readers", place])) != 0
             if own.last_slot == 0
                 own.last_slot = read_first_number(own.database, "SELECT MAX(number) FROM slots")
             end
@@ -96,6 +98,14 @@ function start_reading_own_store!(own::OwnStore)::String
     end
     end_reading_own_store!(own)
     return combine_texts(["the store in ", own.folder, " does not have the build of this program any more, so build the program again"])
+end
+
+# Why the program can not find the code that an edit changes, or "". Only the rows of the build lead from a method to the codes that no check asks for.
+function describe_missing_readers(own::OwnStore)::String
+    if own.has_readers
+        return ""
+    end
+    return "the store has no list of what the code of this program read, so an edit can not find the code that it changes; build the program again, with the safety level of the server and without a `collect` at the same time"
 end
 
 function end_reading_own_store!(own::OwnStore)

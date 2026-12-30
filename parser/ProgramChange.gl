@@ -33,6 +33,10 @@ function change_program(program::Int)
     if new_code.is_reading
         error("a hook can not change the program while the compiler works on new code")
     end
+    reason = describe_missing_readers(new_code.own)
+    if reason != ""
+        throw(ChangeException(reason))
+    end
     start = Int(time_ns())
     reason = use_program!(() -> change_to_version!(new_code, prepare_version!(new_code, program), start), new_code)::String
     if reason != ""

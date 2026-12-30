@@ -62,6 +62,8 @@ list_branch_names(send) = [found[1] for found in eachmatch(r"\"branch\": \"([^\"
                 @test edit!(editing, read_text).modified == []
                 @test edit!(editing, get_step(2)).modified == []
                 @test edit!(editing, other).modified == ["read_edit_text()"]
+                run_store_query(stores[1], "UPDATE builds SET has_readers = 0")
+                @test contains(edit!(editing, get_step(3)).text, "no list of what the code of this program read")
                 @test stop_editing(editing) == 0
             end
         end

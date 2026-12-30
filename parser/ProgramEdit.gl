@@ -32,6 +32,10 @@ function edit_program(text::String; branch::String = "", from::Int = 0)::Program
         throw(EditException(reason))
     end
     end_reading_own_store!(own)
+    reason = describe_missing_readers(own)
+    if reason != ""
+        throw(EditException(reason))
+    end
     store = make_own_connection(own, open_store(combine_texts([own.folder, "/"])))
     edit = ProgramEdit(0, 0, "", String[], String[])
     try
