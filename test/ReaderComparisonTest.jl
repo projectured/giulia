@@ -261,6 +261,9 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     @test all(has_misread_method, misread) && all(text -> find_printer_fault(text) === nothing, misread)
     @test compare_readers(misread) == (; accepted = 0, rejected = 0, stricter = 0, different = 0)
     @test all(text -> JuliaReader.describe_definitions(text) != JuliaReader.describe_definitions(write_method("")), misread)
+    # The printer writes a `return` in a closure as `x -> value`, and the tree of Julia has no block for `x -> (value;)`.
+    closures = ["f(a) = x -> begin\n return $value\nend" for value in ("(a = 2x;)", "(a = :(b);)", "(2x;)", "(a = 2x; a)")]
+    @test all(text -> find_printer_fault(text) === nothing, closures)
     write_text(value) = "function f(x)\n return \"a$value b\"\nend"
     @test compare_readers(map(write_text, ("\$in", "\$(+)", "\$(in)", "\$( (in))"))) == (; accepted = 1, rejected = 1, stricter = 0, different = 0)
     stricter = ["function f(x. ..)\n return x\nend", "function f(x)\n return g(x..  .)\nend", "@m struct A\n \"a\" \"b\"\n x::Int\nend", "@m struct A\n \"a\" x::Int\nend"]

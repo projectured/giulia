@@ -503,8 +503,10 @@ function describe_closure_block(block)
     statement = only(statements)
     # A `begin` block behind a mark.
     Meta.isexpr(statement, :block) && return describe_closure_block(statement)
-    Meta.isexpr(statement, :return) && statement.args[1] !== nothing && return describe_value(statement.args[1])
-    return describe_last_statement(statement)
+    Meta.isexpr(statement, :return) && statement.args[1] !== nothing || return describe_last_statement(statement)
+    value = only(statement.args)
+    # The tree of Julia has no block for `x -> (value;)`.
+    return Meta.isexpr(value, :block) ? describe_closure_block(value) : describe_value(value)
 end
 
 """
