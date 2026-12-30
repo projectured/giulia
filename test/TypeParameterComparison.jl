@@ -1140,10 +1140,10 @@ function compare_open_tuple_selections(random, count)
     fits(value, type) = Core.eval(program_module, Meta.parse("$value isa ($type where {K,L})"))
     fitting = Dict(type => filter(value -> fits(value, type), TUPLE_VALUES) for type in TUPLE_ARGUMENT_TYPES)
     make_value(random, type) = rand(random, rand(random, 1:4) == 1 ? TUPLE_VALUES : fitting[type])
-    # A limit can name a tuple type.
+    # A limit can name a tuple type, and also the type parameter before it.
     function make_limit(random, name, names)
         rand(random, 1:3) != 1 && return ""
-        return rand(random, name == "L" && "K" in names ? ["<:Tuple{K,Int}", "<:Tuple{Any,K}"] : ["<:Tuple{Int,Any}", "<:Tuple", "<:Union{Nothing,Tuple{Int,Int}}", "<:Real"])
+        return rand(random, name == "L" && "K" in names ? ["<:K", "<:K", "<:Tuple{K,Int}", "<:Tuple{Any,K}"] : ["<:Tuple{Int,Any}", "<:Tuple", "<:Union{Nothing,Tuple{Int,Int}}", "<:Real"])
     end
     definitions = "function show_type(type)\n return string(type)\nend\n"
     return compare_value_selections(random, count, definitions, TUPLE_ARGUMENT_TYPES, make_value; show_parameter = name -> "show_type($name)", make_limit)

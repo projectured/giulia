@@ -633,6 +633,21 @@ function find_open_tuple_type(program::Program, methods::Vector{Int}, place::Int
     return NAME_TUPLE
 end
 
+# Whether the run selects the method of a call because a value is a tuple with a part of an open type, as `open_run_tuples!` then lets it do. The compiler knows no winner for such a call.
+function opens_run_tuple(program::Program, call::Int)
+    types = get_selecting_types(program.names, call)
+    if !has_run_tuple(program, types)
+        return false
+    end
+    methods = find_possible_methods(program, call)
+    for place in 1:length(types)
+        if is_run_tuple(program, types[place]) && find_open_tuple_type(program, methods, place, types[place]) != 0
+            return true
+        end
+    end
+    return false
+end
+
 # Refuse the slot of a call that has a tuple with a part of an open type as a value of a known type, when only the run knows the types that select the method or that give it its type
 # parameters. The run looks at the types in a value of an open type (`selects_by_parts`), so such a value is no error, and `open_tuple_types` makes one of each such tuple. So this error says
 # that a call does not do this. A written type of an `invoke` selects itself. Return whether the check found no error.
@@ -692,8 +707,14 @@ function can_be_tuple_parameter(names::TextTable, signature::MethodSignature, pa
     return can_hold_tuple(names, limit)
 end
 
-# Whether the type of one value does not decide alone if a type parameter of a method has a type, because it stands at two places.
+# Whether the type of one value does not decide alone if a type parameter of a method has a type: it stands at two places, or its limit names another type parameter, as in
+# `f(pair::T, list::Vector{S}) where {S, T<:S}`.
 function is_tied_parameter(names::TextTable, signature::MethodSignature, parameter::Node)
+    for other in signature.parameters
+        if count_uses(names, parameter.children[1].name, other.name, USE_AT_EACH_PLACE) != 0
+            return true
+        end
+    end
     return count_signature_uses(names, signature, parameter.name) > 1
 end
 

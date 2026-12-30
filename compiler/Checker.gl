@@ -5843,7 +5843,7 @@ function uses_default_constructor(program::Program, name::Int, types::Vector{Int
         return constructor != 0
     end
     call = get_slot!(names, name, types)
-    if has_open_type(program, types)
+    if has_open_type(program, types) || opens_run_tuple(program, call)
         for method in find_possible_methods(program, call)
             if method != constructor
                 return false

@@ -1064,7 +1064,19 @@ question of the session "Giulia operation functions" whether it can build this o
 - **One open value can open another one.** For `find_both((value, 1), (value, 1))`, a method can be possible only when the run knows the types of the second value, and then the first value needs them too. So `open_tuple_types` looks again until nothing changes.
 - **An index opens the tuple too.** The first build refused `grid[(value, 1)]` and `grid[1] = (value, 1)` with the advice `value::Any = …`. This advice was wrong: a local variable with a written type keeps the narrower type of its value. The code of an index already gives
   each value the type of the slot, so only the check of the edit had to change.
+- **A type parameter can tie a tuple to another value** (`is_tied_parameter`): it stands at two places, or its limit names another type parameter, as in `f(pair::T, list::Vector{S}) where {S, T<:S}`. The first rule counted each place of a type parameter, also `Vector{T}`, which
+  takes no tuple. So a test ran again after a new method that it could not call, and `NewServerTest` found this. The run process looks at the limit of a type parameter first, so a
+  limit such as `T<:Real` needs no parts.
 - **A union with the type of a tuple in a tuple** stops the run as this type alone does. The random comparison found that `S` was `Union{Int64, Tuple}` in place of `Union{Int64, Tuple{Int64, String}}`.
+- **Six faults that were on `main` before,** each with a test. The repair of 344 has a commit of its own (45eb6dfd5), which also fits `main` alone:
+  - **344:** a value that is a type ended the process with signal 11, when a method had a tuple type with a type parameter. `reader(Int)` for an open value `reader` did this, with the methods `(::Reader)(::Type{Int})` and `(::Reader)(::Tuple{T,T}) where {T}`. The match read the
+    word of such a value as the number of a type (`find_tuple_types`). The random comparison did not find it, because it left out the tuple types.
+  - **347:** `shape.size = (value, 1)` ran the general `setproperty!` in place of the one for `Tuple{Int,Int}`.
+  - **348:** `Crate{Int}((value, 1))` ran the default constructor in place of the own one for a tuple type.
+  - **349:** `pick(list...)` with a list of such tuples threw a `MethodError`, when the only method had a tuple type.
+  - **350:** `grid::Grid = (value, 1)` with own methods of `convert` for tuple types ended the check with an internal error.
+  - **361:** `find_place((value, 1), hide([(1, 1)]))` ran the wrong method for `find_place(pair::T, list::Vector{S}) where {S, T<:S}`, and `S[first]` in such a method made an array of the type `Union{Int64, Tuple{Any, Int64}}`.
+  - **The common cause of 347, 348, 349 and 361:** a place selected its method in the edit with the type `Tuple{Any,Int}`, and did not see that the value can have a narrower type. A comparison of 50 places with stock Julia found them. Each place now opens the tuple with one function (`open_tuple_types`), or refuses it.
 
 #### How step 2 of part 6.2b is built
 

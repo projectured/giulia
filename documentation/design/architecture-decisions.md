@@ -7079,7 +7079,8 @@ A tuple in the place of an open type has the type number of `Tuple` or of `Named
 `iterate(::Skipper, ::Tuple{Nothing,Any})`, and the edit refused it. Such refusals were 483 errors in the whole editor, and they blocked 13,175 of its 25,539 definitions.
 
 - **It has two parts.** The edit takes each such call, and the run compares the types in the tuple when only they say which method wins. The first part alone would end the run at each such call.
-- **The compiler decides which calls need the values** (`selects_by_parts`). A call needs them when a method has a tuple type at the place of a value of an open type, or a type parameter that another value decides too, as in `same(first::T, second::T) where {T}`. A type parameter whose limit takes no tuple, such as `T<:Real`, needs nothing. The code of such a
+- **The compiler decides which calls need the values** (`selects_by_parts`). A call needs them when a method has a tuple type at the place of a value of an open type, or a type parameter that another value decides too, as in `same(first::T, second::T) where {T}` and
+  `f(pair::T, list::Vector{S}) where {S, T<:S}`. A type parameter whose limit takes no tuple, such as `T<:Real`, needs nothing. The code of such a
   call puts the address of each value behind the type numbers, and asks `select_by_parts` in place of `select_method`. Each other call has the same code as without this decision.
 - **The first search sorts the methods of the block** for some type numbers: a method fits, does not fit, or needs the parts. When one method wins against each one that needs the parts, the row has this method, and later calls find it as each other method. Else the row has the entry
   `PARTS_DECIDE` and the methods that are left.
@@ -7087,7 +7088,8 @@ A tuple in the place of an open type has the type number of `Tuple` or of `Named
   [decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts) says.
 - **Two methods without a winner,** such as `use(::Tuple{Int,Any})` and `use(::Tuple{Any,Int})` for `(1, 2)`, throw the `MethodError` of Julia.
 - **It holds for each way to call:** a call with a name, a function or a struct as a value, an own operator, a keyword, `hasmethod`, `invoke`, and an own `setproperty!`. A function with methods that differ only in the types of tuples is now a value.
-- **`use((value, 1))` selects in the run too.** The compiler knows only `Tuple{Any,Int}` there, so it gives the tuple to the call as a value of the type `Tuple`.
+- **`use((value, 1))` selects in the run too.** The compiler knows only `Tuple{Any,Int}` there, so it gives the tuple to the call as a value of the type `Tuple`. This holds at each place that selects a
+  method: also for `shape.size = (value, 1)`, `grid[(value, 1)]`, `grid[1] = (value, 1)`, `Crate{Int}((value, 1))`, and a list with `...`.
 - **The record of a test has the methods that the parts can select,** in the name `methods use(Any)`, and not the types in the tuple. So the test runs again after each change of this list. This is more often than necessary, and never too seldom.
 - **What still stops:** a type parameter whose value is a tuple in a tuple, when the body uses it as a type, as `T` in `first_type(pair::Tuple{T,Int}) where {T}` for `((1, 2), 3)`; and
   `hasmethod` and `invoke` with `typeof(pair)` for `pair = (value, 1)`, which the edit refuses. An argument `pair::Any` with the same tuple works.

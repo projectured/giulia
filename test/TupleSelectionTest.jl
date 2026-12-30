@@ -374,6 +374,87 @@ end
     @test find_differences(text, runs) == []
 end
 
+@testset "the new value of a property is a tuple with a part of an open type" begin
+    # The compiler or only the run knows the struct, and the name stands in the text or is a value.
+    writes = ["shape.size = (value, 2)", "setproperty!(shape, :size, (value, 2))", "setproperty!(shape, name, (value, 2))"]
+    setters = ["function use_$index$place(shape$type, name::Symbol, value)\n    $write\n    return getfield(shape, :count)\nend\n" for (index, write) in enumerate(writes) for (place, type) in ("a" => "::Shape", "b" => "")]
+    calls = ["string(use_$index$place(Shape(1, 2), :size, $value))" for index in eachindex(writes) for place in ("a", "b") for value in ("1", "\"a\"")]
+    text, runs = make_call_program(PART_SELECTIONS * join(setters), calls)
+    @test find_errors(ask_about(text)) == []
+    @test find_differences(text, runs) == []
+end
+
+@testset "a type parameter ties the type of a tuple to another value" begin
+    # `S` and `T` stand at one place each, and the limit of `T` names `S`. A tuple is no array, so its parts say nothing about `list::Vector{T}` alone. The first method of `find_both` can
+    # take the second value only when the run knows its types, and then the first value needs them too.
+    program = PART_SELECTIONS * """
+        function find_place(pair::T, list::Vector{S}) where {S,T<:S}
+            return "below"
+        end
+        function find_place(pair, list)
+            return "other"
+        end
+        function find_part(pair::T, list::Vector{S}) where {S,T<:Tuple{S,Int}}
+            return "below"
+        end
+        function find_part(pair, list)
+            return "other"
+        end
+        function use_place(value)
+            return string(find_place((value, 1), hide([(1, 1)])), find_place(hide((value, 1)), hide([(1, 1)])), find_place((value, 1), hide(Any[1])))
+        end
+        function use_part(value)
+            return string(find_part((value, 1), hide([1])), find_part(hide((value, 1)), hide([1])))
+        end
+        function make_list(first::T, second::S) where {S,T<:S}
+            return S[first]
+        end
+        function name_list(value)
+            return string(typeof(make_list((value, 1), hide(3))), typeof(make_list(hide((value, 1)), 3)))
+        end
+        function find_both(first::Tuple{Int,Int}, second::Tuple{Int,String})
+            return "numbers and a text"
+        end
+        function find_both(first, second::Tuple{Int,Int})
+            return "numbers"
+        end
+        function find_both(first, second)
+            return "other"
+        end
+        function find_kind(kind::Type{T}, value::Union{T,Type{T}}) where {T<:Union{Int,String}}
+            return "the type"
+        end
+        function find_kind(kind, value)
+            return "other"
+        end
+        function use_kind(value)
+            return string(find_kind(hide(Tuple{Int,Int}), hide((value, 1))), find_kind(hide(Int), hide(value)), find_kind(hide(Tuple{Int,Int}), (value, 1)))
+        end
+        function use_both(value)
+            return find_both((value, 1), (value, 1))
+        end
+        function name_kind(list::Vector{T}, kind::T) where {T}
+            return "equal"
+        end
+        function name_kind(list, kind::Int)
+            return "a number"
+        end
+        function count_items(items::R, first::T) where {T<:Real,R<:AbstractVector{T}}
+            return "an array"
+        end
+        function count_items(items, first)
+            return "other"
+        end
+        """
+    text, runs = make_call_program(program, ["$name($value)" for name in ("use_place", "use_part", "name_list", "use_kind", "use_both") for value in ("1", "\"a\"", "nothing")])
+    @test find_errors(ask_about(text)) == []
+    @test find_differences(text, runs) == []
+    compiler = ask_about(text)
+    slot(text) = Compiler.get_number!(compiler.names, text)
+    reads(call) = Compiler.selects_by_parts(compiler, slot(call), Compiler.find_possible_methods(compiler, slot(call)))
+    @test reads("name_kind(Any, Any)") && !reads("name_kind(Any, Int)") && !reads("count_items(Any, Any)") && reads("find_place(Any, Any)") && reads("find_place(Any, Vector{Int})")
+end
+
 # The code of an index gives each value the type of the slot that the run selects from, so the tuple needs no value of its own in the tree.
 @testset "a tuple with a part of an open type as an index" begin
     program = """
@@ -424,6 +505,97 @@ end
              [("read_grid", "Grid(1)"), ("read_known_grid", "Grid(1)"), ("write_board", "Board(1)"), ("write_known_board", "Board(1)"), ("write_key", "Board(1)")]
              for value in ["1", "\"a\"", "1.5", "nothing"]]
     text, runs = make_call_program(program, calls)
+    @test find_errors(ask_about(text)) == []
+    @test find_differences(text, runs) == []
+end
+
+# In each of these places, the compiler knows only `Tuple{Any,Int}` for the value `(value, 1)`, and the run selects the method.
+const OPEN_PART_PLACES = """
+    struct Grid
+        size::Int
+    end
+    struct Tray{T}
+        content::Any
+    end
+    mutable struct Holder
+        grid::Grid
+    end
+    function Tray{T}(pair::Tuple{Int,Int}) where {T}
+        return Tray{T}("numbers")
+    end
+    function Tray{T}(pair::@NamedTuple{a::Int}) where {T}
+        return Tray{T}("a number")
+    end
+    function make_tray(first::T, value) where {T}
+        return Tray{T}((value, 1))
+    end
+    function (grid::Grid)(pair::Tuple{Int,Int})
+        return "numbers"
+    end
+    function pick(pair::Tuple{Int,Int}; size::Int = 1)
+        return size
+    end
+    function pick_two(pair::Tuple{Int,Int}, other::Tuple{Int,Int})
+        return "numbers"
+    end
+    function pick_list(list::Tuple{Vararg{Tuple{Any,Int}}})
+        return pick(list...)
+    end
+    function pick_with_size(list::Tuple{Vararg{Tuple{Any,Int}}})
+        return pick(list...; size = 4)
+    end
+    function pick_elements(list::Vector{Tuple{Any,Int}})
+        return pick(list...)
+    end
+    function pick_both(list::Tuple{Vararg{Tuple{Any,Int}}})
+        return pick_two(list...)
+    end
+    function call_grid(list::Tuple{Vararg{Tuple{Any,Int}}})
+        return Grid(1)(list...)
+    end
+    function Base.convert(::Type{Grid}, pair::Tuple{Int,Int})
+        return Grid(7)
+    end
+    function Base.convert(::Type{Grid}, other::Tuple)
+        return Grid(8)
+    end
+    function place_variable(value)
+        grid::Grid = (value, 1)
+        return grid.size
+    end
+    function place_result(value)::Grid
+        return (value, 1)
+    end
+    function place_field(value)
+        holder = Holder(Grid(1))
+        holder.grid = (value, 1)
+        return holder.grid.size
+    end
+    function place_element(value)
+        grids = Grid[(value, 1)]
+        push!(grids, (value, 2))
+        grids[1] = (value, 3)
+        return grids[1].size + 10 * grids[2].size
+    end
+    function use(value::Any, place::Int)
+        place == 1 && return Tray{Int}((value, 1)).content
+        place == 2 && return Tray{Int}((a = value,)).content
+        place == 3 && return make_tray(1, value).content
+        place == 4 && return pick_list(((value, 1),))
+        place == 5 && return pick_with_size(((value, 1),))
+        place == 6 && return pick_elements(Tuple{Any,Int}[(value, 1)])
+        place == 7 && return pick_both(((value, 1), (value, 2)))
+        place == 8 && return call_grid(((value, 1),))
+        place == 9 && return place_variable(value)
+        place == 10 && return place_result(value).size
+        place == 11 && return place_field(value)
+        place == 12 && return place_element(value)
+        return convert(Grid, (value, 1)).size
+    end
+    """
+
+@testset "each place that selects a method knows that the run has the types of the parts" begin
+    text, runs = make_call_program(OPEN_PART_PLACES, ["string(use($value, $place))" for place in 1:13 for value in ("1", "\"a\"")])
     @test find_errors(ask_about(text)) == []
     @test find_differences(text, runs) == []
 end
