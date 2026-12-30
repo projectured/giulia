@@ -1800,10 +1800,17 @@ function test_reader_refuses_a_bad_catch_backtrace()
         RefusedText("function catch_backtrace()\n    return 1\nend", 1, "catch_backtrace is a function of the language")])
 end
 
-# A variable that gets its first value in a `try` or a `catch` has no value after it, as in Julia.
+# A name that only the parts of a `try` assign has no value after it, as in Julia. A variable of a scope around the `try` has one when each path behind the `try` gives it one.
 function test_reader_checks_the_paths_through_a_try()
+    unset = "a path reads x before it has a value"
     return are_refused([
-        make_refused_body("try\nx = 1\ncatch\nx = 2\nend\nreturn x", 7, "a path reads x before it has a value"),
+        make_refused_body("try\nx = 1\ncatch\nx = 2\nend\nreturn x", 7, unset),
+        make_refused_body("local x\ntry\nx = 1\ncatch\nf()\nend\nreturn x", 8, unset),
+        make_refused_body("local x\ntry\nf()\ncatch\nx = 1\nend\nreturn x", 8, unset),
+        make_refused_body("local x\ntry\nx = 1\ncatch\nf(x)\nx = 2\nend\nreturn x", 6, unset),
+        make_refused_body("local x\ntry\nx = 1\ncatch\nx = 2\nfinally\nf(x)\nend\nreturn x", 8, unset),
+        make_refused_body("local x\ntry\nlocal x = 1\nf(x)\ncatch\nx = 2\nend\nreturn x", 9, unset),
+        make_refused_body("if a > 1\nx = 1\nend\ntry\nx = 1\ncatch\nf()\nend\nreturn x", 10, unset),
         make_refused_body("try\nthrow(a)\ncatch\nthrow(a)\nend\nreturn a", 7, "this can never run")])
 end
 
