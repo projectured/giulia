@@ -1,0 +1,124 @@
+# A server whose compiler has other settings has another number in the store, and it checks the program again. Its new set of answers has each input of the check, also the ones
+# that no thing of the program holds: the groups of the methods, the methods of a struct, and the structs of a field.
+
+# The slots in the newest list of the methods of each group.
+function list_group_methods()::Vector{String}
+    texts = list_in_store(combine_texts(["SELECT text FROM (SELECT answers.text AS text, max(states.check_number) FROM states JOIN texts AS answers ",
+                                         "ON answers.number = states.answer WHERE states.question % ", make_number_text(KIND_ROOM), " = ", make_number_text(ASK_GROUP_METHODS),
+                                         " GROUP BY states.question)"]))
+    slots = String[]
+    for slot in split_lines(replace_text(texts, ", ", "\n"))
+        if slot != ""
+            push!(slots, slot)
+        end
+    end
+    return slots
+end
+
+# Delete the answers of a kind, as the store of a compiler that does not have this kind.
+function forget_answers(kind::Int)
+    run_in_store(combine_texts(["DELETE FROM states WHERE question % ", make_number_text(KIND_ROOM), " = ", make_number_text(kind)]))
+end
+
+function test_other_compiler_keeps_methods_of_groups()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, "function wrap(value::Int)\n    return value + 1\nend\nfunction test_wrap()\n    return wrap(1) == 2\nend\n")
+    first = list_group_methods()
+    check_text(make_number_text(length(first)), "2")
+    server = start_with_other_settings(server)
+    check_parts(set_main(server, "function other(value::Int)\n    return value * 2\nend\n"), ["\"errors\": []", "\"passed\": 1"])
+    # The new list has both old methods and one more.
+    second = list_group_methods()
+    check_text(make_number_text(length(second)), "3")
+    end_test_server(server)
+    return second[1] != second[2] && second[1] != second[3] && second[2] != second[3] && has_text(second, first[1]) && has_text(second, first[2])
+end
+
+function test_other_compiler_finds_structs_of_field()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, "struct Box\n    size::Int\nend\nfunction get_size(value)\n    return value.size\nend\nfunction test_size()\n    return get_size(Box(2)) == 2\nend\n")
+    forget_answers(ASK_FIELD_STRUCTS)
+    server = start_with_other_settings(server)
+    check_parts(set_main(server, "function other()\n    return 1\nend\n"), ["\"errors\": []", "\"passed\": 1, \"problems\": [], \"blocked\": []"])
+    end_test_server(server)
+    return true
+end
+
+# The fields named `size` in the text of a file, each with its number, such as `size₁₂`.
+function list_numbered_sizes(text::String)::Vector{String}
+    names = String[]
+    place = find_text_place(text, "    size", 1)
+    while place > 0
+        first = place + 4
+        behind = find_text_place(text, "::", first)
+        push!(names, get_text_part(text, first, behind - 1))
+        place = find_text_place(text, "    size", behind)
+    end
+    return names
+end
+
+# The number at the end of a name, which has small digits: each one has the bytes 226, 130 and 128 to 137.
+function read_small_number(name::String)::String
+    digits = UInt8[]
+    for place in 3:ncodeunits(name)
+        if get_byte(name, place - 2) == 226 && get_byte(name, place - 1) == 130
+            push!(digits, UInt8(get_byte(name, place) - 80))
+        end
+    end
+    return make_text(digits)
+end
+
+# The lines of a text without the one that starts with a number.
+function drop_number_line(text::String, number::String)::String
+    lines = String[]
+    for line in split_lines(text)
+        if !starts_with(line, combine_texts([number, " "]))
+            push!(lines, combine_texts([line, "\n"]))
+        end
+    end
+    return join_texts(lines, "")
+end
+
+const SHARED_FIELD_ERRORS = "{\"slot\": \"Bag\", \"line\": 2, \"message\": \"size is a field of Box too; define Bag or Box again, and it gets a field of its own\"}, {\"slot\": \"Box\", \"line\": 2, \"message\": \"size is a field of Bag too; define Box or Bag again, and it gets a field of its own\"}"
+
+# A program that a store can hold has one field in two structs. A test of it would read the field of one struct with the type of the other one, so it does not run. One of the two
+# definitions repairs the program.
+function test_stored_program_with_field_in_two_structs()
+    declares(outside_effect)
+    server = start_test_server()
+    folder = make_load_repository(server)
+    set_main(server, """
+        struct Box
+            size::Int
+        end
+        struct Bag
+            size::String
+        end
+        function count_size(value)
+            return ncodeunits(value.size)
+        end
+        function test_size()
+            return count_size(Bag("abc")) == 3
+        end
+        """)
+    commit_load_program(server, folder, "edit")
+    text = read_load_text(folder, "main.gl")
+    names = list_numbered_sizes(text)
+    check_text(make_number_text(length(names)), "2")
+    # No definition has the second field now, so it has no line in the file of the numbers.
+    numbers = drop_number_line(read_load_text(folder, "numbers"), read_small_number(names[2]))
+    write_file(combine_texts([folder, "/numbers"]), numbers)
+    commit_load_change(folder, "main.gl", replace_text(text, names[2], names[1]), "change")
+    check_text(hide_numbers(ask_server(server, ["load", folder, "again"])), "{\"branch\": \"again\", \"program\": 3, \"commits\": 2, \"errors\": [{\"slot\": \"Bag\", \"line\": 2, \"message\": \"size is a field of Box too; define Bag or Box again, and it gets a field of its own\"}, {\"slot\": \"Box\", \"line\": 2, \"message\": \"size is a field of Bag too; define Box or Bag again, and it gets a field of its own\"}, {\"slot\": \"count_size(Any)\", \"line\": 2, \"message\": \"a value of Any can be no struct with a field size; test a tuple with names with `isa` first\"}], \"blocked_count\": 1}\n")
+    check_parts(ask_server(server, ["test", "again", "--safety", "2"]), ["{\"passed\": 0, \"problems\": [], \"blocked\": [{\"test\": \"test_size()\""])
+    forget_answers(ASK_SHARED_FIELDS)
+    server = start_with_other_settings(server)
+    check_parts(change_branch(server, "again", "set", String[], "function other()\n    return 1\nend\n").text, [SHARED_FIELD_ERRORS])
+    repaired = change_branch(server, "again", "set", String[], "struct Bag\n    size::String\nend\n").text
+    check_text(repaired, "{\"program\": 5, \"changes\": [{\"slot\": \"Bag\", \"change\": \"changed\"}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 1, \"problems\": [], \"blocked\": [], \"compiled_count\": 1, \"ran_count\": 1}}\n")
+    check_parts(ask_server(server, ["show", "again"]), ["struct Bag\n    size::String\nend"])
+    end_test_server(server)
+    return true
+end

@@ -1,0 +1,156 @@
+# The processes of a server: those below it, what the system says about each one, and an edit that goes on while the test looks.
+
+# Start an edit of a branch from a program, in a process of its own.
+function start_edit(server::TestServer, branch::String, program::Int, input::String)::StartedProgram
+    started = start_program(make_command(server, ["set", branch, "--from", make_number_text(program)]))
+    write_text(started.input, input)
+    close_file(started.input)
+    return started
+end
+
+# The answer of a program that has its whole input, and that must end without a fault.
+function finish_edit(started::StartedProgram)::String
+    answer = read_to_end(started.output)
+    close_file(started.output)
+    if wait_for_process(started.process) != 0
+        error(combine_texts(["the edit of an agent failed: ", answer, read_memory_file(started.errors)]))
+    end
+    return answer
+end
+
+# The text of a file about a process in `/proc`, or "" when the process ended.
+function read_process_file(process::Int, name::String)::String
+    try
+        return read_file(make_process_path(process, name))
+    catch
+    end
+    return ""
+end
+
+# The processor time that the first thread of a process used until now, in nanoseconds, or 0 when the process ended.
+function read_processor_time(process::Int)::Int
+    text = read_process_file(process, "schedstat")
+    number = 0
+    place = 1
+    while place <= ncodeunits(text) && get_byte(text, place) >= 48
+        number = 10 * number + get_byte(text, place) - 48
+        place = place + 1
+    end
+    return number
+end
+
+# Wait until a process below another one sleeps that is not in a list, and return it.
+function wait_for_sleeping_process(process::Int, known::Vector{Int})::Int
+    for look in 1:4000
+        found = Int[]
+        add_sleeping_processes!(found, process)
+        for sleeping in found
+            if !has_number(known, sleeping)
+                return sleeping
+            end
+        end
+        wait_shortly()
+    end
+    error("no request waits for its write")
+end
+
+# Add the processes below another one that sleep for a time, as SQLite does it between two tries to write. A process that waits for a file, a message or a child is none of them. The keeper of the
+# store is none of them either, and it has a file that it watches: after each change it sleeps in steps of a second, so it can start to sleep at each time. The request of `run` watches a file too, so
+# this function does not find it.
+function add_sleeping_processes!(found::Vector{Int}, process::Int)
+    for child in list_children(process)
+        if has_text_part(read_process_file(child, "wchan"), "nanosleep") && !has_watched_file(child)
+            push!(found, child)
+        end
+        add_sleeping_processes!(found, child)
+    end
+end
+
+# Whether a process watches a file, as the keeper of a store does before its first sleep.
+function has_watched_file(process::Int)::Bool
+    for file in 3:63
+        if has_text_part(read_process_file(process, combine_texts(["fdinfo/", make_number_text(file)])), "inotify")
+            return true
+        end
+    end
+    return false
+end
+
+# The processes that a process started and that did not end, or that wait for it after their end.
+function list_children(process::Int)::Vector{Int}
+    children = Int[]
+    number = 0
+    text = read_process_file(process, combine_texts(["task/", make_number_text(process), "/children"]))
+    for place in 1:ncodeunits(text)
+        if get_byte(text, place) == 32
+            push!(children, number)
+            number = 0
+        else
+            number = 10 * number + get_byte(text, place) - 48
+        end
+    end
+    return children
+end
+
+# The new processes of a request, each one a child of the one before: the one of the request, its copy for the tests, and one that this copy started. A holder can stand between
+# the server and them. The list is empty when there are fewer.
+function find_new_processes(process::Int, known::Vector{Int}, count::Int)::Vector{Int}
+    for child in list_children(process)
+        if !has_number(known, child)
+            left = count
+            if read_process_file(child, "comm") != "holder\n"
+                left = count - 1
+            end
+            if left == 0
+                return [child]
+            end
+            found = find_new_processes(child, known, left)
+            if length(found) > 0
+                if left < count
+                    return join_numbers([child], found)
+                end
+                return found
+            end
+        end
+    end
+    return Int[]
+end
+
+function join_numbers(first::Vector{Int}, second::Vector{Int})::Vector{Int}
+    numbers = copy(first)
+    for number in second
+        push!(numbers, number)
+    end
+    return numbers
+end
+
+function wait_for_new_processes(server::TestServer, known::Vector{Int}, count::Int)::Vector{Int}
+    while true
+        found = find_new_processes(server.process, known, count)
+        if length(found) == count
+            return found
+        end
+        wait_shortly()
+    end
+end
+
+# The path of a file in the folder of a process in `/proc`.
+function make_process_path(process::Int, name::String)::String
+    return combine_texts(["/proc/", make_number_text(process), "/", name])
+end
+
+function wait_shortly()
+    wait_for_time(5)
+end
+
+function wait_for_time(milliseconds::Int)
+    ccall((:poll, LIBC), Int32, (Ptr{UInt8}, UInt64, Int32), UInt8[], UInt64(0), Int32(milliseconds))
+end
+
+# Stop an instance, and wait for its end. It ends after its answer, and until then a request finds it busy.
+function stop_instance(server::TestServer, name::String)
+    ask_good(server, ["stop", name], "")
+    while has_file(combine_texts([INSTANCE_FOLDER, "/", name]))
+        wait_shortly()
+    end
+end

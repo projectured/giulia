@@ -424,6 +424,19 @@ has_same_types(found_types, julia_types) = length(found_types) == length(julia_t
 get_stored_type(type) = type
 get_stored_type(::Type{Type{T}}) where {T} = typeof(T)
 
+"Define methods in Julia, where each one gives the number of its line. Return whether stock Julia could do it without an overflow of its stack."
+function define_methods_in_julia(program_module, functions)
+    try
+        for (line, head) in enumerate(functions)
+            Core.eval(program_module, Meta.parse(string('\n'^(line - 1), head, " = ", line)))
+        end
+        return true
+    catch exception
+        exception isa StackOverflowError || rethrow()
+        return false
+    end
+end
+
 """
 The random calls for which the compiler selects another method than stock Julia, or finds other types for its type parameters. With `takes_types`, many values are types, such as
 `Label` for `::Type{<:Item}`.
@@ -439,9 +452,8 @@ function compare_random_selections(random, count; takes_types = false)
     for (index, functions) in enumerate(heads)
         name = Symbol("f", index)
         slots = String[]
-        for (line, head) in enumerate(functions)
-            Core.eval(program_module, Meta.parse(string('\n'^(line - 1), head, " = ", line)))
-        end
+        # Stock Julia overflows its own stack when it compares the types of some two methods, and then the function is no test.
+        define_methods_in_julia(program_module, functions) || continue
         for head in functions
             text = string("function ", name_arguments(head), "\nend\n")
             reading = Compiler.read_definitions(text, program.names)

@@ -387,10 +387,16 @@ The items of a part, such as `2/3` for the second of three parts: the test files
 each third item, so all of them get some of the long files, which come first. Stop the command when the text is no part, or when the part has no item.
 """
 function select_part(items, text)
+    number, count = read_part(items, text)
+    return items[number:count:end]
+end
+
+"The number of a part and the count of the parts. Stop the command when the text is no part, or when the part has no item."
+function read_part(items, text)
     found = match(r"^(\d+)/(\d+)$", text)
     number, count = found === nothing ? (0, 1) : parse.(Int, (found[1], found[2]))
     1 <= number <= min(count, length(items)) || (println(stderr, "$text is no part of $(length(items)) files or rounds. A part is a text such as 2/3"); exit(2))
-    return items[number:count:end]
+    return number, count
 end
 
 """
