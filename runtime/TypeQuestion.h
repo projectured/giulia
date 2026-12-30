@@ -195,7 +195,7 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
     case TYPE_QUESTION_STRUCT:
         // The kinds up to that of a character are those of the primitive types and that of a text, which is a struct in Julia.
         return part->kind == VALUE_TEXT || is_open_struct(part) || (part->kind > VALUE_CHAR && description->kind != DESCRIPTION_ABSTRACT && description->kind != DESCRIPTION_UNION);
-    case TYPE_QUESTION_MUTABLE: return is_open_struct(part) ? part->count == OPEN_MUTABLE_STRUCT : has_identity(part);
+    case TYPE_QUESTION_MUTABLE: return is_open_struct(part) ? part->count == OPEN_MUTABLE_STRUCT : has_identity(description);
     case TYPE_QUESTION_VALUE: return make_type_value(table, part->type, other_type);
     case TYPE_QUESTION_BITS:
         if (has_open_variable(table, part->type)) stop_field(table, "`isbitstype` takes no type of a closure that uses a variable of an open type, because Julia has another type for each value; ask the value with `isbits`");

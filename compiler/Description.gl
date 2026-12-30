@@ -910,9 +910,9 @@ function is_pointer_type(program::Program, type::Int)
     return ask_stored_layout(program, type).is_mutable
 end
 
-# Whether Julia gives a value of an exact type an identity, so that `ismutable` is true for it: a struct that can change, an array, a text, a symbol and a type.
+# Whether Julia gives a value of an exact type an identity, so that `ismutable` is true for it: a struct that can change, an array, a text, a symbol and a type. An `Array{T,N}` is a struct here, whose fields never change.
 function has_own_identity(program::Program, type::Int)
-    return type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_pointer_type(program, type) && !is_fixed_in_julia(type)
+    return type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_pointer_type(program, type) && !is_fixed_in_julia(type) || get_type_name(program.names, type) == NAME_ARRAY
 end
 
 # Whether the parts of a value have in Julia the types of their values, and not the types that the program wrote: a tuple and the variables of a closure.

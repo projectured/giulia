@@ -95,9 +95,11 @@ static bool is_tuple_instance(char **table, const TypeDescription *description, 
     return (description->kind == DESCRIPTION_REPEATED || is_inline_tuple_kind(type->kind)) && can_hold_value(table, type->type, value);
 }
 
-// `ismutable` of Julia for a value of a type.
-static bool has_identity(const JuliaPart *part) {
+// `ismutable` of Julia for a value of a type. An array with a size can change in Julia, and it is a struct here, whose fields never change.
+static bool has_identity(const TypeDescription *description) {
+    const JuliaPart *part = find_julia_part(description);
     if (part->kind == VALUE_MUTABLE_STRUCT) return !part->seed;
+    if (count_dimensions(description)) return true;
     return part->kind == VALUE_TEXT || part->kind == VALUE_ARRAY || part->kind == VALUE_SYMBOL || (part->kind == VALUE_DATA_TYPE && !part->count);
 }
 
@@ -191,7 +193,7 @@ static int64_t describe_value(char **table, int64_t question, const char *value,
         return is_assigned(table, part->count, ((const Array *)value)->elements + (index - 1) * description->size);
     case ASK_IS_IMPLICIT: return is_implicit_type(table, find_item_type(table, description), record_type_name);
     case ASK_IS_INSTANCE: return is_tuple_instance(table, (const TypeDescription *)index, value);
-    case ASK_HAS_IDENTITY: return has_identity(part);
+    case ASK_HAS_IDENTITY: return has_identity(description);
     case ASK_IS_BITS: return is_bits_value(table, value);
     case ASK_KNOWS_ITEMS: return knows_items(table, (const TypeDescription *)index, description);
     case ASK_SIZE: return index == 0 ? count_dimensions(description) : get_array_size(part, value)[index - 1];
