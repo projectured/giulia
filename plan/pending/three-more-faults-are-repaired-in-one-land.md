@@ -32,5 +32,5 @@ method that its call selects (`find_end_result` in `compiler/Keyword.gl`). Witho
 - [x] 252: 12 near files, 1,547 checks pass, and 21 forms of calls with a default value: this branch refuses none that `main` runs.
 - [x] 6,000 random programs with calls of lists: no program is refused that ran before the repair of 252, and 558 more run. One gives another result than stock Julia, before the repair too (fault 384).
 - [ ] The 2,400 programs with default values: no program is refused that `main` runs.
-- [ ] The large converted program loads with the errors and the warnings of `main`.
+- [x] The large converted program loads with the errors and the warnings of `main`: 0 errors, 0 blocked calls, and 5,469 warnings that are equal line for line.
 - [ ] One new seed, all tests, and the exact measures against the record of `main`.
