@@ -314,7 +314,12 @@ process also keeps the values of the constants that changed. *Origin:* the owner
   without a state ([decision 292](../../documentation/design/architecture-decisions.md#292-a-build-keeps-its-answers-as-records)), and `readers` has no row for them. So nothing leads from a changed method to them.
 - **Example.** `draw(shape::Shape)` calls `get_size(shape)`. The code of this call in the file holds a copy of the small method `get_size(circle::Circle)`. An edit of this method must also change that code.
 - **Way A, the proposal:** a build writes a second list, `build_readers`, with the rows that `readers` leaves out. An edit in a program follows both lists. An edit in the server follows only `readers`, so it does the
-  same work as before.
+  same work as before. Three rules belong to it:
+  - Only the build of a program with the compiler writes the list. A build of another program pays nothing.
+  - Such a build writes the rows of all its answers, and not only of the new ones, because another build can have made a record first. This costs 1.3 s more for each such build of the complete editor (1,656,079 rows
+    that are there already, with Python).
+  - `collect` keeps these answers and their rows for the last build of each file with the compiler. Now it deletes each record without a state, so a program that runs would lose its list. The price for the editor is
+    36 MB of records and 26 MB of rows that stay.
 - **Way B:** each process makes this list in its memory at its first edit, from all records of the build. This needs at least 13 MB in each process, because the reads alone have this size, and a read of 163,000 records.
 - **Way C:** compare the code of all functions, as a build does. A build of the complete editor after a small change needs 8.0 s.
 
@@ -330,6 +335,10 @@ Measured on 2026-12-30 in three stores of the converted editor and of a larger p
 - **What an edit finds:** the edits of these stores that changed 1 to 3 codes led to 0 to 10 answers of the build, in less than 0.5 ms. This is the first step of the walk only. An answer that changed can lead to more.
 - **What an edit can never change:** the other questions that these answers read and that have no state are versions of the compiler and of libraries, settings, and definitions of slots that no program can define. The
   exception is the constant that declares a C function as pure. The edit knows this one from its own changes.
+
+**How an edit finds the functions that hold the number of a changed closure.** *Status: measured, not proposed yet.* In the same store of the editor, 162,541 codes name 1,139,578 slots. Only 24,959 pairs of a code and a
+closure are among them, for 7,864 closures in 20,107 codes. A closure has 3 codes that name it (median), 8 at 99 % and 40 at most. So a list of only the closures is small, and a list of the users of each slot is
+not necessary.
 
 ## 7. Not in this plan
 
