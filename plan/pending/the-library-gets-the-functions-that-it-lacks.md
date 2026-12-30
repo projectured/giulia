@@ -262,14 +262,14 @@ On the local branch `own-iterators` above `escape-keywords`, for a program with 
   executable with `sort` has 405 KB in place of 551 KB.
 - [x] **The comparison with stock Julia:** 801 calls with known and with open values, also of a number and of `nothing`, which no loop or no fold takes. The differences are in the list below.
 
-**What is not there:** `max` and `min` take no `UInt8`. A program can not write a method of `eltype` or of `Base.IteratorSize`. `foldr` takes a list or a tuple. A rule without items throws an `ArgumentError` in
+**What is not there:** A program can not write a method of `eltype` or of `Base.IteratorSize`. `foldr` takes a list or a tuple. A rule without items throws an `ArgumentError` in
 `reduce(+, rule)`, `foldl(*, rule)` and `sum(abs, rule)`. The items of a dictionary have the order in which the program added them, so `foldl(-, keys(entries))` can differ from Julia.
 
 **A call with a known wrong type is no error of the edit any more,** because each of these functions has a method for any value. The exact code of the call decides: `sum(person)` of a struct without `iterate`,
 `maximum(nothing)`, `any(test, 5)`, `any(sizes)` and `count(sizes)` with a `Vector{Int}` get a warning. The warning names the place and says that the run stops there.
 
-**The cost:** An executable with a value of a known type keeps its size in each fold: at most 0.8 % more. An open value costs more, because each collection can come. The table has the bytes of a small
-executable with one call.
+**The cost:** the load of the whole library into a new store needs 17,202 million instructions with the three branches of this plan, where `main` needs 16,882 million: 1.90 % more. A small executable with a value of a
+known type keeps its size in each fold: it gets at most 0.8 % larger. An open value costs more, because each collection can come. The table has the bytes of a small executable with one call.
 
 | Call with an open value | before | now | |
 | --- | --- | --- | --- |
