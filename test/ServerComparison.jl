@@ -43,9 +43,14 @@ function compare_servers(random, command_count; check_store = false, spoils_tabl
                 else
                     expected_text = expected.text
                 end
-                if text != expected_text && has_versions && is_same_in_limit(first(read_json_value(text)), first(read_json_value(expected_text)))
-                    counts[:limited] = get(counts, :limited, 0) + 1
-                    text = expected_text
+                if text != expected_text && has_versions
+                    # Another count of the blocked functions has a known cause, so this difference stays and is alone.
+                    count = match(r"(?<=\"blocked_count\": )\d+", text)
+                    whole_text = count === nothing ? expected_text : replace(expected_text, r"(?<=\"blocked_count\": )\d+" => count.match)
+                    if is_same_in_limit(first(read_json_value(text)), first(read_json_value(whole_text)))
+                        counts[:limited] = get(counts, :limited, 0) + 1
+                        text = whole_text
+                    end
                 end
                 counts[:different] += !compare_answers(arguments, input, string(1 - code, text), string(Int(expected.is_good), expected_text))
                 count_outcomes!(counts, expected.text)

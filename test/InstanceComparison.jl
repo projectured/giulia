@@ -364,21 +364,19 @@ end
 
 """
 A field of the answer of an edit, without the numbers of the work: the second of two equal edits finds the machine code and the results of the tests
-of the first one.
+of the first one. Two equal edits in two branches give a definition two versions, so the changes come without them.
 """
 function get_edit_result(answer, field)
     value = get(answer, field, nothing)
+    field == "changes" && value isa Vector && return [filter(((key, _),) -> !endswith(key, "version"), change) for change in value]
     value isa AbstractDict || return value
     return filter(((key, _),) -> !(key in ("ran_count", "compiled_count")), value)
 end
 
-"""
-An answer of the server as JSON, or an object with the text when the answer is no object, as after a kill. It has no versions, because two branches that make the same edit give their
-definitions two numbers.
-"""
+"An answer of the server as JSON, or an object with the text when the answer is no object, as after a kill."
 function read_answer_or_text((code, text))
     try
-        return read_json_answer((code, remove_versions(text)))
+        return read_json_answer((code, text))
     catch
         return Dict{String,Any}("code" => code, "text" => text)
     end
