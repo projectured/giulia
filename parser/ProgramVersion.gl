@@ -137,19 +137,27 @@ function compare_version!(new_code::NewCode, place::Int)
     version.codes = set.codes
 end
 
-# The code of a slot in a program, or "" when the program does not have the slot. A slot can name a struct or a function that an edit took away, and the compiler can have an answer about it all the same.
+# The code of a slot in a program, or "" when the program does not have the slot. The compiler can have an answer about a slot that names a struct or a function that an edit took away.
 function find_slot_code!(program::Program, slot::Int)::String
+    if !has_slot_things!(program, slot)
+        return ""
+    end
+    return find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)
+end
+
+# Whether a program has each struct and each function that the text of a slot names.
+function has_slot_things!(program::Program, slot::Int)::Bool
     names = program.names
     text = get_text(names, slot)
     for place in 1:ncodeunits(text)
         if has_thing_number(text, place)
             name = get_number!(names, get_text_part(text, place, place + THING_NUMBER_SIZE - 1))
             if ask_tree_kind(program, name) == NODE_NONE && length(list_methods(program, name)) == 0
-                return ""
+                return false
             end
         end
     end
-    return find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)
+    return true
 end
 
 # The number of a slot in another version. The slot has its number in the memory of the version that the compiler works on.

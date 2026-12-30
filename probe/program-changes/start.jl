@@ -28,7 +28,7 @@ with_new_server(STORE) do send
         show_step("load the library", () -> send("load", copy_library(FOLDER), "library"; limit = 120)) == "" && error("the last step failed")
         show_step("merge the library", () -> send("merge", "library", "main"; limit = 120)) == "" && error("the last step failed")
     end
-    show_step("merge", () -> send("merge", "giulia-compiler", "main", "--only", "compiler_change_program", "run_code", "parse_code", "showerror", "--with-used"; limit = 120)) == "" && error("the last step failed")
+    show_step("merge", () -> send("merge", "giulia-compiler", "main", "--only", "change_program", "run_code", "parse_code", "showerror", "--with-used"; limit = 120)) == "" && error("the last step failed")
     open(joinpath(FOLDER, "programs"), "w") do file
         for version in versions
             build_version(send, file, version...)

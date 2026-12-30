@@ -30,19 +30,50 @@ end
 # says which function waits and has other code in the new version, or which struct is another one.
 function change_program(program::Int)
     new_code = get_new_code()
-    if new_code.is_reading
-        error("a hook can not change the program while the compiler works on new code")
-    end
+    refuse_in_hook(new_code, "change the program")
     reason = describe_missing_readers(new_code.own)
     if reason != ""
         throw(ChangeException(reason))
     end
     start = Int(time_ns())
-    reason = use_program!(() -> change_to_version!(new_code, prepare_version!(new_code, program), start), new_code)::String
+    reason = use_program!(() -> change_to_program!(new_code, program, start), new_code)::String
     if reason != ""
         throw(ChangeException(reason))
     end
     return
+end
+
+function change_to_program!(new_code::NewCode, program::Int, start::Int)::String
+    reason = find_foreign_program!(new_code, program)
+    if reason != ""
+        return reason
+    end
+    return change_to_version!(new_code, prepare_version!(new_code, program), start)
+end
+
+# Why a number that no version of this process has can not be one of its versions, or "". The program of another branch does not have a function that waits here. The comparison with such a program would
+# look at almost each function.
+function find_foreign_program!(new_code::NewCode, program::Int)::String
+    for version in new_code.versions
+        if version.program == program
+            return ""
+        end
+    end
+    if read_first_number(new_code.own.database, combine_texts(["SELECT COUNT(*) FROM programs WHERE number = ", make_number_text(program)])) == 0
+        return combine_texts(["the store has no program ", make_number_text(program)])
+    end
+    other = make_bound_program(open_stored_program(new_code.connection, program)).program
+    names = new_code.open.bound.program.names
+    waiting = list_table_waits(new_code)
+    for index in 1:length(waiting.numbers)
+        if waiting.requests[index] == 0
+            slot = find_process_slot!(new_code, waiting.numbers[index])
+            if !has_slot_things!(other, get_number!(other.names, get_text(names, slot)))
+                return combine_texts([describe_waiting_function(new_code, waiting.numbers[index], 0, waiting.tasks[index]), ", and the program ", make_number_text(program), " does not have it"])
+            end
+        end
+    end
+    return ""
 end
 
 # What the table of now gets for another version.
@@ -444,9 +475,27 @@ function find_type_change!(new_code::NewCode, place::Int, number::Int, slot::Int
     return ""
 end
 
+# The functions that wait with the table of now.
+struct TableWaits
+    numbers::Vector{Int}                     # their slots
+    requests::Vector{Int}                    # the place of the new code that waits, or 0 for another function
+    tasks::Vector{Int}
+end
+
 # Why a function that waits can not go on after a change, or "". A function holds the address of its table, so one of the version of now goes on with the table of the new version, which must have the
 # same code of it. One of an older version keeps its table. `kept` gets the new code that waits, with all that it needs in the version.
 function find_waiting_function!(new_code::NewCode, set::CodeSet, kept::CodeSet, place::Int)::String
+    waiting = list_table_waits(new_code)
+    for index in 1:length(waiting.numbers)
+        if !can_stay!(new_code, set, kept, place, waiting.numbers[index], waiting.requests[index])
+            return describe_waiting_function(new_code, waiting.numbers[index], waiting.requests[index], waiting.tasks[index])
+        end
+    end
+    return ""
+end
+
+function list_table_waits(new_code::NewCode)
+    found = TableWaits(Int[], Int[], Int[])
     waiting = list_waiting_calls()
     last = div(length(waiting), WAITING_NUMBER_COUNT)
     while last > 0
@@ -466,8 +515,10 @@ function find_waiting_function!(new_code::NewCode, set::CodeSet, kept::CodeSet, 
             else
                 holder = find_table_holder(new_code.process, number, get_waiting_part(waiting, index, 3), holder)
             end
-            if holder == 1 && !can_stay!(new_code, set, kept, place, number, request)
-                return describe_waiting_function(new_code, number, request, get_waiting_part(waiting, index, 1))
+            if holder == 1
+                push!(found.numbers, number)
+                push!(found.requests, request)
+                push!(found.tasks, get_waiting_part(waiting, index, 1))
             elseif !is_sure
                 # A word that is no call can not say which table the next function has.
                 holder = 1
@@ -475,7 +526,7 @@ function find_waiting_function!(new_code::NewCode, set::CodeSet, kept::CodeSet, 
         end
         last = first
     end
-    return ""
+    return found
 end
 
 function get_waiting_part(waiting::Vector{Int}, index::Int, part::Int)

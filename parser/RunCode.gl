@@ -47,17 +47,8 @@ end
 function run_code(code::Any, names::Vector{Symbol}, values::Vector{Any}; hook::Any = nothing)::Any
     if length(names) != length(values)
         error(combine_texts(["new code has ", make_number_text(length(names)), " names and ", make_number_text(length(values)), " values"]))
-    elseif hook === nothing
-        return run_given_code(code, names, values)
     end
-    start_hook!()
-    try
-        return with(CODE_HOOK => hook) do
-            return run_given_code(code, names, values)
-        end
-    finally
-        ccall((:end_code_hook, RUNTIME), Cvoid, ())
-    end
+    return run_with_hook(() -> run_given_code(code, names, values), hook)
 end
 
 function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
@@ -88,9 +79,7 @@ function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{A
     write_kept_value!(writer, variable, code)
     text = make_text(writer.bytes)
     new_code = get_new_code()
-    if new_code.is_reading
-        error("a hook can not run new code while the compiler works on other new code")
-    end
+    refuse_in_hook(new_code, "run new code")
     types = list_given_types(given)
     key = make_known_key(used_names, types, text)
     number = find_number(new_code.known_codes, key)
@@ -125,6 +114,28 @@ function get_new_code()::NewCode
 end
 
 const HOOK_KEY = "hook"                      # each other key has a new line
+
+# Do some work and give its result. The program calls `hook()` about each 10 ms until the end of the work. Without a hook, it is `nothing`.
+function run_with_hook(work::Any, hook::Any)::Any
+    if hook === nothing
+        return work()
+    end
+    start_hook!()
+    try
+        return with(CODE_HOOK => hook) do
+            return work()
+        end
+    finally
+        ccall((:end_code_hook, RUNTIME), Cvoid, ())
+    end
+end
+
+# A hook, or another task, can not use the compiler while it works.
+function refuse_in_hook(new_code::NewCode, action::String)
+    if new_code.is_reading || new_code.is_editing
+        error(combine_texts(["a hook can not ", action, " while the compiler works"]))
+    end
+end
 
 # From now on, the checks of the code call `call_hook`.
 function start_hook!()

@@ -24,8 +24,11 @@ end
 
 # Check the text of new and changed definitions, and write it as a new version of this program. An edit that gives an error in any definition writes nothing and throws an `EditException`. The first
 # edit makes the branch with the name, which no other branch can have. `from` is the number of the program in which the caller read the text, or 0 for the version of this process.
-function edit_program(text::String; branch::String = "", from::Int = 0)::ProgramEdit
+#
+# The program calls `hook()` about each 10 ms until the end, as during `run_code`. An exception of the hook stops the edit, and it takes the edit back.
+function edit_program(text::String; branch::String = "", from::Int = 0, hook::Any = nothing)::ProgramEdit
     new_code = get_new_code()
+    refuse_in_hook(new_code, "edit the program")
     own = new_code.own
     reason = start_reading_own_store!(own)
     if reason != ""
@@ -36,24 +39,62 @@ function edit_program(text::String; branch::String = "", from::Int = 0)::Program
     if reason != ""
         throw(EditException(reason))
     end
-    store = make_own_connection(own, open_store(combine_texts([own.folder, "/"])))
-    edit = ProgramEdit(0, 0, "", String[], String[])
+    return run_with_hook(() -> make_program_edit!(new_code, branch, from, text), hook)::ProgramEdit
+end
+
+function make_program_edit!(new_code::NewCode, branch::String, from::Int, text::String)::ProgramEdit
+    store = make_own_connection(new_code.own, open_store(combine_texts([new_code.own.folder, "/"])))
+    before = BranchBefore(new_code.branch, new_code.edited, 0, 0)
+    is_done = false
+    new_code.is_editing = true
     try
         start_reading!(store)
-        edit = write_own_edit!(new_code, store, branch, from, EditCommand("set", String[], text))
+        edit = write_own_edit!(new_code, store, before, branch, from, EditCommand("set", String[], text))
+        compile_edit!(new_code, edit)
+        is_done = true
+        return edit
     catch exception
         if exception isa RequestRefusal
             throw(EditException(exception.answer.text))
         end
         rethrow()
     finally
+        if !is_done && before.newest != 0
+            disable_sigint(() -> take_back_edit!(new_code, store, before))
+        end
+        new_code.is_editing = false
         # The transaction of a refused edit goes away with its connection.
         disconnect_store!(store)
         close_other_code_files!(store, 0)
     end
-    # The version is in the store now, also when a stop ends the compiler here. Then the change compiles what is missing.
-    compile_edit!(new_code, edit)
-    return edit
+end
+
+# What the branch of this process was before an edit.
+mutable struct BranchBefore
+    branch::String                           # "" before the first edit
+    edited::Int
+    program::Int                             # the program that the branch had, when the edit is in the store
+    newest::Int                              # and the one that it got, or 0
+end
+
+# Take an edit back that is in the store and whose machine code did not come to its end. When another agent built on the edit already, the branch keeps it, and it counts as one of others from now on.
+function take_back_edit!(new_code::NewCode, store::Store, before::BranchBefore)
+    new_code.edited = before.edited
+    start_writing!(store)
+    state = find_branch_state(store, new_code.branch)
+    if state.program == before.newest
+        if before.branch == ""
+            statement = prepare_statement(store.database, "DELETE FROM branches WHERE number = ?")
+            bind_number!(statement, 1, state.number)
+            run_statement!(statement)
+            store.has_news = true
+            new_code.branch = ""
+        else
+            move_branch!(store, state, before.program)
+        end
+    end
+    end_writing!(store)
+    return
 end
 
 # Make the machine code that the program needs for the version of an edit, and write the functions that change into the answer.
@@ -83,7 +124,7 @@ struct EditTarget
     errors::ErrorDefinitions
 end
 
-function write_own_edit!(new_code::NewCode, store::Store, name::String, from::Int, command::EditCommand)::ProgramEdit
+function write_own_edit!(new_code::NewCode, store::Store, before::BranchBefore, name::String, from::Int, command::EditCommand)::ProgramEdit
     if name != "" && new_code.branch != "" && name != new_code.branch
         refuse_request(store, combine_texts(["the edits of this program are in the branch ", new_code.branch, ", and not in ", name]))
     end
@@ -103,7 +144,7 @@ function write_own_edit!(new_code::NewCode, store::Store, name::String, from::In
     make_edit!(edited, command)
     finish_edit!(edited)
     check_edit(edited)
-    edit = store_own_edit!(new_code, store, name, version, MadeEdit(from, chance, last_number, edited, errors))
+    edit = store_own_edit!(new_code, store, before, name, version, MadeEdit(from, chance, last_number, edited, errors))
     new_code.branch = edit.branch
     new_code.edited = edit.version
     return edit
@@ -142,7 +183,7 @@ end
 #
 # The new version is made from the version of now. But a text from a program with the edits of others does not fit there, so the new version is then made from the program of the branch. When the branch
 # has more than the version, it gets a merged program, which was made from both.
-function store_own_edit!(new_code::NewCode, store::Store, name::String, version::Int, edit::MadeEdit)::ProgramEdit
+function store_own_edit!(new_code::NewCode, store::Store, before::BranchBefore, name::String, version::Int, edit::MadeEdit)::ProgramEdit
     while true
         known = check_own_history(new_code, store, version, edit.from)
         if !is_program_current(edit.edited)
@@ -188,15 +229,26 @@ function store_own_edit!(new_code::NewCode, store::Store, name::String, version:
             end
             newest = numbers[length(numbers)]
             move_branch!(store, state, newest)
-            end_writing!(store)
-            if length(numbers) == 1
-                newest = 0
+            made = numbers[1]
+            disable_sigint(() -> end_own_edit!(new_code, store, before, state, made, newest))
+            if newest == made
+                return ProgramEdit(made, 0, branch, taken, String[])
             end
-            return ProgramEdit(numbers[1], newest, branch, taken, String[])
+            return ProgramEdit(made, newest, branch, taken, String[])
         end
         # Another agent was faster, or a `collect` ended.
         cancel_writing!(store)
     end
+end
+
+# End the transaction of an edit. No exception can come between the store and what the process knows about it.
+function end_own_edit!(new_code::NewCode, store::Store, before::BranchBefore, state::BranchState, version::Int, newest::Int)
+    end_writing!(store)
+    before.program = state.program
+    before.newest = newest
+    new_code.branch = state.name
+    new_code.edited = version
+    return
 end
 
 function join_numbers(first::Vector{Int}, second::Vector{Int})

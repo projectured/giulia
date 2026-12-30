@@ -214,10 +214,10 @@ end
 
 function change_version(state::ProbeState, number::Int)
     try
-        compiler_change_program(number)
+        change_program(number)
         println("changed to ", number, ", entries ", compiler_get_new_code().last_change.entry_count)
     catch exception
-        if !(exception isa CompilerChangeException)
+        if !(exception isa ChangeException)
             rethrow()
         end
         println("refused: ", exception.message)
