@@ -5272,7 +5272,7 @@ files. The limit of the jobs is **built** in step 2 ([share-work.jl](../../.gith
 - **The test files come first, and the first red job ends the land.** **The owner**, on 2026-12-30: "yes, test files first and stop at the first red job". In nine of 15 red runs the first red job had test files, and a land waited for the end of the run,
   about 10 minutes after the first red job. The random comparisons wait for the test files, because GitHub starts the jobs of a run in an order of its own. The comparisons with stock Julia by commands use no build, so they run beside it. The price: a
   run shows only its first fault. A round has 18 jobs, and not 20: with 20, one job waited for a machine that another repository used, and all jobs of the next round waited for this job. **Rejected:** the workflow stops its own run. It then needs the right to change all runs of the repository, and code of a test could use it. So [land.sh](../../.github/land.sh)
-  stops the run, when the login of `gh` can write. Else the jobs that work go on to their end, and no job starts new work.
+  stops the run. It takes the login of the owner of the repository from `gh` for this one command. **The owner** allowed it on 2026-12-30. Without this login, the jobs that work go on to their end, and no job starts new work.
 - **The sum stays in the table of the check and in each finding,** so that a jump is seen, such as a file that costs two times more after one land.
 - **A finding names each comparison that makes fewer rounds before a land** than at the last finding. A smaller count is allowed, but it makes the check before a land weaker.
 - **Rejected:** a limit for the sum, which was 60 s with 8 free cores. It cost decisions of the owner and work of the sessions, and made no wait shorter. A share of this old limit for each file, because the number says
@@ -7063,7 +7063,11 @@ end
 - **The rules are those of Julia:** the last action runs first, the exception of an action goes to the standard error and the others still run, and `exit` keeps its code when no action calls `exit` too.
 - **An action runs in the first task,** after the run ended. So it can wait, and the other tasks go on then.
 - **An action has no limit of its own.** Ctrl-C ends the action that runs, and the next one starts. A limit of the time ends the run together with its actions, which have the time that the run left. So an action that calls `atexit` for itself does not hold a test without an end. A signal that ends the process at once, such as `SIGKILL`, runs none.
-- **Not built: the actions after `SIGTERM`.** Julia runs them, and here the process ends at once. The handler of the signal can not call code of the program, so the run must first stop at its next check, as at Ctrl-C.
+- **The actions also run after `SIGTERM`.** The owner approved this on a branch on 2026-12-30. Stock Julia calls them in the middle of the code that runs, so no `catch` and no `finally` sees the signal. Here the run first ends at its next check, as at a time limit, and
+  the program sees no difference. A C function without an end has one second, and then the signal ends it. The process ends with the same signal, and a second signal ends it at once, as in Julia ([how it works](../package/runtime/tasks.md#the-end-by-sigterm)).
+  - *Rejected: an exception in the program, as at Ctrl-C.* A `catch` could take it, and then `kill` would not end the program.
+  - *Rejected: a call of the actions from the handler,* as Julia does it. The signal can come at any instruction, such as in a search for free memory, and an action makes values.
+  - *Not built: the same for `SIGQUIT`,* where Julia runs the actions too.
 - **Rejected: a list of actions in the library,** which `main` calls at its end. The library does not see an exception that no `catch` takes, a full stack or Ctrl-C, and it can not change the start function of the program.
 - **Rejected: `atexit` of C.** C calls such a function after the run process gave its memory back, and a function of a server ends without the end of its process.
 - **Shown by:** [EndTest.jl](../../test/EndTest.jl), which compares 13 kinds of ends of an executable with stock Julia.
@@ -7372,7 +7376,7 @@ each method. Now it goes over them once for each name, and writes down two lists
 
 ## 322. A name belongs to a namespace, and each definition has versions
 
-**Planned** in [the plan](../../plan/pending/a-name-belongs-to-a-namespace.md), and not built. **The owner** made the model on 2026-12-29 and 2026-12-30, one point at a time. [Names, groups and versions](names-and-versions.md) describes it. The way to build it is a
+**The versions of the definitions are built. The rest is planned** in [the plan](../../plan/pending/a-name-belongs-to-a-namespace.md). **The owner** made the model on 2026-12-29 and 2026-12-30, one point at a time. [Names, groups and versions](names-and-versions.md) describes it. The way to build it is a
 proposal of the assistant, and the owner approved it with the plan on 2026-12-30.
 
 - **What it says:** a function has no name of its own. A namespace gives it a word, and in one namespace a word means one thing. A group is only an ordered view. A definition can stand in many of both, and has a default one of each. A version of a function covers the exact versions of its
@@ -7515,6 +7519,22 @@ end
 - **Rejected: a call of such a function is an error, and the program writes `throw(make_error(…))`.** Code of Julia then needs a change at each of these places.
 - **Shown by:** [CallWithoutEndTest.jl](../../test/CallWithoutEndTest.jl), which compares each form of a use with stock Julia.
 
+## 334. A merge follows the uses through what both programs have
+
+**Built** in [QueryPart.gl](../../server/QueryPart.gl) and [MergeReport.gl](../../server/MergeReport.gl). **The owner** chose the way on 2026-12-30. The section
+[What a definition of both programs reaches](../package/compiler/program.md#what-a-definition-of-both-programs-reaches) describes it. It adds to [decision 149](#149-a-small-merge-says-what-it-leaves-out).
+
+- **What it says:** `giulia merge … --only test_a --with-used` also brings the methods that the test reaches through a function that the target has already. Without `--with-used`, the answer names them under `missing`.
+- **Why:** the target has `order(a, b)` with the call `isless(a, b)`, and only the source has `isless(Own, Own)`. The merge brought the test and the struct, and its answer named no error. The test then failed, or it gave another result without a
+  message, because the `==` of the language took the place of an own `==`. In 26 of 32 programs of this kind, the test had another result after the merge. Now it has the same one in all 32.
+- **A method waits for the types of its arguments.** A call with values of any type can select each method of a function. Without this rule, one test with `order` would bring each own `isless` of the source with its struct.
+- **The search goes over the source.** When the target has another version of a function on the way, the search still follows the version of the source.
+- **It runs only when it can find something:** when the source has a method of a function or of a type of the target, or a definition that a text of the target names, and the target does not have it.
+- **Rejected: the whole search of `--reached-by`.** It is right for a question, where one definition too many makes the answer longer. A merge would bring definitions that the test never uses.
+- **Rejected: a special rule for a function of the language as a value,** as in `sort(items; lt = isless)`. It repairs only one form of the fault.
+- **Price:** a method can come that the test never calls, when the search reaches its types in another place. The answer lists it.
+- **Shown by:** [ReachedMethodMergeTest.jl](../../test/ReachedMethodMergeTest.jl), whose programs also have a method that must stay away.
+
 ## 336. A read of a field gives `Any` when a tuple can be the value
 
 **Built** in `get_field_read_type` of [Checker.gl](../../compiler/Checker.gl) by part 2 of section 20 of the plan
@@ -7568,3 +7588,17 @@ get_width(label) = label.widht                # a wrong name: a warning at the e
 - **Rejected: an error, but not when a tuple in the text of the program has the name.** The function is then refused until this text comes, and each edit has to keep a list of the names in all tuples.
 - **Rejected for now: the nearest name of a field in the warning.** The store has no list of all names of fields, and the server loads a thing of a program only when it needs it. No other message about a missing name has it.
 - **Shown by:** "a field that no struct has gets a warning, and a tuple can have it" in [OpenPartTest.jl](../../test/OpenPartTest.jl) beside stock Julia, and `test_checker_warns_about_a_field_that_no_struct_has` in [CheckerTest.gl](../../test/CheckerTest.gl).
+
+## 344. A test that makes types with very long names runs again
+
+**Built** ([MadeType.h](../../runtime/MadeType.h), [TestRun.c](../../runtime/TestRun.c)). **The owner** said on 2026-12-30 "I agree with way A", to the question whether the server keeps no result when the run of a test made type names of more than 256 KB in total.
+
+The name of `Two{T,T}` is two times as long as that of `T`. A test that puts such a value into itself 19 times makes names of 12 MB. The server keeps the types that a test made in the record of the test, and it describes each of them again at each request that asks whether
+the result still holds. For this test, the first edit needed 52 s, and each later `test` 43 to 60 s, also after an edit that has nothing to do with the test.
+
+- **The run process gives no record** when the names of the made types have more than 262,144 bytes together (`KEPT_NAME_LIMIT`). A result without a record holds for one run, as for a run whose record can not name a selection. So neither server needs a rule of its own, and the seed is the same.
+- **What it gives:** the first edit of the test above needs 0.13 s, and each later `test` 0.06 s (2026-12-30).
+- **What it costs:** such a test runs at each request, and the answer names it in `ran`. The result of a test just under the limit stays, and its types still need about 0.8 s at each request.
+- **Rejected: the store keeps each description.** The first edit then still needs 52 s, and the store grows by some hundred MB.
+- **Rejected: a lower limit for the names of one run.** Giulia then stops programs that run today, and some seconds for each request stay.
+- **Shown by:** "a result stays when its run makes types whose names have 256 KB, and with longer names the test runs again" in [GeneralAnswerServerTest.jl](../../test/GeneralAnswerServerTest.jl), in both servers, with names of 261,969 and 278,338 bytes.

@@ -1,0 +1,267 @@
+# What the answers say about the versions of the definitions: the fields of a change, the command `versions`, and `show` with the option `--version`. `Version.gl` gives
+# the versions their numbers.
+
+const VERSION_OPTION = "--version"           # an option of `show`
+
+# --------------------------------------------------------------------------------------------------------------------------- the changes
+
+# Write the versions of a changed definition, before the change and after it. The version of a method also makes a new one of its function, so the entry of a method has both.
+function write_versions!(writer::JsonWriter, bound::BoundProgram, changed::ChangedThings, place::Int, change::String)
+    index = changed.indices[place]
+    if change == "added"
+        if has_versions(load_thing!(bound, index))
+            write_number_field!(writer, "version", get_definition_version!(bound, index))
+        end
+    elseif change == "changed" || change == "bound"
+        write_version_change!(writer, "version", bound, changed, index)
+    elseif change == "renamed" && is_field(load_thing!(bound, index))
+        write_version_change!(writer, "type_version", bound, changed, load_thing!(bound, index).owner)
+    end
+    if change == "added" || change == "removed" || change == "changed" || change == "bound"
+        function_index = get_function(bound, index, changed.befores[place])
+        if function_index != 0
+            write_version_change!(writer, "function_version", bound, changed, function_index)
+        end
+    end
+end
+
+# Write the two versions of a definition that both programs have, when they differ.
+function write_version_change!(writer::JsonWriter, name::String, bound::BoundProgram, changed::ChangedThings, index::Int)
+    old_bound = changed.old_bound
+    old_index = move_thing!(bound, old_bound, index)
+    if !has_versions(load_thing!(bound, index)) || get_stored_thing!(old_bound, old_index).kind == KIND_NONE
+        return
+    end
+    old = read_stored_version!(old_bound, old_index)
+    new = get_definition_version!(bound, index)
+    if old != new
+        write_key!(writer, name)
+        open_object!(writer)
+        write_number_field!(writer, "old", old)
+        write_number_field!(writer, "new", new)
+        close_object!(writer)
+    end
+end
+
+# ------------------------------------------------------------------------------------------------------------------ the list of the versions
+
+# The definition with versions that a request means. A field means its type.
+function find_versioned_thing(bound::BoundProgram, reference::String)
+    index = find_one_thing(bound, reference)
+    if is_field(load_thing!(bound, index))
+        index = load_thing!(bound, index).owner
+    end
+    if !has_versions(load_thing!(bound, index))
+        refuse_request(bound.program.store.store, combine_texts([reference, " has no versions"]))
+    end
+    return index
+end
+
+# Say which versions the definition of a branch comes from: its own version, those from which an edit or a merge made it, those before them, and so on. `collect`
+# deletes old programs, and a version goes away with its last program. The newest version is the first one. The entries have at most `limit` characters together.
+function answer_versions(store::Store, holder::Holder, branch::String, reference::String, limit::Int)
+    number = get_read_program(store, holder, branch)
+    bound = open_held_program(holder, store, number)
+    index = find_versioned_thing(bound, reference)
+    thing = get_stored_number!(bound, index)
+    writer = make_json_writer()
+    open_object!(writer)
+    write_number_field!(writer, "program", number)
+    write_text_field!(writer, "thing", show_slot(bound, index))
+    write_key!(writer, "versions")
+    open_list!(writer)
+    entries = AnswerEntries(limit, 0, 0)
+    waiting = [read_stored_version!(bound, index)]
+    while length(waiting) > 0
+        # An edit gives a larger number than each one before it, so no version comes two times.
+        version = take_largest!(waiting)
+        program = find_version_program(store, thing, version)
+        made_from = list_former_versions(store, thing, version, program)
+        for former in made_from
+            add_number!(waiting, former)
+        end
+        entry = make_json_writer()
+        open_object!(entry)
+        write_number_field!(entry, "version", version)
+        write_key!(entry, "made_from")
+        open_list!(entry)
+        for former in made_from
+            start_value!(entry)
+            append_text!(entry.bytes, make_number_text(former))
+        end
+        close_list!(entry)
+        write_number_field!(entry, "program", program)
+        close_object!(entry)
+        if is_open(entries)
+            add_entry!(writer, entries, entry)
+        else
+            leave_out!(entries)
+        end
+    end
+    close_list!(writer)
+    write_left_out!(writer, entries)
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+function take_largest!(numbers::Vector{Int})
+    largest = 0
+    for number in numbers
+        if number > largest
+            largest = number
+        end
+    end
+    remove_number!(numbers, largest)
+    return largest
+end
+
+# The first program of the store that has a version of a thing, or 0. The first version has no row, so the programs with a new text of the thing say where it is.
+function find_version_program(store::Store, thing::Int, version::Int)
+    statement = prepare_query!(store, QUERY_VERSION_PROGRAM, "SELECT IFNULL(MIN(program), 0) FROM changes WHERE part = ? AND version = ? AND thing = ?")
+    bind_number!(statement, 1, PART_VERSION)
+    bind_number!(statement, 2, version)
+    bind_number!(statement, 3, thing)
+    found = take_number!(statement)
+    if version != 1
+        return found
+    end
+    statement = prepare_query!(store, QUERY_DEFINING_PROGRAMS, "SELECT DISTINCT program FROM changes WHERE thing = ? AND part IN (?, ?) AND version != 0 ORDER BY program")
+    bind_number!(statement, 1, thing)
+    bind_number!(statement, 2, PART_NAME)
+    bind_number!(statement, 3, PART_CONTENT)
+    for program in take_numbers!(statement)
+        if found != 0 && program > found
+            return found
+        elseif find_program_version(store, thing, program) == 1
+            return program
+        end
+    end
+    return found
+end
+
+# The version of a thing in a program of the store, or 0 when the program does not have the thing.
+function find_program_version(store::Store, thing::Int, number::Int)
+    line = read_program_line(store, number)
+    if read_line_version(store, line, thing, PART_CONTENT) == 0
+        # What the call of a macro defines has a name and no text, and a deleted thing can keep its name.
+        if read_line_version(store, line, thing, PART_NAME) == 0
+            return 0
+        end
+        bound = open_empty_program(store)
+        set_program_number!(bound.program.store, number)
+        if !has_stored_thing(bound, thing)
+            return 0
+        end
+    end
+    return get_row_version(read_line_version(store, line, thing, PART_VERSION))
+end
+
+# The versions that a thing had in the programs from which `program` was made, from the largest one on.
+function list_former_versions(store::Store, thing::Int, version::Int, program::Int)
+    statement = prepare_query!(store, QUERY_FORMER_PROGRAMS, "SELECT DISTINCT origin FROM origins WHERE program = ? AND definition IN (0, ?) ORDER BY origin")
+    bind_number!(statement, 1, program)
+    bind_number!(statement, 2, thing)
+    versions = Int[]
+    for origin in take_numbers!(statement)
+        former = find_program_version(store, thing, origin)
+        # After a `collect`, the first program with a version can be a merge that took it. The other program of the merge can have a newer version.
+        if former != 0 && former < version
+            add_number!(versions, former)
+        end
+    end
+    sorted = Int[]
+    while length(versions) > 0
+        push!(sorted, take_largest!(versions))
+    end
+    return sorted
+end
+
+# -------------------------------------------------------------------------------------------------------------------------- an older version
+
+# Show a version of a definition with the names that the newest program of the branch has. The version can come from each program of the store.
+function answer_show_version(store::Store, holder::Holder, branch::String, reference::String, version::Int)
+    number = get_read_program(store, holder, branch)
+    bound = open_program(store, number)
+    index = find_versioned_thing(bound, reference)
+    if read_stored_version!(bound, index) != version
+        thing = get_stored_number!(bound, index)
+        program = 0
+        if version > 0
+            program = find_version_program(store, thing, version)
+        end
+        if program == 0
+            refuse_request(store, combine_texts(["the store has no version ", make_number_text(version), " of ", reference, "; `giulia versions ", branch, " ", reference,
+                                                 "` lists the versions of the branch"]))
+        end
+        take_version!(bound, open_program(store, program), thing)
+    end
+    writer = make_json_writer()
+    open_object!(writer)
+    write_number_field!(writer, "program", number)
+    write_text_field!(writer, "slot", show_slot(bound, index))
+    write_number_field!(writer, "version", version)
+    write_text_field!(writer, "text", show_versioned_text(bound, index))
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+# Give a definition in the memory the version that another program has, with the methods of a function. The definition, its methods and what it uses keep the names
+# that they have in the memory. The store gets nothing of this.
+function take_version!(bound::BoundProgram, source_bound::BoundProgram, thing::Int)
+    store = bound.program.store.store
+    known = bound.program.store.program
+    things = make_distinct_numbers()
+    for side in [source_bound, bound]
+        definer = get_defining_thing(side, find_stored_thing!(side, thing))
+        add_held_things!(things, side, get_stored_number!(side, definer))
+        add_held_things!(things, side, thing)
+    end
+    add_struct_fields!(things, bound, source_bound)
+    # The program of the memory is also the one from which the merge starts, so only the other one changed something.
+    merge = SmallMerge("", "", source_bound.program.store.program, source_bound, make_merge_bases(store, [[known]]), false, Int[], things, 0, make_number_map(), make_used_things())
+    add_double_methods!(merge, bound, Int[], false)
+    add_owners!(merge, bound)
+    merged = compare_things(bound, source_bound, merge.bases, things.numbers, merge.taken)
+    keep_target_names!(merged, bound)
+    add_used_names!(merged, bound, source_bound, things)
+    last_number = find_last_short_number(store)
+    conflicts = merge_programs(bound, merged, draw_edit_seed(store), last_number, "", String[])
+    if length(conflicts) > 0 || !find_edit_refusal(bound).is_good || !has_stored_thing(bound, thing)
+        refuse_request(store, combine_texts(["this version does not fit into the program ", make_number_text(known), " of the branch any more; the program ",
+                                             make_number_text(source_bound.program.store.program), " has it"]))
+    end
+end
+
+# Let each thing of a merge that the target has keep its name, its place and its small number. A field gets the name of the source, because the version of a type has the names
+# of its fields.
+function keep_target_names!(merged::MergedThings, bound::BoundProgram)
+    for place in 1:length(merged.numbers)
+        index = get_thing!(bound, get_number!(bound.program.names, merged.numbers[place]))
+        thing = load_thing!(bound, index)
+        if is_live(thing) && !is_field(thing)
+            versions = list_versions(bound, index, false)
+            for part in [PART_NAME, PART_PLACE, PART_SHORT_NUMBER]
+                merged.sides[place][part] = versions[part]
+            end
+        end
+    end
+end
+
+# The text of a definition, and for a function or a type also those of its methods, in the order of their names. `giulia set` takes this text.
+function show_versioned_text(bound::BoundProgram, index::Int)
+    texts = String[]
+    if has_shown_text(bound, index) || is_defined_in_call(load_thing!(bound, index))
+        push!(texts, show_definition(bound, index))
+    end
+    if can_have_methods(load_thing!(bound, index))
+        methods = list_thing_methods(bound, index)
+        slots = String[]
+        for method in methods
+            push!(slots, show_slot(bound, method))
+        end
+        for place in compute_text_order(slots)
+            push!(texts, show_definition(bound, methods[place]))
+        end
+    end
+    return join_texts(texts, "\n\n")
+end

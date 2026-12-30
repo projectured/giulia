@@ -510,7 +510,7 @@ function test_compare_gives_the_changed_lines_in_both_directions()
     check_text(compare_query_branches(server, "main", "agent-a"), "{\"changes\": []}")
     change_query(server, "agent-a", "set", String[], "function compute_price(count::Int)\n    # ten are cheaper\n    if count >= 10\n        return count * PRICE - 100\n    end\n    return count * PRICE\nend")
     check_text(compare_query_branches(server, "main", "agent-a"), combine_texts([
-        "{\"changes\": [{\"slot\": \"compute_price(Int)\", \"change\": \"changed\", \"lines\": [{\"line\": 2, \"old\": [], \"new\": [\"    # ten are cheaper\", \"    if count >= 10\", ",
+        "{\"changes\": [{\"slot\": \"compute_price(Int)\", \"change\": \"changed\", \"version\": {\"old\": 1, \"new\": 2}, \"function_version\": {\"old\": 1, \"new\": 2}, \"lines\": [{\"line\": 2, \"old\": [], \"new\": [\"    # ten are cheaper\", \"    if count >= 10\", ",
         "\"        return count * PRICE - 100\", \"    end\"]}]}]}"]))
     check_parts(compare_query_branches(server, "agent-a", "main"),
                 ["\"lines\": [{\"line\": 2, \"old\": [\"    # ten are cheaper\", \"    if count >= 10\", \"        return count * PRICE - 100\", \"    end\"], \"new\": []}]"])
@@ -530,7 +530,7 @@ function test_compare_gives_each_kind_of_change()
     change_query(server, "agent-a", "delete", ["test_income"], "")
     check_text(cut_query_lines(compare_query_branches(server, "main", "agent-a")), combine_texts([
         "{\"changes\": [{\"slot\": \"PRICE\", \"change\": \"moved\", \"group\": \"price.gl\"}, {\"slot\": \"Purchase\", \"change\": \"renamed\", \"old_name\": \"Order\"}, ",
-        "{\"slot\": \"compute_price(Int)\", \"change\": \"changed\"}, {\"slot\": \"main.gl\", \"change\": \"added\"}, {\"slot\": \"other()\", \"change\": \"added\", \"text\": \"function other()\\n    return 1\\nend\"}, {\"slot\": \"price.gl\", \"change\": \"added\"}, ",
+        "{\"slot\": \"compute_price(Int)\", \"change\": \"changed\", \"version\": {\"old\": 1, \"new\": 2}, \"function_version\": {\"old\": 1, \"new\": 2}}, {\"slot\": \"main.gl\", \"change\": \"added\"}, {\"slot\": \"other()\", \"change\": \"added\", \"version\": 1, \"text\": \"function other()\\n    return 1\\nend\"}, {\"slot\": \"price.gl\", \"change\": \"added\"}, ",
         "{\"slot\": \"test_income()\", \"change\": \"removed\", \"text\": \"function test_income()\\n    shop = make_test_shop()\\n    add_order!(shop, 1)\\n",
         "    return compute_income(shop) == compute_price(1) + shop.count\\nend\"}]}"]))
     end_test_server(server)
@@ -544,11 +544,11 @@ function test_compare_gives_the_comment_of_a_function()
     ask_good(server, ["branch", "agent-c", "main"], "")
     change_query(server, "agent-c", "set", String[], "# The money.\nfunction compute_price end\nfunction compute_price(count::Int)\n return count\nend")
     check_text(compare_query_branches(server, "main", "agent-c"), combine_texts([
-        "{\"changes\": [{\"slot\": \"compute_price\", \"change\": \"changed\", \"lines\": [{\"line\": 1, \"old\": [], \"new\": [\"# The money.\"]}]}, ",
-        "{\"slot\": \"compute_price(Int)\", \"change\": \"changed\", \"lines\": [{\"line\": 2, \"old\": [\"    return count * PRICE\"], \"new\": [\"    return count\"]}]}]}"]))
+        "{\"changes\": [{\"slot\": \"compute_price\", \"change\": \"changed\", \"version\": {\"old\": 1, \"new\": 2}, \"lines\": [{\"line\": 1, \"old\": [], \"new\": [\"# The money.\"]}]}, ",
+        "{\"slot\": \"compute_price(Int)\", \"change\": \"changed\", \"version\": {\"old\": 1, \"new\": 2}, \"function_version\": {\"old\": 1, \"new\": 2}, \"lines\": [{\"line\": 2, \"old\": [\"    return count * PRICE\"], \"new\": [\"    return count\"]}]}]}"]))
     change_query(server, "agent-c", "set", String[], "# Says nothing.\nfunction pause end\nfunction pause(count::Int)\n return count\nend")
     check_parts(compare_query_branches(server, "main", "agent-c"),
-                ["{\"slot\": \"pause\", \"change\": \"added\", \"text\": \"# Says nothing.\\nfunction pause end\"}, {\"slot\": \"pause(Int)\", \"change\": \"added\","])
+                ["{\"slot\": \"pause\", \"change\": \"added\", \"version\": 1, \"text\": \"# Says nothing.\\nfunction pause end\"}, {\"slot\": \"pause(Int)\", \"change\": \"added\","])
     end_test_server(server)
     return true
 end
@@ -576,7 +576,7 @@ function test_compare_says_bound_for_a_name_of_another_thing()
     change_query(server, "agent-b", "set", ["shop.gl"], "const PRICE = 250")
     number = find_numbered_name(ask_query(server, ["show", "agent-b", "compute_price(Int)"]), "PRICE")
     change_query(server, "agent-b", "bind", [number, "PRICE"], "")
-    check_parts(compare_query_branches(server, "main", "agent-b"), ["{\"slot\": \"compute_price(Int)\", \"change\": \"bound\"}"])
+    check_parts(compare_query_branches(server, "main", "agent-b"), ["{\"slot\": \"compute_price(Int)\", \"change\": \"bound\", \"version\": {\"old\": 1, \"new\": 2}, \"function_version\": {\"old\": 1, \"new\": 2}}"])
     end_test_server(server)
     return true
 end

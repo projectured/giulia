@@ -225,7 +225,10 @@ with the name `Box` looks: the calls of its values, the limits of the type param
 - **A made type stays** until the process ends. Only a run whose program never changes can make one: that of a test, of a call, of a profile and of an executable. The run of a program with `giulia run`
   and a request of an instance end there with "not in the language yet", and the request changes no variable.
 - **The run for an explanation** makes no such type, because it holds two programs, and a type can have another layout in each one. The report of `explain` then has a `note` that says this.
-- **A row in the record of a test** never has a made type, because the next process gives the number to another type. The next run makes this selection again.
+- **The record of a test has a row for each made type,** which says what the type is, because the next process gives the number to another type. So the server can name the type in the rows of the selections.
+- **A test has no record when the names of its made types have more than 256 KB together** (`KEPT_NAME_LIMIT`). The server describes each type of the record again when it asks whether a result still holds, and
+  with 16 MB of names each request needed almost a minute for it. Without a record, the result holds for one run, and the test runs at each request
+  ([decision 344](../../design/architecture-decisions.md#344-a-test-that-makes-types-with-very-long-names-runs-again)).
 
 #### The exact type of a tuple
 
@@ -373,7 +376,7 @@ The store keeps the outcomes `passed` and `failed`, and `stopped` for an error o
 have the same keys, the questions of the test about files have [the same answers](#the-inputs-of-a-test), the calls with values of open types select the same methods, and the types whose abstract types the run read have the same descriptions ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). For a field that the run found by its
 name, the compiler finds the same field, place and type in the struct ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)). The other ends come from the machine, so these tests run each time: a limit of the time or of the memory, a crash, a C function
 that ends the process, such as `exit`, and a C function that the system does not have.
-A test whose stack was full also runs each time, when it passed too, because its result depends on the size of the frames in the code.
+A test whose stack was full also runs each time, when it passed too, because its result depends on the size of the frames in the code. So does a test that made types whose names have more than 256 KB together.
 
 A result can be old when the test used what the store does not see: a clock, the random numbers, a file or another program of the system, which only a test that declares `outside_effect` can reach, a C function, or a
 [`WeakRef`](memory.md#weak-references) that a search made empty. The run process gives this with the answer of the test (`was_outside_used` in [Task.c](../../../runtime/Task.c)). The answer of the server has the number of these
@@ -526,7 +529,9 @@ To give it only good code, let it follow a branch of its own, and merge into thi
 A program refuses an edit when `advance` has an error, when it is missing or gives another type, or when a struct in
 the state changed. It takes a new name of a struct or of a field, and prints the state with the names of its start. It stops when the command ends, when the server stops, or with exit code 1 when `make_state`
 breaks a limit. Ctrl-C ends it: at once between two steps, and in a step with an `InterruptException` in the function that runs. It then prints the line of this step and ends with the signal `SIGINT`,
-also when the step ended before the exception arrived. A program whose step takes the exception in a `catch` goes on.
+also when the step ended before the exception arrived. A program whose step takes the exception in a `catch` goes on. `SIGTERM` also ends the step, and no `catch`
+sees it. Then [the functions of `atexit`](tasks.md#the-end-by-sigterm) run. The step gives a line only when
+it ended before the check.
 
 The process maps a range of 64 GB of addresses for the code file, so it sees code that comes later. One program has
 0.12 MB of memory of its own, and 0.20 MB when the program has 10,000 functions.
@@ -576,7 +581,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Client.c](../../../runtime/Client.c) | sends a command and prints the answer |
 | [Help.c](../../../runtime/Help.c), [Help.txt](../../../runtime/Help.txt), [HelpBytes.S](../../../runtime/HelpBytes.S) | prints a page of the help; the text of all pages; the text inside the program |
 | [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types, of the fields and of the blocks of methods beside it |
-| [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit; takes the signal of Ctrl-C ([tasks.md](tasks.md#the-stop-by-a-person)) |
+| [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit; takes the signal of Ctrl-C ([tasks.md](tasks.md#the-stop-by-a-person)) and `SIGTERM` ([tasks.md](tasks.md#the-end-by-sigterm)) |
 | [WaitingCalls.c](../../../runtime/WaitingCalls.c) | the list of the calls that waited when a run ended, and that of the calls that wait at a sample |
 | [Samples.c](../../../runtime/Samples.c), [Samples.h](../../../runtime/Samples.h), [ProfileRun.c](../../../runtime/ProfileRun.c) | `giulia run-profile`: the samples of a run, and the runs of a function for its profile |
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |

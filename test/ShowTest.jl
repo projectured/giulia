@@ -398,7 +398,7 @@ const NEW_NAME_NOTE = "the two runs differ, and no changed function did it; a na
             end
             """ * join("function show_$(place)_$number(value::$type)\n    return $use\nend\n" for (place, type) in enumerate(types) for (number, use) in enumerate(uses))
         with_both_servers() do ask
-            @test contains(ask("set"; input = text), "\"errors\": []")
+            @test contains(ask("set", "--all"; input = text), "\"errors\": []")
             for type in ("MissingType", "Tuple{MissingType,Int}")
                 answer = ask("set"; input = "struct Item\n    size::$type\nend")
                 @test contains(answer, "there is no type MissingType") && contains(answer, "\"test\": \"test_text()\", \"error_in\": \"get_text()\"")

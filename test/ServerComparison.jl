@@ -2,7 +2,7 @@
 
 using Giulia: get_branch_state!, get_program, run_query!
 
-load_helpers("BinderComparison", "ComparedPart", "FormComparison", "GitUse", "NamedProgram", "NewServerUse", "ServerUse", "SystemComparison")
+load_helpers("BinderComparison", "ComparedPart", "FormComparison", "GitUse", "InstanceUse", "NamedProgram", "NewServerUse", "ServerUse", "SystemComparison")
 
 """
 Send random commands to both servers, and compare each answer and each new program in the stores. Each server has a store of its own. Sometimes the server in the
@@ -33,6 +33,8 @@ function compare_servers(random, command_count; check_store = false, spoils_tabl
                 time = @elapsed expected = answer_request!(server, arguments, input)
                 time += @elapsed code, text = send_request(folder, new_arguments, input)
                 text = replace(text, new_files => old_files)
+                has_versions = text != remove_versions(text)
+                text = remove_versions(text)
                 # The search for a program where the test passed has a limit of time, so a slow search can find another program in each server.
                 arguments[1] == "explain" && time > 2 && (counts[:slow_explain] = get(counts, :slow_explain, 0) + 1)
                 # With other settings, the compiler makes other code, so the counts and the calls of an answer can differ.
@@ -40,6 +42,15 @@ function compare_servers(random, command_count; check_store = false, spoils_tabl
                     text, expected_text = remove_parts_of_settings(text), remove_parts_of_settings(expected.text)
                 else
                     expected_text = expected.text
+                end
+                if text != expected_text && has_versions
+                    # Another count of the blocked functions has a known cause, so this difference stays and is alone.
+                    count = match(r"(?<=\"blocked_count\": )\d+", text)
+                    whole_text = count === nothing ? expected_text : replace(expected_text, r"(?<=\"blocked_count\": )\d+" => count.match)
+                    if is_same_in_limit(first(read_json_value(text)), first(read_json_value(whole_text)))
+                        counts[:limited] = get(counts, :limited, 0) + 1
+                        text = whole_text
+                    end
                 end
                 counts[:different] += !compare_answers(arguments, input, string(1 - code, text), string(Int(expected.is_good), expected_text))
                 count_outcomes!(counts, expected.text)
