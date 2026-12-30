@@ -169,7 +169,7 @@ const CALL_CODE = [
     "hide(1) << hide(\"a\")", "xor(hide(1), hide(\"a\"))", "hide(\"a\") ^ hide(\"b\")", "length(hide(nothing))", "length(hide(Point(1, 2)))", "push!(hide(3), 1)", "push!(hide(\"a\"), 1)",
     "hide(nothing)[1]", "hide(Point(1, 2))[1]", "copy(hide(:a))", "pop!(hide(3))", "codeunit(hide(3), 1)", "ncodeunits(hide(3))", "Int(hide(\"a\"))", "Int(hide(nothing))",
     "Float64(hide(\"a\"))", "Bool[hide(\"a\")]", "UInt8(hide([1]))", "with_key(hide(\"a\"); width = 1)", "area(hide((1, \"a\")))", "area(hide((a = 1,)))", "area(hide(io -> 1))",
-    "hide(area)(1, 2)", "hide(io -> 1)()", "hide(Adder(1))(1, 2)"]
+    "hide(area)(1, 2)", "hide(io -> 1)()", "hide(Adder(1))(1, 2)", "nameof(hide(5))", "supertype(hide(\"a\"))", "fieldnames(hide(5))"]
 
 # Each other text than that of Julia: a type has the name that Giulia gives it, and a tuple has no types of its parts.
 const CALL_ERRORS = Dict(
