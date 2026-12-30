@@ -1199,6 +1199,8 @@ The number of parts is fixed. Each part ends with its tests green, the documents
       requests. Each check stays. `test_profile_that_ends_in_last_run` counts the time of the clock, so its run is five times shorter. The limit stays.
     - *All files with the prepared store are in one of the four jobs of GitHub.* This job had 4,047 s of work and the smallest one 1,862 s, and four servers ran beside each other in it. `choose_files` now gives this job
       half as many of the other files, and `put_apart` puts three other files behind each of them. The computed work of the four jobs is 2,138, 1,997, 1,584 and 2,358 s.
+    - *One more test failed when four files ran at the same time.* `test_input_of_executable` reads the input with `:peekinput`, which gives -4 when a signal comes during the look. The library looks again, but the program of this test
+      took it for the end of the input. 3 of 8,000 signals gave this fault with the old program, and none of 8,000 with the new one. `OutsideTest.jl` had the same program.
     - *The runner hid the causes:* `explain` got no answer in 30 s, and the test file ended with this error. Now the outcome of each test that does not pass comes first (`explain_test`).
   - **Six more files have tests in Giulia:** what an update of an instance keeps and refuses (`InstanceUpdateTest`, 59 tests, from the second half of `InstanceCommandTest.jl`), the uses of a field that only the run finds (`FieldUseTest`, 70,
     from the first half of `FieldNameServerTest.jl`), own operations (`OwnOperationTest`, 13, `OperationErrorTest`, 13, and `CallMethodTest`, 13, from `OperationServerTest.jl`), and the short forms (`ShortFormServerTest`, 2). A constant that
