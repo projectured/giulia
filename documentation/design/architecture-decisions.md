@@ -7352,3 +7352,24 @@ proposal of the assistant, and the owner approved it with the plan on 2026-12-30
   with code would need a command.
 - **Rejected: a call that names a version of the function.** Each change of a function would then change each caller up to the start of the program.
 - **Shown by:** nothing yet. Step 1 of the plan is a probe with the modules of ProjecturEd.
+
+## 335. A type that only the run knows is a function
+
+**Planned** as step 4.5 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#the-design-of-step-45-a-type-is-a-function), and not built. **The owner** agreed on 2026-12-30 that the run selects the constructor by the type and
+its arguments, as it selects a method today, and that the design comes first as text. The points below are proposals of the assistant.
+
+```julia
+function make_item(type::Type{<:Item}, value)::Item
+    return type(value)
+end
+make_item(Label, "a")
+```
+
+- **A type has the entries of a function with a name** ([decision 142](#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)): one for each count of values that its own constructors and its default one take, one for `...`, and one for keywords
+  ([decision 287](#287-the-call-of-a-value-with-keywords-gives-them-as-one-tuple-with-names)). So the choice of the constructor, its exceptions and the change of a value have no rule of their own.
+- **The entries stand in a block of their own, `calls Label`,** and the run process finds it at the first call. **Rejected:** a list of calls in the description of the struct, as a function has it. Each program that holds a `Label` in an open place would then need all constructors of
+  `Label`, although few programs call a type that is a value.
+- **A program without such a call stays as it is.** With one, it has the constructors of the types that can come: the types in the text as values; for `typeof(x)`, the types of the values that the program makes; and for a question such as `supertype(T)`, each type with a description.
+- **The result has the type `Any`,** because a constructor of Julia can give each value. `type(value)::Item` makes it exact again. **Rejected:** a result from all constructors of all types below `Item`, because each new type below `Item` would check each such call again.
+- **Rejected: a function with one branch for each type, which the converter writes.** It is the text of the program that changes, and a new type changes this function too.
+- **Shown by:** nothing yet. The plan has 105 calls with the results of stock Julia, and the size of an executable with 1 to 50 such types.
