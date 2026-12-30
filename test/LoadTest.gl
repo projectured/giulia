@@ -651,7 +651,8 @@ function check_load_count(found::Int, expected::Int)::Bool
     return check_text(make_number_text(found), make_number_text(expected))
 end
 
-# Only what changed gets another version. Each constant has a name, a place, a content and a number, and the group has no place.
+# Only what changed gets another version. Each constant has a name, a place, a content and a number, and the group has no place. A changed definition also has the number of
+# its version.
 function test_load_versions_of_changes()
     declares(outside_effect)
     one = make_test_server()
@@ -662,7 +663,7 @@ function test_load_versions_of_changes()
         push!(lines, combine_texts(["const A", make_number_text(number), " = ", make_number_text(number)]))
     end
     check_load_count(count_load_changes(one, other, folder, ["set", "main"], join_texts(lines, "\n")), 30 * 4 + 3)
-    check_load_count(count_load_changes(one, other, folder, ["set", "main"], "const A7 = 0"), 1)
+    check_load_count(count_load_changes(one, other, folder, ["set", "main"], "const A7 = 0"), 2)
     check_load_count(count_load_changes(one, other, folder, ["move", "main", "A1", "main.gl", "A20"], ""), 1)
     check_load_count(count_load_changes(one, other, folder, ["move", "main", "A30", "main.gl", "A2"], ""), 1)
     end_test_server(other)

@@ -111,22 +111,53 @@ function find_named_definitions(bound::BoundProgram, reference::String)
 end
 
 # What a search for the definitions that some definitions reach found: the definitions, the codes that the compiler makes from a method for the types of a call, and the slots of
-# types.
-struct ReachedParts
+# types. When methods wait, a method that a call can select is in `things` only from the moment when the search also reached the types of its arguments.
+mutable struct ReachedParts
     bound::BoundProgram
     things::DistinctNumbers
     codes::DistinctNumbers
+    has_waiting::Bool                        # methods wait
+    user::Int                                # the definition whose uses the search adds now
+    users::NumberMap                         # the definition that brought each thing first, when methods wait
+    types::DistinctNumbers                   # the names of the reached types and of the types above them, when methods wait
+    waiting_methods::DistinctNumbers
+    open_methods::NumberMap                  # the waiting methods that a call with values of any type can select
+    waiting_codes::Vector{Int}               # the codes of waiting methods
+end
+
+function make_reached_parts(bound::BoundProgram, has_waiting::Bool)
+    return ReachedParts(bound, make_distinct_numbers(), make_distinct_numbers(), has_waiting, 0, make_number_map(), make_distinct_numbers(), make_distinct_numbers(), make_number_map(), Int[])
 end
 
 # The definitions that some definitions reach: these, what they use, what this uses, and so on. `list_direct_uses!` says what a definition uses. No definition that a run
 # can need is missing, so a definition also reaches each method that it can call in a way that the checker does not know.
 function find_reached_definitions(bound::BoundProgram, starts::Vector{Int})
-    reached = ReachedParts(bound, make_distinct_numbers(), make_distinct_numbers())
-    things = reached.things
-    codes = reached.codes
+    reached = make_reached_parts(bound, false)
     for index in starts
         add_open_thing!(reached, index)
     end
+    follow_uses!(reached)
+    return reached.things.numbers
+end
+
+# The same search for a merge, which brings what it finds into another program. A call with values of any type can select each method of a function, and most of these methods belong to
+# types that the starts never use. So a method comes only when the search also reaches the types of its arguments: a test that calls `order(Own(1), Own(2))` reaches the own
+# `isless(Own, Own)` through `isless(a, b)` in `order`, and not `isless(Other, Other)`.
+function find_fitting_definitions(bound::BoundProgram, starts::Vector{Int})
+    reached = make_reached_parts(bound, true)
+    for index in starts
+        add_fitting_thing!(reached, index)
+        add_open_thing!(reached, index)
+    end
+    follow_uses!(reached)
+    return reached
+end
+
+# Follow the uses of the things and of the codes of a search until nothing is new.
+function follow_uses!(reached::ReachedParts)
+    bound = reached.bound
+    things = reached.things
+    codes = reached.codes
     has_hidden_calls = false
     place = 1
     code_place = 1
@@ -137,15 +168,16 @@ function find_reached_definitions(bound::BoundProgram, starts::Vector{Int})
             index = things.numbers[place]
             code = find_thing_code(bound, index)
             place = place + 1
+            reached.user = index
             # The call of a macro has the text of all that it defines, so the call and these definitions come together.
-            add_number!(things, get_defining_thing(bound, index))
+            add_reached_thing!(reached, get_defining_thing(bound, index))
             for defined in list_defined_things(bound, index)
-                add_number!(things, defined)
+                add_reached_thing!(reached, defined)
             end
             for used in list_direct_uses!(codes, bound, index)
                 thing = load_thing!(bound, used)
                 if is_live(thing) && !is_field(thing)
-                    add_number!(things, used)
+                    add_reached_thing!(reached, used)
                 end
             end
             add_own_methods!(reached, index)
@@ -153,29 +185,145 @@ function find_reached_definitions(bound::BoundProgram, starts::Vector{Int})
             code = codes.numbers[code_place]
             code_place = code_place + 1
             index = find_code_method(bound, code)
-            for used in list_called_things!(codes, bound, code)
-                add_number!(things, used)
+            if reached.has_waiting && index != 0 && find_value(things.is_listed, index) == 0
+                push!(reached.waiting_codes, code)
+                index = 0
+            else
+                reached.user = index
+                for used in list_called_things!(codes, bound, code)
+                    add_reached_thing!(reached, used)
+                end
             end
         end
-        if code != 0 && index != 0 && add_possible_methods!(reached, index, code)
-            has_hidden_calls = true
+        if code != 0 && index != 0
+            reached.user = index
+            has_hidden_calls = add_possible_methods!(reached, index, code) || has_hidden_calls
         end
         if has_hidden_calls && place > length(things.numbers) && code_place > length(codes.numbers)
             # These definitions can read more fields, until nothing is new.
             add_unnamed_uses!(reached)
         end
+        if reached.has_waiting && place > length(things.numbers) && code_place > length(codes.numbers)
+            add_waiting_methods!(reached)
+        end
     end
-    return things.numbers
+end
+
+# Add a definition that the search reached. A method can have to wait.
+function add_reached_thing!(reached::ReachedParts, index::Int)
+    if !reached.has_waiting
+        add_number!(reached.things, index)
+    elseif find_value(reached.things.is_listed, index) == 0
+        if load_thing!(reached.bound, index).kind != NODE_FUNCTION || has_reached_types(reached, index)
+            add_fitting_thing!(reached, index)
+        elseif find_value(reached.waiting_methods.is_listed, index) == 0
+            add_number!(reached.waiting_methods, index)
+            set_value!(reached.users, index, reached.user)
+        end
+    end
+end
+
+# Add a definition that does not wait. A type can end the wait of methods.
+function add_fitting_thing!(reached::ReachedParts, index::Int)
+    add_number!(reached.things, index)
+    if find_value(reached.users, index) == 0
+        set_value!(reached.users, index, reached.user)
+    end
+    thing = load_thing!(reached.bound, index)
+    if is_type_thing(thing)
+        for name in list_type_names(reached.bound.program, thing.number, Int[])
+            add_number!(reached.types, name)
+        end
+    end
+end
+
+# Add the waiting methods whose types the search reached in the meantime, and look at their codes again.
+function add_waiting_methods!(reached::ReachedParts)
+    listed = reached.things.is_listed
+    for index in reached.waiting_methods.numbers
+        if find_value(listed, index) == 0 && has_reached_types(reached, index)
+            add_fitting_thing!(reached, index)
+            if find_value(reached.open_methods, index) != 0
+                add_open_codes!(reached, index)
+            end
+        end
+    end
+    codes = reached.waiting_codes
+    reached.waiting_codes = Int[]
+    for code in codes
+        if find_value(listed, find_code_method(reached.bound, code)) != 0
+            push!(reached.codes.numbers, code)
+        else
+            push!(reached.waiting_codes, code)
+        end
+    end
+end
+
+# Whether the search reached a type for each argument of a method. The types of the language are there in each program. A type parameter counts with its limit.
+function has_reached_types(reached::ReachedParts, index::Int)
+    signature = find_compared_signature(reached.bound.program, load_thing!(reached.bound, index).slot)
+    own_names = list_node_names(signature.parameters)
+    for type in signature.types
+        if !is_reached_type(reached, type, own_names)
+            return false
+        end
+    end
+    for parameter in signature.parameters
+        if !is_reached_type(reached, parameter.children[1].name, own_names)
+            return false
+        end
+    end
+    return true
+end
+
+# Whether the reached definitions can have a value of a type: one type of a union is enough, and `Vector{Own}` needs `Own`. `own_names` has the type parameters of the method.
+function is_reached_type(reached::ReachedParts, type::Int, own_names::Vector{Int})::Bool
+    program = reached.bound.program
+    names = program.names
+    if has_number(own_names, type)
+        return true
+    elseif is_function_type(names, type)
+        if is_closure_type(names, type)
+            return true
+        end
+        index = find_known_thing!(reached.bound, get_named_function(names, type))
+        return index == 0 || is_language_thing(load_thing!(reached.bound, index)) || find_value(reached.things.is_listed, index) != 0
+    elseif is_union_type(names, type)
+        for part in get_type_parts(names, type)
+            if is_reached_type(reached, part, own_names)
+                return true
+            end
+        end
+        return false
+    end
+    name = get_type_name(names, type)
+    is_own = length(list_type_names(program, type, own_names)) > 0 && !is_plain_type(name) && !is_language_supertype(name)
+    if is_own && find_value(reached.types.is_listed, name) == 0
+        return false
+    end
+    for part in get_type_parts(names, type)
+        if !is_reached_type(reached, get_part_type(names, part), own_names)
+            return false
+        end
+    end
+    return true
 end
 
 # Add a definition that a run can use with values of any type. A method then also comes with the codes that such a call runs.
 function add_open_thing!(reached::ReachedParts, index::Int)
-    add_number!(reached.things, index)
-    thing = load_thing!(reached.bound, index)
-    if thing.kind == NODE_FUNCTION
-        for code in list_open_codes(reached.bound.program, thing.slot)
-            add_number!(reached.codes, code)
-        end
+    add_reached_thing!(reached, index)
+    if load_thing!(reached.bound, index).kind != NODE_FUNCTION
+        return
+    elseif find_value(reached.things.is_listed, index) != 0
+        add_open_codes!(reached, index)
+    else
+        set_value!(reached.open_methods, index, 1)
+    end
+end
+
+function add_open_codes!(reached::ReachedParts, index::Int)
+    for code in list_open_codes(reached.bound.program, load_thing!(reached.bound, index).slot)
+        add_number!(reached.codes, code)
     end
 end
 
@@ -208,11 +356,15 @@ end
 # Add the methods that come with a definition. Each code that gets a type or one of its values can call the methods of the type.
 function add_own_methods!(reached::ReachedParts, index::Int)
     is_type = is_type_thing(load_thing!(reached.bound, index))
+    if find_value(reached.users, index) != 0
+        # The definition that brought the function or the type also brings its methods.
+        reached.user = find_value(reached.users, index)
+    end
     for method in list_own_methods(reached.bound, index)
         if is_type
             add_open_thing!(reached, method)
         else
-            add_number!(reached.things, method)
+            add_reached_thing!(reached, method)
         end
     end
 end
@@ -245,16 +397,19 @@ end
 function add_unnamed_uses!(reached::ReachedParts)
     bound = reached.bound
     fields = make_distinct_numbers()
-    for index in reached.things.numbers
-        for name in load_thing!(bound, index).open_fields
-            add_number!(fields, name)
+    if !reached.has_waiting
+        # The field alone says of no struct that a value of it is there, so a search with waiting methods does not take it.
+        for index in reached.things.numbers
+            for name in load_thing!(bound, index).open_fields
+                add_number!(fields, name)
+            end
         end
     end
     for name in fields.numbers
         for index in get_named_things!(bound, name).others
             thing = load_thing!(bound, index)
             if is_field(thing) && is_live(load_thing!(bound, thing.owner))
-                add_number!(reached.things, thing.owner)
+                add_reached_thing!(reached, thing.owner)
             end
         end
     end
@@ -267,7 +422,7 @@ function add_unnamed_uses!(reached::ReachedParts)
     end
     for slot in read_lines(bound.program, ask(bound.program, ASK_SCOPED_VALUES, NAME_MODULE))
         if find_slot_thing(bound, slot) != 0
-            add_number!(reached.things, find_slot_thing(bound, slot))
+            add_reached_thing!(reached, find_slot_thing(bound, slot))
         end
     end
 end

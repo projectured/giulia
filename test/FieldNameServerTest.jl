@@ -317,7 +317,8 @@ find_lost_uses(answer) = [String(found[1]) => parse(Int, found[2]) for found in 
         @test contains(answer, "\"slot\": \"find_first(Int)\"") && Set(first.(find_lost_uses(answer))) == Set(["get_size(Item)", "print_size(Item)", "get_next(Item)"])
         # The list has the limit of the answer, and the definitions with a test stay in it.
         ask("set", "--whole"; input = "# group main.gl\n\n$LOST_USE_PROGRAM")
-        ask("set"; input = join("function get_size_$index(item::Item)\n    return item.size + $index\nend\n" for index in 1:300) * "function test_last()\n    return get_size_300(Label(1)) == 301\nend")
+        # The answer has the changes of all definitions, because the versions of one server use a part of its limit.
+        ask("set", "--all"; input = join("function get_size_$index(item::Item)\n    return item.size + $index\nend\n" for index in 1:300) * "function test_last()\n    return get_size_300(Label(1)) == 301\nend")
         answer = ask("rename", "Label.size", "height")
         shown = find_lost_uses(answer)
         @test shown[1:3] == ["get_size(Item)" => 2, "get_size_300(Item)" => 1, "print_size(Item)" => 0]
@@ -462,7 +463,7 @@ function with_all_branches(action)
         with_new_server(mktempdir(); seed = 7) do send
             function ask(arguments...; input = "")
                 expected, (code, text) = ask_server(server, arguments...; input), send(arguments...; input)
-                @test (code == 0, hide_numbers(text)) == (expected.is_good, hide_numbers(expected.text))
+                @test (code == 0, hide_numbers(remove_versions(text))) == (expected.is_good, hide_numbers(expected.text))
                 return text
             end
             action(ask)

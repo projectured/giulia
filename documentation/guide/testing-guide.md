@@ -202,7 +202,8 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 | 3 | GitHub gave no result | look at the state of GitHub, and start again |
 
 - **A red branch leaves the queue,** and the branches behind it enter again without it. So they need the time of two runs. The command also stops the run of
-  an entry that left the queue. GitHub refuses this for a login that can only read. Then the command says so, the jobs that work go on to their end, and each later job ends at its first step.
+  an entry that left the queue. GitHub refuses this for a login that can only read, so the command takes the login of the owner of the repository when `gh` has it on this computer, only for this stop.
+  Without it, the command says that GitHub refused. Then the jobs that work go on to their end, and each later job ends at its first step.
 - **An entry can be red before the entry in front of it has a result.** The command then ends too, and names the entry in front. When that one does not pass either, the fault can be there: start your command again.
 - **A branch that has commits of a red branch does not enter again by itself.** It would bring the fault to `main`, tested only with its own comparisons. The command stops and names the red branch and
   the commits. Merge the repair into your branch, and start the command again. The command also stops when the other branch left without a result and is not back in the queue. Commits that are on `main`, or in an

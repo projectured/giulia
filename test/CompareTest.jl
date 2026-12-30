@@ -114,7 +114,7 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
                                                 """{"group": "main.gl", "added": 1, "removed": 1, "changed": 1, "renamed": 1}]}""")
             # The names of things in one of the two branches. The name of a function means its methods, and a field means its struct.
             @test names("PRICE", "round_price") == ["PRICE", "round_price(Money)"] == names("round_price(Money)", "PRICE")
-            @test contains(compare("PRICE"), """{"changes": [{"slot": "PRICE", "change": "changed", "lines": [{"line": 1, "old": ["const PRICE = 250"], "new": ["# In cents.", "const PRICE = 300"]}]}]}""")
+            @test contains(compare("PRICE"), """{"changes": [{"slot": "PRICE", "change": "changed", "version": {"old": 1, "new": 2}, "lines": [{"line": 1, "old": ["const PRICE = 250"], "new": ["# In cents.", "const PRICE = 300"]}]}]}""")
             @test names("get_weight") == names("find_weight(Line)") == ["find_weight"] && names("test_tax") == ["test_tax()"]
             @test names("round_price(Int)") == names("Line.count") == [] && compare("Line", "--names") == """{"groups": []}"""
             # The groups of one of the two branches.

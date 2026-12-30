@@ -13,6 +13,7 @@ struct SmallMerge
     things::DistinctNumbers                  # what the merge looks at: first the named things with what they hold, and then what comes with them
     named_count::Int
     taken::NumberMap                         # the things that get the version of the source, also when the target changed them
+    reached_definitions::UsedThings          # what `keep_reached_definitions!` found
 end
 
 # Whether a program has a thing with a number in the store.
@@ -320,6 +321,130 @@ function add_missing_things!(missing_things::UsedThings, bound::BoundProgram, so
     end
 end
 
+# Keep in the merge the definitions of the source that the merged ones reach only through definitions that both programs have. Most of them are methods that a call with values of any type selects, such as
+# the own `isless(Own, Own)` behind `isless(a, b)` in `order(a, b)`. No text and no call of the merged definitions names them. Most sources have nothing that can be such a definition, and
+# then nothing follows the uses.
+function keep_reached_definitions!(merge::SmallMerge, bound::BoundProgram)
+    source_bound = merge.source_bound
+    absent = list_absent_definitions(merge, bound)
+    if length(absent) == 0
+        return
+    end
+    starts = Int[]
+    for number in merge.things.numbers
+        source = find_stored_thing!(source_bound, number)
+        if is_definition(source_bound, source) && comes_from_source(merge, bound, number)
+            push!(starts, source)
+        end
+    end
+    add_reached_things!(merge.reached_definitions, source_bound, starts, absent)
+end
+
+# Add those of some definitions of the source that other ones reach, each one with the definition that uses it.
+function add_reached_things!(found::UsedThings, source_bound::BoundProgram, starts::Vector{Int}, candidates::Vector{Int})
+    reached = find_fitting_definitions(source_bound, starts)
+    for index in candidates
+        if find_value(reached.things.is_listed, index) != 0
+            user = find_value(reached.users, index)
+            name = ""
+            if user != 0
+                name = show_slot(source_bound, user)
+            end
+            add_user_name!(found, index, name)
+        end
+    end
+end
+
+# What the definitions of the merged program reach. The search before the merge starts from the versions of the source. The program can have another version of one of them, such as the text of a
+# decision, and this one needs no longer what the search found. So only the definitions with the text of the source count here.
+function list_reached_after_merge(merge::SmallMerge, bound::BoundProgram)
+    kept = merge.reached_definitions
+    source_bound = merge.source_bound
+    starts = Int[]
+    has_other_text = false
+    if length(kept.things) != 0
+        for number in merge.things.numbers
+            source = find_stored_thing!(source_bound, number)
+            if is_definition(source_bound, source)
+                if has_text_of_source(source_bound, source, bound, find_same_thing!(source_bound, bound, number))
+                    push!(starts, source)
+                else
+                    has_other_text = true
+                end
+            end
+        end
+    end
+    if !has_other_text
+        return kept
+    end
+    found = make_used_things()
+    add_reached_things!(found, source_bound, starts, kept.things)
+    return found
+end
+
+# Whether the program got the text of the source for a definition. The merge itself can change a name in it: an open one that has its thing now.
+function has_text_of_source(source_bound::BoundProgram, source::Int, bound::BoundProgram, target::Int)
+    now = list_versions(bound, target, false)[PART_CONTENT]
+    if now == list_versions(source_bound, source, false)[PART_CONTENT]
+        return true
+    end
+    return now != "" && !has_number(bound.given_things, target) && now != list_versions(bound, target, true)[PART_CONTENT]
+end
+
+# The definitions of the source that the target does not have and that a definition of the target can use, by their places in the source, without those that the merge brings already. These are
+# the methods of each type and of each function that the target has, and what a text of the target names.
+function list_absent_definitions(merge::SmallMerge, bound::BoundProgram)
+    source_bound = merge.source_bound
+    absent = Int[]
+    for number in merge.changed
+        source = find_stored_thing!(source_bound, number)
+        if find_value(merge.things.is_listed, number) == 0 && is_definition(source_bound, source) && is_missing(source_bound, source, bound, find_same_thing!(source_bound, bound, number))
+            thing = load_thing!(source_bound, source)
+            can_be_used = false
+            if thing.kind == NODE_FUNCTION
+                owner = load_thing!(source_bound, thing.owner)
+                can_be_used = is_type_thing(owner) || is_language_thing(owner) || has_stored_thing(bound, get_stored_number!(source_bound, thing.owner)) || is_named_in(source_bound, thing.owner, bound)
+            else
+                can_be_used = is_named_in(source_bound, source, bound)
+            end
+            if can_be_used
+                push!(absent, source)
+            end
+        end
+    end
+    return absent
+end
+
+# Whether a text of another program names a thing of a program: by its number, when the other program deleted the thing, or by its name, when it never had the thing.
+function is_named_in(bound::BoundProgram, index::Int, other_bound::BoundProgram)
+    if length(load_users!(other_bound, find_stored_thing!(other_bound, get_stored_number!(bound, index)))) > 0
+        return true
+    end
+    name = load_thing!(bound, index).name
+    if name == 0
+        return false
+    end
+    name = get_number!(other_bound.program.names, get_text(bound.program.names, name))
+    return length(get_named_things!(other_bound, name).users) > 0
+end
+
+# Add the reached definitions that the target does not have. One that comes anyway with the missing things stays away, because the answer names only the first ones of a chain.
+function add_reached_definitions!(missing_things::UsedThings, merge::SmallMerge, bound::BoundProgram, reached::UsedThings)
+    source_bound = merge.source_bound
+    if length(reached.things) == 0
+        return
+    end
+    needed = list_needed_things(bound, source_bound, missing_things.things)
+    for place in 1:length(reached.things)
+        index = reached.things[place]
+        if !has_number(needed, index) && is_missing(source_bound, index, bound, find_same_thing!(source_bound, bound, get_stored_number!(source_bound, index)))
+            for user in reached.users[place]
+                add_user_name!(missing_things, index, user)
+            end
+        end
+    end
+end
+
 # Whether the target does not have a thing of the source. A field is missing by itself only when the target has its struct.
 function is_missing(source_bound::BoundProgram, source::Int, bound::BoundProgram, target::Int)
     if is_live(load_thing!(bound, target))
@@ -553,6 +678,7 @@ function make_merge_report(merge::SmallMerge, bound::BoundProgram, given::Vector
         add_needs!(missing_things, other_things, bound, source_bound, number)
         push!(merged_sources, find_stored_thing!(source_bound, number))
     end
+    add_reached_definitions!(missing_things, merge, bound, list_reached_after_merge(merge, bound))
     open_edits = find_open_edits(merge, bound)
     push!(lists, list_shown_uses("missing", source_bound, missing_things, room))
     push!(lists, list_shown_uses("differ", source_bound, other_things, room))
