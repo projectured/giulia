@@ -698,8 +698,9 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_FIND_FIELD
         return write_field_helper("@find_field", 113)
     elseif helper == HELPER_READ_FIELD
+        # A function that only gives the value of a field, such as `read_size(item) = item.size`, keeps its place in the list of the calls that wait.
         return combine_texts(["define internal ptr @read_field(ptr %table, i64 %slot, ptr %value) alwaysinline #0 {\n", read_machine(114),
-            "  %field = call ptr %f(ptr %table, i64 %slot, ptr %value)\n  ret ptr %field\n}\n"])
+            "  %field = notail call ptr %f(ptr %table, i64 %slot, ptr %value)\n  ret ptr %field\n}\n"])
     elseif helper == HELPER_WRITE_FIELD
         return combine_texts(["define internal ptr @write_field(ptr %table, i64 %slot, ptr %value, ptr %new_value, ptr %types) alwaysinline #0 {\n", read_machine(115),
             "  %written = call ptr %f(ptr %table, i64 %slot, ptr %value, ptr %new_value, ptr %types)\n  ret ptr %written\n}\n"])
