@@ -45,7 +45,7 @@ function start_constants()::TestServer
     answer = change_good(server, "main", "set", String[], COMPUTED_CONSTANTS)
     check_parts(answer, ["\"passed\": 3", "\"ran_count\": 3"])
     # A computed constant has a result type and callers, as a method.
-    check_parts(answer, ["{\"slot\": \"WHITE\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": \"Color\"}, \"callers\": [\"test_color()\"]}"])
+    check_parts(answer, ["{\"slot\": \"WHITE\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": \"Color\"}, \"callers\": [\"test_color()\"]}"])
     return server
 end
 
@@ -81,9 +81,9 @@ function test_edits_that_change_constant()
     check_text(show_constant_edit(server, "const SIZE = 5"), "1 ")
     answer = set_main(server, "const SIZE = 2 + 3")
     check_parts(answer, ["\"problems\": []", "\"ran_count\": 1",
-                         "{\"slot\": \"SIZE\", \"change\": \"changed\", \"result\": {\"old\": null, \"new\": \"Int\"}, \"callers\": [\"WHITE\"]}"])
+                         "{\"slot\": \"SIZE\", \"change\": \"changed\", \"version\": {\"old\": 2, \"new\": 3}, \"result\": {\"old\": null, \"new\": \"Int\"}, \"callers\": [\"WHITE\"]}"])
     check_parts(set_main(server, "const SIZE = 2.0 + 3"),
-                ["{\"slot\": \"SIZE\", \"change\": \"changed\", \"result\": {\"old\": \"Int\", \"new\": \"Float64\"}, \"callers\": [\"WHITE\"]}"])
+                ["{\"slot\": \"SIZE\", \"change\": \"changed\", \"version\": {\"old\": 3, \"new\": 4}, \"result\": {\"old\": \"Int\", \"new\": \"Float64\"}, \"callers\": [\"WHITE\"]}"])
     check_text(show_errors(set_main(server, "const SIZE = \"5\"")), "WHITE: `*` needs two numbers, it gets String and Int")
     check_parts(ask_server(server, ["show", "main", "WHITE"]), ["`*` needs two numbers, it gets String and Int"])
     end_test_server(server)

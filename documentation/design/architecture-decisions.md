@@ -5274,7 +5274,7 @@ files. The limit of the jobs is **built** in step 2 ([share-work.jl](../../.gith
 - **The test files come first, and the first red job ends the land.** **The owner**, on 2026-12-30: "yes, test files first and stop at the first red job". In nine of 15 red runs the first red job had test files, and a land waited for the end of the run,
   about 10 minutes after the first red job. The random comparisons wait for the test files, because GitHub starts the jobs of a run in an order of its own. The comparisons with stock Julia by commands use no build, so they run beside it. The price: a
   run shows only its first fault. A round has 18 jobs, and not 20: with 20, one job waited for a machine that another repository used, and all jobs of the next round waited for this job. **Rejected:** the workflow stops its own run. It then needs the right to change all runs of the repository, and code of a test could use it. So [land.sh](../../.github/land.sh)
-  stops the run, when the login of `gh` can write. Else the jobs that work go on to their end, and no job starts new work.
+  stops the run. It takes the login of the owner of the repository from `gh` for this one command. **The owner** allowed it on 2026-12-30. Without this login, the jobs that work go on to their end, and no job starts new work.
 - **The sum stays in the table of the check and in each finding,** so that a jump is seen, such as a file that costs two times more after one land.
 - **A finding names each comparison that makes fewer rounds before a land** than at the last finding. A smaller count is allowed, but it makes the check before a land weaker.
 - **Rejected:** a limit for the sum, which was 60 s with 8 free cores. It cost decisions of the owner and work of the sessions, and made no wait shorter. A share of this old limit for each file, because the number says
@@ -7378,7 +7378,7 @@ each method. Now it goes over them once for each name, and writes down two lists
 
 ## 322. A name belongs to a namespace, and each definition has versions
 
-**Planned** in [the plan](../../plan/pending/a-name-belongs-to-a-namespace.md), and not built. **The owner** made the model on 2026-12-29 and 2026-12-30, one point at a time. [Names, groups and versions](names-and-versions.md) describes it. The way to build it is a
+**The versions of the definitions are built. The rest is planned** in [the plan](../../plan/pending/a-name-belongs-to-a-namespace.md). **The owner** made the model on 2026-12-29 and 2026-12-30, one point at a time. [Names, groups and versions](names-and-versions.md) describes it. The way to build it is a
 proposal of the assistant, and the owner approved it with the plan on 2026-12-30.
 
 - **What it says:** a function has no name of its own. A namespace gives it a word, and in one namespace a word means one thing. A group is only an ordered view. A definition can stand in many of both, and has a default one of each. A version of a function covers the exact versions of its
@@ -7553,6 +7553,22 @@ end
 - **An edit that lets such a function come back** gives an error at each use of its result, because the function then needs a `return`.
 - **Rejected: a call of such a function is an error, and the program writes `throw(make_error(…))`.** Code of Julia then needs a change at each of these places.
 - **Shown by:** [CallWithoutEndTest.jl](../../test/CallWithoutEndTest.jl), which compares each form of a use with stock Julia.
+
+## 334. A merge follows the uses through what both programs have
+
+**Built** in [QueryPart.gl](../../server/QueryPart.gl) and [MergeReport.gl](../../server/MergeReport.gl). **The owner** chose the way on 2026-12-30. The section
+[What a definition of both programs reaches](../package/compiler/program.md#what-a-definition-of-both-programs-reaches) describes it. It adds to [decision 149](#149-a-small-merge-says-what-it-leaves-out).
+
+- **What it says:** `giulia merge … --only test_a --with-used` also brings the methods that the test reaches through a function that the target has already. Without `--with-used`, the answer names them under `missing`.
+- **Why:** the target has `order(a, b)` with the call `isless(a, b)`, and only the source has `isless(Own, Own)`. The merge brought the test and the struct, and its answer named no error. The test then failed, or it gave another result without a
+  message, because the `==` of the language took the place of an own `==`. In 26 of 32 programs of this kind, the test had another result after the merge. Now it has the same one in all 32.
+- **A method waits for the types of its arguments.** A call with values of any type can select each method of a function. Without this rule, one test with `order` would bring each own `isless` of the source with its struct.
+- **The search goes over the source.** When the target has another version of a function on the way, the search still follows the version of the source.
+- **It runs only when it can find something:** when the source has a method of a function or of a type of the target, or a definition that a text of the target names, and the target does not have it.
+- **Rejected: the whole search of `--reached-by`.** It is right for a question, where one definition too many makes the answer longer. A merge would bring definitions that the test never uses.
+- **Rejected: a special rule for a function of the language as a value,** as in `sort(items; lt = isless)`. It repairs only one form of the fault.
+- **Price:** a method can come that the test never calls, when the search reaches its types in another place. The answer lists it.
+- **Shown by:** [ReachedMethodMergeTest.jl](../../test/ReachedMethodMergeTest.jl), whose programs also have a method that must stay away.
 
 ## 336. A read of a field gives `Any` when a tuple can be the value
 

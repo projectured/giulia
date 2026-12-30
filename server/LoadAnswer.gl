@@ -592,6 +592,7 @@ function load_commit!(load::GitLoad, commit::GitCommit)::String
             return loaded.fault
         end
         changes = list_changes(loaded.bound)
+        sources = open_other_sources(store, origins, lines)
         start_writing!(store)
         # Another agent can load the same commit at the same time.
         number = find_saved_program(store, hash, origins)
@@ -602,7 +603,7 @@ function load_commit!(load::GitLoad, commit::GitCommit)::String
         end
         if number == 0
             move_short_numbers!(loaded.bound, loaded.start_number)
-            number = store_program!(loaded.bound, origins, changes)
+            number = store_program!(loaded.bound, origins, changes, sources)
             add_saved_origins!(store, number, lines)
             add_save!(store, hash, number, saved_origins.text)
             load.number = number
@@ -879,6 +880,25 @@ function find_other_places(load::GitLoad, origins::Vector{Int}, lines::Vector{Or
         end
     end
     return found
+end
+
+# The other programs from which a commit took definitions: those of its other parents, and those that its new lines of the file `origins` name.
+function open_other_sources(store::Store, origins::Vector{Int}, lines::Vector{OriginLine})
+    numbers = Int[]
+    for index in 2:length(origins)
+        push!(numbers, origins[index])
+    end
+    for line in lines
+        origin = find_first_saved_program(store, line.hash)
+        if origin != 0
+            add_number!(numbers, origin)
+        end
+    end
+    sources = BoundProgram[]
+    for number in numbers
+        push!(sources, open_program(store, number))
+    end
+    return sources
 end
 
 # The same places in the order of the numbers, and those of the things that come back: the program of the first origin does not have such a thing, no other one

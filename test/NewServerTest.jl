@@ -1,7 +1,7 @@
 load_helpers("AddressState", "EditCost", "Example", "GitUse", "InstanceUse", "NewServerUse", "NewStoreUse", "OpenValueProgram", "OutputProgram", "StoreUse")
 
 "The text of an answer of a server in the language."
-ask_text(send, arguments...; input = "") = last(send(arguments...; input))
+ask_text(send, arguments...; input = "") = remove_versions(last(send(arguments...; input)))
 
 "Whether two servers in the language give the same text and the same numbers for the branch `main`. The numbers of the programs can differ."
 has_same_main(one, other) = all(([], ["--numbers"])) do words
@@ -255,7 +255,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         check_answers(with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text)))
         mktempdir() do folder
             with_new_server(folder) do send
-                check_answers(ask_all((arguments...; input = "") -> last(send(arguments...; input))))
+                check_answers(ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input)))))
                 code, answer = send("test", "main", "--again-outside")
                 @test code == 1 && contains(answer, "\"changed\": [], \"problems\": [{\"test\": \"test_c_function()\"") && endswith(answer, "\"ran\": $(list(touching))}\n")
                 send("set", "main"; input = join(("function $test\n    return true\nend\n" for test in touching)))
@@ -302,7 +302,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         mktempdir() do folder
             with_new_server(folder) do send
-                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                answers = ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input))))
                 for found in (julia_answers, answers)
                     @test contains(found[1], "\"passed\": 0, ") && contains(found[1], "\"ran_count\": 6")
                     @test contains(found[2], "{\"passed\": 0, \"problems\": [") && endswith(found[2], "\"ran\": []}\n") && count("\"outcome\": \"stopped\"", found[2]) == 6
@@ -401,7 +401,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test check_answers(with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text); draw_seed = () -> seed), seed)
         mktempdir() do folder
             with_new_server(folder; seed) do send
-                @test check_answers(ask_all((arguments...; input = "") -> last(send(arguments...; input))), seed)
+                @test check_answers(ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input)))), seed)
             end
         end
     end
@@ -911,7 +911,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         mktempdir() do folder
             with_new_server(folder) do send
                 code, answer = send("set", "main"; input = program)
-                @test code == 0 && chomp(answer) == chomp(julia_answer)
+                @test code == 0 && chomp(remove_versions(answer)) == chomp(julia_answer)
             end
         end
     end
@@ -938,7 +938,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             mktempdir() do folder
                 with_new_server(folder) do send
                     code, answer = send("set", "main"; input = program)
-                    @test code == 0 && chomp(answer) == chomp(julia_answer)
+                    @test code == 0 && chomp(remove_versions(answer)) == chomp(julia_answer)
                 end
             end
         end
@@ -967,7 +967,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         mktempdir() do folder
             with_new_server(folder) do send
                 code, answer = send("set", "main"; input = program)
-                @test code == 0 && chomp(answer) == chomp(julia_answer)
+                @test code == 0 && chomp(remove_versions(answer)) == chomp(julia_answer)
             end
         end
     end
@@ -984,7 +984,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             mktempdir() do folder
                 with_new_server(folder) do send
                     code, answer = send("set", "main"; input = program)
-                    @test code == 0 && chomp(answer) == chomp(julia_answer)
+                    @test code == 0 && chomp(remove_versions(answer)) == chomp(julia_answer)
                 end
             end
         end
@@ -1026,7 +1026,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test contains(julia_answers[2], """{"slot": "Row", "change": "changed\"""") && contains(julia_answers[3], "function Row₃(a::Bool)")
         mktempdir() do folder
             with_new_server(folder) do send
-                @test [chomp(last(send(arguments...; input))) for (arguments, input) in requests] == julia_answers
+                @test [chomp(remove_versions(last(send(arguments...; input)))) for (arguments, input) in requests] == julia_answers
             end
         end
     end
@@ -1058,7 +1058,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         julia_answers = with_server(server -> [chomp(ask_server(server, arguments...; input).text) for (arguments, input) in requests])
         mktempdir() do folder
             with_new_server(folder) do send
-                answers = [chomp(last(send(arguments...; input))) for (arguments, input) in requests]
+                answers = [chomp(remove_versions(last(send(arguments...; input)))) for (arguments, input) in requests]
                 @testset "the struct has no error" begin
                     @test contains(answers[4], "\"errors\": []") && contains(answers[5], "struct Point\\n    x::Int\\n    y::Side\\nend")
                     @test answers[1:6] == julia_answers[1:6]
@@ -1081,7 +1081,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                     ["merge", "agent", "main"] => "", ["merge", "agent", "main", "limit(Bool)"] => "", ["show", "main", "--numbers"] => ""]
         julia_answers = with_server(server -> [chomp(ask_server(server, arguments...; input).text) for (arguments, input) in requests])
         with_new_stores(2) do folder, (one, other)
-            answers = [chomp(last(one(arguments...; input))) for (arguments, input) in requests]
+            answers = [chomp(remove_versions(last(one(arguments...; input)))) for (arguments, input) in requests]
             # The place of a new thing in its group comes by chance, so the whole programs can have another order.
             @test answers[1:end-1] == julia_answers[1:end-1]
             @test contains(answers[6], "\"errors\": []") && contains(answers[7], "abstract type Shape end") && contains(answers[8], "function Shape(good::Bool)")
@@ -1307,7 +1307,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
     @testset "an answer of a query has a limit" begin
         mktempdir() do folder
             with_new_server(folder) do send
-                ask(arguments...; input = "") = last(send(arguments...; input))
+                ask(arguments...; input = "") = remove_versions(last(send(arguments...; input)))
                 ask("set", "main"; input = "const LIMIT = 1\nstruct Box\nend\nfunction wrap(box::Box)\n return 1\nend\nfunction wrap(count::Int)\n return count\nend\n" *
                                            join("# The comment of ÿ.\nfunction work_$index()\n return wrap(LIMIT)\nend\n" for index in 1:500) *
                                            join("function measure_$index()\n return wrap(Box()) + guess().$(isodd(index) ? "size" : "width")\nend\n" for index in 1:100))
@@ -1341,8 +1341,9 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         ask_again(ask) = [set_result(ask, "count + 2"), ask("test", "main", "--again"), ask("test", "main", "--again", "--all"), ask("test", "main", "--again", "--all", "test_$(name(7))")]
         ask_new_server(ask) = (ask_all(ask), ask_again(ask))
         answers, new_runs = mktempdir(folder -> with_new_server(send -> ask_new_server((arguments...; input = "") -> last(send(arguments...; input))), folder))
-        for (index, (answer, julia_answer)) in enumerate(zip(answers, julia_answers))
-            @test (index, remove_counts(answer)) == (index, remove_counts(julia_answer))
+        # The first answer has the versions of its new definitions, so fewer changes fit into it.
+        for index in 2:length(answers)
+            @test (index, remove_counts(remove_versions(answers[index]))) == (index, remove_counts(julia_answers[index]))
         end
         first_answer, failed, tested, all_tested, broken, all_blocked, all_broken, repaired, stopped = map(answer -> first(read_json_value(answer)), answers)
         limit = Giulia.ANSWER_LIMIT
@@ -1350,7 +1351,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test length(first_answer["changes"]) + first_answer["left_out"]["changes"] == 82 && length(answers[1]) < limit / 2 + 300
         @test first_answer["tests"]["passed"] == 40 && !haskey(first_answer["tests"], "left_out")
         # The problems have the number of the functions that the test used, because the names do not fit.
-        @test all(problem -> problem["used_count"] == 3, [failed["tests"]["problems"]; tested["problems"]]) && 0.95limit < length(answers[2]) + limit / 2 < limit + 300
+        @test all(problem -> problem["used_count"] == 3, [failed["tests"]["problems"]; tested["problems"]]) && 0.95limit < length(remove_versions(answers[2])) + limit / 2 < limit + 300
         @test length(failed["tests"]["problems"]) + failed["tests"]["left_out"]["problems"] == 40
         @test length(tested["problems"]) == 40 && !haskey(tested, "left_out")
         @test length(all_tested["problems"]) == 40 && length(all_tested["problems"][1]["used"]) == 3 && !haskey(all_tested, "left_out")
@@ -2418,7 +2419,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test all(answer -> contains(answer, "with mark = Spot(5, [\\\"far\\\"])") && !contains(answer, "Mark("), julia_answers[6:7])
         mktempdir() do folder
             with_new_server(folder) do send
-                @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers
+                @test ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input)))) == julia_answers
             end
         end
     end
@@ -2437,12 +2438,12 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test contains(julia_answers[5], "\"changes\": []")
         mktempdir() do folder
             with_new_server(folder) do send
-                @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers
+                @test ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input)))) == julia_answers
             end
             # Another server reads the part from the store, so the same text is no edit.
             with_new_server(folder) do send
                 @test chomp(last(send("show", "main", "get_share"))) == julia_answers[4]
-                @test chomp(last(send("set", "main"; input = edited))) == julia_answers[5]
+                @test chomp(remove_versions(last(send("set", "main"; input = edited)))) == julia_answers[5]
             end
         end
     end
@@ -2462,7 +2463,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test contains(julia_answers[11], "Algorithm is no set of restrictions")
         mktempdir() do folder
             with_new_server(folder) do send
-                @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers
+                @test ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input)))) == julia_answers
             end
             # Another server reads the part from the store, and the error again.
             with_new_server(folder) do send
@@ -2494,7 +2495,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test contains(deleted, "was deleted") && contains(last_shown, "was deleted")
         mktempdir() do folder
             with_new_server(folder) do send
-                @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers
+                @test ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input)))) == julia_answers
             end
             # Another server reads the part from the store, and the error again.
             with_new_server(folder) do send
@@ -2538,7 +2539,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test contains(julia_answers[8], "    keeps(no_outside_effect)\\n    return number * scale\\n")
         mktempdir() do folder
             with_new_server(folder) do send
-                @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers
+                @test ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input)))) == julia_answers
             end
         end
     end
@@ -2566,7 +2567,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test contains(julia_answers[3], "\"errors\": []") && contains(julia_answers[4], "\"passed\": 2, \"can_be_old_count\": 1, \"problems\": [], \"blocked\": []")
         mktempdir() do folder
             with_new_server(folder) do send
-                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                answers = ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input))))
                 @test answers[[1, 3]] == julia_answers[[1, 3]]
                 @test contains(answers[2], "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_parent()\", \"error_in\": \"test_parent()\"}]")
                 @test contains(answers[4], "\"passed\": 2, \"can_be_old_count\": 1, \"problems\": [], \"blocked\": []")
@@ -2635,7 +2636,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test contains(julia_answers[8], "\"ended\": {\"exception\": \"Missing\", \"reason\": \"Missing(\\\"b\\\")\"")
         mktempdir() do folder
             with_new_server(folder) do send
-                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                answers = ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input))))
                 @test answers[2:3] == julia_answers[2:3] && answers[7:8] == julia_answers[7:8]
             end
         end
@@ -2705,7 +2706,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test contains(julia_answers[6], "\"first_difference\": {\"call\": \"read_source(Parent(4))\", \"before\": \"4\", \"now\": \"$of_method\"")
         mktempdir() do folder
             with_new_server(folder) do send
-                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                answers = ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input))))
                 @test answers[2:6] == julia_answers[2:6]
                 # The levels 1 and 0 have no check: the tests, the method that declares and the C function get other code.
                 level_1 = last(send("test", "main", "--safety", "1"))
@@ -2766,7 +2767,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test check_answers(julia_answers)
         mktempdir() do folder
             with_new_server(folder) do send
-                @test check_answers(ask_all((arguments...; input = "") -> last(send(arguments...; input))))
+                @test check_answers(ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input)))))
                 # The report runs the test again with the same clock.
                 send("set", "main"; input = "function test_start()\n    return time() == 1.7672256e9\nend")
                 send("set", "main"; input = "function test_start()\n    return wait_long(5.0) == 1.0\nend")
@@ -2889,7 +2890,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test contains(julia_answers[5], "\"ended\": {\"reason\": \"$(threw("BoundsError"))\", \"call\": \"find_part([8], 1)\", \"expression\": \"values[index + 1]\"")
         mktempdir() do folder
             with_new_server(folder) do send
-                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                answers = ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input))))
                 @test answers[2:6] == julia_answers[2:6]
                 # The levels 1 and 0 have no check, so the exception ends the one test, and the `catch` of the other one takes it.
                 for level in ("1", "0")
@@ -2953,7 +2954,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test contains(julia_answers[5], "\"ended\": {\"reason\": \"$reason\", \"call\": \"read_size(")
         mktempdir() do folder
             with_new_server(folder) do send
-                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                answers = ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input))))
                 @test answers[2:5] == julia_answers[2:5]
                 for level in ("1", "0")
                     @test contains(last(send("test", "main", "--safety", level)), "\"passed\": 2, \"problems\": []")
@@ -3045,7 +3046,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
         mktempdir() do folder
             with_new_server(folder) do send
-                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                answers = ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input))))
                 @test answers[[2:6; 8:12; 14:18]] == julia_answers[[2:6; 8:12; 14:18]]
                 # A run in the pages of an instance.
                 for (change, outcomes) in (0 => ["\"passed\", \"value\": \"$value\"" for value in (20, 19, 5, 17)], -1 => ["\"stopped\", \"reason\": \"$reason\"" for reason in reasons])
@@ -3129,7 +3130,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test list_reasons(julia_answers[7]) == Dict("test_sum()" => of_search)
         mktempdir() do folder
             with_new_server(folder) do send
-                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                answers = ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input))))
                 @test answers[2:7] == julia_answers[2:7]
                 # The levels 1 and 0 have no check.
                 @test contains(last(send("test", "main", "--safety", "1")), "\"passed\": 1, \"problems\": []")
@@ -3264,7 +3265,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test contains(julia_answers[11], "\"expression\": \"declares(ends, measure = start)\"")
         mktempdir() do folder
             with_new_server(folder) do send
-                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                answers = ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input))))
                 # The server in Julia shows a call of the body of a method with keywords without its arguments.
                 @test contains(answers[11], "\"call\": \"count_named(3, 0)\"")
                 @test answers[2:12] == replace.(julia_answers[2:12], "\"count_named()\"" => "\"count_named(3, 0)\"")
@@ -3323,7 +3324,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test list_reasons(julia_answers[7]) == Dict("test_climb()" => deeper, "test_deep()" => deeper)
         mktempdir() do folder
             with_new_server(folder) do send
-                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                answers = ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input))))
                 @test answers[2:7] == julia_answers[2:7]
                 @test contains(last(send("explain", "main", "test_deep()", "--facts")),
                                "\"call_depth\": {\"value\": 3, \"from\": \"a promise in what the method calls\", \"cause\": [{\"method\": \"test_deep()\", \"line\": 2, " *
@@ -3386,7 +3387,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
         mktempdir() do folder
             with_new_server(folder) do send
-                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                answers = ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input))))
                 # The server in Julia shows a call of the body of a method with keywords without its arguments.
                 @test answers[2:6] == replace.(julia_answers[2:6], "\"count_passes()\"" => "\"count_passes(3, 0)\"")
                 # A run of a request has the reason too, and a new name of the method is in it without a new compilation.
@@ -3424,7 +3425,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             end
         end
         julia_answers = with_server(server -> explain_cases((arguments...; input = "") -> ask_server(server, arguments...; input).text))
-        answers = mktempdir(folder -> with_new_server(send -> explain_cases((arguments...; input = "") -> last(send(arguments...; input))), folder))
+        answers = mktempdir(folder -> with_new_server(send -> explain_cases((arguments...; input = "") -> remove_versions(last(send(arguments...; input)))), folder))
         for (answer, julia_answer, (_, _, expected)) in zip(answers, julia_answers, OPEN_VALUE_CASES)
             @test answer == julia_answer
             @test read_difference(answer) == expected
@@ -3563,7 +3564,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             return answers
         end
         julia_answers = with_server(server -> drive((arguments...; input) -> chomp(ask_server(server, arguments...; input).text)))
-        answers = mktempdir(folder -> with_new_server(send -> drive((arguments...; input) -> chomp(last(send(arguments...; input)))), folder))
+        answers = mktempdir(folder -> with_new_server(send -> drive((arguments...; input) -> chomp(remove_versions(last(send(arguments...; input))))), folder))
         @test answers == julia_answers
         has_answer(part) = any(answer -> contains(answer, part), answers)
         # The method that has the closure is the caller.
@@ -3755,7 +3756,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             return answers
         end
         ask_julia(server) = (arguments...; input = "") -> chomp(ask_server(server, arguments...; input).text)
-        ask_new(send) = (arguments...; input = "") -> chomp(last(send(arguments...; input)))
+        ask_new(send) = (arguments...; input = "") -> chomp(remove_versions(last(send(arguments...; input))))
         cases = [(tuple_program, added_text, [
                       """"reason": "the caller broke `pair[2] < limit` of `add_total(Tuple{Counter,Int}, Int)`", "call": "add_total((Counter(1), 7), 5)", "expression": "requires(pair[2] < limit)\"""",
                       # The check of a declaration reads the objects that a tuple holds, also in a place of an open type. An object in two arguments, of which the declaration names one,
@@ -3929,7 +3930,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 try
                     answer = last(send_command(folder, "set", "main"; input = caller))
                     @test contains(answer, "\"errors\": []")
-                    @test contains(answer, "{\"slot\": \"make_couple()\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": \"Couple\"}")
+                    @test contains(answer, "{\"slot\": \"make_couple()\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": \"Couple\"}")
                 finally
                     kill(process, Base.SIGKILL)
                     wait(process)
@@ -3982,7 +3983,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             files = joinpath(folder, "files")
             mkdir(files), git(files, "init", "-q", "-b", "main")
             with_new_server(folder; seed = 1) do send
-                ask(arguments...; input = "") = last(send(arguments...; input))
+                ask(arguments...; input = "") = remove_versions(last(send(arguments...; input)))
                 ask("set", "main"; input = join((make_struct("Box", "Int"), make_struct("Bag", "String"), reader), "\n")), ask("save", "main", files)
                 path = joinpath(files, "main.gl")
                 box_field, bag_field = (found.match for found in eachmatch(r"\bsize[₀-₉]+(?=::)", read(path, String)))

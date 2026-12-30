@@ -223,7 +223,7 @@ the full merge, and so are the answer and the decision of a conflict.
 
 | Option | What it does |
 | --- | --- |
-| `--with-used` | The merge also takes each definition that the merged ones use and that the target does not have, what these use, and so on. It takes such a definition also when the target deleted it. |
+| `--with-used` | The merge also takes each definition that the merged ones use and that the target does not have, what these use, and so on. It takes such a definition also when the target deleted it. It also takes [what a definition of both programs reaches](#what-a-definition-of-both-programs-reaches). |
 | `--replace` | The version of the source holds for each named definition, also when the target changed it, so there is no question about it. A definition that the source never had stays. |
 | `--known` | It stands in place of `--only`. The merge brings the edits of each definition that both programs have, and no new definition. When both sides changed one, it asks. |
 
@@ -242,7 +242,7 @@ $ giulia merge alice main --only wrap scale
 | Field | What it says |
 | --- | --- |
 | `only` | what occurred to each named definition: `from alice`, `main has a newer version`, `the same in both`, `from both` for a definition with parts of each side, `from the text` of the request, `alice deleted it`, `main deleted it`, or `removed` by the request. With `--known`, the field is not there. |
-| `missing` | what a merged definition uses, and the source has, and the target does not. For a call, it is the method that the source selects. It is the whole function when no method fits the call, or when the target has another version of the definition with the call. |
+| `missing` | what a merged definition uses, and the source has, and the target does not. For a call, it is the method that the source selects. It is the whole function when no method fits the call, or when the target has another version of the definition with the call. It can also be [what a definition of both programs reaches](#what-a-definition-of-both-programs-reaches), and then `used_by` names that definition. |
 | `with_used` | the number of definitions that `--with-used` would bring |
 | `differ` | what a merged definition uses, and both programs have in two versions. A method with the same types under another number is such a version too, and it is not in `missing`. |
 | `source_tests` | the tests of the source that call a merged definition, also through others, and that the target does not have |
@@ -252,6 +252,33 @@ $ giulia merge alice main --only wrap scale
 
 A field such as `State.speed` can be in `missing`, when the struct of the target does not have it. `--with-used` does not bring it, because both programs have
 the struct. `--only State` does. An answer with conflicts has none of these fields, because nothing changed.
+
+### What a definition of both programs reaches
+
+Both programs have `order`, and only the source has the own `isless` and the test:
+
+```julia
+function order(a, b)
+    return isless(a, b)
+end
+
+function Base.isless(a::Own, b::Own)
+    return a.size > b.size
+end
+
+function test_order()
+    return order(Own(3), Own(1))
+end
+```
+
+No text and no call of the test names `isless(Own, Own)`. The test reaches it only through `order`, which the target has already. So the merge follows the uses of the merged definitions through the source, as
+[`--reached-by`](../../guide/command-reference.md#a-part-of-the-program) does, also through what both programs have ([decision 334](../../design/architecture-decisions.md#334-a-merge-follows-the-uses-through-what-both-programs-have)).
+
+- **A method comes only when the search reaches the types of its arguments.** The call `isless(a, b)` can select each `isless` of the source. The test reaches `Own`, so `isless(Own, Own)` comes. It reaches no `Other`, so
+  `isless(Other, Other)` stays away. One type of a union is enough, a type parameter counts with its limit, and a type of the language is always there.
+- **A definition that a text of the target names** and that only the source has comes too, when the search reaches it.
+- **It can bring a method that the test never calls:** the search reaches a type and a call with open values, and the run never brings the two together. The answer lists each such method under `changes`.
+- **The search runs only when the source has a definition that can come in this way.** It then needs 3 to 370 ms in a program of 10,000 functions, by the number of the functions that the test reaches.
 
 [MergeAnswer.gl](../../../server/MergeAnswer.gl) finds the things of a small merge, [Merge.gl](../../../compiler/Merge.gl) merges them, and
 [MergeReport.gl](../../../server/MergeReport.gl) writes these fields. Only the server in the language has this command.

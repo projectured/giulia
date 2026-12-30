@@ -86,7 +86,7 @@ end
             with_new_server(mktempdir(); seed = 7) do send
                 function ask(arguments...; input = "")
                     expected, (code, text) = ask_server(server, arguments...; input), send(arguments...; input)
-                    @test (code == 0, hide_numbers(text)) == (expected.is_good, hide_numbers(expected.text))
+                    @test (code == 0, hide_numbers(remove_versions(text))) == (expected.is_good, hide_numbers(expected.text))
                     return text
                 end
                 ask("set", "main"; input = program)

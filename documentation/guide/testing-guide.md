@@ -201,7 +201,8 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 | 3 | GitHub gave no result | look at the state of GitHub, and start again |
 
 - **A red branch leaves the queue,** and the branches behind it enter again without it. So they need the time of two runs. The command also stops the run of
-  an entry that left the queue. GitHub refuses this for a login that can only read. Then the command says so, the jobs that work go on to their end, and each later job ends at its first step.
+  an entry that left the queue. GitHub refuses this for a login that can only read, so the command takes the login of the owner of the repository when `gh` has it on this computer, only for this stop.
+  Without it, the command says that GitHub refused. Then the jobs that work go on to their end, and each later job ends at its first step.
 - **An entry can be red before the entry in front of it has a result.** The command then ends too, and names the entry in front. When that one does not pass either, the fault can be there: start your command again.
 - **A branch that has commits of a red branch does not enter again by itself.** It would bring the fault to `main`, tested only with its own comparisons. The command stops and names the red branch and
   the commits. Merge the repair into your branch, and start the command again. The command also stops when the other branch left without a result and is not back in the queue. Commits that are on `main`, or in an
@@ -259,7 +260,7 @@ When a run is red, read its summary on the page that `gh run view <number> --web
 Many rounds of random work find rare faults, and nobody must wait for them. So GitHub does this work each night. The workflow is
 [night.yml](../../.github/workflows/night.yml). It has a job for each [random comparison](#the-random-comparisons), with the count of a
 night, a second job with other seeds for `store` and `forms`, which find the most faults in an hour, a job with three processes for 40 minutes for each kind of
-[the comparison with stock Julia by commands](#the-comparison-with-stock-julia-by-commands), one for [the faults](#the-faults), with a report for each part of the compiler, and one for `CloneTest` with a frequent search for free memory. The first seed of a night is its date
+[the comparison with stock Julia by commands](#the-comparison-with-stock-julia-by-commands), one for [the faults](#the-faults), with a report for each part of the compiler, one for `CloneTest` with a frequent search for free memory, and one for [the tests of Julia](#the-tests-of-julia-in-each-night). The first seed of a night is its date
 and four digits, such as `202612230000`, so each night does new work.
 
 - **A timer on the machine of the owner starts the run at 02:17,** so that it ends before the lands of the morning. The timer calls
@@ -279,6 +280,24 @@ and four digits, such as `202612230000`, so each night does new work.
 
 `gh workflow run night.yml -f kind=proof -f count=20 -f seed=1000` starts one job by hand. Each of the three values can be left out, and `--ref <branch>` runs the
 code of a branch that is on GitHub.
+
+### The tests of Julia in each night
+
+The job `julia-tests` measures how much of the language of Julia Giulia has ([the kind `julia-tests`](#the-comparison-with-stock-julia-by-commands)). It has no seed, so each night runs the same checks. The report is
+the summary of the job. Read it from the top:
+
+1. **The share:** how many of the checks that count pass. A low number is no fault.
+2. **Since the night before:** how many more or fewer checks pass, each check that passed in the night before and does not pass now, and each one that passed in an earlier night, with the first
+   night in which it did not pass.
+3. **The differences without a known cause.** Each one is a fault of Giulia, or it needs a line in `KNOWN_DIFFERENCES`.
+4. **The files, and the reasons for a refused check** with the plan that brings the feature.
+
+- **The job is red for three reasons,** and then it opens an issue as each other job: a check gives another result than in Julia and has no known cause; Giulia refuses a check that passed in the night
+  before; or a check that passed there has no row now, with the same version of Julia. A refused check makes one night red. After that it is only in the list, until it passes again.
+- **A change can take a check away on purpose.** Then close the issue with the reason. When the check is about the implementation of Julia, add it to `IMPLEMENTATION_CHECKS`.
+- **The night before** is the last night run on `main` that has a record, up to 30 days back. [find-julia-tests.sh](../../.github/find-julia-tests.sh) gets it. Without one, the report has no comparison, and this is no
+  fault. A run by hand and a run of another branch compare with it too, but they keep no record. `gh workflow run night.yml -f kind=julia-tests` starts only this job.
+- **On your machine,** `--before <folder>` compares with the record in a folder, such as the one that `gh run download <run> --name julia-tests --dir <folder>` gives.
 
 ### A difference with a known cause
 
@@ -665,7 +684,7 @@ julia --project=comparison comparison/compare.jl language 1 --seed 1007  # one r
 julia --project=comparison comparison/compare.jl --time 2400             # each kind for its part of 2,400 s, with at least one round
 julia --project=comparison comparison/compare.jl reader --time 300 --processes 3  # in three processes, each one with a server and seeds of its own; only the first one runs the chosen programs
 julia --project=comparison comparison/compare.jl reader --land --processes 3  # the rounds of a land, which are the same ones in each run
-julia --project=comparison comparison/compare.jl julia-tests             # the tests of Julia: 7 to 9 minutes with 2 cores, and 3 GB
+julia --project=comparison comparison/compare.jl julia-tests             # the tests of Julia: 20 to 45 minutes with 2 cores by an estimate, and 3 GB
 julia --project=comparison comparison/compare.jl julia-tests --only core:3153  # one check of core.jl, with its program and the answer of Giulia
 ```
 
@@ -709,10 +728,10 @@ julia --project=comparison comparison/compare.jl julia-tests --only core:3153  #
   seeds 1000 to 1005, 4000 to 4005 and 7000 to 7005. A test file can not replace them, because it runs stock Julia with `optimize = 0` and makes fewer calls. When an entry was red, read each round of the log: two rounds can have
   two faults.
 - **What a land does not test:** new seeds. Only [the night](#the-run-of-each-night) looks for them, with other seeds each time and three processes for 40 minutes for each kind. It opens an issue for a difference.
-- **The tests of Julia:** `julia-tests` measures how much of the language of Julia Giulia has. It runs alone and only by its name, and no job of GitHub runs it. Stock Julia cuts each check out of its
+- **The tests of Julia:** `julia-tests` measures how much of the language of Julia Giulia has. It runs alone and only by its name, and GitHub runs it [each night](#the-tests-of-julia-in-each-night). Stock Julia cuts each check out of its
   test file with the definitions that it needs, and runs it and its opposite. A check counts when stock Julia passes it, and it is about the language and not about the implementation of Julia. Giulia
   then gets the same text. The folder `build/julia-tests` has the results: `report.md` with the two numbers, the checks of each file, and the reasons why Giulia refuses a check with the plan that changes
-  this; and `record.tsv` with a line for each check. Two runs of the same commit write the same files. A low number is no fault. The run fails
+  this; `record.tsv` with a line for each check; and `night.tsv` with what a night keeps for the next one. Two runs of the same commit write the same report and record. A low number is no fault. The run fails
   when a check gives another answer than in Julia and `KNOWN_DIFFERENCES` in [TestLists.jl](../../comparison/julia-tests/TestLists.jl) does not name it, when an entry of a list there fits no
   check any more, or when a check of the small test file does not give its known answer. When a difference is wanted, add the check to the list with the place in the documents that describes
   it. `IMPLEMENTATION_CHECKS` in the same file names the checks that only a person can see to be about the implementation.

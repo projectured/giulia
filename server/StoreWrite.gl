@@ -216,6 +216,8 @@ function write_changes!(bound::BoundProgram, changes::Vector{PartChange}, progra
             version = store_text!(link.store, thing.declares)
         elseif change.part == PART_KEEPS && thing.keeps != ""
             version = store_text!(link.store, thing.keeps)
+        elseif change.part == PART_VERSION
+            version = find_value(link.new_versions, change.index)
         end
         is_definition_part = change.part == PART_CONTENT || is_side_part(change.part)
         if is_definition_part && thing.content != "" && !has_number(written, change.index)
@@ -767,9 +769,9 @@ end
 
 # ---------------------------------------------------------------------------------------------------------------------------- programs
 
-# Write an edited program, which was made from the programs `origins`, with its check, and let a branch have it, or have it after its tests. Return its number.
-function write_program!(bound::BoundProgram, state::BranchState, origins::Vector{Int}, changes::Vector{PartChange})
-    number = store_program!(bound, origins, changes)
+# Write an edited program as `store_program!` does, and let a branch have it, or have it after its tests. Return its number.
+function write_program!(bound::BoundProgram, state::BranchState, origins::Vector{Int}, changes::Vector{PartChange}, sources::Vector{BoundProgram})
+    number = store_program!(bound, origins, changes, sources)
     place_program!(bound.program.store.store, state, number)
     return number
 end
@@ -814,16 +816,21 @@ function keep_written_parts!(bound::BoundProgram, number::Int)
         place = place + 4
     end
     link.written_states = Int[]
+    link.new_versions = make_number_map()
     take_new_text_numbers!(program)
 end
 
-# Write an edited program, which was made from the programs `origins`, with its check. Return its number.
-function store_program!(bound::BoundProgram, origins::Vector{Int}, changes::Vector{PartChange})
+# Write an edited program, which was made from the programs `origins`, with its check. Return its number. `sources` has the programs whose definitions a merge took.
+function store_program!(bound::BoundProgram, origins::Vector{Int}, changes::Vector{PartChange}, sources::Vector{BoundProgram})
     program = bound.program
     link = program.store
-    number = add_program!(link.store, link.program_line, origins, length(changes))
+    rows = copy(changes)
+    for change in number_definitions!(bound, changes, sources)
+        push!(rows, change)
+    end
+    number = add_program!(link.store, link.program_line, origins, length(rows))
     line = read_program_line(link.store, number)
-    write_changes!(bound, changes, number, line.lines[1])
+    write_changes!(bound, rows, number, line.lines[1])
     take_changes!(link.store, link.program_line, line)
     check = add_check!(link.store, link.check_line, number, link.check)
     write_states!(program, check, read_check_line(link.store, check).lines[1], true)
