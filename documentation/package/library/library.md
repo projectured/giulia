@@ -141,7 +141,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/conversion.gl](../../../library/library/conversion.gl) | `String` | a symbol, or a `Vector{Char}`. The `String` of a text and of `copy(bytes)` is a part of the language. |
 | | `oftype` | two values: the second one in the type of the first one |
 | | `unsigned` | a whole number, or a type of whole numbers: the same bits in the type without a sign |
-| [library/some.gl](../../../library/library/some.gl) | `something` | one to four values, of which it gives the first one that is not `nothing` |
+| [library/some.gl](../../../library/library/some.gl) | `something`, `Some` with `==`, `isequal` and `hash` | one to four values, of which `something` gives the first one that is not `nothing` |
 | | `Some(value)` | a value that is there also when it is `nothing` |
 | [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `first(pair)`, `last(pair)`, the loop with `iterate`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
 | [library/order.gl](../../../library/library/order.gl) | `sort!`, `sort`, `sortperm`, `issorted` | [a list](#the-order-of-values), for `sort!` a `Vector`, with the keywords `lt`, `by` and `rev` |
@@ -199,7 +199,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `displaysize` | nothing, or an output: [the lines and the columns](#the-standard-streams) for a text |
 | | `atexit`, `exit` | [the end of a program](#the-end-of-a-program) |
 | | `stdin` with `eof`, `peek`, `read`, `readline`, `readlines`, `eachline`, `readuntil`, `readavailable`, `bytesavailable`; `readline()`, `readlines()`, `eachline()` | the input of the process |
-| [library/command.gl](../../../library/library/command.gl) | `Cmd` with the keywords `dir`, `env`, `ignorestatus` and `detach`, `ignorestatus`, `detach`, `setenv`, `addenv` | a command, and an environment: a `Vector{String}` with texts such as `A=1`, a `Dict`, or pairs such as `"A" => 1` |
+| [library/command.gl](../../../library/library/command.gl) | `Cmd` with the keywords `dir`, `env`, `ignorestatus` and `detach`, `ignorestatus`, `detach`, `setenv`, `addenv`, `==`, `isequal`, `hash` | a command, and an environment: a `Vector{String}` with texts such as `A=1`, a `Dict`, or pairs such as `"A" => 1` |
 | | `shell_escape(words...; special)` | [no word, one or more](#commands-and-programs), each a text or a part of a text |
 | [library/process.gl](../../../library/library/process.gl) | `pipeline` with the keywords `stdin`, `stdout`, `stderr` and `append`, `run`, `open`, `success`, `read`, `readchomp`, `readlines`, `eachline` | a command, or commands that are connected |
 | | `wait`, `kill`, `getpid`, `process_running`, `process_exited`, `process_signaled`, and each read and write of a stream | a `Process` or a `ProcessChain` |
@@ -662,6 +662,7 @@ end
 - **`==(x)` gives a `Fix2`,** as in Julia: a struct with the function `f` and the second value `x`, and `test isa Function` is `true` for it. A call needs 1 ns. The five other comparisons and `isequal` do the same.
   `Fix1(f, x)` holds the first value of the call. A program writes both names without `Base`, and `test isa Fix2` asks for the type.
 - **`prevpow` counts with whole numbers.** Julia uses a logarithm for each base but 2, so `prevpow(8, typemax(Int))` is negative there. The one of the library gives the right power, 8^20.
+- **Two `Some` are equal** when their values are equal, by `==` or by `isequal`. So `Some([1])` and `Some([1.0])` are equal, and are one key of a dictionary.
 - **`something(value, other)` gives a value of the type `Any`** when the type of `value` is a union or open, because the run selects the method. Write the type where the code after it needs it:
   `something(role.weight, 400)::Int`.
 
@@ -1057,6 +1058,7 @@ end
 - **When an instance ends,** a program that it started and that still writes gets the signal `SIGPIPE`, as when a terminal closes. No test checks this case.
 - **A request of an instance** must wait for each program that it starts, with `wait(process)`. Otherwise it stops with the reason `1 task of the request did not end` ([instance.md](../runtime/instance.md#the-tasks-of-a-request)).
 - **A test** that starts a program needs `declares(outside_effect)`. At its end, each program that it left behind ends with `SIGKILL`, also one that another program started. This holds for a test that crashes too.
+- **Two commands are equal** when they have the same words, folder, environment and flags. Then they are also one key of a dictionary.
 - **The print of a command hides the value of a variable** whose name says that it is a secret, such as `GITHUB_TOKEN`, as in Julia.
 - **`addenv` keeps the variables in the order in which each name came first.** Julia gives them in the order of a hash table. A pair with the value `nothing` takes its variable away. In `setenv` it gives the variable the text `nothing`, as in Julia.
 - **`shell_escape("cat", "/a b")` gives the text `cat '/a b'`,** for a program that takes a whole command as one text, such as `ssh`. A word has quotes when it has a space or one of the signs `\`, `'`, `"` and `$`, or a character of
@@ -1329,6 +1331,8 @@ values for each function of an angle.
 [PatternTest.jl](../../../test/PatternTest.jl) compares the regular expressions with stock Julia: 100 patterns of the editor with 102 texts each, 4,000 random patterns with 8 texts each, wrong patterns, and the classes and the cases of each character. A random pattern also
 draws the texts that it can find, so two of three searches have a match. The comparison `patterns` of [run-comparisons.jl](../../guide/testing-guide.md#the-random-comparisons) takes more patterns. It switches off three parts of PCRE2: its machine code, which has the fault above, and two
 optimizations that change a result.
+
+[EqualValueTest.jl](../../../test/EqualValueTest.jl) compares `==`, `isequal` and `hash` of a `Some` and of a command with stock Julia, with known and with open types, as keys and in other values.
 
 [ListLibraryTest.jl](../../../test/ListLibraryTest.jl) calls the functions for each list with four own list types and with arrays, with known and with open types, and compares each text with stock Julia.
 
