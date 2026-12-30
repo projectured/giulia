@@ -195,6 +195,9 @@ compiler still starts after the last call.
   compiler and the macros share this form and nothing else. So a new compiler needs no change of a macro program.
 - **The arguments are the parts of the call, as they are written.** When an argument contains another macro call, the
   macro gets this call and not its result.
+- **A macro gets the tree of the parser of Giulia, with the rules of Giulia, and gives such a tree back.** The owner, 2026-12-30: "The rules of return in Giulia is simple, ignore Julia for the
+  implementation of the parser and the macro and the compiler. Make it simple and straightforward. The conversion to and from Julia is a different problem and it needs the rules for return
+  handling." So the body of `x -> g(x)` is `return g(x)` for a macro too. A macro that comes from Julia is the work of the converter.
 - **A macro can ask two questions** about the main program. Both give only what agents wrote. The count in section 9 found
   no macro that needs more:
 
