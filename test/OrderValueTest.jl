@@ -86,6 +86,7 @@ const SINGLE_CALLS = ["ReverseOrdering(Reverse) === Forward", "reverse(Forward) 
                       "ord(isless, identity, nothing) === Forward", "ord(isless, identity, true) === Reverse", "ord(isless, abs, nothing) isa By", "ord(>, identity, nothing) isa Lt", "ord(>, abs, true) isa By",
                       "ordtype(Forward, [1.5])", "ordtype(Reverse, [\"a\"])", "ordtype(By(length), [\"ab\"])", "ordtype(By(first), Vector{Int}[])", "ordtype(Perm(Reverse, [\"a\"]), [1])", "ordtype(Lt(<), Any[1])",
                       "try_call(() -> sort([2, 1]; lt = >, order = By(abs)))", "try_call(() -> ord(>, abs, true, EvenFirst(1)))", "try_call(() -> sort(Any[1, \"a\"]; order = Reverse))", "try_call(() -> sort([2, 1]; order = Lt((a, b) -> nothing)))",
+                      "try_call(() -> sort([2, 1]; order = open_value(3)))", "try_call(() -> sort([2, 1]; rev = open_value(1)))", "sort([3, 1, 2]; by = open_value(-), lt = open_value(<))",
                       "sort([Rated(2, \"b\"), Rated(1, \"c\"), Rated(2, \"a\")]; order = Reverse)[1].name", "sort([3, 1, 2], rev = nothing)", "issorted([3, 2, 1]; order = Reverse, rev = false)", "sort(3:-1:1; order = Reverse)", "sort(\"cab\" |> collect; order = By(uppercase, Reverse))"]
 
 @testset "an order as a value gives the results of stock Julia" begin

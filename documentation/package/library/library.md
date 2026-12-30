@@ -588,6 +588,7 @@ insert!(sizes, searchsortedfirst(sizes, size), size)
 - **`a < b` of two tuples** compares the parts with `==` and `<`, and `isless` with `isequal` and `isless`. So `isless((1.0,), (NaN,))` is `true`, and `(1.0,) < (NaN,)` is `false`. For two texts, two symbols, two pairs and two lists, `<` is `isless`.
 - **An own type** gets its order by its own `Base.isless`, also as a part of a tuple.
 - **A list with a wrong order** gives the same place in `searchsortedfirst` and `searchsortedlast` as in Julia, because both look at the same items.
+- **A sort by `isless` is the fastest,** also with `rev = true`: the compiler makes exact code for it. The functions of `lt` and `by` and another `order` are open values, so each comparison calls them with values in boxes. It needs 6 to 15 times the instructions.
 - **`sort` of a range gives the range,** as in Julia. `alg` is no keyword here: `sort` always keeps the places of two items that are equal in the order, as `MergeSort` does.
 
 ### The values that describe an order
@@ -609,7 +610,7 @@ end
 - **`Forward` is the order of `isless`, and `Reverse` is its opposite.** `By(f)` compares the results of `f`, `Lt(f)` asks `f(a, b)`, and `Perm(order, items)` compares the items at two places. `By`, `Perm` and `ReverseOrdering` take another order in them.
 - **`lt(order, a, b)`** says whether `a` stands before `b`. The functions that sort and search compare two items only with it, so a type below `Ordering` with a method of `lt` is an order of its own.
 - **`ord(lt, by, rev, order)`** gives the order that these four keywords describe together. As in Julia, `lt` together with an `order` other than `Forward` and `Reverse` throws an `ErrorException`.
-- **The opposite of an order with two orders in it has a wide type.** `By(f, Reverse)` and `ReverseOrdering(By(f))` have an exact type. `ReverseOrdering(By(f, By(g)))` has the type `By`, and the opposite of a `Perm` has the type `Perm`. Write `Perm(Reverse, items)` for it. With such a value, a sort selects its methods in the run, which takes more time.
+- **The opposite of a `By` or a `Perm` has a wide type,** `By` or `Perm`. Write `By(f, Reverse)` or `Perm(Reverse, items)`, which have an exact type. `issorted`, `searchsortedfirst` and `searchsortedlast` have exact code for an order with an exact type as their last argument.
 - **`ord` and `reverse` take no order with a closure of the same method,** because they have no written result type. `By(x -> -x, Reverse)` and `ReverseOrdering(By(x -> -x))` work there.
 - **`issorted`, `searchsortedfirst` and `searchsortedlast`** also take an order as their last argument, and the last two take the first and the last place before it.
 - **These names are plain names of the library.** Julia has them in its module `Base.Order`. So a program with the library can not use one of them for a thing of its own
