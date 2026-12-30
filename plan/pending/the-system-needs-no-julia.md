@@ -1271,7 +1271,7 @@ of the library again. In a store, each function is compiled once. So the convert
 - *`find_differences` of the Julia tests checked the lists.* It ran the 40 programs with a list, and its answer is this:
   - The 408 functions that the checker refuses, where Julia throws a `MethodError`, are the same in both.
   - 213 calls differ in both. They are gaps that a Julia test names, or another answer on purpose, for example the name `OneTo{Int64}` for `Base.OneTo{Int64}`.
-  - 45 calls stop because they break a declaration on purpose. The Julia side throws a `DeclarationError` there, so the Julia test finds no difference. In Giulia the stop ends the test, and no test can catch it. These calls need
+  - 43 calls stop because they break a declaration on purpose. The Julia side throws a `DeclarationError` there, so the Julia test finds no difference. In Giulia the stop ends the test, and no test can catch it. These calls need
     a test form that expects the end of a run.
   - 39 calls give the answer of Julia with the library, and a program without the library does not. 27 calls are the other way: `convert` of the library takes no part of a list such as `rest...`, and a method of the library
     has a type parameter that is the type of a `Val`. These are two gaps of the language that only a program with the library shows.
