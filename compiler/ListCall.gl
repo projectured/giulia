@@ -227,11 +227,26 @@ function can_select_plain_method(program::Program, call::Int)
     end
     methods = list_selected_methods(program, get_positional_slot(program.names, call))
     for method in methods
-        if !has_keywords(ask_tree(program, find_keyword_method(program, method)))
+        if can_run_plain_method(program, method)
             return true
         end
     end
     return length(methods) == 0
+end
+
+# Whether the call of a method without keywords can run a method that has none: this one, or one that its default values select. The call `pick(text)` of `pick(text, size = 5; scale = 1)` is
+# `pick(text, 5)`, which can be a method without keywords.
+function can_run_plain_method(program::Program, slot::Int)::Bool
+    if !has_keywords(ask_tree(program, find_keyword_method(program, slot)))
+        return true
+    elseif has_slot_start(program.names, slot, DEFAULT_SLOT_START)
+        for method in list_methods_of_default_values(program, slot)
+            if can_run_plain_method(program, method)
+                return true
+            end
+        end
+    end
+    return false
 end
 
 # The tree of a call with a list. `is_certain` says that a call in it that gives no value never comes back.
