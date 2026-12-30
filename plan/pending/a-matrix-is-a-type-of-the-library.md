@@ -287,7 +287,7 @@ Giulia refuses this call, or ends the run with "Julia can prefer one of them, an
 
 ### The design of step 2
 
-This is a proposal of the assistant of 2026-12-30, from the code of `main` and from about 150 small calls in stock Julia. It adds no rule to the language: each case follows Julia.
+This is a proposal of the assistant of 2026-12-30, from the code of `main` and from about 150 small calls in stock Julia. It adds no rule to the language: each case follows Julia. It is [decision 327](../../documentation/design/architecture-decisions.md#327-arraytn-is-a-struct-that-the-compiler-defines-and-all-its-functions-are-in-the-library).
 
 **The struct has a definition from the compiler, and all its functions are in the library.** `Vector{T}` is a type of the language, and Julia says that it is `Array{T,1}`. So the compiler must know the name `Array` in any case:
 
@@ -303,7 +303,7 @@ This is a proposal of the assistant of 2026-12-30, from the code of `main` and f
 **`undef` is a value,** `UndefInitializer()`, as in Julia. The editor needs this too: `CellVector(undef, 3)` calls a method of `CellVector` with an argument of this type. `Vector{T}(undef, count)` stays the form of the language that it is today.
 
 **`:` as an index is the function `:`,** and its type `typeof(:)` has the name `Colon`, as in Julia. So `matrix[:, 1]` is `getindex(matrix, :, 1)`, and a method takes it with `::Colon`. This replaces the struct without fields of [section 6](#6-what-a-program-writes-and-what-happens): in Julia, `:` is a `Function`,
-and `(:)(1, 3)` is `1:3`. The parser takes a `:` alone only between the brackets of an index and as `(:)`.
+and `(:)(1, 3)` is `1:3`. The parser takes a `:` alone before `,`, `)`, `]` and `;`, so also in a call, as `view(matrix, :, 1)`, and as `(:)`. The printer writes `(:)` where no list is around it. `DataFrames` has the type `Colon` in 49 lines, and the editor has it in none.
 
 **What stock Julia does, and the library copies:**
 
