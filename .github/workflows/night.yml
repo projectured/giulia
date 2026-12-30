@@ -164,9 +164,7 @@ jobs:
         with:
           version: '~1.14.0-rc1'
       - name: The libraries
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends libsqlite3-0 libllvm22 bubblewrap libsdl2-2.0-0
+        run: .github/install-libraries.sh
       - name: The record of the night before
         shell: bash
         run: .github/find-julia-tests.sh build/night-before | tee -a "$GITHUB_STEP_SUMMARY"
