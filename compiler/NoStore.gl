@@ -135,8 +135,8 @@ function load_field_users!(bound::BoundProgram, name::Int)
     return get_named_things!(bound, name).field_users
 end
 
-# Whether a definition of now needs a slot. Without a store, nobody asks for the callers of a method after an edit.
-function is_needed_slot(bound::BoundProgram, slot::Int)
+# Whether a definition of now needs a code that calls a method. Without a store, nobody asks for the callers of a method after an edit.
+function is_needed_caller(bound::BoundProgram, slot::Int)
     return true
 end
 

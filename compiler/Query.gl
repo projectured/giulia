@@ -307,7 +307,7 @@ function note_caller!(callers::MethodCallers, bound::BoundProgram, caller::Int)
         end
     end
     if definition != 0 && !has_number(callers.definitions, definition) && (definition != callers.method || find_code_definition(program, caller) != 0) &&
-       (!is_made || is_needed_slot(bound, caller))
+       (!is_made || is_needed_caller(bound, caller))
         push!(callers.definitions, definition)
     end
 end

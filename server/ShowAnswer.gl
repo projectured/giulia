@@ -371,19 +371,57 @@ function is_needed_slot(bound::BoundProgram, slot::Int)
     end
     needed = program.store.needed_slots
     if needed.change_count != program.change_count
-        # Most codes with an error have a caller that names them, and no question reads the answers about a code that an edit left in the store. The search looks at each function of the
-        # program, so it starts only for another code, such as one that a function names only as its obstacle.
-        codes = list_unselected_codes(bound, slot)
-        if length(codes) == 0
+        # Most codes with an error have a caller that names them. The search looks at each function of the program, so it starts only for another code.
+        if is_selected_in_run(bound, slot)
             return true
-        elseif !has_other_reader(program, codes)
-            return false
         end
         needed.slots = find_needed_slots!(program)
         # The search can answer questions too, but it changes no answer that it read.
         needed.change_count = program.change_count
     end
     return find_value(needed.slots, slot) != 0
+end
+
+# Whether a definition of now needs the code in a slot, for a code that calls a method. An edit asks this about each caller that the compiler makes, and `find_needed_slots!` looks at each function of the
+# program. So this looks only at the codes that lead to the code, and at the questions that read the answers about them. The list of the errors does not use this short search.
+function is_needed_caller(bound::BoundProgram, slot::Int)
+    codes = list_unselected_codes(bound, slot)
+    if length(codes) == 0 || has_own_constant(bound.program, codes)
+        return true
+    end
+    return has_other_reader(bound.program, codes) && is_needed_slot(bound, slot)
+end
+
+# Whether one of the slots gives the value of a computed constant of the program. The program needs this value, also when no function reads the constant.
+function has_own_constant(program::Program, slots::Vector{Int})
+    for slot in slots
+        if has_slot_start(program.names, slot, CONSTANT_SLOT_START) && find_code_slot(program, get_constant_name(program, slot)) == slot
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a question about another slot read an answer about one of the codes in `slots`, or read it through other questions about these codes.
+function has_other_reader(program::Program, slots::Vector{Int})
+    waiting = Int[]
+    for slot in slots
+        push!(waiting, get_question!(program, ASK_RESULT_TYPE, slot))
+        push!(waiting, get_question!(program, ASK_FUNCTION, slot))
+    end
+    place = 1
+    while place <= length(waiting)
+        for reader in load_readers!(program, waiting[place])
+            if get_question_state(program, reader) == STATE_VALID && !has_number(waiting, reader)
+                if !has_number(slots, program.questions[reader].name)
+                    return true
+                end
+                push!(waiting, reader)
+            end
+        end
+        place = place + 1
+    end
+    return false
 end
 
 function find_needed_slots!(program::Program)

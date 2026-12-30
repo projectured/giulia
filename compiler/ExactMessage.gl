@@ -99,28 +99,6 @@ function list_unselected_codes(bound::BoundProgram, slot::Int)
     return slots
 end
 
-# Whether a question about another slot read an answer about one of the codes in `slots`, or read it through other questions about these codes.
-function has_other_reader(program::Program, slots::Vector{Int})
-    waiting = Int[]
-    for slot in slots
-        push!(waiting, get_question!(program, ASK_RESULT_TYPE, slot))
-        push!(waiting, get_question!(program, ASK_FUNCTION, slot))
-    end
-    place = 1
-    while place <= length(waiting)
-        for reader in load_readers!(program, waiting[place])
-            if get_question_state(program, reader) == STATE_VALID && !has_number(waiting, reader)
-                if !has_number(slots, program.questions[reader].name)
-                    return true
-                end
-                push!(waiting, reader)
-            end
-        end
-        place = place + 1
-    end
-    return false
-end
-
 # The functions with an open use of a property that can select the code of an own method for one name.
 function list_property_users(program::Program, code::Int)
     users = Int[]
