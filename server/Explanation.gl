@@ -857,9 +857,10 @@ function get_type_slot_number!(program::Program, type::Int)
     return get_slot_number!(program, get_type_slot(program.names, type))
 end
 
-# The result type of a call with values of open types, which the compiler gives for its slot `select f(T)`.
+# The result type of a call with values of open types, which the compiler gives for its slot `select f(T)`. A call that never comes back gives nothing.
 function get_select_result_type(program::Program, slot::Int)
-    return get_number!(program.names, find_question_text!(program, ASK_RESULT_TYPE, slot))
+    find_question_text!(program, ASK_RESULT_TYPE, slot)
+    return find_known_result_type(program, slot)
 end
 
 # Whether a type is a struct, the type of a function, or a tuple type.

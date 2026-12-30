@@ -3018,6 +3018,7 @@ end
   a value". As a statement, the call is right, whichever method runs.
 - **`area(shape)` gives an `Int`,** because the second method never comes back: each of its paths ends with `error`, a `throw` or a loop without an end. It
   adds nothing to the result type of the call, as in Julia. `never_comes_back` of [Selection.gl](../../compiler/Selection.gl) reads this from the tree.
+  When no method that can fit comes back, the call does not either ([decision 330](#330-a-call-that-never-comes-back-can-stand-in-the-place-of-a-value)).
 - **The entries of a block have one form.** When the methods that can fit do not all give the result of the call, each entry is a `boxed f(M)`, and the code
   of `select` takes the value out of its box, or drops it.
 - **Why:** without the rule, the call gives `nothing` for the first method, and Julia gives the array. So the program has a wrong result and no message.
@@ -7384,3 +7385,28 @@ A tuple in the place of an open type has the type number of `Tuple` or of `Named
   selections of `convert` and of `StepRange` for values of open types. A call that can meet a tuple also stores the addresses of its values. For a value that is no tuple, 30,000,000 calls of `same(first::T, second::T)` need 171 to 177 ms, and 169 to 176 ms without this
   decision, so this has no cost that can be measured. A call that compares the parts needs 240 to 260 ns for 3 methods, and 440 ns for `same(first::T, second::T)` with two tuples (2026-12-30, 10,000,000 calls each).
 - **Shown by:** [TupleSelectionTest.jl](../../test/TupleSelectionTest.jl): each form of a call beside stock Julia, random methods with random tuples, 10,000 lists of types, and the kept results of tests in both servers; and the random comparison `type-parameters`.
+
+## 330. A call that never comes back can stand in the place of a value
+
+**Built. The owner** chose this way on 2026-12-30. The words "never comes back" have one meaning for a call whose method the compiler knows and for one that selects its method when the program runs.
+
+```julia
+function fail(text::String)
+    throw(ArgumentError(text))
+end
+function find_first(values::Vector{Int})
+    first = length(values) == 0 ? fail("the list is empty") : values[1]
+    return first
+end
+```
+
+- **What it says:** a function without a `return` never comes back when each of its paths ends with `error`, a `throw` or a loop without an end. The program can use a call of it as a value, and the call adds nothing to the type of the value. So `first` is an `Int`.
+- **Why:** no path takes a value that does not exist, so the program is right, and stock Julia takes it. The older code of Julia has many such functions.
+- **The rule for `return` stays.** A function that can come back without a value gives none, and a use of its result is an error ([decision 131](#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)).
+- **A call in a line of its own ends no path.** A function that only calls `fail` in a line of its own gives no value, and a use of its result is an error, where Julia takes it. The rule reads only the text of the one function, so an edit of `fail` can change the
+  callers of `fail` and no function above them.
+- **A closure follows the same rule.** So does the method of default values of a function that never comes back: it ends as the method that it selects.
+- **A constant needs a value.** `const LIMIT = fail("no limit")` is an error, because the computation never comes back. Stock Julia can not load such a program.
+- **An edit that lets such a function come back** gives an error at each use of its result, because the function then needs a `return`.
+- **Rejected: a call of such a function is an error, and the program writes `throw(make_error(…))`.** Code of Julia then needs a change at each of these places.
+- **Shown by:** [CallWithoutEndTest.jl](../../test/CallWithoutEndTest.jl), which compares each form of a use with stock Julia.

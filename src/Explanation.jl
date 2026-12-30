@@ -255,13 +255,14 @@ is_block_slot(slot::String) = any(start -> startswith(slot, start), (Compiler.ME
 list_selection_data(program::Compiler.Program, slot::String) =
     String[program.names.texts[data] for data in Compiler.list_selection_data(program, Compiler.get_number!(program.names, slot))]
 
-"The result type of a call with values of open types, which the compiler gives for its slot `select f(T)`, and the number of its places."
+"The result type of a call with values of open types, which the compiler gives for its slot `select f(T)`, and the number of its places. A call that never comes back gives nothing."
 find_select_signature(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
     (; program) = use_questions!(checked)
     slot_number = Compiler.get_number!(program.names, slot)
     number = Compiler.get_question!(program, Compiler.ASK_RESULT_TYPE, slot_number)
     Compiler.find_answer!(program, number)
-    program.answers.texts[program.questions[number].answer], length(Compiler.get_slot_types(program.names, slot_number))
+    result = program.answers.texts[program.questions[number].answer]
+    result == Compiler.NEVER_RESULT ? "nothing" : result, length(Compiler.get_slot_types(program.names, slot_number))
 end
 
 "The arguments of the code of a function, with the types of the values that they hold. The first argument of the code of a closure is the closure, which has no name."

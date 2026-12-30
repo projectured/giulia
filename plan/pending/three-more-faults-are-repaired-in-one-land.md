@@ -1,0 +1,35 @@
+# Three more faults are repaired in one land
+
+> **Status (2026-12-30):** the repairs of the faults 271, 354 and 252 are built and joined on the branch `later-repairs` above [the land of the faults of one night](the-faults-of-one-night-are-repaired-in-one-land.md), which goes first. The user
+> approved the land and the push, with the conditions of section 1.
+
+## 1. The words of the user
+
+- **2026-12-30, 12:52, "yes, way A":** the design of the repair of fault 252, which is [decision 330](../../documentation/design/architecture-decisions.md).
+- **2026-12-30, 13:44, "Yes to all":** the repair of fault 391 on a branch.
+- **2026-12-30, 14:25, "Yes to all":** these repairs can land on `main`, each with its push, when all tests pass, no measure is more than 2 % worse than the record, and Giulia refuses no correct program that `main` takes. The large converted
+  program must load with no new error. Fault 391 lands only in a form that refuses no such program, and the other three do not wait for it.
+- **The user knows one exception:** the repair of 354 refuses calls that `main` takes and stock Julia refuses. They were 329 of 882 random calls of this one form.
+
+## 2. The faults
+
+| Fault | What went wrong | The repair |
+|---|---|---|
+| 271 | `NamedTuple{(:a, :b)}((1, 2))` whose result nobody uses stopped the compiler | the reader makes `_ = Tuple(items)` of a statement such as `Tuple(items)` or `NamedTuple{names}(values)` whose value nobody uses |
+| 354 | `f(value::Vector{<:Vector{<:Item}})` took a value that stock Julia refuses, and the other way: 412 of 882 random calls | a limit in two braces fits only the same limit |
+| 252 | the result of a call could not be used when each method that fits always throws | such a call has the result type "never" and can stand in the place of a value |
+
+**Fault 391 has a branch of its own above this one.** It is the call `pick(1)` that fills in a default value and then selects a method that gives no value: a use of its result ends the run with signal 11. The first form of its repair refused
+`pick(items...)` in a line of its own for a list of the type `Vector{String}`, which `main` runs. So the condition of the user does not hold for it.
+
+**One part of it stands here.** With the repair of 252, the method of default values of a function that only throws can be used as a value too. The call can still select another method, which comes back without a value. So the compiler reads the end of such a method from the
+method that its call selects (`find_end_result` in `compiler/Keyword.gl`). Without this part, the repair of 252 would let more programs end with signal 11.
+
+## 3. The checks
+
+- [x] 354: 1,800 random calls without a difference from stock Julia. Before the repair, 412 of 882 had one.
+- [x] 271 and 354: 5 near files, 1,382 checks pass.
+- [ ] 252: near files, and the forms with a default value against stock Julia.
+- [ ] 6,000 random programs, and the programs with default values: no program is refused that `main` runs.
+- [ ] The large converted program loads with the errors and the warnings of `main`.
+- [ ] One new seed, all tests, and the exact measures against the record of `main`.

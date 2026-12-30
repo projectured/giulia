@@ -184,7 +184,7 @@ function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int
         return 0
     end
     closure.result_type = inner.result_type
-    if inner.result_type == NAME_NOTHING && node.children[2].kind == NODE_NONE && never_gives_result(checker, node.children[3])
+    if inner.result_type == NAME_NOTHING && node.children[2].kind == NODE_NONE && (never_gives_result(checker, node.children[3]) || stops_without_return(node.children[3]))
         closure.result_type = NEVER
     end
     closure.is_open = false

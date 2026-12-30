@@ -325,7 +325,32 @@ function compute_default_result_type(program::Program, slot::Int)
             end
         end
     end
-    return compute_method_result_type(program, slot, code)
+    result = compute_method_result_type(program, slot, code)
+    if result == NEVER_RESULT && stops_without_return(tree.children[3])
+        return find_end_result(program, slot, find_function_name(program, method))
+    end
+    return result
+end
+
+# How a method of default values ends when its definition never comes back: `NEVER_RESULT`, or `nothing` when the call at its end comes back without a value. This call selects a
+# method of the function `name` again, which can be another one than the definition. No call for a default value comes back without a value.
+function find_end_result(program::Program, slot::Int, name::Int)
+    for text in read_called_texts(ask(program, ASK_BODY, slot))
+        called = get_number!(program.names, text)
+        call = called
+        if has_slot_start(program.names, called, SELECT_SLOT_START)
+            call = get_inner_slot(program.names, called)
+        end
+        if find_function_name(program, get_positional_slot(program.names, call)) == name
+            result = ask(program, ASK_RESULT_TYPE, called)
+            if program.worker.needed != 0
+                return ""
+            elseif result == get_text(program.names, NAME_NOTHING)
+                return result
+            end
+        end
+    end
+    return NEVER_RESULT
 end
 
 # The selection of a slot with keywords: the slot of the method that the values before the `;` select. Two methods or none are the answer for the
@@ -729,9 +754,9 @@ function get_argument_name(names::TextTable, argument::Node, place::Int)
 end
 
 # A made function with the arguments and statements of a made tree, which ends with a call of the method `tree`: `return` when the text of the
-# method has a result, and the call alone when it has none. The name `nothing` of the `return` says that the call can give no value.
+# method has a result or never comes back, and the call alone when it has none. The name `nothing` of the `return` says that the call can give no value.
 function make_made_function(tree::Node, arguments::Vector{Node}, statements::Vector{Node}, call::Node)
-    if tree.children[2].kind != NODE_NONE || has_result(tree.children[3])
+    if tree.children[2].kind != NODE_NONE || has_result(tree.children[3]) || stops_without_return(tree.children[3])
         push!(statements, make_node(NODE_RETURN, NAME_NOTHING, [call]))
     else
         push!(statements, call)

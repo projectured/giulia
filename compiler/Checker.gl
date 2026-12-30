@@ -146,6 +146,8 @@ function compute_method_result_type(program::Program, slot::Int, tree::Node)
         return ""
     elseif get_needed_result(tree) != 0
         return get_text(program.names, get_needed_result(tree))
+    elseif written.kind == NODE_NONE && stops_without_return(tree.children[3])
+        return NEVER_RESULT
     elseif written.kind == NODE_NONE && !has_result(tree.children[3])
         return get_text(program.names, NAME_NOTHING)
     elseif written.kind == NODE_NONE
