@@ -51,12 +51,12 @@ end
 # request that writes calls this function, because no other one can then take the same number.
 function number_definitions!(bound::BoundProgram, changes::Vector{PartChange}, sources::Vector{BoundProgram})
     link = bound.program.store
-    link.new_versions = make_number_map()
     rows = PartChange[]
-    definitions = list_changed_definitions(bound, changes)
-    if length(definitions) == 0
+    if !can_change_versions(bound, changes)
         return rows
     end
+    link.new_versions = make_number_map()
+    definitions = list_changed_definitions(bound, changes)
     last_text = read_last_text_number(link.store)
     for index in definitions
         version = find_source_version!(bound, index, sources)
@@ -69,6 +69,16 @@ function number_definitions!(bound::BoundProgram, changes::Vector{PartChange}, s
         end
     end
     return rows
+end
+
+# Whether changes can give a definition a new version. A rename of a definition and a move to another group can not.
+function can_change_versions(bound::BoundProgram, changes::Vector{PartChange})
+    for change in changes
+        if change.part == PART_CONTENT || is_side_part(change.part) || change.part == PART_NAME && is_field(load_thing!(bound, change.index))
+            return true
+        end
+    end
+    return false
 end
 
 # The definitions that need the look for a version after an edit. The methods come first, because the version of a function covers those of its methods.
