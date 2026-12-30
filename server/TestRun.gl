@@ -318,48 +318,63 @@ end
 
 # The slots that some functions call, and the slots that these call, and so on, with the functions themselves.
 function find_reached_slots(program::Program, kind::Int, slots::Vector{Int})
+    return find_reached_slots(program, kind, slots, make_type_blocks())
+end
+
+# The same slots. `blocks` gets the blocks of types that the walk found.
+function find_reached_slots(program::Program, kind::Int, slots::Vector{Int}, blocks::TypeBlocks)
     list = Int[]
-    add_reached_slots!(program, kind, slots, make_number_map(), list)
+    add_reached_slots!(program, kind, slots, make_number_map(), list, blocks)
     return list
 end
 
+# The blocks with the constructors of types that a walk over the slots of a run found, such as `calls Label` (`compiler/TypeCall.gl`), and the blocks such as `forms Box` that only these blocks name.
+# They come into the list of the walk when it has a call of a value that can be a type.
+struct TypeBlocks
+    named::Vector{Int}                       # those of the types that a code has as values
+    described::Vector{Int}                   # those of the types whose descriptions are in the list
+    forms::Vector{Int}
+end
+
+function make_type_blocks()
+    return TypeBlocks(Int[], Int[], Int[])
+end
+
 # Add some slots, the slots that these call, and so on, to the end of a list. `reached` holds the slots of the list. The list has the slots that each of
-# its slots calls. The block of the calls of a type waits until the list has a call of a value that can be a type (`compiler/TypeCall.gl`).
-function add_reached_slots!(program::Program, kind::Int, slots::Vector{Int}, reached::NumberMap, list::Vector{Int})
+# its slots calls, but for the blocks of the types that nothing calls, which only `blocks` has.
+function add_reached_slots!(program::Program, kind::Int, slots::Vector{Int}, reached::NumberMap, list::Vector{Int}, blocks::TypeBlocks)
     names = program.names
     type_call = get_number!(names, TYPE_CALL_SLOT)
     each_type = get_number!(names, EACH_TYPE_SLOT)
     in_braces = get_number!(names, BRACES_CALL_SLOT)
     index = length(list) + 1
-    waiting = Int[]
-    described = Int[]
-    forms = Int[]
     add_new_slots!(slots, reached, list)
     while index <= length(list)
         direct = Int[]
         for named in read_code_slots(program, find_question_text!(program, get_slot_kind(program, kind, list[index]), list[index]))
             if has_slot_start(names, named, FORMS_SLOT_START) && is_type_call_block(names, list[index])
-                push!(forms, named)
+                push!(blocks.forms, named)
             elseif !is_type_call_block(names, named)
                 push!(direct, named)
             elseif is_type_slot(names, list[index])
-                push!(described, named)
+                push!(blocks.described, named)
             else
-                push!(waiting, named)
+                push!(blocks.named, named)
             end
         end
         add_new_slots!(direct, reached, list)
         index = index + 1
         if index > length(list) && find_value(reached, type_call) != 0
-            add_new_slots!(waiting, reached, list)
+            add_new_slots!(blocks.named, reached, list)
             if find_value(reached, each_type) != 0
-                add_new_slots!(described, reached, list)
+                add_new_slots!(blocks.described, reached, list)
             end
             if find_value(reached, in_braces) != 0
-                add_new_slots!(forms, reached, list)
+                add_new_slots!(blocks.forms, reached, list)
             end
         end
     end
+    return
 end
 
 function add_new_slots!(slots::Vector{Int}, reached::NumberMap, list::Vector{Int})

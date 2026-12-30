@@ -156,6 +156,7 @@ load_helpers("NewServerUse")
         write_stop_text(value) = "function Base.showerror(io::IO, exception::Stop)\n    print(io, \"stopped at \", $value)\nend\n"
         size = "length(arguments)"
         all_calls = "area(make_shape($size)) + get_double($size) + get_later($size)"
+        last_calls = "$all_calls + count_marks($size) + check_sign(Sign($size, $size)) + check_count($size) + check_size($size)"
         # An edit, whether the build after it keeps the list, and how many functions more the file has.
         edits = [
             "another number in a body" => (write_start("$all_calls + 7"), true, 0),
@@ -191,7 +192,16 @@ load_helpers("NewServerUse")
             "a valid text for the value" => (write_stop_text("exception.size"), false, nothing),
             "a body after the valid text" => (write_stop_text("exception.size + 1"), true, 0),
             # A new search finds the two values in the other order.
-            "the calls that can end the run in the other order" => (write_start("$all_calls + count_marks($size) + check_sign(Sign($size, $size)) + check_count($size) + check_size($size)"), true, 0)]
+            "the calls that can end the run in the other order" => (write_start(last_calls), true, 0),
+            # A code that has a type as a value names the constructors of the type. They come into the file only with a call of a value that can be a type.
+            "types as values" => (write_function("count_types(size::Int)::Int", "length(Any[Circle, Square]) + size") * write_start("$last_calls + count_types($size)"), false, nothing),
+            "a body after the types" => (write_function("count_types(size::Int)::Int", "length(Any[Circle, Square]) + size + 1"), true, 0),
+            "one more type as a value" => (write_function("count_types(size::Int)::Int", "length(Any[Circle, Square, Point]) + size"), false, 0),
+            "a call of a value that can be a type" => (write_function("count_types(size::Int)::Int", "length(Any[Circle, Square][size + 1](size))") *
+                                                       "function Base.length(shape::Shape)\n    return 1\nend\n", false, nothing),
+            "a body after the call of a type" => (write_function("count_types(size::Int)::Int", "length(Any[Circle, Square][size + 1](size)) + 1"), true, 0),
+            "a constructor of a type that the run calls" => (replace(write_function("Circle(size::Float64)", "0"), "return total + 0" => "return Circle(total)"), false, nothing),
+            "a body of this constructor" => (replace(write_function("Circle(size::Float64)", "0"), "return total + 0" => "return Circle(total + 1)"), true, 0)]
         mktempdir() do folder
             with_new_server(folder) do send
                 path = joinpath(folder, "areas")

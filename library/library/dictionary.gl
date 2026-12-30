@@ -207,7 +207,7 @@ function getkey₈₉₄₃(dictionary::Dict{K,V}, key::S, default::W) where {S,
     return dictionary.keys[number]
 end
 
-function get₅₇₉₃(make::Function, dictionary::D, key::S) where {S, D<:StoredDict}
+function get₅₇₉₃(make::Union{Function,Type}, dictionary::D, key::S) where {S, D<:StoredDict}
     number = find_key(dictionary, key)
     if number == 0
         return make()

@@ -149,6 +149,10 @@ rule adds a slot or a type:
   check of a program, `has_language_meaning`.
 - **The entry for calls with keywords needs such a call.** A function or a closure with keywords that is a value has one entry for all calls with keywords, and the code behind it is large ([decision 287](../../design/architecture-decisions.md#287-the-call-of-a-value-with-keywords-gives-them-as-one-tuple-with-names)).
   So the entries are in the file only when a code of the file has a call with keywords of a function that only the run knows. This code names the type of an empty tuple with names, and the builder reads this name (`add_keyword_entries!`).
+- **The constructors of a type need a call of a type that only the run knows,** such as `type(value)`. Each program that has `Label` as a value names the block `calls Label` with the entries of its constructors
+  ([machine-code.md](../compiler/machine-code.md)), and few of them call a type. So the block waits until a code of the file has such a call. When a code also takes the type of a value that only the run knows, such as `typeof(value)`, each type with a
+  description in the file can come to the call, and each one gets its block (`add_type_blocks!`). The block `forms Box` of `kind{V}(value)` waits for a type before braces that only the run knows. The run of a test has the same rules
+  (`add_reached_slots!` in [TestRun.gl](../../../server/TestRun.gl)).
 - **`hasmethod` and the texts of the errors do not change.** The list of the methods of a call stays whole, and only the code of the methods is not there.
 - **An empty place of the table has code that ends the run.** `fill_empty_places` of [Executable.c](../../../runtime/Executable.c) puts it there, and the build counts the
   methods that it leaves out in the size of the table. No program comes there when the lists are right. When a run does, a value has a source that the builder does not know, and the run ends

@@ -119,8 +119,7 @@ function test_messages_of_wrong_list_calls()
         WrongListCall("draw(\"a\"; (width = 5,)...)", "draw(String) has no keyword width"),
         WrongListCall("draw(\"a\"; (size = \"b\",)...)", "the keyword size of draw(String) needs Int, the call gives String"),
         WrongListCall("draw(1; options...)", "there is no draw(Int); draw exists as draw(String)"),
-        WrongListCall("pair((1,)...)", "there is no pair(Int); pair exists as pair(Any, Any)"),
-        WrongListCall("(a -> a)(items...)", "the call of a value with a list whose count only the run knows is not in the language yet")]) == ""
+        WrongListCall("pair((1,)...)", "there is no pair(Int); pair exists as pair(Any, Any)")]) == ""
 end
 
 function test_messages_of_missing_list_function()

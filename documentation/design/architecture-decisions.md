@@ -7381,8 +7381,8 @@ A tuple in the place of an open type has the type number of `Tuple` or of `Named
 
 ## 335. A type that only the run knows is a function
 
-**Planned** as step 4.5 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#the-design-of-step-45-a-type-is-a-function), and not built. **The owner** agreed on 2026-12-30 that the run selects the constructor by the type and
-its arguments, as it selects a method today, and that the design comes first as text. The points below are proposals of the assistant.
+Step 4.5 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#the-design-of-step-45-a-type-is-a-function). **The owner** agreed on 2026-12-30 that the run selects the constructor by the type and
+its arguments, as it selects a method, and approved the build on a branch on the same day. The points below are choices of the assistant.
 
 ```julia
 function make_item(type::Type{<:Item}, value)::Item
@@ -7395,7 +7395,11 @@ make_item(Label, "a")
   ([decision 287](#287-the-call-of-a-value-with-keywords-gives-them-as-one-tuple-with-names)). So the choice of the constructor, its exceptions and the change of a value have no rule of their own.
 - **The entries stand in a block of their own, `calls Label`,** and the run process finds it at the first call. **Rejected:** a list of calls in the description of the struct, as a function has it. Each program that holds a `Label` in an open place would then need all constructors of
   `Label`, although few programs call a type that is a value.
-- **A program without such a call stays as it is.** With one, it has the constructors of the types that can come: the types in the text as values; for `typeof(x)`, the types of the values that the program makes; and for a question such as `supertype(T)`, each type with a description.
+- **A program without such a call stays as it is.** With one, it has the constructors of the types that can come: the types in the text as values, and each type with a description in the file when a code
+  takes the type of a value that only the run knows, such as `typeof(x)`, or asks a question such as `supertype(T)`.
 - **The result has the type `Any`,** because a constructor of Julia can give each value. `type(value)::Item` makes it exact again. **Rejected:** a result from all constructors of all types below `Item`, because each new type below `Item` would check each such call again.
+- **A list, `type(values...)`, has a branch for each count of values up to 12.** The call of a function in a variable has the same branches. A longer list ends the run. **Rejected:** one entry that takes a list of each length. Each function that is a value would then need a second code
+  of its call, and no program of ours gives such a call more than 12 values.
+- **`kind{V}` with a type in the variable `kind` is a question to the run process,** as `typeof(x)` and `supertype(T)` are. The answer is a type, so `kind{V}(value)` and `value isa kind{V}` need no form of their own.
 - **Rejected: a function with one branch for each type, which the converter writes.** It is the text of the program that changes, and a new type changes this function too.
-- **Shown by:** nothing yet. The plan has 105 calls with the results of stock Julia, and the size of an executable with 1 to 50 such types.
+- **Shown by:** `test/CalledTypeTest.jl`, whose calls have the results and the exceptions of stock Julia, `test/CalledTypeServerTest.jl` for the edit of a constructor, the programs with a called type in `test/ExecutableSlotsTest.jl`, and the random calls of `compare_called_types`.

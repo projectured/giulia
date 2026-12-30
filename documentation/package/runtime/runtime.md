@@ -211,6 +211,8 @@ The process keeps a table of the types that its code names and of those that it 
 [Description.gl](../../../compiler/Description.gl) writes, so the search, the print, `===` and the selection work with such a type as with each other one. For a struct, the block `forms Box` says how each type
 with the name `Box` looks: the calls of its values, the limits of the type parameters, the types above it, and the types of the fields.
 
+- **`kind{V}` takes the same way** when only the run knows the type in `kind`. The question `%braces` of [TypeQuestion.h](../../../runtime/TypeQuestion.h) gets the type and an array with the values of the braces (`fill_braces`). The search in the table of the known
+  types comes first, and then the block `forms Box`, which the block `calls Box` names.
 - **`make_type` keeps the last types that it gave,** by the address of the form and the address of the list, because equal lists have one address. A loop that makes the same types again reads no form, which takes about half of the
   instructions away. The list has 256 places with two types each, and the older one of the two goes away first. The place follows from an address, which is another one in each run. So two types of one loop can
   get the same place, and with one type in each place they push each other out at each turn. An update of an instance empties this list and the table of the known types, so the next use finds the types of the new program.

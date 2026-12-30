@@ -521,7 +521,7 @@ const LIST_CALLS = [
     "list_cells(Row([4, 5]))", "iterate(Row([4, 5]), 2)", "iterate(Row([4, 5]), 3)", "count_all(1, 'a', \"b\", 2.5)", "list_items(5, 6)", "list_items()",
     "list_refused(1)", "list_refused()", "list_refused(\"a\")", "list_refused(1, 2)", "list_refused(1, \"a\", 'b', nothing, [2.5], (3, \"c\"))", "list_refused_by(Adder(1), 2, 3)",
     "list_refused_by(Adder(1), 2, \"a\", 4)",
-    "list_items(1, 'a')", "length(pass_three(make_numbers(1000)...)[3])", "pass_three(pass_three(1, 2, 3)...)"]
+    "list_items(1, 'a')", "length(pass_three(make_numbers(1000)...)[3])", "pass_three(pass_three(1, 2, 3)...)", "(a -> a)([3]...)", "(a -> a)([1, 2]...)", "((a, b) -> a + b)(1, [2]...)"]
 
 @testset "a call with a list whose count only the run knows" begin
     @test find_call_differences(LIST_METHODS, LIST_CALLS) == []
@@ -531,8 +531,7 @@ const LIST_ERRORS = [
     "return string(make_numbers(x)...)" => "the call of `string` with a list whose count only the run knows is not in the language yet",
     "return no_such(make_numbers(x)...)" => "there is no function or struct no_such",
     "return no_such(x, make_numbers(x)...; width = 1)" => "there is no function or struct no_such",
-    "return no_such((1, 2)...)" => "there is no function or struct no_such",
-    "return (a -> a)(make_numbers(x)...)" => "the call of a value with a list whose count only the run knows is not in the language yet"]
+    "return no_such((1, 2)...)" => "there is no function or struct no_such"]
 
 @testset "the errors of a call with a list whose count only the run knows" begin
     @test [body => found for (body, expected) in LIST_ERRORS for found in [find_body_errors(body, LIST_METHODS)] if found != [expected]] == []

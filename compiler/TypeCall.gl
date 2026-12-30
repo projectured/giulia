@@ -49,7 +49,7 @@ function has_constructor_calls(program::Program, type::Int)
     names = program.names
     if makes_language_value(type)
         return true
-    elseif is_function_type(names, type) || is_union_type(names, type) || holds_tuples(names, type) || is_vector_type(names, type) || names_unknown_type(names, type) ||
+    elseif is_function_type(names, type) || is_union_type(names, type) || holds_tuples(names, type) || type == NAME_VECTOR || is_vector_type(names, type) || names_unknown_type(names, type) ||
            has_braces(names, type) && is_open_type(program, type)
         return false
     end
