@@ -79,8 +79,8 @@ end
 | it calls a new function `shorten` | `shorten` is added, and what it calls |
 | it does not call `trim` any more | **a new search:** perhaps nothing else needs `trim`, and then the file must not have it |
 
-**A new search is also necessary** when the edit gives the program a value of a new type or a new open call, changes the result type of a function, or changes the code of something that is no function, such as the list of the methods of an open call. Then methods
-that were left out can become necessary. A new search is the way of today, so a rule that is too careful costs time and never a wrong file.
+**A new search is also necessary** when the edit gives the program a value of a new type or a new open call, changes the result type of a function, or changes the list of the methods of an open call. Then methods
+that were left out can become necessary. The code of an open call itself can change: it has a copy of each small method, and another body of such a method changes only this copy. A new search is the way of today, so a rule that is too careful costs time and never a wrong file.
 
 ### 3.3 When the texts and the names stay
 
@@ -176,8 +176,11 @@ Each step lands after its own word of the owner, and step 1 does not land. **Ste
   - **A fault of step 2, found while step 3 was written:** a row of a kept build named only the compiler. The rules for the texts and for the list are code of the server, so a new server with the same compiler would have taken the parts of an old row. A row names the program of the server now.
   - **The tests on 2026-12-29:** the comparisons `build-texts` with 24 rounds (647 files) and `builds` with 12 rounds (175 files) found no difference. `BuildTest` and `ExecutableSlotsTest` passed.
   - **The proof of the tests:** each rule of the list was broken on purpose, and a test must find it. The tests found 7 of 10. New edits in [KeptBuildTest.jl](../../test/KeptBuildTest.jl) are for the others: a method behind an open call that gives another type, a text for the end of a run that
-    becomes valid, and two such texts that a search finds in the other order. With them, the tests find each rule but one: the rule for a changed code that is no function, such as that of an open call. Such a code changes only when a method comes or when a method gives another type, and the
-    rules for these two find the edit already. The rule stays, because it costs no time.
+    becomes valid, and two such texts that a search finds in the other order. With them and with the edits of small methods behind an open call, the tests find each of the 13 rules of the list and of the texts.
+  - **An edit of a small method behind an open call kept no list at first,** because the open call has a copy of the method. In the whole editor, `get_document_title` of the measures is such a method. The code of an open call can change now. One more rule came with it: the code must name the same slots
+    outside of the file as before, because the table of the file has a place for each of them.
+  - **The functions that compute constants keep their texts too.** The build made the texts of 854 constants again each time, 0.5 s of 2.1 s.
+  - **The first edit that makes a small method larger than 20 nodes can need a new search:** the copy in the open call goes away, and this copy was the reason of the names in it. A second reason would save this one search, and the plan does not have it. The next edits of the method keep the list.
   - **Rough numbers of the whole editor, on 2026-12-30 with other work on the computer (load 11 to 16):** a build after another body needs 2.2 to 2.4 s, after step 2 it needed 5.8 to 7.8 s. In instructions these are 20.5 G in place of 47.3 G. **A build with a new search needs 49.2 G, which is 4 %
     more than after step 2,** so this limit does not hold yet. A row has 18.2 MB.
   - **Two faults that these edits showed.** The code did not have the rule of [section 3.2](#32-when-the-list-of-the-functions-stays) for the result type of a function. And the type of the result of a method had this method as its reason, so each later edit of the method led to a new search. Both are

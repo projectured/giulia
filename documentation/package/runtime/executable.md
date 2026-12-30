@@ -104,15 +104,16 @@ end
 | it makes a value of a type that is not in the list, or it has a new open call | a new search, because each open call can then need more methods |
 | it gives a value of another type | a new search, because an open call of `show_title` counts the type of its result as made |
 
-- **Only a slot whose own code says all that it needs can change.** The code of an open call, a block of methods and the description of a type have rules of their own ([the methods in the file](#the-methods-in-the-file)), so another code of one of them needs a new search.
+- **The code of an open call can change too.** It has a copy of each small method, so another body of such a method changes it. The methods of the call stay, because no method came or went. The list stays when the code names the same slots outside of the file as before.
+- **A method that becomes too large for a copy** leaves the code of the open call. The names of its body were in this code, which can be their reason, so this edit can need a new search. The next edits of the method do not.
+- **Another code of a block of methods or of the description of a type needs a new search.** They have rules of their own ([the methods in the file](#the-methods-in-the-file)).
 - **Two lists never stay.** In the first one, the build left out the function for the text of a value, because it can reach an own `show` with an error: another body can repair this `show`. In the second one, the slot `ended Any` came after other slots `ended …`, whose functions the file then has too.
 - **The reasons cost nothing in a search.** The maps that say whether a list has a slot hold them.
 
 **The texts** of a function stay only with its code. The entry of a function has the number of the answer with its code, so a function whose code changed gets new texts. The kept functions have the order of the numbers of their slots, so a build walks one time through them and through its own.
 
 - **Two more changes make all texts again:** the code looks for a field by its name, or it writes the names of calls, and the other program did not; or the file has the conditions of other structs.
-- **Three kinds of functions get new texts in each build:** a function that can break the condition of a struct, because this text comes from another definition too, a function that a macro defines, because its text is in the call of the macro, and the
-  function that computes a constant.
+- **Two kinds of functions get new texts in each build:** a function that can break the condition of a struct, because this text comes from another definition too, and a function that a macro defines, because its text is in the call of the macro.
 
 **`collect` deletes the kept builds.** It moves the changes of a deleted program to a program that stays, so the comparison would miss them. The next build makes all parts again.
 
