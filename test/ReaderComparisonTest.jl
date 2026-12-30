@@ -275,6 +275,13 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     @test compare_readers(map(write_text, ("\$in", "\$(+)", "\$(in)", "\$( (in))"))) == (; accepted = 1, rejected = 1, stricter = 0, different = 0)
     stricter = ["function f(x. ..)\n return x\nend", "function f(x)\n return g(x..  .)\nend", "@m struct A\n \"a\" \"b\"\n x::Int\nend", "@m struct A\n \"a\" x::Int\nend"]
     @test compare_readers(stricter) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)
+    # The language has no definition in parentheses, and no message says it for these three.
+    enclosed = ["(const A = Int, 1)", "(# c\n const A = 1)", "(mutable struct A\n x::Int\nend)", "(abstract type A end)"]
+    @test compare_readers(enclosed) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)
+    # The statement ends with its `end`, also before a return sign in the line. An operator is no count of the parts of a tuple.
+    behind_end = ["f(a) = begin\n if a\n 1\n end$gap+ 2\nend" for gap in (" ", "\r", " \r  ")]
+    @test compare_readers(behind_end) == (; accepted = 0, rejected = 0, stricter = 3, different = 0)
+    @test compare_readers("f(x::$type) = 1" for type in ("NTuple{//,Int}", "NTuple{+,Int}", "Tuple{Vararg{Int,//}}")) == (; accepted = 0, rejected = 3, stricter = 0, different = 0)
     # No program has a macro with the name of one of Julia, and `Threads` exports two of them.
     threads = ["function f(x)\n return @spawn g(x)\nend", "function f(x)\n return @threads g(x)\nend", "macro spawn(x)\n return x\nend"]
     @test compare_readers(threads) == (; accepted = 0, rejected = 3, stricter = 0, different = 0)
