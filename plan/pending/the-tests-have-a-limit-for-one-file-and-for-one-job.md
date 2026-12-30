@@ -242,6 +242,15 @@ machine with the official Julia 1.14.0-rc2:
 
 When the job `build` fails, each job builds by itself.
 
+The first proof run on GitHub, on 2026-12-30, took the shared build on all 16 machines that began their tests:
+
+| | A job before | A job with the shared build |
+|---|---|---|
+| the package | 100 to 174 s | 1 s, and 2 to 8 s for the download |
+| the server | 25 to 45 s | 5.7 to 8.9 s |
+
+The job `build` needed 222 s: 128 s for the package, 33 s for the server and 59 s for the store. All jobs with tests wait for it.
+
 **The jobs share the tests by the times of the last runs.** [share-work.jl](../../.github/share-work.jl) takes the place of the table of seconds in the workflow, so no person corrects a table when a file or a kind grows. Each green run
 keeps the seconds of its works in the artifact `times` for 90 days, and the next run takes the median of the last five times of each work. A work with more than 300 s is divided into parts. The kinds of `compare.jl` have no parts,
 because each one makes its rounds in three processes. With the times of the nine entries, all kinds give 40 jobs, and the longest one is `language` with 629 s, which contains the build of the package. The test files alone give 10 jobs.
