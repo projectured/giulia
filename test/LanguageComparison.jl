@@ -106,8 +106,7 @@ function compare_readers(texts)
         end
         if expected === nothing && result === nothing
             rejected += 1
-        elseif expected !== nothing && result !== nothing && (expected == result || JuliaReader.describe_definitions(text; has_local_functions = true) == result ||
-                                                              occursin(HIDDEN_QUESTION, text))
+        elseif expected !== nothing && result !== nothing && (expected == result || occursin(HIDDEN_QUESTION, text))
             accepted += 1
         elseif expected !== nothing && result === nothing && is_stricter(text, find_messages(text))
             stricter += 1
@@ -195,10 +194,7 @@ end
 find_comment_words(text) = sort!([String(word.match) for (token, kind) in split_kinds(text) if kind == "Comment" for word in eachmatch(r"\bc\d+\b", token)])
 
 "Whether the parser of Julia reads the same program in two texts. The printer can write a local function as `g(x) = …` or as `function g(x) … end`."
-has_same_description(text, printed) = any((false, true)) do has_local_functions
-    describe(part) = JuliaReader.describe_definitions(part; has_values = true, has_local_functions)
-    return describe(text) == describe(printed)
-end
+has_same_description(text, printed) = JuliaReader.describe_definitions(text; has_values = true) == JuliaReader.describe_definitions(printed; has_values = true)
 
 # The compiler knows these macros of Julia, so their code is code of the function around them. Julia writes a text above a definition as a call of `@doc`.
 const LANGUAGE_MACROS = [GlobalRef(Core, Symbol("@doc")); map(Symbol, ["@async", "@inline", "@inbounds", "@noinline", "@nospecialize", "@simd"])]

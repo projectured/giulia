@@ -8,6 +8,7 @@ module JuliaReader
 
 # The compiler as the module around this one sees it. The folder `comparison` has another module of this name.
 import ..Compiler
+using Base.JuliaSyntax: JuliaSyntax, @K_str, @KSet_str
 
 "What stands before the one statement of a method without `function`."
 const VALUE_MARK = "=value"
@@ -25,12 +26,11 @@ get_parts(block) = filter(!is_line, block.args)
 const C_TYPES = Dict(name => (type = getfield(Base, name); type === Int ? "Int" : string(type))
                      for name in (:Cint, :Cuint, :Cshort, :Cushort, :Clong, :Culong, :Clonglong, :Culonglong, :Cchar, :Cuchar, :Csize_t, :Cssize_t, :Cfloat, :Cdouble))
 
-"The definitions of a text, or `nothing` when the text holds anything else. For `has_local_functions`, look at `HAS_LOCAL_FUNCTIONS`."
-function describe_definitions(text::String; has_values = false, has_local_functions = false)
-    HAS_LOCAL_FUNCTIONS[] = has_local_functions
-    ENCLOSED_FUNCTIONS[] = Set(Symbol(found[1]) for found in eachmatch(r"(?<![\w:!])\(\s*function\s+(\w+)\(", text))
+"The definitions of a text, or `nothing` when the text holds anything else."
+function describe_definitions(text::String; has_values = false)
     try
-        return map(definition -> number_kept_values(describe_definition(definition; has_values)), mapreduce(split_struct, vcat, map(write_long_forms ∘ remove_method_marks ∘ remove_description, collect_definitions(Meta.parseall(text))); init = []))
+        definitions = map(write_long_forms ∘ remove_method_marks ∘ remove_description, collect_definitions(Meta.parseall(mark_local_functions(text))))
+        return map(definition -> number_kept_values(replace(describe_definition(definition; has_values), LOCAL_MARK => "")), mapreduce(split_struct, vcat, definitions; init = []))
     catch exception
         exception isa NotInLanguageException && return nothing
         # The parser of Julia stops with such errors for some wrong texts, such as `.:=`.
@@ -921,7 +921,7 @@ end
 
 "A part of a macro call, or the code of a `quote`."
 function describe_code_part(part)
-    Meta.isexpr(part, :block) && return join_parts("block", (describe_code_statement(statement; is_in_block = true) for statement in get_parts(part))...)
+    Meta.isexpr(part, :block) && return join_parts("block", (describe_code_statement(statement) for statement in get_parts(part))...)
     Meta.isexpr(part, :..., 1) && return describe_call_value(part)
     Meta.isexpr(part, (:&&, :||)) && !ends_with_statement(part) && return describe_value(part)
     return describe_code_statement(part)
@@ -945,24 +945,51 @@ is_statement(value) = Meta.isexpr(value, (:(=), :block, :if, :elseif, :while, :f
 is_definition(value) = Meta.isexpr(value, (:struct, :abstract, :const)) || Meta.isexpr(value, :function) && !Meta.isexpr(value.args[1], (:tuple, :...)) || find_noinline_method(value) !== nothing
 
 """
-Whether a `function` with a name in a block that is a whole part of the code for a macro is a local function. Julia has one tree for `(a; b)` and for `begin a; b end`. In the language, the
-first one is a value with a local function, and the second one holds a definition of the program. In each other block, it is a local function.
+What stands behind the name of a function that is a value, as `g` in `@n (function g(x) … end)`. In the language, a `function` with a name directly in the code for a macro is a definition of the
+program, and one in parentheses is a function in another one. The tree of Julia has no parentheses, so the name gets this mark before Julia reads the text.
 """
-const HAS_LOCAL_FUNCTIONS = Ref(false)
+const LOCAL_MARK = "__local"
 
-"The names of the functions in parentheses, as in `:((function g(x) … end))`. Such a function is a value, so it is a local function. The tree of Julia has no parentheses."
-const ENCLOSED_FUNCTIONS = Ref(Set{Symbol}())
+"The text with a mark behind the name of each `function` in parentheses. It stands there alone, or as a statement of `(a; b)` or of `(begin a; b end)`."
+function mark_local_functions(text)
+    occursin("function", text) || return text
+    ends = find_local_functions!(Int[], JuliaSyntax.parseall(JuliaSyntax.SyntaxNode, text; keep_parens = true, ignore_errors = true), false)
+    bytes = codeunits(text)
+    parts = [String(bytes[first+1:last]) for (first, last) in zip([0; ends], [ends; length(bytes)])]
+    return join(parts, LOCAL_MARK)
+end
 
-function is_local_function(statement, is_in_block)
+"The last bytes of the names of these functions, in the order of the text. `is_enclosed` is whether the node is a value in parentheses, or a statement of such a block."
+function find_local_functions!(ends, node, is_enclosed)
+    kind = JuliaSyntax.kind(node)
+    if kind == K"function" && is_enclosed
+        name = first(JuliaSyntax.children(node))
+        while JuliaSyntax.kind(name) in KSet"where :: call"
+            name = first(JuliaSyntax.children(name))
+        end
+        JuliaSyntax.kind(name) == K"Identifier" && push!(ends, JuliaSyntax.last_byte(name))
+    end
+    # A mark such as `@inline` can stand before the function, also in the parentheses.
+    are_enclosed = kind == K"parens" || kind == K"block" && (is_enclosed || JuliaSyntax.has_flags(node, JuliaSyntax.PARENS_FLAG)) ||
+                   kind == K"macrocall" && is_enclosed && endswith(JuliaSyntax.sourcetext(first(JuliaSyntax.children(node))), r"inline|inbounds")
+    for child in something(JuliaSyntax.children(node), ())
+        # The parentheses of `:(…)` are no part of its code.
+        parts = kind == K"quote" && JuliaSyntax.kind(child) == K"parens" ? JuliaSyntax.children(child) : (child,)
+        foreach(part -> find_local_functions!(ends, part, are_enclosed), parts)
+    end
+    return ends
+end
+
+function is_local_function(statement)
     is_named_function(statement) || return false
     name = first(split_where(statement.args[1]))
     name = Meta.isexpr(name, :(::), 2) ? name.args[1] : name
-    return is_in_block && HAS_LOCAL_FUNCTIONS[] || name.args[1] in ENCLOSED_FUNCTIONS[]
+    return endswith(string(name.args[1]), LOCAL_MARK)
 end
 
-function describe_code_statement(statement; is_in_block = false)
+function describe_code_statement(statement)
     check(!Meta.isexpr(statement, :macro))
-    return is_definition(statement) && !is_local_function(statement, is_in_block) ? describe_definition(remove_method_marks(statement)) : describe_statement(statement)
+    return is_definition(statement) && !is_local_function(statement) ? describe_definition(remove_method_marks(statement)) : describe_statement(statement)
 end
 
 "A part of a struct: a field, which can have a default value in code for a macro, a text about the next field, or a method."
