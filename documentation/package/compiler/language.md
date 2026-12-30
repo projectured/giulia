@@ -691,7 +691,20 @@ end
 - **A `let`, a loop, each part of a `try`, a closure and a function are the blocks of a `local`.** A `begin`, an `(a; b)`, an `if` and a `?` are not, so a `local` in them makes a variable of the block around them.
 - **A `local` stands before each use of its name in its block, and one time.** So a `local` behind an assignment of the same name, two of them with one name, and one with the name of an argument or of a variable of the `let` are errors. Julia takes some of them, and
   the variable then has two meanings in one block.
-- **A variable without a value** has none until its first assignment, and a read of it before is an error on each path, as for each variable.
+- **A variable without a value** has none until its first assignment, and a read of it before is an error on each path, as for each variable. Each part of an `if` or of a `try` can give it one:
+
+  ```julia
+  function find_size(items::Vector{Int})::Int
+      local size
+      try
+          size = items[1]
+      catch
+          size = 0
+      end
+      return size
+  end
+  ```
+
 - **`let` and `local` stand in no default value of an argument,** and a list from a rule and the top of [a request](../runtime/instance.md) hold no `local`.
 
 ## A list from a rule
@@ -1515,8 +1528,8 @@ get_name(_, name) = name
 - **The value.** The value after `->` is the value of the closure. A block with lines of its own gives a value only with `return`, as a method does. A [`?` and `(a; b)`](#a-block-with-a-value) behind the `->` give their value.
 - **What stands after `->`.** An assignment, an `if`, a loop, a `try` and a call of a function without a value, such as `push!(values, x)`,
   are statements. A closure with such a statement gives no value. So does `x -> show!(x)` when no method of `show!` gives a value.
-- **The variables.** A name that has a value around the closure is that variable. Each other name that the closure assigns is a variable of the
-  closure. A closure reads only variables that have a value on each path to it.
+- **The variables.** A name that the function around the closure gives a value is that variable. Each other name that the closure assigns is a variable of the
+  closure. A closure reads only variables that have a value on each path to it, and it gives a value only to those that have one before it in the text.
 - **The result type** is the type of all values that the closure gives, and `Any` when no exact type joins them. As in Julia, a closure can not write it:
   `function (x)::Int` is an error. `return value::Type` gives one value a type.
 - **A closure and the function around it share a variable** that can get another value after the closure is made: behind the closure, in it, or in
@@ -2116,8 +2129,11 @@ The reasons are in [decision 169](../../design/architecture-decisions.md#169-the
 - An index outside an array, a division by zero, a number that does not fit and each other fault of Julia throws the exception of Julia
   ([below](#the-exceptions-of-the-faults)). Without a `catch` it ends the run in both systems, and the reason is a text of Giulia, such as
   `the index 4 is outside, the number of elements is 3`.
-- Each block of a `try` is a scope, as a loop is, so a variable that gets its first value inside a `try`, a `catch` or a `finally` has no value
-  after the `try`. A `catch exception` with the name of a variable of the function gives the exception to this variable, as in Julia.
+- Each block of a `try` is a scope, as a loop is, so a name that only the parts of a `try` assign has no value after it. A `catch exception` with the name of a variable of the function gives the
+  exception to this variable, as in Julia.
+- A variable of a scope around a `try` has a value after it when each path that goes on there gives it one: the `finally`, or the `try` and the `catch` both. A part that ends with a `return`, a
+  `throw`, a `break` or a `continue` needs none. The `catch` and the `finally` see only the values of before the `try`, because the `try` can stop at each place. In Julia, such a read is an error of the
+  run only when the variable has no value there ([decision 325](../../design/architecture-decisions.md#325-a-variable-gets-its-first-value-in-each-part-of-a-try)).
 - A throw that leaves a method skips the check of its `provides` and of what it declares to change, because the method gives no result.
 - A `return`, `break` or `continue` that leaves the block of a `finally` is an error, because it hides the exception that the `finally`
   throws again. Julia permits it.
@@ -2142,7 +2158,10 @@ The reasons are in [decision 169](../../design/architecture-decisions.md#169-the
   ([decision 58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia)).
 - A loop has its own variables, as in Julia. A name that the function or a loop around assigns outside its own loops is the variable of
   that scope, also when a loop assigns it first. Any other name that a loop assigns is a new variable in each pass, and the variable of a
-  `for` is always a new one. The compiler rejects a read of a variable of a loop after the loop.
+  `for` is always a new one. The parts of a `try` have their own variables in the same way, with the variable of the `catch`.
+- A variable of a loop or of a part of a `try` hides a constant, a function or a struct with its name only there. Before the block and after it, the name means the thing of the program, as in
+  Julia. So `limit` after `for limit in 1:3 … end` is the constant `limit`. When the program has no thing with this name, the check gives the error `a path reads limit before it has a value`
+  ([decision 324](../../design/architecture-decisions.md#324-a-variable-hides-a-thing-of-the-program-only-in-its-block)).
 - An element of `Vector{T}(undef, count)` has no value before the first write. A number, a `Bool`, a character and an address are 0 then, where Julia gives any bits. Each other
   element throws an `UndefRefError` at a read, as in Julia, and so does a `for` over the array. It prints as `#undef`. In an array of a union with `Nothing` whose other
   members hold only numbers, each element is `nothing`, as in Julia. A struct that holds only numbers has 0 in each field. A tuple follows the same rules with its parts.
@@ -3144,6 +3163,7 @@ end
 | ``write the keywords of a call after its other values`` | a value after a keyword, as in `f(b = 1, a)` |
 | ``g calls itself and has no written result type`` | a local function that uses its own name, such as `g(n) = g(n - 1)` |
 | ``…; a closure can change it at each call, so copy it into another variable, …`` | a use of a shared variable of an open type, also behind a test with `isa` |
+| ``the closure uses word, and the function gives it its first value only behind the closure; …`` | `word = item` in a closure and `word = "end"` behind it, with no value of `word` before the closure |
 | ``string is a function of the language, which is no value; …`` | a function of the language that takes no own method, in the place of a value |
 | ``getindex is no value; write a closure with an index, …`` | the function of an index in the place of a value |
 | ``the operator `+` as a value takes no 3 values in the language yet`` | a call of an operator as a value with a count of values that only Julia takes, or that no operator takes |

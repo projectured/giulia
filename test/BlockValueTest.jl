@@ -442,6 +442,16 @@ const BLOCK_PROGRAM = """
         end))
         change() = (local count = 100; count = count + 1; count)
         push!(parts, string(change(), count))
+        # The value of a `local` has an inner variable with its name.
+        local grown = change_items(grown -> grown + 1, Int[1, 2])
+        local total = (let total = count; total * 2 end)
+        read = () -> string(grown, total)
+        push!(parts, read())
+        for index in 1:2
+            local number = [number + index for number in 1:3][index]
+            add_number = value -> value + number
+            push!(parts, string(add_number(10)))
+        end
         return join_texts(parts, "; ")
     end
 
@@ -497,6 +507,58 @@ const BLOCK_PROGRAM = """
         push!(parts, string(add(count), own_limit, own_size(1)))
         return join_texts(parts, "; ")
     end
+    # A variable that only a loop or a part of a `try` has hides a constant or a function with its name there. Before the block and behind it, the name means the constant or the function.
+    struct own_pair
+        first::Int
+        second::Int
+    end
+    function run_outside(text::String)
+        count = ncodeunits(text)
+        parts = String[string(own_limit, own_size(1))]
+        for own_limit in own_limit:own_limit + count
+            push!(parts, string(own_limit))
+        end
+        for (own_limit, own_size) in [(count, 1), (own_limit, own_size(2))]
+            push!(parts, string(own_limit, own_size))
+        end
+        while count > own_limit
+            own_limit = 3
+            own_limit += 1
+            count -= own_limit
+        end
+        push!(parts, string(count, own_limit, own_size(count)))
+        for index in 1:2
+            for own_size in 1:index
+                own_limit = own_size + index
+                push!(parts, string(own_limit))
+            end
+            own_pair = index
+            read = () -> own_pair + own_limit
+            push!(parts, string(own_size(index), read()))
+        end
+        try
+            own_size = own_limit
+            push!(parts, parts[own_size * 1000])
+        catch own_limit
+            own_pair = own_limit isa BoundsError
+            push!(parts, string(own_pair))
+        finally
+            own_size = count
+            push!(parts, string(own_size, own_limit))
+        end
+        for index in 1:2
+            own_size(value) = value * index
+            push!(parts, string(own_size(5)))
+        end
+        add = () -> begin
+            for own_limit in 1:2
+                count += own_limit
+            end
+            return count + own_limit
+        end
+        push!(parts, string(add(), own_pair(own_limit, own_size(3)).second))
+        return join_texts(parts, "; ")
+    end
 
     # The search for free memory runs while the values of a call wait for a block.
     function make_row(count::Int)
@@ -534,14 +596,141 @@ const BLOCK_PROGRAM = """
     end
     """
 
+# A variable of a scope around a `try` gets its value in each part of the `try`, with a `local` and without one.
+const TRY_PROGRAM = """
+    struct Label
+        text::String
+    end
+    function find_label(texts::Vector{String}, flag::Bool)
+        if flag
+            label = Label("first")
+        end
+        try
+            label = Label(texts[2])
+        catch
+            label = Label("none")
+        end
+        return label.text
+    end
+    function find_or_leave(numbers::Vector{Int})::Int
+        local size::Int
+        try
+            size = numbers[3]
+        catch
+            return -1
+        end
+        return size
+    end
+    function find_with_finally(numbers::Vector{Int}, notes::Vector{String})
+        local size, note
+        try
+            size = numbers[2]
+        catch exception
+            size = exception isa BoundsError ? 0 : 1
+        finally
+            note = string("note ", length(numbers))
+            push!(notes, note)
+        end
+        return string(size, note)
+    end
+    function find_without_catch(numbers::Vector{Int}, notes::Vector{String})
+        local size
+        try
+            size = numbers[1]
+        finally
+            push!(notes, "end")
+        end
+        return size
+    end
+    function add_rows(rows::Vector{Vector{Int}})
+        total = 0
+        for row in rows
+            local size
+            try
+                size = row[2]
+            catch
+                length(row) == 0 && continue
+                size = 100
+            end
+            total += size
+        end
+        return total
+    end
+    function find_in_try(numbers::Vector{Int})
+        local size
+        try
+            try
+                size = numbers[4]
+            catch
+                size = numbers[2]
+            end
+        catch
+            size = 5
+        end
+        return size
+    end
+    function find_before_assignment(numbers::Vector{Int})
+        try
+            size = numbers[1]
+        catch
+            size = 0
+        end
+        found = size
+        size = 3
+        return found + size
+    end
+    function change_again(numbers::Vector{Int})
+        local size
+        try
+            size = 1
+            size = numbers[1]
+        catch
+            size = 10
+        end
+        call = () -> size + 1
+        size += 1
+        return call()
+    end
+    function find_open(numbers::Vector{Any}, place::Int)
+        local value::Any
+        try
+            value = numbers[place]
+        catch
+            value = "no value"
+        end
+        return string(value)
+    end
+    function run_try_values(text::String)
+        numbers = [ncodeunits(text) + index for index in 1:ncodeunits(text)]
+        notes = String[]
+        texts = [string(number) for number in numbers]
+        results = Any[find_label(texts, true), find_label(texts, false), find_or_leave(numbers), find_with_finally(numbers, notes), add_rows([numbers, Int[], [1], [2, 3]]), find_in_try(numbers),
+                      find_before_assignment(numbers), change_again(numbers), find_open(Any[1, text, 2.5], ncodeunits(text))]
+        first_number = try
+            find_without_catch(numbers, notes)
+        catch exception
+            -1
+        end
+        return string(results, first_number, notes)
+    end
+    """
+
 const BLOCK_TEXTS = ["", "a", "12", "1234", "hello world"]
 
 @testset "a block, an `if`, a `try` and an assignment give the values of stock Julia" begin
-    calls = [name => text for name in ("run_paths", "run_types", "run_assignments", "run_order", "run_try", "run_closures", "run_let", "run_local", "run_hidden", "run_definitions") for text in BLOCK_TEXTS]
+    calls = [name => text for name in ("run_paths", "run_types", "run_assignments", "run_order", "run_try", "run_closures", "run_let", "run_local", "run_hidden", "run_outside", "run_definitions") for text in BLOCK_TEXTS]
     push!(calls, "run_memory" => "")
     for is_direct in (false, true)
         program = compile_program(string(CALL_LIBRARY, "\n", TEXT_FUNCTIONS, BLOCK_PROGRAM); is_direct)
         differences = find_differences(program, TEXT_FUNCTIONS * BLOCK_PROGRAM, calls)
+        @test map(difference -> (difference[1], difference[2][2], difference[3].text), differences) == []
+    end
+end
+
+@testset "a variable that gets its value in each part of a `try` has it behind the `try`, as in stock Julia" begin
+    for is_direct in (false, true)
+        program = compile_program(string(CALL_LIBRARY, "\n", TEXT_FUNCTIONS, TRY_PROGRAM); is_direct)
+        differences = find_differences(program, TEXT_FUNCTIONS * TRY_PROGRAM, ["run_try_values" => text for text in BLOCK_TEXTS])
         @test map(difference -> (difference[1], difference[2][2], difference[3].text), differences) == []
     end
 end

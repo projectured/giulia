@@ -146,10 +146,7 @@ function make_statement_reader!(reading::Reading, trees::Vector{Node}, assigned:
             push!(statements, tree)
         end
     end
-    enter_path_scope!(reader, assigned, make_node(NODE_BLOCK, 0, statements), 0)
-    for statement in statements
-        add_block_variables!(reader, assigned, statement)
-    end
+    add_scope_variables!(reader, assigned, make_node(NODE_BLOCK, 0, statements), 0)
     return reader
 end
 

@@ -3222,7 +3222,7 @@ function find_name_type!(checker::FunctionChecker, node::Node)
     elseif constant.kind != NODE_CONSTANT && is_function_name(program, node.name)
         return find_function_value_type!(checker, node)
     elseif constant.kind != NODE_CONSTANT
-        add_check_error!(checker, node, describe_missing_thing(program, node.name, "there is no variable or constant ", "constant"))
+        add_check_error!(checker, node, describe_unknown_name(checker, node.name, "there is no variable or constant ", "constant"))
         return 0
     elseif is_scoped_value(constant)
         name = get_text(program.names, node.name)
@@ -5996,6 +5996,18 @@ function add_slot!(checker::FunctionChecker, slot::Int)
     return length(checker.called_slots)
 end
 
+# Say that a name does not mean what a use needs. The variable of a loop or of a part of a `try` has a value only there.
+function describe_unknown_name(checker::FunctionChecker, name::Int, start::String, role::String)
+    variables = Int[]
+    for part in checker.tree.children
+        collect_names!(variables, checker.program.names, part, ASSIGNED_NAMES)
+    end
+    if has_number(variables, name)
+        return combine_texts(["a path reads ", get_text(checker.program.names, name), " before it has a value"])
+    end
+    return describe_missing_thing(checker.program, name, start, role)
+end
+
 function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
     name = get_text(checker.program.names, node.name)
     methods = list_methods(checker.program, node.name)
@@ -6017,7 +6029,7 @@ function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
     elseif length(methods) == 0 && is_thing_number(name) && has_thing(checker.program, node.name) && !is_constant(checker.program, node.name)
         add_check_error!(checker, node, combine_texts([name, " has no method"]))
     elseif length(methods) == 0
-        add_check_error!(checker, node, describe_missing_thing(checker.program, node.name, "there is no function or struct ", "function"))
+        add_check_error!(checker, node, describe_unknown_name(checker, node.name, "there is no function or struct ", "function"))
     else
         texts = String[]
         for other in methods
