@@ -1132,6 +1132,12 @@ function test_printer_writes_a_tuple_whose_names_are_a_value()
            "function f(a, b)\n    _ = NamedTuple()\n    x = -NamedTuple{a}(b)\n    return NamedTuple{(:c,)}((b,)).c\nend\n"
 end
 
+function test_printer_writes_a_tuple_that_nobody_uses_in_one_form()
+    written = "function f(a)\nNamedTuple{(:b, :c)}((1, 2)); Tuple(a)\nreturn 1\nend"
+    text = "function f(a)\n    _ = NamedTuple{(:b, :c)}((1, 2))\n    _ = Tuple(a)\n    return 1\nend\n"
+    return print_text(written) == text && print_text(text) == text && find_printer_fault(written) == "" && find_printer_fault(text) == ""
+end
+
 # A mark before an assignment in parentheses stays, also where the assignment is a statement.
 function test_printer_keeps_a_mark_before_an_assignment_in_parentheses()
     return print_text("function f(a)\n@inbounds (x = a[2]); a[1] > 1 && @inline (x = f(a)); z = (@inline (x = f(a))) + 1\nreturn x + z\nend") ==

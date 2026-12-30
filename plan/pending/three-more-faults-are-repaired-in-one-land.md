@@ -19,6 +19,15 @@
 | 354 | `f(value::Vector{<:Vector{<:Item}})` took a value that stock Julia refuses, and the other way: 412 of 882 random calls | a limit in two braces fits only the same limit |
 | 252 | the result of a call could not be used when each method that fits always throws | such a call has the result type "never" and can stand in the place of a value |
 
+**The repair of 271 changes a text.** `show` and `save` write the statement as the tree has it, and the meaning is the same in Julia:
+
+```julia
+Tuple(items)          # what the person wrote
+_ = Tuple(items)      # what `show` and `save` write
+```
+
+`test_printer_writes_a_tuple_that_nobody_uses_in_one_form` of [PrinterTest.gl](../../test/PrinterTest.gl) reads the saved text again and gets the same text.
+
 **Fault 391 has a branch of its own above this one.** It is the call `pick(1)` that fills in a default value and then selects a method that gives no value: a use of its result ends the run with signal 11. The first form of its repair refused
 `pick(items...)` in a line of its own for a list of the type `Vector{String}`, which `main` runs. So the condition of the user does not hold for it.
 
