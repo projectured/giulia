@@ -1293,8 +1293,8 @@ function is_inserted_value(parser::Parser, node::Node)
     return parser.is_in_quote && node.kind == NODE_NAME && is_value_mark(get_text(parser.names, node.name))
 end
 
-# Refuse each statement that gives a value to the variable of a loop that has another one behind it. In `for i in 1:2, j in 1:2`, Julia gives `i` its value again for each `j`, and a loop
-# in a loop does not.
+# Refuse each statement that gives a value to the variable of a loop that has another one behind it, also `catch i`. In `for i in 1:2, j in 1:2`, Julia gives `i` its value again for each
+# `j`, and a loop in a loop does not.
 function refuse_changed_variables!(parser::Parser, loops::Vector{Node}, block::Node)
     for index in 1:(length(loops) - 1)
         if loops[index].name != 0
@@ -1308,12 +1308,13 @@ function refuse_changed_variables!(parser::Parser, loops::Vector{Node}, block::N
 end
 
 function refuse_assignments!(parser::Parser, variable::Int, node::Node)
-    if makes_variable(node, variable) || node.kind == NODE_QUOTE
+    if is_unused_name(parser.names, variable) || has_own_variable(parser.names, node, variable) || node.kind == NODE_QUOTE
         return
     end
     for child in node.children
         # In a call, `name = value` gives a name to a value.
-        if (node.kind == NODE_BLOCK || node.kind == NODE_ASSIGNMENT || node.kind == NODE_RETURN) && child.kind == NODE_ASSIGNMENT && changes_variable(child, variable)
+        is_assignment = (node.kind == NODE_BLOCK || node.kind == NODE_ASSIGNMENT || node.kind == NODE_RETURN) && child.kind == NODE_ASSIGNMENT
+        if is_assignment && changes_variable(child, variable) || child.kind == NODE_TRY && child.name == variable
             name = get_text(parser.names, variable)
             child.kind = NODE_OTHER
             child.name = get_number!(parser.names, combine_texts(["a loop with more than one variable gives `", name, "` its value again in each pass; write a loop in a loop to change it"]))
@@ -1330,12 +1331,18 @@ function changes_variable(assignment::Node, variable::Int)
     return place.kind == NODE_NAME && place.name == variable || has_only_names(place) && has_name(place.children, variable)
 end
 
-# Whether a loop, a `catch` or a closure has a variable of its own with a name.
-function makes_variable(node::Node, name::Int)
+# Whether a loop, a closure, a `let` or a block with a `local` has a variable of its own with a name. A `catch` has none: it gives the variable around the `try` its value.
+function has_own_variable(names::TextTable, node::Node, name::Int)
     if node.kind == NODE_FOR && node.name == 0
         return has_name(node.children[3].children, name)
-    elseif node.kind == NODE_FOR || node.kind == NODE_TRY
+    elseif node.kind == NODE_FOR
         return node.name == name
+    elseif node.kind == NODE_LET
+        return makes_variable(names, node, name)
+    elseif node.kind == NODE_BLOCK
+        found = Int[]
+        collect_names!(found, names, node, LOCAL_NAMES)
+        return has_number(found, name)
     end
     return node.kind == NODE_CLOSURE && has_name(node.children[1].children, name)
 end

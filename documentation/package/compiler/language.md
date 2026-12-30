@@ -590,8 +590,8 @@ from one form to the other compiles nothing and runs no test ([decision 241](../
 - **A short method** gives the value after its `=`. An assignment or a call of a function without a value gives none, as in `reset!(box) = (box.count = 0)`, and a use of the result is then an error. A `where` behind a result type belongs to this type in Julia, so `f(x)::Int where {T} = x`
   is an error; write this method with `function`.
 - **A chain** can have each comparison: `<`, `<=`, `>`, `>=`, `==`, `!=`, `===`, `!==`, `<:`, `in`, `isa`, and the three signs. A comparison after a wrong one does not run.
-- **A loop with more variables** goes through the last list for each value of the first one. A `break` ends the whole loop, and a `continue` goes to the next value of the last variable. No statement can give the
-  variable of a list before the last one a new value, because Julia gives it its value again in each pass.
+- **A loop with more variables** goes through the last list for each value of the first one. A `break` ends the whole loop, and a `continue` goes to the next value of the last variable. No statement and no `catch` can
+  give the variable of a list before the last one a new value, because Julia gives it its value again in each pass.
 
 ### A value that runs one time
 
@@ -2935,7 +2935,7 @@ end
 | `` `local x` makes a new variable of a function, a loop, a `let` or a `try`; …`` | a `local` behind an assignment of its name, a second one in the same block, one with the name of an argument, and one at the top of a request |
 | ``a `local` without a value gives no value; …`` | `x = begin … local y end` |
 | ``a name such as `_` keeps no value, so it has no type`` | `let _::Int = 1` |
-| ``a loop with more than one variable gives `i` its value again in each pass; …`` | `i = 3` in `for i in 1:3, j in 1:2`, where `i` is not the last variable |
+| ``a loop with more than one variable gives `i` its value again in each pass; …`` | `i = 3` or `catch i` in `for i in 1:3, j in 1:2`, where `i` is not the last variable. A `local i` in the block makes a variable of its own, which can change |
 | ``write `@inline` or `@inbounds` right before a method, a statement, a call or another operation, …`` | a mark at another place, such as before a struct, a field, a name, another mark or a `requires` |
 | `` `@simd` stands only right before a `for` with one name, …`` | `@simd while`, `@simd for (a, b) in pairs`, and a loop with a `break` |
 | ``write `Base.@propagate_inbounds` right before a method, in the same line`` | `@propagate_inbounds` without `Base.`, which Julia refuses too, and this mark at another place |

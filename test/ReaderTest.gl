@@ -318,12 +318,17 @@ end
 function test_reader_takes_a_loop_with_more_than_one_variable()
     return are_read(["function f(x)\n for i = 1:3; f(x); end\n for i in x, (a, b) = x,\n   j in 1:i; f(a, b, j); end\n for(a, b) in x, format in a f(format) end\nend",
                      "function f(x)\n for i in x, j in i, k in j\n  j == 1 && continue\n  k == 2 && break\n  k = 3\n  for z in k, i in 1:2; i = 4; break; end\n end\nend",
-                     "function f(x)\n for i in x, j in i\n  map(i -> (i = 1), x)\n  f(i = 1)\n  x[i] = 1; x.i = 2\n  try f(j) catch i; i = 1; end\n end\nend"])
+                     "function f(x)\n for i in x, j in i\n  map(i -> (i = 1), x)\n  f(i = 1)\n  x[i] = 1; x.i = 2\n  try f(j) catch j; j = 1; end\n end\nend",
+                     "function f(x)\n for i in x, j in i\n  if j\n   local i\n   i = 1\n   try f(j) catch i; end\n  end\n end\nend", "function f(x)\n for i in x, j in i\n  let i = 1\n   i = 2\n   try f(j) catch i; end\n  end\n end\nend",
+                     "function f(x)\n for i in x, j in i\n  for i in x\n   try f(j) catch i; end\n  end\n  while j\n   local i = 1\n   i = 2\n  end\n end\nend",
+                     "function f(x)\n for _ in x, (_, j) in x, k in j\n  _ = k\n  try f(j) catch _; end\n end\nend"])
 end
 
 function test_reader_refuses_a_new_value_for_a_variable_of_an_outer_loop_in_one_head()
     cases = RefusedText[]
-    for statement in ["i = 1", "i += 1", "(a, i) = (1, 2)", "j == 1 && (i = 1)", "j == 1 || b || (i = 1)", "f(() -> (i = 1))", "for k in 1:2; i = 1; end", "try i = 1; finally; end", "if b; else; i = 1; end"]
+    for statement in ["i = 1", "i += 1", "(a, i) = (1, 2)", "j == 1 && (i = 1)", "j == 1 || b || (i = 1)", "f(() -> (i = 1))", "for k in 1:2; i = 1; end", "try i = 1; finally; end", "if b; else; i = 1; end", "try g(j) catch i; end",
+                      "try g(j) catch i; i = 1; end", "a = try g(j) catch i; 1 end", "for k in 1:2; try g(j) catch i; end; end", "f(() -> try g(j) catch i; 1 end)", "let k = 1; i = k; end",
+                      "while b; local k = 1; i = k; end"]
         for head in ["i in 1:2, j in 1:2", "i = 1:2, k = 1:2, j = 1:2", "k in 1:2, i in 1:2, j in 1:2", "(k, i) in a, j in 1:2"]
             push!(cases, make_refused_body(combine_texts(["for ", head, "\n", statement, "\nend\nreturn 1"]), 3, "gives `i` its value again in each pass; write a loop in a loop"))
         end
