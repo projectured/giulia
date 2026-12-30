@@ -43,15 +43,23 @@ function wait_for_new_processes(server::TestServer, known::Vector{Int}, count::I
     end
 end
 
-# The numbers that say who holds the lock of SQLite for a write: a lock of the byte 120 of the file `store.sqlite-shm`.
+# Whether a process holds the lock of SQLite for a write: a lock of the byte 120 of the file `store.sqlite-shm`.
+function holds_write_lock(process::Int, locks::String)::Bool
+    name = combine_texts([" WRITE ", make_number_text(process), " "])
+    for line in split_lines(locks)
+        if has_text_part(line, name) && ends_with(line, " 120 120")
+            return true
+        end
+    end
+    return false
+end
+
+# A process below another one that writes into the store, or 0.
 function find_writer(process::Int)::Int
     locks = read_file("/proc/locks")
     for child in list_children(process)
-        name = combine_texts([" WRITE ", make_number_text(child), " "])
-        for line in split_lines(locks)
-            if has_text_part(line, name) && ends_with(line, " 120 120")
-                return child
-            end
+        if holds_write_lock(child, locks)
+            return child
         end
         writer = find_writer(child)
         if writer != 0
@@ -61,13 +69,29 @@ function find_writer(process::Int)::Int
     return 0
 end
 
-# Wait until a process below another one writes into the store, end it, and return whether it was a child of the other one.
-function end_writer(process::Int)::Bool
-    writer = find_writer(process)
-    while writer == 0
-        wait_shortly()
+const SLOW_WRITE_TIME = 200000000            # nanoseconds of processor time
+
+# Wait until a process below another one is in the slow write of `make_slow_write`, and return it. A request also writes other rows, such as its edit, and it holds the same lock then. But no
+# process of such a small program works for `SLOW_WRITE_TIME` in all, so only the slow write needs this time.
+function wait_for_slow_writer(process::Int)::Int
+    while true
         writer = find_writer(process)
+        if writer != 0
+            limit = read_processor_time(writer) + SLOW_WRITE_TIME
+            while holds_write_lock(writer, read_file("/proc/locks"))
+                if read_processor_time(writer) >= limit
+                    return writer
+                end
+                wait_shortly()
+            end
+        end
+        wait_shortly()
     end
+end
+
+# Wait until a process below another one is in the slow write, end it, and return whether it was a child of the other one.
+function end_writer(process::Int)::Bool
+    writer = wait_for_slow_writer(process)
     is_child = has_number(list_children(process), writer)
     send_signal(writer, 9)
     return is_child

@@ -260,10 +260,19 @@ function get_result_ending(name::String)::String
     return "::Bool"
 end
 
+# Each second form of a table, from the first or the second one on. All forms in one test need too much of the time of a test.
+function take_half(table::FormTable, half::Int)::FormTable
+    forms = OwnForm[]
+    for index in half:2:length(table.forms)
+        push!(forms, table.forms[index])
+    end
+    return FormTable(forms, table.parameters, table.values)
+end
+
 # An edit adds the own method.
-function check_forms_after_added_method(name::String)::Bool
+function check_forms_after_added_method(name::String, half::Int)::Bool
     server = make_test_server()
-    table = make_own_table(name)
+    table = take_half(make_own_table(name), half)
     base = make_own_base(name)
     other = show_outcomes(list_form_names(table, list_reaching_kinds(name)), "", "")
     check_text(check_form_program(server, table, base, NO_PROBLEMS), "")
@@ -274,9 +283,9 @@ function check_forms_after_added_method(name::String)::Bool
 end
 
 # An edit changes the own method, and the next one changes it back.
-function check_forms_after_changed_method(name::String)::Bool
+function check_forms_after_changed_method(name::String, half::Int)::Bool
     server = make_test_server()
-    table = make_own_table(name)
+    table = take_half(make_own_table(name), half)
     base = make_own_base(name)
     other = show_outcomes(list_form_names(table, list_reaching_kinds(name)), "", "")
     check_text(check_form_program(server, table, combine_texts([base, make_other_method(name)]), other), "")
@@ -311,34 +320,64 @@ function check_errors_in_own_method(name::String, ending::String)::Bool
     return true
 end
 
-function test_forms_after_added_equality()
+function test_first_forms_after_added_equality()
     declares(outside_effect)
-    return check_forms_after_added_method("==")
+    return check_forms_after_added_method("==", 1)
 end
 
-function test_forms_after_changed_equality()
+function test_other_forms_after_added_equality()
     declares(outside_effect)
-    return check_forms_after_changed_method("==")
+    return check_forms_after_added_method("==", 2)
 end
 
-function test_forms_after_added_isequal()
+function test_first_forms_after_changed_equality()
     declares(outside_effect)
-    return check_forms_after_added_method("isequal")
+    return check_forms_after_changed_method("==", 1)
 end
 
-function test_forms_after_changed_isequal()
+function test_other_forms_after_changed_equality()
     declares(outside_effect)
-    return check_forms_after_changed_method("isequal")
+    return check_forms_after_changed_method("==", 2)
 end
 
-function test_forms_after_added_hash()
+function test_first_forms_after_added_isequal()
     declares(outside_effect)
-    return check_forms_after_added_method("hash")
+    return check_forms_after_added_method("isequal", 1)
 end
 
-function test_forms_after_changed_hash()
+function test_other_forms_after_added_isequal()
     declares(outside_effect)
-    return check_forms_after_changed_method("hash")
+    return check_forms_after_added_method("isequal", 2)
+end
+
+function test_first_forms_after_changed_isequal()
+    declares(outside_effect)
+    return check_forms_after_changed_method("isequal", 1)
+end
+
+function test_other_forms_after_changed_isequal()
+    declares(outside_effect)
+    return check_forms_after_changed_method("isequal", 2)
+end
+
+function test_first_forms_after_added_hash()
+    declares(outside_effect)
+    return check_forms_after_added_method("hash", 1)
+end
+
+function test_other_forms_after_added_hash()
+    declares(outside_effect)
+    return check_forms_after_added_method("hash", 2)
+end
+
+function test_first_forms_after_changed_hash()
+    declares(outside_effect)
+    return check_forms_after_changed_method("hash", 1)
+end
+
+function test_other_forms_after_changed_hash()
+    declares(outside_effect)
+    return check_forms_after_changed_method("hash", 2)
 end
 
 function test_errors_in_own_equality()

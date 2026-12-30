@@ -926,18 +926,6 @@ function read_memory_line(process::Int, name::String)::Int
     return div(number, 1024)
 end
 
-# The processor time that the first thread of a process used until now, in nanoseconds.
-function read_processor_time(process::Int)::Int
-    text = read_process_file(process, "schedstat")
-    number = 0
-    place = 1
-    while get_byte(text, place) >= 48
-        number = 10 * number + get_byte(text, place) - 48
-        place = place + 1
-    end
-    return number
-end
-
 # Functions `work_1` to `work_<count>`, each with another number.
 function make_work_functions(count::Int, value::Int)::String
     functions = String[]

@@ -27,6 +27,18 @@ function read_process_file(process::Int, name::String)::String
     return ""
 end
 
+# The processor time that the first thread of a process used until now, in nanoseconds, or 0 when the process ended.
+function read_processor_time(process::Int)::Int
+    text = read_process_file(process, "schedstat")
+    number = 0
+    place = 1
+    while place <= ncodeunits(text) && get_byte(text, place) >= 48
+        number = 10 * number + get_byte(text, place) - 48
+        place = place + 1
+    end
+    return number
+end
+
 # Wait until a process below another one sleeps that is not in a list, and return it.
 function wait_for_sleeping_process(process::Int, known::Vector{Int})::Int
     for look in 1:4000
