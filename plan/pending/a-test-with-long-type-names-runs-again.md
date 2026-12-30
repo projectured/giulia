@@ -36,7 +36,7 @@ A kept result just under the limit still needs about 0.8 s at each request for t
 - [x] The run process gives the reason in the place of "only for this run": a full stack, long names, or something that the record can not name.
 - [x] Both servers write the field after `blocked`, only when it has a test. It shares the 10,000 characters of an answer with the other lists, and `left_out` counts the rest.
 - [x] The guides and decision 344.
-- [ ] The near test files, the seed and the exact run.
+- [ ] The near test files, the seed and the exact run, together with section 6.
 
 Decisions of the assistant:
 
@@ -44,4 +44,17 @@ Decisions of the assistant:
 - **A test that ended at a limit or in a crash is not in the field,** because `problems` says how it ended. A test that failed or stopped by an error of the program is in both when its record has a cause of its own.
 - **The full stack goes first** when a run has two causes, then the long names.
 
-**A hole that stays: fault 407.** A test whose process a C function ends with `exit(0)` counts as passed, and it has no reason. The repair waits for a word of the owner.
+## 6. Fault 407: a C function ends the process of a test
+
+**2026-12-30, 18:21, "Yes, I approve":** the repair on a branch, without a land. The question showed `exit(0)`, the stop of the whole run with `exit(5)`, and the outcome `stopped` with the reason
+"a C function ended the process of the test with the status 0".
+
+The run process read the status of the copy as the outcome of the test. So `exit(0)` of C counted as passed, `exit(1)` as failed, `exit(4)` as stopped without a reason, and with `exit(5)` no test of the request had a result.
+Without this repair, the field `runs_again` has a hole: a passed test that runs at each request without a reason.
+
+- [x] The copy writes into shared memory that it came to the end of its work. Without this, the outcome is `stopped` with the reason above, and `problems` names the test.
+- [x] `fail` of the run process sets a mark of its own, because a C function can end the process with the same status 100.
+- [x] `giulia profile` has the same rule. Its copies read the status the same way, so `exit(0)` gave a profile of a complete run, and `exit(5)` a fault in the server.
+- [x] Tests: the statuses 0, 1, 4, 5, 100 and 255 in both servers with `test` and `explain`; an `exit` of C in a function of `atexit`; and two profiles.
+
+The reason has the kind of fault that `exit` of the language has (`FAULT_FILE`), so no file of the servers changes for it.

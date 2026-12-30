@@ -185,6 +185,24 @@ end
                 send("stop", "instance")
                 @test timedwait(() -> ispath(path) && read(path, String) == "the end", 10) == :ok
             end
+
+            @testset "a C function that ends the process in a function of `atexit` ends the test" begin
+                exit_program = """
+                    const EXIT_LIBC = "libc.so.6"
+                    function end_process_by_c()
+                        ccall((:exit, EXIT_LIBC), Int32, (Int32,), Int32(0))
+                        return nothing
+                    end
+                    function test_c_exit()
+                        declares(outside_effect)
+                        atexit(end_process_by_c)
+                        return true
+                    end
+                    """
+                send("set", "main"; input = exit_program)
+                problem = only(filter(problem -> problem["test"] == "test_c_exit()", ask_json(send, "test", "main")["problems"]))
+                @test (problem["outcome"], problem["reason"]) == ("stopped", "a C function ended the process of the test with the status 0")
+            end
         end
     end
 end

@@ -381,6 +381,31 @@ end
     end
 end
 
+@testset "a test stops with a reason when a C function ends its process, and the other tests go on" begin
+    # The status of a process can be the number of an outcome, such as 0 for a test that passed, or that of a fault of the run process, 100.
+    statuses = [0, 1, 4, 5, 100, 255]
+    program = "const LIBC = \"libc.so.6\"\n" * join("""
+        function test_exit_$status()
+            declares(outside_effect)
+            return ccall((:exit, LIBC), Int32, (Int32,), Int32($status)) == Int32(1)
+        end
+        """ for status in statuses) * """
+        function test_number()
+            return length([1, 2]) == 2
+        end
+        """
+    get_problem(status) = "{\"test\": \"test_exit_$status()\", \"outcome\": \"stopped\", \"reason\": \"a C function ended the process of the test with the status $status\", "
+    with_both_servers() do ask
+        answers = [ask("set"; input = program), ask("test")]
+        for answer in answers
+            @test contains(answer, "\"passed\": 1, \"problems\": [") && all(status -> contains(answer, get_problem(status)), statuses)
+            @test !contains(answer, "runs_again")
+        end
+        @test contains(answers[2], "\"ran\": [") && !contains(split(answers[2], "\"ran\": ")[2], "test_number")
+        @test contains(ask("explain", "test_exit_0()"), "\"outcome\": \"stopped\", \"reason\": \"a C function ended the process of the test with the status 0\"")
+    end
+end
+
 @testset "a long list of tests that run again shows the first ones, and the number of the others" begin
     get_name(number) = "test_symbol_with_a_comma_$number"
     test_text = join("function $(get_name(number))()\n    return is_comma(hide(Val(Symbol(\",\", $number))))\nend\n" for number in 101:200)

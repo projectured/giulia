@@ -19,6 +19,7 @@
 #include "Runtime.h"
 #include <errno.h>
 #include <signal.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
@@ -47,7 +48,7 @@ typedef struct {
     int64_t slot;
     char *marks;
     int64_t *selections, *inputs;
-    struct { bool has_record; int64_t unmade_slot, validity, kind, first, second, size; WaitingCalls calls; WaitingTasks tasks; char bytes[FAULT_TEXT_LIMIT]; } *fault;
+    struct { bool has_record, has_failed; int64_t unmade_slot, validity, kind, first, second, size; WaitingCalls calls; WaitingTasks tasks; char bytes[FAULT_TEXT_LIMIT]; } *fault;
 } TestCopy;
 
 // How long the outcome of a test holds: until a name of its record changes, or the same for a run that used something outside of the program or whose search for free
@@ -101,6 +102,7 @@ static void take_late_code(void) {
 _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);   // the copy ends with the run process
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
+    mark_failure(&copy->fault->has_failed);
     close(answer_file);
     if (has_outside_effect) end_programs_with_process();
     if (mremap(copy->marks, program.marks_size, program.marks_size, MREMAP_MAYMOVE | MREMAP_FIXED, program.marks) == MAP_FAILED)
@@ -153,9 +155,15 @@ static void start_test(TestCopy *copy, const RequestedTest *test) {
 static void write_answer(const TestCopy *copy, int status, int64_t *answer) {
     int signal = WIFSIGNALED(status) ? WTERMSIG(status) : 0;
     bool is_unmade = copy->fault->unmade_slot != 0;     // also when only a process that the test made called the function
-    if (!is_unmade && !signal && WEXITSTATUS(status) >= CRASHED) fail("a copy could not run its test");
+    if (!is_unmade && copy->fault->has_failed) fail("a copy could not run its test");
+    // The copy did not come to the end of its work, so its status is that of a C function such as `exit`, and the function of the test gave no value.
+    bool has_c_end = !is_unmade && !signal && copy->fault->validity == RESULT_FOR_ONE_RUN;
+    if (has_c_end && !copy->fault->kind) {
+        copy->fault->kind = FAULT_FILE;
+        copy->fault->size = snprintf(copy->fault->bytes, FAULT_TEXT_LIMIT, "a C function ended the process of the test with the status %d", WEXITSTATUS(status));
+    }
     answer[0] = copy->slot;
-    answer[1] = signal ? CRASHED : WEXITSTATUS(status);
+    answer[1] = signal ? CRASHED : has_c_end ? STOPPED : WEXITSTATUS(status);
     answer[2] = signal;
     answer[3] = copy->fault->validity;
     answer[4] = copy->fault->kind;

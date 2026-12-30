@@ -898,7 +898,7 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 //   FAULT_NO_NUMBER, FAULT_OVERFLOW                    the same: the text of the exception is the reason
 //   FAULT_NOT_YET                                      the address of the text of the reason
 //   FAULT_FIELD_BOUNDS                                 the number of a field that the value does not have, and the address of the value
-//   FAULT_FILE                                         0 and 0: a test that did with a file what no test can do, or an `exit`, and the machine has the text
+//   FAULT_FILE                                         0 and 0: a test that did with a file what no test can do, an `exit`, or a C function that ended the process, and the machine has the text
 //   FAULT_CONSTANT                                     the slot of the method of a computed constant, and a number of `enum ConstantFault`. The fault has the sum: the number
 //                                                      times `CONDITION_PLACE_UNIT`, and the slot
 // The fault that a run gives has the number of the elements, of the parts or of the bytes in place of an address.
@@ -1380,7 +1380,10 @@ int make_copy(void);
 extern bool has_log;
 // Writes a text to the error output as far as it takes the text now, and leaves the rest out.
 void write_log(const char *text, int64_t size);
+// Ends the process with the status 100. A C function of the program can end it with each status too, so a copy that runs a function gives `mark_failure` a byte that it
+// shares with its parent, and `fail` of this copy sets it.
 _Noreturn void fail(const char *message);
+void mark_failure(bool *mark);
 void clear_selections(void);
 void clear_near_rows(void);
 void record_selections(int64_t *record, int64_t size);
