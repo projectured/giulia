@@ -144,8 +144,30 @@ function test_list_beside_a_method_that_throws()
         combine_texts([by_item, "function test_call()\n    return pass(draw, \"a\", (size = 2,)) == \"a2\" && pass(draw, \"a\", (;)) == \"a12\" &&\n",
                        "           find_message(() -> pass(ByItem(draw), (;), (;))) == \"ArgumentError(\\\"no columns\\\")\"\nend\n"]),
         combine_texts([pick, "function pick(x::String, rest...)\n    return length(rest)\nend\n\n", call, "function test_call()\n    call(Any[\"a\", 1, 2]) == 2 || return false\n", catch_text]),
+        combine_texts(["struct Quiet\n    size::Int\nend\n\nfunction (quiet::Quiet)(text)\n    print(\"\")\nend\n\n",
+                       "struct Loud\n    size::Int\nend\n\nfunction (loud::Loud)(text)\n    return string(text, loud.size)\nend\n\n",
+                       "function call(loud::Loud, items::Vector{Any}, names::NamedTuple)\n    text = loud(items...; names...)\n    return text\nend\n\n",
+                       "function test_call()\n    return call(Loud(1), Any[\"a\"], (;)) == \"a1\"\nend\n"]),
         combine_texts([pick, "function pick(x::String)\n    return 5\nend\n\n", call, "function test_call()\n    call(Any[\"a\"]) == 5 || return false\n", catch_text]),
         combine_texts([pick, "function call(items::Vector{Any})\n    pick(items...)\n    return 1\nend\n\nfunction test_call()\n", catch_text])]) == ""
+end
+
+# The call with a list is a statement, and a method that can win only throws: the one for the empty list, the only one that fits the first value, one with a result in code that never runs, and the
+# one for the empty list of keywords. The call needs no value, so the program is right.
+function test_statement_with_a_list_beside_a_method_that_throws()
+    declares(outside_effect)
+    count = "function pick(rest...)\n    return length(rest)\nend\n\n"
+    statement = "function call(items::Vector{Any})\n    pick(items...)\n    return 5\nend\n\n"
+    second = "function call(items::Vector{Any}, names::NamedTuple = (;))\n    pick(1, items...; names...)\n    return 5\nend\n\n"
+    named = "function call(items::Vector{Any}, names::NamedTuple = (;))\n    pick(; names...)\n    return 5\nend\n\n"
+    catch_text = "    try\n        call(Any[])\n    catch exception\n        return exception == ErrorException(\"no\")\n    end\n    return false\nend\n"
+    return find_wrong_list_program([
+        combine_texts(["function pick()\n    error(\"no\")\nend\n\n", count, statement, "function test_call()\n    call(Any[1]) == 5 || return false\n", catch_text]),
+        combine_texts(["function pick(x::Int)\n    error(\"no\")\nend\n\nfunction pick(x::String)\n    return 1\nend\n\n", second, "function test_call()\n", catch_text]),
+        combine_texts(["function pick(x::Int)\n    if x isa Int\n        error(\"no\")\n    end\n    return 1\nend\n\nfunction pick(x::Int, y::String)\n    error(\"two\")\nend\n\n", second,
+                       "function test_call()\n", catch_text]),
+        combine_texts(["function pick()\n    error(\"no\")\nend\n\nfunction pick(rest...; names...)\n    return length(names)\nend\n\n", named,
+                       "function test_call()\n", catch_text])]) == ""
 end
 
 # A method that only throws has a default value, and for this value another method wins, as in Julia. So the call with an empty list comes back.
@@ -163,6 +185,7 @@ function test_list_with_a_default_value_of_another_method()
         combine_texts([draw, draw_call, "function test_call()\n    return call(Any[]) == \"a0\" && call(Any[\"b\", \"c\"]) == \"b1\"\nend\n"]),
         combine_texts([with_size, statement, "function test_call()\n    return call(Any[]) == 5 && call(Any[7]) == 5\nend\n"]),
         combine_texts([pick, "function pick(size::Int)\n    error(\"small\")\nend\n\n", statement, "function test_call()\n", catch_text]),
+        combine_texts([with_size, "function pick(size::Int, rest::String...)\n    return length(rest)\nend\n\n", statement, "function test_call()\n    return call(Any[]) == 5 && call(Any[7, \"a\"]) == 5\nend\n"]),
         combine_texts(["function pick(size = 5)\n    return size\nend\n\nfunction pick(size::Int)\n    error(\"small\")\nend\n\n", statement, "function test_call()\n    call(Any[\"a\"]) == 5 || return false\n", catch_text]),
         combine_texts([maker, "function call(make, names::NamedTuple)\n    make(\"a\"; names...)\n    return 5\nend\n\nfunction test_call()\n    return call(Maker(1), (;)) == 5\nend\n"])]) == ""
 end
