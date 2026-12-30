@@ -3,7 +3,7 @@
 `print(IOContext(io, :compact => true), 1.23456789)` writes `1.23457` in Julia and wrote `1.23456789` in the language. DataFrames prints its columns with this key, and so does the REPL of Julia for the elements of an array.
 
 The user said on 2026-12-30, 19:14 UTC, "Yes" to way A of the question of the session "Giulia coordinator": as in Julia, at most 6 digits when the output asks for `:compact`. It is
-[decision 348](../../documentation/design/architecture-decisions.md#348-the-key-compact-makes-the-text-of-a-float-short). The land needs a word of the user.
+[decision 348](../../documentation/design/architecture-decisions.md#348-the-key-compact-makes-the-text-of-a-float-short). The user approved the land with the push, together with the matrices, on 2026-12-30, 21:18 UTC, with its price: 4 kB more for some small programs, and about 8 kB for one of them together with the matrices.
 
 ## The rules of Julia
 
@@ -60,4 +60,5 @@ These things also depend on `:compact` in Julia, and the decision is not about t
   On `main` the key changes nothing, so the last three rows compare a short text with a full one. A small executable that prints one float has 344,609 bytes on both sides.
   The ten small programs and a round of the compiler: 35 of 45 rows are equal, a round needs 0.07 % more instructions, and the compiler has 0.12 % more bytes. `Fibonacci`, `Mandelbrot` and `TextWork` are one page of 4,096 bytes larger (1.2 %).
   They print no float. The table with the names of the C functions grew by 152 bytes, and their files stood just before the end of a page. `giulia build --small` leaves this table out.
-- [ ] **Before the land:** a word of the user, the merge with `main`, the seed and the exact run.
+- [x] The join with [the matrices](a-matrix-is-a-type-of-the-library.md): a matrix passes the key on to its elements, and the test has three of them.
+- [ ] **Before the land:** the merge with `main`, the seed and the exact run of the joined branch.

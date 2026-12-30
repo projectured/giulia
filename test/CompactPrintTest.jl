@@ -80,8 +80,19 @@ const COMPACT_VALUES = [
     "Any[collect_floats(3), 1.23456789]"]
 
 # Those whose types the library has.
-const LIBRARY_VALUES = ["1.23456789 => 9.87654321f0", "[1.23456789 => 1]", "Any[1.23456789 => 1]", "Dict(1.23456789 => 9.87654321f0)", "Set([1.23456789])", "1.23456789:0.5:3.3", "view([1.23456789, 2.0], 1:1)"]
-const COMPACT_LIBRARY = CALL_LIBRARY * read_groups("trigonometry.gl", "floatrange.gl") * "\n"
+const LIBRARY_VALUES = ["1.23456789 => 9.87654321f0", "[1.23456789 => 1]", "Any[1.23456789 => 1]", "Dict(1.23456789 => 9.87654321f0)", "Set([1.23456789])", "1.23456789:0.5:3.3", "view([1.23456789, 2.0], 1:1)",
+                        "make_table([1.23456789, 2.0, 9.999995, 1.0e10])", "make_table([1.23456789f0, 2.0f0, 3.0f0, 1.0f10])", "make_table(Any[1.23456789, 1.23456789f0, 1, \"a\"])"]
+# The language has no form such as `[1.5 2.5; 3.5 4.5]` yet, so a function makes the matrix.
+const MAKE_TABLE = """
+    function make_table(items::Vector{T})::Matrix{T} where {T}
+        table = Matrix{T}(undef, 2, 2)
+        for place in 1:4
+            table[place] = items[place]
+        end
+        return table
+    end
+    """
+const COMPACT_LIBRARY = CALL_LIBRARY * read_groups("fold.gl", "flags.gl", "iterator.gl", "generator.gl", "matrix.gl", "trigonometry.gl", "floatrange.gl") * "\n"
 
 "The types above, and for each value a function that prints it in each way."
 make_compact_program(values) = string(COMPACT_TYPES, """
@@ -169,7 +180,7 @@ end
     end
 
     @testset "each struct of the library passes the key on" begin
-        @test list_different(make_compact_program(LIBRARY_VALUES), ["run_$index" => "" for index in eachindex(LIBRARY_VALUES)]; library = COMPACT_LIBRARY, rounds = (false,)) == []
+        @test list_different(MAKE_TABLE * make_compact_program(LIBRARY_VALUES), ["run_$index" => "" for index in eachindex(LIBRARY_VALUES)]; library = COMPACT_LIBRARY, rounds = (false,)) == []
     end
 
     @testset "the text of a random float is that of Julia" begin
