@@ -678,7 +678,7 @@ julia --project=comparison comparison/compare.jl language 1 --seed 1007  # one r
 julia --project=comparison comparison/compare.jl --time 2400             # each kind for its part of 2,400 s, with at least one round
 julia --project=comparison comparison/compare.jl reader --time 300 --processes 3  # in three processes, each one with a server and seeds of its own; only the first one runs the chosen programs
 julia --project=comparison comparison/compare.jl reader --land --processes 3  # the rounds of a land, which are the same ones in each run
-julia --project=comparison comparison/compare.jl julia-tests             # the tests of Julia: 7 to 9 minutes with 2 cores, and 3 GB
+julia --project=comparison comparison/compare.jl julia-tests             # the tests of Julia: 20 to 45 minutes with 2 cores by an estimate, and 3 GB
 julia --project=comparison comparison/compare.jl julia-tests --only core:3153  # one check of core.jl, with its program and the answer of Giulia
 ```
 

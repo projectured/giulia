@@ -30,7 +30,7 @@
 #              in stock Julia read, print and check them in the same way, and make the same text for LLVM
 #   commands   in each round 18 random functions that start programs, connect them, talk to them and stop them, and that talk to themselves through a port or a path: the words, the
 #              results, the ends and the exceptions of stock Julia
-#   julia-tests    the tests of Julia for the language: which share of the checks passes with the text that Julia has. It runs alone and only by its name, needs 7 to 9 minutes, and
+#   julia-tests    the tests of Julia for the language: which share of the checks passes with the text that Julia has. It runs alone and only by its name, needs 20 to 45 minutes by an estimate, and
 #              writes `report.md` and `record.tsv` into `build/julia-tests`, or into the folder behind `--folder`. `--only core:3153` shows one check of `core.jl`.
 #              A night gives its date with `--night`, and the folder with the record of the night before with `--before`
 #
