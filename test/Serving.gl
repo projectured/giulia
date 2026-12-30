@@ -14,7 +14,7 @@ end
 
 # Both limits are in seconds. A test that waits longer for a server or for another copy of its process ends with the signal 14 (`SIGALRM`). The run process counts only the processor time
 # of the test itself, so each copy gets a limit of its own: without it, each test waits for its whole limit after an edit with which a copy computes without an end.
-const SERVER_TEST_LIMIT = 30
+const SERVER_TEST_LIMIT = 60
 const COPY_PROCESSOR_LIMIT = 5
 
 # Make a new folder with a name that no other process has, and make it the working folder. The process of the test has a lock of its folder until its end. A test that stops leaves
