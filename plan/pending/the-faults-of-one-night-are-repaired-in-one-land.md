@@ -39,7 +39,7 @@ Each repair is one commit with a test that fails without it.
 | 369 | `C{Vector{Int}}` was a function value when `C` has no type parameters and a constructor `C{P}(x)`. A test then ended with "a fault in the server". | the value has an error that names the reason |
 | 374 | a call with a list had no value when a method of another callable struct only throws | the made tree counts a method that never comes back as one with a value |
 | 377 | a refused method for `Type{Int}` did not block the call `registry[Int]`, which then ran another method | a refused method that can take the values blocks the call |
-| 381 | `giulia compare --names` called a definition changed when only the order of the types in a stored union differs | `has_other_words` compares the two printed texts there |
+| 381 | `giulia compare --names` called a definition changed when only the order of the types in a stored union differs | the land of `edit-own-program` has the same repair with the number 392 and its own test, so this land leaves its text as it is |
 | 379 | `pair isa Tuple{Int,Int}` with a part `Union{Int,Nothing}` stopped the server with "the index 0 is outside" | an open part has only the test for an open type |
 
 ## 3. The checks
@@ -57,6 +57,7 @@ Each repair is one commit with a test that fails without it.
 - [x] `main` 008e6057b and `choose-by-tuple-parts` ee157fbb7 are merged. Both sides changed `select_row` in `runtime/Machine.c`. The function still writes the selection into the record before it looks for the winner (fault 352), and it writes only a selection that the table does not have yet.
 - [x] The near files on this state, with the tests of 352 and 362: 26 files, 5,507 checks.
 - [x] A new seed, which is the same in two rounds. The repair of fault 100 adds a function to the server, so `CloneTest` uses 110 % of its limit with the old seed, and 94 % before the repair.
+- [x] The commit 433507abf, which holds `edit-own-program` and `choose-by-tuple-parts` as they go to `main`, and the new records of `choose-by-tuple-parts` are merged. The one conflict was the repair of 381, which both sides had: `server/QueryAnswer.gl` and `test/CompareTest.jl` are those of `main`.
 - [ ] One seed on `main` with the branches before this land, all tests, and the exact measures against the record of `main`.
 - [x] The converted ProjecturEd and IDE: `main` and this branch both load the text with 0 errors and 0 blocked calls, and the 5,469 warnings about two methods that fit are equal line for line. So the repairs of 362, 374 and 377 stop
   no call there. The converter already wrote other forms for the calls that an older Giulia refused, so this program does not show such calls.
