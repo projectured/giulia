@@ -487,7 +487,7 @@ function load_commit_in_copy!(load::GitLoad, commit::GitCommit)
         if reason == ""
             reason = combine_texts(["the process of the commit ", commit.id, " ended with ", describe_process_end(code)])
         end
-        refuse_request(store, combine_texts(["a fault in the server: ", reason]))
+        refuse_request(store, describe_fault(reason))
     end
     close_file(fault)
     if length(words) == 0

@@ -8,11 +8,15 @@ load_helpers("CloneUse")
     mktempdir() do folder
         clone = joinpath(folder, "clone")
         make_clone(clone, joinpath(ROOT_FOLDER, "seed"))
+        # The check of a merge from the parser needs only one name, and a store compiles the whole parser for it.
+        write(joinpath(clone, "parser", "groups"), "parser/Small.gl\n")
+        write(joinpath(clone, "parser", "Small.gl"), "const PARSER_LIMIT = 7\n")
         fault = with_clone_server(clone) do store, round
             # The clone is ready when a round gives the code of the round before it.
             @test 2 <= round <= 3
             @test send_command(store, "branch", "x", "main") == (0, "{\"branch\": \"x\", \"program\": 1}\n")
             @test isfile(joinpath(store, "server", "source"))
+            @test read(joinpath(store, "server", "runtime-version"), String) == Giulia.compute_runtime_version()
             written_seed = joinpath(folder, "written-seed")
             code, answer = send_command(store, "write-seed", "server", written_seed)
             @test code == 0
@@ -21,7 +25,14 @@ load_helpers("CloneUse")
         end
         @test fault == ""
         # The store has its own server now, so a new start compiles nothing.
-        @test with_clone_server((store, round) -> (@test round == 1), clone) == ""
+        @test with_clone_server(clone) do store, round
+            @test round == 1
+            # The store has the files of the parser, and its program reads them for a merge. `ParseCodeTest` merges the whole parser.
+            names = ["parser/groups"; readlines(joinpath(clone, "parser", "groups"))]
+            @test all(name -> read(joinpath(store, name)) == read(joinpath(clone, name)), names)
+            code, answer = send_command(store, "merge", "giulia-parser", "x", "--only", "PARSER_LIMIT")
+            @test code == 0 && contains(answer, "PARSER_LIMIT")
+        end == ""
         # The script of the example makes an executable in the store of the clone, whose branch `main` is still empty.
         output = read(`sh $(joinpath(clone, "example", "hanoi.sh")) $clone 3`, String)
         @test endswith(output, """

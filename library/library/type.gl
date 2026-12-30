@@ -164,6 +164,10 @@ function isvalid₈₈₆₀(::Type{Char}, number::Int)::Bool
     return number >= 0 && number < 55296 || number > 57343 && number < 1114112
 end
 
+function isvalid₈₈₆₀(::Type{Char}, number::N)::Bool where {N<:Union{Int32,UInt32,UInt8}}
+    return isvalid(Char, Int(number))
+end
+
 # The distance from 1.0 to the next larger float.
 function eps₈₈₄₈()::Float64
     return 2.220446049250313e-16
@@ -180,4 +184,79 @@ end
 
 function floatmax₈₈₉₄(::Type{Float64})::Float64
     return 1.7976931348623157e308
+end
+
+# The type of the keys and the type of the values of a dictionary. A list has its places as keys, as in Julia.
+function keytype₉₄₄₀(::Type{D}) where {K, V, D<:AbstractDict{K,V}}
+    return K
+end
+
+function keytype₉₄₄₀(::Type{A}) where {T, A<:AbstractVector{T}}
+    return Int
+end
+
+function keytype₉₄₄₀(dictionary::D) where {K, V, D<:AbstractDict{K,V}}
+    return K
+end
+
+function keytype₉₄₄₀(items::A) where {T, A<:AbstractVector{T}}
+    return Int
+end
+
+function valtype₉₄₄₁(::Type{D}) where {K, V, D<:AbstractDict{K,V}}
+    return V
+end
+
+function valtype₉₄₄₁(::Type{A}) where {T, A<:AbstractVector{T}}
+    return T
+end
+
+function valtype₉₄₄₁(dictionary::D) where {K, V, D<:AbstractDict{K,V}}
+    return V
+end
+
+function valtype₉₄₄₁(items::A) where {T, A<:AbstractVector{T}}
+    return T
+end
+
+# The count of the dimensions of an array. A number and a character have none.
+function ndims₉₄₄₂(::Type{A})::Int where {T, A<:AbstractVector{T}}
+    return 1
+end
+
+function ndims₉₄₄₂(::Type{A})::Int where {T, A<:AbstractMatrix{T}}
+    return 2
+end
+
+function ndims₉₄₄₂(::Type{T})::Int where {T<:Union{Char,Number}}
+    return 0
+end
+
+function ndims₉₄₄₂(items::A)::Int where {T, A<:AbstractVector{T}}
+    return 1
+end
+
+function ndims₉₄₄₂(items::A)::Int where {T, A<:AbstractMatrix{T}}
+    return 2
+end
+
+function ndims₉₄₄₂(value::T)::Int where {T<:Union{Char,Number}}
+    return 0
+end
+
+# The bytes of a value of a number type or of `Char`.
+function sizeof₈₈₆₁(::Type{N})::Int where {N<:Union{Bool,Char,Float32,Float64,Int,Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}}
+    if N === Bool || N === Int8 || N === UInt8
+        return 1
+    elseif N === Int16 || N === UInt16
+        return 2
+    elseif N === Char || N === Float32 || N === Int32 || N === UInt32
+        return 4
+    end
+    return 8
+end
+
+# The bytes of a `Vector` with values of such a type.
+function sizeof₈₈₆₁(items::Vector{N})::Int where {N<:Union{Bool,Char,Float32,Float64,Int,Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}}
+    return length(items) * sizeof(N)
 end

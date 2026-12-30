@@ -201,6 +201,66 @@ const REPORT_PROGRAM = """
     end
     """
 
+# `make_large` takes one value of many bytes, and `make_pairs` takes many small ones. A round of `run_rounds` takes most of its bytes in `make_line`.
+const MEMORY_PROGRAM = """
+    abstract type Tree end
+    struct Leaf <: Tree
+        value::Int
+    end
+    struct Fork <: Tree
+        left::Tree
+        right::Tree
+    end
+    function make_tree(depth::Int)::Tree
+        if depth == 0
+            return Leaf(1)
+        end
+        return Fork(make_tree(depth - 1), make_tree(depth - 1))
+    end
+    function make_line(size::Int)
+        bytes = UInt8[]
+        for index in 1:size
+            push!(bytes, UInt8(97 + rem(index, 7)))
+        end
+        return String(copy(bytes))
+    end
+    function run_rounds(count::Int)
+        sum = 0
+        for round in 1:count
+            sum = sum + ncodeunits(make_line(1000))
+            if make_tree(4) isa Fork
+                sum = sum + 1
+            end
+        end
+        return sum
+    end
+    function test_few_values()
+        return run_rounds(3) == 3003
+    end
+    function test_many_values()
+        return run_rounds(20000) == 20020000
+    end
+    function test_no_value()
+        return 1 + 1 == 2
+    end
+    function run_fault()
+        numbers = [run_rounds(100)]
+        return numbers[2]
+    end
+    function run_long()
+        sum = 0
+        while sum >= 0
+            sum = sum + run_rounds(10)
+        end
+        return sum
+    end
+    function run_tasks()
+        first = @async return run_rounds(200)
+        second = @async return run_rounds(400)
+        return fetch(first)::Int + fetch(second)::Int
+    end
+    """
+
 @testset "the calls of a sample, the profile of a function" begin
     @testset "after each instruction, the list has the calls that wait" begin
         mktempdir() do folder
@@ -273,11 +333,43 @@ const REPORT_PROGRAM = """
                 @test only(read_numbers(answer, "runs")) > 1
                 @test !contains(answer, "\"end\"")
             end
+            send("branch", "memory", "main")
+            send("set", "memory"; input = MEMORY_PROGRAM)
+            profile_memory(name, options...) = last(send("profile", "memory", name, "--memory", options...))
+            @testset "a profile of the memory counts the bytes of the values, and gives the same answer again" begin
+                few, many = profile_memory("test_few_values"), profile_memory("test_many_values")
+                for (name, answer) in (("test_few_values", few), ("test_many_values", many))
+                    @test profile_memory(name) == answer
+                    @test only(read_numbers(answer, "unknown")) == 0
+                    @test contains(answer, "\"methods\": [{\"method\": \"make_line(Int)\", \"own\": ")
+                    @test contains(answer, "[{\"method\": \"make_line(Int)\", \"expression\": \"push!(bytes, UInt8(97 + index % 7))\"}, " *
+                                           "{\"method\": \"run_rounds(Int)\", \"expression\": \"make_line(1000)\"}, {\"method\": \"$name()\", ")
+                end
+                # In the short run, each value is a sample. So its shares are exact, and the other run must have the same ones with 1,000 samples.
+                bytes = only(read_numbers(few, "taken_bytes"))
+                @test bytes > 3 * 1000
+                @test only(read_numbers(many, "taken_bytes")) * 3 == bytes * 20000
+                @test 1000 <= only(read_numbers(many, "samples")) < 3000
+                @test maximum(abs.(read_numbers(few, "own") .- read_numbers(many, "own"))) <= 3
+                @test contains(profile_memory("test_no_value"), "\"samples\": 0, \"taken_bytes\": 0, \"unknown\": 0, \"methods\": [], \"calls\": []}")
+            end
+            @testset "a profile of the memory has the values of a run with another end, and of each task" begin
+                answer = profile_memory("run_fault")
+                @test contains(answer, "\"end\": {\"outcome\": \"stopped\", \"exception\": \"BoundsError\", ")
+                @test contains(answer, "\"methods\": [{\"method\": \"make_line(Int)\", ")
+                answer = profile_memory("run_long", "--time", "1")
+                @test contains(answer, "\"end\": {\"outcome\": \"time_over\"}, \"samples\": ")
+                @test contains(answer, "\"methods\": [{\"method\": \"make_line(Int)\", ")
+                answer = profile_memory("run_tasks", "--all")
+                @test only(read_numbers(answer, "unknown")) == 0
+                shares = [parse(Int, only(match(Regex("{\"method\": \"closure $number of run_tasks\\(\\)\\(\\)\", \"own\": \\d+, \"with_calls\": (\\d+)}"), answer).captures)) for number in 1:2]
+                @test shares == [33, 67]
+            end
             @testset "a wrong request" begin
                 @test profile("find_word") == "{\"error\": \"the branch main has no function find_word() without arguments\"}\n"
                 @test profile("find_word(String, String)") == "{\"error\": \"the branch main has no function find_word(String, String) without arguments\"}\n"
                 @test profile("run_broken") == "{\"error\": \"run_broken() has an error\"}\n"
-                for options in (("--time",), ("--time", "0"), ("--many",), ())
+                for options in (("--time",), ("--time", "0"), ("--many",), ("--memory", "--many"), ())
                     @test startswith(last(send("profile", "main", (isempty(options) ? () : ("test_report", options...))...)), "usage:")
                 end
             end

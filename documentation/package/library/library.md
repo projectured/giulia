@@ -12,38 +12,49 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | --- | --- | --- |
 | [library/text.gl](../../../library/library/text.gl) | `isempty`, `nextind`, `prevind`, `thisind`, `isascii` | [a text or a part of a text](#a-part-of-a-text) |
 | | `startswith`, `endswith`, `occursin` | a text or a part of a text, with one of them or with a `Char` |
+| | `first * second` | two of a text, a part of a text and a `Char`: a new text, as `string(first, second)` |
 | | `cmp` | two texts or parts of texts; the bytes decide the order |
 | | `join` | [each value with a loop](#texts-from-other-values), with no separator, with a text, a part or a `Char`, or with two texts, of which the second one stands before the last item |
-| | `repeat` | a text, a part of a text or a `Char` with an `Int` |
+| | `repeat` | a text, a part of a text or a `Char` with a whole number |
 | | `lowercase`, `uppercase`, `textwidth`, `uppercasefirst` | a text or a part of a text |
 | | `first`, `last` | a text or a part of a text, with no count for one character, or with the count of the characters |
 | | `lpad`, `rpad` | [a value that `print` writes](#texts-from-other-values) and the number of columns, with no pad, with a text or with a `Char` |
 | | `isvalid(text)`, `isvalid(text, place)`, `sizeof(text)` | a text or a part of a text: whether its bytes are UTF-8, whether a character starts at a place, and the count of its bytes |
 | [library/substring.gl](../../../library/library/substring.gl) | `split` | a text or a part of a text, alone or with a `Char` or a function for a character, with the keywords `limit` and `keepempty`. It gives a `Vector{SubString{String}}`. |
-| | `SubString(text, first, last)`, `SubString(text, first)`, `SubString(text)`, `String(part)`, `length`, `ncodeunits`, `codeunit`, `part[place]`, `==`, `isequal`, `isless`, `hash`, the loop, `print`, `show`, `write` and `Symbol(part)` | [a part of a text](#a-part-of-a-text) |
+| | `SubString(text, first, last)`, `SubString(text, first)`, `SubString(text)`, `String(part)`, `length`, `ncodeunits`, `codeunit`, `part[place]`, `==`, `isequal`, `isless`, `hash`, `*` with a text, a part or a `Char`, the loop, `print`, `show`, `write` and `Symbol(part)` | [a part of a text](#a-part-of-a-text) |
 | [library/trim.gl](../../../library/library/trim.gl) | `strip`, `lstrip`, `rstrip` | [a text or a part of a text](#the-ends-of-a-text-the-search-and-replace), alone, with a `Char`, with an array, a tuple or a set of characters, or with a function before it |
 | | `chop`, `chopprefix`, `chopsuffix` | a text or a part of a text; `chop` has the keywords `head` and `tail` |
 | | `chomp` | a text or a part of a text; it gives the text without one end of a line |
 | [library/codeunits.gl](../../../library/library/codeunits.gl) | `codeunits` | a text or a part of a text, as [a list of its bytes](#the-bytes-of-a-text) |
+| | `sizeof(units)` | the value of `codeunits` |
 | [library/eachsplit.gl](../../../library/library/eachsplit.gl) | `eachsplit` | the same values and keywords as `split`. The loop finds each part when it needs it. The value also goes into `first`, `collect`, `any` and `all`. |
 | | `pairs(text)` | the places and the characters of a text, for a loop |
 | [library/encoding.gl](../../../library/library/encoding.gl) | `bytes2hex`, `base64encode` | a list of bytes, for `base64encode` also a text. Julia has `base64encode` in the package `Base64`. |
 | | `escape_raw_string`, `shell_split` | a text, for `escape_raw_string` also the mark at its end. Julia does not export the two names. |
+| | `escape_string` | a text, which it writes as a program has it between its quotes. Julia also takes the characters to escape and three keywords. |
 | | `rsplit` | a text and a `Char`, with the keywords of `split` |
-| [library/search.gl](../../../library/library/search.gl) | `findfirst`, `findnext`, `findlast`, `findall` | a function, a `Char` or a text, and [the text](#the-ends-of-a-text-the-search-and-replace) where it looks. `findall` takes no `Char`, and with a text it has the keyword `overlap`. |
+| [library/search.gl](../../../library/library/search.gl) | `findfirst`, `findnext`, `findlast`, `findprev`, `findall` | a function, a `Char` or a text, and [the text](#the-ends-of-a-text-the-search-and-replace) where it looks. `findall` takes no `Char`, and with a text it has the keyword `overlap`. |
 | | `replace` | a text and one pair or more, with the keyword `count` |
 | | `split` | a text and another text that stands between the parts, with the same keywords |
 | | `filter`, `count` | a function for a character, and a text |
+| | `contains` | the text, and what `occursin` looks for in it |
+| | `contains(part)`, `startswith(start)`, `endswith(stop)` | a value, with which the function that it gives looks into each text, as in `filter(contains("a"), names)` |
 | [library/pattern.gl](../../../library/library/pattern.gl) | `Regex` | [the text of a regular expression](#regular-expressions), alone or with a text of flags, such as `"im"` |
 | [library/match.gl](../../../library/library/match.gl) | `match`, `eachmatch`, `occursin` | a `Regex` and a text or a part of a text, `match` also with a first place |
+| | `findfirst`, `findnext`, `findall`, `count`, `startswith`, `endswith`, `chopprefix`, `chopsuffix`, `split`, `eachsplit` | a `Regex` and [a text or a part of a text](#the-functions-for-texts-with-a-pattern), with the keywords that they have for a text |
 | | `found[1]`, `found["name"]`, `found[:name]`, `haskey`, `keys`, `length`, the loop with `iterate` | a `RegexMatch`, with the fields `match`, `captures`, `offset`, `offsets` and `regex` |
-| [library/character.gl](../../../library/library/character.gl) | `isdigit`, `isxdigit`, `isletter`, `isspace`, `isuppercase`, `islowercase`, `isascii`, `titlecase`, `lowercase`, `uppercase`, `textwidth`, `codepoint` | a `Char`; `isascii` also a text |
+| [library/replacement.gl](../../../library/library/replacement.gl) | `replace` | a text and one pair or more, of which some begin with a `Regex` |
+| | `SubstitutionString` | [a text that names the groups of a match](#the-functions-for-texts-with-a-pattern), such as `SubstitutionString("\\2, \\1")` |
+| | `unescape_string` | a text, alone or with the characters that keep their backslash |
+| [library/character.gl](../../../library/library/character.gl) | `isdigit`, `isxdigit`, `isletter`, `isspace`, `isuppercase`, `islowercase`, `isascii`, `titlecase`, `lowercase`, `uppercase`, `textwidth`, `codepoint`, `isprint` | a `Char`; `isascii` also a text |
 | | `isidentifier` | a text, a part of a text or a `Symbol`. Julia does not export it, so write `Base.isidentifier` there. |
+| [library/operator.gl](../../../library/library/operator.gl) | `isoperator` | a `Symbol` or a text: whether it is an operator of the parser of Julia. Julia does not export this name and the next one. |
+| | `operator_precedence` | a `Symbol`: 1 to 17 for an operator between two values, from `=` to `.`, and 0 for each other name |
 | [library/number.gl](../../../library/library/number.gl) | `max`, `min` | two or three values of the type `Int`, or of the type `Float64`, or one value of each type |
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64`; `clamp` also a `Float64` between two numbers of the type `Int`, and `mod` also one of each type |
 | | `floor`, `ceil` | `Float64` |
 | | `fld`, `cld`, `mod1`, `isodd`, `iseven`, `prevpow`, `divrem`, `ndigits` | `Int` |
-| | `isnan`, `isinf`, `isfinite`, `isinteger` | each number |
+| | `isnan`, `isinf`, `isfinite`, `isinteger`, `isone` | each number |
 | | `isapprox` | two values of the type `Float64`, `Int` or `Float32`, of which at least one is a `Float64` or both are an `Int`, with the keyword `atol`, and with a float also `rtol` and `nans` |
 | | `signbit`, `iszero`, `copysign`, `eps` | an `Int` or a `Float64`, `copysign` two floats, and `eps` a `Float64` |
 | | `abs2`, `mul_with_overflow` | a number, and two values of the type `Int`: their product, and whether it is too large for an `Int` |
@@ -57,7 +68,10 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `floor(Int, x)`, `ceil(Int, x)` | `Int`, or `Float64` |
 | | `eltype` | a type, or a value. A tuple and a pair are an error. |
 | | `eps`, `floatmin`, `floatmax` | the type `Float64`, for `eps` also nothing |
-| | `isvalid(Char, number)` | an `Int` |
+| | `isvalid(Char, number)` | an `Int`, an `Int32`, a `UInt32` or a `UInt8` |
+| | `keytype`, `valtype` | a dictionary or a list, or the type of one. The keys of a list are its places, so `keytype` gives `Int`. |
+| | `ndims` | a list, a matrix, a number or a `Char`, or the type of one |
+| | `sizeof(type)`, `sizeof(items)` | `Bool`, `Char`, and each type of a number: the count of its bytes; also for a `Vector` of such values |
 | [library/output.gl](../../../library/library/output.gl) | `take!` | an `IOBuffer` |
 | | `get` | an output, a key and the value for an output without the key |
 | | `sprint` | a function that takes an output and no, one or two values more, with the keywords `context` and `sizehint`. `context` is an output with keys, or `nothing`. |
@@ -65,24 +79,27 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/list.gl](../../../library/library/list.gl) | `size`, `length`, `firstindex`, `lastindex`, the loop with `iterate`, `collect`, `copy`, `==`, `isequal`, `hash` | [each list](#the-functions-for-each-list): a `Vector`, and an own type below `AbstractVector` |
 | | `firstindex`, `lastindex`, `collect` | a text or a part of a text |
 | | `lastindex` | a tuple |
-| [library/range.gl](../../../library/library/range.gl) | `first:last`, `first:step:last`, `UnitRange`, `StepRange`, `OneTo`, `step` | [the ranges](#the-ranges), with items of the type `Int` or `Char` |
-| | `eachindex(items)` | each list and each tuple |
+| [library/range.gl](../../../library/library/range.gl) | `first:last`, `first:step:last`, `UnitRange`, `StepRange`, `OneTo`, `step` | [the ranges](#the-ranges), with items of the type `Int` or `Char`, and `first:last` also of the type `Int32` |
+| [library/floatrange.gl](../../../library/library/floatrange.gl) | `first:last`, `first:step:last`, `StepRangeLen` | [a first value or a step of the type `Float64`](#the-ranges-of-float64), and the other values a `Float64` or an `Int` |
+| | `range` | the start, the stop, the step and the length, each an `Int` or a `Float64` |
+| [library/range.gl](../../../library/library/range.gl) | `eachindex(items)` | each list and each tuple, and a text or a part of a text |
 | | `items[range]` | each list, a text, and a part of a text |
 | | `items[places]` | each list, with a list of places of the type `Int` |
 | | `splice!` | a `Vector`, and a place or a range, alone or with the items that come there |
 | | `checkbounds` | each list or a text, and a place or a list of places; with `Bool` before them it gives an answer and throws nothing |
 | [library/array.gl](../../../library/library/array.gl) | `isempty` | each list |
 | | `item in items` | a value, and each list or a tuple, also one with names |
-| | `resize!`, `empty!`, `pushfirst!`, `insert!`, `popat!`, `reverse!`, `fill!`, `isassigned` | a `Vector`; `popat!` also with the value for a place that is not there |
+| | `resize!`, `empty!`, `pushfirst!`, `insert!`, `popat!`, `reverse!`, `fill!`, `isassigned` | a `Vector`; `popat!` also with the value for a place that is not there. `resize!` makes an array longer only when its items are bits, such as numbers. |
 | | `deleteat!` | a `Vector`, with a place, a range, a list of places, or a list of the type `Bool` |
 | | `vcat` | [two to four lists and items](#one-list-from-many-values) |
 | | `only` | a list or a tuple with one item, or a text with one character |
-| | `append!` | a `Vector`, with the items of a list or of a tuple |
-| | `append!` with two or three collections, `empty`, `copyto!` | a `Vector`; `empty` also takes a `Dict` |
+| | `append!`, `prepend!` | a `Vector`, with the items of one or more collections. A collection is each value that a `for` loop takes, also one of the program with an own `iterate`. A number and a character are a collection with one item |
+| | `empty`, `copyto!` | a `Vector`; `empty` also takes a `Dict` |
 | | `first(items, count)`, `last(items, count)`, `invperm` | each list |
 | [library/view.gl](../../../library/library/view.gl) | `view` | [a list and a list of places](#a-part-of-a-list-without-a-copy) of the type `Int` |
 | [library/flags.gl](../../../library/library/flags.gl) | `falses`, `trues` | a count. They give a [`BitVector`](#a-list-of-true-and-false), which `push!`, `fill!`, `copy` and `flags[place] = flag` take too. |
 | [library/iterator.gl](../../../library/library/iterator.gl) | `take`, `drop`, `flatten`, `countfrom`, `partition` | [a collection with a loop](#loops-over-another-collection), for `partition` a list. Julia has them in the module `Base.Iterators`. |
+| | `intersect` | two of [a set, a list and a tuple](#the-sets) |
 | [library/deepcopy.gl](../../../library/library/deepcopy.gl) | `deepcopy` | [a value with all that it holds](#a-copy-with-all-that-a-value-holds) |
 | | `fill` | a value and the number of the items |
 | | `zeros` | the number of the items, for `Float64`, or a type before it: `Float64`, `Int`, `Int32` or `UInt8` |
@@ -92,7 +109,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `any`, `all`, `count` | a function, and each list, a tuple or a text, for `any` and `all` also a tuple with names. A list of the type `Bool` needs no function. |
 | | `foreach` | a function and one or two collections with a loop |
 | | `findfirst`, `findlast` | a function and a list; `findfirst` also a list of the type `Bool` alone |
-| | `findnext` | a function, a list and the first place |
+| | `findnext`, `findprev` | a function, a list and the place where the search starts |
 | | `findall` | a function and a list, or a list of the type `Bool` |
 | | `filter`, `filter!` | a function and a list, for `filter!` a `Vector` |
 | | `argmax` | a function and a list or a tuple |
@@ -106,10 +123,13 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `identity` | each value |
 | [library/fold.gl](../../../library/library/fold.gl) | `foldl`, `foldr`, `reduce` | a function of two values and [a list or a tuple](#one-list-from-many-values), with the keyword `init` |
 | [library/sum.gl](../../../library/library/sum.gl) | `sum` | a list or a tuple, or a function and a list. A call with a list has the keyword `init`. |
+| | `prod` | a list of whole numbers, or a tuple of numbers. Small whole numbers get more bits, as in Julia. A list of floats is not there, because the order of the products of Julia depends on the processor. |
 | [library/conversion.gl](../../../library/library/conversion.gl) | `String` | a symbol, or a `Vector{Char}`. The `String` of a text and of `copy(bytes)` is a part of the language. |
+| | `oftype` | two values: the second one in the type of the first one |
+| | `unsigned` | a whole number, or a type of whole numbers: the same bits in the type without a sign |
 | [library/some.gl](../../../library/library/some.gl) | `something` | one to four values, of which it gives the first one that is not `nothing` |
 | | `Some(value)` | a value that is there also when it is `nothing` |
-| [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, the loop with `iterate`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
+| [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `first(pair)`, `last(pair)`, the loop with `iterate`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
 | [library/order.gl](../../../library/library/order.gl) | `sort!`, `sort`, `sortperm`, `issorted` | [a list](#the-order-of-values), for `sort!` a `Vector`, with the keywords `lt`, `by` and `rev` |
 | | `searchsortedfirst`, `searchsortedlast` | a list in this order and a value, with the same keywords |
 | | `cmp` | two values |
@@ -117,11 +137,14 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `unique`, `unique!` | a list, for `unique!` a `Vector`; `unique` also with a function before the list |
 | | `allunique`, `issubset` | one value with a loop, for `issubset` two of them |
 | | `union`, `union!`, `setdiff`, `setdiff!`, `symdiff`, `intersect`, `intersect!`, `filter`, `filter!` | one set and another one; `union!`, `union`, `setdiff!`, `setdiff` and `symdiff` also take an array |
-| [library/dictionary.gl](../../../library/library/dictionary.gl) | `Dict{K,V}()`, `Dict(pairs)`, `Dict(a => b, c => d)`, `IdDict{K,V}()`, `dictionary[key]`, `dictionary[key] = value`, `haskey` and `keys` also of a tuple with names, `get`, `get!`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `==`, `copy`, `collect` | [a dictionary](#the-dictionaries) |
+| [library/dictionary.gl](../../../library/library/dictionary.gl) | `Dict{K,V}()`, `Dict(pairs)`, `Dict(a => b, c => d)`, `IdDict{K,V}()`, `dictionary[key]`, `dictionary[key] = value`, `haskey` and `keys` also of a tuple with names, `get`, `getkey` of a `Dict`, `get!`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `==`, `copy`, `collect` | [a dictionary](#the-dictionaries) |
 | | `keys`, `values`, `merge`, `merge!`, `filter`, `filter!` | a dictionary, or two of them; `merge` also takes one or more tuples with names |
 | | `get!(Type, dictionary, key)` | the type of the value that comes into the dictionary when the key has none |
 | [library/reference.gl](../../../library/library/reference.gl) | `Ref(value)`, `Ref{T}(value)`, `Ref{T}()`, `reference[]`, `reference[] = value` | an object that holds one value, also [for a call of C](#ref) |
 | | `number[]` | each number, which is [a value with one place](#a-value-without-a-place) |
+| [library/log.gl](../../../library/library/log.gl) | `log_message`, `with_logger`, `global_logger`, `current_logger`, `make_log_place` | [a line of the log](#the-log), and the logger that takes it. Julia has `@info` and `@warn` in the place of `log_message`. |
+| | `ConsoleLogger`, `SimpleLogger`, `NullLogger`, `AbstractLogger`, `LogLevel` with `Debug`, `Info`, `Warn`, `Error`, `BelowMinLevel` and `AboveMaxLevel` | the loggers and the levels of `Base.CoreLogging` |
+| | `min_enabled_level`, `shouldlog`, `handle_message`, `catch_exceptions` | the functions that a logger of a program extends |
 | [library/exception.gl](../../../library/library/exception.gl) | `CapturedException(exception, calls)` | an exception and the value of `catch_backtrace()`, to throw it later |
 | [library/clock.gl](../../../library/library/clock.gl) | `strftime`, `TmStruct` | [the time of the machine as a text](#the-time-as-a-text), from the seconds of `time()` or from a `TmStruct`. Julia has them in the module `Base.Libc`. |
 | [library/task.gl](../../../library/library/task.gl) | `istaskdone`, `istaskfailed` | a `Task` |
@@ -132,25 +155,38 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `timedwait(test, timeout; pollint)` | a wait for a function that gives `true` |
 | [library/channel.gl](../../../library/library/channel.gl) | `Channel(size)`, `Channel()` | a line of values from task to task, the `Channel{Any}` of Julia, with `wait` and `fetch` |
 | | `put!`, `take!`, `isready`, `isempty`, `isopen`, `close`, `bind` | a `Channel` |
+| [library/asyncmap.gl](../../../library/library/asyncmap.gl) | `asyncmap(f, items; ntasks)` | [a function and a list](#a-list-in-many-tasks) |
 
 | [library/path.gl](../../../library/library/path.gl) | `joinpath` | two to six names, or a `Vector{String}` |
 | | `dirname`, `basename`, `splitdir`, `splitext`, `splitpath`, `normpath`, `isabspath`, `isdirpath` | the name of a file or a folder |
+| | `path_separator` | the text `"/"`, which Julia has as `Base.Filesystem.path_separator` |
 | [library/file.gl](../../../library/library/file.gl) | `isfile`, `isdir`, `islink`, `ispath`, `filesize`, `filemode`, `mtime`, `ctime`, `stat`, `lstat`, `samefile` | a path, or a `StatStruct` that `stat` gives |
 | | `readdir`, `walkdir`, `realpath`, `readlink`, `pwd`, `abspath`, `relpath` | a path |
 | | `read(path)`, `read(path, String)`, `readlines`, `eachline`, `write(path, text)`, `write(path, bytes)` | a whole file |
 | | `mkdir`, `mkpath`, `rm`, `cp`, `mv`, `rename`, `touch`, `chmod`, `symlink` | the changes of files and folders, with the keywords of Julia |
 | | `tempdir`, `tempname`, `mktempdir` | a file or a folder that nobody needs later |
+| | `strerror` | the number of an error of the system, which gives its text. Julia has it as `Libc.strerror`. |
 | [library/stream.gl](../../../library/library/stream.gl) | `open(path, mode)`, `open(path; read, write, create, truncate, append)`, also with a function first, `close`, `isopen`, `isreadable`, `iswritable`, `flush` | a file that stays open, an `IOStream` |
-| | `eof`, `peek`, `read(file)`, `read(file, count)`, `read(file, String)`, `readline`, `readlines`, `eachline`, `readuntil` | its bytes from the position on |
+| | `eof`, `peek`, `read(file)`, `read(file, count)`, `read(file, String)`, `read(file, UInt8)`, `read(file, Int32)`, `readline`, `readlines`, `eachline`, `readuntil` | its bytes from the position on |
 | | `write` of a text, a byte or bytes, `print(file, …)`, `println(file, …)` | what goes into it |
 | | `position`, `seek`, `seekstart`, `seekend`, `skip`, `mark`, `reset`, `unmark`, `ismarked`, `filesize`, `truncate` | its position and its size |
+| | `eof`, `peek`, each `read`, `readline`, `readlines`, `eachline`, `readuntil`, `position`, `seek`, `seekstart`, `seekend`, `skip`, `isreadable`, `iswritable` | an `IOBuffer` ([below](#the-reads-of-a-buffer)) |
+| [library/write.gl](../../../library/library/write.gl) | `write(stream, 'c')`, `write(stream, first, second, others...)` | a character, and several values in one call, for each `IO`: a file, a process, `stdout`, `stderr`, `devnull`, an `IOBuffer`, an `IOContext` and an own type |
+| | `write(stream, number)`, `write(stream, :name)`, `write(stream, numbers)` | a number, a `Bool`, a symbol, and a `Vector` of numbers ([below](#the-writes-of-other-values)) |
 | [library/standard.gl](../../../library/library/standard.gl) | `stdout`, `stderr`, `devnull` with `write`, `print`, `println`, `show`, `flush` | the output of the process |
+| | `atexit`, `exit` | [the end of a program](#the-end-of-a-program) |
 | | `stdin` with `eof`, `peek`, `read`, `readline`, `readlines`, `eachline`, `readuntil`, `readavailable`, `bytesavailable`; `readline()`, `readlines()`, `eachline()` | the input of the process |
-| [library/command.gl](../../../library/library/command.gl) | `Cmd` with the keywords `dir`, `env`, `ignorestatus` and `detach`, `ignorestatus`, `detach`, `setenv`, `addenv` | a command, and an environment as a `Vector{String}` with texts such as `A=1` |
+| [library/command.gl](../../../library/library/command.gl) | `Cmd` with the keywords `dir`, `env`, `ignorestatus` and `detach`, `ignorestatus`, `detach`, `setenv`, `addenv` | a command, and an environment: a `Vector{String}` with texts such as `A=1`, a `Dict`, or pairs such as `"A" => 1` |
+| | `shell_escape(words...; special)` | [no word, one or more](#commands-and-programs), each a text or a part of a text |
 | [library/process.gl](../../../library/library/process.gl) | `pipeline` with the keywords `stdin`, `stdout`, `stderr` and `append`, `run`, `open`, `success`, `read`, `readchomp`, `readlines`, `eachline` | a command, or commands that are connected |
 | | `wait`, `kill`, `getpid`, `process_running`, `process_exited`, `process_signaled`, and each read and write of a stream | a `Process` or a `ProcessChain` |
-| | `Pipe()`, `closewrite`, `RawFD` | a stream between two programs, and the number of an open file |
-| [library/environment.gl](../../../library/library/environment.gl) | `ENV` with `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `delete!`, `keys`; `homedir`, `getpid` | the environment of the process |
+| | `RawFD` | the number of an open file |
+| | `which`, `isexecutable` | the name of a program, and a path |
+| [library/pipe.gl](../../../library/library/pipe.gl) | `Pipe()`, `closewrite`, `readavailable`, `bytesavailable`, and each read and write of a stream | a stream between two programs, and one end of it or of a connection |
+| [library/address.gl](../../../library/library/address.gl) | `IPv4`, `IPv6`, `InetAddr`, `localhost`, `string`, `isless` | an address of a computer |
+| [library/socket.gl](../../../library/library/socket.gl) | `listen`, `listenany`, `accept`, `connect`, `getsockname`, `getpeername`, `getaddrinfo`, `getalladdrinfo`, `nagle`, `quickack` | a server and a connection, at an address with a port or at a path |
+| [library/monitor.gl](../../../library/library/monitor.gl) | `FolderMonitor` with `wait`, `take!`, `isopen` and `close`; `FileEvent` with `\|`; `make_watch_place` | the changes of a folder or of a file |
+| [library/environment.gl](../../../library/library/environment.gl) | `ENV` with `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `delete!`, `keys`; `withenv`, `homedir`, `expanduser`, `username`, `getpid`, `count_processors` | the environment of the process |
 
 The other functions of the files, such as `append_bytes!` and `throw_bounds_error`, are parts of these. Julia has no function with their names.
 
@@ -165,7 +201,7 @@ bytes. A part is equal to a text with the same characters, and both have one has
 - **`first(part, n)`, `last(part, n)`, `part[a:b]`, `strip` and `chop` give a part.** The same call with a `String` gives a `String` for the first three. Each other function gives a `String`, as in Julia.
 - **Which functions copy:** `startswith`, `endswith`, `==`, `cmp`, `nextind`, `isempty`, `isascii`, `split` and `part[a:b]` read the bytes in their place. `occursin`, `lowercase`, `uppercase`, `lpad`, `rpad` and the functions for files
   make a `String` first.
-- **`parse` and `tryparse` take no part.** They belong to the language and not to the library, so write `parse(Int, String(part))`. The same is so for `part * text`, `codeunits(part)` and `eachindex(part)`, and for the functions that change
+- **`parse` and `tryparse` take no part.** They belong to the language and not to the library, so write `parse(Int, String(part))`. The same is so for `part * text` and `codeunits(part)`, and for the functions that change
   files, such as `mkpath`, `cp` and `rm`, and for `walkdir`, `relpath`, `samefile`, `filemode` and `ctime`.
 - **An own function takes both** with `text::AbstractString`, because `SubString{String}` is below `AbstractString`.
 
@@ -182,12 +218,15 @@ end
 ```
 
 - **Each of these functions takes a `String` and a part of a text,** also when only the run knows the type. `strip`, `chop` and the others of their group give a part and copy nothing. A result without a character has the place 0, as in Julia.
-- **A search gives places in its own text:** the byte where the character starts, or a range from the first character to the last one. A search in a part of a text copies the part first.
+- **A search gives places in its own text:** the byte where the character starts, or a range from the first character to the last one. `findfirst`, `findnext` and `findall` copy a part of a text first.
+- **`findprev(wanted, text, place)` looks from a place to the start,** and what it finds stands at `place` or before it. The place 0 and the place behind the last byte give `nothing`. A function as `wanted` throws a `StringIndexError` at a place
+  inside of a character, and `findnext` does this for each `wanted` with one character or more. For a `Char` or a text, `findprev` counts the character that has the byte at `place`, as in Julia: `findprev('é', "é", 2)` is 1.
 - **A pattern with one character is found as a character.** A longer pattern is found by its bytes, also in the middle of a character, as in Julia.
 - **`replace(text, a => b, c => d)`** goes through the text one time. At each place the first pair that fits counts. A pattern is a text, a `Char`, a function for a character, or an array, a tuple or a set of characters. What stands behind the
   `=>` is a value that `print` writes, or a function that gets the part, or the character when the pattern is for a character.
 - **`strip(text, "ab")` is an error of the edit,** because Julia throws an `ArgumentError` there. Write `strip(text, ('a', 'b'))`.
-- **What is missing:** `replace`, `split`, `findfirst` and the others with a `Regex` ([regular expressions](#regular-expressions)); `findprev`; `replace` for a list; `replace(output, text, pairs...)`; `chopprefix` and `chopsuffix` with a `Char`.
+- **A `Regex` can stand in the place of the text that these functions look for** ([regular expressions](#the-functions-for-texts-with-a-pattern)).
+- **What is missing:** `replace` for a list; `replace(output, text, pairs...)`; `chopprefix` and `chopsuffix` with a `Char`.
 
 ## Regular expressions
 
@@ -204,12 +243,31 @@ end
 ```
 
 - **`Regex(text, flags)` reads a pattern with the rules of Julia,** which has them from the C library PCRE2. The flags are `i`, `m`, `s` and `x`. A wrong pattern throws an `ErrorException` with the text and the offset of Julia.
-- **There is no literal `r"…"` yet,** and `replace`, `split`, `findfirst` and the others take no pattern yet. [The plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#the-design-of-the-regular-expressions-part-45) has both. Until then, make a pattern one time and keep it in a
+- **There is no literal `r"…"` yet,** and no `s"…"`. [The plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#the-design-of-the-regular-expressions-part-45) has both. Until then, make a pattern one time and keep it in a
   field or a variable, because each `Regex(text)` reads the text again.
-- **A group can be `nothing`,** so the compiler takes `parse(Int, found[2])`, `"$(found[1])"` and `found[1] * "x"` only after a test for `nothing` or with `::SubString{String}`. `String(found[1])`, `isempty(found[1])`, `length`, `strip`, `split`, `==` and `something(found[1], "")` need no test.
+- **A group can be `nothing`,** and it is a part of a text, so `parse`, `tryparse` and an array of texts need `String(found[2])`, as in `parse(Int, String(found[2]))`. It throws a `MethodError` for a group without a match, as Julia does for `parse(Int, found[2])`. `"$(found[1])"` and `string(found[1])` have the text `nothing` for such a group, as in Julia. `isempty(found[1])`, `length`, `strip`, `split`, `==` and `something(found[1], "")` need no test.
 - **The library has an engine of its own** ([decision 270](../../design/architecture-decisions.md#270-regular-expressions-have-an-own-engine-and-a-literal-has-machine-code-of-its-own)). `library/pattern.gl` reads a pattern into a tree and writes steps from it. `library/match.gl` goes through the steps. It keeps the
   ways that are left in an array, so a long text needs no deep stack.
 - **A search first looks for its first character.** The pattern knows which bytes a match can start with, and a text that each match has. So a long text without a match needs few steps.
+
+### The functions for texts with a pattern
+
+```julia
+replace("Ada Lovelace", Regex("(\\w+) (\\w+)") => SubstitutionString("\\2, \\1"))     # "Lovelace, Ada"
+replace("a  b", Regex("\\s+") => " ", 'a' => "A")                                    # "A b"
+split("a, b;c", Regex("[,;]\\s*"))                                                  # ["a", "b", "c"]
+findall(Regex("[0-9]+"), "a1b22")                                                  # [2:2, 4:5]
+startswith("name = 1", Regex("\\w+ ="))                                             # true
+chopsuffix("photo.jpg", Regex("\\.\\w+"))                                           # "photo"
+```
+
+- **`SubstitutionString` names the groups of the match:** `\1` by its number, `\g<name>` by its name, and `\0` for the whole match. `\\` is a backslash, and `\n` and the other escape sequences work too. In a text of the program, each backslash needs a
+  second one. A wrong text throws the error of Julia, `Bad replacement string: …`.
+- **A function after `=>` gets the text of the match,** and not the groups.
+- **`replace`, `findall` and `split` make no `RegexMatch`.** One search goes through the whole text, so a match costs only its own steps. `eachsplit` starts a search for each part.
+- **`startswith` and `chopprefix` look only at the start,** so the pattern needs no `^`. `endswith` and `chopsuffix` take the first match that ends at the end of the text.
+
+### Forms and results that differ from Julia
 
 **A form that the library does not have is an error,** for example ``Giulia has no `\K` in a pattern``, and never a wrong result:
 
@@ -228,11 +286,14 @@ end
 
 | Case | Julia | Giulia |
 | --- | --- | --- |
-| a pattern with very many ways, such as `(\w*?)*-b` in a long word | a result or an error, as PCRE2 counts its steps | the same error, `PCRE.exec error: match limit exceeded`, after 10,000,000 own steps |
+| a pattern with very many ways, such as `(\w*?)*-b` in a long word | a result or the error `PCRE.exec error: match limit exceeded`, as PCRE2 counts its steps | a result or the same error, after 10,000,000 own steps, so only one of the two can have the error |
 | `(a\|b)+c` in a text with some 100,000 characters | the error `JIT stack limit reached` | the match |
 | `(ab\|b)\w{2}` in `xbcd` | `nothing`, a fault in the machine code of PCRE2 10.49 | the match `bcd` |
 | `.+\R` in `"ab\r"` | `nothing`, because PCRE2 thinks that `.` and `\R` have no character in common | the match |
 | `eachmatch` in a text with bytes that belong to no character, after an empty match | goes on behind the next wrong byte | gives also the matches before it |
+| `startswith`, `endswith`, `chopprefix` and `chopsuffix` with a pattern, in a text with bytes that belong to no character | the text also starts behind such a byte, and also ends before it | the text has one start and one end |
+| `findnext` or `match` from a place inside of a character | can lose the next matches | gives the first match after this character |
+| `findnext` with a pattern from a place before the text | an `InexactError` | the error `PCRE.exec error: bad offset value` |
 | a pattern with two faults, such as `[\w-\y]` | the error names one of them | the error can name the other one |
 
 ## Texts from other values
@@ -257,6 +318,9 @@ constants of `library/character.gl`, which are texts of 27 KB together. Two of t
 
 `library/pattern.gl` has two tables of its own with 14 KB, for `\w`, `\d`, `\s`, `[[:upper:]]` and the flag `i`. PCRE2 in Julia has an older Unicode than Julia itself. So `\w` does not know 12,500 letters that `isletter` knows, and with the flag `i` the letter `Σ` is
 equal to `σ` and `ς`. The same script writes these tables from the answers of the regular expressions of Julia.
+
+`library/operator.gl` has a table of 1.6 KB with the class of each operator of one character that is not ASCII, which the script takes from `Base.operator_precedence`. Whether a name is an operator needs no table: the text of a symbol, such as `:+`, comes from
+[the operators that the run process and the compiler know](../../../THIRD-PARTY.md). `isprint` needs none either, because `repr` of a character writes with a `\` what `isprint` of Julia refuses.
 
 - **Why no C library:** each machine and each executable would need utf8proc, and another version of it knows other characters. So a result would depend on the machine
   ([decision 56](../../design/architecture-decisions.md#56-the-library-is-our-own-code-and-only-its-hard-parts-are-copies)).
@@ -305,23 +369,28 @@ into the list is an error. Two such lists are `===` when their texts are. Julia 
 
 ## A copy with all that a value holds
 
-`deepcopy(value)` copies arrays, dictionaries, sets, pairs and tuples with all values in them. A value that stands at two places of the old value is also one value in the copy, and a value that holds itself has a copy that holds itself.
-
-**A struct of the program needs a method.** The language can not read the fields of a type that the library does not know and make a new value of it. So `deepcopy` of such a struct throws a `MethodError` for `deepcopy_internal`, also when
-the struct can not change. It never gives the same value back. The method that the program writes is the one of Julia:
+`deepcopy(value)` copies arrays, dictionaries, sets, tuples and structs with all values in them. A value that stands at two places of the old value is also one value in the copy, and a value that holds itself has a copy that holds itself.
 
 ```julia
-function deepcopy_internal(value::Thing, copies::IdDict)
-    if haskey(copies, value)
-        return copies[value]::Thing
-    end
-    result = Thing(deepcopy_internal(value.items, copies), value.size)
-    copies[value] = result
-    return result
+mutable struct Ring
+    name::String
+    next::Union{Nothing,Ring}
 end
+
+ring = Ring("a", nothing)
+ring.next = ring
+deepcopy(ring).next === ring                 # false: the copy holds itself
 ```
 
-The part with `copies` is only for a `mutable struct`. In Julia, the program writes `Base.deepcopy_internal`.
+- **A struct needs no method.** The copy has the type of the value and a copy of each field, and no constructor runs, as in Julia. So a value that a constructor would refuse now also has a copy. A field without a value has none in the copy.
+- **A program can write a method for its own struct,** as in Julia: `deepcopy_internal(value::Thing, copies::IdDict)`, for example to share a field between the old value and the copy. The method asks `copies` first and puts the new value into it when the struct can change.
+  A result of another type than the value is a `TypeError` where the value stands in a field or in an array.
+- **What can not change stays the same value:** a text, a symbol, a type, a function without variables, and also a `Task` and a `Regex`. A closure gets a copy of each variable that it uses.
+- **The copy of a `ReentrantLock` is free,** and no task waits for the copy of a `Base.Condition`.
+- **An own method can meet a copy that has not all its fields yet,** when the values hold each other in a circle. In Julia, a read of such a field throws an `UndefRefError`. Here it can end the run.
+- **What the language does not show as fields ends the run,** such as an `IOBuffer`.
+
+[Decision 303](../../design/architecture-decisions.md#303-deepcopy-copies-the-fields-of-a-struct-without-its-constructor) says how the library makes such a value.
 
 ## The time as a text
 
@@ -337,6 +406,7 @@ exponent from -4,096 to 24,576 it multiplies, and for each other one it computes
 - **Each `muladd` of Julia is an `fma` here.** Julia lets the compiler join a multiplication and an addition into one operation, and its compiler does this on each processor that has it. So `x ^ y` has the bits of
   Julia there, and the library has the same bits on each processor. Without the join, 51 of 40,000,000 random powers have another last bit.
 - **`fma` is the function of the C library,** as `fmod` in `mod`. It is exact on each processor. An executable needs `libm.so.6` only when its program calls one of the two.
+- **`x ^ 2.0` and `x ^ 2` can differ in the last bit,** as in Julia: `x ^ 2` is `x * x`, and `x ^ 2.0` also adds the error of the product. This is so only for results near the smallest numbers, below about 4e-292.
 - **A negative base with an exponent that is not whole** throws the `DomainError` of Julia.
 - **The time:** one power in a loop with 10,000,000 different bases needed 82 ns, and 17 ns in Julia. It calls `fma` 21 times and reads 39 digits of the tables.
 
@@ -369,7 +439,9 @@ end
   in no array and in no tuple. The language has no `missing`, so the answer is always a `Bool`. The type of `item` can be open too.
 - **`sort!` keeps the places of two items that are equal in the order,** also with `rev = true`, as in Julia. How often it calls `lt` and `by` differs from Julia.
 - **An argument with a type makes a closure faster:** `any((entry::Entry) -> entry.place > 3, entries)` takes no measurable time beside the loop. Without the type, each item gets a box.
-- **What is missing:** `resize!` to a longer array, which is an `ErrorException`; `in(items)`, which the compiler refuses; `checkbounds` with two places or with a list of the type `Bool`; and `any`, `foreach`, `findfirst` and `argmax` for a range, a set or a dictionary. For a tuple, only `in`, `any` and `all` are there.
+- **`resize!` to a longer array gives each new place the value 0,** where Julia gives any bits: `resize!([7], 3)` is `[7, 0, 0]`. For a `Bool` this is `false`, and for a `Char` it is the character 0. The items must be bits, such as numbers.
+- **`resize!` to a shorter array also removes places without an item,** as in Julia, such as the end of `Vector{Any}(undef, 16)`.
+- **What is missing:** `resize!` to a longer array of texts, structs or open values, which is an `ErrorException`; `resize!` of an array that has no item at all and whose type has no `nothing`, such as `Vector{String}(undef, 3)`, which is an `UndefRefError`; `in(items)`, which the compiler refuses; `checkbounds` with two places or with a list of the type `Bool`; and `any`, `foreach`, `findfirst` and `argmax` for a range, a set or a dictionary. For a tuple, only `in`, `any` and `all` are there.
 
 ## The functions for each list
 
@@ -421,8 +493,33 @@ end
 - **`items[[1, 3, 3]]` makes a new array** with the items at these places, which can stand there two times and in each order. It first looks at all places, and a place outside of the list throws a `BoundsError` with the list of the places, as in Julia.
 - **`text[end:-1:1]` and `(1, "a", 2.5)[2:end]`** read each place of the range. The tuple with these parts has the type `Tuple`, because only the run knows how many parts it has.
 - **A loop over `first:last` with two values of the type `Int` makes no range,** and so does a loop over `eachindex` of an array. A loop over a range in a variable calls `iterate`.
-- **What is missing:** ranges of other numbers, such as `0x01:0x03` and `1.0:0.5:3.0`, `eachindex` of a text, `range(first, last; length = 5)`,
+- **`first:last` with two values of the type `Int32`** is a `UnitRange{Int32}`. Its length and its places are of the type `Int`, as in Julia. `reverse` and a part of it give an array with the same items, where Julia gives a range.
+- **`eachindex(text)`** gives the places where the characters of the text start, for a loop, `collect`, `length`, `first` and `last`.
+- **`range`** takes the start, the stop, the step and the length: `range(3; length = 4)`, `range(3, 10; step = 2)`, `range(3; step = 2, length = 4)` and `range(; stop = 8, length = 3)`. Its result has the type of Julia. The type of the
+  call is a `Union` of the possible ranges, because the keywords decide it. `range(1, 10; length = 4)` has items of the type `Float64`, as in Julia, also for whole numbers.
+- **What is missing:** ranges of other numbers, such as `0x01:0x03`, a step for `Int32`, `range` for other types than `Int` and `Float64`,
   `items[range] = others`, an array or an own list as the index of a tuple or of a text, an array of the type `Bool` as an index, and `view`. When only the run knows the types, such an index ends the run, and no `catch` takes this end.
+
+## The ranges of `Float64`
+
+`0.1:0.1:0.3` and `range(0, 1; length = 5)` are a `StepRangeLen` in the group `library/floatrange.gl`. It has the names, the fields and the prints of Julia, and each item has the bits of Julia:
+
+```julia
+function place_marks(first::Float64, last::Float64)::Vector{Float64}
+    marks = range(first, last; length = 5)      # a StepRangeLen{Float64,Base.TwicePrecision{Float64},Base.TwicePrecision{Float64},Int64} in Julia
+    return [mark * 2 for mark in marks]
+end
+```
+
+- **An item is not `first + place * step` in numbers of the type `Float64`.** The third item of `0.1:0.1:0.3` is then 0.30000000000000004. Julia holds one item and the step with twice the precision, in a `TwicePrecision` with the fields `hi` and
+  `lo`, and the item is the nearest `Float64` of the exact sum: 0.3.
+- **The start and the step become quotients of small whole numbers** where such quotients exist, so 0.1 is 1 / 10. `range(first, last; length)` with whole numbers uses their exact quotient, for which it counts with 128 bits. The language has no
+  such number, so three functions of the group count with two numbers of the type `UInt64`.
+- **`1:2.5` and `1:2:7.5` have no method,** and Julia has them. Write `1.0:2.5`. So `1:count` with a `count` of an open type stays a range of the type `Int` ([the reason](../compiler/language.md#limits-of-today)).
+- **`sum`, `in`, `==`, `reverse`, `step`, `first`, `last` and `items[2:5]`** have the results of Julia too. `sum` of such a range is the exact sum, and not the sum of its items one after the other.
+- **An item needs a call:** 13 ns in a loop and 11 ns for `items[place]`, where Julia needs 3 ns, because Julia puts the code of the item into the loop. `collect(items)` makes an array for a loop that runs many times.
+- **`sort`, `unique` and `view` of such a range** give an array or a list with the same items. Julia gives a range for each of the three.
+- **What is missing:** `Float32` and `Float16`, `LinRange`, `logrange`, `range + range`, `map` and `extrema` of such a range, and the item type that `StepRangeLen{Float32}(…)` gives.
 
 ## The sum, the smallest item and the places
 
@@ -489,18 +586,45 @@ end
   tuple of an open type, the run selects the method and each comparison, and the call needs 90 to 120 ns.
 - **`any` and `all` stop at the first item that gives the answer,** and a test that gives no `Bool` throws a `TypeError`, as in Julia.
 - **`append!` changes nothing when an item of a tuple does not fit** the type of the array. When an item of an array does not fit, the items before it stay in the array. Both are as in Julia.
+- **`prepend!` reads the whole collection before the first change,** so `prepend!(items, items)` works. It then puts the items in from the last to the first. When an item does not fit, the items behind it
+  stay in the array, and an item of a tuple that does not fit changes nothing. Both are as in Julia.
 - **`filter!`, `append!` and `pushfirst!` change the array while they read it** in the order of Julia, so a test that throws, `append!(items, items)` and a loop that reads the array give what Julia gives.
 - **`==(x)` gives a `Fix2`,** as in Julia: a struct with the function `f` and the second value `x`, and `test isa Function` is `true` for it. A call needs 1 ns. The five other comparisons and `isequal` do the same.
+  `Fix1(f, x)` holds the first value of the call. A program writes both names without `Base`, and `test isa Fix2` asks for the type.
 - **`prevpow` counts with whole numbers.** Julia uses a logarithm for each base but 2, so `prevpow(8, typemax(Int))` is negative there. The one of the library gives the right power, 8^20.
 - **`something(value, other)` gives a value of the type `Any`** when the type of `value` is a union or open, because the run selects the method. Write the type where the code after it needs it:
   `something(role.weight, 400)::Int`.
 
 What differs from Julia, and what is missing:
 
-- **`pushfirst!` moves each item by one place,** so its time grows with the length of the array. Julia keeps free places before the first item. For many items, use `push!` and `reverse`.
+- **`pushfirst!` moves each item by one place** for each call, so its time grows with the length of the array. Julia keeps free places before the first item. For many items, use `push!` and `reverse`.
 - **`append!` of an array that has a place without a value** throws an `UndefRefError`. Julia copies the place.
-- **Missing:** `first` and `last` of an array with a count, `append!` with more than one collection, `pushfirst!` with more than one item, `something` with more than four values, and all these functions for a
+- **Missing:** `push!` of an array with more than one item, `something` with more than four values, and all these functions but `append!` and `prepend!` for a
   range, a set or a dictionary.
+
+## The methods of `convert`
+
+A place with a type calls [`convert`](../compiler/language.md#an-own-method-of-convert) for a value that has another type. The library has the methods of Julia for its own types. So a field `sizes::Vector{Float64}`
+takes `[1, 2]`, and a field `names::Dict{String,Any}` takes a `Dict{String,Int}`. The call `convert(Vector{Float64}, [1, 2])` gives the same value.
+
+| The type of the place | Takes | The new value |
+| --- | --- | --- |
+| `Vector{T}` | each other list | a new array. Each item changes into `T`. |
+| `AbstractVector{T}` | a list with another type of items | a new `Vector{T}` |
+| `UnitRange{Int}` | `Base.OneTo(3)` | `1:3` |
+| `StepRange{Int,Int}` | `1:3` and `Base.OneTo(3)` | `1:1:3` |
+| `Dict{K,V}`, `IdDict{K,V}` | each other dictionary | a new dictionary. Two keys that become equal throw an error, as in Julia. |
+| `Set{T}`, `IdSet{T}` | each other set | a new set |
+| `Pair{A,B}`, `Some{T}` | another pair, another `Some` | a value whose parts change into the types of the place |
+| `Tuple{A,B}`, `Tuple{A,B,C}` | a tuple with as many parts | a tuple whose parts change |
+| `String` | a `SubString{String}` | a copy of the bytes |
+| `SubString{String}` | a `String` | a part that is the whole text |
+
+- **A value that has the type of the place comes back itself.** So a change of the array in the field changes the array that the program gave.
+- **Each other value is a copy.** A later `push!` into `[1, 2]` does not change the `Vector{Float64}` of the field.
+- **The parts of a tuple can have types that only the run knows.** `Tuple{Float64,Float64}[get_centre(box)]` takes the tuple of a function whose argument `box` has no type.
+- **A part of a list can call a method too:** a `Vector{Radius}` takes `[1, 2]` when the program has a method `convert(::Type{Radius}, value::Real)`.
+- **What is missing:** a tuple with more than three parts, a tuple with names, and `Type{T}` with a free part, such as `convert(Vector, 1:3)`.
 
 ## Pairs
 
@@ -509,7 +633,7 @@ What differs from Julia, and what is missing:
 - **Two pairs are equal** when their first values and their second values are equal, by `==` or by `isequal`. So `1 => 2` and `1.0 => 2.0` are equal, and have one `hash`.
 - **The first values decide the order,** and the second values decide it when the first ones are equal. `sort!(pairs)` works when both values have [an order](#the-order-of-values).
 - **The print** is that of Julia: `1 => 2`, `Pair{Any, Int64}(1, 2)` for a pair with an open type, and `(1 => 2) => 3` for a pair as the first value.
-- **What is missing:** `pair[1]`, `first(pair)`, `last(pair)`, `length(pair)` and `reverse(pair)`.
+- **What is missing:** `pair[1]`, `length(pair)` and `reverse(pair)`.
 
 ## The sets
 
@@ -540,6 +664,9 @@ end
 - **Two sets are equal** when they have the same keys, in any order. The types of their keys can differ. `hash` gives two equal sets one number.
 - **A key can be a struct with a field of an open type,** such as `struct Opt a::Union{Nothing,Int} end`. The search compares it with `===`, and the run process compares these fields
   ([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)).
+- **`intersect(items, others)`** takes two of a set, a list and a tuple. The items of a tuple must have one type, and it must have at least one item. With a set first, the result is a set. Else it is a `Vector` with the items of the first one that stand in the other one too, each one time and in the order of the first one.
+  The type of the items of the one must contain that of the other, as for [`vcat`](#one-list-from-many-values). Two values `1:9` and `3:12` give the range `3:9`. Two ranges with steps have no method yet, and the run stops. An empty tuple and a
+  tuple with items of different types have no method either.
 - **The hash of an `IdSet` comes from `objectid`.** So a method that uses a set of objects can not declare `same_result`, because an object can have another number in each run.
 - **A set shows itself** as `Set([1, 2])` and `IdSet{Int64}([1, 2])`. Julia shows the fields of an `IdSet`.
 - **A program can add a constructor,** such as `function Set(basket::Basket)`, and in the same way one for a dictionary.
@@ -577,13 +704,19 @@ end
   In a function with `pairs::Pair...`, write `Dict(pairs)` and not `Dict(pairs...)`, which is an error of the edit when only the run knows the count of the pairs. `Dict(pairs)` takes an array of pairs or of tuples with two parts, a tuple of pairs, or another dictionary, and `Dict{K,V}(pairs)` also each other value with a loop that gives pairs.
   From a dictionary of the same type it makes a copy and hashes no key again, also when only the run knows the type. The sets have the same rule.
 - **Two dictionaries are equal** when they have the same keys with equal values, in any order. A `Dict` and an `IdDict` are never equal, as in Julia.
+- **A program can write its own dictionary,** a struct below `AbstractDict{K,V}` with own methods of `length`, `iterate` and `get(dictionary, key, default)`, as in Julia.
+  - **`length` and `iterate` are enough** for `keys`, `values`, `pairs`, `collect`, `isempty`, `filter` and each loop. `filter` gives a `Dict`.
+  - **`get` is also necessary** for `dictionary[key]`, `haskey`, `key in keys(dictionary)`, `entry in dictionary` and `==`.
+  - **It equals each other dictionary with the same entries,** also a `Dict`, and it has the same hash. `==` looks up each entry of the first dictionary with the `get` of the second one. `isequal` is `true` at once for two values that are `===`.
+- **An own set** is a struct below `AbstractSet{T}` with `length`, `iterate` and `in`. It has `isempty`, `collect`, `Set(set)`, `union`, `issubset`, `==` and `hash`.
+- **What an own dictionary and an own set do not have yet:** `copy`, `merge`, `first(dictionary)`, `intersect(set, own)`, `keytype` and `valtype`. The keys and the values of each dictionary have no `first`, `sum`, `maximum`, `any` and `all`. The checker refuses each of these calls.
+  An own dictionary prints as a struct, and Julia prints its entries.
 - **The code of a dictionary is exact** when the compiler knows its type. When only the run knows it, the general code works in the same way and needs more time.
   A key and a value can be tuples there too, as in `sizes[("a", 14)] = value` with `value::Any`. An own function such as `find_place(items::Vector{T}, item::T)` takes no tuple of an open type yet, because its
   header compares the tuple with `T`.
 - **A key or a value that a program removes** can stay in the memory until a new key closes the gaps of the lists, or until the dictionary is empty. `empty!` keeps nothing.
 - **`sizehint!(dictionary, count)`** gives the dictionary back and changes nothing, because its lists grow by two times when they are full.
-- **What is missing:** `Dict(:a => 1, :b => "x")` with pairs of different types, which is a `Dict{Symbol,Any}` in Julia, and `Dict(key => value for …)`; `WeakKeyDict`; `mapvalues`, `findfirst`, and `any` over a dictionary; `mergewith!`; `convert` of a dictionary, so a field
-  `Dict{String,Any}` takes no `Dict{String,Int}`.
+- **What is missing:** `Dict(:a => 1, :b => "x")` with pairs of different types, which is a `Dict{Symbol,Any}` in Julia, and `Dict(key => value for …)`; `WeakKeyDict`; `mapvalues`, `findfirst`, and `any` over a dictionary; `mergewith!`.
 
 ## `Ref`
 
@@ -604,7 +737,7 @@ width[] + height[]                           # what C wrote
 
 ## The tasks
 
-The groups `library/task.gl` and `library/channel.gl` have what tasks use to wait for each other. Each part is ordinary code on `Base.Condition`, the list of tasks that [the language](../compiler/language.md#tasks) has:
+The groups `library/task.gl` and `library/channel.gl` have what tasks use to wait for each other, and `library/asyncmap.gl` has [a function for a whole list](#a-list-in-many-tasks). Each part is ordinary code on `Base.Condition`, the list of tasks that [the language](../compiler/language.md#tasks) has:
 
 ```julia
 function add_all(names::Vector{String}, owned::ReentrantLock, added::Event)
@@ -629,6 +762,25 @@ end
 - **What is missing:** the keyword `first` of `wait(condition)`, `trylock(action, owned)`, `lock` of a timer or of a channel, `Channel(f)` with the function of a task, `for value in channel`, `isfull`, and `push!`, `popfirst!`
   and `empty!` of a channel.
 
+### A list in many tasks
+
+`asyncmap(f, items; ntasks)` calls a function for each item of a list, and gives the results in the order of the items. While one call waits, for example for a program, the others go on:
+
+```julia
+function read_versions(names::Vector{String})::Vector{String}
+    return asyncmap(names; ntasks = 8) do name
+        return readchomp(`$name --version`)         # at most 8 programs run at the same time
+    end
+end
+```
+
+- **At most `ntasks` calls run at the same time.** Without it, or with 0, there is a task for each item, and at most 100 tasks. The order in which the calls start is that of Julia.
+- **The type of the list comes from the results,** as for [a list from a rule](../compiler/language.md#a-list-from-a-rule). The compiler knows only that it is a `Vector`, so write the type where the program uses it, as above. An empty list gives an `Any[]`.
+  In an instance, the text of the program must name the type of the list, such as `Vector{Nothing}` for a function that gives `nothing`. Otherwise the request stops.
+- **An exception of the function comes out as a `CapturedException`** with the exception in `ex`. The tasks then take no more items. Calls that wait go on after the exception, as in Julia, so a request of an instance that catches it must give them time to end.
+- **The function must not change the length of the list.** Otherwise the call ends with an `ArgumentError`. Julia throws a `DimensionMismatch`, which the library does not have.
+- **What is missing:** more than one list, a tuple, a text or a set as the items, a function for `ntasks`, `batch_size`, and `asyncmap!`.
+
 ## Files
 
 The groups `library/path.gl` and `library/file.gl` have the functions of Julia for the names of files and for files. Each one that reaches a file is ordinary code on [`call_system`](../compiler/language.md#a-call-of-the-system):
@@ -646,13 +798,14 @@ end
 
 - **An error is the exception of Julia with its text:** `SystemError` for a file that does not open, `IOError` for the other calls, and `ArgumentError` for a name with a byte 0, for a wrong mode, and for a copy onto itself.
   `IOError` is the `Base.IOError` of Julia. In the text of an error, a byte 0 in a name is `\0`, and another
-  byte that Julia writes as `\x` or `\u` stays as it is.
+  byte that Julia writes as `\x` or `\u` stays as it is. `showerror` gives a `SystemError` the words of the system, as in `SystemError: opening file "a.txt": No such file or directory`.
 - **`readdir` always gives the names in their order,** also with `sort = false`.
 - **`walkdir` and `eachline` give an array** with all values. Julia finds the values while the loop runs, so a program that changes the files in the loop can see another result there.
   An `ArgumentError` of `walkdir` comes directly, and Julia puts it into a `TaskFailedException`.
-- **`read(path, String)`** takes no other type than `String`.
+- **`read(path, String)`** takes no other type than `String`. `read(path, Int)` is an error of the edit.
+- **`tempname(; cleanup = true)`** takes the keyword and removes nothing at the end of the program.
 - **`mktempdir()` without a `do` leaves its folder,** where Julia deletes it at the end of the program. In a test, nothing stays.
-- **What is missing:** `cd`, `expanduser`, `mktemp`, `chown`, `hardlink`, `diskstat`, the keyword `onerror` of `walkdir`, the keyword `cleanup`, and the forms of `stat` and of its
+- **What is missing:** `cd`, `mktemp`, `chown`, `hardlink`, `diskstat`, the keyword `onerror` of `walkdir`, the keyword `cleanup` of `mktempdir`, and the forms of `stat` and of its
   questions with more than one name.
 
 ### A file that stays open
@@ -680,11 +833,49 @@ end
 - **A read takes 32,768 bytes** and keeps the rest for the next read. When another open file changes the same bytes, a `seek` forgets the rest.
 - **After the end of a file, each read asks the file again,** and finds bytes that came later. In Julia, `readline`, `readuntil` and `peek` find them only after an `eof` or a `seek`.
 - **`peek(file)`** gives the next byte. A program can add a method for a type of its own, such as `function peek(shelf::Shelf)`.
-- **`read(file, String)`** takes no other type than `String`. `read(file, UInt8)` and `read(file, Char)` wait for [`Type{T}`](../compiler/language.md#type-parameters).
+- **`read(file, Type)`** takes the types `String`, `UInt8` and `Int32`, and the compiler knows the type of the result. The first byte of an `Int32` is its lowest one. At the end of the file, both numbers throw an `EOFError`, and the bytes that are too few
+  for an `Int32` stay there for the next read. Only `stdin` loses them, because it keeps no bytes.
+- **`write(file, first, second, others...)`** writes each value and gives the count of all bytes. [Each value](#the-writes-of-other-values) that a `write` alone takes can stand there.
 - **A pipe and a terminal** have no position, so `position` and `seek` throw a `SystemError`.
 - **Where stock Julia is wrong, Giulia gives the right bytes.** After a read, `truncate` of Julia to a size before the position leaves a wrong size of its buffer, so later reads give other bytes or end Julia. And `readuntil(file, byte)`
   keeps a byte from 128 on when the buffer did not have it yet. The random comparison leaves out both cases, and [StreamTest.jl](../../../test/StreamTest.jl) has them with fixed values.
-- **What is missing:** `readbytes!`, `read!`, `readavailable`, `countlines`, `fd`, a number as in `read(file, Int32)`, and the keyword `lock` of `open`.
+- **What is missing:** `readbytes!`, `read!`, `readavailable`, `countlines`, `fd`, the other types of numbers and `Char` in `read(file, Type)`, and the keyword `lock` of `open`.
+
+### The reads of a buffer
+
+`IOBuffer(text)` and `IOBuffer(bytes)` give [a buffer](../compiler/language.md#an-output) whose bytes a program reads as those of a file:
+
+```julia
+function count_long_lines(text::String)::Int
+    count = 0
+    for line in eachline(IOBuffer(text))
+        if length(line) > 80
+            count = count + 1
+        end
+    end
+    return count
+end
+```
+
+- **The reads are those of an open file,** with the same results and exceptions. The value in `IOBuffer(…)` can have an open type, and it can be a `SubString`.
+- **A read and a write use one place,** as in Julia. After a `write`, a read finds nothing until a `seekstart(io)`. After a `seek`, a write takes the places of the bytes that are there.
+- **A place outside of the buffer** is the nearest one in it, for `seek` and for `skip`.
+- **What is missing:** `mark`, `reset`, `truncate`, `close`, `bytesavailable` and `copy` of a buffer.
+
+### The writes of other values
+
+`write(io, value)` gives the count of the bytes that go out, for each `IO`:
+
+| Value | Its bytes |
+| --- | --- |
+| a `Char`, a `Symbol` | those of its text |
+| a number | the bytes that it has in memory, the lowest one first. `write(io, 1)` writes 8 bytes. |
+| a `Bool` | one byte, 0 or 1 |
+| a `Vector` of numbers | those of each number |
+| several values | those of each value, one after the other |
+
+- **An own type below `IO`** needs only a `write` of a byte, and gets all of these.
+- **What is missing:** a `write` of a struct, of a `Vector{Bool}` or a `Vector{Char}`, and of a tuple.
 
 ### The standard streams
 
@@ -706,6 +897,28 @@ end
 - **`devnull`** takes each text and gives none.
 - **What is different:** `isopen(stdin)` is always `true` and `iswritable(stdin)` always `false`, where Julia gives `true` for a file as the input. The types have other names than in Julia, where they depend on the terminal. `readavailable` and `bytesavailable` work for `stdin` only.
 - **What is missing:** `redirect_stdout`, `redirect_stderr`, `close` of a standard stream, `displaysize`, and `read(stdin, Char)`.
+
+### The end of a program
+
+`atexit(action)` keeps a function without arguments for the end of the program, and `exit(code)` ends the program:
+
+```julia
+function start(arguments::Vector{String})
+    folder = mktempdir()
+    atexit(() -> rm(folder; recursive = true))
+    if isempty(arguments)
+        println(stderr, "the name of a file is missing")
+        exit(2)
+    end
+    return 0
+end
+```
+
+- **The function of the last `atexit` runs first.** They also run after an error, whose text comes before them, and after `exit`. [The document of the tasks](../runtime/tasks.md#the-functions-of-atexit) lists each end of a program.
+- **The exception of one of them** goes to `stderr`, and the others still run. Julia also writes the calls of the exception there.
+- **`exit(code)` runs no `catch` and no `finally`.** The code is 0 without a value, and the system takes its last 8 bits. An `exit` in a function of `atexit` changes the code.
+- **What differs from Julia:** a function of `atexit` takes no exit code as its argument, and it does not see the `ScopedValue` of the place of the `atexit`. After the signal `SIGTERM`, as the commands `kill` and `timeout` send it, Julia runs these functions, and here none runs.
+- **A test runs them at its end,** and its result is that of its own function. A test can call `exit` only when it declares `outside_effect`. It then stops with the reason `` `exit(1)` ended the run ``.
 
 ### Commands and programs
 
@@ -731,6 +944,9 @@ end
   In stock Julia, a command with an environment of its own runs no such script, and the error is that of the last folder of the `PATH`, also when a folder before it had a program without the right to start.
 - **A program gets three files and nothing else** of the process that starts it. `run(command)` gives it the standard streams of this process. `run(command; wait = false)` gives it none, as in Julia, so its text goes nowhere.
 - **A stream without an open file,** such as an `IOBuffer`, gets its bytes from a task that reads a pipe. `run` waits for this task too, so the buffer is complete after it.
+- **An `IOBuffer` as the input** gives the program its bytes from the position on, and then it stands at its end. A program that ends before it reads a large input gives a `TaskFailedException` with an `IOError`, as in Julia.
+  A small input gives it only when the program ends before the write. Julia also writes the warning `Process I/O error` to `stderr`, and Giulia writes no warning.
+  Another `IO` as the input, such as an `IOContext`, throws an `ArgumentError`, where Julia reads it.
 - **An `IOStream` writes the bytes that it holds before a program gets its file.** So the text of the program stands behind them. A program that reads from it starts at its position.
   In stock Julia, both hold only after a `flush` or before the first read.
 - **An error at the start** is the `IOError` of Julia, such as `could not spawn` with the command for a program that does not exist. A program that ends with another code than 0 gives a `ProcessFailedException`.
@@ -742,9 +958,84 @@ end
 - **A request of an instance** must wait for each program that it starts, with `wait(process)`. Otherwise it stops with the reason `1 task of the request did not end` ([instance.md](../runtime/instance.md#the-tasks-of-a-request)).
 - **A test** that starts a program needs `declares(outside_effect)`. At its end, each program that it left behind ends with `SIGKILL`, also one that another program started. This holds for a test that crashes too.
 - **The print of a command hides the value of a variable** whose name says that it is a secret, such as `GITHUB_TOKEN`, as in Julia.
-- **`addenv` keeps the variables in the order in which each name came first.** Julia gives them in the order of a hash table.
+- **`addenv` keeps the variables in the order in which each name came first.** Julia gives them in the order of a hash table. A pair with the value `nothing` takes its variable away. In `setenv` it gives the variable the text `nothing`, as in Julia.
+- **`shell_escape("cat", "/a b")` gives the text `cat '/a b'`,** for a program that takes a whole command as one text, such as `ssh`. A word has quotes when it has a space or one of the signs `\`, `'`, `"` and `$`, or a character of
+  the keyword `special`. The signs of a shell such as `*` and `;` get quotes only with `special = "*;"`. Julia has it as `Base.shell_escape`.
+- **`which(name)`** gives the whole path of a program, or `nothing`. It looks in the `PATH` of this process, and not in that of a command. Julia has it as `Sys.which`.
 - **`eachline(command)` ends with a wait** for the program, so a loop over the lines of a program that fails throws at its end.
-- **What is missing:** `&` between two commands, `cpus`, `uid` and `gid` of a `Cmd`, `addenv` and `setenv` with pairs, `run` with a number of a file above 2, and the signal of a group of programs.
+- **What is missing:** `&` between two commands, `cpus`, `uid` and `gid` of a `Cmd`, `run` with a number of a file above 2, the signal of a group of programs, and `read(stream, Char)`, which no other stream has either. A call of `pipeline`
+  takes at most three values. For a fourth one, write `pipeline(pipeline(first, second, third), fourth)`.
+
+### Connections
+
+The groups `library/address.gl` and `library/socket.gl` have the functions of the package `Sockets` of Julia, without the name of the package:
+
+```julia
+function answer_requests(server::TCPServer)
+    while isopen(server)
+        connection = accept(server)                         # the other tasks run while this one waits
+        @async try
+            println(connection, uppercase(readline(connection)))
+        finally
+            close(connection)
+        end
+    end
+end
+
+function ask(port::Int, text::String)::String
+    connection = connect(port)
+    timer = Timer(timer -> close(connection), 5.0)          # the time limit: `close` ends the read
+    println(connection, text)
+    answer = read(connection, String)
+    close(timer)
+    return answer
+end
+
+port, server = listenany(8000)                              # the first free port from 8000 on, at 127.0.0.1
+```
+
+- **A connection and the end of a pipe are one kind of stream,** `LibuvStream`, as in Julia. Both share each read, each write, `close` and `closewrite`.
+- **An address with a port, or a path.** `listen(port)` and `connect(port)` use the address `127.0.0.1`. `listen(path)` makes a file of the kind socket, and `close` of the server takes it away.
+- **`close` first lets the writes end that other tasks started,** as in Julia. So it waits for the other end to read. A read or an `accept` of another task ends at once: the read gives the end of the bytes, and the `accept` throws an `IOError`.
+- **`closewrite`** ends the writes, and the other end can still answer. A `TCPSocket` that read the last byte still takes writes. A connection through a path closes then.
+- **`accept(action, server)`** calls `action` with each connection in one task, one after the other, until the server closes.
+- **`getaddrinfo(name)` lets the other tasks run** while a thread of the C library asks for the address. A text with the numbers of an address, and `localhost`, need no thread. A copy of the process that the system makes during a search has no such thread, and it asks again without one.
+- **A test** that uses a connection needs `declares(outside_effect)`.
+- **In an instance,** the [backup](../runtime/instance.md) holds the connections of the requests before too. So the other end sees a `close` of such a connection at the end of the request, and not at once.
+- **What is different:** the print of a stream says `open` where Julia can also say `active` or `paused`. `IPv6` has the fields `upper` and `lower` in place of `host`, because the language has no `UInt128`. A number in an address of the version 6 that is above `ffff` or has a sign is an `ArgumentError`, where Julia takes some of them.
+  A connection that nobody closes stays open until the process ends, because no code runs when the memory of a value goes back.
+- **What is missing:** the literals `ip"127.0.0.1"`, `parse(IPv4, text)` (`IPv4(text)` does the same), `UDPSocket`, `getnameinfo`, `getipaddr`, and names of computers that are not ASCII.
+
+### Watched folders
+
+The group `library/monitor.gl` has `FolderMonitor` and `FileEvent` of the package `FileWatching` of Julia, without the name of the package:
+
+```julia
+function show_changes(folder::String)
+    monitor = FolderMonitor(folder)
+    timer = Timer(timer -> close(monitor), 60.0)            # the end: `close` ends the wait
+    try
+        while true
+            name, event = wait(monitor)                     # the other tasks run while this one waits
+            println(name, event.renamed ? " came or went" : " has another content")
+        end
+    catch exception
+        exception isa EOFError || rethrow()
+    end
+    close(timer)
+end
+```
+
+- **`wait(monitor)`,** or `take!(monitor)`, gives one change as `name => event`. `renamed` says that the name came, went or moved, and `changed` that the bytes or the properties of the file changed. A new file with bytes gives both events, one after the other.
+- **A monitor of a folder sees its files and its folders,** and not what is inside of these folders. A change of the watched folder or file itself has the last name of its path.
+- **The changes wait in Linux** until a `wait` reads them. Equal changes that follow each other then count as one, and after 16,384 of them the others are lost. Both are so in Julia while no task waits.
+- **After `close`,** each `wait` throws an `EOFError`, also that of a task that waits already.
+- **A program that watches many folders gives its monitors one place at its start:** `with(WATCH_PLACE => make_watch_place()) do … end`, beside [that of the log](#the-log) as `with(LOG_PLACE => make_log_place(), WATCH_PLACE => make_watch_place()) do`.
+  All its monitors then share one open file of `inotify`, as in Julia. Without the place, each monitor has a file of its own. Linux gives a user 128 of these files at one time, the sum over all programs, so the next `FolderMonitor` of any program then
+  throws an `IOError` with `EMFILE`.
+- **The end of a monitor** ends only the waits for this monitor. The others of the same place go on, also those of the same folder.
+- **A test** that uses a monitor needs `declares(outside_effect)`.
+- **What is missing:** `FileMonitor`, `PollingFileWatcher`, `FDWatcher`, `watch_folder`, `watch_file`, `poll_file` and `poll_fd`.
 
 ### The environment
 
@@ -757,10 +1048,15 @@ end
 - **`ENV`** has `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `delete!` and `keys`. A name that does not exist throws the `KeyError` of Julia, and a wrong name such as `""` a `SystemError`. A value gets its text as with `string`.
 - **It is the environment of the process:** for an executable that of the person who starts it, and for a run of the server that of the server.
 - **A change holds for this process** and for the programs that it starts.
+- **`withenv(action, "EDITOR" => "vi")`** calls `action` with other values and gives the old ones back at the end, also after an exception. The value `nothing` takes a variable away for this time. All tasks of the process see the change, as in Julia.
 - **`homedir()`** gives the value of `HOME`. Without it, Julia asks the list of the users of the system, and this library throws an `IOError`.
+- **`expanduser(path)`** puts the folder of `homedir()` in the place of a `~` at the start, and for `~name` the home folder of this user from the list of the users. A path with a name that the list does not have stays as it is.
+- **`username()`** gives the name of the user as whom the process runs, from the list of the users of the system. It does not read `ENV["USER"]`. Julia has it as `Sys.username`. A user that is not in the list gives an `IOError`.
 - **`getpid()`** gives the number of the process.
+- **`count_processors()`** gives the number of processors of the system, also when the process can use only some of them. Julia has it as `Sys.CPU_THREADS`. It is a function here, because each computer has its own number: the value
+  goes neither into the machine code nor into a kept result of a test. It does not read the variable `JULIA_CPU_THREADS`.
 - **A test** that uses one of them needs `declares(outside_effect)`.
-- **What is missing:** `withenv`, a loop over `ENV`, `pop!`, and `length`. The first two wait for the type `Pair`.
+- **What is missing:** a loop over `ENV`, `pop!`, and `length`.
 
 ### The files of a test
 
@@ -783,7 +1079,7 @@ end
   No `catch` takes this end. A link and a `..` can name another place too.
 - **The folders above,** `/tmp` and `/`, exist for `stat` and its questions, such as `isdir`, and for `realpath`, so that `mkpath` and `cp` work.
 - **A test can write 1 GB,** and the write that comes above it ends the test. The folder can lie in the memory of the machine.
-- **A test that declares `outside_effect`** uses the files of the machine. It runs each time.
+- **A test that declares `outside_effect`** uses the files of the machine. Its result can be old then.
 
 ### The files of the machine in a test
 
@@ -803,6 +1099,49 @@ end
   `realpath`, has a result for one folder.
 - **A read gives a copy of the file** at the time of its `open`. When another process changes the file while the test runs, the result has two answers for one question, and it holds for no later request.
 - **What ends the test:** a file in `/proc`, `/sys` or `/dev`, a pipe and a socket, because they give something else at each read, and more than 1 GB from all files that it reads.
+
+## The log
+
+A program writes a line of the log with `log_message`, and a logger decides what happens with it:
+
+```julia
+function read_settings(path::String)
+    if !isfile(path)
+        log_message(Warn, :Main, :settings, :settings_1, "settings.gl", 3) do
+            return ("the settings file is missing", (; path = path))
+        end
+    end
+end
+
+function main()::Int
+    with(LOG_PLACE => make_log_place()) do
+        read_settings("settings.toml")
+    end
+    return 0
+end
+```
+
+```
+┌ Warning: the settings file is missing
+│   path = "settings.toml"
+└ @ Main settings.gl:3
+```
+
+- **A line has** a level, the name of its module, its group, its own name, the name of the file and the number of the line. The `do` block gives the message and a tuple with the names and the values. **Nobody calls the block of a line that no logger takes,**
+  so such a line computes nothing. In Julia, `@warn "the settings file is missing" path` makes all this from its place in the text.
+- **`with_logger(work, logger)`** gives the lines of `work` to `logger`, also those of a task that starts in it.
+- **`global_logger()`** is the logger of the lines outside of each `with_logger`, and `global_logger(logger)` changes it and gives the one from before. **The start of the program gives it its place,** with `with(LOG_PLACE => make_log_place()) do`, because
+  Giulia has no variable of the whole program ([decision 295](../../design/architecture-decisions.md#295-the-log-has-one-scoped-value-which-the-start-of-a-program-gives)). `LOG_PLACE` is the only value of the library that needs this, and Julia has neither the line nor the name.
+  So a test starts with its own place, and it can not change the logger of another test.
+- **Without the place,** each line goes to a `ConsoleLogger` on `stderr` from `Info` on, as in Julia. `global_logger(logger)` and a line with `maxlog` then throw an error that names the line to write, because there is nothing that could keep the change.
+- **`ConsoleLogger(stream, level)`** writes the text of Julia, with the keywords `right_justify` and `show_limited`. A value `maxlog = 3` of a line says how often this line comes. An exception has the text of its `showerror`, and `exception = (exception, catch_backtrace())` adds the calls.
+- **`SimpleLogger(stream, level)`** writes each value as `print` does, and the place of each line. An exception in the code of a line leaves the call.
+- **An own logger** is a struct below `AbstractLogger` with methods of `min_enabled_level`, `shouldlog` and `handle_message`. The values of a line are the keywords of `handle_message`. A method that asks another logger, as `min_enabled_level(logger.previous)`, needs its result type
+  `::LogLevel` or `::Bool`.
+- **An exception in the code of a line** becomes a line of the level `Error`, and the program goes on. When `catch_exceptions(logger)` is `false`, the exception leaves the call.
+- **A test can write lines** without a `declares`, because a text for `stderr` is no effect of a test.
+- **What is different:** a list, a dictionary, a set, a `Char` and a function have the print of `show`, where Julia writes them as its REPL does. A long text is whole, where Julia leaves out its middle. The text has no colors, and a path stays as it is, where Julia writes `~` for the home folder.
+- **What is missing:** `disable_logging`, the keyword `meta_formatter`, the variable `JULIA_DEBUG`, and `+` and `-` of a level. A level compares with a level, and not with a number.
 
 ## A program takes the library
 
@@ -857,6 +1196,10 @@ calls that the cells of the editor make, and functions that change the array whi
 [CollectionLibraryTest.jl](../../../test/CollectionLibraryTest.jl) does the same for `append!`, `first`, `last`, `reverse`, `pushfirst!`, `isassigned`, `filter!`, `argmax`, `==(x)`, `something` and `all`, and for `in` and `any` with a tuple. It calls
 them with known and with open types, and in a loop that reads the array.
 
+[ConvertLibraryTest.jl](../../../test/ConvertLibraryTest.jl) gives 30 values to a place of each of 24 types and to a written call of `convert`, with known and with open types, and compares each text with stock Julia. It also shows which places keep the value itself. Its last test puts tuples whose parts only the run knows into fields, arrays and results with the types of exact tuples.
+
+[ConstructorConvertTest.jl](../../../test/ConstructorConvertTest.jl) gives values to structs with an own method beside the default constructors, with known and with open types, and compares with stock Julia which one takes the call.
+
 [ConversionTest.jl](../../../test/ConversionTest.jl) compares `String(value)` for known and for open types with stock Julia. The random comparison does not have it, because it runs the code of the library in Julia, and a `Base.String` of
 the library would replace the one of Julia there.
 
@@ -871,9 +1214,10 @@ function, and with the variable `GIULIA_SMALL_FUNCTION_TEXTS` set to 100 it has 
 [CollectionFunctionTest.jl](../../../test/CollectionFunctionTest.jl) calls the functions that take values of many types: `join`, `split`, `lpad`, `summary`, `issubset`, `allunique`, `checkbounds`, `isapprox`, `isinteger` and `Dict` with pairs. It also compares
 `isidentifier` of each character, at the start of a name and behind it, with stock Julia. [SmallFunctionUse.jl](../../../test/SmallFunctionUse.jl) has what the four tests use. [PowerTest.jl](../../../test/PowerTest.jl) compares the bits of `x ^ y`, `log10` and `exp10`.
 
-Seven tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [TextFunctionTest.jl](../../../test/TextFunctionTest.jl) for the bytes, the lines and the parts of a text,
-[ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!`, `copyto!` and the lists of `true` and `false`, [IteratorFunctionTest.jl](../../../test/IteratorFunctionTest.jl) for the loops over another collection,
-[DeepCopyTest.jl](../../../test/DeepCopyTest.jl) for copies, [EncodingFunctionTest.jl](../../../test/EncodingFunctionTest.jl) for bytes and texts in another form, [ClockTest.jl](../../../test/ClockTest.jl) for `strftime` in three time zones, and [AngleFunctionTest.jl](../../../test/AngleFunctionTest.jl), which also has 20,000 random
+Ten tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [TextFunctionTest.jl](../../../test/TextFunctionTest.jl) for the bytes, the lines and the parts of a text,
+[ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [IteratorFunctionTest.jl](../../../test/IteratorFunctionTest.jl) for the loops over another collection,
+[AddedItemsTest.jl](../../../test/AddedItemsTest.jl) for the items of each collection that `append!`, `prepend!` and `pushfirst!` add,
+[DeepCopyTest.jl](../../../test/DeepCopyTest.jl) for copies, [EncodingFunctionTest.jl](../../../test/EncodingFunctionTest.jl) for bytes and texts in another form, [OperatorFunctionTest.jl](../../../test/OperatorFunctionTest.jl) for the operators and their classes, [ClockTest.jl](../../../test/ClockTest.jl) for `strftime` in three time zones, and [AngleFunctionTest.jl](../../../test/AngleFunctionTest.jl), which also has 20,000 random
 values for each function of an angle.
 
 [PatternTest.jl](../../../test/PatternTest.jl) compares the regular expressions with stock Julia: 100 patterns of the editor with 102 texts each, 4,000 random patterns with 8 texts each, wrong patterns, and the classes and the cases of each character. A random pattern also
@@ -889,13 +1233,21 @@ cells, and searches of the memory at each new value. It also compares the machin
 order of the new keys. [DictionaryUseTest.jl](../../../test/DictionaryUseTest.jl) compares small programs with the dictionaries of stock Julia: each function, the prints, the exceptions, and own methods of `hash` that throw. A dictionary with 2,000 keys
 that all have one hash has a limit of time.
 
+[RangeFormTest.jl](../../../test/RangeFormTest.jl) compares each form of `range`, and `Fix1`, with stock Julia. [FloatRangeTest.jl](../../../test/FloatRangeTest.jl) makes 7,512 ranges of `Float64`, with random and with hard numbers. It compares the bits of the
+fields, of the items, of the sum and of parts of the range, the prints and the texts of the exceptions.
+
+[LogTest.jl](../../../test/LogTest.jl) compares the text of a `ConsoleLogger` and of a `SimpleLogger` for each level, place, message and kind of value with stock Julia, and programs with own loggers, with `with_logger`, with a changed global logger and with tasks.
+
+[OwnCollectionTest.jl](../../../test/OwnCollectionTest.jl) and [OwnEntryTest.jl](../../../test/OwnEntryTest.jl) compare a dictionary and a set of the program with stock Julia. The first one has `==`, `isequal` and `hash` in both orders, with a `Dict`, with
+an `IdDict`, in another dictionary, as a key, with a NaN and with open values. The second one has the loops, the reads and the copies.
+
 [PairTest.jl](../../../test/PairTest.jl) compares the values, the order and the prints of pairs with stock Julia, with exact code and with general code, and with a search of the memory at each new value.
 
 [FileTest.jl](../../../test/FileTest.jl) compares the group `library/file.gl` in the three ways: random actions change and read a small tree of files in a new folder, and the three logs must be equal, also the texts of the exceptions.
 [StreamTest.jl](../../../test/StreamTest.jl) does the same for the group `library/stream.gl`, with random actions on two files that open and close again and again.
 [LibraryOutsideTest.jl](../../../test/LibraryOutsideTest.jl) compares the standard streams and the environment with those of stock Julia. An executable and a script of Julia get the same input, from a file or from a pipe that waits in the middle.
 
-[TaskLibraryTest.jl](../../../test/TaskLibraryTest.jl) compares both groups of the tasks. A random program has up to 12 tasks with two locks, two conditions and two events, or with four channels. Each task takes its next action from one list, so a task that
+[TaskLibraryTest.jl](../../../test/TaskLibraryTest.jl) compares the groups of the tasks. A random program has up to 12 tasks with two locks, two conditions and two events, or with four channels, or it calls `asyncmap` with a function that yields, throws, and calls `asyncmap` itself. Each task takes its next action from one list, so a task that
 runs too early changes each action after it. The three ways of the table above must give one log. A program with timers looks at the clock before each wait, and tries again with longer pauses when the machine was too slow for its order.
 
 ## Limits of today

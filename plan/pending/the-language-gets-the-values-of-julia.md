@@ -10,7 +10,10 @@
 > Part 4.1, the small forms and the types above the types of the language, is done, with [how it is built](#how-part-41-is-built).
 > Part 5.1, the library with the functions for texts and numbers, is done, with [what it found](#what-part-51-found).
 > The first half of part 5.2 is done too: 40 functions for arrays, for functions that take a function, and for the order, compared in stock Julia ([what it found](#what-the-first-half-of-part-52-found)).
-> Parts 4.2 and 4.3 have a design since 2026-12-25, with four answers of the owner, and they are in work on the branch `ranges-and-lists` ([the design](#the-design-of-parts-42-and-43)).
+> Part 4.2 is on `main`, except a real `view`. Part 4.3 is not on `main`: the form with brackets is in work on the branch `lists-in-brackets` ([its steps](#the-form-with-brackets-alone)), and the form without
+> brackets waits ([the design](#the-design-of-parts-42-and-43)).
+> **The reason for the form with brackets:** in the converted program of the whole editor, 601 of the 607 calls of `narrow_list` and `narrow_filled_list` are a list from a rule that the converter wrote as a loop. Up to 1,461 more loops of
+> the converter can become a list from a rule too.
 > The regular expressions of part 4.5 have a design since 2026-12-27. The owner decided on this day: an own engine, with machine code for the literals. The owner also answered [the three questions](#the-answers-of-the-owner) of the design on this day, so nothing is open.
 
 ## 1. The goal
@@ -949,7 +952,8 @@ with `where {T}` needs the type parameters.
 - **Two methods without a winner,** as `g(::Tuple{Int,Any})` and `g(::Tuple{Any,Int})` for `(1, 2)`, throw the `MethodError` of Julia.
 - **`typeof(steps)`** gives a type that the run process makes and keeps until the process ends, as each other type that only the run makes. With it, a name that no part of a `NamedTuple` has throws a `FieldError`.
 - **A type parameter whose value is such a tuple** gets the same type when the code uses it as a type, such as `T[]` for `value::T`. Part 3 stops the run there with "not in the language yet". A call that only passes the
-  tuple makes no type, so decision 11 holds.
+  tuple makes no type, so decision 11 holds. This rule was not in the text that the owner approved on 2026-12-23. A session added it on 2026-12-24 (5d35cd54d) without a question. The owner approved it on 2026-12-27, with the
+  build of [step 2](#how-step-2-of-part-62b-is-built).
 
 **Not in this part:** `N` as a value in the body, or at two places of a method. The editor has no method with `NTuple{N,T}`. A type parameter that is a number comes with `Val{K}`, in part 4 of the type parameters.
 
@@ -1037,7 +1041,95 @@ the branch of the type parameters, as its session says.
   - **Shown by** `ShortTupleTest`: 37 methods with six tuples each, and 14 lists behind `...`, beside stock Julia, also with a search for free memory at each new value.
   - **What stays:** a tuple in a place of another type, such as a field of the type `String`, still ends the run in an exact code, where Julia throws the `MethodError` of `convert`.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
-- [ ] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia.
+- [x] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia. It is on `main` since 2026-12-28,
+  with the land 32ba3d406. The rules about the selection between methods belong to step 1. [What the build decided](#how-step-2-of-part-62b-is-built) names what still stops.
+
+#### How step 2 of part 6.2b is built
+
+**The owner, 2026-12-27, 20:39:** "Yes", to the question "Can "Giulia executable" build the exact type of a tuple now, both halves, on a branch of Giulia with one new seed?" The two halves are `typeof` of a tuple that only the run
+knows, and a type parameter whose value is such a tuple. This is a word for a branch and for one seed, and not for a land or a push. The points below are decisions of the assistant inside this answer.
+
+**The owner, 2026-12-27, 23:01:** "Land: yes", in the session "Giulia executable", to the report of this step at 00a4f568a. The report named what comes before the land: the branches that land first, the new seed, and the exact measures on the
+joined commit.
+
+- **The way is that of [the next section](#what-is-known-before-step-2-of-part-62b),** with [decision 283](../../documentation/design/architecture-decisions.md#283-the-run-process-gives-the-exact-type-of-a-tuple-when-the-code-asks-for-it).
+- **The compiler can know a part of the type.** In `pair = (1, value)` with `value::Any`, it knows only `Tuple{Int,Any}`. `typeof(pair)` and `make_box(pair)` were errors of the edit. Both give the exact type now, such as
+  `Tuple{Int64, String}` and `Box{Tuple{Int64, String}}`. The assistant reads this as a part of the answer, because it is the same question.
+- **The test of the bit is a function of its own,** `y$0_types`, which LLVM copies into the code. It stands behind the code in the text, because the count of the calls takes the first function of a text as the code itself. Its call stands
+  behind all memory of the code on the stack, because it has branches, and memory that comes after a branch needs a frame pointer.
+- **A made type has the names of its fields,** so `fieldnames(typeof(value))` finds the names of a tuple type that only the run knows.
+- **A `FieldError` for a tuple** comes only when the program of the run can not change. `giulia run` and an instance end the run as before, because they make no new type.
+- **The facts of a `typeof`.** `typeof(value)` of a value that can be such a tuple asks the run process, so it breaks `exact_types`. `typeof((1, value))` puts the tuple into a box, so it breaks `makes_nothing` too.
+- **`get_type_without_braces` of a tuple type** gives `Tuple` or `NamedTuple`, as `Base.typename(T).wrapper` in Julia. It was refused before.
+- **`hasmethod` and `invoke` with `typeof(pair)`** stay errors of the edit when a part has an open type, because a call selects no method by the types in a tuple. Their text says this now.
+- **The text of a `FieldError` for a tuple with names** starts with "type NamedTuple", as in Julia (fault 254, found by the session "Giulia adversarial" on 2026-12-27). `string` of the type starts with `@NamedTuple{`, and the text took all
+  before the `{`.
+- **An operator takes such a tuple too,** as in `(x, 1) => y` and `own + (x, 1)` (fault 256, found by the same session). The check of an operator refused it at the edit, because it did not make a value of the type `Any` of the tuple, as the
+  check of a call with a name does. The owner said "Land: yes" before this repair.
+
+**What still stops:**
+
+- **A selection by the parts of a tuple,** such as `same(first::T, second::T)` with two tuples. This is step 1 of part 6.2b.
+- **A tuple type that no text of the program names, in `giulia run` and in an instance**
+  ([decision 188](../../documentation/design/architecture-decisions.md#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows)).
+- **A tuple with a `Val` whose value only the run knows** (fault 246). `make_list(hide((Val(:a), 1)))` gave `Vector{Tuple{Val, Int64}}`, which is wrong. Now the run ends with "the type of a tuple with a `Val` whose value only the run knows is not
+  in the language yet". Stock Julia gives `Vector{Tuple{Val{:a}, Int64}}`. The language has no `typeof` of a `Val` at all, so **this form is open, for a later question to the owner.**
+
+**What is checked,** on 2026-12-27 at 211f8ff4d:
+
+- [x] `TupleTypeTest`: each form with 17 values, 120 random tuples, a loop that finds each type again, and the uses of the editor, beside stock Julia. An executable gives the same types (`ExecutableSlotsTest`).
+- [x] 30 near test files pass. They found one crash of the first version: a selection asked a new union for its description before it had one.
+- [x] Two rounds each of the random comparisons `prints`, `type-parameters`, `list-arguments`, `keyword-lists`, `executables`, `memory`, `properties` and `questions`: no difference.
+- [x] `CloneTest` with a seed of its own commit needs 460 G instructions, and 459 G before this step. With the old seed both need about 550 G, which is over the limit of 490 G, because the second round compiles again what the new
+  compiler writes in another way.
+- [x] The exact measures. They ran one time on the joined commit of the land, after its new seed (records in f66d72e43). The coordinator decided this on 2026-12-27.
+- [x] The new seed, with that of the other branches of the same land (54ca702b8 and 5c7a4ce0f).
+
+#### What is known before step 2 of part 6.2b
+
+Written on 2026-12-27 on `main` 1d0a18d77, after a trial of the whole editor as an executable, before the build of step 2. The rules are those of [part 6.2b](#the-design-of-part-62). How the run finds the type is a proposal of the assistant.
+
+**The smallest programs,** with `hide(value::Any)::Any`, which gives its value back:
+
+| Call | Stock Julia | Giulia |
+|---|---|---|
+| `typeof(hide((1, 2)))` | `Tuple{Int64, Int64}` | the run ends, `TUPLE_TYPE_LIMIT` of `compiler/LlvmTuple.gl` |
+| `make_box(hide((1, 2)))` with `make_box(value::T) where {T} = Box{T}(value)` | `Box{Tuple{Int64, Int64}}` | the run ends, `read_form` of `runtime/MadeType.h` |
+| `make_list(hide((left = 1,)))` with `make_list(value::T) where {T} = [value]` | `Vector{@NamedTuple{left::Int64}}` | the run ends, `find_names_part` of `runtime/MadeType.h` |
+| `make_list(hide((Val(:a), 1)))` | `Vector{Tuple{Val{:a}, Int64}}` | `Vector{Tuple{Val, Int64}}`, a wrong result (fault 246) |
+
+**Where the editor needs it,** found by the session of the trial: `group => rectangle` makes a `Pair{A,B}` with a tuple with names, `(x = 0.0, y = 0.0, w = 1.0, h = 1.0)`, at each click that no inner part takes. `collect(bounds)` of the library asks
+`typeof(item)`, where an item is a tuple of two numbers or `nothing`. Nobody checked if the editor comes to another stop behind these two.
+
+**The way:**
+
+- **`typeof` calls `find_value_type`** in the branch where the run stops today. `[value]` uses this function already. For 24 kinds of tuples, `[value]` gives the type of stock Julia, except for the third and the fourth row of the table and for the name
+  of a closure.
+- **A general code that uses `T` as a type tests one bit of its list of types at its start.** The selection sets the bit when `T` stands for a tuple in the place of an open type. The code then gives the values of its arguments to the run process, which makes the type
+  and a list with it. So a closure, a method with keywords and `new{T}` need no change, because they read this list. A code that does not use `T` as a type has no test and makes no type.
+- **A use of `T` compares the address of the list.** The run process compares its 8 types today, and equal lists have one address already.
+- **The type of a tuple with names** takes the names from the value. Today it takes them from a type of the program with the same names.
+
+**What it costs:**
+
+| | Instructions or bytes |
+|---|---|
+| a call of a method without type parameters, or of one that does not use `T` as a type, and `typeof` of another value | nothing |
+| a call of a general code that uses `T` as a type | 2 instructions more at the start |
+| each use of `T` there | 22 in place of 138 instructions, in a small C program with both forms of the comparison. `Box{T}(value)` needs about 390 today. |
+| the type of a tuple | at most about 1,350 instructions for 2 parts and 4,350 for 8 parts, measured with `[value]`, which also does other work |
+| a new type | it stays until the process ends, as in Julia: about 2.4 kB for a tuple type with 15 parts together with the type of its list |
+
+A run can make 65,536 types. Then it ends, and no `catch` takes this end. The size of the step is an estimate: about 100 lines in `compiler/`, 130 in `runtime/`, 200 for tests and documents, and one new seed.
+
+**What stays a stop:** a selection by the parts of a tuple, such as `same(first::T, second::T)` with two tuples, which is step 1; and in `giulia run` and in an instance a tuple type that no text of the program names
+([decision 188](../../documentation/design/architecture-decisions.md#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows)).
+
+**Rejected:**
+
+- **The type in the list of each selection.** The selection knows only the number of `Tuple`, and one list for each tuple type would break decision 11 for a call that only passes the tuple.
+- **A second small code for each method, which only a call with a tuple enters.** It needs no test in the other calls. But each general code gets one more function, and the test costs 2 instructions beside the 190 of the selection.
+- **The number of the exact type in front of each tuple.** Each tuple that goes to an open place would pay for the search, also when nobody asks for its type ([decision 151](../../documentation/design/architecture-decisions.md#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)).
 
 #### The design of part 6.4
 
@@ -1603,7 +1695,8 @@ total = sum(item.size for item in items)
 - **With brackets,** the list is a loop in the method, and no closure. The rule can have more than one `for`, one after the other. `[a * b for a in x, b in y]` makes a matrix, and it comes with the matrices.
 - **The type of the elements** is the one that the compiler knows when it is exact. When it is open, the list gets the type of the first value, and a wider one when a value does not fit, as in Julia. Such a list has a type
   that only the run knows. `Item[… for …]` has the written type.
-- **A limit:** when the type is open and the list is empty, Julia takes the type that its own type analysis finds. Giulia takes the one that its compiler knows. The two can differ.
+- **An empty list of an open type** has the type that the compiler of Giulia knows for the element. Julia takes the type that its own type analysis finds, and the two can differ: `[x + 0.5 for x in Any[]]` is a `Vector{Float64}` in Giulia
+  and a `Vector{Any}` in Julia. The user decided this on 2026-12-28 ([the decision and its cases](#the-form-with-brackets-alone)).
 - **Without brackets,** as in `sum(… for …)`, the call gets a value of the type `Generator`: a closure and the items. It is a struct of the library with `iterate`. So `any`, `join`, `Dict` and an own function take it without
   a rule of their own.
 
@@ -1651,12 +1744,12 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 - [x] **Part 4.1: the small forms, and the types above the types of the language.** *Done when* each form and each type has a test that compares with stock Julia, and both readers read each form in the same way. *Needs* nothing
   that is open. Done on 2026-12-22 ([how it is built](#how-part-41-is-built)).
-- [ ] **Part 4.2: ranges, parts of a text, and `AbstractVector{T}`.** *Done when* each rule has a test that compares with stock Julia. *Needs* part 3 of
+- [x] **Part 4.2: ranges, parts of a text, and `AbstractVector{T}`.** *Done when* each rule has a test that compares with stock Julia. *Needs* part 3 of
   [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), and step 2 of [the operations](an-operation-is-a-call-of-a-function.md).
-  In work since 2026-12-25 on the branch `ranges-and-lists`, with [its design](#the-design-of-parts-42-and-43).
+  Done: the steps 4.2.1 to 4.2.4 are on `main`, with [their design](#the-design-of-parts-42-and-43).
 - [ ] **Part 4.3: lists from a rule, `enumerate`, `zip` and `pairs`.** *Done when* 1,000 random lists give the elements and the type of stock Julia, but for the limit above. *Needs* part 3 of the type parameters, part 2 of
   [the closures](a-call-selects-its-method-when-the-program-runs.md#the-parts), and part 3 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4).
-  In work since 2026-12-25 on the branch `ranges-and-lists`, with [its design](#the-design-of-parts-42-and-43). `enumerate` and `zip` as forms of a `for` come from another session.
+  The form with brackets is on `main` since 2026-12-29 (aa74b6ff). The other steps of [its design](#the-design-of-parts-42-and-43) are open.
 - [x] **Part 4.4: print.** *(done, on `main` since 37738e65, 2026-12-24)* *Done when* the print of 10,000 random values with own `show` methods equals that of stock Julia, and a new name repeats exactly the tests that printed it. *Needs* step 3 of
   [the print of plain values](../done/a-program-prints-values-and-reads-numbers.md), step 2 of the operations, and part 2 of the closures. [Its design](#the-design-of-part-44) is of
   2026-12-23, and the owner approved it on this day.
@@ -2234,15 +2327,132 @@ text, for its `split`. No method needs `zip`, `enumerate` or `pairs` as a value.
     array or an own list as such an index, and for the index of a pair, the run ends with "Giulia has no `getindex` of … yet, and Julia has one", which no `catch` takes. `RangeLibraryTest.jl` has these values.
 - [x] **4.2.4: a part of a text.** `SubString{String}`, with `split`, `strip`, `lstrip`, `rstrip` and `chop`. The struct and `split` with a character are built ([group 4](#what-the-functions-for-the-json-window-found)). A function of the library for texts takes an `AbstractString` where the one of Julia does.
   - `strip`, `lstrip`, `rstrip` and `chop` are built in [the step of the small functions](the-language-takes-more-code-of-julia-as-it-is.md#9-the-steps).
-- [ ] **4.3.1: lists from a rule with brackets.** `[f(x) for x in items if test]`, `Item[… for …]`, and more than one `for`, one after the other.
-- [ ] **4.3.2: lists from a rule without brackets.** `Generator`, `Filter` for an `if` and `Flatten` for a second `for`, as in Julia, with `iterate`.
+- [x] **4.3.1: lists from a rule with brackets.** `[f(x) for x in items if test]`, `Item[… for …]`, and more than one `for`, one after the other. On `main` since 2026-12-29 (aa74b6ff), with
+  [the form with brackets alone](#the-form-with-brackets-alone).
+- [ ] **4.3.2: lists from a rule without brackets.** `Generator`, `Filter` for an `if` and `Flatten` for a second `for`, as in Julia, with `iterate`. The code is written since 2026-12-25 and is only on the local branch
+  `ranges-and-lists` (ea71c391e). 175 of its 176 calls give the result of stock Julia, and these four checks fail:
+  1. `max(UInt8(3), Int8(-1))` throws an `InexactError`, and Julia gives `UInt8(3)`.
+  2. `sum(Int for Int in items)` gives no error of the edit, and `GeneratorTest.jl` expects one. Julia takes it.
+  3. `ExecutableSlotsTest.jl` counts more than 20 functions more in a program that does not use the library.
+  4. `LibraryFunctionTest.jl` wants a kind of call for each of the six new methods of `max` and `min`.
 - [ ] **4.3.3: `zip` and `enumerate` as values, and `pairs` of a named tuple.**
-- [ ] **4.3.4: the comparison.** 1,000 random lists from a rule give the elements and the type of stock Julia, but for the limit of an empty list of an open type.
+- [ ] **4.3.4: the comparison.** 1,000 random lists from a rule give the elements and the type of stock Julia, but for an empty list of an open type, where the comparison takes the type that the compiler of Giulia knows. The
+  form with brackets has its comparison in step B4 below.
   - *The cases that the random lists must reach,* because Julia widens the type of a list with `promote_typejoin` and not with `typejoin` alone: `Nothing` with `Int` gives `Union{Nothing,Int}`, `Int` with `Float64` gives
     `Real`, two structs give their nearest common abstract type, `Box{Int}` with `Box{String}` gives `Box`, and `Tuple{Int}` with `Tuple{String}` gives `Tuple{Any}`.
 
 **Later points, outside of these parts:** a real `view` (decision 238); the number in braces of an own struct (decision 236); [the plan of decision 235](a-value-that-can-be-nothing-stays-in-registers.md); `Type{T}` as an argument, for
 `IndexStyle(::Type{<:ImmutableList})` and `collect(T, items)`, with part 4 of the type parameters; the matrices and `[… for x in a, y in b]` with part 4.5.
+
+### The form with brackets alone
+
+**The reason, in two numbers:** 601 of the 607 calls of `narrow_list` and `narrow_filled_list` in the converted editor can go away, and up to 1,461 more loops of the converter can become one list from a rule each
+([the counts](#what-the-converter-can-drop)).
+
+Written on 2026-12-28, before the merge. The user asked for more code of Julia in Giulia as it is, so that the converter of ProjecturEd gets smaller. A list from a rule is the form that the converter rewrites most often. The user approved
+this work on a branch. **A land needs its own word of the user.**
+
+**The decision about an empty list, number 288.** The user said "Yes to all" on 2026-12-28 to a list of points, and one of them was the difference `[x + 0.5 for x in Any[]]`. So an empty list from a rule takes the type that the compiler of Giulia
+knows for the element. Decision 288 comes into the architecture decisions together with the code.
+
+- *When it applies:* only when the list has no element and the compiler of Giulia does not know one exact type. A list with an element has the type of stock Julia.
+- *The reason, from the assistant:* the type of stock Julia comes from its type analysis, and Julia itself does not promise it. A copy of that analysis needs all methods of `+` and of each other function, with the rules of Julia for their results.
+- *Rejected:* `Vector{Any}` for each empty list of an open type. It is the type of Julia for `[string(x) for x in Any[]]`, and it is wrong for `[(x, 1) for x in Any[]]`.
+- *What stock Julia gives,* with `items = Any[]`, and what Giulia gives, measured on 2026-12-28. `ListRuleTest.jl` has these lists.
+
+| The list | Stock Julia | Giulia |
+| --- | --- | --- |
+| `[x for x in items]` | `Vector{Any}` | the same |
+| `[x + 0.5 for x in items]` | `Vector{Any}` | `Vector{Float64}` |
+| `[string(x) for x in items]` | `Vector{Any}` | `Vector{String}` |
+| `[(x, 1) for x in items]` | `Vector{Tuple{Any, Int64}}` | the same |
+| `[(i, x) for (i, x) in enumerate(items)]` | `Vector{Tuple{Int64, Any}}` | the same |
+| `[x::Int for x in items]`, `[x for x in items if x isa Int]` | `Vector{Int64}` | the same |
+| `[x for x in items for y in 1:2 if x isa Int]` | `Vector{Any}` | `Vector{Int64}` |
+| `[Label(string(x)) for x in items]` | `Vector{Label}` | the same |
+| `[keep_large(x) for x in Int[]]`, where `keep_large` gives an `Int` or `nothing` | `Vector{Union{Nothing, Int64}}` | the same |
+
+#### What the converter can drop
+
+These are counts in the converted program of the whole editor of 2026-12-28, 02:55. The converter does not change in this plan.
+
+| What | Count | After the form with brackets |
+| --- | --- | --- |
+| calls of `narrow_list` and `narrow_filled_list` in the program | 607, in 370 functions | |
+| of these, a list from a rule that the converter wrote as a loop | 601 | go away |
+| of these, in the support file `ListFunctions.gl` | 6 | see below |
+| loops for a list from a rule, all together | 2,052, with 10,281 lines | each one can be one list from a rule |
+| of these, with an exact type, without `narrow_list` | 1,461 | can go away too |
+
+- *The 601 loops need these forms:* one `for` (424), one `for` with an `if` (140), two `for` (25), two `for` with an `if` (10); for 2 the count found no loop. The variable of the first loop is a name (555) or parts such as `(i, x)` (44). 9 have a
+  closure in the element. No loop has a `try`, a `return` or a `break`.
+- *9 of the 601 loops make a list of pairs* (an earlier count said 7). When the pairs have one equal type in their braces and one different type, such as `Pair{String,Int}` and `Pair{String,Bool}`, stock Julia gives the list the type
+  `Pair{String}`. The language has this type as a value, but the run process does not make it from two pairs (`join_braces` of `runtime/JoinedType.h`), and the run ends with a message. This plan does not change that. The converter keeps a
+  loop at a place where the pairs can differ:
+
+  | The place in ProjecturEd | The pairs |
+  | --- | --- |
+  | `source/platform/reflection/DocumentReflection.jl:119`, `:138`, `:139` and `:140` (`reflect_child_pairs`) | a `String` and the value of a field, of a place or of a key |
+  | `source/kernel/editor/EditorLoop.jl:348` (`_make_mcp_server`) | a `Symbol` and an option |
+  | `source/platform/roster/RosterSource.jl:94` (`pred_arguments`) | a `Symbol` and a function or a value |
+  | `source/platform/style/Palette.jl:56` (`TablePalette`) | a `Symbol` and a tuple of 12 colors |
+  | `source/platform/widget/WidgetValueSlot.jl:118` (`make_object_field_widget_dispatch`) | a type and a projection |
+  | `test/platform/task/ProgramTaskTest.jl:87` | a label and a value |
+
+- *A new count, in the converted program of 2026-12-28, 10:59.* A script of the assistant wrote each loop as a list from a rule. It changed 658 of the 703 calls of `narrow_list` and `narrow_filled_list`. 45 calls stay:
+
+  | Count | Why the call stays | One example |
+  | --- | --- | --- |
+  | 28 | the converter wrote one more statement into the loop, for a conditional value or for the parts of a value | `if crumb.arrow === nothing … temporary_2 = 0 … push!(temporary_1, temporary_2 + …)` |
+  | 11 | the converter wrote a statement between the empty array and the loop, so the script did not see the form; the converter can write a list with brackets there | `_ww_help_labels`: `for item in only(temporary_2).submenu.elements` |
+  | 6 | the support functions | `make_open_dictionary` |
+
+  1,419 more loops have no `narrow_list` and can be a list from a rule. The program then has 414,862 lines in place of 422,388.
+
+  **The check of this program** in one server of this branch, with 7 GB: the program of the converter has 0 errors in 31,004 definitions. With the 658 lists, 362 definitions change, and one has an error: `_make_mcp_server`, a place
+  with pairs of the table above. It passes its list on as `make_agent_server(:mcp, editor; list...)`. Julia takes an array of pairs behind the `;`. Giulia takes only a tuple with names there, and with `narrow_list` the run ends at this
+  place in place of the check. The branch `converter-constants` of the converter makes a tuple with names from such pairs. The process of the tests and the check of the 1,419 more loops reached the limit of the memory, so they gave no answer. No program of the editor ran with these lists.
+
+- *A rule without brackets as an argument,* as in `sum(x for x in items)`, is a loop in the converted program too. The converter can write it with brackets, so it does not need step 4.3.2.
+- *The 6 calls in `ListFunctions.gl`:* `narrow_filled_list` (1) goes away with its 6 callers. `make_value_list` (1) is `[a, b]` with open values, which the branch `places-with-two-types` brings. `make_open_dictionary` (2) and
+  `make_filled_dictionary` (2) are `Dict(k => v for …)`. They stay until step 4.3.2.
+- *A difference for the editor:* `narrow_list` gives an empty list the type that stock Julia found, and `narrow_filled_list` ends the run for an empty list. The form with brackets gives the type of Giulia in both cases.
+
+#### The steps of the form with brackets
+
+The number is fixed.
+
+- [x] **B1: this text,** and the test with the cases of the table and of the 601 loops. Before the land of `places-with-two-types`, no code changes.
+- [x] **B2: the merge.** Done on 2026-12-28, after `two-types-and-ranges` (93fbf6ff8). After that land, `main` comes into this branch, and then the difference `c8d6fd4a5..191d086b3`: the parser, the checker, the printer, the reader and the run process. It has no file of the library. The form without
+  brackets (ea71c391e) stays outside, because four of its checks fail. A trial merge on 2026-12-28 had conflicts in 13 files.
+  - *A rule of the old code goes away.* The checker did not use the test of an `if` for the type of the element (`WHOLE_TYPES_TEST`), because a comment said that Julia does not use it. Stock Julia uses it for one loop. So the compiler takes
+    the type behind the test, as for each other `if`. Such a list then has an exact type, and it needs no `Any[]` and no search for its type. The program, with equal results in stock Julia 1.12.7 and 1.14.0-beta2:
+
+    ```julia
+    struct Label
+        text::String
+    end
+    list_numbers(items) = [x for x in items if x isa Int]
+    list_texts(items) = [x.text for x in items if x isa Label]
+    list_values(items) = [x for x in items if x !== nothing]
+    list_twice(items) = [x for x in items for y in 1:2 if x isa Int]
+    typeof(list_numbers(Any[]))                 # Vector{Int64}
+    typeof(list_texts(Any[]))                   # Vector{String}
+    typeof(list_values(Union{Nothing,Int}[]))   # Vector{Int64}
+    typeof(list_twice(Any[]))                   # Vector{Any}: with a second loop, Julia does not use the test, and Giulia does
+    ```
+  - *Found by the merge:* `enumerate(items)` and `zip(items, others)` were errors in a list from a rule, because the reader took them only in a `for`. Both now use one function (`check_loop_values!`). `[x... for x in a]` is an error, as in Julia. The
+    message "no pass of this list gives an element" stood also at a list whose loop calls a function with an error; now it stands only at a list without a pass.
+- [x] **B3: one function for the type of a list.** Done on 2026-12-28: `widen_element_type` stands beside `promote_types` in `runtime/PromotedType.h`, and both use the same functions for `Nothing`. The code gives both the same list of types.
+  The compiler gives the list a type above each type of the run: `Vector{<:Item}` for elements below `Item` (`find_joined_limit`).
+- [x] **B4: the comparison.** `ListRuleTest.jl` with stock Julia, with exact and with open types; the empty lists with the type of Giulia written in the test; and random lists from a rule in `RandomLanguageProgram.jl`.
+  Done on 2026-12-28: `ListRuleTest` has 17 checks. 8 rounds of the random comparison `memory` and 6 rounds of `executables`, with random lists from a rule, show no difference in 2,192 calls. A process of these rounds needs up to
+  2.6 GB, so a job with 4 GB needs `--processes 1`.
+- [x] **B5: the seed, the exact measures and the comparison of the library.** No row can be more than 2 % worse than `main` without a word of the user. A program without a list from a rule keeps its code.
+  Done on 2026-12-28, with the seed bed333d8d above `main` 93fbf6ff8. 6 rounds of the library show no difference. No row of instructions is more than 1.3 % worse than its record: the first build of the compiler +0.8 %, with 18 functions
+  more; a build after an edit +0.8 %; a build without an edit +0.8 %; the compiler as a file compiles its source +0.7 %. `CompilerRounds` is 1.8 % better. The memory that one of 16 programs has alone was 164 kB and 168 kB in two runs,
+  and its record is 160 kB. The records stay as they are until the land, because `main` has other records since 768e5dd6e.
+- [x] **B6: the report,** and the question for the land. The user approved the land on 2026-12-28, and the form is on `main` since 2026-12-29 (aa74b6ff), in one land with four other branches.
 
 ### The design of the regular expressions (part 4.5)
 
@@ -2453,6 +2663,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [ ] **Part 4.5.2: the literals.** `r"…"` and `s"…"` in both readers and the printer, the constant, and the report of the edit. *Done when* the comparison `reader` has random literals, and an edit with each wrong pattern of the test gives the text of Julia. *Needs* `computed-constants` on `main`.
 - [ ] **Part 4.5.3: the functions for texts, and the measures.** `replace`, `split`, `findall` and the others with a pattern. *Done when* the converter writes the 119 methods that have only this cause, and this plan has the times and the size in Giulia. The limits are 10 times the
   time of PCRE2 for each case of the table above, and 150 kB for the engine in an executable. Part 4.5.1 passed both, and [the owner accepted its two values](#the-answers-of-the-owner). **If a value gets larger than these two, the plan stops for a decision of the owner.**
+  **The library is built on 2026-12-27 on the branch `regular-expressions-texts`** ([what it gave](#what-part-453-gave)). The converter is still open, and the land needs the word of the owner.
 
 - [ ] **Part 4.5.4: the machine code of the literals.** `library/search.gl`, the written method of a literal, and its limits. *Done when* the comparisons of part 4.5.1 run each pattern a second time with its written method and give the same
   results, an edit of a method without a new literal writes nothing, and this plan has the times of the table and the bytes for each literal in Giulia. *Needs* part 4.5.3, because the editor needs the results before the speed.
@@ -2489,11 +2700,51 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 - **The comparison is the kind `patterns`** of `run-comparisons.jl`, and [PatternTest.jl](../../test/PatternTest.jl) is its short form. A random pattern draws the texts that it can find, so two of three searches have a match.
 - **The oracle is PCRE2 without three of its parts:** its machine code, `NO_AUTO_POSSESS` and `NO_DOTSTAR_ANCHOR`. Each of them changes a result. The patterns of the editor and the wrong patterns run against `Regex` of Julia as it is.
-- *Found:* **the compiler refuses seven usual forms, because a group can be `nothing`:** `parse(Int, found[2])`, `tryparse(Int, found[2])`, `found[1] * "x"`, `"a $(found[1])"`, `string(found[1])`, `String[found[1]]`, and `join(found.captures, ",")`. Julia takes them, and throws only when the
-  group is `nothing`. A program writes `found[2]::SubString{String}`. Part 4.5.3 needs an answer for the converter: it writes this type, or the compiler takes the form and throws in the run.
+- *Found:* **the compiler refuses seven usual forms, because a group can be `nothing`.** Stock Julia takes them. For a group without a match, it throws a `MethodError` in four of them: `parse(Int, found[2])`, `tryparse(Int, found[2])`, `found[2] * "x"` and `String[found[2]]`.
+  In the other three, it writes the text `nothing`: `"a $(found[2])"`, `string(found[2])` and `join(found.captures, ",")`. [Part 4.5.3](#what-part-453-gave) has the answer for both kinds.
 - *Found:* **an early end inside of a part that keeps its ways** gave a match without its last letter for `(\S{0,2}){1,3}(\.|.)*+b`. Such an end now stops the whole search, and the test has this pattern.
 - *Found:* **a tuple as the state of `iterate` made each loop over a value of an open type an error,** because the selection of a method by the types in a tuple is not in the language yet. The session of the branch `editor-functions` found it. The state is the struct `MatchState`,
   and `LibraryFunctionTest` has a loop over such a value with the whole library.
+
+##### What part 4.5.3 gave
+
+`findfirst`, `findnext`, `findall`, `count`, `startswith`, `endswith`, `chopprefix`, `chopsuffix`, `split` and `eachsplit` with a pattern stand in `library/match.gl`. `replace` with a pattern, `SubstitutionString` and `unescape_string` stand in the new group `library/replacement.gl`.
+
+- **One search object goes through the whole text.** `PatternSearch` holds the pattern, the text, and the limits of a search: only at this place, no empty match here, the end of the match there. So `replace` makes no `RegexMatch`, and it reads the groups from the places
+  of the last match.
+- **`library/search.gl` does not know the type `Regex`.** `replace` asks `make_finder` what finds a pattern, and `library/replacement.gl` has the method for a `Regex`. So a program with `replace("a", "b" => "c")` has nothing of the engine.
+- **The comparison `patterns` has a second part** for these functions: 1,500 random patterns gave 26,415 answers in Giulia, each one of up to nine results, and 0 differences. The same code in stock Julia gave 0 differences in 421,588 results of 3,963 patterns.
+- *Found:* **PCRE2 can reach the limit of the steps where the library gives the right answer.** The first try to land was red for this reason: seed 1005 of the comparison had `(?:(?:\w)+)*\R\s\Qa.b\E` and a text of 75 letters. The text has no line end, so `nothing` is right,
+  and PCRE2 stops with `match limit exceeded` from 24 letters on. The comparison took such a stop only from the library. It now looks at each result of an answer alone: a result can differ only when it is this error in one of the two.
+  With this rule, the seeds 1000 to 1031 gave 0 differences in 2,083,756 answers, and 44 answers have the error in only one of the two.
+- **The times,** the least one of three runs by turns on one core:
+
+  | Case | stock Julia with PCRE2, µs | Giulia, µs | Giulia / Julia |
+  | --- | --- | --- | --- |
+  | `replace(text, r"\s*\R\s*" => " ")`, three lines | 0.24 | 0.46 | 1.9 |
+  | `replace("camelCaseNameOfTheType", r"(?<=[a-z0-9])(?=[A-Z])" => " ")` | 0.23 | 0.98 | 4.4 |
+  | `replace("HTTPServerName and XMLReader", r"([A-Z]+)([A-Z][a-z])" => s"\1 \2")` | 0.28 | 0.72 | 2.5 |
+  | `replace` of `\s+` in 100 kB, 21,000 matches | 886 | 1,082 | 1.2 |
+  | `replace` of two words by `\2 \1` in 100 kB | 1,127 | 2,794 | 2.5 |
+  | `split("one, two; three,four;five", r"[,;]\s*")` | 0.21 | 0.28 | 1.4 |
+  | `split` at `\s+` in 100 kB | 1,032 | 1,148 | 1.1 |
+  | `findall` of `\w+` in 100 kB | 757 | 716 | 0.9 |
+  | `startswith("name = 12", r"\w+ =")` | 0.075 | 0.059 | 0.8 |
+
+- **The size:** the program of part 4.5.1 with `occursin` gets 2.9 kB more. A program with `replace` and a pattern has 96 kB more than one with `replace` and a text, and `SubstitutionString` adds 12 kB.
+- **`parse` takes no part of a text,** and a constant can not hold a tuple. Both are limits of the language that this part met. The library copies the digits of a group, and the tuple stands in its function.
+- **The four forms that can throw** need `String(found[2])`: `parse(Int, String(found[2]))`, `tryparse(Int, String(found[2]))` and `String[String(found[2])]`. A run of each one gave the value of Julia, and a `MethodError` for a group without a match, as in Julia. So the converter can write it
+  without a visible difference. `found[2]::SubString{String}` is not enough, because `parse` needs a `String`. Giulia has no `*` for two texts, so the fourth form becomes `string(String(found[2]), "x")`. The compiler keeps its rule that a call needs a method for each possible value,
+  because this rule finds real faults. *Rejected:* a call that throws in the run when the group is `nothing`.
+- *Found:* **the three forms that write `nothing` are a fault of the compiler, fault 234,** and they need no change of a program. The compiler makes a method of `print` or `show` for a union. The checker then uses a rule on it that is only for the methods of a program: an argument has an exact
+  type when a type of the union is below `Number`, `Real`, `AbstractString` or `AbstractChar`. No pattern is necessary: `string(money)` with a `Union{Nothing,Money}` is refused when `Money <: Number`, and it works without this type above `Money`. The rule must hold only for a method that a
+  program writes. The repair is on `main` since 2026-12-27 (e0415afe6, with the second bundle): the rule holds only for a method that a program writes. It reached these methods of the compiler, and `SmallFormTest` has each kind:
+  - `show`, `print` and `showerror` of a value of a union;
+  - `print` of more than one value, when one is a `Money` and another one has an open type, and `print(target, money)`, when only the run knows whether `target` is an `IO`;
+  - `hash(value)` with one value of a union.
+
+  `==`, `isequal`, `isless` and the operators have no such method, because the compiler makes it either for exact types or for `(Any, Any)`.
+- **`eachsplit` with a pattern** gives the `SplitIterator` of `library/eachsplit.gl`, which finds each separator with `findnext`. The comparison has it beside `split`.
 
 **The patterns that come first** are the 17 that the start of the whole editor, YAML, JSON, RST and Mermaid need. The session that builds the whole editor named them on 2026-12-27, and the comparison above has each of them. Until the engine exists, the converter puts a small function in the
 place of each one (`tool/converter/rule/LinePatterns.jl` and `FormatReplacements.gl` on the branch `whole-executable` of projectured-julia). Part 4.5.3 takes away these functions.
@@ -2809,8 +3060,7 @@ on the same day. Its land needs a question of its own. [The document of the libr
 
 **Decisions of the assistant,** each one with its reason:
 
-- **`deepcopy` of a struct of the program calls a method that the program writes.** The language can not make a value of a type from its fields when only the run knows the type. An error is better than the same value: a struct that can not
-  change can hold a list, and two values would then share it.
+- **`deepcopy` of a struct of the program called only a method that the program writes.** Step 11 of [the plan for more code of Julia](the-language-takes-more-code-of-julia-as-it-is.md) replaced this: `deepcopy` now copies the fields of each struct.
 - **`pi` is not in the library.** Its own type needs two changes of the compiler: a constant with the value of a struct, and a symbol in the braces of an own type. The editor uses `pi` in 11 lines, on 2026-12-27, each time in an operation with an
   `Int` or a `Float64`. There, `3.141592653589793` gives the same bits, so the converter can write this number.
 - **`view` keeps the list and the places,** with the parameters `T`, `P` and `I`. The two other parameters of Julia are for matrices and for a fast index.
@@ -2826,7 +3076,6 @@ executable.
 
 | Call | Julia | The library |
 | --- | --- | --- |
-| `deepcopy` of a struct without a method `deepcopy_internal` | copies each field | throws a `MethodError` |
 | `typeof(view([1, 2], 1:1))` | `SubArray{Int64, 1, Vector{Int64}, Tuple{UnitRange{Int64}}, true}` | `SubArray{Int64, Vector{Int64}, UnitRange{Int64}}` |
 | `view([1, 2, 3], 2:3)[5]` | the `BoundsError` names `2-element view(::Vector{Int64}, 2:3) with eltype Int64` | it names `2-element SubArray{Int64, Vector{Int64}, UnitRange{Int64}}` |
 | `typeof(codeunits("a"))` | prints `Base.CodeUnits{UInt8, String}` | prints `CodeUnits{UInt8, String}` |

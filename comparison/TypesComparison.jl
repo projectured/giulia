@@ -275,7 +275,7 @@ const PROGRAMS_WITH_TYPES = [
     "two methods that call each other" => "function f(x::Int)\n if x < 2\n return 1\n end\n return x * g(x - 1)\nend\nfunction g(x::Int)::Int\n return f(x)\nend"]
 
 make_program(text) = ask_about(text)
-load_in_julia(program) = define_in_julia(sort_definitions(program.text))
+load_in_julia(program; change = identity) = define_in_julia(sort_definitions(program.text); change)
 check_program(program) = Dict(slot => (; errors = [(; line, message) for (other, line, message) in find_errors(program) if other == slot]) for slot in get_slots(program))
 
 "The definitions of a program in an order that Julia can run: each type stands before the definitions that name it."
@@ -296,7 +296,16 @@ function sort_definitions(text)
 end
 
 "The name of a type of Julia in the language, for the results of the functions. Julia finds the union `Union{Missing,Bool}` for `value == 0` with a value of an open type."
-describe_type(type) = type === Int ? "Int" : type isa Union ? "Union" : type <: Vector ? "Vector{$(describe_type(eltype(type)))}" : type === Ptr{UInt8} ? "Ptr{UInt8}" : string(nameof(type))
+function describe_type(type)
+    type === Int && return "Int"
+    type isa Union && return "Union"
+    type <: Vector && return "Vector{$(describe_type(eltype(type)))}"
+    type === Ptr{UInt8} && return "Ptr{UInt8}"
+    type isa DataType && type <: Tuple && return "Tuple{$(join(map(describe_type, fieldtypes(type)), ","))}"
+    # `Typeof {wrap}` is the text of the compiler for the type of the function `wrap`.
+    type isa DataType && type <: Function && isdefined(type, :instance) && return "Typeof {$(nameof(type.instance))}"
+    return string(nameof(type))
+end
 
 "The slots of the functions that the text of a program defines."
 list_functions(program) = filter(endswith(')'), ask_compiler("slots", [program.text]))
@@ -304,21 +313,34 @@ list_functions(program) = filter(endswith(')'), ask_compiler("slots", [program.t
 "The result type that the compiler finds for each function of a program, by slot."
 find_result_types(program) = Dict(slot => ask_program(program, "results", slot) for slot in list_functions(program))
 
-"The result type that Julia finds for each function of a program, by slot. A function that never ends has none."
-function find_julia_result_types(program)
-    julia_module = load_in_julia(program)
+"""
+The definition of a method that has one result type for all its calls in Julia too: Julia finds it from the types that the arguments declare, and not from those of a call. The language
+finds the type of a method without type parameters in this way.
+"""
+function give_one_type(definition)
+    Meta.isexpr(definition, :function) && !Meta.isexpr(definition.args[1], :where) || return definition
+    head, body = definition.args
+    return :(Base.@constprop :none Base.@nospecializeinfer $(Expr(:function, head, Expr(:block, :(@nospecialize), body.args...))))
+end
+
+"The result type that Julia finds for each function of a program, by slot. A function that never ends has none. `change` changes each definition first."
+function find_julia_result_types(program; change = identity)
+    julia_module = load_in_julia(program; change)
     return Base.invokelatest(() -> Dict(slot => find_julia_result_type(julia_module, slot) for slot in list_functions(program)))
 end
 
 function find_julia_result_type(julia_module, slot)
     name, types... = (Core.eval(julia_module, part) for part in Meta.parse(slot).args)
-    type = only(Base.return_types(name, Tuple{types...}))
+    # A method for fewer types can take a part of these calls, and Julia then gives a type for each of the two.
+    methods_of_calls = methods(name, Tuple{types...})
+    type = Base.return_types(name, Tuple{types...})[findfirst(==(which(name, Tuple{types...})), collect(methods_of_calls))]
     return type === Union{} ? "no result" : describe_type(type)
 end
 
 """
 Make `count` random changes of the example. For each program that the compiler accepts, Julia must find the same types. For an operation with a value of an open type,
-such as `wrap == 0`, Julia finds a wider type, because it counts `missing` and the methods of others.
+such as `wrap == 0`, Julia finds a wider type, because it counts `missing` and the methods of others. For a call such as `wrap(1)` of a method with an open argument, Julia finds the
+type for an `Int`, and the compiler has one type for all calls of `wrap`. So `Any` in place of a type of Julia is right only when Julia finds `Any` too with one type for each method.
 """
 function compare_random_types(random, count)
     tokens = split_tokens(EXAMPLE)
@@ -331,7 +353,12 @@ function compare_random_types(random, count)
         accepted += 1
         types, julia_types = find_result_types(program), find_julia_result_types(program)
         wider_types = any(contains(r"\bAny\b"), keys(types)) ? ["no result", "Any", "Union"] : ["no result"]
-        all(slot -> julia_types[slot] in (types[slot], wider_types...), keys(types)) && continue
+        others = filter(slot -> !(julia_types[slot] in (types[slot], wider_types...)), collect(keys(types)))
+        isempty(others) && continue
+        if all(slot -> types[slot] == "Any", others)
+            single_types = find_julia_result_types(program; change = give_one_type)
+            all(slot -> single_types[slot] == "Any", others) && continue
+        end
         different += 1
         println("Julia finds other types for the program:\n$text\nthe compiler: $types\nJulia: $julia_types\n")
     end

@@ -99,12 +99,17 @@ function make_line_messages(program::Program, slot::Int, nodes::Vector{Int}, mes
     return found
 end
 
-# A struct and an abstract type have the answer about their layout, and a function the answer about its body. A constant has an answer about its
-# layout only when it is a set of restrictions, a name for a type or a scoped value.
+# A struct and an abstract type have the answer about their layout, and a function the answer about its body. A computed constant has the answer about the body of its method, and
+# another constant has an answer about its layout only when it is a set of restrictions, a name for a type or a scoped value.
 function check_definition(program::Program, definition::Definition)::SlotCheck
     slot = get_text(program.names, definition.slot)
     kind = definition.tree.kind
-    if kind == NODE_CONSTANT && get_answer_of(program, ASK_LAYOUT, slot) == ""
+    code_slot = find_code_slot(program, definition.slot)
+    if code_slot != definition.slot
+        answer = read_function_answer(program, get_answer_of(program, ASK_FUNCTION, get_text(program.names, code_slot)))
+        return SlotCheck(slot, false, false, "", String[], make_line_messages(program, definition.slot, answer.error_nodes, answer.error_messages),
+                         get_name_or_none(program, answer.obstacle), LineMessage[])
+    elseif kind == NODE_CONSTANT && get_answer_of(program, ASK_LAYOUT, slot) == ""
         return SlotCheck(slot, false, false, "", String[], LineMessage[], "", LineMessage[])
     end
     if kind != NODE_FUNCTION
@@ -371,24 +376,6 @@ function find_wrong_warnings(text::String, slot::String, warnings::Vector{LineMe
         return ""
     end
     return combine_texts(["warnings: ", found])
-end
-
-# The text with `new` in the place of each `old`, as `replace` of Julia gives it.
-function replace_text(text::String, old::String, new::String)::String
-    bytes = UInt8[]
-    index = 1
-    while index <= ncodeunits(text)
-        if has_text_at(text, index, old)
-            for place in 1:ncodeunits(new)
-                push!(bytes, codeunit(new, place))
-            end
-            index = index + ncodeunits(old)
-        else
-            push!(bytes, codeunit(text, index))
-            index = index + 1
-        end
-    end
-    return make_text(bytes)
 end
 
 # The errors of a slot in a list as `line: message`, or the slot that blocks it, or "" for a slot without one.

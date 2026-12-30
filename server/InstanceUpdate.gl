@@ -18,6 +18,8 @@ struct InstanceTypes
     types::Vector{Int}
     numbers::Vector{Int}
     places::Vector{Int}
+    constants::Vector{Int}                  # the slots `value WHITE()` of the constants whose values the instance has, and their numbers
+    constant_numbers::Vector{Int}
 end
 
 # The program of an instance and the newer one of an update. `kinds` has for each type that the comparison looked at 1 more than its kind.
@@ -91,6 +93,11 @@ function answer_update(store::Store, holder::Holder, name::String, new_branch::S
     lost = list_lost_variables!(comparison, state, reached)
     append_old_types!(bytes, store, comparison, state, found, reached, lost, has_changes)
     append_bytes!(bytes, changes)
+    old_constants = list_old_constants(bound.program, newest.program, found)
+    append_word!(bytes, length(old_constants))
+    for constant in old_constants
+        append_word!(bytes, constant)
+    end
     reader = InstanceReader(ask_instance(connection, bytes), 0)
     if length(reader.bytes) == 0
         refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
@@ -154,7 +161,7 @@ function append_changed_types!(bytes::Vector{UInt8}, store::Store, bound::BoundP
     reached = find_reached_slots(new, ASK_CODE, list_good_slots(new, changed))
     use = use_code!(new, reached, String[])
     if use.fault != ""
-        error(use.fault)
+        error(show_names(newest, use.fault))
     end
     append_entries!(bytes, store, new, state, reached, use, Int[], renamed)
     return length(reached) > 0
@@ -211,7 +218,7 @@ function ask_instance_types(bound::BoundProgram, state::InstanceState, connectio
         refuse_request(bound.program.store.store, combine_texts(["the instance ", state.name, " ended during the request, and its variables are gone"]))
     end
     names = bound.program.names
-    found = InstanceTypes(Int[], Int[], Int[])
+    found = InstanceTypes(Int[], Int[], Int[], Int[], Int[])
     for index in 1:take_instance_number!(reader)
         number = take_instance_number!(reader)
         place = take_instance_number!(reader)
@@ -223,7 +230,59 @@ function ask_instance_types(bound::BoundProgram, state::InstanceState, connectio
             push!(found.places, place)
         end
     end
+    for index in 1:take_instance_number!(reader)
+        number = take_instance_number!(reader)
+        push!(found.constants, find_slot_of_number(bound.program, number))
+        push!(found.constant_numbers, number)
+    end
     return found
+end
+
+# The numbers of the computed constants of an instance whose values are old in a newer program: the code of a slot that the computation can reach is another one there, or the name of such a slot.
+# The instance does not know which of these functions its computation ran, so a value can go that the newer program computes again with the same result.
+function list_old_constants(old::Program, new::Program, found::InstanceTypes)
+    places = make_number_map()              # of each slot in the list
+    reached = Int[]
+    callers = Vector{Int}[]                 # the places of the slots whose code calls the slot
+    add_reached_slots!(old, ASK_CODE, found.constants, make_number_map(), reached)
+    for index in 1:length(reached)
+        set_value!(places, reached[index], index)
+        push!(callers, Int[])
+    end
+    changed = Int[]                         # places
+    is_changed = make_number_map()
+    for index in 1:length(reached)
+        code = find_question_text!(old, ASK_CODE, reached[index])
+        for called in read_code_slots(old, code)
+            push!(callers[find_value(places, called)], index)
+        end
+        if has_other_code(old, reached[index], code, new)
+            set_value!(is_changed, index, 1)
+            push!(changed, index)
+        end
+    end
+    next = 1
+    while next <= length(changed)
+        add_new_slots!(callers[changed[next]], is_changed, changed)
+        next = next + 1
+    end
+    old_numbers = Int[]
+    for index in 1:length(found.constants)
+        if find_value(is_changed, find_value(places, found.constants[index])) != 0
+            push!(old_numbers, found.constant_numbers[index])
+        end
+    end
+    return old_numbers
+end
+
+# Whether a slot has other code in a newer program, or none, or whether a print shows its type with another name there.
+function has_other_code(old::Program, slot::Int, code::String, new::Program)
+    names = old.names
+    new_slot = get_number!(new.names, get_text(names, slot))
+    if find_question_text!(new, ASK_CODE, new_slot) != code
+        return true
+    end
+    return is_type_slot(names, slot) && get_shown_type_name(old, get_slot_type(names, slot)) != get_shown_type_name(new, get_slot_type(new.names, new_slot))
 end
 
 # --------------------------------------------------------------------------------------------------------------- which types have no place
@@ -516,7 +575,7 @@ end
 function append_old_types!(bytes::Vector{UInt8}, store::Store, comparison::TypeComparison, state::InstanceState, found::InstanceTypes, reached::Vector{Int}, lost::Vector{Int}, has_changes::Bool)
     old = comparison.old.program
     names = old.names
-    known = InstanceTypes(copy(found.types), copy(found.numbers), copy(found.places))
+    known = InstanceTypes(copy(found.types), copy(found.numbers), copy(found.places), Int[], Int[])
     for slot in reached
         if is_type_slot(names, slot) && !has_number(found.types, get_slot_type(names, slot))
             push!(known.types, get_slot_type(names, slot))
@@ -550,7 +609,7 @@ function append_old_types!(bytes::Vector{UInt8}, store::Store, comparison::TypeC
     end
     use = use_code!(old, sent, String[])
     if use.fault != ""
-        error(use.fault)
+        error(show_names(comparison.old, use.fault))
     end
     append_entries!(bytes, store, old, state, sent, use, Int[], SlotNames(Int[], String[]))
     append_pairs!(bytes, kinds)

@@ -174,9 +174,7 @@ end
     @test find_messages("use(x)", "return [x]") == [] && find_messages("use(x)", "return [x, 1]") == [] && find_messages("use(x::T, y) where {T}", "return [x, y]") == []
     @test find_messages("use(x)", "return [x, 1 + \"a\"]") == [("use(Any)", 2, "`+` needs two numbers, it gets Int and String")]
     text, runs = make_call_program("function count(x)\n    return length([x, \"a\"])\nend\nfunction hide(x)::Any\n    return x\nend\n", ["string(count(hide(\"b\")))", "string(count(hide(1)))"])
-    same, different = run_calls(compile_program(text), runs)
-    @test same.outcome == Giulia.passed
-    @test (different.outcome, different.text) == (Giulia.stopped, "an array of values with different types, whose types only the run knows, is not in the language yet")
+    @test [(result.outcome, result.text) for result in run_calls(compile_program(text), runs)] == [(Giulia.passed, "2"), (Giulia.passed, "2")]
 end
 
 # The program of an instance can change, so a run there makes no type of its own.
@@ -201,7 +199,7 @@ end
         @test first(send("start", "main", "work")) == 0
         # The run knows a type of the program from the first run of a code that names it.
         @test contains(ask("length(make_numbers())"), "\"2\"") && contains(ask("count_children(Wrapper(1))"), "\"1\"")
-        @test contains(ask("count_children(Wrapper('a'))"), "a type that no text of the program names, in a run whose program can change, is not in the language yet")
+        @test contains(ask("count_children(Wrapper('a'))"), "a type that no code of this run names, in a run whose program can change, is not in the language yet")
         @test first(send("set", "main"; input = "function make_letters()\n    return ['a']\nend\n")) == 0
         @test first(send("update", "work")) == 0
         @test contains(ask("length(make_letters())"), "\"1\"") && contains(ask("count_children(Wrapper('a'))"), "\"1\"")

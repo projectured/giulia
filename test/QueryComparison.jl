@@ -52,7 +52,7 @@ function find_written_uses(text)
         foreach(add, filter(is_set_name, definition.args[1].args[2].args[2:end]))
     elseif definition.head === :call && definition.args[1] === :precompile
         add(definition.args[2])
-        foreach(add_type, definition.args[3].args)
+        foreach(type -> Meta.isexpr(type, :call) ? add(type.args[2]) : add_type(type), definition.args[3].args)
     elseif definition.head === :call
         # The line of a function with its set: `keeps(area, Algorithm)`.
         foreach(add, filter(is_set_name, definition.args[3:end]))
@@ -175,9 +175,16 @@ function compare_uses(checked)
         others = [user for user in definitions if shown(user) in found && !calls(user) && !reaches(user, value_slot)]
         is_only_method = !any(other -> other != method && program.contents[other].definition isa FunctionDefinition &&
                                        program.contents[other].definition.name == program.contents[method].definition.name, definitions)
-        can_have_dead_code(user) = contains(get_definition_text(program, user), r" isa |[!=]== nothing")
+        # The code after a call that never returns does not run either.
+        never_returns(called) = (check = get(checked.checks, called, nothing); check isa FunctionCheck && check.result_type === nothing)
+        function calls_without_return(user)
+            own_slot = Giulia.find_definition_slot(program, user)
+            codes = [get(checked.checks, code, nothing) for code in [own_slot; get(made_codes, own_slot, String[])]]
+            return any(check -> check isa FunctionCheck && any(never_returns, check.called_slots), codes)
+        end
+        can_have_dead_code(user) = contains(get_definition_text(program, user), r" isa |[!=]== nothing") || calls_without_return(user)
         selects_in_run(user) = reaches(user, "select $(program.contents[method].definition.name)(", startswith)
-        # A `precompile` names the function, and it calls no method, so it is a use of each one.
+        # A `precompile` with an error can mean each method of its function, so it is a use of each one.
         is_precompile(user) = contains(get_definition_text(program, user), r"^precompile\("m)
         # The own check of a method with type parameters does not know the method for a value of the type `T`, so each use that can call the method is one. The condition of a struct
         # has the type parameters of the struct.
@@ -270,6 +277,97 @@ function compare_field_uses(checked, name, users, exact)
         count += length(open)
     end
     return count
+end
+
+"""
+Write a method with a type parameter that reads a field of a random struct, and two calls of it: one with a value of an open type, and one that gives the method an exact code for this struct. The run can
+then give the method a value of each struct, so its use counts for each struct that has a field with this name. Without the open call, it counts only for the struct of the exact call. The program itself
+does not change. Return for how many other structs the use counts.
+"""
+function compare_general_uses(random, checked)
+    (; program) = checked
+    structs = [thing => [program.names[field.name] for field in content.definition.fields] for (thing, content) in program.contents if content.definition isa StructDefinition]
+    exact(thing) = only(show_names(checked, [replace(get_thing_slot(program, thing), "~" => "~~")]))
+    # The text of an argument would need a type in the braces of a struct with type parameters.
+    chosen = [thing => name for (thing, names) in sort!(structs; by = first) for name in names if !contains(exact(thing), '{') && !contains(get_definition_text(program, thing), r"^(mutable )?struct [^\n]*\{"m)]
+    isempty(chosen) && return 0
+    owner, name = rand(random, chosen)
+    # With a second method, the open call asks for the method in the run.
+    other_method = rand(random, Bool) ? "function read_general(value::String)\n    return 0\nend\n" : ""
+    text = "function read_general(value::P) where {P}\n    return value.$name\nend\n$(other_method)function call_open(value)\n    return read_general(value)\nend\n" *
+           "function call_exact(value::$(exact(owner)))\n    return read_general(value)\nend\n"
+    edit(arguments, input, before) = make_checked_program(edit_program(Giulia.make_edit(arguments[1], arguments[2:end], input), before, rand(random, UInt64)).program, before)
+    with_open_call = edit(["set"], text, checked)
+    exact_call = only(thing for (thing, other) in with_open_call.program.names if other == "call_exact")
+    # The struct can have an error, such as a field of a type that does not exist. Then the exact call has no code.
+    is_valid(only(check for (slot, check) in with_open_call.checks if startswith(slot, "$exact_call("))) || return 0
+    without_open_call = edit(["delete", "call_open"], "", with_open_call)
+    count = 0
+    for (thing, names) in structs, (now, is_open) in (with_open_call => true, without_open_call => false)
+        name in names || continue
+        answer = ask_query(find_uses, now, ["$(exact(thing)).$name"])
+        is_found = haskey(answer, :open_uses) && any(entry -> startswith(entry.slot, "read_general("), only(answer.open_uses).definitions)
+        is_found == (is_open || thing == owner) ||
+            error("the open uses of $(exact(thing)).$name $(is_found ? "have" : "do not have") the general method $(is_open ? "with" : "without") the open call:\n$text")
+        count += is_open && thing != owner
+    end
+    return count
+end
+
+# The types and the values of the argument for `compare_error_uses`.
+const ERROR_ARGUMENTS = ["Int" => "1", "Bool" => "true", "String" => "\"a\""]
+
+"""
+Write a method that calls a random function on some lines, with an error between them. The compiler does not know the method of a call behind the error, so this call counts for each method of the function.
+The method stands in the program in three forms: with the type of its argument, with a type parameter, and with a type parameter and a call that gives it an exact code for this type. The exact code stops
+at the error and has no error of its own, and the call must not take a use away that the form with the type has. Without an error, the exact code knows each method, and both forms have the same uses.
+A call that no method takes is an error only in the form with the type. The exact code knows that it calls none.
+The program itself does not change. Return how many uses the exact code does not know.
+"""
+function compare_error_uses(random, checked)
+    (; program) = checked
+    is_function(definition) = definition isa FunctionDefinition && startswith(definition.name, '~') && !contains(definition.name, '{') && !haskey(program.contents, definition.name)
+    lists = Dict{String,Vector{String}}()
+    foreach(((thing, content),) -> is_function(content.definition) && push!(get!(() -> String[], lists, content.definition.name), thing), program.contents)
+    names = sort!([name for (name, methods) in lists if length(methods) > 1])
+    own_methods = ["function call_item(value::$type)\n    return $index\nend\n" for (index, type) in enumerate(("Int", "String", "Bool", "Integer", "Any"))]
+    # The random programs have few functions with more than one method for the number of the arguments of a call, so half of the calls are of a function with methods for one argument.
+    is_own = isempty(names) || rand(random, Bool)
+    name = is_own ? "call_item" : rand(random, names)
+    called_name = is_own ? name : only(show_names(checked, [replace(name, "~" => "~~")]))
+    count = is_own ? 1 : length(program.contents[rand(random, sort!(lists[name]))].definition.arguments)
+    type, value = rand(random, ERROR_ARGUMENTS)
+    error_line = rand(random, ("first = missing_name", "first = find_nothing()", "first = 2"))
+    make_call() = "$called_name($(join(rand(random, ("first", "value", "1"), count), ", ")))"
+    # The variable has a value before the error, so that a call can stand before it.
+    lines = ["first = 1"; [make_call() for _ in 1:rand(random, 0:2)]; error_line; [make_call() for _ in 1:rand(random, 1:2)]]
+    body = join("    $line\n" for line in lines) * "    return 0\nend\n"
+    added = is_own ? join(shuffle(random, own_methods)[1:rand(random, 2:5)]) : ""
+    call = "function call_exact()\n    return call_behind($value)\nend\n"
+    "The uses in `call_behind`, which are pairs of a method and a line, whether it has an error, and whether one of its calls has no method."
+    function find_behind_uses(text)
+        edit = Giulia.make_edit("set", String[], added * text)
+        now = make_checked_program(edit_program(edit, checked, rand(random, UInt64)).program, checked)
+        methods = is_own ? [thing for (thing, content) in now.program.contents if content.definition isa FunctionDefinition && get(now.program.names, content.definition.name, "") == name] : lists[name]
+        uses = Set{Tuple{String,String}}()
+        for method in methods
+            slot = get_thing_slot(now.program, method)
+            exact, shown = only(show_names(now, [replace(slot, "~" => "~~")])), only(show_names(now, [slot]))
+            for use in ask_query(find_uses, now, [exact]).uses, entry in use.definitions
+                use.thing == shown && startswith(entry.slot, "call_behind(") && union!(uses, [(shown, line) for line in entry.lines])
+            end
+        end
+        checks = [check for (slot, check) in now.checks if startswith(only(show_names(now, [slot])), "call_behind(")]
+        return (; uses, has_error = !all(is_valid, checks), has_no_method = any(check -> any(startswith("methods "), check.called_slots), checks))
+    end
+    typed = find_behind_uses("function call_behind(value::$type)\n$body$call")
+    general = find_behind_uses("function call_behind(value::P) where {P}\n$body")
+    exact = find_behind_uses("function call_behind(value::P) where {P}\n$body$call")
+    program_text = "$added$body$call"
+    exact.has_no_method || issubset(typed.uses, exact.uses) || error("the call of the method with a type parameter takes the uses $(setdiff(typed.uses, exact.uses)) away:\n$program_text")
+    issubset(exact.uses, general.uses) || error("the call of the method with a type parameter adds the uses $(setdiff(exact.uses, general.uses)):\n$program_text")
+    typed.has_error || typed.uses == exact.uses || error("without an error, the uses are $(exact.uses), and not $(typed.uses):\n$program_text")
+    return length(setdiff(exact.uses, typed.uses))
 end
 
 "Compare the lists of a program with the texts of its groups. Return how many definitions contain a random text."
@@ -377,7 +475,7 @@ end
 
 "Make random edits of one program. After each one, compare the queries, and compare the program with one from some edits before."
 function compare_queries(random, edit_count)
-    counts = Dict(name => 0 for name in (:programs, :uses, :lines_found, :compared))
+    counts = Dict(name => 0 for name in (:programs, :uses, :lines_found, :compared, :general_uses, :error_uses))
     checked = make_checked_program(Giulia.EMPTY_PROGRAM.program)
     programs = [checked]
     while counts[:programs] < edit_count
@@ -391,6 +489,8 @@ function compare_queries(random, edit_count)
         checked = make_checked_program(edited.program, checked)
         counts[:programs] += 1
         counts[:uses] += compare_uses(checked)
+        rand(random) < 0.1 && (counts[:general_uses] += compare_general_uses(random, checked))
+        rand(random) < 0.1 && (counts[:error_uses] += compare_error_uses(random, checked))
         counts[:lines_found] += compare_lists(random, checked)
         counts[:compared] += compare_versions(rand(random, programs), checked)
         push!(programs, checked)

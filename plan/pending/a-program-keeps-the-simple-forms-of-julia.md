@@ -1,6 +1,7 @@
 # A program keeps the simple forms of Julia
 
-> **Status (2026-12-24):** approved by the owner, with the decisions 206 to 209. Nothing is built. Each step needs a word of the owner, and the session "Giulia coordinator" says when it can start.
+> **Status (2026-12-24):** approved by the owner, with four decisions, which have the numbers 241 to 244 now. The owner started step 1 on 2026-12-25: "yes, start step 1 of the simple forms plan". Its details are in
+> section 4.6, which are proposals of the assistant, and its code waits until the fourth shared entry is on `main`. Each other step needs a word of the owner. The session "Giulia coordinator" says when a step can start.
 
 ## 1. The goal
 
@@ -37,6 +38,12 @@ text that its author wrote, and a program without them pays nothing?**
 
 - The simple cases get a plan.
 - A program of Giulia can have the short function `f(x) = x`, which the guide of the agent forbids today (P3).
+
+**The owner,** 2026-12-29, about step 1:
+
+- `parse_code` gives a kept value as `Code(:kept, …)`, and a `break` that ends two loops as `Code(:break, Any[2])` ([section 4.6](#46-the-details-of-step-1)).
+- A function with a mark such as `@inline` must be the last part of the call of a macro. Each other place is an error.
+- Step 1 lands with rows of the exact measures that are up to about 3 % worse, because the source of the compiler is larger. A row over 3.2 % needs a new question.
 
 All other rows are proposals of the assistant, which the owner approved with the plan.
 
@@ -177,6 +184,187 @@ while (line = read_line!(source)) !== nothing # an assignment gives its value
 | `function f(flag)` … `x = flag ? 1 : "a"` | at the `?`: the same as in the first row | at the `?`: `one path gives Int, the other one gives String` |
 | a use of a result that P5 leaves out | today's message: `f(Bool) gives no value` | the same, and why: `its last statement gives a Bool or a Vector{Int}` |
 
+### 4.6 The details of step 1
+
+These are proposals of the assistant, written on 2026-12-25 from the code of `main` at 60f6fe3d9.
+
+**The parser gives the tree no new mark.** It makes the tree of the long form, and each made node has the places of the text that it comes from. So the note reader ([Note.gl](../../compiler/Note.gl)) finds the written form from the
+tree and the text alone, as it finds `1_000` today. One new kind of note holds the written form of a node, and one holds a text above a definition.
+
+| Form | How the note reader knows it | The note |
+|---|---|---|
+| `area(box) = value` | The text of the method does not start with `function`, or it does not after `@noinline`. | `=` at the method |
+| `total += x` | The first value of the operation starts at the same place as the variable. | `+=` at the assignment |
+| `low <= x < high` | The two comparisons of a `&&` have one value at the same place, or the kept value of this section. | `<` at the `&&` |
+| `for i in 1:3, j in 1:2` | The inner loop starts behind the head of the outer one, and not in its block. | `,` at the inner loop |
+| `for i = 1:3` | The sign between the name and the values. | `=` at the loop |
+| `0x1f` | The text of a call `UInt8(31)` starts with a digit. | the digits, as for `1_000` |
+| `2x` | No sign stands between the number and the value of the product. | a space at the product, because an empty text is no note |
+| `a ≤ b` | The sign between the two values. | `≤` at the comparison |
+| `:+`, `:end` | It is a symbol as `:size` is, so it needs no note. `Symbol("+")` stays a call, as `Symbol("size")` is. | none |
+| `"""text"""` above a definition or a field | The node of the definition starts at the text, and no definition starts with a `"`. | the written text with its quotes, in its own kind |
+| `@inline`, `@inbounds` and the other marks | The node starts at the mark, and its first value does not. | the words of the marks, in their own kind |
+
+**A value that runs one time.** `low <= read_size(file) < high` calls `read_size` one time in Julia, and the long form has the value two times. A count on 2026-12-25 says how often the value in the middle is what:
+
+| The value in the middle of `a < x < b` | The editor | Each fourth file of the packages |
+|---|---|---|
+| a name or a literal | 470 | 600 |
+| a field or an element | 50 | 184 |
+| an operation, such as `x + 1` | 0 | 49 |
+| a call | 6 | 687 |
+
+For `x += 1`, the place holds a call in 25 of 3,336 cases of the same files of the packages, and in none of the 731 of the editor. So a rule that refuses a call in the middle leaves out almost half of the chains that people write.
+
+- **A name or a literal stands two times in the tree.** The key is then that of the long form.
+- **Each other value is a node `NODE_KEPT`,** also a field, because a struct can have its own `getproperty`. The first use has the value as its child, and the second use has the same number and no child. The tree is
+  `low <= (kept 1 read_size(file)) && (kept 1) < high`. The first use runs the value, so the order of the steps is that of Julia.
+- **For `items[find(x)] += 1`,** the tree is `items[(kept 1)] = items[(kept 1 find(x))] + 1`, because the value of an assignment runs before its place.
+- **For `items[end] += 1`,** the list is a `NODE_KEPT` too, because Julia reads the variable `items` one time when the index has an `end`.
+- **For `find(x).count += 1`,** the first use stands in the place: `(kept 1 find(x)).count = (kept 1).count + 1`. Julia and Giulia compute the object of a field before the value, so `(find(x)).count = …` runs `find(x)` first in the long form too.
+- **For `items[place...] += 1`,** the list keeps its `...`, and the value in it is kept.
+- **The value is no hidden variable,** as the first text of this section said. That is changed on 2026-12-27, when the code was written. A `provides` has a table of variables of its own, the default value of an argument has no
+  variables, and a keyword such as `f(x = (hidden = g()))` has the form of an assignment. The object of an index with an `end` has the same mechanism already: a later part of the code names a value that ran before it.
+  The machine code needs no memory for it. An assignment still gives no value, so step 3 decides how a written assignment gives one.
+
+**A `break` in a loop with more heads** leaves all loops of the head. `NODE_BREAK` has the count of the loops as its child, and one without a child leaves one loop. The machine code reads the count, and also the handlers of
+each `try` between the `break` and the outermost loop end. A `continue` goes to the next value of the last head, as today. In each fourth file of the packages, 7 of the 366 loops with more heads have a `break`.
+
+**A new value for the variable of an outer loop in the same head is refused.** Found on 2026-12-25: a loop with two variables is no loop in a loop when its block changes the first one. Julia gives `i` its
+value again in each pass:
+
+```julia
+for i in 1:2, j in 3:4                        # the pairs (1, 3), (1, 4), (2, 3), (2, 4)
+    println((i, j))
+    i = 0
+end
+```
+
+The loop in a loop gives (1, 3), (0, 4), (2, 3), (0, 4). So the reader refuses `i = 0` there with its own message, also in a closure of the block. The variable of the last loop can get a new value.
+
+**The head of a loop has one function,** which reads one part `x in items`, `x = items` or `(a, b) in pairs` and stops before a `,` or a second `for`. The lists from a rule in [the values of Julia](the-language-gets-the-values-of-julia.md)
+need the same function, so the branch that lands second takes the one of the other. It is `parse_loop_head!` in [Parser.gl](../../compiler/Parser.gl).
+
+**The marks.**
+
+- **Before a method,** Giulia takes one mark: `@inline`, `@noinline` or `Base.@propagate_inbounds`. The name `@propagate_inbounds` alone is an error in Julia, so it is refused. The packages have two marks before a
+  method in 76 places, against 6,043 lines that start with `@inline`, so two stay refused.
+- **Before a statement or a value,** it takes `@inline` or `@inbounds`. A mark takes the rest of the line, as in Julia. The printer writes `@inbounds items[1]`, and `@inbounds(items[1])` where something follows the
+  value or where the value is an operand.
+- **`@simd` and `@simd ivdep`** stand only before a `for` with one name and without a `break` or a `continue`, as in Julia. Only `@inbounds` can stand before them.
+- **`@nospecialize(x)`, `@nospecialize(x::Type = value)` and `@nospecialize x::Type` at an argument** are a note of the argument, and the printer writes the parentheses. Julia takes `@nospecialize(x) = value` too. It
+  stays refused, because the packages have it in 3 places.
+- **Refused as in Julia:** a mark before a field, and before the place of an assignment, as in `@inbounds(items[1]) = 2`.
+- **Refused by the choice of this plan, because the mark says nothing there:** `@inline` alone in a line, and a mark before a struct, a constant, `function area end`, a name, a literal, `@async` or another mark.
+  Julia takes these.
+- **`@inbounds begin` … `end`** waits for step 3, because its block can give a value. In each fourth file of the packages, 39 of the 1,124 places with `@inbounds` have this form.
+- **A `@nospecialize` alone in its line** has no node, so it stays refused with its own message.
+
+**The numbers with another base.** The smallest type with a place for each digit counts, also for a 0 at the start: `0x01f` is `UInt16(31)`. A number with bit 64, such as `0xffffffffffffffff`, is
+`reinterpret(UInt64, -1)`, because no `Int` holds it. More than 64 bits stay refused, and so does `0x1p3`. `const MASK = 0xff` is a constant with a computed value, as `const MASK = UInt8(255)` is.
+
+**The product without a sign.** Only a number stands before a name or a bracket: `2x`, `2(x + 1)`, `-2f(x)`, `items[2end]`. Julia reads `- 2x` and `!2x` as `(-2) * x` and `(!2) * x`, so both stay refused, as
+`2true`, `(a)b` and `"a"b` do. When a new name would go on with the number, as in `2e1`, the printer writes `2(e1)`.
+
+**The signs `≤`, `≥` and `≠`** stand only between two values. `≤(x, y)`, `f(≤)`, `:≤` and `Base.:≤(x, y)` stay refused, because the tree has only the name `<=`.
+
+**The symbols of signs and keywords.** `:+`, `:in`, `:end` and `:if` are symbols. `:==` is an error in Julia, so the text is `:(==)`, and the printer writes it for each sign that starts with `=`. `:true` is no
+symbol. `getfield(x, :end)` is refused, because no field has the name of a keyword or of a sign.
+
+**A symbol in the braces of a type** has the same forms: `Val{:+}`, `Val{:(==)}` and `Val{:end}`, as Julia prints them. `Val{Symbol("git+file")}` is the form of a symbol without a short one.
+
+**The text above a definition or a field.** Julia takes a text with at most one new line behind it, and in a struct also with empty lines. A comment between the text and its definition goes above the text.
+A text with a value, such as `"a $b"`, stays refused. So does a text above `maintains(…)`: Julia takes a call behind a text as a signature and does not run it. Stock Julia gives the same values for a type, a
+struct, a field, a method in a struct, a constant, a method of `Base` and `function name end` with a text above them.
+
+- [x] `join_function_set` in [Condition.gl](../../compiler/Condition.gl) puts the set of a function into the line `function area end`, and it keeps a text above this line.
+
+**The short forms in a condition.** The store keeps each side part of a method, such as its `requires`, as a text of its own with a mark in the place of each argument. Four rules follow, found on 2026-12-27:
+
+- The printer writes a side part with the notes of the definition, so `requires(0 < size <= 0x1f)` keeps its form.
+- The form around a mark can depend on the letters of the name: `2x` is `2(e1)` for the name `e1`. When a definition gets its side parts back and a name has such a place, the printer writes the text of the whole definition again.
+- The compiler finds the marks with its own lexer. The older search went through the bytes, and it failed on `main` for a condition with the character `'"'` or with a text such as `"$x"`.
+- No mark such as `@inline` stands before a `requires`, a `provides`, a `declares` or a `keeps`.
+
+**A fault of the parser of Julia 1.14.** After `x in'≤'`, with no space and a letter of three bytes, it reads the next text as a name: `x in'≤' + 1` gives `'≤' * var" + 1"`. Letters of one, two and four bytes
+are right. Giulia reads the text as `x in '≤' + 1`, and the printer always writes the space.
+
+**Faults of `main` that the comparison found,** and that this step corrects: `try break catch` and `2._1` are errors in Julia; `(a == b...,)` is `a == (b...)` there; and a task with a block in an index has no
+text that Julia can read, because a `begin` is the first index there.
+
+**Two of these faults stand in the side parts of a method.** They have the numbers 225 (a condition with the character `'"'` stops the join) and 226 (the mark of an argument stays in a text such as `"$x"`), and tests of their own in
+[PrinterTest.gl](../../test/PrinterTest.gl).
+
+**When an assignment reads its place (fault 228 of `main`).** The place of an assignment and the new value can meet: the value calls a closure `change` that gives the variable of the place another value. The order of Julia, measured with 63 forms:
+
+| The place | Julia | Giulia before the repair |
+|---|---|---|
+| `box.count = change()` | reads the variable `box` after the value | read it before the value, so the old object got the value |
+| `outer.inner.count = change()` | computes `outer.inner` before the value | the same |
+| `items[1] = change()`, `items[i + 0] = change()` | reads the list and the index after the value | the same |
+| `items[end] = change()` | reads the list one time, before the value, and computes the index after it | read the variable `items` after the value, so the new list got it |
+| `items[items[end] - 2] = change()` | reads the outer list before the value too: an `end` at any depth has this effect | read the variable `items` after the value |
+| `n = items[change() - 9 + end]` (fault 229 of `main`) | takes the `end` from the list that gives the element | read the variable `items` again for the `end`, so it took the last index of the new list |
+| `items[change() - 8] += 8` | computes the index, and then reads the variable `items` | read the old list, and wrote the sum into the new one |
+
+The user approved the repairs on this branch on 2026-12-27: "Yes, repair" for the first row and the one with `items[end]`, and "yes to both, the joined land and the fault 229 repair" for the deeper `end` and the read. The last row was a fault of this step,
+because `+=` is new here. The repairs:
+
+- The code of a field computes the value first when the object is a variable (`computes_object_first`). The stops of an exact code have the same order.
+- An index with an `end` at any depth keeps its list, and each of its own `end`s asks this list. Before, only an index of a value that is no variable did this, so the special case for a variable is gone. In an update, the list is a `NODE_KEPT`,
+  also when it is a variable.
+- The code of an old value such as `items[f(x)]` computes `f(x)` before it reads the variable `items` (`write_indexed!`).
+- The place `f(x)[end] = g(y)` for a tuple `f(x)` runs `f(x)` first, and then it throws the `MethodError` of Julia. Before, `g(y)` ran first, because the `end` of a tuple is a number for the checker.
+
+[PlaceOrderTest.jl](../../test/PlaceOrderTest.jl) runs 62 of these forms in Giulia and in stock Julia.
+
+**What the repairs change in the code of a program that exists.** The count is over 41 functions of a library program and the 3,761 functions of the compiler. No function has another machine code.
+
+| The repair | Library: another LLVM text | Compiler: another LLVM text | Another machine code |
+|---|---|---|---|
+| The order of the place and the value, and the index of an update | 1 of 41 | 491 of 3,761, with the same number of lines | 0 |
+| The `end` at any depth, and the `end` of a read | 6 of 41 | 0 of 3,761 | 0 |
+
+A function with another LLVM text compiles one time again after the land.
+
+**How often a program has these forms.** The 1,064 files of the editor have 529 indexes with an `end`. An `end` only in an inner index stands in 1 place of an assignment, and its value has no call. 70 indexes have a call before an `end`, such as
+`steps[length(lead) + 1:end]`, and none of these calls changes the list. The files of `Base` have 203 indexes with an `end`, and none has the first form.
+
+**The constants.** The merge of 2026-12-28 with `main` 41dedcc6d brought the constants with a computed value, so `const MASK = 0xff` and `const WIDE = 2LIMIT` are right. `const LIMIT += 1` stays an error, as in Julia.
+
+**The short forms in code for a macro.** The merge of 2026-12-29 with `main` d882775dc brought the macros, the lists from a rule and `parse_code`. `NODE_KEPT` has the number 72 since then. Four rules were agreed with the plan
+[the macros](the-macros-are-a-program-of-their-own.md) on 2026-12-27:
+
+1. The value of a `$` in a chain or in an index is kept, because it can be a call.
+2. An update whose place is a `$`, as `$name += 1`, is an error.
+3. The code of a `quote` counts its kept values for itself, because it stands in another function. The value of a `$` in it belongs to the function of the `quote`.
+4. A `$` or a macro call as a statement in a loop with more than one variable is an error, because a `break` from it would end only the inner loop.
+
+These rules are proposals of the assistant, from the merge. The owner approved the first and the third one on 2026-12-29:
+
+- **A function with a mark is the last part of a macro call.** In `@name @inline function f(x) … end other`, Julia gives `other` to the `@inline`. `main` has this fault for `@noinline`.
+- **`f(x) = x` in code for a macro is a function in another one,** as on `main`. A method in a struct of such code can have this form.
+- **`parse_code` gives the long form.** A kept value is `Code(:kept, Any[1, value])` at its first use and `Code(:kept, Any[1])` at its second one. A `break` that ends two loops is `Code(:break, Any[2])`. A mark is not in the code.
+- **A mark or an `@async` that ends a part of a macro call** has parentheses when another part follows, as `@name (x = @inline f(a)) b`. The same holds for the values of a loop in a list from a rule.
+
+[RandomMacro.jl](../../test/RandomMacro.jl) makes random programs with these forms. The parser of Julia agrees with the reader and with `parse_code`.
+
+**What an edit costs.** The key of the code comes from the tree without its notes, so an edit of the form alone compiles nothing. This holds when the value that stands two times in the long form is a name or a literal. For another value, no long text
+has the same tree. The content of the definition has the form, so the history shows the edit and a merge keeps it.
+
+**The tests of step 1**
+
+| Test | What it shows |
+|---|---|
+| the table of the forms, in Giulia | Each form and its long form give the same tree, and the print gives the written form again. One row for each form, and one for each form in another one, such as `f(x)::Int where {T} = x += 1` with its message. |
+| the random texts of the comparisons `reader` and `printer` | They get the forms. The parser of Julia gives the same tree, after both trees are written in the long form. |
+| the comparison `language` | The random programs get the forms, and each value with a call in the middle writes into a log. So a value that runs two times gives another log than in stock Julia. |
+| the order of the steps | `items[log!(1)] += log!(2)`, `log!(1) < log!(2) < log!(3)` with a wrong first comparison, and a chain of four values |
+| the loops | `break` and `continue` in a loop with two heads, in a `try`, and in a loop inside of it |
+| the form alone | An edit from `f(x) = x` to the long form compiles no function and runs no test. |
+| the numbers | `0x1f`, `0x001f`, `0b1`, `0o17` and the largest number of each type; one digit more is an error as in Julia |
+| the messages of section 4.5 | the row "after step 1" |
+
 ## 5. The steps
 
 The count of the steps is fixed. Each step ends with its measures in this file, the documents up to date, and one land with the word of the owner. [The document of the language](../../documentation/package/compiler/language.md), the guide of the agent and the
@@ -188,14 +376,53 @@ report of the tests of Julia belong to each step.
 - For 10,000 random texts with the forms, the reader and the parser of Julia give the same tree, and the print gives the same text again.
 - `run-measures.jl exact` ends with 0. A program without the forms gives the same machine code as before, but for the results of step 2.
 
-- [ ] **Step 1: another spelling** (section 4.1, decision 206).
+- [ ] **Step 1: another spelling** (section 4.1, decision 241). The state on 2026-12-27:
+  - [x] the parser, the notes, the printer, the side parts of a method and the messages
+  - [x] the documents: the language, the guide of the agent, decision 241, and the lists of the report of the tests of Julia
+  - [x] the forms in the random programs of the comparison `language` ([RandomShortForm.jl](../../test/RandomShortForm.jl)). They found that the printer lost a mark in a chain and in the place of an update, which is corrected.
+  - [x] the build of the package with `ReaderTest`, `PrinterTest`, `SimpleFormTest` and `ShortFormServerTest`; 300 random programs of only the short forms, and 30 of the comparison `language`: 0 differences
+  - [x] the merge with `main` 41dedcc6d of 2026-12-28, which has the own methods of `convert` and the constants with a computed value
+  - [x] the near test files after this merge: 44 files pass
+  - [x] `run-measures.jl exact` at 05c509093, with the seed of `main`, and `SelfCompileTest` and `QuestionTest`, which pass. The programs of the measures keep their records. The table below has each row that is worse
+    by more than 2 %. These rows need the word of the owner before a land.
+  - [x] the merge with `main` b988fa84b of 2026-12-29, which has the macros, `parse_code` and the lists from rules. Section 4.6 says how the short forms work in code for a macro
+  - [x] the near test files after this merge, at 9a71f5079: 43 files pass, also `ReaderProgramTest` and `TestProgramTest`, which run the tests in Giulia
+  - [x] the faster notes, after a profile of `set --whole`: see below the table
+  - [ ] the exact measures again, the seed, and the complete tests on GitHub
+
+    These are the rows at 05c509093, before the merge and before the faster notes:
+
+    | Row of the exact measures | more than the record |
+    | --- | --- |
+    | `set --whole` after a change of one function, 10,000 functions | 3.5 % |
+    | the compiler as a file compiles its source | 3.2 % |
+    | functions that the first build of the compiler compiles: 3,456 for 3,358 | 2.9 % |
+    | the first build of the compiler, `set` and `build` | 2.8 % |
+    | a build without an edit | 2.7 % |
+    | a build after an edit of one function, and the `set` of this edit | 2.5 % |
+    | `CompilerRounds`: a round in Giulia | 2.3 % |
+    | the machine code of the compiler as a file: 3,214,481 bytes for 3,148,689 | 2.1 % |
+
+    All of them but the first one measure the compiler with its own source, which has 98 more functions now. With a source that stays the same (2bb1785), the compiler needs 1.5 % more. `set --whole` had 6.5 % more
+    at first: the notes compared three words at each node of the tree. They read one byte first now.
+
+    **The cause of the 3.5 %** is the walk that finds the notes, which asked up to nine questions at each node. A profile showed it on 2026-12-29. Now it goes by the kind of the node, it makes no text for an integer with usual
+    digits, and the tokenizer looks for `≤`, `≥` and `≠` only behind the first byte of these letters. A profile of 20 edits then has 27,274 samples for 26,978 on `main`, 1.1 % more, with the start of the server. A sample is a million instructions.
+    The exact measure did not run again yet.
+
+    **The other rows compile the source of the compiler itself,** which has 2.07 % more code than on `main`, without its comments. This part goes away only with less code. For the source of `main`, the `set` and the `build` of the
+    branch have 0.7 % more samples than those of `main`, and both executables have the same bytes. So a program without a short form keeps its machine code.
+
+    **The compiler has 4,105 functions after the merge,** and `main` has 4,000. The build of the server had room for 4,096, so the functions of the server start at the slot 8,193 now ([ServerBuild.jl](../../src/ServerBuild.jl)).
   *Done when* the points above hold, and an edit that changes only the form compiles no function and runs no test. *Needs* the four signs `÷`, `%`, `∘` and `|>` on `main`, because both change the operators in the parser.
-- [ ] **Step 2: the last value is the result** (section 4.2, decision 207).
+- [ ] **Step 2: the last value is the result** (section 4.2, decision 242).
   *Done when* the points above hold, each program of the tests that Giulia accepts today is still accepted, and `nth_with` works. *The work goes back to the owner* when the machine code of the compiler gets more than 2 % larger. The other way is then
   that a call in the last place gives no result, as today, and that the message names the missing `return`. *Needs* the note of step 1.
-- [ ] **Step 3: a block with a value** (section 4.3, decision 208).
+  *Open point, before the step starts:* what a function gives when its last value is `push!(items, x)`. Julia gives the array, and `push!` of Giulia gives no value. So a use of the result is an error in Giulia. The editor has
+  52 such places ([section 6](#6-what-the-converter-no-longer-needs)). No rule for it is decided.
+- [ ] **Step 3: a block with a value** (section 4.3, decision 243).
   *Done when* the points above hold, the order of the steps is right for 10,000 random calls with a block as an argument, and `a > b ? a : b` in a loop needs at most 1.1 times the time of stock Julia. *Needs* step 1. It can come before step 2.
-- [ ] **Step 4: a field that keeps its value, and the proof** (section 4.4, decision 209).
+- [ ] **Step 4: a field that keeps its value, and the proof** (section 4.4, decision 244).
   *Done when* the points above hold for the field, the probe counts again, and an agent brings one file of a public package into Giulia with no change of a form of this plan. The report names each other change that it needed. *Needs* steps 1 to 3,
   and the two plans of section 4.4.
 
@@ -213,6 +440,36 @@ in Giulia again. This changes no count of the accepted methods. Each row is a la
 | step 3 | the variables such as `temporary_1` in front of a statement (`keep_value!`, `write_in_order!`, `write_block_value!`); the closure around a `try` (`write_try_value!`); the names such as `x_2` for a `let` (`write_let!`); `while true` with a `break` for a condition with lines (`write_while!`); `write_chain!` |
 | step 4 | the converter drops the `const` of a field |
 
+**What can go away after step 1,** read in the source of the converter on 2026-12-28. Nothing in the converter is changed:
+
+| The form | The code of the converter | After step 1 |
+|---|---|---|
+| `f(x) = value` | `write_method!` writes `function` … `return value` … `end` | It can write the form of the source when the method has one line. |
+| `x += value` | `COMPOUND_OPERATORS`, `make_simple_place!`, `is_simple_index` | All three can go. A `+=` whose value is used, as in `y = (x += 1)`, keeps its line in front until step 3. |
+| `a < b < c` | `write_comparison!`, with its two variables | It can go. |
+| `for x in a, y in b` | `write_loop_part!`, which calls itself for each list | It stays for one case: a block that gives the variable of an outer list a new value, because Giulia refuses this text. |
+| a `break` in such a loop | the reason `break_of_two_loops`, which refuses the method | The reason can go, so these methods get accepted. |
+| `0x1f`, `2x`, `≤`, `@inbounds` and a text above a definition | none, because the converter reads the values and the calls that Julia makes of them | nothing |
+
+**How often the converter writes the `return` of step 2.** The count is of 2026-12-27, over the 1,065 files of `source/` and `package/` of the editor. It reads the lines and their indents and not the tree, so it is no exact number. It has the 8,231
+functions with `function` and the 682 closures with more than one line, and each branch of a last `if` or `try` counts alone. 415 places end with a `return` of the author, and 79 with a `throw`. The converter writes the end of the others:
+
+| The last statement in the source | Places | What the converter writes today |
+|---|---|---|
+| a call | 3,465 | `return` before it; for `push!(items, x)` (52 places) the call and then `return items`; for `print` and `show` (71) the call and then `return nothing` |
+| a name, a literal, an operation or a tuple | 2,711 | `return` before it |
+| `a ? b : c` | 1,135 | an `if` with a `return` in each branch, which needs step 3 too |
+| `nothing` | 877 | `return nothing` |
+| a macro, such as `@reference_case` | 183 | the code that the macro makes, with a `return` in each path |
+| `a && b`, `a \|\| b` | 173 | `return a && b`, or an `if` with a `return` in each branch when `b` has an effect |
+| a loop | 119 | a line `return nothing` behind it |
+| an assignment | 62 | a line `return name` behind it |
+| an `if` without `else` | 18 | an `else` with `return nothing` |
+
+A `return` without a value stands in 227 other places, and the converter writes `return nothing`.
+
+**The open point of step 2** is `push!`, which gives no value in Giulia, and its array in Julia. Without a rule for it, a function that ends with `push!(items, x)` gives no value after step 2 either, and the converter keeps its `return items`.
+
 ## 7. What is not in this plan
 
 | Form | Why | Where |
@@ -223,7 +480,7 @@ in Giulia again. This changes no count of the accepted methods. Each row is a la
 | `@assert`, `@isdefined`, a default value of a field | A macro makes them. | [the macros](the-macros-are-a-program-of-their-own.md) for a macro of a program and for the default value; no plan for the macros of `Base` |
 | `@atomic` before a field | It has an effect with threads. | step 5 of [the tasks](a-program-has-tasks-files-and-processes.md) |
 | a name with other letters, such as `α` or `x₀` | It needs the table of the letters of Unicode, and a rule for two texts of one name. The editor has no such name, and 2,850 of the 16,651 files of the packages use such a letter. | no plan |
-| a closure with a default value or a keyword | It needs more than one method for a closure. | no plan |
+| a closure with a keyword | A closure has a code for each set of keywords. | step 10 of [more code of Julia](the-language-takes-more-code-of-julia-as-it-is.md) |
 | `missing`, `Some` | They are values of the library. | no plan names `missing` |
 
 ## 8. Risks

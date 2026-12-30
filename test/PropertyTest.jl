@@ -471,10 +471,6 @@ const PROPERTY_LIMIT_PROGRAM = PROPERTY_PROGRAM * """
             return tell(getproperty(get_open(current_task()), Symbol("result")))
         elseif text == "write task"
             return tell(setproperty!(get_open(current_task()), :result, 5))
-        elseif text == "has"
-            return tell(hasproperty(get_open((1, 2)), name))
-        elseif text == "list"
-            return tell(length(propertynames(get_open((1, 2)))::Tuple{Int,Int}))
         end
         return "no end"
     end
@@ -490,9 +486,7 @@ const PROPERTY_LIMIT_PROGRAM = PROPERTY_PROGRAM * """
 @testset "the functions end the run for a property that the language does not have" begin
     ends = ["read" => "the language does not have the field size of Vector{Int64}", "write" => "Label is no `mutable struct`, so its field size can not change",
             "task" => "the language does not find the fields of Task by their names, because Julia has other fields there",
-            "write task" => "a program can only read the field result of a Task; `schedule(task, exception; error = true)` ends its wait with an exception",
-            "has" => "`hasproperty` takes no tuple in the place of an open type; test it with `isa` first",
-            "list" => "`propertynames` takes no tuple in the place of an open type; test it with `isa` first"]
+            "write task" => "a program can only read the field result of a Task; `schedule(task, exception; error = true)` ends its wait with an exception"]
     results = run_calls(compile_program(PROPERTY_LIMIT_PROGRAM), ["run_property" => first(pair) for pair in ends])
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
     @test all(result -> result.outcome == Giulia.stopped, results)
@@ -541,8 +535,8 @@ const PROPERTY_BODIES = [
     "return hasproperty(label, 1)" => ["`hasproperty` finds a field by its name; only `getfield` and `isdefined` find it by its number"],
     "return hasproperty(current_task(), :state)" => ["`hasproperty` takes no Task, because Julia has other fields there than the language"],
     "return propertynames((a = value, b = 2))" => "Tuple{Symbol,Symbol}",
-    "return propertynames((1, value))" => ["the parts of Tuple{Int,Any} have numbers and no names"],
-    "return propertynames((1, 2))" => ["the parts of Tuple{Int,Int} have numbers and no names"]]
+    "return propertynames((1, value))" => "Tuple{Int,Int}",
+    "return propertynames((1, 2))" => "Tuple{Int,Int}"]
 
 const PROPERTY_COUNTS = [
     "return getproperty(sheet)" => "`getproperty(sheet)`: `getproperty` needs 2 values",

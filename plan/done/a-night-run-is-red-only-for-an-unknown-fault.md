@@ -1,7 +1,7 @@
 # A night run is red only for an unknown fault
 
-> **Status (2026-12-27):** the owner approved the work on 2026-12-27: repair the comparisons that give false alarms, then add a file with the known causes, on a
-> branch. The land needs a question of its own. The decisions of section 3 are the assistant's. The owner approved the file, its rule for a round without a cause, and the 30 days.
+> **Status (2026-12-29):** done. The owner approved the work on 2026-12-27, and the lands on 2026-12-27 and 2026-12-28. The decisions of section 3 are the assistant's. The owner
+> approved the file, its rule for a round without a cause, and the 30 days.
 
 ## 1. The problem
 
@@ -34,7 +34,10 @@ Some more rounds looked like faults of a comparison and are not:
   correct call gets a false error behind a blocked call. This is fault 187, and the branch `no-error-behind-an-error` repairs it.
 - **numbers 270984:** Julia 1.14.0-rc1 computes `x ^ n` with an `n` of 2 that only the run knows as `x * x` (`n64 == 2 && return x * x` in `base/special/pow.jl`). `compute_float_power` in `runtime/FloatArithmetic.c`
   adds the error of the product, as an older Julia did. The results differ only near the smallest number: `2.6883278043121747e-154 ^ 2` is `7.227106383437918e-308` in Julia and `…919e-308` in Giulia. This is
-  fault 223, and this plan does not repair it. A local Julia without this line does not show the difference.
+  fault 223. A local Julia without this line does not show the difference.
+  **The repair has two places.** `compute_float_power` in `runtime/FloatArithmetic.c` gives `x * x` for an `n` of 2. Julia has this line only for a whole exponent, so `x ^ 2.0` keeps the error of the product.
+  `raise_to_float` in `library/library/power.gl` used the C function for each whole exponent, so it computes this square itself now. `PowerTest` has 20,000 squares near the smallest numbers for both: without the
+  change of the library, 106 results of `x ^ 2.0` are wrong, and without the change in C, 106 of `x ^ 2`. The line `square-near-the-smallest-number` left the list with the repair.
 
 ## 3. The list of the known causes
 
@@ -59,7 +62,7 @@ The rules:
    The columns `example` and `other` prove for each line that the expression is narrow enough, and `LandTest` checks both. They stand in the line itself, so the repair of a fault takes everything
    away with one line.
 4. **The land of a repair takes its line away.** Then a round that has the fault again is red.
-5. **An old line shows.** The last job of the night counts the rounds of each cause from the logs of the jobs. For a line that is older than 30 days, it also reads the logs of this job of the
+5. **An old line shows.** The last job of the night counts the rounds of each cause from the files that the jobs give it. For a line that is older than 30 days, it also reads the logs of this job of the
    last 30 nights. When no round needed the line, the summary says so. The logs are the memory, so there is no file with a state.
 
 ## 4. The steps
@@ -73,6 +76,32 @@ The rules:
   The first entry of this branch at GitHub (run 52105199945) had 19 green comparisons and one red test, which `main` has too: `ExecutableSlotsTest` ran a program and wrote other bytes into its file, and
   the system refused this with "Text file busy". The watch of the memory in `Workers.jl` reads `smaps_rollup` of each process, and such a read holds the memory of the program with its file, also after its
   end. Beside two readers, 12 of 1,000 writes into the file of an executable failed, and 0 of 1,000 with `replace_program`, which makes a new file. `TestRunTest` had the same step.
-- [ ] 5. A run by hand on GitHub on a temporary branch, when the coordinator gives the time. It must show the known causes as known.
+  The line `text-of-a-type-in-a-message` asks for the two forms `NamedTuple{:…` and `@NamedTuple{…`. Without them, it also fitted a file that names another method. The order of the types in a union, which
+  fault 157 is about, needs no line: the comparison sorts them. After the lands of 2026-12-27 the list has 5 lines, with the faults 174, 106, 156 and 216, and `executables` 202612270017 has only its known cause.
+- [x] 5. The first night with the list, 2026-12-28 (run 52201083959, commit e62da4df0): 43 red rounds, after 69 the night before, and 13 more rounds had only a known cause. The runners and the issues
+  were right. The table of the last job was wrong: it said 0 rounds for each line. The cause is not known, because the script hid the errors of `gh`. The same script gives the right numbers with the
+  rights of a user, also for a job that ended while its run goes on. Now each job gives its lines `known cause …` to the last job as a file, and a log that the script can not read makes the job red.
+- [x] 6. The red rounds of this night that are faults of a comparison:
 
-The land comes after the word of the owner.
+  | Kind, seeds | What the comparison does wrong | Repair | After |
+  |---|---|---|---|
+  | patterns 280015, 280059, 280060, 280083, 280107, 280130, 280138, 280143, 280160, 280172, 280173, 280180, 280195, 280203, 280216 | repeats in repeats need very many steps: stock Julia needs 3 to 12 s for the texts of one such pattern and stops 14 of the 15 at its limit, and Giulia did not end after 25 s here. A call has 60 s | a call that reaches this limit is no difference when stock Julia needs more than 1 s; the output says how a call ended | 280143 alone: no difference |
+  | field-renames 280026, 280093, 280678 | the repair of section 2 did not know the message "… calls itself through …, and none of them has a written result type" | both messages | green |
+  | git-moves 280504 | `rm` of a lock file that the server removed at the same time | `rm` takes a file that is not there | green |
+  | types 283036 | `only` of the results of two methods that fit the call | the result of the method that `which` gives | green |
+
+  `instances` 280163 is a fault of the comparison too, and it stays: a function gives a value only with `return` ([decision 131](../../documentation/design/architecture-decisions.md)), and Julia gives the
+  value of the last assignment. The line `count-of-blocked-definitions` left the list: with the repair of fault 237, eight rounds of `obstacles` with such differences are green.
+- [x] 7. The first night run after the land has a table with the same numbers as the lines `known cause …` in the logs of its jobs. The night of 2026-12-29 (run 52423937700, commit 23eb9b662): the table
+  has 3 rounds for `count-of-blocked-functions`, 2 for `type-without-a-name-in-the-program` and 0 for the other two lines, from the files of 59 jobs. The logs have the same rounds: `servers` 290255,
+  `store` 290255 and `store 2` 295101, and `instances` 290193 and 290216.
+
+This night had 125 red rounds. 92 of them are new false alarms of three comparisons, and no line of the list hides them:
+
+| Rounds | Kinds | What the comparison does not know |
+|---|---|---|
+| 69 | own-errors | the warning at a `precompile` line whose function has an error: "the code for these types has a step that stops the run, …" |
+| 19 | memory, own-errors, executables, language, library | the documented limit of a call that selects its method by the types in a tuple. The random programs have such calls since they call methods with lines |
+| 4 | types | the types of the parts of a tuple: it writes each tuple as `Tuple` |
+
+Their repairs are no part of this plan.

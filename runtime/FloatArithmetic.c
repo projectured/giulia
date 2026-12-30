@@ -168,8 +168,11 @@ static double compute_squared_power(double x, int64_t p) {
     return y;
 }
 
+// `x ^ n` of Julia. The square has no part for its error, and `x ^ 2.0` in library/library/power.gl has it.
 double compute_float_power(double x, int64_t n) {
     if (n == 0) return 1.0;
+    if (n == 1) return x;
+    if (n == 2) return x * x;
     return compute_compensated_power(x, n);
 }
 

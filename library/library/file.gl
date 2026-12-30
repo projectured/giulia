@@ -33,42 +33,250 @@ const STATUS_COUNT₆₇₈₃ = 14
 const NAME_SIZE₆₇₈₄ = 512
 const PART_SIZE₆₇₈₅ = 65536
 
-# The name and the text of each error of Linux, as the C library libuv has them, which Julia uses.
-function list_errors₆₇₈₆()::Vector{String}
-    return ["1 EPERM operation not permitted", "2 ENOENT no such file or directory",
-            "3 ESRCH no such process", "4 EINTR interrupted system call", "5 EIO i/o error",
-            "6 ENXIO no such device or address", "7 E2BIG argument list too long",
-            "9 EBADF bad file descriptor", "11 EAGAIN resource temporarily unavailable",
-            "12 ENOMEM not enough memory", "13 EACCES permission denied",
-            "14 EFAULT bad address in system call argument", "16 EBUSY resource busy or locked",
-            "17 EEXIST file already exists", "18 EXDEV cross-device link not permitted",
-            "19 ENODEV no such device", "20 ENOTDIR not a directory",
-            "21 EISDIR illegal operation on a directory", "22 EINVAL invalid argument",
-            "23 ENFILE file table overflow", "24 EMFILE too many open files",
-            "25 ENOTTY inappropriate ioctl for device", "26 ETXTBSY text file is busy",
-            "27 EFBIG file too large", "28 ENOSPC no space left on device",
-            "29 ESPIPE invalid seek", "30 EROFS read-only file system", "31 EMLINK too many links",
-            "32 EPIPE broken pipe", "34 ERANGE result too large", "36 ENAMETOOLONG name too long",
-            "38 ENOSYS function not implemented", "39 ENOTEMPTY directory not empty",
-            "40 ELOOP too many symbolic links encountered",
-            "75 EOVERFLOW value too large for defined data type"]
-end
+# The number, the name and the text of each error of Linux, as the C library libuv has them, which Julia uses. One text is smaller in an executable than a list of texts.
+const ERROR_LINES₉₄₃₈ = """
+    1 EPERM operation not permitted
+    2 ENOENT no such file or directory
+    3 ESRCH no such process
+    4 EINTR interrupted system call
+    5 EIO i/o error
+    6 ENXIO no such device or address
+    7 E2BIG argument list too long
+    9 EBADF bad file descriptor
+    11 EAGAIN resource temporarily unavailable
+    12 ENOMEM not enough memory
+    13 EACCES permission denied
+    14 EFAULT bad address in system call argument
+    16 EBUSY resource busy or locked
+    17 EEXIST file already exists
+    18 EXDEV cross-device link not permitted
+    19 ENODEV no such device
+    20 ENOTDIR not a directory
+    21 EISDIR illegal operation on a directory
+    22 EINVAL invalid argument
+    23 ENFILE file table overflow
+    24 EMFILE too many open files
+    25 ENOTTY inappropriate ioctl for device
+    26 ETXTBSY text file is busy
+    27 EFBIG file too large
+    28 ENOSPC no space left on device
+    29 ESPIPE invalid seek
+    30 EROFS read-only file system
+    31 EMLINK too many links
+    32 EPIPE broken pipe
+    34 ERANGE result too large
+    36 ENAMETOOLONG name too long
+    38 ENOSYS function not implemented
+    39 ENOTEMPTY directory not empty
+    40 ELOOP too many symbolic links encountered
+    49 EUNATCH protocol driver not attached
+    61 ENODATA no data available
+    64 ENONET machine is not on the network
+    71 EPROTO protocol error
+    75 EOVERFLOW value too large for defined data type
+    84 EILSEQ illegal byte sequence
+    88 ENOTSOCK socket operation on non-socket
+    89 EDESTADDRREQ destination address required
+    90 EMSGSIZE message too long
+    91 EPROTOTYPE protocol wrong type for socket
+    92 ENOPROTOOPT protocol not available
+    93 EPROTONOSUPPORT protocol not supported
+    94 ESOCKTNOSUPPORT socket type not supported
+    95 ENOTSUP operation not supported on socket
+    97 EAFNOSUPPORT address family not supported
+    98 EADDRINUSE address already in use
+    99 EADDRNOTAVAIL address not available
+    100 ENETDOWN network is down
+    101 ENETUNREACH network is unreachable
+    103 ECONNABORTED software caused connection abort
+    104 ECONNRESET connection reset by peer
+    105 ENOBUFS no buffer space available
+    106 EISCONN socket is already connected
+    107 ENOTCONN socket is not connected
+    108 ESHUTDOWN cannot send after transport endpoint shutdown
+    110 ETIMEDOUT connection timed out
+    111 ECONNREFUSED connection refused
+    112 EHOSTDOWN host is down
+    113 EHOSTUNREACH host is unreachable
+    114 EALREADY connection already in progress
+    121 EREMOTEIO remote I/O error
+    125 ECANCELED operation canceled
+    """
 
 # The text of an error, such as `no such file or directory (ENOENT)`.
 function describe_error₆₇₈₇(number::Int)::String
     start = string(number, " ")
-    for line in list_errors()
-        if startswith(line, start)
-            first = ncodeunits(start) + 1
-            space = first
-            while codeunit(line, space) != UInt8(32)
-                space = space + 1
+    first = 1
+    for place in 1:ncodeunits(ERROR_LINES)
+        if codeunit(ERROR_LINES, place) == UInt8(10)
+            if has_bytes(ERROR_LINES, first - 1, start)
+                first = first + ncodeunits(start)
+                space = first
+                while codeunit(ERROR_LINES, space) != UInt8(32)
+                    space = space + 1
+                end
+                return string(copy_bytes(ERROR_LINES, space + 1, place - 1), " (",
+                              copy_bytes(ERROR_LINES, first, space - 1), ")")
             end
-            return string(copy_bytes(line, space + 1, ncodeunits(line)), " (",
-                          copy_bytes(line, first, space - 1), ")")
+            first = place + 1
         end
     end
     return string("Unknown system error -", number, " (Unknown system error -", number, ")")
+end
+
+# The texts of the C library for the errors 0 to 133 of Linux, each one on its line. The numbers 41 and 58 have none. A call of `strerror` would be an effect
+# of C, and then a test that shows an exception could need `declares(outside_effect)`.
+const SYSTEM_ERROR_LINES₉₄₃₉ = """
+    Success
+    Operation not permitted
+    No such file or directory
+    No such process
+    Interrupted system call
+    Input/output error
+    No such device or address
+    Argument list too long
+    Exec format error
+    Bad file descriptor
+    No child processes
+    Resource temporarily unavailable
+    Cannot allocate memory
+    Permission denied
+    Bad address
+    Block device required
+    Device or resource busy
+    File exists
+    Invalid cross-device link
+    No such device
+    Not a directory
+    Is a directory
+    Invalid argument
+    Too many open files in system
+    Too many open files
+    Inappropriate ioctl for device
+    Text file busy
+    File too large
+    No space left on device
+    Illegal seek
+    Read-only file system
+    Too many links
+    Broken pipe
+    Numerical argument out of domain
+    Numerical result out of range
+    Resource deadlock avoided
+    File name too long
+    No locks available
+    Function not implemented
+    Directory not empty
+    Too many levels of symbolic links
+
+    No message of desired type
+    Identifier removed
+    Channel number out of range
+    Level 2 not synchronized
+    Level 3 halted
+    Level 3 reset
+    Link number out of range
+    Protocol driver not attached
+    No CSI structure available
+    Level 2 halted
+    Invalid exchange
+    Invalid request descriptor
+    Exchange full
+    No anode
+    Invalid request code
+    Invalid slot
+
+    Bad font file format
+    Device not a stream
+    No data available
+    Timer expired
+    Out of streams resources
+    Machine is not on the network
+    Package not installed
+    Object is remote
+    Link has been severed
+    Advertise error
+    Srmount error
+    Communication error on send
+    Protocol error
+    Multihop attempted
+    RFS specific error
+    Bad message
+    Value too large for defined data type
+    Name not unique on network
+    File descriptor in bad state
+    Remote address changed
+    Can not access a needed shared library
+    Accessing a corrupted shared library
+    .lib section in a.out corrupted
+    Attempting to link in too many shared libraries
+    Cannot exec a shared library directly
+    Invalid or incomplete multibyte or wide character
+    Interrupted system call should be restarted
+    Streams pipe error
+    Too many users
+    Socket operation on non-socket
+    Destination address required
+    Message too long
+    Protocol wrong type for socket
+    Protocol not available
+    Protocol not supported
+    Socket type not supported
+    Operation not supported
+    Protocol family not supported
+    Address family not supported by protocol
+    Address already in use
+    Cannot assign requested address
+    Network is down
+    Network is unreachable
+    Network dropped connection on reset
+    Software caused connection abort
+    Connection reset by peer
+    No buffer space available
+    Transport endpoint is already connected
+    Transport endpoint is not connected
+    Cannot send after transport endpoint shutdown
+    Too many references: cannot splice
+    Connection timed out
+    Connection refused
+    Host is down
+    No route to host
+    Operation already in progress
+    Operation now in progress
+    Stale file handle
+    Structure needs cleaning
+    Not a XENIX named type file
+    No XENIX semaphores available
+    Is a named type file
+    Remote I/O error
+    Disk quota exceeded
+    No medium found
+    Wrong medium type
+    Operation canceled
+    Required key not available
+    Key has expired
+    Key has been revoked
+    Key was rejected by service
+    Owner died
+    State not recoverable
+    Operation not possible due to RF-kill
+    Memory page has hardware error
+    """
+
+# The text of the C library for an error, such as `No such file or directory`.
+function describe_system_error₈₉₀₆(number::Int)::String
+    line = 0
+    first = 1
+    for place in 1:ncodeunits(SYSTEM_ERROR_LINES)
+        if codeunit(SYSTEM_ERROR_LINES, place) == UInt8(10)
+            if line == number && place > first
+                return copy_bytes(SYSTEM_ERROR_LINES, first, place - 1)
+            end
+            line = line + 1
+            first = place + 1
+        end
+    end
+    return string("Unknown error ", number)
 end
 
 # Throw the exception for a result of `call_system` below 0. `call` is the call of Julia as a text, and the others are the paths of the call.
@@ -81,7 +289,11 @@ function throw_file_error₆₇₈₈(call::String, result::Int, path::String, o
         throw(ArgumentError(string("embedded NULs are not allowed in C strings: ",
                                    quote_name(name))))
     end
-    throw(IOError(string(call, ": ", describe_error(-result)), Int32(result)))
+    throw(make_file_error(call, result))
+end
+
+function make_file_error₉₀₇₁(call::String, result::Int)::IOError
+    return IOError(string(call, ": ", describe_error(-result)), Int32(result))
 end
 
 # A name as Julia writes it in a program, with quotes. A byte that needs `\x` or `\u` there stands as it is.
@@ -770,11 +982,8 @@ function read₆₈₃₈(path::S)::Vector{UInt8} where {S<:AbstractString}
     end
 end
 
-# The text of a file. The type must be `String`.
-function read₆₈₃₈(path::S, type::DataType)::String where {S<:AbstractString}
-    if type !== String
-        throw(ArgumentError("the library reads a file only as a `String` or as its bytes"))
-    end
+# The text of a file.
+function read₆₈₃₈(path::S, ::Type{String})::String where {S<:AbstractString}
     return String(copy(read(path)))
 end
 
@@ -870,8 +1079,8 @@ function mktempdir₆₈₄₃(action::Function, parent::String = tempdir(); pre
     end
 end
 
-# A name in a folder that no file has.
-function tempname₆₈₄₄(parent::String = tempdir(); suffix::String = "")::String
+# A name in a folder that no file has. Nothing removes a file with this name at the end of the process, also not for `cleanup = true`, as in `mktempdir`.
+function tempname₆₈₄₄(parent::String = tempdir(); suffix::String = "", cleanup::Bool = true)::String
     if !isdir(parent)
         throw(ArgumentError(string(quote_name(parent), " is not a directory")))
     end
@@ -938,4 +1147,18 @@ end
 
 function Base.showerror(io::IO, exception::IOError)
     print(io, "IOError: ", exception.msg)
+end
+
+function Base.showerror(io::IO, exception::SystemError)
+    text = describe_system_error(Int(exception.errnum))
+    if exception.extrainfo === nothing
+        print(io, "SystemError: ", exception.prefix, ": ", text)
+    else
+        print(io, "SystemError (with ", exception.extrainfo, "): ", exception.prefix, ": ", text)
+    end
+end
+
+# The text of the C library for the number of an error. Julia has it as `Libc.strerror`.
+function strerror₈₉₃₃(number::N)::String where {N<:Union{Int,Int32}}
+    return describe_system_error(Int(number))
 end

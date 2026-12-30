@@ -1,7 +1,7 @@
-# The functions of the library that take a type: `typemax`, `typemin`, `zero`, `ceil(Int, x)`, `floor(Int, x)` and `eltype`. The program calls each one with a type of the text and with a
-# type that only the run knows, and stock Julia runs the same program with its own functions.
+# The functions of the library that take a type: `typemax`, `typemin`, `zero`, `ceil(Int, x)`, `floor(Int, x)`, `eltype`, `keytype`, `valtype`, `ndims`, `sizeof` and `unsigned`, and those whose result has a type that
+# the arguments decide: `oftype` and `prod`. The program calls each one with a type of the text and with a type that only the run knows, and stock Julia runs the same program with its own functions.
 
-load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
+load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "LibraryCalls")
 
 const TYPE_LIBRARY = join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "reference.gl", "output.gl", "order.gl", "number.gl", "list.gl", "array.gl", "function.gl", "text.gl", "character.gl", "type.gl"]), "\n")
 
@@ -105,4 +105,48 @@ write_for_julia(text) = replace(text, "function size(" => "function Base.size(")
     for is_direct in (false, true)
         @test find_differences(compile_program(string(TYPE_LIBRARY, TEXT_FUNCTIONS, TYPE_PROGRAM); is_direct), write_for_julia(TEXT_FUNCTIONS * TYPE_PROGRAM), calls) == []
     end
+end
+
+const VALUE_PROGRAM = """
+    function open_value(value)::Any
+        return value
+    end
+    function describe_value(value)::String
+        return string(value, " ", typeof(value), "; ")
+    end
+    struct Row{T} <: AbstractVector{T}
+        values::Vector{T}
+    end
+    function size(row::Row{T}) where {T}
+        return (length(row.values),)
+    end
+    function Base.getindex(row::Row{T}, place::Int)::T where {T}
+        return row.values[place]
+    end
+    """
+
+"Each call with its argument as it stands, and with one that only the run knows."
+write_both_calls(name, arguments) = ["$name($argument)" for value in arguments for argument in (value, "open_value($value)")]
+"Bodies with 12 calls each. A call of them throws nothing."
+write_bodies(calls) = [string("result = \"\"\n", join("result = string(result, describe_value($call))\n" for call in part), "return result") for part in Iterators.partition(calls, 12)]
+
+const KEYED_VALUES = ["Dict(\"a\" => 1.5)", "IdDict{Any,Int}()", "[1, 2]", "Any[1]", "Row([\"a\"])", "2:3", "Dict{String,Float64}", "IdDict{Any,Int}", "Vector{Any}", "Row{String}", "AbstractVector{Bool}"]
+const DIMENSION_VALUES = ["[1]", "Row([1.5])", "1:0", "3", "2.5", "true", "UInt8(3)", "'c'", "Vector{Int}", "Row{Int}", "AbstractMatrix{Bool}", "Int", "Real", "Char"]
+const WHOLE_TYPES = ["Int8", "Int16", "Int32", "Int", "UInt8", "UInt16", "UInt32", "UInt64"]
+const WHOLE_NUMBERS = [[string(type, "(", number, ")") for type in WHOLE_TYPES for number in (0, 1, 100)]; "Int8(-128)"; "Int16(-32768)"; "Int32(-2147483648)"; "typemin(Int)"; "typemax(Int)"; "true"; "false"]
+const FACTOR_LISTS = ["Int[]", "Int32[]", "UInt8[]", "Bool[]", "[7]", "Int32[7]", "UInt8[7]", "Int8[-7]", "UInt16[9]", "[true]", "[2, 3, -4]", "Int8[100, 100, -100]", "Int16[30000, 30000]", "Int32[2000000000, 2, 3]", "UInt8[200, 200]",
+                      "UInt32[4000000000, 4000000000, 3]", "[true, true]", "[true, false]", "[4611686018427387904, 2, 3]", "collect(1:30)", "1:12", "Row([5, 6])", "fill(3, 2000)", "(4,)", "(UInt8(4),)", "(true,)", "(2, 3)", "(-2, UInt8(3))", "(UInt8(200), Int32(3))",
+                      "(Int32(2000000000), Int32(4))", "(true, Int8(100), Int8(100))", "(true, true)", "(1.5, 2, true)", "(2, 1.5)", "()"]
+# Three factors for each pair of types: the first product has one of each type, and the second one has the result of the first one.
+const FACTOR_PAIRS = ["($first, $second, $second)" for first in ["$type(100)" for type in WHOLE_TYPES] ∪ ["true", "Float32(1.5)", "2.5"] for second in ["$type(101)" for type in WHOLE_TYPES] ∪ ["false", "Float32(0.5)", "-3.25"]]
+const VALUE_CALLS = [write_both_calls("keytype", KEYED_VALUES); write_both_calls("valtype", KEYED_VALUES); write_both_calls("ndims", DIMENSION_VALUES); write_both_calls("sizeof", [WHOLE_TYPES; "Bool"; "Char"; "Float32"; "Float64"; "[1, 2]"; "UInt8[]"; "UInt8[1, 2, 3]"; "['a']"; "[true, false]"; "[1.5]"]); write_both_calls("unsigned", [WHOLE_NUMBERS; WHOLE_TYPES; "Bool"]);
+                     write_both_calls("isone", [WHOLE_NUMBERS; "1.0"; "1.5"; "0.0 / 0.0"; "Float32(1)"]); write_both_calls("prod", FACTOR_LISTS); ["prod(open_value($factors))" for factors in FACTOR_PAIRS];
+                     ["oftype($first, $second)" for (one, other) in ("3" => "2.0", "3" => "true", "3" => "UInt8(7)", "2.5" => "300", "UInt8(1)" => "7", "Int32(1)" => "-1", "\"b\"" => "\"a\"", "Any[1]" => "[1]", "[1.5]" => "[2]")
+                      for (first, second) in ((one, other), ("open_value($one)", "open_value($other)"))]]
+# Each of these calls throws. Stock Julia writes the methods that it has into the next lines of the text of a `MethodError`.
+# `unsigned("a")` is not here, because the `MethodError` of stock Julia names a function inside of `unsigned`.
+const REFUSED_CALLS = ["oftype(3, open_value(2.5))", "oftype(UInt8(1), open_value(300))", "oftype(open_value(3), open_value(\"a\"))", "oftype(\"b\", open_value(nothing))", "keytype(open_value(3))", "ndims(open_value(\"a\"))"]
+
+@testset "the keys, the dimensions, and the numbers of another type are those of stock Julia" begin
+    @test compare_bodies(CALL_LIBRARY, VALUE_PROGRAM, [write_bodies(VALUE_CALLS); write_body.(REFUSED_CALLS)]; julia_head = "import Base: size\n", forget = text -> first(eachsplit(text, '\n'))) == []
 end

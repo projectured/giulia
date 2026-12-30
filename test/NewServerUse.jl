@@ -20,12 +20,15 @@ end
 Start the server of a folder. Return its process when it is ready. With a seed, each edit gives the same numbers to its new things in each run. `settings` are
 those of the compiler. With others than before, the server checks each program again. `search_each` is the count of new values between two searches for free
 memory, in the server and in its run processes. `server` is the path of the server, and `errors` gets what it prints about its own faults. With `has_one_processor`, the
-server and all its processes use one processor, so one process at a time makes machine code.
+server and all its processes use one processor, so one process at a time makes machine code. An `order_seed` above 0 mixes the order in which the server finds its answers.
+With `late_code`, a run of the tests waits for a function at its first call when the store has no code for more functions than this number.
 """
 function start_new_server(folder; seed = 0, settings = get(ENV, "GIULIA_SETTINGS", ""), search_each = get(ENV, "GIULIA_SEARCH_EACH", nothing),
-                          server = get_server_program(), errors = stderr, has_one_processor = false)
+                          server = get_server_program(), errors = stderr, has_one_processor = false, order_seed = 0, late_code = get(ENV, "GIULIA_LATE_CODE", nothing))
     place = has_one_processor ? `taskset -c $(first(list_processors()))` : ``
-    process = open(pipeline(addenv(`$place $server start $folder`, "GIULIA_SEED" => string(seed), "GIULIA_SETTINGS" => settings, "GIULIA_SEARCH_EACH" => search_each); stderr = errors))
+    variables = ("GIULIA_SEED" => string(seed), "GIULIA_ORDER_SEED" => string(order_seed), "GIULIA_SETTINGS" => settings, "GIULIA_SEARCH_EACH" => search_each,
+                 "GIULIA_LATE_CODE" => late_code === nothing ? nothing : string(late_code))
+    process = open(pipeline(addenv(`$place $server start $folder`, variables...); stderr = errors))
     startswith(with_time_limit(() -> readline(process), process), "The server is ready.") || error("the server did not start")
     return process
 end
@@ -79,22 +82,25 @@ const KIND_ROOM = 64
 The answer of each question in the newest check of a program in a store of the server in the language, by the text of the name of the question and its kind. The
 answer is the newest row of the question in the line of the check.
 """
-function read_check_answers(folder, program)
+read_check_answers(folder, program) = Dict(key => last(value) for (key, value) in read_numbered_answers(folder, program))
+
+"The same, each answer with its number in the store before its text."
+function read_numbered_answers(folder, program)
     check = only(only(run_store_query(folder, "SELECT MAX(number) FROM checks WHERE program = ?", program)))
     line = Int[]
     while check != 0
         push!(line, check)
         check = only(only(run_store_query(folder, "SELECT parent FROM checks WHERE number = ?", check)))
     end
-    newest = Dict{Tuple{String,Int},Tuple{Int,String}}()
-    for (question, check, name, answer) in run_store_query(folder, """SELECT states.question, states.check_number, names.text, answers.text FROM states
+    newest = Dict{Tuple{String,Int},Tuple{Int,Int,String}}()
+    for (question, check, name, number, answer) in run_store_query(folder, """SELECT states.question, states.check_number, names.text, states.answer, answers.text FROM states
             JOIN texts AS names ON names.number = states.question / $KIND_ROOM LEFT JOIN texts AS answers ON answers.number = states.answer
             WHERE states.check_number IN ($(join(line, ", ")))""")
         key = (name, question % KIND_ROOM)
         haskey(newest, key) && first(newest[key]) > check && continue
-        newest[key] = (check, something(answer, ""))
+        newest[key] = (check, number, something(answer, ""))
     end
-    return Dict(key => last(value) for (key, value) in newest)
+    return Dict(key => (number, answer) for (key, (_, number, answer)) in newest)
 end
 
 "The processes under a process: the number, the depth, the parent, the command line and the name of each one. A holder has the name `holder`."
@@ -183,3 +189,6 @@ function with_both_servers(action)
         end
     end
 end
+
+"The error output of an executable without the numbers of the calls at its end. They are places in the machine code, so they change with it."
+remove_fault_calls(errors) = replace(errors, r"(: made from program \d+ of \S+); calls.*" => s"\1")

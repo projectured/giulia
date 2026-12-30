@@ -62,7 +62,7 @@ A process can end at each place of its work
 
 ## The server is a loop
 
-[Server.c](../../../runtime/Server.c) loads the machine code of the server. It calls `make_state` one time and then `advance` again and again. Each
+[Server.c](../../../runtime/Server.c) goes on in the file `giulia` of the store when the store has its own server ([seed.md](seed.md#the-program-giulia-of-a-store)), and loads the machine code of the server. It calls `make_state` one time and then `advance` again and again. Each
 call of `advance` waits for one event with `epoll`.
 
 `make_state` does this work in this order:
@@ -70,7 +70,7 @@ call of `advance` waits for one event with `epoll`.
 1. It takes a limit of at most 16,384 open files, because an event has 14 bits for the number of a file, and opens the newest LLVM of the system with `RTLD_GLOBAL`, so each copy shares the library.
 2. It takes the lock file `lock` of the folder. When another server has the store open, it ends with a message that says so.
 3. It copies its own program to the file `giulia` of the folder, through `giulia.new`, when the folder has another one.
-4. It makes the store ready ([OpenProgram.gl](../../../server/OpenProgram.gl)), and it does the rounds of a first start of a clone ([seed.md](seed.md)).
+4. It makes the store ready ([OpenProgram.gl](../../../server/OpenProgram.gl)), and it does the rounds of a first start of a clone ([seed.md](seed.md)). Then it removes the variables of the start from its environment, because a program that it runs gets this environment. It writes a warning when the server needs another version of `giulia`.
 5. It starts the keeper, opens the socket file `socket`, and deletes the socket files of old instances.
 6. It prints `The server is ready. Its command is …`.
 
@@ -100,6 +100,9 @@ this program, and reads from the store only what the holder does not have.
 - **After an edit.** The copy of an edit that wrote the new program of its branch makes a copy of itself as the next holder, and the server ends the
   old one. First the copy takes the written program as the one in the store (`keep_written_parts!` in
   [StoreWrite.gl](../../../server/StoreWrite.gl)), because the answer of the edit reads the program before the edit.
+- **The warnings after an edit.** The answer to an edit lists all warnings of the program, and most of their functions did not change. So the next holder keeps the shown text of each of these
+  definitions with the line of each of its nodes (`lines` of `SavedText` in [Thing.gl](../../../compiler/Thing.gl)), and an edit reads only a text that is new. It also reads only the warnings from the
+  answer about a function, and not its code (`read_function_warnings` in [Checker.gl](../../../compiler/Checker.gl)).
 - **A new branch.** The copy that made a branch of the program of its holder makes a copy of itself as the first holder of the new branch (`answer_branch` in
   [BranchAnswer.gl](../../../server/BranchAnswer.gl)). So the first request of the branch reads nothing again, and has the answers that only the memory of the source has. The holder of the
   source stays, and both share the memory that none of them writes. When the source has no holder, or another program than its holder, the first request of the new branch starts a holder.
@@ -147,7 +150,11 @@ this program, and reads from the store only what the holder does not have.
 - **The machine code.** A request that needs machine code makes a copy of itself for each processor. The copies share one list of the functions, with the
   longest text first, and each copy takes the next function when it is ready
   ([decision 258](../../design/architecture-decisions.md#258-the-compile-processes-take-their-work-from-one-list)). The blocks go into the code file behind the last one, in the order of the request ([Code.gl](../../../server/Code.gl), [Llvm.gl](../../../server/Llvm.gl),
-  [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl)).
+  [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl), [FrameSizes.gl](../../../server/FrameSizes.gl)).
+- **The late code of the tests.** With the variable [`GIULIA_LATE_CODE`](#the-variables-of-the-environment), a request makes only the data before the tests, and a test waits for a function at its first call
+  ([runtime.md](../runtime/runtime.md#the-late-code-of-a-test), [decision 309](../../design/architecture-decisions.md#309-a-test-can-wait-for-the-machine-code-of-a-function-and-set-names-only-a-missing-function-that-a-test-calls)). The request makes the compile processes before the run process. Each one
+  takes the next function that a test called, and writes its block into a file in memory. The request waits for the end of all these processes with one call of `poll`. When a compile process ends in a function, the request says that nobody can make this function, and starts another process. After the
+  last test, it writes the blocks into the code file, in its own order ([LateCode.gl](../../../server/LateCode.gl)).
 - **A function without machine code.** When LLVM refuses the code of a function, or the process of a copy ends in it, the copy ends. It wrote the place of
   each function before it compiled it, so the request knows the function with the fault. A new copy continues with the list. The good blocks stay in the store. A test that reaches the function is in `blocked`, the
   other tests run, and the first field of the answer about the tests is `error` with the name of the function. Each other request that needs the function ends with this fault
@@ -157,9 +164,9 @@ this program, and reads from the store only what the holder does not have.
   the types have that the run can make (`ask_run_names!`), because the names of their fields depend on them. The answers of the compiler for this stay
   in the next holder, and the next edit answers only what it changed. The store has one list of the possible tests of all branches, and the search records no answer about a test that
   the program does not have. After a fault in this search, the copy and each later request read the program from the store again, so
-  the edit and its answer hold. For named tests and for another safety level, the copy makes the search. A result of a test that passed or failed holds for the answers `ASK_CODE` of the functions that ran, and for the answers of the machine to [the questions about files](../runtime/runtime.md#the-inputs-of-a-test) that
+  the edit and its answer hold. For named tests and for another safety level, the copy makes the search. A result of a test that passed, that failed or that an error of the program stopped holds for the answers `ASK_CODE` of the functions that ran, and for the answers of the machine to [the questions about files](../runtime/runtime.md#the-inputs-of-a-test) that
   the test asked. Each request asks such a question at most one time, in the folder of its agent. With `--again`, the copy runs
-  also the tests with a kept result. It reads the old outcome of each one before the run. Then one transaction deletes each old result that holds in the program and
+  also the tests with a kept result, and with `--again-outside` only those whose kept result can be old. It reads the old outcome of each one before the run. Then one transaction deletes each old result that holds in the program and
   writes the new ones ([TestRun.gl](../../../server/TestRun.gl)).
 
 ## The commands that need more than one request
@@ -178,6 +185,7 @@ this program, and reads from the store only what the holder does not have.
 | `load` | runs `git rev-parse` and `git rev-list`, and reads the objects through one process of `git cat-file --batch`. Each new commit gets its program in a copy of the request, in a transaction of its own. So the memory of the commit goes back at the end of the copy. | [LoadAnswer.gl](../../../server/LoadAnswer.gl) |
 | `collect` | deletes what no branch needs, and writes a new code file when the old one has unused bytes and no instance lives | [Collect.gl](../../../server/Collect.gl), [store.md](store.md#what-collect-deletes) |
 | `write-seed`, `build` | write the code of a server, or of one function with all that it reaches, into files | [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl) |
+| `explain-fault` | gives the names of the calls that waited when an executable ended with a fault | [FaultPlace.gl](../../../server/FaultPlace.gl) |
 
 ## A branch whose tests must pass
 
@@ -229,7 +237,8 @@ The text of a commit in git has `failed_before` and `removed_tests` too, in the 
 `giulia explain <branch> <method> --facts` gives the facts that the compiler has about a method
 ([decision 120](../../design/architecture-decisions.md#120-a-fact-of-a-method-is-yes-no-or-unknown-and-its-summary-names-the-step-of-the-method-that-is-the-cause)).
 The name can be a method, such as `'add(Vector{Int}, Int)'`, a function, which gives each of its methods, or a struct, which gives the methods that
-make it. A fact has the value `yes`, `no` or `unknown`:
+make it. A method with type parameters has an entry for each code that a run can reach now: `pass(Any) where {String}` when a call gives it a text, and `pass(Any) where {*}`, the
+[general code](../compiler/machine-code.md), when a call selects the method while the program runs. A fact has the value `yes`, `no` or `unknown`:
 
 | Fact | What a `yes` says |
 | --- | --- |
@@ -238,7 +247,7 @@ make it. A fact has the value `yes`, `no` or `unknown`:
 | `ends` | A run of the method ends. A fault ends the run too. The compiler gives `yes` or `unknown`, and never `no`. The fact is `unknown` when the method has a `while` without a measure, a `for` over an array whose body can change the array, or a C function without the pure declaration, which can wait for the outside. It is also `unknown` when the method waits for another task, when it calls a method that is not known to end, also in a condition, and when it is in a cycle of calls that the measures and the depths do not cut. A method of a cycle of calls that they cut has `yes` with `"from": "the declarations of the cycle of calls"`, and its `cause` is its call of a method of the cycle. A method that ends by the measure of a `while` has `yes` with `"from": "the measure of a loop"`, and its `cause` is this `while`. A `for` over a range ends. The body of a `for` can change its array when it writes an array that can be the same one: both are arrays that the method made, or both come from outside of the method. So `add_all!(target, items)`, which pushes each element of `items` into `target`, is `unknown`: a caller can give one array two times. |
 | `same_result` | The method gives the same result each time: its result and what it changes in its arguments depend only on the values of the arguments. The fact is `no` when the method reaches a C function without the pure declaration, a function for the memory of C such as `unsafe_load`, a `print`, a function for files, `objectid` of a value that can change, which gives a number of the run, a read of the value of a `WeakRef`, which a search for free memory can make empty, or a function of the tasks, whose result depends on the other tasks. So a method with this `yes` has the `yes` of `no_outside_effect` too. Where the compiler can not say, `same_result` in a `declares` gives both facts a `yes`, and `outside_effect` gives both a `no`, each with `"from": "the declaration"`. |
 | `throws_nothing` | No exception leaves the method. The compiler gives `yes` or `unknown`, and never `no`. With an `unknown`, `types` has the types of the exceptions that can leave the method, and `Any` when nothing is known. A wait for a task gives `Any`, and the exceptions of a task that the method only starts do not leave the method. The exceptions of the `requires` and of the measure of the method are the fault of its caller, so `types` of the caller has them. A full stack is no part of the fact. Where the compiler finds a type that the declaration does not have, `throws_nothing` in a `declares` gives a `yes`, and `throws` gives a `no` with its types, each with `"from": "the declaration"`. |
-| `exact_types` | No step of the method, and none of what it calls, has a cost that depends on a type that only the run knows. The fact is `no` when the method has a call that selects its method when the program runs, a value that gets a box, a `===` of two values of open types, an `objectid` of a value whose type is open, or a `hasmethod` that asks the run. A throw is no such step, and neither is a `with` whose scoped values have exact types. |
+| `exact_types` | No step of the method, and none of what it calls, has a cost that depends on a type that only the run knows. The fact is `no` when the method has a call that selects its method when the program runs, a value that gets a box, a `===` of two values of open types, an `objectid` of a value whose type is open, a `typeof` of a value that can be a tuple whose type only the run knows, or a `hasmethod` that asks the run. A throw is no such step, and neither is a `with` whose scoped values have exact types. |
 | `makes_nothing` | A call that comes back makes no value in the memory of the program. The first step that makes one is the cause of a `no`: an array, a struct that can change, `copy`, `push!`, which can grow the array, a text, a symbol, a value that gets a box because its place has an open type, the box of a variable that a closure shares, a tuple with parts of more than one type whose part the run chooses, a `catch`, which gets an exception, a task, or a wait, while which other tasks can make values. A value that only an exception needs, such as that of a `throw`, is no such step. Where the compiler can not say, `makes_nothing` in a `declares` gives a `yes` with `"from": "the declaration"`. A caller of such a method has a `yes` with `"from": "a promise in what the method calls"`, and its `cause` leads to this method. |
 | `keeps_nothing` | After a call that comes back, nothing new holds an object of an argument. With a `no`, `keeps` says who keeps what: `groups keeps group`, `the result keeps the parts of page`, `C keeps bytes`, or `a task keeps job`. A task keeps its function, the objects of the scoped values, the value of a `schedule` or a `notify`, and a task that waits for it, and the line of the tasks that can run keeps each task in it. An exception that leaves the call can hold each object of the arguments, and the fact says nothing about it. An object of a scoped value is no argument: the fact of the method with the `with` says who keeps it. |
 | `fresh_result` | After a call that comes back, each object that the result gives is new, and nothing else refers to it, so the caller can free it. A result that is no object, such as an `Int` or `nothing`, is a `yes` too. A tuple and a struct that can not change stand for their parts. What an object of the result holds is no part of the fact: `keeps_nothing` says it. The fact is `no` when the result can be an argument, a part of an argument, or a written text, and when an argument, C, a task, or another object of the result can hold it after the call. It is `unknown` when the compiler can not tell two values of the method apart, as in a list of nodes, where each node holds the one before, and when nothing is known about a called method or after a wait for another task. No declaration gives this fact, because a wrong one would break the memory. |
@@ -327,8 +336,8 @@ Four steps can break a condition:
   array of a struct that can not change belong to the value too.
 - **A call that gets such an array and can change it.** The summary of the called method says whether it can. The called method itself has no such step, because it does not know the list.
 
-For a struct with type parameters, the answer has `maintains(Box)`, or one entry for each type that has a condition of its own, as `maintains(Box{Int})`. A method with type parameters has its steps in each exact
-code, as `add!(Box, Any) where {Int}`.
+For a struct with type parameters, the answer has `maintains(Box)`, or one entry for each type that has a condition of its own, as `maintains(Box{Int})`. A method with type parameters has its steps in each code
+that a run can reach, as `add!(Box, Any) where {Int}`.
 
 The compiler does not follow an array that another method gives as its result, nor an array that a tuple, a closure or another struct holds. So the list of the steps can miss one that
 goes through such a value. The facts of a method count the condition: a method with such a step calls the condition, and `throws_nothing` has a `ConditionError` in its `types`. A run at the
@@ -339,6 +348,12 @@ safety level 2 checks the values of these steps ([language.md](../compiler/langu
 The keeper is a copy of the server that holds the store open. It waits for a change of the log of SQLite, `store.sqlite-wal`. Then it waits 10 s
 and brings the log into the database. A loss of power can take the changes of this time away. When the keeper ends, the requests go on, and the
 last process that closes the store brings the log into the database.
+
+**The size of the log.** SQLite starts the log again when a write finds all of it in the database. While edits come without a pause, there is always
+a newer one. So from 64 MB on, the keeper does not wait for the end of the 10 s. It brings the log into the database, then keeps the writers out for the
+few pages that came meanwhile, and makes the log empty. A request that reads an old state still needs the log, for example while its tests run. The keeper
+waits for it at most 0.1 s, so no edit waits for a long test. It tries again when the log has 64 MB more, so the log can grow as long as such a request
+runs.
 
 At the start of the server, a copy of the keeper makes the commits that wait for each git branch ([git.md](git.md#a-move-and-its-commit)), and then ends.
 
@@ -353,8 +368,12 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | `GIULIA_COPY_RESERVE` | 0 | the megabytes of free memory that a new copy of an instance must leave to the machine |
 | `GIULIA_LLVM` | the newest LLVM of the system, version 20 to 23 | the path of the library of LLVM |
 | `GIULIA_SETTINGS` | none | the settings of the compiler, such as `copy limit=0` ([questions.md](../compiler/questions.md#the-settings-of-the-compiler)) |
+| `GIULIA_PROFILE`, `GIULIA_MEMORY_PROFILE` | none | the whole path of a new folder for the samples of the time or of the memory of a server from `write-seed --profile` ([profile.md](../runtime/profile.md#the-profile-of-the-server)) |
 | `GIULIA_SEED` | random | for the tests: the random keys and numbers of an edit then are those of the server in Julia. The seed of an edit is the variable plus the count of the programs that the store made. |
+| `GIULIA_ORDER_SEED` | 0 | for the tests: a number above 0 mixes the order in which a request finds its answers. The answers and the store stay the same ([store.md](store.md)). |
+| `GIULIA_LATE_CODE` | none | for the tests: the largest number of missing functions that a request makes before the tests. With more, a test waits for each function at its first call, and the store gets only the functions that a test called. 0 gives each missing function late. Without the variable, a request makes all of them before the tests. |
 | `GIULIA_START_ROUND` | set by the server | the round of the first start of a clone. A person does not set it. |
+| `GIULIA_CLONE` | set by the start | the number of the process of the server, and the folder of the `giulia` that the person started. A value with another number has no effect. |
 
 ## The files
 
@@ -367,9 +386,11 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [ProgramStore.gl](../../../server/ProgramStore.gl) | a program in the store, as the compiler uses it, and the lines of the programs and the checks |
 | [StoredQuestion.gl](../../../server/StoredQuestion.gl), [StoredThing.gl](../../../server/StoredThing.gl) | the questions and the things of a program in the store, which a request reads at the first ask |
 | [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change, with the answers of the slots with keywords and of default values that its functions call |
+| [StateOrder.gl](../../../server/StateOrder.gl) | the order in which a check writes its states |
 | [OpenProgram.gl](../../../server/OpenProgram.gl) | makes the store ready when the server starts, and opens a program of it for a request |
 | [Library.gl](../../../server/Library.gl) | the libraries of C that a program calls, and their versions |
-| [Llvm.gl](../../../server/Llvm.gl), [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl), [Code.gl](../../../server/Code.gl) | the library of LLVM; the block of machine code out of an object file; the table of its calls; the machine code of the functions of a program in the code file |
+| [Llvm.gl](../../../server/Llvm.gl), [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl), [FrameSizes.gl](../../../server/FrameSizes.gl), [Code.gl](../../../server/Code.gl) | the library of LLVM; the block of machine code out of an object file; the table of its calls; the sizes of its frames for an executable; the machine code of the functions of a program in the code file |
+| [LateCode.gl](../../../server/LateCode.gl) | the machine code that the server makes only when a test calls its function |
 | [WaitingCalls.gl](../../../server/WaitingCalls.gl) | the calls that waited when a run ended, with the expression of each one, for the answers |
 | [TestRun.gl](../../../server/TestRun.gl) | runs the tests of a program with the run process, and keeps their results |
 | [ShowAnswer.gl](../../../server/ShowAnswer.gl) | what the answers say about the definitions of a program: their names, their errors, what calls them, and which can not run |
@@ -384,6 +405,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [BranchRule.gl](../../../server/BranchRule.gl) | the setting `tests`: the candidate, and what its tests must show |
 | [Collect.gl](../../../server/Collect.gl), [ComputedTables.gl](../../../server/ComputedTables.gl) | `collect`; the computed tables of a store, in a new store and after another version of Giulia |
 | [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl), [ExecutableSlots.gl](../../../server/ExecutableSlots.gl) | the seed; an executable; which slots an executable has |
+| [FaultPlace.gl](../../../server/FaultPlace.gl) | the names of the calls that waited at its fault, for `explain-fault` |
 | [BranchAnswer.gl](../../../server/BranchAnswer.gl) | `branch` and `delete-branch` |
 | [Keeper.gl](../../../server/Keeper.gl), [Server.gl](../../../server/Server.gl), [Holder.gl](../../../server/Holder.gl), [Instance.gl](../../../server/Instance.gl), [InstanceUpdate.gl](../../../server/InstanceUpdate.gl) | the keeper; the loop of the server; the holders; the instances; an update of an instance |
 | [Tools.gl](../../../server/Tools.gl) | the branch `tools`, the merge of an instance, and the answers to the questions of the code of a request |
@@ -396,13 +418,14 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | Test | What it checks |
 | --- | --- |
 | [NewServerTest.jl](../../../test/NewServerTest.jl) | each command, the facts of a method with their causes, the faults of each kind of process, and the files of a store |
+| [KeeperTest.jl](../../../test/KeeperTest.jl) | the log of the store gets small while edits come without a pause, and a request that reads an old state stops no edit |
 | [HolderTest.jl](../../../test/HolderTest.jl) | the path of each command through a holder, the pause and the number of the holders, the end of a holder at each place, and an answer that the command gets in parts |
 | [RequestEndTest.jl](../../../test/RequestEndTest.jl) | each agent gets an answer when the system gives the server no process or no file, and when the error output of the server is closed or full |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands of the instances, and the code that reads and changes the program |
 | [GitBranchTest.jl](../../../test/GitBranchTest.jl) | a git branch that follows: the commits of 16 agents, another writer, faults of git, and kills of git and of the server |
 | [CollectBesideRunTest.jl](../../../test/CollectBesideRunTest.jl) | `build`, `test`, `profile` and `explain` give the right answer when a `collect` ends in the middle of them, and the store keeps no wrong result |
 | [BranchRuleTest.jl](../../../test/BranchRuleTest.jl) | the setting `tests`: each command that moves a branch with an edit that passes and one that is refused, what the program before decides, and other requests, a `collect` and the end of the server during the tests |
-| [BuildTest.jl](../../../test/BuildTest.jl), [ExecutableSlotsTest.jl](../../../test/ExecutableSlotsTest.jl), [ExecutableTaskTest.jl](../../../test/ExecutableTaskTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; the functions that an executable has; an executable with tasks and files; the seed; the start of a clone; a clone whose server has an error, or whose first start ends early |
+| [BuildTest.jl](../../../test/BuildTest.jl), [ExecutableSlotsTest.jl](../../../test/ExecutableSlotsTest.jl), [ExecutableTaskTest.jl](../../../test/ExecutableTaskTest.jl), [FaultPlaceTest.jl](../../../test/FaultPlaceTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; the functions that an executable has; an executable with tasks and files; the seed; the start of a clone; a clone whose server has an error, or whose first start ends early |
 
 The random comparison `kills` ends the processes of a holder at each place, alone or two at the same time. The random comparisons `servers`, `store` and `exchange` compare this server with the server in Julia
 ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).

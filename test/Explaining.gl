@@ -1,0 +1,49 @@
+# The helpers of the tests of `giulia explain`, whose report names the first call that gives something else than in the last program in which the test passed.
+
+# The report after an edit of a program: a test, the program with the edit, and the first difference as `read_difference` gives it.
+struct ExplainedEdit
+    test::String
+    changed::String
+    difference::String
+end
+
+# The text of the next field with a name, from a place of an answer on, or `null`. The text has no `\` before its `"`.
+function read_next_field(answer::String, name::String, place::Int)::String
+    start = combine_texts(["\"", name, "\": "])
+    first = find_text_place(answer, start, place) + ncodeunits(start)
+    if !has_text_at(answer, first, "\"")
+        return "null"
+    end
+    return replace_text(read_value_text(answer, first + 1), "\\\"", "\"")
+end
+
+# The first call that gives something else, the place in it, the value before and the value now, with ` | ` between them.
+function read_difference(answer::String)::String
+    place = find_text_place(answer, "\"first_difference\": {", 1)
+    if place == 0
+        return combine_texts(["no difference in: ", answer])
+    end
+    return join_texts([read_next_field(answer, "call", place), read_next_field(answer, "place", place), read_next_field(answer, "before", place), read_next_field(answer, "now", place)], " | ")
+end
+
+# Make a text the whole program of the branch `main`, and stop when it has an error. The edit also runs the tests.
+function set_checked_program(server::TestServer, program::String)
+    check_parts(change_main(server, "set", ["main.gl", "--whole"], program), ["\"errors\": [], \"blocked_count\": 0"])
+end
+
+# The report of a test after an edit of a program.
+function explain_edit(server::TestServer, program::String, test::String, changed::String)::String
+    set_checked_program(server, program)
+    set_checked_program(server, changed)
+    return ask_server(server, ["explain", "main", test])
+end
+
+# Check the first difference after each of some edits of one program.
+function check_differences(program::String, edits::Vector{ExplainedEdit})::Bool
+    server = make_test_server()
+    for edit in edits
+        check_text(read_difference(explain_edit(server, program, edit.test, edit.changed)), edit.difference)
+    end
+    end_test_server(server)
+    return true
+end

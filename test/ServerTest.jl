@@ -402,13 +402,16 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
             @test ask("merge", "agent-a", "main", "-"; input = set_wrap(70)) ==
                 (true, """{"program": 6, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Int"}}], "errors": [], "blocked_count": 0, """ *
                        """"tests": {"passed": 4, "problems": [], "blocked": [], "compiled_count": 1, "ran_count": 3}}""")
-            ask("merge", "main", "agent-a"), ask("set", "agent-a"; input = set_wrap(80)), ask("set", "main"; input = set_wrap(90))
+            ask("merge", "main", "agent-a")
+            @test ask("merge", "agent-a", "main", "-"; input = set_wrap(75)) ==
+                (false, """{"error": "main has all edits of agent-a already, so there is no conflict to decide; `giulia set` and `giulia delete` change a definition"}""")
+            ask("set", "agent-a"; input = set_wrap(80)), ask("set", "main"; input = set_wrap(90))
             @test first(ask("merge", "agent-a", "main", "wrap(Int)"))
             @test ask("show", "main", "wrap(Int)") == (false, """{"error": "the program has no wrap(Int)"}""")
 
             @test ask("set", "main"; input = "x = 1\ny = 2") ==
-                (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile`"}, """ *
-                        """{"line": 2, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile`"}]}""")
+                (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro"}, """ *
+                        """{"line": 2, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro"}]}""")
             # An edit gives a function another type, and it adds a caller.
             caller = "function use_number()\n return number() + 1\nend\n"
             @test first(ask("set", "main"; input = "function number()\n return 1\nend"))
@@ -439,18 +442,16 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
         end
         with_server() do server
             set_without_tests(server, "main", WEAK_REFERENCE_TESTS)
-            tests = ["[\"test_empty()\", \"test_held()\"]", "[\"test_empty()\"]", "[\"test_empty()\"]"]
-            for ran in tests
-                answer = ask_server(server, "test", "main").text
-                @test startswith(answer, "{\"passed\": 2, \"problems\": []") && endswith(answer, "\"ran\": $ran}\n")
-            end
+            answers = [ask_server(server, "test", "main").text for _ in 1:2]
+            @test startswith(answers[1], "{\"passed\": 2, \"problems\": []") && endswith(answers[1], "\"ran\": [\"test_empty()\", \"test_held()\"]}\n")
+            @test startswith(answers[2], "{\"passed\": 2, \"can_be_old_count\": 1, \"problems\": []") && endswith(answers[2], "\"ran\": []}\n")
         end
     end
 
-    @testset "a test that uses the memory of C runs each time" begin
+    @testset "the result of a test that uses the memory of C can be old" begin
         with_server() do server
             set_without_tests(server, "main", C_MEMORY_PROGRAM)
-            @test startswith(ask_server(server, "test", "main").text, "{\"passed\": 5, \"outside_count\": 1, \"problems\": [], ")
+            @test startswith(ask_server(server, "test", "main").text, "{\"passed\": 5, \"problems\": [], ")
             @test ask_server(server, "test", "main").text == C_MEMORY_ANSWER
         end
     end
@@ -484,6 +485,11 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
             fault = "\"error\": \"a fault in the server: the machine code of get_bad(): LlvmException: planted\", \"passed\": 1"
             blocked = "\"blocked\": [{\"test\": \"test_bad()\", \"error_in\": \"get_bad()\"}]"
             @test answer.is_good && contains(answer.text, "\"tests\": {$fault") && contains(answer.text, blocked)
+            # A function that needs a section which Giulia does not take is no fault in the server.
+            work.result = ErrorException("LLVM needs the section .data for it, which Giulia does not take")
+            answer = @test_logs (:error, "the server could not make some machine code") ask_server(server, "test", "main")
+            @test startswith(answer.text, "{\"error\": \"Giulia can not make the machine code of get_bad(): LLVM needs the section .data for it, which Giulia does not take\", \"passed\": 1")
+            work.result = Giulia.LlvmException("planted")
             answer = @test_logs (:error, "the server could not make some machine code") ask_server(server, "test", "main")
             @test !answer.is_good && startswith(answer.text, "{$fault") && contains(answer.text, blocked) && contains(answer.text, "\"compiled\": [], \"ran\": []")
             delete!(server.store.compile_works, work.key)

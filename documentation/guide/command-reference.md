@@ -22,16 +22,17 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | `giulia rename <branch> --from <program> <thing> <name> [--all]` | Rename a definition, a field or a group. |
 | `giulia move <branch> --from <program> <thing> <group> [<thing>] [--all]` | Move a thing to the end of a group, or behind another thing. |
 | `giulia delete <branch> --from <program> <thing> [--all]` | Delete a thing. A function is deleted with all its methods. |
-| `giulia bind <branch> --from <program> <thing> <thing> [--all]` | Make every use of the first thing mean the second one. |
+| `giulia bind <branch> --from <program> <thing> <thing> [--all]` | Make every use of the first thing mean the second one. A field can replace only a field, and a macro only a macro. |
 | **Test and debug** | |
 | `giulia test <branch> [--safety <level>] [--all]` | Print the result of every test, with what was compiled and run. |
 | `giulia test <branch> --again [<test>...] [--safety <level>] [--all]` | Run all tests, or the given ones, even if they have a result, and list every outcome that changed ([details](#a-test-runs-again)). |
+| `giulia test <branch> --again-outside [--safety <level>] [--all]` | Run only the tests again whose [result can be old](#the-results-that-can-be-old). |
 | `giulia explain <branch> <test> [--safety <level>]` | Explain why a test does not pass, and show what it printed. |
-| `giulia explain <branch> <method> --facts` | List the facts about a method, each with its cause: whether it only reads its arguments, whether it has effects outside the program, whether it always ends, whether it always gives the same result, and which exceptions it can throw. For a struct with a condition, also list the steps in methods that can break the condition. |
+| `giulia explain <branch> <method> --facts` | List the facts about a method, or about the computation of a constant, each with its cause: whether it only reads its arguments, whether it has effects outside the program, whether it always ends, whether it always gives the same result, and which exceptions it can throw. For a struct with a condition, also list the steps in methods that can break the condition. |
 | `giulia profile <branch> <function> [--time <seconds>] [--all] [--safety <level>]` | Show which methods and calls take the time of a test, or of another function without arguments ([details](#the-profile-of-a-function)). |
-| `giulia run <branch> [<milliseconds>] [--safety <level>]` | Run the program until you stop the command. Print every state, everything that the program prints, and every edit that it picks up. |
+| `giulia run <branch> [<milliseconds>] [--safety <level>] [--search-threads <number>]` | Run the program until you stop the command. Print every state, everything that the program prints, and every edit that it picks up. |
 | **Run code in an instance** | |
-| `giulia start <branch> <name> [--no-backup] [--safety <level>]` | Start an instance: a process that runs the program of the branch and keeps variables between requests. |
+| `giulia start <branch> <name> [--no-backup] [--safety <level>] [--search-threads <number>]` | Start an instance: a process that runs the program of the branch and keeps variables between requests. |
 | `giulia evaluate <name> <code> [--time <seconds>]` | Run code in an instance, or read the code from standard input if it is `-`. The answer has the value of the last expression under `value`, and what the code printed under `output`. The code is stopped after 10 seconds of processor time, or after the seconds given with `--time`, from 1 to 3600. |
 | `giulia update <name> [--branch <branch>]` | Give an instance the newest program of its branch, or of another branch, to which it then belongs. |
 | `giulia forget <name> <variable>...` | Delete variables from an instance. |
@@ -51,14 +52,18 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | `giulia save <branch> <folder>` | Write the program as files into a folder of a git repository. For definitions that came from a small merge, also record the commit they came from. |
 | `giulia load <folder> <branch> [<commit>]` | Give a branch the program of a commit (default `HEAD`). |
 | **Build and maintain** | |
-| `giulia build <branch> <function> <file> [--processor native\|x86-64] [--small] [--safety <level>]` | Write an executable that runs a function with the arguments of its command line. It is built for the processor of this machine, or with `--processor x86-64` for every x86-64 processor. With `--small`, it is smaller but has no names for a debugger. |
+| `giulia build <branch> <function> <file> [--processor native\|x86-64] [--small] [--safety <level>] [--search-threads <number>]` | Write an executable that runs a function with the arguments of its command line. It is built for the processor of this machine, or with `--processor x86-64` for every x86-64 processor. With `--small`, it is smaller but has no names for a debugger. |
+| `giulia explain-fault <file> < <output>` | Name the calls that were active when an executable stopped with an error ([details](#where-an-executable-stopped)). |
 | `giulia collect` | Delete everything that no branch, no commit in git and no process needs. |
 | `giulia write-seed <branch> <folder>` | Write the seed of a branch into a folder. |
 
 The commands `set`, `rename`, `move`, `delete`, `bind`, `merge`, `load` and `evaluate` also take [`--message <text>`](#a-git-branch-that-follows).
 
-The server in Julia, which only the tests and comparisons use, gives the same answers but does not support `explain --facts`, `profile`, `write-seed`, `build`, `branches`,
-`branch-settings`, `test --again`, `merge --only`, `merge --known`, the commands for instances, or the options `--safety` and `--message`.
+A merge from the branch `giulia-parser` works in every store. It brings [the parser of Giulia](../package/parser/parser.md) as a function that a program can call:
+`giulia merge giulia-parser main --only parse_code --with-used`. The function `parse_written_code` comes in the same way.
+
+The server in Julia, which only the tests and comparisons use, gives the same answers but does not support a call of a macro, the branch `giulia-parser`, `explain --facts`, `explain-fault`, `profile`, `write-seed`, `build`, `branches`,
+`branch-settings`, `test --again`, `test --again-outside`, `merge --only`, `merge --known`, the commands for instances, or the options `--safety` and `--message`.
 
 ## Names of things
 
@@ -92,7 +97,7 @@ long lists of names are replaced by numbers:
 
 | Instead of | The answer has | In |
 | --- | --- | --- |
-| `callers` | `caller_count` | a change to a function whose result type changed |
+| `callers` | `caller_count` | a change to a function or a computed constant whose result type changed |
 | `used`, `calls`, `tasks` | `used_count`, `call_count`, `task_count` | a problem of a test |
 | `compiled`, `ran` | `compiled_count`, `ran_count` | the answer of `test` |
 
@@ -195,7 +200,10 @@ giulia set main --from 2 < new-text      # a `wrap` with another limit
 - **Exit status.** It is 0 if the edit was stored, even if a test does not pass. If you interrupt the command while a test is running, the edit stays.
 - **`changes`** is sorted by slot. If two changes have the same slot, such as a method that was deleted and written again, they are sorted by the long numbers of their things, so every server gives the same
   answer.
-- **`errors`** has every error in the program, and `blocked_count` is the number of other functions that cannot run because of them. `load` reports both as well.
+- **`result`** has the result type of a function before and after the edit, or `null` where there is none. A constant with a computed value, such as `const WHITE = make_color(255, 255, 255)`, has it too;
+  one with a written value, such as `const LIMIT = 640`, does not. If the type changed, `callers` lists the definitions that use the function or the constant.
+- **`errors`** has every error in the program, and `blocked_count` is the number of other functions that cannot run because of them. `load` reports both as well. The list also has an error in a method that
+  no call names, if a call can select the method while the program runs: for example, a method that the program stores as a function in a field of type `Any`.
 - **`compiled_count` and `ran_count`** are only numbers, because agents seldom need the names. `giulia test` prints them.
 - **`move`** runs no tests, because it changes no code.
 - **`rename`** runs tests only if [a field is found while the program runs](../package/compiler/language.md#a-field-of-a-value-of-an-open-type), by the old or new name or by a name that is a value. A new name
@@ -278,6 +286,8 @@ All other tests have their results:
 "tests": {"error": "a fault in the server: the machine code of wrap(Int): …", "passed": 2, "problems": [], "blocked": [{"test": "test_wrap()", "error_in": "wrap(Int)"}], …}
 ```
 
+If `error` starts with `Giulia can not make the machine code of`, the function is correct, but Giulia does not support the machine code that LLVM generates for it. Write the function in another form.
+
 If a call with values of open types can match two methods and neither is more specific, the answer has the field `warnings` after `blocked_count`, in the same form as `errors`. A warning blocks nothing, but the program
 stops if it reaches the call with such values:
 
@@ -286,13 +296,21 @@ stops if it reaches the call with such values:
  of the types (Box, Box), and none of them accepts fewer types, so the run stops for them; write a method for combine(Box, Box), or make one of them narrower"}]
 ```
 
-## The tests that run each time
+## The results that can be old
 
-`giulia test` runs only tests that have no result yet. A result stays valid as long as the code that ran and
+`giulia test` runs only tests that have no result yet, or whose test ended at a limit of time or memory, with a full stack or in a crash. A result stays valid as long as the code that ran and
 [every file that the test read](../package/library/library.md#the-files-of-the-machine-in-a-test) are unchanged.
 
-A test that declares `outside_effect` uses the real clock and can reach things that the store does not see, so it runs every time. If there are such tests, the answer has their number after `passed`:
-`{"passed": 31, "outside_count": 2, "problems": [], …}`. All other tests have a clock of their own ([decision 180](../design/architecture-decisions.md#180-a-test-has-a-clock-of-its-own)).
+A test can also use something that the store does not see: the real clock, the random numbers of the system, or a file or program outside of the test, which only a test that declares `outside_effect` can
+reach; a C function that is not declared as pure; or a `WeakRef` that the garbage collector cleared. Its result stays valid by the same rule, but it can be old. The answer has the number of such results after
+`passed`: `{"passed": 31, "can_be_old_count": 2, "problems": [], …}`. A test in `problems` whose result can be old has `"can_be_old": true`. To run exactly these tests again, use `--again-outside`:
+
+```
+$ giulia test main --again-outside
+{"passed": 2, "changed": [], "problems": [], "blocked": [], "compiled": [], "ran": ["test_clock()", "test_copy_file()"]}
+```
+
+All other tests have a clock of their own ([decision 180](../design/architecture-decisions.md#180-a-test-has-a-clock-of-its-own)).
 
 ## A test runs again
 
@@ -303,9 +321,9 @@ $ giulia test main --again test_round_price
 {"passed": 0, "changed": [{"test": "test_round_price()", "before": "passed", "now": "failed"}], "problems": [...], "blocked": [], "compiled": [], "ran": ["test_round_price()"]}
 ```
 
-- **`changed`** lists every test whose new outcome differs from the old one. Since the code is the same, this always points to a fault: a C function is wrongly declared as pure, the test itself gives different
-  outcomes, or the store has a wrong entry. The field is always present with `--again`, and empty if all is well.
-- **The new result replaces the old one.** If the new outcome is one that the store does not keep, such as `stopped`, the old result is removed.
+- **`changed`** lists every test whose new outcome differs from the old one. Since the code is the same, there are only two causes: something outside of the program changed, or there is a fault, such as a C function that is wrongly
+  declared as pure, or a wrong entry in the store. The field is always present with `--again`, and empty if all is well.
+- **The new result replaces the old one.** If the new outcome is one that the store does not keep, such as `time_over`, the old result is removed.
 - **The answer covers only the tests that ran again:** all tests of the branch, or the ones that you named, as for `giulia explain`.
 - **The exit status is 0** if all these tests passed and `changed` is empty.
 - **Only missing code is compiled.**
@@ -365,6 +383,22 @@ share: made from program 2 of main
 
 The server in Julia uses the setting `safety level` in `GIULIA_SETTINGS` instead of the option.
 
+## The threads of a search
+
+A program stops while Giulia searches for memory that it can reuse. In a program with many live values, a search uses several threads, so that the stop is short: up to 8, and fewer when other programs keep the processors busy. A search in a small program uses one thread.
+
+`--search-threads <number>` sets another limit, from 1 to 64. `run`, `start` and `build` accept it anywhere after the command. Use 1 to keep the other processors free, for example when you run many programs at the same time. The number changes only the speed, never a result.
+
+The environment variable `GIULIA_SEARCH_THREADS` sets the limit for every process that sees it. Set it when you start the server, and it applies to the server, its tests and its instances. For `run` and `start`, the option overrides the variable. An
+executable uses the number that it was built with, unless the variable is set when it runs:
+
+```
+$ giulia build main 'main(Vector{String})' shop --search-threads 2
+$ GIULIA_SEARCH_THREADS=1 ./shop
+```
+
+`instances` shows the limit of an instance that has one.
+
 ## A git branch that follows
 
 With `giulia branch-settings main git=/srv/shop.git:main:program`, the server commits every change of the branch `main` to git ([git.md](../package/server/git.md#a-git-branch-that-follows)). A change is an edit, a merge, a
@@ -416,8 +450,9 @@ If the processor lacks an instruction set that the code needs, the executable ex
 
 ### A small executable
 
-An executable contains the names of the C functions of its run process. Debuggers and profilers show them, for example after a crash in a C library. `--small` leaves them out, which makes the file smaller. Use it for files
-that you release:
+An executable contains the names of the C functions of its run process. Debuggers and profilers show them, for example after a crash in a C library. An executable has no
+unwind tables (`.eh_frame`), so a debugger or a profiler may not show the callers of such a function ([how to add them](debugging-guide.md#a-debugger-shows-no-callers-of-a-c-function)). `--small` also leaves
+out the names, which makes the file smaller. Use it for files that you release:
 
 ```
 $ giulia build main 'count_words(Vector{String})' count-words
@@ -427,6 +462,38 @@ $ giulia build main 'count_words(Vector{String})' count-words --small
 ```
 
 Both files run the same code and print the same error messages. The option can be anywhere after the command. Do not use the command `strip` instead: it removes your program from the file.
+
+### Where an executable stopped
+
+If an executable stops with an error, the last line on its standard error lists the active calls as numbers. `explain-fault` reads that output from its standard input and names them, the innermost call first:
+
+```
+$ ./count-words notes.txt 2> error.txt
+$ cat error.txt
+count-words: the index 5 is outside, the number of elements is 4
+count-words: made from program 12 of main; calls 512:1a 77:3f 3:120
+$ giulia explain-fault count-words < error.txt
+{"program": 12, "calls": [{"method": "read_word(Vector{String}, Int)", "expression": "words[place]"}, …]}
+```
+
+The names come from the store, so use the store that built the file. If its program was deleted by `giulia collect`, or if another version of Giulia built the file, the command is refused: build the program again. Keep the
+file that you give to others, because the command needs it.
+
+If the program caught the error and threw it again, the calls between the first one and the `catch` are unknown; `unknown_calls_after` is the number of calls before that gap.
+
+A function whose last action is a call may be missing, because it is no longer active during that call. In this program, `run_editor` is not listed when `open_window` stops:
+
+```
+function run_editor(arguments::Vector{String})::Int
+    return open_window(arguments)
+end
+```
+
+If every task waits for another one, the answer has `tasks` instead of `calls`, with the calls of each task. A task whose last action is to wait has no calls, so its entry is empty:
+
+```
+{"program": 12, "tasks": [{"calls": [{"method": "wait_for_window(Base.Condition)", "expression": "fetch(task)"}, …]}, {}]}
+```
 
 ## More about each command
 
@@ -444,6 +511,7 @@ Both files run the same code and print the same error messages. The option can b
 | `collect` | [store.md](../package/server/store.md#what-collect-deletes) |
 | `write-seed` | [seed.md](../package/server/seed.md) |
 | `build` | [executable.md](../package/runtime/executable.md) |
+| `explain-fault` | [executable.md](../package/runtime/executable.md#the-calls-that-waited-at-a-fault) |
 
 [agent-tools.md](../design/agent-tools.md) describes how the queries, edits, test results and instances fit together in the work of an agent.
 

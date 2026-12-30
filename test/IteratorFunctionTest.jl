@@ -48,8 +48,37 @@ const LOOP_BODIES = [
     "entries = Dict{String,Vector{Int}}()\npush!(get!(Vector{Int}, entries, \"a\"), 1)\npush!(get!(Vector{Int}, entries, \"a\"), 2)\nreturn string(entries[\"a\"], length(entries))",
     "return string(length(partition([1, 2, 3], 2)))"]
 
+# Two programs, because one program with all bodies needs almost the largest memory of a test file.
 @testset "loops over the items of another collection" begin
-    bodies = [["return describe_loop($call)" for call in LOOP_CALLS]; COUNT_BODIES; ["return describe_visits($items)" for items in VISIT_ITEMS];
-              ["return describe_pairs($items, $others)" for (items, others) in zip(VISIT_ITEMS, circshift(VISIT_ITEMS, 1))]; LOOP_BODIES]
-    @test compare_bodies(LOOP_LIBRARY, LOOP_FUNCTIONS, bodies; julia_head = "using Base.Iterators: take, drop, flatten, countfrom, partition\n") == []
+    loops = [["return describe_loop($call)" for call in LOOP_CALLS]; COUNT_BODIES; LOOP_BODIES]
+    visits = [["return describe_visits($items)" for items in VISIT_ITEMS]; ["return describe_pairs($items, $others)" for (items, others) in zip(VISIT_ITEMS, circshift(VISIT_ITEMS, 1))]]
+    for bodies in (loops, visits)
+        @test compare_bodies(LOOP_LIBRARY, LOOP_FUNCTIONS, bodies; julia_head = "using Base.Iterators: take, drop, flatten, countfrom, partition\n") == []
+    end
+end
+
+const COMMON_FUNCTIONS = """
+    function open_value(value)::Any
+        return value
+    end
+    # The keys of a set have another order in Julia.
+    function describe_common(items::I, others::J)::String where {I, J}
+        found = intersect(items, others)
+        if found isa AbstractSet
+            return string("a set ", sort(collect(found)))
+        end
+        return string(typeof(found), " ", found)
+    end
+    """
+const COMMON_ITEMS = ["[3, 1, 2, 3, 1]", "[5, 3, 3, 1]", "Int[]", "(1, 3, 1)", "(2, 2)", "(7,)", "Set([3, 5])", "Set(Int[])", "1:3", "2:9", "6:4"]
+const COMMON_PAIRS = [
+    [(items, others) for items in COMMON_ITEMS for others in COMMON_ITEMS];
+    [("3:-1:1", others) for others in COMMON_ITEMS if !contains(others, ":")];
+    [(items, "2:3:20") for items in COMMON_ITEMS if !contains(items, ":")];
+    [("(:open, :close)", "(:close, :value)"), ("[\"a\", \"b\"]", "(\"b\",)"), ("('a', 'b')", "['b', 'c']"), ("Any[1, \"a\", nothing, 1]", "(1, 2)"), ("(1, 2)", "Any[1, \"a\", nothing, 1]"),
+     ("[1, 2]", "Union{Nothing,Int}[2, nothing]"), ("[1.0, NaN, -0.0, NaN]", "[NaN, 0.0, 1.0]"), ("(0.0, 1.0)", "Set([-0.0, 1.0])"),
+     ("open_value([1, 2, 3])", "open_value((3, 1))"), ("open_value(1:5)", "open_value(3:7)"), ("open_value(Set([1, 2]))", "[2]"), ("open_value((:a, :b))", "[:b]")]]
+
+@testset "the common items of two collections" begin
+    @test compare_bodies(LOOP_LIBRARY, COMMON_FUNCTIONS, ["return describe_common($items, $others)" for (items, others) in COMMON_PAIRS]) == []
 end

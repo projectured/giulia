@@ -103,6 +103,8 @@ function prevind₁₂(text::S, index::Int)::Int where {S<:AbstractString}
     return thisind(text, index - 1)
 end
 
+function startswith₁₃ end
+
 function startswith₁₃(text::String, start::String)
     count = ncodeunits(start)
     if count > ncodeunits(text) ||
@@ -124,6 +126,8 @@ end
 function startswith₁₃(text::S, character::Char)::Bool where {S<:AbstractString}
     return ncodeunits(text) > 0 && text[1] == character
 end
+
+function endswith₁₄ end
 
 function endswith₁₄(text::S, stop::T)::Bool where {S<:AbstractString, T<:AbstractString}
     offset = ncodeunits(text) - ncodeunits(stop)
@@ -582,7 +586,34 @@ function isvalid₈₈₆₀(text::S, place::Int)::Bool where {S<:AbstractString
     return place >= 1 && place <= ncodeunits(text) && thisind(text, place) == place
 end
 
+function sizeof₈₈₆₁ end
+
 # The bytes of a text.
 function sizeof₈₈₆₁(text::S)::Int where {S<:AbstractString}
     return ncodeunits(text)
+end
+
+# Two texts, or a character and a text, joined to a new text, as `"a" * "b"`.
+function Base.:(*)(first::String, second::String)::String
+    return string(first, second)
+end
+
+function Base.:(*)(first::String, second::Char)::String
+    return string(first, second)
+end
+
+function Base.:(*)(first::Char, second::String)::String
+    return string(first, second)
+end
+
+function Base.:(*)(first::Char, second::Char)::String
+    return string(first, second)
+end
+
+function repeat₂₀(text::S, count::N)::String where {S<:AbstractString, N<:Integer}
+    return repeat(text, Int(count))
+end
+
+function repeat₂₀(character::Char, count::N)::String where {N<:Integer}
+    return repeat(character, Int(count))
 end

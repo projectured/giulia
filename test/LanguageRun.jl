@@ -45,6 +45,17 @@ end
 "Free the memory of a program of the compiler. The garbage collector does not see how large it is."
 free_program!(program) = Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(program))
 
+"""
+Move a program of the compiler into a region of its own, and return it there. The calls that find the answers about a large program leave much more memory than the program holds, and
+the system gets this memory back. The caller has no other value of the program.
+"""
+function move_program!(program)
+    region = Giulia.CompilerMemory.get_region(program)
+    program = Giulia.CompilerMemory.move_value!(program, Giulia.CompilerMemory.Region())
+    Giulia.CompilerMemory.free_memory!(region)
+    return program
+end
+
 function get_answer(program, kind, slot)
     name = Compiler.get_number!(program.names, slot)
     Compiler.find_answer!(program, Compiler.get_question!(program, kind, name))
@@ -94,9 +105,11 @@ function find_errors(program)
     errors = Tuple{String,Int,String}[]
     for slot in get_slots(program)
         number = Compiler.get_number!(program.names, slot)
-        text = get_answer(program, endswith(slot, ')') ? Compiler.ASK_FUNCTION : Compiler.ASK_LAYOUT, slot)
+        get_answer(program, Compiler.ASK_TREE, slot)
+        code_slot = program.names.texts[Compiler.find_code_slot(program, number)]
+        text = get_answer(program, endswith(code_slot, ')') ? Compiler.ASK_FUNCTION : Compiler.ASK_LAYOUT, code_slot)
         text == "" && continue
-        answer = endswith(slot, ')') ? Compiler.read_function_answer(program, text) : Compiler.ask_layout(program, number)
+        answer = endswith(code_slot, ')') ? Compiler.read_function_answer(program, text) : Compiler.ask_layout(program, number)
         for (line, message) in zip(Compiler.find_lines(program, number, answer.error_nodes), answer.error_messages)
             push!(errors, (slot, line, message))
         end
@@ -112,7 +125,7 @@ const CODE_BLOCKS = Dict{String,Vector{UInt8}}()
 make_stored_block(llvm_text) = get!(() -> with_target_machine(machine -> compile_stored_block(llvm_text, machine)), CODE_BLOCKS, llvm_text)
 
 "The block of a text for LLVM alone."
-make_block(llvm_text) = (block = make_stored_block(llvm_text); block[9:8+only(reinterpret(Int, block[1:8]))])
+make_block(llvm_text) = get_block_code(make_stored_block(llvm_text))
 
 "Write the block of a text for LLVM at the end of a code file, and return its offset. `get_block` gives the block of the text."
 function append_block!(file, llvm_text, get_block = make_stored_block)
@@ -263,8 +276,8 @@ function describe_fault(program::CompiledProgram, slots, kind, first, text)
 end
 
 """
-The type of the exception that ended a run, as stock Julia names it. In the tests, Julia uses exceptions for three faults that are no exceptions: a
-`DeclarationError` for a broken declaration, `error` for `free_address!` of a value that is not fixed, and a `FieldError` for a name that no part of a tuple has.
+The type of the exception that ended a run, as stock Julia names it. In the tests, Julia uses exceptions for two faults that are no exceptions: a
+`DeclarationError` for a broken declaration, and `error` for `free_address!` of a value that is not fixed.
 A `LimitError` is no exception of Julia: it says that Julia goes on, and that the language does not have what the program asks for.
 """
 function find_exception_name(program::CompiledProgram, slots, kind, first, text)
@@ -272,7 +285,7 @@ function find_exception_name(program::CompiledProgram, slots, kind, first, text)
     (; names) = program.questions
     kind == Compiler.FAULT_THROWN && return Compiler.get_julia_type_name(program.questions, Compiler.get_slot_type(names, Compiler.get_number!(names, slots[first])))
     kind == Compiler.FAULT_DECLARES && return "DeclarationError"
-    kind == Compiler.FAULT_LANGUAGE_LIMIT && return startswith(text, "no part of the tuple") ? "FieldError" : "LimitError"
+    kind == Compiler.FAULT_LANGUAGE_LIMIT && return "LimitError"
     exception = Compiler.get_exception_name(names, kind, 0, 0, "")
     return isempty(exception) ? "ErrorException" : exception
 end
@@ -310,7 +323,6 @@ function describe_in_julia(exception, program_module::Module)
     # Julia makes some of these exceptions without the value.
     # A pair comes here from `a, b, c = pair`, which reads its parts by their index.
     exception isa BoundsError && return !isdefined(exception, :a) || exception.a isa Union{Array,Tuple,NamedTuple,String,Pair} ? "the index " : "a value of "
-    exception isa FieldError && exception.type <: NamedTuple && return "no part of the tuple has the name $(exception.field), "
     exception isa StringIndexError && return "the byte "
     exception isa Base.CodePointError && return "the code point "
     exception isa Base.InvalidCharError && return "the character "
@@ -370,7 +382,8 @@ function define_struct_prints(program_module::Module)
 end
 
 """
-Define a program in a new module of Julia. `known` is a module whose functions the program can call. To interpret saves the time of the compiler.
+Define a program in a new module of Julia. `known` is a module whose functions the program can call. To interpret saves the time of the compiler, and
+then no line `precompile` runs.
 `change` can give a definition other checks.
 """
 function define_in_julia(text::String; known = nothing, is_interpreted = false, change = identity)
@@ -381,7 +394,10 @@ function define_in_julia(text::String; known = nothing, is_interpreted = false, 
             Core.eval(program_module, :(const $name = $(getglobal(known, name))))
         end
     end
-    foreach(expression -> Core.eval(program_module, change(add_condition_checks(expression))), Meta.parseall(text).args)
+    for expression in Meta.parseall(text).args
+        is_interpreted && Meta.isexpr(expression, :call) && expression.args[1] == :precompile && continue
+        Core.eval(program_module, change(add_condition_checks(expression)))
+    end
     define_struct_prints(program_module)
     return program_module
 end

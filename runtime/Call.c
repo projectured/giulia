@@ -6,10 +6,13 @@
 #include <errno.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdio.h>
+#include <string.h>
 #include <sys/mman.h>
-#include <sys/time.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <ucontext.h>
+#include <unistd.h>
 
 // The stack ends with one page without access. One page is enough, because the code of a program touches each page of its frames. The last
 // part of the stack is the reserve: a function of the machine starts only above it, so it has this much stack, or more, for its work.
@@ -26,6 +29,7 @@ static struct {
     void *result;
     const void *arguments;
     int64_t time_limit;
+    int64_t time_left;                  // of the limit at the end of the run, or 0 without a limit
     ucontext_t caller;
     volatile enum Outcome outcome;
 } call;
@@ -34,22 +38,61 @@ static void (*follow_run)(const Program *program, bool is_start);
 
 void follow_runs(void (*follow)(const Program *program, bool is_start)) { follow_run = follow; }
 
+// The timer of the time limit. It counts the processor time of the thread that runs the program, and not that of the helpers of a search. A copy of a process
+// has no timer of the process, so each process makes its own at its first run with a limit.
+static timer_t limit_timer;
+static long limit_thread;
+
+static int64_t last_time;               // when the signal ends the run itself, in the processor time of the thread
+static const int64_t LAST_TIME = 1000000, SIGNAL_PAUSE = 1000;      // in microseconds
+
 static void set_timer(int64_t microseconds) {
-    struct itimerval limit = {.it_value = {microseconds / 1000000, microseconds % 1000000}};
-    if (setitimer(ITIMER_PROF, &limit, NULL) < 0) fail("cannot set the time limit");
+    const long thread = syscall(SYS_gettid);
+    if (limit_thread != thread) {
+        if (microseconds <= 0) return;
+        struct sigevent event = {.sigev_notify = SIGEV_THREAD_ID, .sigev_signo = SIGPROF};
+        event.sigev_notify_thread_id = (int)thread;
+        if (timer_create(CLOCK_THREAD_CPUTIME_ID, &event, &limit_timer) < 0) fail("cannot make the timer of the time limit");
+        limit_thread = thread;
+    }
+    struct itimerspec limit = {.it_interval = {0, SIGNAL_PAUSE * 1000}, .it_value = {microseconds / 1000000, microseconds % 1000000 * 1000}};
+    if (timer_settime(limit_timer, 0, &limit, NULL) < 0) fail("cannot set the time limit");
 }
 
-// Each run sets its limit at its start, and takes it away at its end, whichever way it ends.
-static void set_time_limit(int64_t microseconds) {
-    if (follow_run) follow_run(call.program, microseconds > 0);
+// Takes the time limit away. The result is the microseconds that were left of it, at least 1, or 0 without a limit.
+static int64_t take_time_limit(void) {
+    struct itimerspec none = {0}, limit = {0};
+    if (limit_thread == syscall(SYS_gettid)) timer_settime(limit_timer, 0, &none, &limit);
+    return (int64_t)limit.it_value.tv_sec * 1000000 + (limit.it_value.tv_nsec + 999) / 1000;
+}
+
+// Each run sets its limit at its start, and takes it away at its end, whichever way it ends. The mark goes after the timer changed, so none stays for later.
+static void start_time_limit(int64_t microseconds) {
+    if (follow_run) follow_run(call.program, true);
     set_timer(microseconds);
+    is_time_over = false;
+}
+
+static void end_time_limit(void) {
+    if (follow_run) follow_run(call.program, false);
+    call.time_left = take_time_limit();
+    is_time_over = false;
 }
 
 // Runs on the stack of the call. The limit ends here, so no signal can come after the return.
 static void enter_function(void) {
-    set_time_limit(call.time_limit);
+    start_time_limit(call.time_limit);
     call.code(call.table, call.function, call.result, call.arguments);
-    set_time_limit(0);
+    end_time_limit();
+}
+
+// Calls the function of the last `atexit` that did not run yet. Its value is only on this stack then, where the search for free memory finds it. It has the time that the run and
+// the functions before it left, so functions that call `atexit` again and again end too.
+static void enter_end_function(void) {
+    char *function = take_end_function(call.table);
+    start_time_limit(call.time_left);
+    call_function_value(call.table, function);
+    end_time_limit();
 }
 
 // Whether the last run had a full stack. How deep a program can call depends on the frames of its code, and on a function that could not start,
@@ -58,7 +101,7 @@ bool was_stack_full(void) { return is_stack_full; }
 
 // Leaves the function. Its machine code holds nothing that a later call needs.
 _Noreturn static void end_run(enum Outcome outcome) {
-    set_time_limit(0);
+    end_time_limit();
     call.outcome = outcome;
     setcontext(&call.caller);
     fail("cannot leave a run");
@@ -67,18 +110,97 @@ _Noreturn static void end_run(enum Outcome outcome) {
 // Ends the run from inside of the function.
 static void leave_function(void) { end_run(get_fault()->kind == FAULT_STACK ? STACK_FULL : STOPPED); }
 
-static void stop_at_time_limit(int number) {
+// The signal of the time limit. It can come at any instruction: in `malloc`, in a search, in a line of the answer. The process continues after the run, so no
+// such work must stay half done. So the signal only sets a mark, and the run ends at its next check (`arrive_at_check` of `Machine.c`) or at its next sleep. The
+// signal comes again until then, because a check can lose the mark (`ask_for_check`). A C function without an end never comes to a check, so the signal ends the
+// run itself after `LAST_TIME` more. A search can need more time than this, and it always ends, so the signal does not end the run in one.
+static void note_time_limit(int number) {
     (void)number;
-    end_run(TIME_OVER);
+    int64_t now = read_processor_time();
+    if (!is_time_over) last_time = now + LAST_TIME;
+    is_time_over = true;
+    if (now > last_time && !is_searching()) end_run(TIME_OVER);
+    ask_for_check();
 }
 
-// Handles a place without access. When it is the end of the stack, the run goes on at the last `try` that waits, as `jump_to_handler` of `Machine.c`
-// does: the return of this function gives the processor the registers of the handler. A C function that needs more than the reserve can be in the
-// middle of its work, so it ends the run.
+// Ends a run whose time is over.
+void end_at_time_limit(void) { end_run(TIME_OVER); }
+
+// The call of a function whose code is not there yet
+//
+// Each such function has a small entry of its own, which the table gives in the place of the code. It takes the number of the function to `enter_late_call`, which waits
+// for the code and goes to its start with each register as the call left it. A test can take each signal away from this process, so no signal has a part in this. The wait
+// has a stack of its own, so a call at the end of the stack of a task needs no byte more than one of a function whose code is there.
+enum { LATE_ENTRY_SIZE = 16 };
+static const char *(*find_late_code)(int64_t index);
+static const char *late_stack_end __attribute__((used));
+static int64_t late_time;               // the nanoseconds that this process waited for late code
+
+// Gives the code for a call, or ends the run when nobody can make it.
+__attribute__((used)) static const char *wait_for_late_call(int64_t index) {
+    int error = errno;
+    int64_t start = read_steady_time();
+    const char *code = find_late_code(index);
+    if (!code) end_run(UNMADE);
+    late_time += read_steady_time() - start;
+    errno = error;
+    return code;
+}
+
+// The number of the function is in `r11`. No argument of a function of the program is in `rax`, `r10` or `r11`, or in more of a vector register than `fxsave` keeps.
+__attribute__((visibility("hidden"))) extern const char enter_late_call[];
+__asm__(".pushsection .text\n"
+        ".type enter_late_call, @function\n"
+        "enter_late_call:\n"
+        "\tmovq %rsp, %r10\n"
+        "\tmovq late_stack_end(%rip), %rsp\n"
+        "\tpushq %r10\n"
+        "\tpushq %rdi\n\tpushq %rsi\n\tpushq %rdx\n\tpushq %rcx\n\tpushq %r8\n\tpushq %r9\n"
+        "\tsubq $520, %rsp\n"           // 512 bytes for the vector registers, at a multiple of 16
+        "\tfxsaveq (%rsp)\n"
+        "\tmovq %r11, %rdi\n"
+        "\tcall wait_for_late_call\n"
+        "\tmovq %rax, %r11\n"
+        "\tfxrstorq (%rsp)\n"
+        "\taddq $520, %rsp\n"
+        "\tpopq %r9\n\tpopq %r8\n\tpopq %rcx\n\tpopq %rdx\n\tpopq %rsi\n\tpopq %rdi\n"
+        "\tpopq %rsp\n"
+        "\tjmp *%r11\n"
+        ".popsection\n");
+
+size_t compute_late_entry_size(int64_t count) { return (count + 1) * LATE_ENTRY_SIZE; }
+
+// The first entry goes to `enter_late_call`, which can be too far away for a short jump, and each other one goes there with its number.
+const char *get_late_entry(const char *entries, int64_t index) { return entries + (index + 1) * LATE_ENTRY_SIZE; }
+
+// Writes the entries of `count` functions to a place without access. `find` gives the code for the number of a function, or NULL when nobody can make it.
+void make_late_entries(char *entries, int64_t count, const char *(*find)(int64_t index)) {
+    size_t size = compute_late_entry_size(count);
+    const char *target = enter_late_call;
+    find_late_code = find;
+    late_stack_end = (char *)map_memory(SIGNAL_STACK_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE) + SIGNAL_STACK_SIZE;
+    if (mprotect(entries, size, PROT_READ | PROT_WRITE) < 0) fail("cannot write the entries of the late functions");
+    memcpy(entries, (unsigned char[]){0xff, 0x25, 0, 0, 0, 0}, 6);      // jmp *0(%rip), and then the address
+    memcpy(entries + 6, &target, sizeof target);
+    for (int64_t index = 0; index < count; index++) {
+        char *entry = (char *)get_late_entry(entries, index);
+        int32_t number = (int32_t)index, distance = (int32_t)(entries - (entry + 11));
+        memcpy(entry, (unsigned char[]){0x41, 0xbb}, 2);                // movl $number, %r11d
+        memcpy(entry + 2, &number, sizeof number);
+        entry[6] = (char)0xe9;                                          // jmp entries
+        memcpy(entry + 7, &distance, sizeof distance);
+    }
+    if (mprotect(entries, size, PROT_READ | PROT_EXEC) < 0) fail("this system lets no process write the entries of the late functions");
+}
+
+// Handles a place without access. A write into the value of a computed constant ends the run. When the
+// place is the end of the stack, the run goes on at the last `try` that waits, as `jump_to_handler` of `Machine.c` does: the return of this function gives the
+// processor the registers of the handler. A C function that needs more than the reserve can be in the middle of its work, so it ends the run.
 static void handle_full_stack(int number, siginfo_t *information, void *context) {
     const char *address = information->si_addr;
     greg_t *registers = ((ucontext_t *)context)->uc_mcontext.gregs;
     if (address < call_stack->page || address >= call_stack->page + STACK_LIMIT_SIZE) {
+        if (write_constant_fault(call.program, address, (const char *)registers[REG_RIP], (const char *const *)registers[REG_RSP])) end_run(STOPPED);
         finish_output(true);
         signal(number, SIG_DFL);        // a fault of the compiler; it happens again and ends the process
         return;
@@ -152,7 +274,7 @@ void prepare_calls(size_t memory_size) {
     // The handler needs a stack of its own, because the stack of the function can be full.
     stack_t signal_stack = {.ss_sp = map_memory(SIGNAL_STACK_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE), .ss_size = SIGNAL_STACK_SIZE};
     struct sigaction full_stack = {.sa_sigaction = handle_full_stack, .sa_flags = SA_SIGINFO | SA_ONSTACK};
-    struct sigaction time_limit = {.sa_handler = stop_at_time_limit, .sa_flags = SA_ONSTACK};
+    struct sigaction time_limit = {.sa_handler = note_time_limit, .sa_flags = SA_ONSTACK | SA_RESTART};
     if (sigaltstack(&signal_stack, NULL) < 0 || sigaction(SIGSEGV, &full_stack, NULL) < 0 || sigaction(SIGPROF, &time_limit, NULL) < 0)
         fail("cannot handle the signals");
     // The process that starts this one can block them.
@@ -163,27 +285,26 @@ void prepare_calls(size_t memory_size) {
     sigprocmask(SIG_UNBLOCK, &signals, NULL);
 }
 
-// The processor time of the process, in microseconds: the time that the limit of a call counts.
+// The processor time of this thread, in microseconds: the time that the limit of a call counts.
 int64_t read_processor_time(void) {
     struct timespec now;
-    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &now);
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
     return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
 }
 
-// The nanoseconds of a clock that nobody sets.
+// The nanoseconds of a clock that nobody sets. It stands still while the run waits for late code, so a test sees only its own time.
 int64_t read_steady_time(void) {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
-    return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+    return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec - late_time;
 }
 
 // Lets the thread sleep until a time of this clock, until one of some open files is ready, or until a signal. A sleep uses no processor time, so the limit of
 // the run gets shorter by its time.
 void sleep_in_run(int64_t end, struct pollfd *files, int64_t count) {
     finish_output(false);
-    struct itimerval limit;
-    getitimer(ITIMER_PROF, &limit);
-    int64_t rest = (int64_t)limit.it_value.tv_sec * 1000000 + limit.it_value.tv_usec, start = read_steady_time();
+    int64_t rest = take_time_limit(), start = read_steady_time();
+    if (is_time_over) end_run(TIME_OVER);
     bool is_limited = rest > 0;
     if (is_limited && (end - start) / 1000 > rest) end = start + rest * 1000;
     int64_t pause = end > start ? end - start : 0;
@@ -195,6 +316,21 @@ void sleep_in_run(int64_t end, struct pollfd *files, int64_t count) {
     set_timer(rest);
 }
 
+// Runs a function of this file on the stack of the first task, until it returns or the run leaves it.
+static void run_on_stack(void (*enter)(void)) {
+    call.outcome = COMPLETE;
+    char *stack_start = (char *)stack.page + STACK_LIMIT_SIZE;
+    ucontext_t function;
+    getcontext(&function);
+    function.uc_stack = (stack_t){.ss_sp = stack_start, .ss_size = RESERVE_SIZE + STACK_SIZE};
+    function.uc_link = &call.caller;
+    makecontext(&function, enter, 0);
+    is_running = true;
+    if (swapcontext(&call.caller, &function) < 0) fail("cannot call a function");
+    is_running = false;
+    if (call.outcome != COMPLETE || is_stack_full) madvise(stack_start, RESERVE_SIZE + STACK_SIZE, MADV_DONTNEED);     // more than 8 MB
+}
+
 // Calls the function in a slot with the code for its signature. `time_limit` is in microseconds.
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit) {
     call.program = program;
@@ -204,20 +340,52 @@ enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot
     call.result = result;
     call.arguments = arguments;
     call.time_limit = time_limit;
-    call.outcome = COMPLETE;
     is_stack_full = false;
     start_run(program, &stack);
     prepare_walk(program, (const char *)call.code);
-    char *stack_start = (char *)stack.page + STACK_LIMIT_SIZE;
-    ucontext_t function;
-    getcontext(&function);
-    function.uc_stack = (stack_t){.ss_sp = stack_start, .ss_size = RESERVE_SIZE + STACK_SIZE};
-    function.uc_link = &call.caller;
-    makecontext(&function, enter_function, 0);
-    is_running = true;
-    if (swapcontext(&call.caller, &function) < 0) fail("cannot call a function");
-    is_running = false;
-    if (call.outcome != COMPLETE || is_stack_full) madvise(stack_start, RESERVE_SIZE + STACK_SIZE, MADV_DONTNEED);     // more than 8 MB
+    run_on_stack(enter_function);
     if (call.outcome == COMPLETE) check_memory(program->table);
     return call.outcome;
+}
+
+// Writes why a function of `atexit` stopped, when the reason is no exception. The library writes each exception.
+static void write_end_fault(void) {
+    int64_t size;
+    const char *reason = get_fault_reason(&size);
+    finish_output(false);
+    dprintf(STDERR_FILENO, "a function of `atexit` stopped: %.*s\n", (int)size, reason);
+}
+
+// Calls the functions of `atexit` at the end of the run of `call_function`, the last one first, also when an error or an `exit` ended the run. The fault of a function ends only
+// this function. A limit of the time ends the run and all of them. The end of an instance is no part of its last request (`is_of_last_run` is false), so the functions have the whole
+// limit of a request there, also when the last request went over it. The caller took the result and the fault of the run before, because these functions use the same memory.
+// Gives the code of the last `exit` that ended one of them, or -1.
+int64_t call_end_functions(bool is_of_last_run) {
+    int64_t code = -1;
+    if (!is_of_last_run) {
+        call.outcome = COMPLETE;
+        call.time_left = call.time_limit;
+    }
+    take_exit_code();                   // that of the run itself
+    const bool is_limited = call.time_left > 0;
+    int64_t time = read_processor_time();
+    while (call.program && call.outcome != TIME_OVER && has_end_function(call.program->table)) {
+        int64_t time_left = call.time_left;
+        call.table = call.program->table;                   // an edit of an instance can move it
+        restart_after_end(call.table);
+        run_on_stack(enter_end_function);
+        if (call.outcome != COMPLETE) {
+            int64_t other_code = take_exit_code();
+            if (other_code >= 0) code = other_code;
+            else if (call.outcome != TIME_OVER) write_end_fault();
+        }
+        if (!is_limited) continue;
+        // The work around a function counts too, because a function can need less time than the timer can measure. The timer also has the time of a sleep.
+        int64_t now = read_processor_time();
+        time_left -= now - time;
+        time = now;
+        if (time_left < call.time_left) call.time_left = time_left;
+        if (call.time_left <= 0) call.outcome = TIME_OVER;
+    }
+    return code;
 }

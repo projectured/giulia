@@ -226,7 +226,7 @@ end
     @test length(command_kinds) >= 8 && isdisjoint(command_kinds, kinds)
     # With rounds until a time, each run tests other seeds, and an entry can fail for a fault that it did not make.
     @test contains(read(joinpath(folder, ".github", "workflows", "tests.yml"), String), "comparison/\$WORK --land ")
-    @test share(["queues"; command_kinds; "numbers"]) == ["compare.jl " .* command_kinds; "run-comparisons.jl numbers queues"]
+    @test share(["queues"; command_kinds; "patterns"]) == ["compare.jl " .* command_kinds; "run-comparisons.jl patterns queues"]
     @test share(command_kinds) == "compare.jl " .* command_kinds
     jobs = share(kinds)
     works = sort!(reduce(vcat, [split(chopprefix(job, "run-comparisons.jl ")) for job in jobs]))
@@ -240,7 +240,7 @@ end
     seconds = Dict(found[1] => parse(Int, found[2]) for found in eachmatch(r"([a-z-]+) (\d+)", match(r"times='(.*?)'"s, share_command)[1]))
     count_seconds(work) = (parts = split(work, ('/', ':')); get(seconds, parts[1], 100) / (length(parts) == 1 ? 1 : parse(Int, parts[3])))
     @test all(job -> sum(count_seconds, split(job)[2:end]) <= 450, share(kinds[2:end]))
-    @test sort(share(["slow"])) == ["run-comparisons.jl slow:$part/4" for part in 1:4] && share(["numbers", "queues"]) == ["run-comparisons.jl numbers queues"]
+    @test sort(share(["slow"])) == ["run-comparisons.jl slow:$part/4" for part in 1:4] && share(["patterns", "queues"]) == ["run-comparisons.jl patterns queues"]
     # Together the parts have the seeds of the whole comparison.
     @test all(sort!(reduce(vcat, [select_part(1000:999+count, "$part/$parts") for part in 1:parts])) == 1000:999+count for parts in 1:4, count in (4, 8, 24, 200))
 end
@@ -293,22 +293,23 @@ end
     report = mktempdir() do folder
         write(joinpath(mkpath(joinpath(folder, "test")), "known-differences.tsv"),
               "# a comment\ncause\tfault\tkinds\tdate\tpattern\n" * join("$cause\t1\tstore\t$(startswith(cause, "new") ? "2999" : "2020")-01-01\tx\n" for cause in list))
-        # The run 7 is this night, with two jobs. The run 6 is the night before, and its last job has the counts.
+        # This night is the run 7, and two of its jobs gave a file. The run 6 is the night before, and its last job has the counts.
+        for (job, text) in ("store" => "known cause old-and-back: store, seed 1\n", "store 2" => "known cause old-and-back, other: store, seed 2\n", "forms" => "")
+            write(joinpath(mkpath(joinpath(folder, "causes", "causes of $job")), "causes.txt"), text)
+        end
         write(joinpath(folder, "gh"), raw"""
             #!/bin/bash
             time=2026-01-01T02:00:00.1Z
             case "$*" in
-              "run list"*) echo 6 ;;
-              *runs/7/jobs*) echo 71; echo 72 ;;
+              "run list"*) echo 7; echo 6 ;;
               *runs/6/jobs*) echo 61 ;;
-              *jobs/71/logs*) printf "$time known cause old-and-back: store, seed 1\r\n$time seed 5: a difference\n" ;;
-              *jobs/72/logs*) printf "$time known cause old-and-back, other: store, seed 2\n" ;;
-              *jobs/61/logs*) printf "$time old-and-needed: 3 rounds\n$time old-and-lost: 0 rounds\n" ;;
+              *jobs/61/logs*) printf "$time old-and-needed: 3 rounds\r\n$time old-and-lost: 0 rounds\n" ;;
+              *) echo "no answer for $*" >&2; exit 1 ;;
             esac
             """)
         chmod(joinpath(folder, "gh"), 0o755)
         command = joinpath(dirname(@__DIR__), ".github", "report-known-causes.sh")
-        readlines(addenv(Cmd(`$command`; dir = folder), "PATH" => "$folder:$(ENV["PATH"])", "GITHUB_REPOSITORY" => "owner/project", "GITHUB_RUN_ID" => "7", "GITHUB_STEP_SUMMARY" => nothing))
+        readlines(addenv(Cmd(`$command causes`; dir = folder), "PATH" => "$folder:$(ENV["PATH"])", "GITHUB_REPOSITORY" => "owner/project", "GITHUB_RUN_ID" => "7", "GITHUB_STEP_SUMMARY" => nothing))
     end
     @test report == ["old-and-needed: 0 rounds", "old-and-lost: 0 rounds, no round of 30 days needed this line: take it away", "new-and-lost: 0 rounds", "old-and-back: 2 rounds"]
 end
@@ -346,6 +347,13 @@ end
         # The next finding names only what changed after this one.
         land_file("values", "values")
         @test (finding = read_finding(check_files(check_folder).text); !contains(finding, "| Kind |") && !contains(finding, "| CloneTest |"))
+
+        # A store over its limit is a finding too, also when each file passed.
+        commit = land_file("store", "store")
+        set_answer("the store with the server: 1.4 s, made with 612 G instructions, 102 % of the limit", "CloneTest   9 checks   39.0 s   98 % of the limit", "1 files passed, 9 checks, 48.1 s, 123,456 G instructions",
+                   "the store with the server did not pass: it is over the limit of 600 G instructions")
+        (; code, text) = check_files(check_folder)
+        @test code == 1 && startswith(text, "all test files of main $commit need 123456 G instructions. the store with the server did not pass: it is over the limit of 600 G instructions\n")
 
         land_file("signs", "signs")
         set_answer("ERROR: no build")

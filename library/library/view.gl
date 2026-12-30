@@ -28,7 +28,9 @@ function Base.getindex(items::SubArray{T,P,I}, place::Int)::T where {T, P, I}
     return items.parent[items.indices[place]]
 end
 
-function Base.setindex!(items::SubArray{T,P,I}, item::S, place::Int) where {T, P, I, S}
+# The list can be a view too, so the write can call this method again, and its result type must be written.
+function Base.setindex!(items::SubArray{T,P,I}, item::S, place::Int)::SubArray{T,P,I} where {T, P,
+        I, S}
     if place < 1 || place > length(items.indices)
         throw(BoundsError(items, place))
     end

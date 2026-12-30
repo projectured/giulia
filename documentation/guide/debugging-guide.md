@@ -52,8 +52,8 @@ In the server in Julia, which only the tests and comparisons use, a crash of the
 
 1. Run the file on its own: `julia --project test/runtests.jl <Name>Test`.
 2. Read the lines below the name of the file. They show the test, the expression and the values. If the file exceeded its limit, they show the test that was running and its lines.
-3. If the file passes on its own but fails in a full run, check the load of the machine. Each file is limited to 429 G instructions, 180 seconds and 3,500 MB of memory. The memory limit is 5,000 MB for `KeptAnswerTest` and
-   `KeptBoundTest`, and 4,500 MB for `QuestionTest` and `SelfCompileTest`.
+3. If the file passes on its own but fails in a full run, check the load of the machine. Each file is limited to 429 G instructions, 180 seconds and 3,500 MB of memory. The memory limit is 5,000 MB for `KeptAnswerTest`,
+   `KeptBoundTest` and `SelfCompileTest`, and 4,500 MB for `QuestionTest`.
 
 ## A random comparison finds a difference
 
@@ -79,6 +79,14 @@ The tests start every run process with three settings that reveal such faults ea
 | `GIULIA_CHECK_MEMORY=1` | a read from a free page, which is filled with the byte `0xdb`, and a value that does not match its description |
 
 The random comparison `memory` runs every call without a search, with these settings, with a search after every value, with a search at every check in the code (`GIULIA_SEARCH_EACH_CHECKS=1`), and with the normal settings.
+
+## A debugger shows no callers of a C function
+
+`giulia` and the executables that it builds have no unwind tables, so `gdb` and `perf record --call-graph dwarf` can lose the callers of a C function of the run process. `giulia profile` does not need the tables.
+
+1. Compile the program again with the tables: `sh runtime/compile.sh giulia -fasynchronous-unwind-tables`.
+2. Start the server of a new store with it. The server warns that this `giulia` is not compiled from its source, because the options of `cc` are a part of the version. The commands work.
+3. To look into an executable, build it again with this server. It then has the tables too.
 
 ## The first start of a clone stops
 

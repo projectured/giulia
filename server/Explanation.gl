@@ -102,7 +102,7 @@ end
 
 # The kept result of a test, or that of a new run.
 function find_test_result(program::Program, test::Int)
-    result = find_kept_result(program, test)
+    result = find_kept_result(program, make_name_keys(), test, true)
     if result.outcome >= 0
         return result
     end
@@ -392,11 +392,11 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
             end
             normal_use = use_code!(program.bound.program, list_slot_names(program, normal_slots), [TEST_SIGNATURE])
             if normal_use.fault != ""
-                error(normal_use.fault)
+                error(show_names(program.bound, normal_use.fault))
             end
             traced_use = use_code_of_kind!(program.bound.program, ASK_TRACED_CODE, list_slot_names(program, traced), String[])
             if traced_use.fault != ""
-                error(traced_use.fault)
+                error(show_names(program.bound, traced_use.fault))
             end
             if index == 1
                 first_caller = normal_use.callers[1]
@@ -1113,7 +1113,7 @@ function list_new_names(passed::PassedProgram, bound::BoundProgram)
 end
 
 # The start of the reason with which `runtime/TracedRun.c` stops at a type that only the run makes.
-const MADE_TYPE_REFUSAL = "a type that no text of the program names, in a run for an explanation"
+const MADE_TYPE_REFUSAL = "a type that no code of this run names, in a run for an explanation"
 
 # `new_names` are those of `list_new_names`.
 function write_difference!(writer::JsonWriter, program::TracedProgram, report::RunReport, new_names::Vector{String})
@@ -1141,7 +1141,7 @@ function write_difference!(writer::JsonWriter, program::TracedProgram, report::R
         note = "the two runs differ, and no changed function did it"
     end
     if starts_with(report.fault.text, MADE_TYPE_REFUSAL)
-        note = "the run for the explanation stopped before the end of the test, because the test makes a type that no text of the program names"
+        note = "the run for the explanation stopped before the end of the test, because the test makes a type that no code of its run names"
     end
     if length(new_names) > 0
         note = combine_texts([note, "; a name in a text of the run changed: ", join_texts(new_names, ", ")])

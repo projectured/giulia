@@ -83,6 +83,10 @@ function Base.:(:)(start::Int, stop::Int)::UnitRange{Int}
     return UnitRange{Int}(start, stop)
 end
 
+function Base.:(:)(start::Int32, stop::Int32)::UnitRange{Int32}
+    return UnitRange{Int32}(start, stop)
+end
+
 function Base.:(:)(start::Char, stop::Char)::StepRange{Char,Int}
     return StepRange{Char,Int}(start, 1, stop)
 end
@@ -137,6 +141,8 @@ function last₇₁₇₆(range::R)::T where {T, R<:AbstractRange{T}}
     return range.stop
 end
 
+function step₇₂₁₅ end
+
 function step₇₂₁₅(range::StepRange{T,S})::S where {T, S}
     return range.step
 end
@@ -182,6 +188,38 @@ function Base.getindex(range::StepRange{T,Int}, place::Int)::T where {T}
     return range.start + (place - 1) * range.step
 end
 
+# The same for a range of `Int32`. Its step is an `Int32` too, and its length and its places are of the type `Int`.
+function isempty₆(range::R)::Bool where {R<:AbstractUnitRange{Int32}}
+    return last(range) < first(range)
+end
+
+function Base.length(range::R)::Int where {R<:AbstractUnitRange{Int32}}
+    return Int(last(range)) - Int(first(range)) + 1
+end
+
+function Base.getindex(range::R, place::Int)::Int32 where {R<:AbstractUnitRange{Int32}}
+    if place < 1 || place > length(range)
+        throw(BoundsError(range, place))
+    end
+    return Int32(Int(first(range)) + place - 1)
+end
+
+function Base.iterate(range::R)::Union{Nothing,Tuple{Int32,Int32}} where {R<:AbstractUnitRange{Int32}}
+    if isempty(range)
+        return nothing
+    end
+    item = first(range)::Int32
+    return (item, item)
+end
+
+function Base.iterate(range::R,
+                      item::Int32)::Union{Nothing,Tuple{Int32,Int32}} where {R<:AbstractUnitRange{Int32}}
+    if item == last(range)
+        return nothing
+    end
+    return (item + Int32(1), item + Int32(1))
+end
+
 # The state of a loop over a range is the item of the last pass.
 function Base.iterate(range::R)::Union{Nothing,Tuple{T,T}} where {T, R<:OrdinalRange{T,Int}}
     if isempty(range)
@@ -222,7 +260,7 @@ function Base.copy(range::R)::R where {R<:AbstractRange}
 end
 
 function reverse₇₁₇₇(range::R)::StepRange{T,Int} where {T, R<:OrdinalRange{T,Int}}
-    return last(range):(-step(range)):first(range)
+    return StepRange{T,Int}(last(range), -step(range), first(range))
 end
 
 function Base.show(io::IO, range::UnitRange{T}) where {T}
@@ -364,9 +402,9 @@ end
 # The range with a start, a step and a count of items.
 function find_part₇₂₁₉(start::T, step::Int, count::Int)::StepRange{T,Int} where {T}
     if count == 0
-        return start:step:(start - sign(step))
+        return StepRange{T,Int}(start, step, start - sign(step))
     end
-    return start:step:(start + (count - 1) * step)
+    return StepRange{T,Int}(start, step, start + (count - 1) * step)
 end
 
 # The characters of a text from the one that starts at the first place to the one that starts at the last place. A part of a text gives a part.
@@ -466,4 +504,50 @@ end
 # The items of a range differ.
 function unique₈₃₀₀(items::UnitRange{Int})::UnitRange{Int}
     return items
+end
+
+# The places of the characters of a text.
+struct EachStringIndex₈₉₃₇{S}
+    s₈₉₃₈::S
+end
+
+function Base.eachindex(text::S)::EachStringIndex{S} where {S<:AbstractString}
+    return EachStringIndex{S}(text)
+end
+
+function Base.length(places::EachStringIndex{S})::Int where {S}
+    return length(places.s)
+end
+
+function first₇₁₇₅(places::EachStringIndex{S})::Int where {S}
+    return 1
+end
+
+function last₇₁₇₆(places::EachStringIndex{S})::Int where {S}
+    return lastindex(places.s)
+end
+
+function Base.iterate(places::EachStringIndex{S},
+                      place::Int = 1)::Union{Nothing,Tuple{Int,Int}} where {S}
+    if place > ncodeunits(places.s)
+        return nothing
+    end
+    return (place, nextind(places.s, place))
+end
+
+function collect₇₁₂₅(places::EachStringIndex{S})::Vector{Int} where {S}
+    items = Int[]
+    for place in places
+        push!(items, place)
+    end
+    return items
+end
+
+function Base.convert(::Type{UnitRange{Int}}, range::OneTo{Int})::UnitRange{Int}
+    return UnitRange(1, last(range))
+end
+
+function Base.convert(::Type{StepRange{Int,Int}},
+                      range::R)::StepRange{Int,Int} where {R<:AbstractUnitRange{Int}}
+    return StepRange(first(range), 1, last(range))
 end

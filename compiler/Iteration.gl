@@ -358,9 +358,7 @@ function write_mixed_iteration!(writer::LlvmWriter, loop::Node, given::String)
     next_left = make_value_name!(writer)
     counter = make_memory!(writer, "i64")
     add_line!(writer, ["store i64 0, ptr ", counter])
-    answer = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_TEST_OPERATION), "(ptr %table, i64 ", make_number_text(OPERATION_ITERATE), ", ptr ", given, ", ptr ", given, ", ptr ",
-        write_language_types!(writer), ")"])
-    is_walked = add_value!(writer, ["icmp ne i64 ", answer, ", 0"])
+    is_walked = write_walk_test!(writer, given)
     add_line!(writer, ["br i1 ", is_walked, ", label %block", number, ", label %start", number])
     add_label!(writer, "start", number)
     write_statement!(writer, list.children[ITERATION_START])
@@ -405,4 +403,97 @@ function write_mixed_iteration!(writer::LlvmWriter, loop::Node, given::String)
     add_line!(writer, ["br i1 ", is_full, ", label %check", number, ", label %loop", number])
     write_block_check!(writer, number)
     add_label!(writer, "end", number)
+end
+
+# Whether the run process can walk through a value of an open type: through an array, a tuple, a text, a number, a character and a pair. Each other value has its elements from `iterate`.
+function write_walk_test!(writer::LlvmWriter, value::String)
+    answer = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_TEST_OPERATION), "(ptr %table, i64 ", make_number_text(OPERATION_ITERATE), ", ptr ", value, ", ptr ", value, ", ptr ",
+        write_language_types!(writer), ")"])
+    return add_value!(writer, ["icmp ne i64 ", answer, ", 0"])
+end
+
+# ------------------------------------------------------------------------------------------------------------------ the elements that a place takes
+#
+# `a, b = value`, `for (a, b) in values` and `f(value...)` take the elements of a value, and the run process gives them. A value whose type only the run knows can also be one of the program with an own `iterate`.
+# The node of the assignment, of the loop or of the `value...` then has one child more, the call `%list_elements(value, count)`. The code makes this call only when the run process can not walk
+# through the value, and the run process walks through the array that the call gives.
+const LIST_ELEMENTS = "%list_elements"
+
+# Whether a slot is that of the call. Nobody writes it, so no message names it.
+function is_elements_slot(names::TextTable, slot::Int)
+    return has_slot_start(names, slot, "language %list_elements(")
+end
+
+# Whether a method of `iterate` can take a value of an open type that the run process does not walk through.
+function can_have_own_elements(program::Program, type::Int)
+    names = program.names
+    if type == 0 || names_unknown_type(names, type) || !is_open_type(program, type)
+        return false
+    end
+    for member in get_member_types(names, type)
+        is_walked = is_array_type(names, member) || holds_tuples(names, member) || is_pair_type(program, member) || is_open_pair_type(program, member)
+        if !is_walked && (is_own_type(names, member) || is_open_type(program, member)) && length(find_possible_methods(program, get_slot!(names, NAME_ITERATE, [member]))) > 0
+            return true
+        end
+    end
+    return false
+end
+
+# The place of the call among the children of a node.
+function get_elements_place(node::Node)
+    if node.kind == NODE_FOR
+        return 4
+    elseif node.kind == NODE_SPLAT
+        return 2
+    end
+    return 3
+end
+
+function has_elements_call(node::Node)
+    return length(node.children) >= get_elements_place(node)
+end
+
+# Give a node the call for its value of the type `type`, or take the call of an earlier check out of it. The node takes `count` elements, or all of them when this is 0.
+function put_elements_call!(checker::FunctionChecker, node::Node, type::Int, count::Int)
+    if has_elements_call(node)
+        node.children = copy_nodes(node.children, 1, get_elements_place(node) - 1)
+    end
+    if !can_have_own_elements(checker.program, type)
+        return
+    end
+    limit = make_inner_node(node, NODE_INTEGER, count, Node[])
+    limit.type = NAME_INT
+    call = make_inner_node(node, NODE_CALL, get_number!(checker.program.names, LIST_ELEMENTS), [make_part_source(NAME_ANY), limit])
+    call.type = find_helper_type!(checker, call, [NAME_ANY, NAME_INT])
+    push!(node.children, call)
+end
+
+# Add the call of a node with the value `value` of the type `type`, and return the array that it gives, or 0 without a call.
+function add_elements_step!(facts::LocalFacts, checker::FunctionChecker, node::Node, value::Int, type::Int)
+    if !has_elements_call(node)
+        return 0
+    end
+    call = node.children[get_elements_place(node)]
+    if call.target == 0
+        return 0
+    end
+    return add_call_step!(facts, checker, call, checker.called_slots[call.target], [place_value!(facts, checker, value, type, NAME_ANY, node), 0])
+end
+
+# The value through which the run process walks for a node: the value of an open type itself, or the array that the call gives.
+function write_walked_value!(writer::LlvmWriter, node::Node, value::String)
+    if !has_elements_call(node)
+        return value
+    end
+    call = node.children[get_elements_place(node)]
+    is_walked = write_walk_test!(writer, value)
+    number = make_label_number!(writer)
+    start = writer.label
+    add_line!(writer, ["br i1 ", is_walked, ", label %walked", number, ", label %lists", number])
+    add_label!(writer, "lists", number)
+    elements = write_call_of!(writer, call, [combine_texts(["ptr ", value]), combine_texts(["i64 ", make_number_text(call.children[2].name)])])
+    last = writer.label
+    add_line!(writer, ["br label %walked", number])
+    add_label!(writer, "walked", number)
+    return add_value!(writer, ["phi ptr [ ", value, ", %", start, " ], [ ", elements, ", %", last, " ]"])
 end

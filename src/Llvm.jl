@@ -64,14 +64,23 @@ end
 
 """
 Compile an LLVM text to an object file, and return the bytes of the file. `machine` comes from `with_target_machine`. When the caller gives `chains`,
-the object file describes the calls of the function, and `chains` gets the last part of the table of `server/CallTable.gl`.
+the object file describes the calls of the function, and `chains` gets the last part of the table of `server/CallTable.gl`. A function whose tables would
+hold addresses is compiled a second time, without tables. Only the text decides this, so the same text always gives the same object file.
 """
 function compile_llvm_text(text::String, machine::Ptr{Cvoid}, chains::Union{Vector{Int},Nothing} = nothing)
+    object = compile_object(text, machine, chains)
+    has_changed_section(object) || return object
+    chains === nothing || empty!(chains)
+    return compile_object(text, machine, chains; can_have_tables = false)
+end
+
+function compile_object(text::String, machine::Ptr{Cvoid}, chains::Union{Vector{Int},Nothing}; can_have_tables::Bool = true)
     context = @ccall libllvm.LLVMContextCreate()::Ptr{Cvoid}
     options = @ccall libllvm.LLVMCreatePassBuilderOptions()::Ptr{Cvoid}
     try
         llvm_module = parse_llvm_text(context, text)
         main_function = chains === nothing ? C_NULL : number_calls!(context, llvm_module)
+        can_have_tables || forbid_tables!(context, llvm_module)
         # Other threads can collect their memory during the two long calls.
         failure = @ccall gc_safe = true libllvm.LLVMRunPasses(llvm_module::Ptr{Cvoid}, "verify,default<O2>"::Cstring, machine::Ptr{Cvoid}, options::Ptr{Cvoid})::Ptr{Cvoid}
         failure == C_NULL || throw(LlvmException(unsafe_string(@ccall libllvm.LLVMGetErrorMessage(failure::Ptr{Cvoid})::Cstring)))
@@ -109,6 +118,21 @@ function parse_llvm_text(context::Ptr{Cvoid}, text::String)
     @ccall libllvm.LLVMSetTarget(llvm_module[]::Ptr{Cvoid}, TARGET_TRIPLE::Cstring)::Cvoid
     @ccall libllvm.LLVMSetModuleDataLayout(llvm_module[]::Ptr{Cvoid}, get_data_layout()::Ptr{Cvoid})::Cvoid
     return llvm_module[]
+end
+
+"""
+Give each function of a module the attribute that forbids tables, also the small functions that LLVM copies into the first one.
+"""
+function forbid_tables!(context::Ptr{Cvoid}, llvm_module::Ptr{Cvoid})
+    word, value = "no-jump-tables", "true"
+    attribute = @ccall libllvm.LLVMCreateStringAttribute(context::Ptr{Cvoid}, word::Cstring, sizeof(word)::Cuint, value::Cstring, sizeof(value)::Cuint)::Ptr{Cvoid}
+    current = @ccall libllvm.LLVMGetFirstFunction(llvm_module::Ptr{Cvoid})::Ptr{Cvoid}
+    while current != C_NULL
+        if @ccall(libllvm.LLVMGetFirstBasicBlock(current::Ptr{Cvoid})::Ptr{Cvoid}) != C_NULL
+            @ccall libllvm.LLVMAddAttributeAtIndex(current::Ptr{Cvoid}, WHOLE_FUNCTION::Cuint, attribute::Ptr{Cvoid})::Cvoid
+        end
+        current = @ccall libllvm.LLVMGetNextFunction(current::Ptr{Cvoid})::Ptr{Cvoid}
+    end
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the calls of a function

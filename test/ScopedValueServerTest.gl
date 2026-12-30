@@ -1,0 +1,327 @@
+# Scoped values in the store: which tests an edit runs again, how each command names a scoped value, and the facts of a method that reads one.
+
+const SCOPED_PROGRAM = """
+    const DEPTH = ScopedValue(1)
+
+    const NAMES = ScopedValue{Union{Vector{String}, Nothing}}(nothing)
+
+    function read_depth()
+        return DEPTH[]
+    end
+
+    function add_name!(name::String)
+        names = NAMES[]
+        if names isa Vector{String}
+            push!(names, name)
+        end
+    end
+
+    function test_first()
+        return read_depth() == 1
+    end
+
+    function test_with()
+        return with(() -> read_depth() + 1, DEPTH => 6) == 7
+    end
+
+    function test_names()
+        names = String[]
+        with(NAMES => names) do
+            add_name!("a")
+        end
+        add_name!("b")
+        return length(names) == 1
+    end
+
+    function test_other()
+        return 1 + 1 == 2
+    end
+    """
+
+function test_scoped_value_in_queries()
+    declares(outside_effect)
+    server = make_test_server()
+    answer = set_main(server, SCOPED_PROGRAM)
+    shown = ask_server(server, ["show", "main", "DEPTH", "test_with"])
+    depth = ask_server(server, ["uses", "main", "DEPTH"])
+    names = ask_server(server, ["uses", "main", "NAMES"])
+    end_test_server(server)
+    return find_missing_part(answer, ["\"errors\": []", "\"passed\": 4", "\"ran_count\": 4"]) == "" &&
+        find_missing_part(shown, ["return with(() -> read_depth() + 1, DEPTH => 6) == 7"]) == "" &&
+        find_missing_part(depth, ["{\"slot\": \"read_depth()\", \"lines\": [\"return DEPTH[]\"]}, {\"slot\": \"test_with()\", \"lines\": [\"return with(() -> read_depth() + 1, DEPTH => 6) == 7\"]}"]) == "" &&
+        find_missing_part(names, ["{\"slot\": \"add_name!(String)\", \"lines\": [\"names = NAMES[]\"]}, {\"slot\": \"test_names()\", \"lines\": [\"with(NAMES => names) do\"]}"]) == ""
+end
+
+# Only `test_first` reads the first value of DEPTH, and no code holds a copy of it.
+function test_edit_of_first_value()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, SCOPED_PROGRAM)
+    answer = set_main(server, "const DEPTH = ScopedValue(2)")
+    reason = ask_server(server, ["explain", "main", "test_first()"])
+    end_test_server(server)
+    return find_missing_part(answer, ["\"compiled_count\": 1", "\"ran_count\": 1", "{\"test\": \"test_first()\", \"outcome\": \"failed\""]) == "" &&
+        find_missing_part(reason, ["\"first_difference\": {\"call\": \"first DEPTH()\", \"place\": \"result\", \"before\": \"1\", \"now\": \"2\""]) == ""
+end
+
+function test_messages_of_scoped_values()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, SCOPED_PROGRAM)
+    text_value = set_main(server, "const DEPTH = ScopedValue(\"a\")")
+    no_scoped_value = set_main(server, "const DEPTH = 1")
+    end_test_server(server)
+    return list_field_values(text_value, "message") == "`+` needs two numbers, it gets String and Int\nthe scoped value DEPTH needs String, the value gives Int" &&
+        list_field_values(no_scoped_value, "message") == "DEPTH is no type\nDEPTH is no scoped value"
+end
+
+# A first value with another type that no test reads differently runs no test again.
+function test_edit_of_scoped_type()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, SCOPED_PROGRAM)
+    same = set_main(server, "const NAMES = ScopedValue{Union{Vector{String}, Nothing, Int}}(nothing)")
+    float = set_main(server, "const DEPTH = ScopedValue(1.5)")
+    end_test_server(server)
+    return find_missing_part(same, ["\"errors\": []", "\"passed\": 4", "\"ran_count\": 0"]) == "" &&
+        find_missing_part(float, ["\"errors\": []", "\"passed\": 3", "{\"test\": \"test_first()\", \"outcome\": \"failed\""]) == ""
+end
+
+# A call in a `with` is another call when the value of the `with` changed. The report compares what the calls with the same values give.
+function test_fault_report_in_with()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, SCOPED_PROGRAM)
+    set_main(server, "function test_with()\n    return with(() -> read_depth() + 1, DEPTH => 5) == 7\nend")
+    reason = ask_server(server, ["explain", "main", "test_with()"])
+    end_test_server(server)
+    return find_missing_part(reason, ["\"first_difference\": {\"call\": \"test_with()\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\", \"callers\": []}",
+                                      "\"last_calls\": [{\"call\": \"closure 1 of test_with()()\", \"result\": \"6\"}]"]) == ""
+end
+
+function test_fault_report_of_added_name()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, SCOPED_PROGRAM)
+    set_main(server, "function add_name!(name::String)\n    names = NAMES[]\n    if names isa Vector{String}\n        push!(names, name)\n        push!(names, name)\n    end\nend")
+    reason = ask_server(server, ["explain", "main", "test_names()"])
+    end_test_server(server)
+    return find_missing_part(reason, ["\"first_difference\": {\"call\": \"add_name!(\\\"a\\\")\", \"place\": \"length(a Vector{String} in the memory)\", \"before\": \"1\", \"now\": \"2; element 2 is \\\"a\\\"\""]) == ""
+end
+
+function test_waiting_calls_in_with()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, SCOPED_PROGRAM)
+    set_main(server, "function add_name!(name::String)\n    names = NAMES[]\n    if names isa Vector{String}\n        error(\"no\")\n    end\nend")
+    reason = ask_server(server, ["explain", "main", "test_names()"])
+    end_test_server(server)
+    return find_missing_part(reason, ["\"calls\": [{\"method\": \"add_name!(String)\", \"expression\": \"error(\\\"no\\\")\"}, {\"method\": \"closure 1 of test_names()()\", \"expression\": \"add_name!(\\\"a\\\")\"}, {\"method\": \"test_names()\", \"expression\": \"with(NAMES => names) do …\"}]"]) == ""
+end
+
+function test_rename_of_scoped_value()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, SCOPED_PROGRAM)
+    typed = set_main(server, "const DEPTH = ScopedValue{Int}(1)")
+    change_main(server, "rename", ["DEPTH", "LEVEL"], "")
+    shown = ask_server(server, ["show", "main"])
+    tested = ask_server(server, ["test", "main"])
+    deleted = hide_numbers(change_main(server, "delete", ["LEVEL"], ""))
+    end_test_server(server)
+    return find_missing_part(typed, ["\"errors\": []", "\"passed\": 4", "\"ran_count\": 0"]) == "" &&
+        find_missing_part(shown, ["const LEVEL = ScopedValue{Int}(1)", "return LEVEL[]", "LEVEL => 6"]) == "" &&
+        find_missing_part(tested, ["\"passed\": 4"]) == "" &&
+        list_field_values(deleted, "message") == "LEVELₙ was deleted\nLEVELₙ was deleted"
+end
+
+# The scoped values are one more argument of a method, so `add_name!` changes an object of its caller.
+function test_facts_of_scoped_reads()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, SCOPED_PROGRAM)
+    depth = ask_server(server, ["explain", "main", "read_depth()", "--facts"])
+    names = ask_server(server, ["explain", "main", "add_name!(String)", "--facts"])
+    with_depth = ask_server(server, ["explain", "main", "test_with()", "--facts"])
+    other = ask_server(server, ["explain", "main", "test_other()", "--facts"])
+    end_test_server(server)
+    return find_missing_part(depth, ["\"same_result\": {\"value\": \"no\"", "`DEPTH[]` can give another result each time", "\"no_outside_effect\": {\"value\": \"yes\"", "\"reads_only\": {\"value\": \"yes\""]) == "" &&
+        find_missing_part(names, ["\"same_result\": {\"value\": \"no\"", "`NAMES[]` can give another result each time", "\"no_outside_effect\": {\"value\": \"yes\"", "\"reads_only\": {\"value\": \"no\"",
+                                  "`push!` changes a value", "\"changes\": [\"an object of a scoped value\"]"]) == "" &&
+        find_missing_part(with_depth, ["\"same_result\": {\"value\": \"no\"", "calls closure 1 of test_with()()", "calls read_depth()", "\"reads_only\": {\"value\": \"yes\""]) == "" &&
+        find_missing_part(other, ["\"same_result\": {\"value\": \"yes\""]) == ""
+end
+
+const COUNTER_PROGRAM = """
+    abstract type Shape end
+    struct Box <: Shape
+        size::Int
+    end
+    mutable struct Counter
+        total::Int
+        items::Vector{Int}
+    end
+    function describe(shape::Box)
+        return shape.size
+    end
+    function count_shape!(shape::Shape, counter::Counter)
+        declares(writes, counter)
+        counter.total = counter.total + describe(shape)
+    end
+    function count_box!(box::Box, counter::Counter)
+        count_shape!(box, counter)
+    end
+    function count_twice(box::Box)
+        declares(reads_only)
+        counter = Counter(0, Int[])
+        count_box!(box, counter)
+        count_box!(box, counter)
+        return counter.total
+    end
+    """
+
+# A call of `count_box!` can leave the object of a scoped value in the counter, and the compiler knows this from the list of the scoped values.
+function test_scoped_value_breaks_declaration()
+    declares(outside_effect)
+    refused = "count_box!(Box, Counter) can change an object of a scoped value, and the method declares `reads_only`"
+    server = make_test_server()
+    first = set_main(server, COUNTER_PROGRAM)
+    number = set_main(server, "const CURRENT = ScopedValue(1)")
+    counter = set_main(server, "const CURRENT = ScopedValue{Union{Counter, Nothing}}(nothing)")
+    text = set_main(server, "const CURRENT = ScopedValue(\"a\")")
+    other = set_main(server, "const OTHER = ScopedValue{Union{Counter, Nothing}}(nothing)")
+    deleted = change_main(server, "delete", ["OTHER"], "")
+    end_test_server(server)
+    return find_missing_part(first, ["\"errors\": []"]) == "" && find_missing_part(number, ["\"errors\": []"]) == "" &&
+        find_missing_part(counter, ["\"slot\": \"count_twice(Box)\"", refused]) == "" && find_missing_part(text, ["\"errors\": []"]) == "" &&
+        find_missing_part(other, ["\"slot\": \"count_twice(Box)\"", refused]) == "" && find_missing_part(deleted, ["\"errors\": []"]) == ""
+end
+
+const SCOPED_STEP_PROGRAM = """
+    struct State
+        position::Int
+        depth::Int
+    end
+
+    const LIMIT = ScopedValue(100)
+
+    const DEPTH = ScopedValue(0)
+
+    const NAMES = ScopedValue{Union{Vector{String}, Nothing}}(nothing)
+
+    function get_depth()
+        return DEPTH[]
+    end
+
+    function wrap(x::Int)
+        limit = LIMIT[]
+        if limit === nothing || x < limit
+            return x
+        end
+        return 0
+    end
+
+    function make_state()
+        return State(0, 0)
+    end
+
+    function advance(state::State)
+        return with(() -> State(wrap(state.position + 2), get_depth()), DEPTH => state.position + 1)
+    end
+
+    function count_names(names::Vector{String})::Int
+        found = String[]
+        try
+            with(NAMES => found, DEPTH => 3) do
+                for name in names
+                    list = NAMES[]
+                    list isa Vector{String} && push!(list, name)
+                    length(names) >= DEPTH[] && error("many names")
+                end
+            end
+        catch exception
+            return 100 + 10 * length(found) + DEPTH[]
+        end
+        return length(found)
+    end
+    """
+
+# The position and the depth of the next state of a program that runs.
+function read_scoped_state(program::StartedProgram)::Vector{Int}
+    line = read_line_bytes(program.output)
+    return [read_number_field(line, "position"), read_number_field(line, "depth")]
+end
+
+# The line of an edit in the output of a program that runs, behind the states before it.
+function read_edit_line(program::StartedProgram)::String
+    line = read_line_bytes(program.output)
+    while has_text_part(line, "\"position\": ")
+        line = read_line_bytes(program.output)
+    end
+    return line
+end
+
+# An edit of a first value reaches the steps after it, also when the type changes. Each step gives DEPTH its own value.
+function test_scoped_values_of_running_program()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, SCOPED_STEP_PROGRAM)
+    program = start_command(server, ["run", "main", "1"])
+    start = read_line_bytes(program.output)
+    first = [read_scoped_state(program), read_scoped_state(program), read_scoped_state(program)]
+    set_main(server, "const LIMIT = ScopedValue(4)")
+    small_edit = read_edit_line(program)
+    read_scoped_state(program)
+    small = [read_scoped_state(program), read_scoped_state(program)]
+    set_main(server, "const LIMIT = ScopedValue{Union{Int, Nothing}}(nothing)")
+    open_edit = read_edit_line(program)
+    before = read_scoped_state(program)
+    has_open_steps = true
+    for step in 1:9
+        after = read_scoped_state(program)
+        has_open_steps = has_open_steps && after == [before[1] + 2, before[1] + 1]
+        before = after
+    end
+    stop_command(program)
+    end_test_server(server)
+    return check_parts(start, ["\"first DEPTH()\", \"first LIMIT()\""]) && first == [[0, 0], [2, 1], [4, 3]] &&
+        check_parts(small_edit, ["\"changed\": [\"first LIMIT()\"]"]) && (small == [[0, 3], [2, 1]] || small == [[2, 1], [0, 3]]) &&
+        check_parts(open_edit, ["\"first LIMIT()\""]) && has_open_steps
+end
+
+# Without a backup, the next request runs in the process whose run a fault ended inside of a `with`.
+function test_scoped_values_of_instance()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, SCOPED_STEP_PROGRAM)
+    ask_server(server, ["start", "main", "a"])
+    values = String[]
+    for code in ["inner = with(() -> (() -> DEPTH[]), DEPTH => 7)\nwith(inner, DEPTH => 8) + inner()", "with(DEPTH => 5) do\n    return get_depth() + DEPTH[]\nend",
+                 "depth = 9\nwith(() -> error(\"no\"), DEPTH => depth)", "get_depth()", "count_names([\"a\", \"b\", \"c\"])"]
+        push!(values, evaluate_code(server, "a", code))
+    end
+    ask_server(server, ["start", "main", "b", "--no-backup"])
+    for code in ["with(() -> error(\"no\"), DEPTH => 9)", "get_depth()"]
+        push!(values, evaluate_code(server, "b", code))
+    end
+    push!(values, evaluate_code(server, "a", "DEPTH"))
+    set_main(server, "const DEPTH = ScopedValue(4)")
+    ask_server(server, ["update", "a"])
+    push!(values, evaluate_code(server, "a", "get_depth() + inner()"))
+    end_test_server(server)
+    return check_text(join_texts(values, "|"), "8|10|no|0|110|no|0|DEPTH is a scoped value; `DEPTH[]` is its value|8")
+end
+
+function test_scoped_values_of_executable()
+    declares(outside_effect)
+    server = start_test_server()
+    set_main(server, SCOPED_STEP_PROGRAM)
+    set_main(server, "const DEPTH = ScopedValue(4)")
+    path = combine_texts([server.folder, "/count-names"])
+    built = send_request(server, ["build", "main", "count_names(Vector{String})", path], "")
+    two = run_program([path, "a", "b"], UInt8[])
+    four = run_program([path, "a", "b", "c", "d"], UInt8[])
+    end_test_server(server)
+    codes = combine_texts([make_number_text(two.code), " ", make_number_text(four.code), " ", four.message])
+    return built.is_good && check_text(codes, "2 114 ") || check_text(built.text, "")
+end

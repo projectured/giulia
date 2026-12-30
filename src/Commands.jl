@@ -53,6 +53,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
     end
     command == "test" && "--again" in parameters &&
         throw(RequestException("only the server in the language takes --again"))
+    command == "test" && "--again-outside" in parameters &&
+        throw(RequestException("only the server in the language takes --again-outside"))
     command in ("set", "rename", "delete", "move", "bind", "merge", "load") && "--message" in parameters &&
         throw(RequestException("only the server in the language takes --message"))
     if command == "branch" && length(parameters) == 2
@@ -237,7 +239,7 @@ function describe_edit_tests!(server::Server, state::BranchState, lost_uses::Vec
     try
         report = run_state_tests!(server, state)
         shown, left_out = share_room(list_test_faults(report), limit)
-        tests = (; describe_code_fault(report)..., passed = count_passed(report), describe_outside_tests(report)..., shown..., compiled_count = length(report.compiled), ran_count = length(report.ran), describe_left_out(left_out)...)
+        tests = (; describe_code_fault(report)..., passed = count_passed(report), describe_old_tests(report)..., shown..., compiled_count = length(report.compiled), ran_count = length(report.ran), describe_left_out(left_out)...)
         return tests, count_use_tests(report, lost_uses)
     catch exception
         exception isa InterruptException && rethrow()
@@ -261,9 +263,10 @@ function answer_merge!(server::Server, source::String, target::String, resolutio
     while true
         source_state, known = get_branch_state!(server, source), get_branch_state!(server, target)
         bases, base_programs = @lock server.store.lock begin
-            bases = find_merge_bases(server.store, source_state.number, known.number, isempty(resolutions))
+            bases = find_merge_bases(server.store, source_state.number, known.number, true)
             bases, [get_program(server.store, number, known.number, known.checked.program) for number in something(bases, Int[])]
         end
+        check_decisions(bases, known.number, source, target, resolutions)
         if bases === nothing
             edited = EditedProgram(known.checked.program, [], Set())
             return answer_tested_edit!(server, known, describe_edit(known.checked, known.checked, edited, room), room)
@@ -403,23 +406,24 @@ function describe_part_change(before::CheckedProgram, after::CheckedProgram, (; 
     return (; old_number, number)
 end
 
-"What an edit changed in each thing. The callers matter when the result type changed, because their types can change too."
+"What an edit changed in each thing. A method and a computed constant have a result type. The callers matter when the result type changed, because their types can change too."
 function describe_changes(before::CheckedProgram, after::CheckedProgram, edited::EditedProgram)
     kinds = find_change_kinds(before, after, edited)
-    get_result(checked, slot) = get_result_type(get(checked.checks, slot, nothing))
-    results = Dict(slot => (; old = get_result(before, slot), new = get_result(after, slot)) for (; slot) in kinds)
+    get_check((; checks), slot) = get(checks, get_code_slot(checks, slot), nothing)
+    results = Dict(slot => (; old = get_result_type(get_check(before, slot)), new = get_result_type(get_check(after, slot))) for (; slot) in kinds)
     new_result_slots = String[slot for (slot, result) in results if result.old != result.new]
-    old_callers, new_callers = find_callers(before.checks, new_result_slots), find_callers(after.checks, new_result_slots)
+    list_callers((; checks)) = find_callers(checks, [get_code_slot(checks, slot) for slot in new_result_slots])
+    old_callers, new_callers = list_callers(before), list_callers(after)
     return map(kinds) do kind
         (; slot, change) = kind
         change in ("renamed", "moved", "renumbered") && return (; slot, change, describe_part_change(before, after, kind)...)
-        get(after.checks, slot, get(before.checks, slot, nothing)) isa FunctionCheck || return (; slot, change)
+        any(checked -> get_check(checked, slot) isa FunctionCheck, (before, after)) || return (; slot, change)
         result = results[slot]
         result.old == result.new && return (; slot, change, result)
         # A function that selects the method when it runs calls it only through slots that the compiler makes, so it is no direct caller.
         # The code of a closure is a part of its method, which is the caller.
         is_shown(caller) = haskey(after.checks, caller) && !is_selection_slot(caller) && !is_closure_slot(caller)
-        callers = filter(is_shown, union(old_callers[slot], new_callers[slot]))
+        callers = filter(is_shown, union(old_callers[get_code_slot(before.checks, slot)], new_callers[get_code_slot(after.checks, slot)]))
         return (; slot, change, result, callers = sort_by_names!(after, collect(String, callers)))
     end
 end
@@ -507,9 +511,12 @@ function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Boo
     made_slots = filter(other -> is_made_slot(other) && checks[other].definition == definition_slot, keys(checks))
     made_errors = sort!([error for other in made_slots for error in describe_errors(checked, other)]; by = Tuple)
     errors = [(; error.line, error.message) for error in [describe_errors(checked, definition_slot); made_errors]]
-    check isa StructCheck && return show_names(checked, (; line..., errors, blocked_by = get_shown_slot(check.blocked_by)))
-    callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [slot])))))
-    return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, blocked_by = get_shown_slot(check.blocked_by)))
+    code_slot = is_function_line ? slot : get_code_slot(checks, slot)
+    code_check = get(checks, code_slot, nothing)
+    blocked_by = get_shown_slot(check.blocked_by)
+    code_check isa FunctionCheck || return show_names(checked, (; line..., errors, blocked_by))
+    callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [code_slot])))))
+    return show_names(checked, (; slot, group, text, result = code_check.result_type, callers, errors, blocked_by))
 end
 
 "The result of each test of a branch. The entries of the answer have at most `limit` characters together."
@@ -521,7 +528,7 @@ function answer_tests!(server::Server, branch::String, limit::Int)
     compiled, room = describe_names_or_count(:compiled, show(report.compiled), limit - sum(measure_entries, shown))
     ran, _ = describe_names_or_count(:ran, show(report.ran), room)
     is_good = isempty(report.obstacles) && passed_count == length(report.results)
-    return make_answer(is_good, (; describe_code_fault(report)..., passed = passed_count, describe_outside_tests(report)..., shown..., compiled..., ran..., describe_left_out(left_out)...))
+    return make_answer(is_good, (; describe_code_fault(report)..., passed = passed_count, describe_old_tests(report)..., shown..., compiled..., ran..., describe_left_out(left_out)...))
 end
 
 "Why the server could not make some machine code. An answer has this field only then."
@@ -529,10 +536,13 @@ describe_code_fault(report::TestReport) = isempty(report.faults) ? (;) : (; erro
 
 count_passed(report::TestReport) = count(result -> result.outcome == passed, report.results)
 
-"How many tests of a report declare an effect outside of the program. The store keeps no result of them, so each one ran. An answer has the number when it is not 0."
-function describe_outside_tests(report::TestReport)
-    outside_count = count(test -> declares_outside_effect(report.checked, test), report.ran)
-    return outside_count == 0 ? (;) : (; outside_count)
+"Whether a result of a report comes from an earlier run and can be old."
+is_old(report::TestReport, result::TestResult) = result.validity == result_can_be_old && !(result.test in report.ran)
+
+"How many results of a report can be old. An answer has the number when it is not 0."
+function describe_old_tests(report::TestReport)
+    can_be_old_count = count(result -> is_old(report, result), report.results)
+    return can_be_old_count == 0 ? (;) : (; can_be_old_count)
 end
 
 "The tests that did not pass, and the tests that can not run, in the order of the names."
@@ -540,18 +550,19 @@ function list_test_faults(report::TestReport)
     (; checked) = report
     show(values) = show_names(checked, values)
     results = filter(result -> result.outcome != passed, report.results)
-    problems = show([describe_problem(checked, result) for result in results])
+    problems = show([describe_problem(checked, result, is_old(report, result)) for result in results])
     order = sortperm(problems; by = problem -> problem.test)
     short_problems = map(shorten_problem, problems)
     blocked = sort!(show([(; test, error_in = get_shown_slot(error_in)) for (test, error_in) in report.obstacles]); by = entry -> entry.test)
     return (; problems = AnswerList(problems[order], short_problems[order]), blocked = AnswerList(blocked))
 end
 
-function describe_problem(checked::CheckedProgram, result::TestResult)
-    outcome, used = string(result.outcome), sort_by_names!(checked, collect(result.used_slots))
+function describe_problem(checked::CheckedProgram, result::TestResult, is_old::Bool)
+    outcome, used = string(result.outcome), sort_by_names!(checked, get_shown_slot.(collect(result.used_slots)))
     calls, tasks = describe_waiting_calls(checked, result.calls), describe_waiting_tasks(checked, result.tasks)
-    result.outcome == stopped && return (; result.test, outcome, describe_stop(checked, result.fault)..., calls..., tasks..., used)
-    return (; result.test, outcome, result.signal, calls..., used)
+    age = is_old ? (; can_be_old = true) : (;)
+    result.outcome == stopped && return (; result.test, outcome, describe_stop(checked, result.fault)..., age..., calls..., tasks..., used)
+    return (; result.test, outcome, result.signal, age..., calls..., used)
 end
 
 "The short form of a problem. It has the numbers of the functions that the test used, of the calls that waited and of the tasks, and not their names."

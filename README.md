@@ -154,8 +154,8 @@ cd ~/giulia
 sh runtime/compile.sh giulia
 ```
 
-After each `git pull`, run the last command again before you start a new store. Start a store that you already have
-[with its own command](documentation/guide/setup-guide.md#a-store-of-another-version).
+After each `git pull`, run the last command again. A store that you already have
+[keeps the version that it was created with](documentation/guide/setup-guide.md#a-store-of-another-version).
 
 **2. Start a server** in the folder of your project. It keeps your program in the folder `store`:
 

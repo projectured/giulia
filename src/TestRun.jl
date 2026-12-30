@@ -15,6 +15,12 @@ are those of `Outcome` in `runtime/Runtime.h`.
 @enum TestOutcome passed failed stack_full time_over stopped crashed
 
 """
+How long the outcome of a run holds, as in `runtime/TestRun.c`: until a name of the record of the test changes; the same, but the run used something outside of the
+program, or a search for free memory made a `WeakRef` empty; or only for the run, because the stack was full, or because the record can not name each selection.
+"""
+@enum Validity result_stays result_can_be_old result_for_one_run
+
+"""
 Why a run stopped, as data: the kind of the fault, the slot of the method of a broken condition with the place of the condition in its part, and
 the text of the fault: that of `error`, the value of a broken `provides`, or what a fault of the language says. A broken declaration has the slot
 of the method that declares with the number of the fact, and its text is the name of the C function that the run called. An exception that no other
@@ -125,7 +131,8 @@ function describe_waiting_calls(checked::CheckedProgram, waiting::WaitingCalls)
     waiting.count == 0 && return (;)
     calls = map(waiting.calls) do (method, place)
         expression = show_waiting_call(checked, method, place)
-        expression === nothing ? (; method) : (; method, expression)
+        shown_method = get_shown_slot(method)
+        expression === nothing ? (; method = shown_method) : (; method = shown_method, expression)
     end
     more_calls = waiting.count - length(calls)
     return more_calls == 0 ? (; calls) : (; calls, more_calls)
@@ -144,15 +151,14 @@ The result of a test. `signal` is the signal of a crash, or 0. `used_slots` hold
 slot that ran for the test, also when the test did not end. `selections` names each method that a call with values of open types
 selected, as `selected f(M)`, each field that the run found by its name, as `found size(Item)`, and each type whose description the run read, as `type Box`. `fault` says why a test stopped.
 `inputs` has each question of the test about a file of the machine, such as `getsize person.json`, with the hash of the answer.
-`depends_on_memory` says that the test called too deep, also when a `catch`
-took the exception and the test passed, or that a search for free memory made a `WeakRef` empty. `calls` has the
+`validity` says how long the outcome holds. `calls` has the
 calls that waited when a fault or a full stack ended the test, and `tasks` those of each task when each one waits for another one.
 """
 struct TestResult
     test::String
     outcome::TestOutcome
     signal::Int
-    depends_on_memory::Bool
+    validity::Validity
     used_slots::Set{String}
     selections::Set{String}
     inputs::Vector{Pair{String,String}}
@@ -190,9 +196,11 @@ function run_tests(runtime_path::String, store::Store, checked::CheckedProgram, 
     results = Dict{String,TestResult}()
     position = 1
     while position <= length(numbers)
-        test, outcome, signal, depends_on_memory, kind, first_number, _, size, count, selection_size, input_size = numbers[position:position+10]
+        test, outcome, signal, validity, kind, first_number, _, size, count, selection_size, input_size = numbers[position:position+10]
         marked_slots = Set(slots[number] for number in numbers[position+11:position+10+count])
         used_slots = filter(!is_read_slot, marked_slots)
+        # A C function can read what the store does not see, such as a file, unless the program declares that its result depends only on its arguments.
+        validity == Int(result_stays) && !all(slot -> depends_only_on_arguments(checked, slot), used_slots) && (validity = Int(result_can_be_old))
         position += 11 + count
         selections = union!(filter(is_read_slot, marked_slots), read_selections(slots, numbers[position:position+selection_size-1]))
         position += selection_size
@@ -201,7 +209,7 @@ function run_tests(runtime_path::String, store::Store, checked::CheckedProgram, 
         calls, position = read_waiting_calls(slots, numbers, position)
         tasks, position = read_waiting_tasks(slots, numbers, position)
         fault = read_run_fault(slots, kind, first_number, String(reinterpret(UInt8, numbers[position:position+cld(size, 8)-1])[1:size]))
-        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, depends_on_memory == 1, used_slots, selections,
+        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, Validity(validity), used_slots, selections,
                                           [name => key for (name, key) in Iterators.partition(inputs, 2)], fault, calls, tasks)
         position += cld(size, 8)
     end
@@ -231,18 +239,20 @@ end
 
 """
 The names of the selections of a test, from the numbers of each row: its slot, the number of the types, and the types. The slot of a type, of a method and of a
-block `methods f(T)` stands for its name in a text of the run.
+block `methods f(T)` stands for its name in a text of the run. So does the slot `field X` in a row without a type.
 """
 function read_selections(slots::Dict{Int,String}, numbers::Vector{Int})
-    selections = Set{String}()
+    selections = read_made_types!(slots, numbers)
     place = 1
     while place <= length(numbers)
         select, count = numbers[place], numbers[place+1]
-        if slots[select] == Compiler.VALUE_FIELD_SLOT
+        if select == 0
+            # The row of a made type, which `read_made_types!` read.
+        elseif slots[select] == Compiler.VALUE_FIELD_SLOT
             # The name that the run looked for stands behind the type: the count of its bytes, and the bytes.
             name = count == 1 ? "" : String(reinterpret(UInt8, numbers[place+4:place+1+count])[1:numbers[place+3]])
             push!(selections, make_found_name(name, slots[numbers[place+2]]))
-        elseif is_shown_slot(slots[select])
+        elseif is_shown_slot(slots[select]) || (count == 0 && startswith(slots[select], Compiler.FIELD_SLOT_START))
             union!(selections, list_shown_names(slots[select]))
         else
             push!(selections, make_selected_name(slots[select], read_type_slots(slots, numbers[place+2:place+1+count])))
@@ -251,6 +261,79 @@ function read_selections(slots::Dict{Int,String}, numbers::Vector{Int})
     end
     return selections
 end
+
+# The kinds of a made type, as `KEY_BRACES` and the others in `runtime/MadeType.h`.
+@enum MadeKind made_braces = 1 made_union made_tuple made_named_tuple made_open_tuple
+
+"""
+Give each type that a test made its slot in `slots`, from the rows with the slot 0. The slots of these types are in the record of the test, because a change of a struct changes each
+type with its name. The names that a text of the run has of them are there too.
+"""
+function read_made_types!(slots::Dict{Int,String}, numbers::Vector{Int})
+    found = Set{String}()
+    names = CompilerInJulia.make_names()
+    place = 1
+    while place <= length(numbers)
+        select, count = numbers[place], numbers[place+1]
+        if select == 0
+            slot = string(Compiler.TYPE_SLOT_START, names.texts[read_made_type(names, slots, numbers[place+3:place+1+count])])
+            slots[numbers[place+2]] = slot
+            push!(found, slot)
+            union!(found, list_shown_names(slot))
+        end
+        place += 2 + count
+    end
+    return found
+end
+
+"The type that a test made, from the words of its row: the kind, the name before the braces or the names of the parts, and the parts."
+function read_made_type(names, slots::Dict{Int,String}, words::Vector{Int})
+    kind = MadeKind(words[1])
+    if kind == made_union
+        return CompilerInJulia.make_union_type(names, read_made_parts(names, slots, words[2:end], false))
+    elseif kind == made_open_tuple
+        parts = read_made_parts(names, slots, words[2:end], false)
+        parts[end] = CompilerInJulia.make_repeated_part(names, parts[end])
+        return CompilerInJulia.make_tuple_type(names, parts)
+    elseif kind == made_braces
+        return CompilerInJulia.make_braces_type(names, read_family(names, slots, words[2]), read_made_parts(names, slots, words[3:end], true))
+    elseif kind == made_tuple
+        return CompilerInJulia.make_tuple_type(names, read_made_parts(names, slots, words[2:end], true))
+    end
+    is_limited, size = words[2] == 1, words[3]
+    start = 4 + cld(size, 8)
+    part_names = String(reinterpret(UInt8, words[4:start-1])[1:size])
+    type = CompilerInJulia.make_tuple_type(names, read_made_parts(names, slots, words[start:end], true))
+    return CompilerInJulia.make_named_tuple_type(names, CompilerInJulia.split_type_list(names, part_names * "}", 1), is_limited ? CompilerInJulia.make_limit(names, type) : type)
+end
+
+"""
+The number in `names` of each part in some words: a type, or a value such as `3` or `:name`. With `has_marks`, a mark stands before each part: 1 when the part is the limit with this type.
+"""
+function read_made_parts(names, slots::Dict{Int,String}, words::Vector{Int}, has_marks::Bool)
+    parts = Int[]
+    place = 1
+    while place <= length(words)
+        is_open = has_marks && words[place] == 1
+        first = place + has_marks
+        place = first + count_type_words(words[first])
+        text = chopprefix(only(read_type_slots(slots, words[first:place-1])), Compiler.TYPE_SLOT_START)
+        is_value = words[first] >= Compiler.PART_VALUE_SYMBOL_START
+        part = CompilerInJulia.get_number!(names, String(is_value ? chop(text; head = length("Val{"), tail = 1) : text))
+        push!(parts, is_open ? CompilerInJulia.make_limit(names, part) : part)
+    end
+    return parts
+end
+
+"The name before the braces of a made type, which has a number of its own for an array."
+function read_family(names, slots::Dict{Int,String}, number::Int)
+    number == CompilerInJulia.FAMILY_VECTOR && return CompilerInJulia.NAME_VECTOR
+    number == CompilerInJulia.FAMILY_ABSTRACT_ARRAY && return CompilerInJulia.NAME_ABSTRACT_ARRAY
+    return CompilerInJulia.get_number!(names, String(chopprefix(slots[number], Compiler.TYPE_SLOT_START)))
+end
+
+"The count of the words of a type in a row. The bytes of a symbol are behind its first word."
+count_type_words(word::Int) = Compiler.is_symbol_word(word) ? 1 + cld(Compiler.get_val_word(word), 8) : 1
 
 """
 The slots of the types of the values in a row. A value that is a type has its own number there with a mark, and its type is `Type{Label}`. A `Val` has its 8 bytes, with the count of
@@ -269,7 +352,8 @@ function read_type_slots(slots::Dict{Int,String}, words::Vector{Int})
             count = Compiler.get_val_word(word)
             size = cld(count, 8)
             name = String(reinterpret(UInt8, words[place+1:place+size])[1:count])
-            push!(types, string(Compiler.TYPE_SLOT_START, "Val{:", name, "}"))
+            names = CompilerInJulia.make_names()
+            push!(types, string(Compiler.TYPE_SLOT_START, "Val{", CompilerInJulia.make_symbol_part(names, CompilerInJulia.get_number!(names, name)), "}"))
             place += size
         else
             push!(types, string(Compiler.TYPE_SLOT_START, "Val{", Compiler.print_val_word(word), "}"))

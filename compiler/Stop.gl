@@ -65,7 +65,7 @@ end
 # Then the function needs another check. An error keeps its place when no value and no statement has it, such as one in a `declares`.
 function place_stops!(checker::FunctionChecker)
     program = checker.program
-    if program.needed != 0 || length(checker.never_calls) == 0 && (length(checker.error_nodes) == 0 || !runs_exact_code(checker))
+    if program.worker.needed != 0 || length(checker.never_calls) == 0 && (length(checker.error_nodes) == 0 || !runs_exact_code(checker))
         return false
     end
     find_closures!(checker)
@@ -95,7 +95,7 @@ function plan_stop!(plan::StopPlan, number::Int, message::String)
     elseif stop.target == STOP_NOT_YET
         # The error of a value can be that of the call around it: no method takes a value of its type. The index before a `=` is no call, but a part of the assignment.
         place = length(path) - 1
-        while place >= 2 && (path[place].kind == NODE_KEYWORD || is_joined_list(path[place]) || is_joined_list(path[place - 1]) || is_pair(path[place]) && path[place - 1].name == NAME_WITH ||
+        while place >= 2 && (path[place].kind == NODE_KEYWORD || path[place].kind == NODE_KEPT || is_joined_list(path[place]) || is_joined_list(path[place - 1]) || is_pair(path[place]) && path[place - 1].name == NAME_WITH ||
                              path[place].kind == NODE_INDEX && path[place - 1].kind == NODE_ASSIGNMENT && path[place - 1].children[1] === path[place])
             place = place - 1
         end
@@ -209,17 +209,26 @@ function is_code_part(checker::FunctionChecker, node::Node, child::Node)
     return is_listed(list_strict_parts(checker, node), child)
 end
 
+# Whether the code computes the object of the place `object.name` before the new value. As in Julia, it reads a variable after the value, because the value can call a closure that
+# changes the variable.
+function computes_object_first(place::Node)
+    return place.children[1].kind != NODE_NAME
+end
+
 # The parts that a node always computes, in the order of Julia. The right side of `&&` and the blocks of a statement run only sometimes.
 function list_strict_parts(checker::FunctionChecker, node::Node)
     kind = node.kind
     parts = Node[]
     if kind == NODE_ASSIGNMENT
         target = node.children[1]
-        if target.kind == NODE_FIELD || is_property_place(target)
+        if (target.kind == NODE_FIELD || is_property_place(target)) && !computes_object_first(target)
+            push!(parts, node.children[2])
+            push!(parts, target.children[1])
+        elseif target.kind == NODE_FIELD || is_property_place(target)
             push!(parts, target.children[1])
             push!(parts, node.children[2])
         elseif target.kind == NODE_INDEX && target.name != 0
-            # An `end` in the index asks for the object, which is no variable, so the object comes before the new element.
+            # With an `end` in the index, the object comes before the new element.
             push!(parts, target.children[1])
             push!(parts, node.children[2])
             add_arguments!(parts, target, 2)
@@ -231,12 +240,14 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
         end
     elseif kind == NODE_FOR
         parts = copy(list_loop_values(node))
+    elseif kind == NODE_LIST_RULE
+        push!(parts, node.children[2])
     elseif kind == NODE_LAST_INDEX && length(node.children) > 0 && node.children[1].kind == NODE_CALL
         push!(parts, node.children[1])
     elseif kind == NODE_IF || kind == NODE_WHILE || kind == NODE_FIELD || kind == NODE_TYPED_VALUE || kind == NODE_INVOKE
         push!(parts, node.children[1])
     elseif kind == NODE_RETURN || kind == NODE_INDEX || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE || kind == NODE_SPLAT_TUPLE || kind == NODE_ARRAY || kind == NODE_LIST_ARRAY ||
-           kind == NODE_TYPED_ARRAY || kind == NODE_JOINED_TEXT || kind == NODE_COMMAND
+           kind == NODE_TYPED_ARRAY || kind == NODE_JOINED_TEXT || kind == NODE_COMMAND || kind == NODE_ADD || kind == NODE_KEPT
         add_arguments!(parts, node, 1)
     elseif kind == NODE_SPLAT_NAMED_TUPLE
         for source in list_named_sources(node)
@@ -386,17 +397,23 @@ function names_run_type(names::TextTable, parent::Node, node::Node)
     elseif node.kind == NODE_NAME && parent.kind == NODE_TYPED_VALUE
         return parent.children[2] === node
     elseif node.kind == NODE_NAME && parent.kind == NODE_ASSIGNMENT
-        return parent.children[2] === node
+        return parent.children[1] !== node   # the value, or the type of `name::Type = value`
     elseif node.kind == NODE_NAME && parent.kind == NODE_PARAMETERS
         return true                          # the `Tuple{T}` of a `hasmethod`, because a `NODE_INVOKE` with a type parameter there stops as a whole
     elseif node.kind == NODE_NAME && parent.kind == NODE_CALL
         # The other functions of the language read the type itself, as `sizeof(T)` does, and not its value.
         return parent.name == NAME_ISA || parent.name == NAME_IDENTICAL || parent.name == NAME_NOT_IDENTICAL || parent.name == NAME_SUBTYPE || asks_type(parent.name) || parent.name == NAME_SUBTYPES ||
-               parent.name > LAST_FUNCTION && !has_braces(names, parent.name)
+               asks_type_fields(parent.name) && !holds_field_of(names, parent, node) || parent.name == NAME_CONVERT || parent.name > LAST_FUNCTION && !has_braces(names, parent.name)
     elseif node.kind == NODE_NAME
         return parent.kind == NODE_RETURN
     end
     return node.kind == NODE_CALL && (is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_struct_name(names, node.name) || is_val_in_braces(names, node.name))
+end
+
+# Whether the symbol of a `hasfield` or a `fieldtype` can hold the number of a field, as in `fieldtype(Box{T}, :value)`. The run process finds a field only by its name. The struct of
+# a type parameter such as `T` is unknown in the text, so a symbol beside it holds no field.
+function holds_field_of(names::TextTable, call::Node, asked::Node)
+    return takes_field_name(call.name) && call.children[2].kind == NODE_FIELD_NAME && !is_unknown_type(names, asked.name)
 end
 
 # Whether a type in braces can be that of a struct.
@@ -663,8 +680,10 @@ function find_method_stop(checker::FunctionChecker, node::Node)::Int
             return STOP_SWAPPED_METHOD       # the code computes the new element before the object
         elseif place.type <= 0 || !has_no_conversion(program, node.children[2].type, place.type)
             return 0
+        elseif place.kind == NODE_FIELD && computes_object_first(place)
+            return STOP_CONVERSION + 1
         elseif place.kind == NODE_FIELD
-            return STOP_CONVERSION + 1       # the code computes the object before the value
+            return STOP_CONVERSION
         elseif place.kind == NODE_INDEX && !calls_method(place)
             if place.name != 0
                 return STOP_CONVERSION + 1
@@ -815,7 +834,7 @@ function has_no_method(checker::FunctionChecker, node::Node)
     elseif node.kind == NODE_VALUE_CALL
         # A call of a type makes a value of it, so a type is no value without a method.
         type = node.children[1].type
-        return !is_type_of_types(type) && !is_open_type(program, type) && !can_be_function(names, type) &&
+        return !has_keyword_argument(node) && !is_type_of_types(type) && !is_open_type(program, type) && !can_be_function(names, type) &&
                !has_possible_method(program, get_slot!(names, NAME_DECLARE, list_value_types(node.children)))
     elseif node.kind != NODE_CALL || has_keyword_argument(node)
         return false
@@ -836,6 +855,8 @@ function has_no_method(checker::FunctionChecker, node::Node)
         return has_no_conversion(program, types[1], node.name)
     elseif is_property_name(node.name) || lists_properties(node.name)
         return false                         # the language has a method for each type, which throws a `FieldError`
+    elseif node.name == NAME_CONVERT
+        return lacks_conversion(program, node, types)
     elseif takes_methods(node.name)
         # Two symbols have an order in Julia, and `fetch` gives each value that is no task itself.
         return length(types) > 0 && node.name != NAME_SYMBOL && node.name != NAME_STRING && node.name != NAME_BOOL && node.name != NAME_FETCH &&
@@ -849,6 +870,21 @@ function has_no_method(checker::FunctionChecker, node::Node)
     end
     return length(list_methods(program, node.name)) > 0 && length(find_possible_methods(program, get_slot!(names, node.name, types))) == 0 &&
            !(has_layout(program, node.name) && has_methods_above(program, node.name))
+end
+
+# Whether Julia has no method for a call `convert(T, value)` with an error: `T` or the type of the value is a type of the program without methods of Julia above it, and no method of the program
+# takes the call.
+function lacks_conversion(program::Program, node::Node, types::Vector{Int})
+    names = program.names
+    if length(types) != 2 || has_number(types, 0)
+        return false
+    end
+    selecting = list_selecting_types(program, NAME_CONVERT, node.children, types)
+    if !is_type_of_type(names, selecting[1])
+        return !is_type_of_types(types[1]) && !is_open_type(program, types[1])
+    end
+    type = get_type_of_value(names, selecting[1])
+    return !has_own_convert(program, get_slot!(names, NAME_CONVERT, selecting)) && (is_own_type(names, type) && lacks_methods(program, type) || is_basic_type(type) && lacks_methods(program, types[2]))
 end
 
 # The types of the values of the call `setindex!(object, value, index)` for an assignment to an element: the object, the new element, and the parts of the index.
@@ -1027,7 +1063,7 @@ end
 # The node with the stops in it, or the stop that takes its place. The statements after a stop never run, and the next check finds this. A `return` keeps its place, so
 # the text of the method still has a result.
 function place_node_stop!(plan::StopPlan, node::Node)::Node
-    writes_field = node.kind == NODE_ASSIGNMENT && (node.children[1].kind == NODE_FIELD || is_property_place(node.children[1]))
+    is_object_first = node.kind == NODE_ASSIGNMENT && (node.children[1].kind == NODE_FIELD || is_property_place(node.children[1])) && computes_object_first(node.children[1])
     if node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_INDEX && node.children[1].name != 0
         # The code computes the new element between the object and the index.
         place_inner_stops!(plan, node.children[1])
@@ -1040,9 +1076,9 @@ function place_node_stop!(plan::StopPlan, node::Node)::Node
     end
     parts = list_strict_parts(plan.checker, node)
     if node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_STOP
-        # The stop took the whole place. The code computes the object of a field before the value, and the other places after it.
+        # The stop took the whole place. The code computes the object of a field before the value, when it is no variable, and the other places after it.
         parts = [node.children[2], node.children[1]]
-        if writes_field
+        if is_object_first
             parts = [node.children[1]]
         end
     end
@@ -1229,9 +1265,14 @@ end
 
 # The same with a pointer to the text of the reason, which the code can select.
 function write_limit_text_stop!(writer::LlvmWriter, reason::String)
+    write_limit_call!(writer, reason)
+    add_line!(writer, ["unreachable"])
+end
+
+# The call that ends the run with a reason, a pointer to its text. What stands around it knows that it never comes back.
+function write_limit_call!(writer::LlvmWriter, reason::String)
     address = add_value!(writer, ["ptrtoint ptr ", reason, " to i64"])
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_NOT_YET), ", i64 ", address, ", i64 0)"])
-    add_line!(writer, ["unreachable"])
 end
 
 # The object that an `end` asks for its last index, which is also the first value of a call of `lastindex`, or the node itself when it is no `end`.

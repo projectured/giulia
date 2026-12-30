@@ -129,8 +129,8 @@ function add_type_questions!(generator::PrintGenerator, count::Int)
     push!(generator.lines, """
         function ask_open(type::DataType, other::DataType)::String
             shown = string(nameof(type), type <: other, other <: type, isabstracttype(type), isconcretetype(type), isstructtype(type), ismutabletype(type), isbitstype(type))
-            # The type above an array, `DataType` or `UnionAll` is no value in the language.
-            while type !== Any && nameof(type) !== :Array && type !== DataType && type !== UnionAll
+            # The type above an array is no value in the language.
+            while type !== Any && nameof(type) !== :Array
                 type = supertype(type)
                 shown = string(shown, ' ', nameof(type))
             end
@@ -150,9 +150,9 @@ function add_type_questions!(generator::PrintGenerator, count::Int)
         questions = ["$type <: $other", "$other <: $type", "NamedTuple <: $type", "$type <: NamedTuple", "typeof((a = 1,)) <: $type"]
         is_value(name) = !startswith(name, "Union{") && name != "Type"
         if is_value(type)
-            append!(questions, ["nameof($type)", "isabstracttype($type)", "isconcretetype($type)", "isstructtype($type)", "ismutabletype($type)", "isbitstype($type)", "(hide($type)::DataType) <: $other"])
-            startswith(type, "Tuple{") || append!(questions, ["get_type_without_braces($type)", "get_type_without_braces(hide($type)::DataType)"])
-            startswith(type, "Vector{") || type in ("DataType", "UnionAll") || push!(questions, "nameof(supertype($type))")
+            append!(questions, ["nameof($type)", "isabstracttype($type)", "isconcretetype($type)", "isstructtype($type)", "ismutabletype($type)", "isbitstype($type)", "(hide($type)::DataType) <: $other",
+                                "get_type_without_braces($type)", "get_type_without_braces(hide($type)::DataType)"])
+            startswith(type, "Vector{") || push!(questions, "nameof(supertype($type))")
             is_value(other) && append!(questions, ["$other <: (hide($type)::DataType)", "ask_open($type, $other)", "ask_value($(draw_value(generator, type, 2)), $type)"])
         end
         push!(generator.lines, "    function type_$index(text::String)\n        return string($(join(questions, ", \" \", ")))\n    end\n")
@@ -251,12 +251,10 @@ function compare_prints(random, program_count::Int, value_count::Int)
         in_both += has_methods ? 0 : value_count
         different += length(differences)
         isempty(differences) && continue
-        path = tempname(; cleanup = false)
-        write(path, text)
-        println("the program is in $path")
         for (call, expected, result) in first(differences, 3)
             println(call isa Pair ? first(call) : call, "\n", expected[2], "\n---- the language gives ", result.outcome, " ", result.exception, "\n", result.text)
         end
+        println("the program is:\n", text)
     end
     return (; different, values, in_both)
 end

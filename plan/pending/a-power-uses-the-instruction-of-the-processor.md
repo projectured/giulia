@@ -1,7 +1,8 @@
 # A power uses the instruction of the processor
 
-> **Status (2026-12-27):** a design. No code is written. The owner approved the build on a local branch on 2026-12-27, with two versions of the few functions in an executable for each x86-64 processor (section 3, point 4), and without a
-> land. The measure of the start of `projectured` in section 2 came on 2026-12-28, and the work stopped: the power needs only about 10 ms. All other choices here are proposals of the assistant. Section 4 has a smaller way, which needs a word of the owner. Decision 282 is kept for this plan.
+> **Status (2026-12-30):** a design that waits. No code is written, and no session works on it. The owner approved the build on a local branch on 2026-12-27, with two versions of the few functions in an executable for each x86-64 processor (section 3, point 4).
+> On 2026-12-28, the measure of the start of `projectured` in section 2 showed that the power needs only about 10 ms, so the work stopped. On 2026-12-30, the owner agreed that only these documents come to `main`. All other choices here are proposals of the
+> assistant. A new start needs a word of the owner, and so does the smaller way of section 4.
 
 ## 1. The goal
 
@@ -70,7 +71,7 @@ Points 1 to 3 stay. In the code for each x86-64 processor, each `fma` tests a fl
 2. The operation in the checker and in the code, with the tests for its types and its bits.
 3. The library without its own `fma`, and the comparison of the powers, the logarithms and the sines with stock Julia.
 4. The code for each x86-64 processor, in the way that the owner chose, with the test of both versions.
-5. The new seed, the exact measures, and decision 282 in [architecture-decisions.md](../../documentation/design/architecture-decisions.md).
+5. The new seed, the exact measures, and a new decision in [architecture-decisions.md](../../documentation/design/architecture-decisions.md).
 
 ## 6. A row of the exact measures that jumps
 

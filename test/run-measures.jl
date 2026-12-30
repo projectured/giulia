@@ -13,7 +13,7 @@
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
 # stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
-# `closures`, `open-calls`, `circles`, `errors`, `open-properties`, `field-names`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
+# `closures`, `open-calls`, `open-builds`, `first-set`, `circles`, `errors`, `open-properties`, `kept-tests`, `field-names`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
 # `idle-server`, `clone`, `long-chain` and `work`.
 # Run `exact` in a job with 4 cores or more and 8 GB: it gives each server 4 processors, and stops when the job has fewer. Run `times` in a job with 8
 # cores. The group `work` runs all test files, so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
@@ -30,6 +30,9 @@ foreach(name -> delete!(ENV, name), ("GIULIA_CHECK_MEMORY", "GIULIA_SEARCH_EACH"
 # A request searches for free memory late when enough memory is free. Here it never does, so no number depends on the other work of the machine, and the servers
 # of the parts that run at the same time stay in the memory of the job.
 ENV["GIULIA_SEARCH_RESERVE"] = "100000000"
+
+# A search takes more threads when processors are free, and the instructions of all threads count. So an exact run searches on one thread.
+get(ARGS, 1, "") == "exact" && (ENV["GIULIA_SEARCH_THREADS"] = "1")
 
 const PROJECT = dirname(@__DIR__)
 const TABLE_PATH = joinpath(PROJECT, "measure", "record.tsv")
@@ -549,6 +552,120 @@ function measure_open_calls()
     end
 end
 
+# The methods that the open calls of a program can select, in `BUILD_FUNCTION_COUNT` functions with a method for each struct.
+const BUILD_METHOD_COUNT, BUILD_FUNCTION_COUNT = 2_000, 10
+
+"A program that makes a value of each second struct of an abstract type, and gives each value to each function in an open call."
+function make_many_methods_program()
+    type_count = BUILD_METHOD_COUNT ÷ BUILD_FUNCTION_COUNT
+    method(index, type) = "function measure_$index(value::Shape$type)::Int\n    return value.size + $(index * type)\nend\n"
+    return "abstract type Shape end\n" * join("struct Shape$type <: Shape\n    size::Int\nend\n" for type in 1:type_count) *
+           join(method(index, type) for index in 1:BUILD_FUNCTION_COUNT for type in 1:type_count) *
+           "function sum_shapes()::Int\n    values = Any[]\n" * join("    push!(values, Shape$type($type))\n" for type in 1:2:type_count) *
+           "    sum = 0\n    for value in values\n" * join("        sum = sum + measure_$index(value)::Int\n" for index in 1:BUILD_FUNCTION_COUNT) *
+           "    end\n    return sum\nend\n"
+end
+
+"""
+Build a program without a change, so that the build compiles nothing. The time is that of the search for the methods that an executable needs: the builder must not compare each method with
+each type of a value.
+"""
+function measure_open_builds()
+    with_counted_server(; program = make_many_methods_program()) do server
+        file = joinpath(server.folder, "sum-shapes")
+        build() = send_checked(server.folder, "build", "main", "sum_shapes()", file)
+        build()
+        samples = RequestSamples()
+        warm_count, counted_count = OTHER_RUNS
+        for index in 1:warm_count+counted_count
+            measure_run!(build, samples, server, index, warm_count)
+        end
+        return make_request_results("a build without an edit, $BUILD_METHOD_COUNT methods behind open calls", samples)
+    end
+end
+
+"The functions that `measure_open_checks` checks in each run."
+const OPEN_CALLER_COUNT = 200
+
+"""
+Set functions that call each function of `make_many_methods_program` with a value of an open type. Each function has the number of the run in its text, so each run checks them all. The compiler must not
+compare the types of each call with each method again.
+"""
+function measure_open_checks()
+    make_callers(run) = join("function add_shape_$index(value)::Int\n    sum = $run\n" * join("    sum = sum + measure_$called(value)::Int\n" for called in 1:BUILD_FUNCTION_COUNT) *
+                             "    return sum\nend\n" for index in 1:OPEN_CALLER_COUNT)
+    with_counted_server(; program = make_many_methods_program()) do server
+        samples = RequestSamples()
+        warm_count, counted_count = OTHER_RUNS
+        for index in 1:warm_count+counted_count
+            measure_run!(() -> send_edit(server.folder, "set"; input = make_callers(index)), samples, server, index, warm_count)
+        end
+        return make_request_results("the check of $OPEN_CALLER_COUNT functions with $BUILD_FUNCTION_COUNT open calls each, $BUILD_METHOD_COUNT methods", samples)
+    end
+end
+
+"The kinds of items in the program of `measure_first_set`."
+const ITEM_KIND_COUNT = 20
+
+"""
+A program where the run selects much: for each kind of items, an own `getproperty`, a method of `measure`, a general method, a closure and a struct with a call that stand in a field as values,
+and functions that call and read values of open types.
+"""
+function make_selecting_program()
+    group(index) = """
+        struct Item$index <: Item
+            size::Int
+        end
+        struct Counter$index
+            step::Int
+        end
+        function (counter::Counter$index)(size)
+            return size + counter.step
+        end
+        function Base.getproperty(item::Item$index, name::Symbol)
+            if name === :double
+                return 2 * getfield(item, :size)
+            end
+            return getfield(item, name)
+        end
+        function measure(item::Item$index)
+            return item.size + $index
+        end
+        function choose_$index(value::T) where {T}
+            return value
+        end
+        function hold_$index()
+            return Any[Holder(choose_$index), Holder(Counter$index($index)), Holder(size -> choose_$index(size) + $index)]
+        end
+        function use_$index(holder::Holder, item)
+            return holder.action(measure(item)) == item.double
+        end
+        """
+    return "abstract type Item end\nstruct Holder\n    action::Any\nend\n" * join(group(index) for index in 1:ITEM_KIND_COUNT)
+end
+
+"""
+The answers that the first edit of a program writes into its store. An answer that only a run needs makes each check of a large program longer, and no test sees it. The count does not
+depend on the machine.
+"""
+function measure_first_set()
+    with_counted_server() do server
+        answer = send_edit(server.folder, "set"; input = make_selecting_program())
+        occursin("\"errors\": []", answer) || push!(CHECK_FAILURES, "the program where the run selects much has an error")
+        return [MeasureResult("answers that the first edit writes, a program where the run selects much", count_states(server.folder))]
+    end
+end
+
+"The answers of all checks in the store of a folder."
+function count_states(folder)
+    database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+    try
+        return only(only(Giulia.run_query!(database, "SELECT COUNT(*) FROM states")))
+    finally
+        Giulia.close_database!(database)
+    end
+end
+
 "The functions of a ring."
 const RING_SIZE = 300
 
@@ -660,6 +777,44 @@ function measure_field_names()
             occursin("\"call\": \"read_1(Item1(1))\"", answer) || push!(CHECK_FAILURES, "the report names another call: $(first(answer, 500))")
         end
         return make_request_results("the report of a failed test with $FIELD_NAME_COUNT names of fields in $FIELD_NAME_COUNT types", samples)
+    end
+end
+
+"The tests of the program of `measure_kept_tests`. Each one makes types that no text of the program names, and reads the clock of the system."
+const KEPT_TEST_COUNT = 200
+
+"Add a function that no test reaches. The server then only finds the kept result of each test, so the work must not grow with the runs of the tests."
+function measure_kept_tests()
+    program = """
+        struct Box{T}
+            value::T
+        end
+        function wrap(value::T) where {T}
+            return Box{T}(value)
+        end
+        function find_number(index::Int)::Any
+            return index
+        end
+        function describe(value)
+            return 1
+        end
+        """
+    test(index) = """
+        function test_kept_$index()
+            declares(outside_effect)
+            boxes::Any = [wrap(wrap((find_number($index), "a")))]
+            return describe(boxes) + describe(boxes[1]) == 2 && time() > 0.0
+        end
+        """
+    with_counted_server(; program = program * join(test(index) for index in 1:KEPT_TEST_COUNT)) do server
+        samples = RequestSamples()
+        warm_count, counted_count = OTHER_RUNS
+        for index in 1:warm_count+counted_count
+            answer = measure_run!(() -> send_edit(server.folder, "set"; input = "function get_other_$index()\n    return $index\nend\n"), samples, server, index, warm_count)
+            occursin("\"passed\": $KEPT_TEST_COUNT, \"can_be_old_count\": $KEPT_TEST_COUNT, ", answer) && find_count(answer, "ran_count") == 0 ||
+                push!(CHECK_FAILURES, "an edit that no test reaches ran a test: $(last(answer, 500))")
+        end
+        return make_request_results("a new function that none of $KEPT_TEST_COUNT tests with made types and the clock of the system reaches", samples)
     end
 end
 
@@ -994,7 +1149,7 @@ function measure_longest_search(command::Cmd)
     times = map(1:3) do _
         path = tempname()
         run(pipeline(addenv(command, "GIULIA_SEARCH_REPORT" => path); stdout = devnull))
-        report = match(r"^searches (\d+) longest_ns (\d+)\n$", read(path, String))
+        report = match(r"^searches (\d+) longest_ns (\d+) threads \d+\n$", read(path, String))
         rm(path)
         return parse(Int, report[2]) / 1e6
     end
@@ -1176,7 +1331,7 @@ const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" =
                 "cycles" => [() -> measure_cycles(label, program) for (label, program) in LABELED_PROGRAMS],
                 "memory" => [() -> measure_memory("the example", EXAMPLE), () -> measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)],
                 "queries" => [measure_queries], "executables" => [measure_executables],
-                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "field-names" => [measure_field_names], "whole-texts" => [measure_whole_texts],
+                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "open-builds" => [measure_open_builds, measure_open_checks], "first-set" => [measure_first_set], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "kept-tests" => [measure_kept_tests], "field-names" => [measure_field_names], "whole-texts" => [measure_whole_texts],
                 "renames" => [measure_renames, measure_field_renames],
                 "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
                 "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],

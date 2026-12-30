@@ -38,6 +38,8 @@ This document adds no decision. Each rule states what a decision or a requiremen
 a test. When the system uses a kept one, a new computation must give the same.
 
 - **Stands on:** [GR-CORRECT-REUSE](../requirement/accepted-requirements.md#gr-correct-reuse), which no other requirement is traded against.
+- **The one exception:** the result of a test that used something outside of the program, such as the clock of the system, because no record can hold what the system would give now. An answer counts
+  each such result, and `giulia test <branch> --again-outside` runs these tests again ([decision 180](../design/architecture-decisions.md#180-a-test-has-a-clock-of-its-own)).
 - **A change that keeps a new kind of answer** needs a test with random edits, against an empty store or stock Julia.
 - **Kept by:** [ProofTest.jl](../../test/ProofTest.jl), [KeptAnswerTest.jl](../../test/KeptAnswerTest.jl), [KeptBoundTest.jl](../../test/KeptBoundTest.jl),
   [QuestionTest.jl](../../test/QuestionTest.jl), and the random comparisons `proof`,
@@ -57,13 +59,14 @@ questions is not in the record, so an edit of that input leaves a stale answer.
 
 ### GAR-NO-GLOBAL-STATE
 
-**The compiler and each program keep no state outside their arguments.** The language has no global variable. A constant has a literal value,
-or a struct that can not change ([decision 219](../design/architecture-decisions.md#219-a-constant-can-hold-a-struct-that-can-not-change)).
+**The compiler and each program keep no state outside their arguments.** The language has no global variable. The value of a constant never changes.
 
 - **Stands on:** [decision 11](../design/architecture-decisions.md#11-no-global-state-and-no-macros-for-now),
-  [decision 48](../design/architecture-decisions.md#48-scoped-values-and-no-other-global-state).
+  [decision 48](../design/architecture-decisions.md#48-scoped-values-and-no-other-global-state),
+  [decision 266](../design/architecture-decisions.md#266-a-program-computes-the-value-of-a-constant-at-its-first-use-and-nothing-can-change-it).
+- **In the code:** a program computes the value of a constant at its first use, without an effect that the program can see, and puts it into read-only memory.
 - **Why it matters:** a copy of a process, a holder and a kept result are all correct only because a function depends on its arguments alone.
-- **Kept by:** the parser, which refuses each other form with the message ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile` ``
+- **Kept by:** the parser, which refuses each other form with the message ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro ``
   ([Parser.gl](../../compiler/Parser.gl), [language.md](../package/compiler/language.md)).
 
 ### GAR-COMPILER-IN-ITS-LANGUAGE
@@ -162,7 +165,7 @@ each process, and the hash of its text for LLVM can be its key.
 - **In the code:** the text for LLVM must not name a function of the C library, and each thing in the text that can differ between two runs
   must be a part of the text ([machine-code.md](../package/compiler/machine-code.md)).
 - **Kept by:** [CodeBlock.gl](../../server/CodeBlock.gl) in both servers, which refuses a block that needs something
-  outside it, and the kind `compiler` of [comparison/](../../comparison/compare.jl), which makes the same text for LLVM two times, as machine code and in stock Julia.
+  outside it, [Llvm.gl](../../server/Llvm.gl), which compiles a function with a table of addresses again without tables, and the kind `compiler` of [comparison/](../../comparison/compare.jl), which makes the same text for LLVM two times, as machine code and in stock Julia.
 
 ### GAR-CODE-STAYS-WHILE-CALLED
 
@@ -189,13 +192,13 @@ program of Julia. It can not accept one and give another result. The only except
 ### GAR-RESULT-DEPENDS-ON-CODE
 
 **The result of a test depends only on the code.** The stack always has the same size, the time limit counts processor time, and the memory is
-one region of a fixed size. A result that the machine can change is not kept. A result that the kind of the processor can change holds only for this kind
+one region of a fixed size. A result that ended at a limit of the machine is not kept, and an answer counts each kept result that something outside of the program can change. A result that the kind of the processor can change holds only for this kind
 ([decision 141](../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)). Planned: a file that a test reads is an input of its result, and the record holds its hash
 ([decision 62](../design/architecture-decisions.md#62-a-file-that-a-test-reads-is-an-input-of-its-result)).
 
 - **Stands on:** [decision 14](../design/architecture-decisions.md#14-a-test-result-depends-only-on-the-code),
   [decision 61](../design/architecture-decisions.md#61-each-test-is-deterministic).
-- **In the code:** the store keeps only the outcomes `passed` and `failed`. A test that called a C function runs each time, unless the program
+- **In the code:** the store keeps the outcomes `passed` and `failed`, and `stopped` for an error of the program. The result of a test that called a C function can be old, unless the program
   declares that the function depends only on its arguments ([runtime.md](../package/runtime/runtime.md#the-run-of-a-test)).
 - **Kept by:** [TestRunTest.jl](../../test/TestRunTest.jl) and the random comparisons `proof` and `again`.
 

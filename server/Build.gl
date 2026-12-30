@@ -6,8 +6,9 @@
 #   the run process   the bytes of the small run process, which hold only the code of a run. A small build leaves out the names for a debugger.
 #   the list          64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function in the code,
 #                     the form, the place and the size of the code in the file, the size of the source, the size of the conditions, the numbers of the types of the
-#                     arguments, the number of the functions for the texts of values, and the instruction sets of the processor that the code is for; then a slot
-#                     and a place for each block
+#                     arguments, the number of the functions for the texts of values, the instruction sets of the processor that the code is for, the size of the
+#                     part `the frames`, and the number of `--search-threads`; then a slot and a place for each block. The highest 32 bits of a place in the code
+#                     are the number of the first frame.
 #   the texts         for each function that gives the text of a value in the reason of the end of a run: the number of the type, or 0 for each type, and
 #                     the slot of the function
 #   the names         the names of the types and of the blocks of methods that the function reaches, as the program of the build shows them, for the texts
@@ -16,6 +17,7 @@
 #                     the processor
 #   the conditions    each condition that the code checks: the kind of its fault, its first number, the sizes of its reason and of the name of the result,
 #                     and the two texts. The reason has the names of the program of the build, as the server writes it.
+#   the frames        the other sizes of the frames of each block and of the code that calls the start function (`FrameSizes.gl`)
 #   the code          from a full page on: the blocks in the order of their slots, and then the code that calls the start function
 #   the end           the place of the list in the file, and the mark
 
@@ -54,6 +56,7 @@ struct BuildOptions
     level::Int                               # the safety level, or `PROCESS_LEVEL`
     is_small::Bool                           # the file has no names for a debugger
     is_general::Bool                         # the code is for each x86-64 processor
+    search_threads::Int                      # the largest number of the threads of a search for free memory, or 0
 end
 
 # `giulia build`, at a safety level or at that of the process. A build below level 2 runs the tests at its level first, and its answer has their results. It
@@ -73,6 +76,7 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     if executable.fault != ""
         refuse_request(store, executable.fault)
     end
+    keep_build_answers!(bound)
     write_executable(path, executable.bytes)
     writer = make_json_writer()
     open_object!(writer)
@@ -90,6 +94,26 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     end
     close_object!(writer)
     return make_answer(true, writer)
+end
+
+# Write the answers that a build made into the store as records, so that the next build makes only those that changed. No check asks for them, so an edit has no work with them.
+function keep_build_answers!(bound::BoundProgram)
+    program = bound.program
+    store = program.store.store
+    if program.store.safety_level >= 0
+        return
+    elseif length(program.answered) == 0
+        # The next check has no state for a code only because this build asked it.
+        empty_asked!(program)
+        return
+    end
+    start_writing!(store)
+    if !is_program_current(bound)
+        cancel_writing!(store)
+        return
+    end
+    write_records!(program)
+    end_writing!(store)
 end
 
 function refuse_executable(reason::String)
@@ -140,14 +164,15 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     else
         instruction_sets = ccall((:read_instruction_sets, RUNTIME), Int, ())
     end
-    image = make_code_image(program, reached, [signature], target)
+    image = make_code_image(program, reached, [signature], target, false)
     if image.fault != ""
-        return refuse_executable(image.fault)
+        return refuse_executable(show_names(bound, image.fault))
     end
     level = make_number_text(get_safety_level(program))
     source = combine_texts(["branch ", branch, "\nprogram ", make_number_text(number), "\nfunction ", shown, "\nllvm ", check_llvm_version(0), "\nsafety ", level,
                             "\nprocessor ", target.processor.name, "\n"])
     conditions = make_condition_table(bound, reached, image.slot_numbers)
+    frames = join_frame_sizes(program.store.store, image)
     # An executable prints for the person itself, so it gets the names that the program shows, with those of the methods for a selection that stops.
     slot_names = UInt8[]
     append_slot_names!(slot_names, make_shown_names(bound, reached, image.slot_numbers))
@@ -162,14 +187,14 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
         text_type = image.slot_numbers[2]
         array_type = image.slot_numbers[3]
     end
-    code_place = round_to_page(list_place + 13 * 8 + 16 * (length(image.numbers) + length(ended)) + length(slot_names) + ncodeunits(source) + length(conditions))
-    for word in [image.largest, length(image.numbers), image.slot_numbers[1], image.callers[1], form, code_place, length(image.code), ncodeunits(source),
-                 length(conditions), text_type, array_type, length(ended), instruction_sets]
+    code_place = round_to_page(list_place + 15 * 8 + 16 * (length(image.numbers) + length(ended)) + length(slot_names) + ncodeunits(source) + length(conditions) + length(frames.others))
+    for word in [count_table_slots!(program, image, slots.left_out), length(image.numbers), image.slot_numbers[1], image.callers[1] | frames.first[length(image.offsets) + 1] << 32, form, code_place, length(image.code), ncodeunits(source),
+                 length(conditions), text_type, array_type, length(ended), instruction_sets, length(frames.others), options.search_threads]
         append_word!(bytes, word)
     end
     for index in 1:length(image.numbers)
         append_word!(bytes, image.numbers[index])
-        append_word!(bytes, image.offsets[index])
+        append_word!(bytes, image.offsets[index] | frames.first[index] << 32)
     end
     for slot in ended
         type = get_inner_slot(names, slot)
@@ -183,6 +208,7 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     append_bytes!(bytes, slot_names)
     append_text!(bytes, source)
     append_bytes!(bytes, conditions)
+    append_bytes!(bytes, frames.others)
     while length(bytes) < code_place
         push!(bytes, UInt8(0))
     end
@@ -190,6 +216,38 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     append_word!(bytes, list_place)
     append_text!(bytes, EXECUTABLE_MARK)
     return Executable(bytes, length(image.numbers), length(image.compiled), list_libraries(program, reached), target.processor.name, "")
+end
+
+# The number of slots in the table of an executable. The code of an open call also names the methods that the file leaves out. The run process fills their places in the table too, so that a
+# call of one ends with a reason.
+function count_table_slots!(program::Program, image::CodeImage, left_out::Vector{Int})
+    count = image.largest
+    for slot in left_out
+        number = get_slot_number!(program, slot)
+        if number > count
+            count = number
+        end
+    end
+    return count
+end
+
+# The sizes of the frames of an image: the number of the first size for each block, in the order of `stored_places`, and the bytes of the other sizes.
+struct FrameSizes
+    first::Vector{Int}
+    others::Vector{UInt8}
+end
+
+function join_frame_sizes(store::Store, image::CodeImage)
+    file = find_code_file(store, image.stored_file)
+    frames = FrameSizes(Int[], UInt8[])
+    for place in image.stored_places
+        reader = DebugReader(read_frame_sizes(file, place), 0)
+        push!(frames.first, take_packed_number!(reader))
+        for index in reader.place + 1:length(reader.object)
+            push!(frames.others, reader.object[index])
+        end
+    end
+    return frames
 end
 
 # The conditions and the declarations that the code of the functions in some slots checks, in the form of the file. `slot_numbers` has the
@@ -205,6 +263,15 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
         slot = slots[index]
         method = describe_run_method(program, slot)
         tree = find_method_tree(program, slot)
+        if has_slot_start(names, slot, CONSTANT_SLOT_START)
+            for place in [CONSTANT_NEEDS_ITSELF, CONSTANT_IS_WRITTEN, CONSTANT_HAS_TASK]
+                reason = show_names(bound, describe_constant_fault(method, place))
+                for word in [FAULT_CONSTANT, slot_numbers[index] + place * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
+                    append_word!(bytes, word)
+                end
+                append_text!(bytes, reason)
+            end
+        end
         fact = 0
         if tree.kind == NODE_FUNCTION
             fact = find_active_declaration(program, slot, tree)
@@ -325,7 +392,7 @@ end
 # keyword of a method has the code of its body, and an exact code has the tree with its types. A closure has the tree of its own code, which is a part of the text of its method.
 function find_method_tree(program::Program, slot::Int)
     names = program.names
-    if is_closure_slot(names, slot) && find_code_definition(program, slot) != 0
+    if (is_closure_slot(names, slot) || has_slot_start(names, slot, CONSTANT_SLOT_START)) && find_code_definition(program, slot) != 0
         return ask_tree(program, slot)
     end
     if has_made_code(names, slot) || is_counted_method(names, slot) || has_slot_start(names, slot, FIRST_SLOT_START) || has_slot_start(names, slot, SPREAD_SLOT_START)

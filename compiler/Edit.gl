@@ -220,9 +220,9 @@ function split_types(text::String, start::Int)
             first = index + 1
         elseif byte == 32 && index == first
             first = index + 1
-        elseif byte == 123
+        elseif byte == 123 || byte == 40
             depth = depth + 1
-        elseif byte == 125
+        elseif byte == 125 || byte == 41
             depth = depth - 1
         end
     end
@@ -240,6 +240,10 @@ function is_type_meant(bound::BoundProgram, type::String, reference::String)::Bo
                is_type_meant(bound, get_text_part(type, limit + 2, ncodeunits(type)), get_text_part(reference, limit + 2, ncodeunits(reference)))
     elseif starts_with(type, "Union{") && starts_with(reference, "Union{")
         return are_members_meant(bound, split_types(type, 7), split_types(reference, 7))
+    elseif starts_with(type, NAMED_FUNCTION_TYPE_START) && starts_with(reference, "typeof(")
+        # A request has the type of a named function as a person reads it.
+        name = get_text_part(type, ncodeunits(NAMED_FUNCTION_TYPE_START) + 1, ncodeunits(type) - 1)
+        return is_type_meant(bound, name, get_text_part(reference, 8, ncodeunits(reference) - 1))
     end
     brace = find_byte(type, 123)
     other_brace = find_byte(reference, 123)
@@ -360,26 +364,11 @@ function find_group!(bound::BoundProgram, name::String)
     if length(found) > 0
         return find_meant_thing!(bound, name)
     end
-    index = get_thing!(bound, make_group_number!(bound, name))
+    # Two branches that make a group with one name make the same group.
+    index = get_thing!(bound, make_named_number!(bound, name))
     name_new_thing!(bound, index, get_number!(bound.program.names, name))
     set_content!(bound, index, make_group_content(bound, index, ""))
     return index
-end
-
-# The long number of a new group comes from its name. So two branches that make a group with one name make the same group.
-function make_group_number!(bound::BoundProgram, name::String)
-    chance = bound.chance
-    bound.chance = compute_text_hash(name)
-    number = 0
-    while number == 0
-        text = draw_number_text!(bound)
-        index = get_thing!(bound, get_number!(bound.program.names, text))
-        if !is_live(load_thing!(bound, index)) && length(load_users!(bound, index)) == 0
-            number = load_thing!(bound, index).number
-        end
-    end
-    bound.chance = chance
-    return number
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ edits
@@ -407,6 +396,16 @@ end
 
 # A name must be good for the reader. So the smallest definition of this kind with this name shows it.
 function check_new_name!(bound::BoundProgram, thing::Thing, name::String)
+    is_macro_thing = is_macro_name(bound.program.names, thing.name)
+    if is_macro_call_thing(thing)
+        refuse!(bound, "the call of a macro has no name of its own; give the macro another name")
+        return
+    elseif is_macro_thing && peek_byte(name, 1) != 64
+        refuse!(bound, combine_texts(["the name of a macro starts with `@`, so write `@", name, "`"]))
+        return
+    elseif is_macro_thing
+        name = get_text_part(name, 2, ncodeunits(name))
+    end
     if ncodeunits(name) == 0 || !is_name_text(name, 1, ncodeunits(name))
         refuse!(bound, combine_texts(["`", name, "` is no name"]))
         return
@@ -417,7 +416,9 @@ function check_new_name!(bound::BoundProgram, thing::Thing, name::String)
         return
     end
     text = combine_texts(["function ", name, " end"])
-    if is_field(thing)
+    if is_macro_thing
+        text = combine_texts(["macro ", name, " end"])
+    elseif is_field(thing)
         text = combine_texts(["struct StructOfTheField\n    ", name, "::Int\nend"])
     elseif thing.kind == NODE_CONSTANT && is_restriction_set(ask_tree(bound.program, thing.number))
         text = combine_texts(["const ", name, " = restrictions(", READS_ONLY_WORD, ")"])
@@ -444,6 +445,8 @@ function delete_found_thing!(bound::BoundProgram, index::Int, reference::String)
     thing = load_thing!(bound, index)
     if is_field(thing)
         refuse!(bound, combine_texts([reference, " is a field; write its struct without it"]))
+    elseif is_defined_in_call(thing)
+        refuse!(bound, combine_texts(["the call ", get_exact_name(bound, thing.owner), " defines ", reference, "; write the call without it"]))
     elseif !is_live(thing)
         refuse!(bound, combine_texts([get_exact_name(bound, index), " was deleted"]))
     elseif thing.kind == KIND_GROUP && length(load_members!(bound, index)) > 0
@@ -479,6 +482,8 @@ function bind_thing!(bound::BoundProgram, reference::String, other::String)
         refuse!(bound, combine_texts([other, " is ", describe_kind_in_text(thing.kind), ", so a definition can not use it"]))
     elseif is_used_as_field(bound, from) != is_field(thing)
         refuse!(bound, "a field can take only the uses of another field")
+    elseif is_macro_name(bound.program.names, load_thing!(bound, from).name) != is_macro_name(bound.program.names, thing.name)
+        refuse!(bound, "only a macro can take the uses of a macro, and a macro can take no other uses")
     elseif from != to
         for user in copy(load_users!(bound, from))
             change_uses!(bound, user, load_thing!(bound, from).number, thing.number, is_field(thing))
@@ -487,7 +492,7 @@ function bind_thing!(bound::BoundProgram, reference::String, other::String)
 end
 
 function can_be_used(thing::Thing)
-    return thing.kind != NODE_FUNCTION && thing.kind != KIND_GROUP
+    return thing.kind != NODE_FUNCTION && thing.kind != KIND_GROUP && !is_macro_call_thing(thing)
 end
 
 # Whether a text can mean a thing as a field, or as something else. Nothing says what a deleted thing without a use was.
@@ -519,7 +524,11 @@ function move_thing!(bound::BoundProgram, reference::String, group_name::String,
     end
     thing = load_thing!(bound, index)
     if thing.group == 0
-        refuse!(bound, combine_texts([reference, " has no place in a group"]))
+        message = combine_texts([reference, " has no place in a group"])
+        if is_defined_in_call(thing)
+            message = combine_texts(["the call ", get_exact_name(bound, thing.owner), " defines ", reference, "; move the call"])
+        end
+        refuse!(bound, message)
         return
     end
     moved = [index]

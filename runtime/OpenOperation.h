@@ -42,6 +42,7 @@ static const char *const operation_names[] = {
 enum LanguageType { TYPE_INT, TYPE_UINT8, TYPE_INT32, TYPE_UINT32, TYPE_UINT64, TYPE_INT8, TYPE_INT16, TYPE_UINT16, TYPE_FLOAT64, TYPE_FLOAT32, TYPE_CHAR,
                     TYPE_SYMBOL, TYPE_BOOL, TYPE_NUMBER, TYPE_REAL, TYPE_ABSTRACT_STRING, TYPE_ABSTRACT_CHAR, TYPE_STRING, TYPE_INTEGER,
                     TYPE_ABSTRACT_FLOAT,
+                    TAKES_NEEDED_TYPE,                                           // no type: 1 when the code calls a method of `convert` for a value (`needed_type`)
                     TYPE_NOTHING, TYPE_TUPLE };                                  // only in the code of `iterate`
 
 // What an operation needs to know about the type of a number. A `Bool` has one bit here.
@@ -726,7 +727,10 @@ static bool has_own_less(char **table, const Operand *first, const Operand *seco
 static int64_t test_operation(char **table, int64_t operation, char *first_value, char *second_value, const int64_t *types) {
     Operand first = read_operand(table, first_value), second = read_operand(table, second_value);
     // A loop asks whether `iterate_value` gives the elements of its value, and an `end` in an index asks for the last index. Each other value goes to `iterate` or to `lastindex`.
-    if (operation == OPERATION_ITERATE || operation == OPERATION_LAST_INDEX) return first.kind == VALUE_ARRAY || is_open_tuple_kind(first.kind) || first.kind == VALUE_TEXT || first.kind == VALUE_CHAR || is_number_kind(first.kind);
+    if (operation == OPERATION_ITERATE || operation == OPERATION_LAST_INDEX) {
+        if (first.kind == VALUE_ARRAY || is_open_tuple_kind(first.kind) || first.kind == VALUE_TEXT || first.kind == VALUE_CHAR || is_number_kind(first.kind)) return true;
+        return operation == OPERATION_ITERATE && first.kind == VALUE_STRUCT && is_entry_type(table, first.type, first.part, record_type_name);
+    }
     if (get_operation(operation) == OPERATION_HASH) return test_hash(table, operation, &first, &second);
     bool has_own = can_have_method(&first) || can_have_method(&second);
     bool has_method = operation < OPERATION_WITHOUT_METHOD, has_tree = operation < OPERATION_WITHOUT_TREE;
@@ -812,7 +816,8 @@ static RARE bool converts_value(char **table, int64_t needed, const JuliaPart *p
 
 // A value of an open type as a value for a place of the type `type`, as `convert` of Julia does. A number and a character change into a type of numbers and
 // into a character. The code or the caller then takes the value out of its box. The `MethodError` of a value that does not change has the type which
-// Julia takes for the place: the other type of a union with `Nothing`.
+// Julia takes for the place: the other type of a union with `Nothing`. When a method of `convert` can change the value, the result is NULL, and the code calls
+// the method (`needed_type`).
 static char *convert_value(char **table, int64_t type, char *value, const int64_t *types) {
     if (can_hold_value(table, type, value)) return value;
     int64_t needed = find_needed_type(table, type);
@@ -821,6 +826,13 @@ static char *convert_value(char **table, int64_t type, char *value, const int64_
         const JuliaPart *place = find_julia_part((const TypeDescription *)table[needed]);
         if ((is_number_kind(place->kind) || place->kind == VALUE_CHAR) && (is_number_kind(operand.kind) || operand.kind == VALUE_CHAR))
             return convert_operand(table, &operand, needed, place->kind);
+    }
+    if (types[TAKES_NEEDED_TYPE]) {
+        get_machine(table)->needed_type = (const TypeDescription *)table[type];
+        return NULL;
+    }
+    if (needed) {
+        const JuliaPart *place = find_julia_part((const TypeDescription *)table[needed]);
         if (converts_value(table, needed, place, &operand, types)) {
             char name[TYPE_NAME_ROOM];
             write_type_name(table, name, &operand);
@@ -1258,13 +1270,9 @@ static char *iterate_value(char **table, char *value, int64_t *place, int64_t ne
     } else if (operand.kind == VALUE_STRUCT && is_entry_type(table, operand.type, operand.part, record_type_name)) {
         // A pair gives its two values.
         if (passed < 2) return make_open_value(table, operand.part->fields[2 * passed + 1], value + operand.part->fields[2 * passed]);
-    } else if (!can_have_method(&operand)) {
-        throw_missing_method(table, OPERATION_ITERATE, &operand, NULL);
     } else {
-        char name[TYPE_NAME_ROOM], reason[TYPE_NAME_ROOM + 60];
-        write_type_name(table, name, &operand);
-        snprintf(reason, sizeof reason, "a walk over the elements of a value of the type %s", name);
-        stop_match(table, reason);
+        // The code calls an own `iterate` before it comes here, so no method takes the value.
+        throw_missing_method(table, OPERATION_ITERATE, &operand, NULL);
     }
     if (needed) stop(table, FAULT_INDEX, needed, (int64_t)value);
     return NULL;
@@ -1319,6 +1327,7 @@ static char *compute_write(char **table, bool has_method, const Operand *array, 
     }
     int64_t place = read_index(table, OPERATION_WRITE, array, index, types);
     value = convert_value(table, array->part->count, value, types);
+    if (!value) return NULL;
     place = check_place(table, array, place);
     write_open_value(table, array->part->count, ((const Array *)array->value)->elements + place * get_element_size(table, array), value);
     note_array_write(table, array, place + 1);
@@ -1333,6 +1342,7 @@ static char *compute_push(char **table, bool has_method, const Operand *object, 
         throw_missing_method(table, OPERATION_PUSH, object, &operand);
     }
     value = convert_value(table, object->part->count, value, types);
+    if (!value) return NULL;
     Array *array = (Array *)object->value;
     int64_t size = get_element_size(table, object);
     if (array->count == array->room) grow_array(table, array, size);
@@ -1468,10 +1478,15 @@ static char *compute_change(char **table, bool has_method, const Operand *operan
     int64_t type = types[place], kind = operand->kind;
     if (place == TYPE_STRING) {
         if (kind == VALUE_TEXT) return operand->value;
-        // The code of `String(bytes)` empties the array, so the run process does not do it for a value of an open type.
-        if (has_method && !is_array_of(table, operand, VALUE_UINT8)) return NULL;
-        refuse_change(table, type, operand, kind == VALUE_SYMBOL || is_array_of(table, operand, VALUE_UINT8) || is_array_of(table, operand, VALUE_CHAR) ||
-                      is_struct_below(table, operand, types[TYPE_ABSTRACT_STRING]));
+        if (is_array_of(table, operand, VALUE_UINT8)) {
+            Array *bytes = (Array *)operand->value;
+            Text *text = make_text(table, bytes, type);
+            bytes->count = 0;
+            note_array_write(table, operand, 0);
+            return (char *)text;
+        }
+        if (has_method) return NULL;
+        refuse_change(table, type, operand, kind == VALUE_SYMBOL || is_array_of(table, operand, VALUE_CHAR) || is_struct_below(table, operand, types[TYPE_ABSTRACT_STRING]));
     }
     if (place == TYPE_SYMBOL) {
         if (kind == VALUE_SYMBOL) return operand->value;

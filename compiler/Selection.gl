@@ -32,13 +32,6 @@ function compute_selection(program::Program, slot::Int)
         push!(texts, get_text(names, find_called_slot(program, method, find_function_name(program, slot), types)))
         is_in_place = is_in_place && meets_language_method(program, method, types)
     end
-    if length(texts) == 0
-        constructor = find_changing_constructor(program, slot, types)
-        if constructor != 0
-            push!(texts, get_text(names, constructor))
-            is_in_place = false
-        end
-    end
     if is_in_place
         push!(texts, get_text(names, make_selection_slot(names, LANGUAGE_SLOT_START, slot)))
     end
@@ -102,6 +95,13 @@ function list_best_methods(program::Program, slot::Int)
     if refused != 0 && has_number(fitting, refused)
         return [refused]
     end
+    if !has_keyword_part(names, slot) && !has_braces(names, find_function_name(program, call)) && has_only_rest_methods(names, fitting)
+        # Each other method accepts fewer types than the second default constructor.
+        constructor = find_general_constructor(program, call, fitting)
+        if constructor != 0
+            push!(fitting, constructor)
+        end
+    end
     if length(fitting) < 2
         return fitting
     end
@@ -142,6 +142,16 @@ function list_fitting_methods(program::Program, call::Int)
         end
     end
     return fitting
+end
+
+# Whether each one of some methods is made from a method that takes each number of values.
+function has_only_rest_methods(names::TextTable, methods::Vector{Int})
+    for method in methods
+        if !has_slot_start(names, method, REST_SLOT_START)
+            return false
+        end
+    end
+    return true
 end
 
 # The first method that does not fit a call because the checker refuses one of its types, or 0 when a method that fits has exactly the types of the call.
@@ -195,6 +205,16 @@ const NEW_SLOT_START = "new "
 # Whether the code of a call makes the value in place: a call of the default constructor without keywords.
 function is_made_in_place(names::TextTable, method::Int)
     return has_slot_start(names, method, NEW_SLOT_START) && !has_keyword_part(names, method)
+end
+
+# Whether a slot is that of the default constructor of each type in braces of a struct, `new Box{#1}(Any)`, as `find_braces_constructor` makes it.
+function is_braces_constructor(names::TextTable, slot::Int)
+    if !has_slot_start(names, slot, NEW_SLOT_START)
+        return false
+    end
+    text = get_text(names, slot)
+    head = get_text_part(text, 1, find_slot_byte(text, 40) - 1)
+    return find_byte(head, UNKNOWN_TYPE_START) != 0 && find_unknown_name(head, 1) == 0
 end
 
 # Whether the code of a checked call makes a struct in place from its fields, by `new` or by the default constructor. The type of the call says which struct it is. The
@@ -265,26 +285,14 @@ function find_default_constructor(program::Program, name::Int)
     return make_selection_slot(program.names, NEW_SLOT_START, slot)
 end
 
-# The default constructor of a struct for a call that no method fits, when it can change each value that does not fit into the type of its field, or 0. In
-# Julia, this is a method of its own, whose arguments have the type `Any`, so each other method wins. A call without the braces of a struct with type parameters
-# has no such method.
-function find_changing_constructor(program::Program, slot::Int, types::Vector{Int})
-    name = find_function_name(program, slot)
-    constructor = find_default_constructor(program, name)
-    if constructor == 0 || is_abstract_type(program, name)
-        return 0
-    end
-    if fits_places(program, types, get_slot_types(program.names, constructor))
-        return constructor
-    end
-    return 0
-end
-
 # The slot of a method as a person sees it. The default constructor `new Row(String, Int)` is `Row(String, Int)`, and the method of default values
-# `default f(Int)` is `f(Int)`, as in Julia. The method `rest f(Int, Vararg{Cell,2})` is the method that the text has, `f(Int, Vararg{Cell})`. The method `language ==(Color, Color)` is `==(Color, Color)`, and `first DEPTH()` is `DEPTH[]`.
+# `default f(Int)` is `f(Int)`, as in Julia. The method `rest f(Int, Vararg{Cell,2})` is the method that the text has, `f(Int, Vararg{Cell})`. The method `language ==(Color, Color)` is `==(Color, Color)`, `first DEPTH()` is `DEPTH[]`,
+# and `value WHITE()` is `WHITE`.
 function get_shown_method(names::TextTable, method::Int)
     method = get_general_slot(names, method)
-    if has_slot_start(names, method, NEW_SLOT_START) || has_slot_start(names, method, DEFAULT_SLOT_START) || has_slot_start(names, method, LANGUAGE_SLOT_START)
+    if is_placed_slot(names, method)
+        return get_written_call(names, method)
+    elseif has_slot_start(names, method, NEW_SLOT_START) || has_slot_start(names, method, DEFAULT_SLOT_START) || has_slot_start(names, method, LANGUAGE_SLOT_START)
         return get_inner_slot(names, method)
     elseif has_slot_start(names, method, REST_SLOT_START)
         return get_rest_method(names, method)
@@ -293,6 +301,9 @@ function get_shown_method(names::TextTable, method::Int)
     elseif has_slot_start(names, method, FIRST_SLOT_START)
         text = get_text(names, get_inner_slot(names, method))
         return get_number!(names, combine_texts([get_text_part(text, 1, ncodeunits(text) - 2), "[]"]))
+    elseif has_slot_start(names, method, CONSTANT_SLOT_START)
+        text = get_text(names, get_inner_slot(names, method))
+        return get_number!(names, get_text_part(text, 1, ncodeunits(text) - 2))
     end
     return method
 end
@@ -329,14 +340,15 @@ function count_new_values(names::TextTable, node::Node, count::Int)::Int
 end
 
 # The tree of the default constructor in a slot `new Row(String, Int)`, or of the second one in `new Row(Any, Any)`. The arguments have the names of the fields. A
-# kept program can still ask about the slot after an edit took the struct away, and the slot then has no tree.
+# kept program can still ask about the slot after an edit took the struct away, or gave a type parameter a limit that the type in the braces does not fit. The slot
+# then has no tree.
 function make_constructor_tree(program::Program, slot::Int)
     names = program.names
     call = get_inner_slot(names, slot)
     name = find_function_name(program, call)
-    if is_general_code(names, slot)
+    if is_general_code(names, slot) || is_braces_constructor(names, slot)
         return make_general_constructor_tree(program, name)
-    elseif !has_layout(program, name)
+    elseif !has_layout(program, name) || describe_parts_fault(program, name) != ""
         return make_node(NODE_NONE, 0, Node[])
     end
     layout = ask_stored_layout(program, name)
@@ -361,10 +373,10 @@ function make_constructor(name::Int, arguments::Vector{Node}, made::Int, values:
 end
 
 # The tree of `new Box(Any) where {*}`: the general code of the default constructor of a struct with type parameters, as that of `Box(value::T) where {T}` with the body
-# `return new{T}(value)`.
+# `return new{T}(value)`. The tree of `new Box{#1}(Any) where {*}` is that of `Box{T}(value) where {T}` with this body.
 function make_general_constructor_tree(program::Program, name::Int)
     names = program.names
-    definition = ask_tree(program, name)
+    definition = ask_tree(program, get_type_name(names, name))
     if !is_struct(definition) || !has_type_parameters(definition)
         return make_node(NODE_NONE, 0, Node[])
     end
@@ -373,7 +385,10 @@ function make_general_constructor_tree(program::Program, name::Int)
     values = Node[]
     for field in definition.children
         if field.kind == NODE_TYPED_NAME
-            type = open_parameter_type(names, field.children[1].name, parameters)
+            type = NAME_ANY
+            if !has_braces(names, name)
+                type = open_parameter_type(names, field.children[1].name, parameters)
+            end
             push!(arguments, make_node(NODE_TYPED_NAME, field.name, [make_node(NODE_NAME, type, Node[])]))
             push!(values, make_node(NODE_NAME, field.name, Node[]))
         end
@@ -792,13 +807,18 @@ function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
         return make_found_name(names, call, types[1])
     end
     start = find_slot_byte(call, 40)
-    texts = [SELECTED_NAME_START, get_text_part(call, 1, start)]
+    head = get_text_part(call, 1, start)
     call_types = get_selecting_types(names, get_inner_slot(names, select))
     count = length(types)
     if start > 1 && get_byte(call, start - 1) == 125
-        # The type in braces that a call names can stand behind the types of the values (`list_key_types`).
+        # The type in braces that a call names can stand behind the types of the values, as the element of an array (`list_key_types`). The call can leave its type parameters open, and
+        # the run knows them: `Dict{Symbol,Int}(` for `Dict{K,V}(`.
         count = length(call_types)
+        if length(types) > count
+            head = combine_texts([get_text(names, get_element_type(names, get_slot_type(names, types[count + 1]))), "("])
+        end
     end
+    texts = [SELECTED_NAME_START, head]
     for index in 1:count
         if index > 1
             push!(texts, ", ")
@@ -906,6 +926,18 @@ end
 # The methods of a function that can fit a call with values of open types, in the order of `ASK_METHODS`. A method with a type that the checker
 # refuses is one of them. For a call with keywords, each one is the slot of the method for these keywords.
 function find_possible_methods(program::Program, call::Int)::Vector{Int}
+    return read_lines(program, ask(program, ASK_POSSIBLE_METHODS, call))
+end
+
+function compute_possible_methods(program::Program, call::Int)
+    texts = String[]
+    for method in list_possible_methods(program, call)
+        push!(texts, get_text(program.names, method))
+    end
+    return join_texts(texts, "\n")
+end
+
+function list_possible_methods(program::Program, call::Int)::Vector{Int}
     names = program.names
     if has_keyword_part(names, call)
         slots = Int[]
@@ -933,7 +965,7 @@ function find_possible_methods(program::Program, call::Int)::Vector{Int}
         end
     end
     constructor = find_general_constructor(program, call, possible)
-    if constructor == 0
+    if constructor == 0 && (name == 0 || !names_unknown_type(names, name))
         return possible
     end
     kept = Int[]
@@ -943,7 +975,9 @@ function find_possible_methods(program::Program, call::Int)::Vector{Int}
             push!(kept, method)
         end
     end
-    push!(kept, constructor)
+    if constructor != 0
+        push!(kept, constructor)
+    end
     return kept
 end
 
@@ -986,14 +1020,20 @@ function add_possible_slots!(slots::Vector{Int}, program::Program, call::Int)
         end
     end
     for method in find_possible_methods(program, call)
-        add_number!(slots, find_call_code(program, method, call))
-        if !is_method_code(names, method)
+        code = find_call_code(program, method, call)
+        add_number!(slots, code)
+        add_numbers!(slots, list_line_codes(program, code, call))
+        if !is_method_code(names, method) && !is_same_type_convert(names, method)
             add_number!(slots, method)
         end
     end
     equality = find_called_equality(program, call)
     if equality != 0
         add_possible_slots!(slots, program, get_inner_slot(names, equality))
+    end
+    change = find_open_change(program, call)
+    if change != 0
+        add_number!(slots, change)
     end
     tree = find_open_tree(program, call)
     if tree != 0
@@ -1022,9 +1062,9 @@ function find_call_code(program::Program, method::Int, call::Int)
     return make_fitting_slot(program, code, call)
 end
 
-# The slot `new Row(Any, Any)`, with `Any` for each field: the second default constructor of Julia, which changes each value into the type of its field. A
-# call with values of open types can select it when a value can have a type that the default constructor does not take. It is 0 for each other call, and
-# when a method of the program takes each value.
+# The slot `new Row(Any, Any)`, with `Any` for each field: the second default constructor of Julia, which changes each value into the type of its field. A call can select it when a value can have
+# a type that the default constructor does not take. It is 0 for each other call, and when a method of the program takes the same values. As in Julia, it wins against a method such as
+# `Row(items...)`, also when it can not change a value: the check of the call or the run then has the error. When the program has no such method, a call with this value has no constructor.
 function find_general_constructor(program::Program, call::Int, methods::Vector{Int})
     names = program.names
     name = find_function_name(program, call)
@@ -1033,19 +1073,59 @@ function find_general_constructor(program::Program, call::Int, methods::Vector{I
     end
     constructor = find_default_constructor(program, name)
     types = get_slot_types(names, call)
-    if constructor == 0 || fits_types(program, types, get_slot_types(names, constructor)) || !fits_places(program, types, get_slot_types(names, constructor))
+    if constructor != 0 && names_unknown_type(names, name)
+        return find_braces_constructor(program, name, length(types), methods)
+    elseif constructor == 0 || is_abstract_type(program, name) || length(get_slot_types(names, constructor)) != length(types) || fits_types(program, types, get_slot_types(names, constructor))
         return 0
     end
+    can_win = false
     for method in methods
-        if takes_each_value(names, method)
+        if can_lose_as_rest_method(program, method)
+            can_win = true
+        elseif takes_each_value(names, method)
             return 0
         end
+    end
+    if !can_win && !fits_places(program, types, get_slot_types(names, constructor))
+        return 0
     end
     open_types = Int[]
     for type in types
         push!(open_types, NAME_ANY)
     end
     return make_selection_slot(names, NEW_SLOT_START, get_slot!(names, name, open_types))
+end
+
+# The slot `new Box{#1}(Any)`: the second default constructor of each `Box{T}`, for a call such as `Box{T}(value)` whose type only the run knows. In Julia it is the method
+# `Box{T}(value) where {T}`, so each other method of the program with as many values accepts fewer types. It is 0 for another count of values, and when the program has this method.
+function find_braces_constructor(program::Program, name::Int, count::Int, methods::Vector{Int})
+    names = program.names
+    slot = find_general_method(program, get_type_family(names, name))
+    if length(get_slot_types(names, slot)) != count || has_number(methods, slot) || has_number(methods, make_selection_slot(names, DEFAULT_SLOT_START, slot))
+        return 0
+    end
+    return make_selection_slot(names, NEW_SLOT_START, slot)
+end
+
+# Whether a method takes each number of values and can lose against the second default constructor, such as `Row(items...)` and `Box{T}(items...) where {T}`. A method for one type in braces, such as
+# `Box{Int}(items...)`, wins against `Box{T}(value) where {T}` in Julia.
+function can_lose_as_rest_method(program::Program, method::Int)
+    if !has_slot_start(program.names, method, REST_SLOT_START)
+        return false
+    end
+    name = find_method_name(program, method)
+    return !has_braces(program.names, name) || name == find_function_name(program, find_general_method(program, get_type_family(program.names, name)))
+end
+
+# The slot of the method that takes each value for each type in the braces of a struct: `Box{#1}(Any)` for `Box{T}(value) where {T}`.
+function find_general_method(program::Program, name::Int)
+    definition = ask_tree(program, name)
+    parameters = get_type_parameters(definition)
+    types = list_field_types(definition)
+    for index in 1:length(types)
+        types[index] = NAME_ANY
+    end
+    return find_made_type_slot(program.names, make_braces_type(program.names, name, list_node_names(parameters)), types, parameters)
 end
 
 function takes_each_value(names::TextTable, method::Int)
@@ -1109,7 +1189,8 @@ const MEET_LIST_LIMIT = 64
 # accepts fewer types than the others, or 0. The lists are the meets of the call with each pair of methods that can fit it and of which none
 # accepts fewer types. When a list of exact types has no winner, two methods that fit it are such a pair, and their meets are above it and
 # have no winner either. So the search misses no such list, as `Test.detect_ambiguities` of Julia; but the meets can have a third method that
-# wins for each list of exact types below them.
+# wins for each list of exact types below them. The method `convert(::Type{T}, value::T)` of the language is in no pair: most own methods of `convert` have no order with it, and
+# the run throws the `MethodError` of Julia for a value that has the type already.
 function find_slot_without_winner(program::Program, call::Int)
     names = program.names
     types = get_selecting_types(names, call)
@@ -1129,7 +1210,7 @@ function find_slot_without_winner(program::Program, call::Int)
     asked = Int[]
     for index in 1:length(methods)
         for later in (index + 1):length(methods)
-            if find_apart_place(chains[index], chains[later]) != 0
+            if find_apart_place(chains[index], chains[later]) != 0 || is_same_type_convert(names, methods[index]) || is_same_type_convert(names, methods[later])
                 continue                     # no value has a type below both, so the two have no list
             elseif wins_against(program, signatures[index], signatures[later]) == wins_against(program, signatures[later], signatures[index])
                 for list in list_meet_lists(program, types, method_types[index], method_types[later])
@@ -1238,7 +1319,7 @@ function compute_select_result_type(program::Program, slot::Int)
     gives_value = joined != NAME_NOTHING
     if tree != 0
         text = ask_tree_result(program, call, tree)
-        if program.needed != 0 || text == "" || is_call_error(text)
+        if program.worker.needed != 0 || text == "" || is_call_error(text)
             return text
         end
         joined = join_results(program, joined, get_number!(names, text))
@@ -1246,7 +1327,7 @@ function compute_select_result_type(program::Program, slot::Int)
     equality = find_called_equality(program, call)
     if equality != 0
         text = ask(program, ASK_RESULT_TYPE, equality)
-        if program.needed != 0 || text == "" || is_call_error(text)
+        if program.worker.needed != 0 || text == "" || is_call_error(text)
             return text
         elseif text == get_text(names, NAME_NOTHING)
             return make_call_error([combine_texts(["`isequal` needs the value of ", get_text(names, get_inner_slot(names, equality)), ", and a method of `==` can come back without one"])])
@@ -1258,7 +1339,7 @@ function compute_select_result_type(program::Program, slot::Int)
     errors = String[]
     for method in find_possible_codes(program, call)
         text = ask(program, ASK_RESULT_TYPE, method)
-        if program.needed != 0 || text == "" || text == NO_FUNCTION
+        if program.worker.needed != 0 || text == "" || text == NO_FUNCTION
             return ""
         elseif is_call_error(text)
             push!(errors, get_call_error(text))

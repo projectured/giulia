@@ -1,6 +1,9 @@
 # The names of files and folders, with the functions and the results of Julia on Linux. A `/` stands between the parts of a name. These functions read only
 # the text of a name, and no file.
 
+# What stands between the parts of a name. Julia has it as `Base.Filesystem.path_separator`.
+const path_separator₈₉₀₇ = "/"
+
 # Whether the byte at a place of a name is a `/`.
 function has_separator_at₆₇₅₈(path::S, place::Int)::Bool where {S<:AbstractString}
     return codeunit(path, place) == UInt8(47)

@@ -96,6 +96,9 @@ old address there would keep a dead value alive.
    address, because `pop!` clears the place of an address, as Julia does. So a value that left its array can become free. After `popfirst!`, the array starts at a
    later element of its block, and the search finds the start of the block from the number before this element
    ([An array that drops its first elements](#an-array-that-drops-its-first-elements)).
+   The bytes of a value are mostly not in the cache of the processor. So the search asks for the first 128 bytes of the next 32 values, and follows the
+   one that waited for the longest time (`take_work`,
+   [decision 282](../../design/architecture-decisions.md#282-a-search-fetches-the-next-values-before-it-follows-them)).
 3. It puts `nothing` into each marked weak reference whose value has no mark ([Weak references](#weak-references)).
 4. It frees each page without a marked value. A large value frees all its pages.
 5. It moves the values of each nearly empty page, with less than half of its bytes alive, into free pages, one after the other. The 8 bytes before an
@@ -107,6 +110,9 @@ old address there would keep a dead value alive.
    The search reads which parts are shared from `/proc/self/pagemap`. The page of zeros of the
    kernel, which it maps where the run read memory that it never wrote, does not count
    ([decision 97](../../design/architecture-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)).
+   Only a new copy can make a page shared that was not. So the search reads all pages only when the process made a copy, or became one, since the last search. Else it reads
+   only the pages that were shared then, and a process without copies reads nothing (`find_shared_pages`). The C library tells the machine of each copy that it makes, and the
+   holder of the server, which asks the system directly, calls `note_copy`.
    A page moves only when its values fit into free memory, and a large value never moves.
    The last search before a run stops chooses its pages in another way ([The last search](#the-last-search)).
 6. It corrects each pointer of each marked value, and the elements of each array, to the new address. It writes only where a pointer changes. Then it
@@ -123,6 +129,33 @@ The marks are one bit for each 8 bytes of the region, beside it. A walk over the
 behind them, so a run uses only what it writes ([decision 91](../../design/architecture-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
 [decision 92](../../design/architecture-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page)).
 
+The time limit of a run does not stop a search in the middle, because a run ends only at a check ([the run of a function](runtime.md#the-run-of-a-function)). An instance without a backup keeps its memory after a stop, and a half search would leave marks without their values and
+pointers to old addresses.
+
+A search clears the stack below its first function, because an old address there would keep a dead value alive. The frame of that function itself is not clear. So it holds only words that the function fills: no struct that the system
+fills in part, such as a set of signals, and no single byte. [MemorySearchTest.jl](../../../test/MemorySearchTest.jl) leaves old addresses on the stack and counts the values that live after a search.
+
+### The threads of a search
+
+A search stops the program, so each millisecond of it counts. A long search shares its two long steps between threads: the marks (step 2) and the corrections (step 6).
+
+- **One thread marks the first 4 MB alone** (`ALONE_SIZE`), because the other threads need about this time to start. Only when more values live, the search starts helpers (`follow_with_helpers`). So a search of a small program never starts a thread.
+- **How many:** at most 8 threads with that of the run, and at most the processors that the process can use (`find_most_threads`). A person can set another limit with the variable `GIULIA_SEARCH_THREADS` or the option `--search-threads`.
+- **Fewer when other programs work:** no file of the system says how many processors are free for this process, because other processes can have the same ones. So each shared step measures it: a thread of a step always has work or looks for some, so it waits only for a processor.
+  The next step has as many threads as processors worked for this one, and one more when no thread waited (`propose_threads`). A search on one thread measures nothing, so after 8 of them, one search tries a helper (`find_thread_count`).
+- **The marks.** Each thread has a list of its own. When another thread has no work, it takes up to 128 values from the shared place of this one (`offer_work`, `take_shared_work`). The mark of a value is one atomic operation, so exactly one thread follows the value.
+  A block with more than 1,024 elements is divided into halves for two threads. The marks are complete when all threads look for work at the same time.
+- **The corrections.** Each thread takes groups of 16 pages from one counter. A pointer lies in exactly one page, so no two threads write the same place.
+- **The rest stays on one thread:** the words of the stack, the shared pages, the free pages and the moves. The new address of a value depends only on the order of the moves. So a search gives the same memory with each number of threads.
+- **A helper lives only during a shared step.** So a copy of the process never misses a thread, and a program that waits has none. A helper blocks all signals, so the time limit and Ctrl-C come to the thread of the run. When the system gives no thread or no memory for a list, the search
+  goes on with fewer.
+- **The time limit of a run** counts the time of the thread of the run, and not that of the helpers.
+
+One long chain of values, such as a linked list, has only one value to follow at each time, so the other threads can not help with it.
+
+With `GIULIA_CHECK_MEMORY` and two threads or more, each search marks again on one thread and compares the marks, the pages and the count of the values. [SearchThreadsTest.jl](../../../test/SearchThreadsTest.jl) compares the places of random values after searches with
+1, 2, 3 and 8 threads, and runs the search with the check of the C compiler for two threads that use one place of the memory without an order. The comparison `memory` has a setting with three threads.
+
 ### The last search
 
 A large value needs free pages in a row, and a normal search can leave the free pages apart. So when the run has no row that is long enough, one more search starts before the run stops. This search empties one row for the value
@@ -135,6 +168,29 @@ after:   | free           | b b b . | L L L L | c c . . | a a . . | d d . . |   
 
 A row has no large value, and no page that can not move. The run stops only when no row has a cost that the free pages can pay. A run that does not come to this point pays nothing
 ([decision 277](../../design/architecture-decisions.md#277-the-last-search-before-a-run-stops-empties-a-row-of-pages)).
+
+## The values of the constants
+
+The value of a [computed constant](../compiler/language.md#constants) lies outside of the region, in memory that belongs to the constants alone
+([ConstantValue.h](../../../runtime/ConstantValue.h)). Its computation makes it in the region as each other value. At the end, the run process copies all that the value reaches:
+
+- **The copies lie one after the other,** in the order of the computations. An array gets a block with the room of its elements, so each growth of it is a write into the array. Before the copies of a
+  constant, an entry has its slot and the end of its copies, so an address says which constant it belongs to.
+- **A copy needs no list of its own.** Each 8 bytes of the region have a place with the number of the copy of the value that starts there. The places lie in the memory that a search uses for its open
+  work. The run process then walks through the new copies and copies what they point to.
+- **The constants of a program can take a quarter of the memory of the run.** The run then ends at its memory limit. A program without constants reserves only the list of their addresses, with 8 bytes
+  for each slot of the program.
+- **The memory is read-only after the copy.** A write into it is a fault of the processor. The signal handler finds the constant of the address and ends the run. So a write costs no test in the code,
+  and the run finds it at each safety level.
+- **A search reads no constant,** because no copy has a pointer into the region. A program with large tables in constants has no longer searches.
+- **A part of another constant and a symbol** stay where they are, so `const FIRST_BOX = BOXES[1]` is the same object as the element.
+- **`objectid`** of a constant that can change writes its number into the word before the value. This is no change of the constant, so the run process opens the page for this write.
+- **A task that did not end** can not be a part of a value, because its stack is no value that a copy can hold. The run ends with a reason that names the constant.
+
+The time limit can end a run in the middle of a copy. The pages of this copy are not read-only then, and an instance without a backup goes on. So the start of each run closes the pages that are open.
+The next copy starts at the end of the last complete constant.
+
+A copy of the process, such as the backup of an instance, has the constants too. A process that runs a test forgets them before the next test, so each test computes the constants that it uses.
 
 ## An array that drops its first elements
 
@@ -177,7 +233,7 @@ treats this field in its own way ([decision 49](../../design/architecture-decisi
   `WeakRef` names this box. In Julia, some of these values stay. So a weak reference is useful only for a value that can change, a text or an array.
 - **A shared page:** a correction of a `WeakRef` would write into 4 KB that a copy of the process shares. So the page of its value does not move, as for each
   other pointer there. A `WeakRef` that becomes empty writes into its page.
-- **The result of a test:** the run process notes that a search made a `WeakRef` empty, and the store then keeps no result of the test
+- **The result of a test:** the run process notes that a search made a `WeakRef` empty, and the result of the test can then be old
   ([runtime.md](runtime.md#the-run-of-a-test)).
 - **The fact "the same result each time"** is a no for a method that reads the value of a `WeakRef`, because the place of a search in the run decides what the read gives. It is unknown for a method
   with a use such as `item.value` of a value of an open type, which only can be a `WeakRef`, so this method can declare `same_result`. A run at the safety level 2 ends at such a read in a method that declares `same_result`
@@ -193,6 +249,7 @@ treats this field in its own way ([decision 49](../../design/architecture-decisi
 | --- | --- |
 | `GIULIA_SEARCH_EACH=100` | A search after each 100 values, or after as many values as were alive after the last search when this is more. `end` of the machine is then `next`, so each value comes through `allocate`. |
 | `GIULIA_MOVE_ALL` | Each search moves the values of each page that can move, also of a page that is not nearly empty. |
+| `GIULIA_SEARCH_THREADS=n` | The largest number of the threads of a search ([The threads of a search](#the-threads-of-a-search)). With another setting of this table for the start of a search, helpers start at the first value, and without the variable never. |
 | `GIULIA_CHECK_MEMORY` | A free page gets the byte `0xdb` in each place, so a read of it shows. After each call that ends with a result, a check walks through each value that can live: each value of a page that got values after the last search, and each marked value of another page. Each value needs a description that fits it, each array a block that fits it, and each pointer into the pages must name a value that can live. |
 
 `GIULIA_SEARCH_EACH_CHECKS=n` starts a search at each n-th check of the code, or after as many checks as values were alive after the last search
@@ -207,10 +264,10 @@ A search stops the program while it runs, and nothing outside of the process can
 line to this file at its end:
 
 ```
-searches 14 longest_ns 1873201
+searches 14 longest_ns 1873201 threads 8
 ```
 
-The line has the count of the searches of the process, without those that gave up, and the time of the longest one of all. The time goes from the start of `search_memory` to its end. The
+The line has the count of the searches of the process, without those that gave up, the time of the longest one of all, and the largest number of the threads of one search. The time goes from the start of `search_memory` to its end. The
 output, the error output and the exit code stay as they are, and a run that breaks writes the line too. When the process can not write the file, it
 says so on the error output. A program that starts another executable gives it the variable, so the file then has a line for each of them. Without the
 variable, the process reads no clock and writes nothing. The group `programs` of [run-measures.jl](../../../test/run-measures.jl) reads the report for

@@ -196,3 +196,23 @@ function rsplit₈₈₁₃(text::S, separator::Char; limit::Int = 0,
     end
     return reverse!(parts)
 end
+
+# A text as it stands between the quotes of a program, but a `$` stays as it is.
+function escape_string₈₉₃₅(text::S)::String where {S<:AbstractString}
+    written = repr(String(text))
+    output = IOBuffer()
+    place = 2
+    while place < ncodeunits(written)
+        byte = codeunit(written, place)
+        if byte == UInt8(92)
+            place = place + 1
+            if codeunit(written, place) != UInt8(36)
+                write(output, byte)
+            end
+            byte = codeunit(written, place)
+        end
+        write(output, byte)
+        place = place + 1
+    end
+    return String(take!(output))
+end

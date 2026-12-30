@@ -241,17 +241,49 @@ const MANY_TYPES = """
     @test find_call_differences(MANY_TYPES, ["count_right_types($start)" for start in 1:3]) == []
 end
 
+# Each `Link{T}` needs the type `Link{Pack{T}}` for its field, so the work on it has no end in the run process. The stack of stock Julia gets full there too, and Julia then gives the length 0 with a
+# warning.
+const ENDLESS_TYPE = """
+    struct Pack{T}
+        value::T
+    end
+    struct Link{T}
+        value::T
+        next::Union{Nothing,Link{Pack{T}}}
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    function count_links(value::T)::Int where {T}
+        return length(Link{T}[])
+    end
+    function describe()::String
+        try
+            return string(count_links(hide('a'))::Int)
+        catch exception
+            return string(exception)
+        end
+    end
+    """
+
+@testset "a full stack in the work on a new type leaves no half made type for the next call" begin
+    text, runs = make_call_program(ENDLESS_TYPE, ["string(describe(), \" \", describe())"])
+    @test only(run_calls(compile_program(text), runs)).text == "StackOverflowError() StackOverflowError()"
+end
+
 @testset "a wrong type in the braces of `new` is an error" begin
     form = "write each type in the braces of `new` as a type or as `typeof` of a variable, as in `new{T, typeof(value)}(value)`"
     limited_box = "struct Box{T<:Item}\n value::T\n function Box(value)\n return new{typeof(value)}(value)\n end\nend"
     make_text(call) = "struct Box{T}\n value::T\n function Box(value)\n return $call\n end\nend"
-    for (call, message) in ("new{typeof(1)}(value)" => form, "new{typeof(other)}(value)" => form, "new{typeof(value, value)}(value)" => form, "new{string(value)}(value)" => form,
+    for (call, message) in ("new{typeof(1)}(value)" => form, "new{typeof(value, value)}(value)" => form, "new{string(value)}(value)" => form,
                             "new{typeof(value)}(value; size = 1)" => "`new` takes no keyword",
                             "Box{typeof(value)}(value)" => "only `new` takes `typeof` of a variable in its braces, as in `new{typeof(value)}(value)`")
         reading = CompilerInJulia.read_definitions(make_text(call), CompilerInJulia.make_names())
         @test (call, [last(split(text, "`: "; limit = 2)) for text in unique(reading.error_messages)]) == (call, [message])
     end
     @test unique(last.(find_errors(ask_about(make_text("new{typeof(value),Int}(value)"))))) == ["Box takes 1 type in its braces, and not 2"]
+    # Without a variable of the name, `typeof(other)` is the type of a function.
+    @test unique(last.(find_errors(ask_about(make_text("new{typeof(other)}(value)"))))) == ["there is no function other"]
     # For a type that only the run knows, the run looks at the limit.
     text = "abstract type Item end\nstruct Label <: Item\n size::Int\nend\n$limited_box\nfunction run(value)\n return string(typeof(Box(value)))\nend\nfunction hide(value::Any)::Any\n return value\nend\n"
     @test find_call_differences(text, ["run(Label(1))", "run(hide(Label(1)))"]) == []

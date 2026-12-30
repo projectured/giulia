@@ -56,7 +56,7 @@ struct Fault
 end
 
 const START_TIME = time()
-const FOLDER = mktempdir()
+const FOLDER = make_process_folder()
 const PROJECT = dirname(@__DIR__)
 
 # Random faults in the functions of the compiler.
@@ -119,6 +119,7 @@ const COMPILER_PARTS = [
                      ["TestProgramTest", "NamesTest", "PrinterTest", "ReaderComparisonTest"]),
     "the type parameters" => (["TypeParameter", "Val", "BracesType", "TypeMatch", "GeneralCheck", "Stop", "ExactMessage"], ["TestProgramTest", "BinderTest", "StopTest"]),
     "the printer" => (["Printer", "ShownText", "SavedText"], ["SaveTest", "TestProgramTest", "PrinterTest", "QueryTest"]),
+    "the macros" => (["Macro"], ["ReaderProgramTest", "ReaderComparisonTest"]),
     "the things and the edits" => (["Thing", "Binder", "Edit", "Use", "Place", "WholeText", "Field"], ["StoreTest", "WholeTextTest", "TestProgramTest", "BinderTest"]),
     "the merge and the load" => (["Merge", "Load"], ["LoadTest", "MergeTest"]),
     "the queries and the requests" => (["Query", "NumberMap", "Request"], ["TestProgramTest", "RequestTest", "QueryTest", "InstanceTest"]),
@@ -127,16 +128,16 @@ const COMPILER_PARTS = [
     "the names of the fields" => (["FieldName", "FieldNumber"], ["TestProgramTest", "FieldNameTest", "FieldNumberTest", "OpenFieldTest", "NamedTupleTest"]),
     "the own properties" => (["OwnProperty", "OpenProperty"], ["TestProgramTest", "OwnPropertyTest", "PropertyTest", "OpenFieldTest"]),
     "the questions about types" => (["TypeQuestion"], ["TypeQuestionTest", "TypeQuestionServerTest"]),
-    "the closures" => (["Closure", "ClosureCheck"], ["TestProgramTest", "ClosureTest", "DefaultClosureTest"]),
-    "the scoped values" => (["ScopedValue"], ["TestProgramTest", "ScopedValueTest"]),
-    "the constants with a struct" => (["Constant"], ["TestProgramTest", "StructConstantTest"]),
+    "the closures" => (["Closure", "ClosureCheck"], ["TestProgramTest", "ClosureTest", "DefaultClosureTest", "ClosureFieldTest"]),
+    "the scoped values" => (["ScopedValue", "ComputedConstant"], ["TestProgramTest", "ScopedValueTest", "ComputedConstantTest"]),
+    "the values of places" => (["PlacedValue"], ["TestProgramTest", "ConvertTest", "ConvertPlaceTest"]),
     "the commands" => (["Command"], ["TestProgramTest", "CommandTest"]),
     "the tasks" => (["Task"], ["TestProgramTest", "TaskTest"]),
     "the random numbers" => (["Random"], ["TestProgramTest", "RandomTest", "TestRunTest"]),
     "the files" => (["File"], ["TestProgramTest", "FileTest"]),
     "the tuples" => (["Tuple", "NamedTuple", "TupleCheck", "ListCall", "LlvmTuple"], ["TestProgramTest", "TupleTest", "NamedTupleTest", "PairTest"]),
     "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "StructCondition", "PrecompileLine", "StructStep", "Cycle", "Bound", "Description", "EmptyStore", "NoStore"], ["TestProgramTest", "CheckedProgramTest", "KeptAnswerTest", "KeptBoundTest", "QuestionTest", "MergeTest"]),
-    "the machine code" => (["Layout", "SelectionCode", "MadeType", "OpenOperation", "LlvmText", "StructCheck", "LlvmHelper", "LlvmOperation", "CodeText"], ["TestProgramTest", "CodeTest", "StructCheckTest", "TextLengthTest", "OpenArrayTest", "TestRunTest", "LanguageTest"])]
+    "the machine code" => (["Layout", "SelectionCode", "MadeType", "ArrayType", "OpenOperation", "LlvmText", "StructCheck", "LlvmHelper", "LlvmOperation", "CodeText"], ["TestProgramTest", "CodeTest", "StructCheckTest", "TextLengthTest", "OpenArrayTest", "TestRunTest", "LanguageTest"])]
 
 "The functions in some files of the compiler."
 function find_names(files)

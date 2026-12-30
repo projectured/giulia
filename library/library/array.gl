@@ -14,15 +14,27 @@ function Base.in(item::X, items::A)::Bool where {X, A<:AbstractVector}
     return false
 end
 
-# Remove the last items, so that `count` items stay. Julia also makes an array longer, with items that have no value. This is an error here.
+# Give the array `count` items. An array whose items are only bits, such as numbers, can become longer, and a new place has the value 0 there, where Julia gives any bits.
 function resize!₆₈₇₀(items::Vector{T}, count::Int) where {T}
     if count < 0
         throw(ArgumentError("new length must be ≥ 0"))
     elseif count > length(items)
-        error("`resize!` can not make an array longer yet; write `push!` for each new item")
+        if !isbitstype(T)
+            error("`resize!` can not make an array longer yet when its items are more than bits; write `push!` for each new item")
+        end
+        return append!(items, Vector{T}(undef, count - length(items)))
     end
     while length(items) > count
-        pop!(items)
+        try
+            while length(items) > count
+                pop!(items)
+            end
+        catch exception
+            if !(exception isa UndefRefError)
+                rethrow()
+            end
+            fill_last_place!(items)          # `pop!` reads the item, and the last place has none
+        end
     end
     return items
 end
@@ -46,6 +58,20 @@ function append!₇₁₇₄(items::Vector{T}, others::Tuple)::Vector{T} where {
         push!(converted, other)
     end
     return append!(items, converted)
+end
+
+# A number and a character are a collection with one item, as in Julia.
+function append!₇₁₇₄(items::Vector{T}, other::N)::Vector{T} where {T, N<:Union{Char,Number}}
+    push!(items, other)
+    return items
+end
+
+# Each other collection that a loop takes, such as a set, a text or an own type with `iterate`. When an item does not fit, the items before it stay in the array, as in Julia.
+function append!₇₁₇₄(items::Vector{T}, others::A)::Vector{T} where {T, A}
+    for other in others
+        push!(items, other)
+    end
+    return items
 end
 
 function first₇₁₇₅(items::A)::T where {T, A<:AbstractVector{T}}
@@ -100,6 +126,50 @@ function pushfirst!₇₁₇₈(items::Vector{T}, item::S)::Vector{T} where {T, 
     end
     items[1] = first
     return items
+end
+
+function pushfirst!₇₁₇₈(items::Vector{T}, first, second, rest...)::Vector{T} where {T}
+    return prepend!(items, (first, second, rest...))
+end
+
+# Put the items of another collection before the first one, in their order. An item that does not fit throws, and the items before it then stand in the array from the last one to the first one, as in Julia.
+function prepend!₈₉₉₉(items::Vector{T}, others::A)::Vector{T} where {T, A}
+    added = T[]
+    try
+        append!(added, others)
+    catch
+        put_first!(items, reverse(added))
+        rethrow()
+    end
+    return put_first!(items, added)
+end
+
+# An item of another type than `T` throws before the array changes, as in Julia.
+function prepend!₈₉₉₉(items::Vector{T}, others::Tuple)::Vector{T} where {T}
+    return put_first!(items, append!(T[], others))
+end
+
+# Each other item moves one time, by the count of the new items.
+function put_first!₉₀₀₀(items::Vector{T}, added::Vector{T})::Vector{T} where {T}
+    count = length(added)
+    old_count = length(items)
+    append!(items, added)
+    for place in old_count:-1:1
+        items[place + count] = items[place]
+    end
+    for place in 1:count
+        items[place] = added[place]
+    end
+    return items
+end
+
+# The items of more than one collection, one collection after the other.
+function prepend!₈₉₉₉(items::Vector{T}, first, second, rest...)::Vector{T} where {T}
+    for place in length(rest):-1:1
+        prepend!(items, rest[place])
+    end
+    prepend!(items, second)
+    return prepend!(items, first)
 end
 
 # Whether the array has a value at a place. A new array of the size `count` starts with places without one.
@@ -429,4 +499,42 @@ function invperm₈₇₆₂(places::A)::Vector{Int} where {A<:AbstractVector{In
         result[place] = index
     end
     return result
+end
+
+# The items of another list as an array of a type. `push!` changes each item, as `convert` of Julia does.
+function Base.convert(::Type{Vector{T}}, items::A)::Vector{T} where {T, A<:AbstractVector}
+    converted = T[]
+    for item in items
+        push!(converted, item)
+    end
+    return converted
+end
+
+# A written call with an array of the same type gives this array.
+function Base.convert(::Type{Vector{T}}, items::Vector{T})::Vector{T} where {T}
+    return items
+end
+
+# A place for each list of a type gets a `Vector`, also from a range.
+function Base.convert(::Type{AbstractVector{T}}, items::A)::Vector{T} where {T, A<:AbstractVector}
+    return convert(Vector{T}, items)
+end
+
+function Base.convert(::Type{AbstractVector{T}}, items::A)::A where {T, A<:AbstractVector{T}}
+    return items
+end
+
+# Give the last place of the array a value that the array can have: `nothing`, or the first item that is there.
+function fill_last_place!₉₄₄₉(items::Vector{T}) where {T}
+    if Nothing <: T
+        filler::Any = nothing
+        items[length(items)] = filler
+        return nothing
+    end
+    place = 1
+    while place < length(items) && !isassigned(items, place)
+        place = place + 1
+    end
+    items[length(items)] = items[place]
+    return nothing
 end

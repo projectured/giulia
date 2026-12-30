@@ -92,6 +92,8 @@ function is_subtype(program::Program, type::Int, other::Int)::Bool
         return other == NAME_FUNCTION_TYPE
     elseif is_plain_type(type) && !is_language_supertype(other) || is_type_value(names, type)
         return false
+    elseif type == NAME_ANY_TYPE
+        return other == NAME_TYPE_TYPE           # In Julia, each of the two is below the other one.
     end
     above = find_type_above(program, fill_open_parts(program, type), get_type_name(names, other))
     return above != 0 && fits_type_parts(program, above, other)
@@ -116,6 +118,15 @@ function find_placed_type(program::Program, found::Int, type::Int)
         return needed
     end
     return 0
+end
+
+# The type that a value needs in a place of a type, as `convert` of Julia says: a union without `Nothing`, or the type itself.
+function get_needed_type(names::TextTable, type::Int)
+    members = get_member_types(names, type)
+    if length(members) < 2 || !has_number(members, NAME_NOTHING_TYPE)
+        return type
+    end
+    return make_union_type(names, remove_member(members, NAME_NOTHING_TYPE))
 end
 
 # Whether a place of a type takes a value of the type `found`, which can change there.
@@ -145,7 +156,7 @@ function fits_places(program::Program, types::Vector{Int}, field_types::Vector{I
         return false
     end
     for index in 1:length(types)
-        if !fits_place(program, types[index], field_types[index])
+        if !fits_place(program, types[index], field_types[index]) && !converts_by_method(program, types[index], field_types[index])
             return false
         end
     end
@@ -162,16 +173,22 @@ function join_types(program::Program, type::Int, other::Int)::Int
         return type
     elseif type == NAME_NOTHING_TYPE || other == NAME_NOTHING_TYPE
         return make_union_type(program.names, [type, other])
+    end
+    # `Nothing` stays beside the type of the other parts: `Vector` and `Union{Nothing,Vector{Int}}` give `Union{Nothing,Vector}`.
+    needed = get_needed_type(program.names, type)
+    other_needed = get_needed_type(program.names, other)
+    if needed != type || other_needed != other
+        joined = join_types(program, needed, other_needed)
+        if joined == 0
+            return 0
+        end
+        return make_union_type(program.names, [joined, NAME_NOTHING_TYPE])
     elseif holds_tuples(program.names, type) && holds_tuples(program.names, other)
         return join_tuple_types(program, type, other)
     end
     for above in [NAME_FUNCTION_TYPE, NAME_NAMED_TUPLE, NAME_TUPLE]
         if holds_only(program, type, above) && holds_only(program, other, above)
-            joined = [above]
-            if can_meet(program, type, NAME_NOTHING_TYPE) || can_meet(program, other, NAME_NOTHING_TYPE)
-                push!(joined, NAME_NOTHING_TYPE)
-            end
-            return make_union_type(program.names, joined)
+            return above
         end
     end
     return 0

@@ -185,7 +185,7 @@ const HIDDEN_WINNER_TEXT = "; Julia can prefer one of them, and the language doe
         function measure(shape::Union{Box, Nothing})
             return 1
         end
-        function measure(shape::Shape)
+        function measure(shape::Union{Box, Int})
             return 2
         end
         function run_other_question(text::String)
@@ -205,7 +205,7 @@ const HIDDEN_WINNER_TEXT = "; Julia can prefer one of them, and the language doe
     results = run_calls(compile_program(program), ["run_question" => "", "run_other_question" => ""])
     @test (results[1].outcome, results[1].text) == (Giulia.passed, "no")
     @test (results[2].outcome, results[2].text) ==
-          (Giulia.stopped, "the call measure(Shape) fits measure(Shape) and measure(Union{Nothing,Box}) with the types of its values, and none of them accepts fewer types" * HIDDEN_WINNER_TEXT)
+          (Giulia.stopped, "the call measure(Shape) fits measure(Union{Box,Int}) and measure(Union{Nothing,Box}) with the types of its values, and none of them accepts fewer types" * HIDDEN_WINNER_TEXT)
     @test find_differences(program, ["run_question" => ""]) == []
 end
 
@@ -252,13 +252,27 @@ end
         function add_part(first::Union{Box,Nothing}, second)
             return "a union"
         end
+        function get_sign(value::Union{Int,Nothing})
+            return "the smaller union"
+        end
+        function get_sign(value::Union{Integer,String})
+            return "the larger union"
+        end
+        function get_size(shape::Union{Box,Nothing}, count::Int)
+            return "the smaller union"
+        end
+        function get_size(shape::Union{Shape,Int}, count::Int)
+            return "the larger union"
+        end
         """
     calls = ["get_kind(hide(nothing))", "get_kind(hide(true))", "get_form(hide(nothing), 1)", "get_form(hide(Ball(1)), hide(true))", "get_label(hide(Box(1)), hide(\"a\"))",
              "get_label(hide(1), hide(1))", "add_part(hide(1), hide(\"a\"))", "add_part(hide(nothing), hide(\"a\"))",
+             # The union wins against a type that is no union and that has a member of the union below it.
+             "get_kind(hide(1))", "get_form(hide(Box(1)), 1)",
              # Julia has no winner here.
              "get_form(hide(Ball(1)), 1)", "get_label(hide(nothing), hide(1))", "add_part(hide(1), hide(1))", "add_part(hide(\"a\"), hide(\"a\"))",
              # Only Julia has one here.
-             "get_kind(hide(1))", "get_form(hide(Box(1)), 1)"]
+             "get_sign(hide(1))", "get_size(hide(Box(1)), 1)"]
     definitions = join("""
         function run_$index(text::String)
             try
@@ -773,14 +787,14 @@ end
         function find_root(text::String)
             return make_number_text(round(Int, sqrt(Float64(-get_number(text)))))
         end
-        function convert(text::String)
+        function convert_small(text::String)
             return make_number_text(Int(Int8(Float64(get_number(text)) * 100.5)))
         end
         function convert_single(text::String)
             return make_number_text(Int(Int32(Float32(get_number(text)) * 1.0f10)))
         end
         """)
-    calls = ["raise" => "\x19", "raise_single" => "\x05", "raise_whole" => "\x02", "find_root" => "\x02", "convert" => "\x03",
+    calls = ["raise" => "\x19", "raise_single" => "\x05", "raise_whole" => "\x02", "find_root" => "\x02", "convert_small" => "\x03",
              "convert_single" => "\x7f"]
     results = run_calls(program, calls)
     @test [(result.outcome, result.text) for result in results] ==
@@ -3317,7 +3331,46 @@ end
 end
 
 @testset "the comparison knows a call for which only Julia can find a winner" begin
-    reason = "the call pick(Union{Nothing,Box}) fits pick(Shape) and pick(Union{Nothing,Box}) with the types of its values, and none of them accepts fewer types"
+    reason = "the call pick(Union{Nothing,Box}) fits pick(Union{Box,Int}) and pick(Union{Nothing,Box}) with the types of its values, and none of them accepts fewer types"
     # Without the second part of the text, the run threw a `MethodError`, and Julia must throw one too.
     @test is_no_winner(reason * HIDDEN_WINNER_TEXT) && !is_no_winner(reason)
+end
+
+# The compile processes of the server count the functions that they took with the place of one file. Two copies must be at this step at the same moment to
+# get the same place, so the test takes many places.
+@testset "processes that move the place of a shared file never get the same place" begin
+    functions = join(read(joinpath(dirname(@__DIR__), path), String) for path in ("compiler/Text.gl", "compiler/TextTable.gl", "server/System.gl"))
+    program = functions * """
+        # Four copies of this process take the places of one file until its place is `count`. Return how many places all of them got.
+        function take_places(count::Int, file::Int)
+            outputs = Int[]
+            processes = Int[]
+            for index in 1:4
+                output = make_memory_file()
+                process = copy_process()
+                if process == 0
+                    taken = 0
+                    while take_file_place!(file, 1) < count
+                        taken = taken + 1
+                    end
+                    write_text(output, make_number_text(taken))
+                    end_process(0)
+                end
+                push!(outputs, output)
+                push!(processes, process)
+            end
+            texts = String[]
+            for index in 1:length(processes)
+                wait_for_process(processes[index])
+                push!(texts, read_memory_file(outputs[index]))
+            end
+            return join_texts(texts, "+")
+        end
+        function take_shared_places(text::String)
+            return take_places(3000000, make_shared_file())
+        end
+        """
+    (result,) = run_calls(compile_program(program), ["take_shared_places" => ""])
+    @test result.outcome == Giulia.passed
+    @test sum(parse.(Int, split(result.text, '+'))) == 3000000
 end

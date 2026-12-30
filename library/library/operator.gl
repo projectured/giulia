@@ -1,0 +1,84 @@
+# The operators of the parser of Julia: which names are one, and how strong each one binds.
+
+# The class of the operators of one character that is not ASCII. An entry has 5 digits for a code point and a digit for the class of the characters from there on, or `0` for no operator.
+# `test/make-character-tables.jl` writes the table from the answers of Julia.
+const OPERATOR_CLASSES₈₉₄₆ = "00056;0005700005A;0005B00005G<0005H00006G<0006H00007G<0007H0000L7<000L8000816:0081700082M:0082N0008:;<008:<0008<@4008<A?008<B4008<C?008<D4008<E0008<J4008<O0008=04008=10008=24008=50008=64008=70008=94008==0008=>4008=?0008=F4008=H0008=J4008=N0008>04008>20008>44008>50008>64008>80008>94008>:0008>;4008>A0008>B4008>C0008>D4008>E0008>J4008>N0008?04008?10008?24008?30008?D4008?E?008?F4008@00008@87008@>0008@B;008@E0008@G<008@J0008@M7008@N0008A4<008A57008A7<008A8;008A9<008A:;008A;0008AG7008AH;008AI0008AJ7008AL0008AM7008AO0008B0<008B17008B?;008B@7008BD1008BF7008D<0008D=<008D>;008D?7008DC<008DD;008DG<008DL7008DM0008DN;008E0<008E27008E40008E97008E:0008E<7008E=0008E>7008E?0008E@7008EH0008EK;008EL<008EM;008EN0008F4<008F80008F9<008F=7008F>;008F?<008F@7008FB<008FC;008FD0008FE7008G>:008GB7008H00008IO<008J00009=G<009=H0009N27009N30009N7;009N87009N:0009NA<009NB7009NC0009NE<009NH0009O@?009OB0009OE4009OH0009OI400:00000:80400:88?00:8<400:8B?00:8D400:8I000:8M400:91000::4400::9?00:::400::<?00::>400::??00::@400::A?00::B400::D?00::F400::H?00::J400::L?00::N400:;0?00:;2400:;3?00:;4400:;5?00:;6400:;>?00:;@400:;A000:;G400:;H000:;J400:;K000:=G700:=H<00:=I000:=L<00:=M000:=N<00:>0700:>2000:?1700:?2000:?3700:?6000:?D400:?E000:?F<00:?H000:?J;00:?L000:@7<00:@8;00:@9000:@M<00:@N000:@O<00:A0000:A2;00:A?000:A@<00:AI;00:AK<00:AN000:B0<00:B1;00:B3<00:B5;00:B6000:B:;00:B;<00:B<;00:B=<00:B?;00:BA<00:BB;00:BC<00:BD;00:BE<00:BF;00:BH<00:BI000:BJ<00:BK;00:BL<00:BM;00:BN<00:C1;00:C4000:C6700:C8000:C:700:CD100:CE700:FJ000:FK<00:FL000:G:700:G<000:GG700:GK000:I@400:J5000:J7400:J=001OO9401OO:?01OO;401OO<?01OO=003N5B403N5C0"
+
+# The other operators from the weakest class to the strongest one.
+function list_operators₈₉₄₇()::Vector{String}
+    return [" = += +%= -= -%= −%= *= *%= /= //= \\= ^= ÷= %= <<= >>= >>>= |= &= ⊻= ~ := \$= ",
+            " => ", " ? ", " --> <-- <--> ", " || ", " && ",
+            " in isa > < >= <= == === != !== <: >: ", " <| ", " |> ", " : .. ",
+            " \$ + +% - -% | ++ ", " * *% / % & \\ ", " // ", " << >> >>> ", " ^ ", " :: ", " . "]
+end
+
+# Whether a character can stand behind an operator, as the one in `+₁`. `×` makes an operator only with such a character.
+function is_operator_suffix₈₉₄₈(character::Char)::Bool
+    return startswith(repr(Symbol(string('×', character))), ':')
+end
+
+# Whether a name is an operator: the text of a symbol starts with `:` for a name and for an operator. `'` and the characters that can stand behind it are one too.
+function isoperator₈₉₄₉(name::String)::Bool
+    if !startswith(name, '\'')
+        return startswith(repr(Symbol(name)), ':') && !isidentifier(name)
+    end
+    for index in eachindex(name)
+        if index > 1 && !is_operator_suffix(name[index])
+            return false
+        end
+    end
+    return true
+end
+
+function isoperator₈₉₄₉(name::Symbol)::Bool
+    return isoperator(string(name))
+end
+
+function isoperator₈₉₄₉(name::S)::Bool where {S<:AbstractString}
+    return isoperator(String(name))
+end
+
+# The class of an operator without the characters that can stand behind it, or 0.
+function find_operator_class₈₉₅₀(name::String)::Int
+    if name == "" || occursin(' ', name)
+        return 0
+    elseif length(name) == 1 && name[1] > Char(127)
+        place = 6 * find_table_entry(OPERATOR_CLASSES, 6, get_code_point(name[1]))
+        if place == 0
+            return 0
+        end
+        return Int(codeunit(OPERATOR_CLASSES, place)) - 48
+    end
+    word = string(" ", name, " ")
+    operators = list_operators()
+    for class in 1:length(operators)
+        if occursin(word, operators[class])
+            return class
+        end
+    end
+    if !startswith(name, '.') || startswith(name, "..")
+        return 0
+    end
+    # An operator with a `.` before it has the class of the operator, but some have no such form.
+    rest = String(SubString(name, 2))
+    if occursin(string(" ", rest, " "), " := \$= ? in isa : .. \$ :: ")
+        return 0
+    end
+    return find_operator_class(rest)
+end
+
+# How strong an operator binds: 1 for the weakest ones, such as `=`, and 0 for a name that joins no two values.
+function operator_precedence₈₉₅₁(name::Symbol)::Int
+    text = string(name)
+    for index in eachindex(text)
+        if index > 1 && is_operator_suffix(text[index])
+            text = String(SubString(text, 1, prevind(text, index)))
+            class = find_operator_class(text)
+            if class in [1, 3, 5, 6, 10, 16, 17] || text in ["<:", ">:", "in", "isa", "\$"]
+                return 0
+            end
+            return class
+        end
+    end
+    return find_operator_class(text)
+end

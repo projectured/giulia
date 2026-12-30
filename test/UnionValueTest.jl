@@ -121,19 +121,17 @@ const UNION_NAMES = ["Union{Nothing,Int}", "Union{Int,Nothing}", "Maybe", "Union
                     "Kinds(Maybe, Maybe)", "Kinds(hide(Maybe), hide(Int)).type === Maybe", "catch_call(() -> Kinds(hide(Int), Int))", "catch_call(() -> DataType[hide(Maybe)])",
                     "fieldtype(Sheet, :label)", "fieldtype(hide(Sheet)::Type, :label)", "typeof(fieldtype(Sheet, :label))", "typeof(fieldtype(hide(Sheet)::Type, :label))",
                     "hasfield(Maybe, :value)", "hasfield(hide(Maybe)::Type, :value)", "catch_call(() -> fieldcount(hide(Maybe)::Type))", "get_type(true)", "get_type(false)", "typeof(get_type(true))",
-                    "Union <: Type", "Union <: DataType", "typeof(Union)", "Maybe <: Union{Nothing,Integer}", "Int <: Maybe", "typeof(Box(Maybe))", "typeof((Maybe, 1))", "Box{Union}(Maybe)"])
+                    "Union <: Type", "Union <: DataType", "typeof(Union)", "supertype(Union)", "supertype(hide(Union)::Type)", "Maybe <: Union{Nothing,Integer}", "Int <: Maybe", "typeof(Box(Maybe))", "typeof((Maybe, 1))", "Box{Union}(Maybe)"])
     @test find_call_differences(UNION_VALUES, ["string($call)" for call in calls]) == []
 end
 
 @testset "the text names a union where the language has no answer" begin
     refusals = ["return nameof(Union{Int,String})" => "`nameof` takes no union, as in Julia",
                 "return supertype(Union{Int,String})" => "`supertype` takes no union, as in Julia",
-                "return supertype(Union)" => "`supertype` takes no Union, because the type above it in Julia is `Type`, which is no value in the language",
                 "return Union{Int,Box{<:Item}}" => "the type Union{Box{<:Item},Int} as a value" * Compiler.NOT_CHECKED_YET,
                 "return Union{Label,Item}" => "write Item in place of Union{Item,Label} as a value, because Label is below Item",
                 "return Tuple{Union{Item,Label},Int}" => "write Item in place of Union{Item,Label} in braces, because Label is below Item",
                 "return Union{Int,Integer}" => "write Integer in place of Union{Int,Integer} as a value, because Int is below Integer",
-                "return [Union{Int,String}, Int]" => "this array needs Union, Int gives DataType",
                 "return DataType[Union{Int,String}]" => "this array needs DataType, Union{Int,String} gives Union"]
     found = [body => [last(error) for error in find_errors(ask_about("$(UNION_VALUES)function run(text::String)\n$body\nend\n"))] for (body, _) in refusals]
     @test found == [body => [message] for (body, message) in refusals]
@@ -144,7 +142,6 @@ end
 @testset "the run ends where the language has no answer for a union" begin
     ends = ["nameof(hide(Maybe)::Type)" => "`nameof` takes no union, as in Julia",
             "supertype(hide(Maybe)::Type)" => "`supertype` takes no union, as in Julia",
-            "supertype(hide(Union)::Type)" => "`supertype` takes no Union, because the type above it in Julia is `Type`, which is no value in the language",
             "add_item(hide(Label))" => "the type Union{Item, Label}, where Julia leaves out a type that is below another one, is not in the language yet"]
     text, runs = make_call_program(UNION_VALUES, ["string($(first(pair)))" for pair in ends])
     results = run_calls(compile_program(text), runs)

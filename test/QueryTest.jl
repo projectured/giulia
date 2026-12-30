@@ -127,6 +127,13 @@ end
             ask("rename", "main", "compute_price", "find_price")
             @test contains(ask("uses", "main", "find_price(Int)"), "return invoke(find_price, Tuple{Int}, 3)")
             ask("rename", "main", "find_price", "compute_price")
+            # A line `precompile` calls the method for its types, as `show` says. This holds for a function of the language too.
+            ask("set", "main"; input = "precompile(compute_price, (Int,))\nfunction Base.length(order::Order)\n return order.count\nend\nprecompile(length, (Order,))")
+            @test find_users("compute_price(Int)") == ["guess()", "precompile(compute_price, Int)", "compute_price(Order)", "test_income()"]
+            @test find_users("compute_price(Order)") == ["compute_income(Shop)"]
+            @test contains(ask("show", "main", "compute_price(Int)"), "\"precompile(compute_price, Int)\"")
+            @test ask("uses", "main", "length(Order)") == """{"uses": [{"thing": "length(Order)", "definitions": [{"slot": "precompile(length, Order)", "lines": ["precompile(length, (Order,))"]}]}]}"""
+            foreach(slot -> ask("delete", "main", slot), ("precompile(compute_price, Int)", "precompile(length, Order)", "length(Order)"))
             # A deleted thing has uses, and more than one thing can have a name.
             number = match(r"PRICE[₀-₉]+", ask("delete", "main", "PRICE")).match
             @test hide_numbers(ask("uses", "main", number)) == """{"uses": [{"thing": "PRICEₙ", "definitions": [{"slot": "compute_price(Int)", "lines": ["return count * PRICEₙ"]}]}]}"""
@@ -136,6 +143,36 @@ end
                 """{"uses": [{"thing": "Orderₙ", "definitions": [{"slot": "make_test_shop()", "lines": ["return Orderₙ([Orderₙ(compute_number_of_the_day(1000000), true),", """,
                 """"Orderₙ(compute_number_of_the_day(2000000), false)], 2)"]}]}, {"thing": "Orderₙ", "definitions": [{"slot": "make_test_shop()", """,
                 """"lines": ["return Orderₙ([Orderₙ(compute_number_of_the_day(1000000), true),\\n               Orderₙ(compute_number_of_the_day(2000000), false)], 2)"]}]}]}""")
+        end
+    end
+
+    @testset "a definition with an error does not hide the line behind it" begin
+        # The structs with errors stop the first check of `count_first(Int)`, so nobody asked for the result type of `find_nothing` before the query does. The line stands behind it.
+        program = """
+            struct Box
+                size::Union{Unknown,Int}
+            end
+            struct Loop <: Loop
+            end
+            function wrap(value::P) where {P}
+                return value
+            end
+            function wrap(value::Int)
+                return value
+            end
+            function count_first(count::Int) where {C<:Loop}
+                find_nothing()
+                return wrap(count, missing_name)
+            end
+            precompile(wrap, (Int,))
+            function count_first(box::Box)
+                return count_first(1)
+            end
+            """
+        with_server() do server
+            ask_server(server, "set", "main"; input = program)
+            answers = [ask_server(server, "uses", "main", "wrap(Int)").text for _ in 1:2]
+            @test contains(answers[1], "{\"slot\": \"precompile(wrap, Int)\", \"lines\": [\"precompile(wrap, (Int,))\"]}") && allequal(answers)
         end
     end
 
@@ -400,5 +437,11 @@ end
     @testset "random programs" begin
         counts = compare_queries(MersenneTwister(7), 60)
         @test counts[:uses] > 100 && counts[:lines_found] > 50 && counts[:compared] > 20
+        # The check of a method with a type parameter counts the other struct with the field, and it has none here for `b`.
+        structs = "struct A\n    a::Int\nend\nstruct B\n    a::Int\nend\nstruct C\n    b::Int\nend\n"
+        program = make_checked_program(edit_program(Giulia.make_edit("set", String[], structs), make_checked_program(Giulia.EMPTY_PROGRAM.program), UInt64(7)).program)
+        @test Set(compare_general_uses(MersenneTwister(seed), program) for seed in 1:12) == Set([0, 1])
+        # An exact code that stops at an error does not know the methods behind it.
+        @test sum(compare_error_uses(MersenneTwister(seed), program) for seed in 1:20) > 10
     end
 end

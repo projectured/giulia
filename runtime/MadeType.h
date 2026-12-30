@@ -19,7 +19,8 @@
 
 enum { TYPE_FORM_MADE = TYPE_FORM_REPEATED + 1, TYPE_FORM_MADE_TUPLE };
 
-// The type of a type parameter whose value is a tuple in the place of an open type. The value has the types of its parts, and the selection only finds `Tuple`.
+// The type of a type parameter whose value is a tuple in the place of an open type. The value has the types of its parts, and the selection only finds `Tuple`. A code that uses
+// such a type parameter as a type gives the values of its call to `complete_selected_types` first, so no form meets this number.
 //
 // A program can also write `Tuple` or `NamedTuple` as the type of a type parameter, as in `Box{NamedTuple}`. This is an open type as each other one. In a list with the types of
 // type parameters, such a written type stands as a negative number, and the positive number of `Tuple` or `NamedTuple` is that of a value.
@@ -61,10 +62,10 @@ static int64_t made_name_bytes;         // the size of the names of all made typ
 static int64_t *known_types, known_room, known_count;
 
 // Why the run makes no type, or NULL for a run whose program never changes.
-static const char *made_type_refusal = "a type that no text of the program names, in a run whose program can change,";
+static const char *made_type_refusal = "a type that no code of this run names, in a run whose program can change,";
 void allow_made_types(void) { made_type_refusal = NULL; }
 void refuse_made_types(const char *reason) { made_type_refusal = reason; }
-bool has_made_types(void) { return made_count > 0; }
+static bool is_program_fixed(void) { return !made_type_refusal; }
 
 // What makes a type the same type: words that `write_type_key` gives. The kind is one of these.
 enum { KEY_BRACES = 1, KEY_UNION, KEY_TUPLE, KEY_NAMED_TUPLE, KEY_OPEN_TUPLE };
@@ -138,6 +139,37 @@ static void write_made_key(const MadeType *type, TypeKey *key) {
     for (int64_t index = 0; index < parts->count; index++) {
         add_word(key, type->kind == VALUE_TUPLE || type->kind == VALUE_NAMED_TUPLE ? 0 : parts->items[index].is_open);
         add_word(key, parts->items[index].type);
+    }
+}
+
+// Adds a row for each made type to the record of a test: 0 in the place of the slot, the number of the type and the words of `write_made_key`. Each type in these words has the words of
+// `write_type_words`, and a type that stands in another one has the row before it. So the server can name a made type in the rows of the selections. This is for the time after the test, when
+// no fault can end the run: a record without room for a type counts as one that can not name it.
+void record_made_types(void) {
+    static TypeKey key;
+    for (int64_t index = 0; index < made_count; index++) {
+        write_made_key(&made_types[index], &key);
+        int64_t form = key.words[0], start = form == KEY_BRACES ? 2 : form == KEY_NAMED_TUPLE ? 3 + (key.words[2] + 7) / 8 : 1;
+        bool has_marks = form != KEY_UNION && form != KEY_OPEN_TUPLE;
+        int64_t size = 1 + start;
+        for (int64_t place = start; place < key.count; place++) {
+            int64_t added = has_marks && (place - start) % 2 == 0 ? 1 : write_type_words(NULL, key.words[place]);
+            if (added == 0) has_unnamed = true;
+            size += added;
+        }
+        if (selection_record[0] + 2 + size > selection_record_size - 1) has_unnamed = true;
+        if (has_unnamed) return;
+        int64_t *row = selection_record + 1 + selection_record[0], *word = row + 2;
+        row[0] = 0;
+        row[1] = size;
+        *word++ = SLOT_LIMIT + 1 + index;
+        memcpy(word, key.words, start * sizeof *word);
+        word += start;
+        for (int64_t place = start; place < key.count; place++) {
+            if (has_marks && (place - start) % 2 == 0) *word++ = key.words[place];
+            else word += write_type_words(word, key.words[place]);
+        }
+        selection_record[0] += 2 + size;
     }
 }
 
@@ -329,7 +361,7 @@ static const char SHORTENED_UNION_END[] = ", where Julia leaves out a type that 
 // The first union with a member below another one in a type that stands in braces, or 0. A tuple type has its parts there, as `describe_inner_union` of
 // `compiler/BracesType.gl` says.
 static int64_t find_shortened_union(char **table, int64_t type) {
-    check_stack();
+    check_type_stack(table);
     const TypeDescription *description = (const TypeDescription *)table[type];
     if (has_members(description)) {
         const int64_t *members = description->places + description->place_count + 1;
@@ -443,7 +475,7 @@ static void read_type_parts(char **table, MadeType *made, int64_t type) {
 
 // The type of a form, and the word after the form in `form`.
 static FormType read_form(char **table, const int64_t **form, const FormType *types) {
-    check_stack();
+    check_type_stack(table);
     int64_t kind = *(*form)++;
     if (kind == TYPE_FORM_KNOWN) {
         if (!is_part_value(**form)) mark_type(table, **form);
@@ -769,7 +801,7 @@ static void check_name_room(char **table, const FormTypes *parts) {
 
 // The name that `get_julia_type_name` of the compiler gives a type.
 static Text *write_made_name(char **table, const MadeType *type) {
-    check_stack();
+    check_type_stack(table);
     Text **names = get_machine(table)->names;
     sort_members(table, type);
     bool has_members = is_union(type), is_tuple = is_inline_tuple_kind(type->kind);
@@ -787,7 +819,7 @@ static Text *write_made_name(char **table, const MadeType *type) {
         // As in the compiler, the type parameters at the end that are open for each type are not written, and `Box` alone has none. `Pair{T}` and `Pair{T,<:Item}` are one type in the run
         // when `Item` is the limit in the definition. It has the name of the first one, because only that one is a value.
         int64_t count = parts->count;
-        const BracesPart *limits = type->family > FAMILY_ABSTRACT_ARRAY ? find_braces_part((const TypeDescription *)table[type->family]) : NULL;
+        const BracesPart *limits = type->family > FAMILY_VECTOR ? find_braces_part((const TypeDescription *)table[type->family]) : NULL;
         while (type->kind == VALUE_OPEN && !has_members && count > 0 && parts->items[count - 1].is_open &&
                (has_text(names[parts->items[count - 1].type], "Any") || (limits && limits->parts[count - 1].type == parts->items[count - 1].type))) count--;
         const char *family = has_members ? "Union" : "Vector";
@@ -797,7 +829,7 @@ static Text *write_made_name(char **table, const MadeType *type) {
             family = dimensions == 1 ? "AbstractVector" : dimensions == 2 ? "AbstractMatrix" : "AbstractArray";
             if (dimensions == 1 || dimensions == 2) count = !(parts->items[0].is_open && has_text(names[parts->items[0].type], "Any"));
         }
-        if (type->family > FAMILY_ABSTRACT_ARRAY) append_type_name(&bytes, names, type->family);
+        if (type->family > FAMILY_VECTOR) append_type_name(&bytes, names, type->family);
         else append_name(&bytes, family, strlen(family));
         if (count > 0) {
             append_name(&bytes, "{", 1);
@@ -887,7 +919,7 @@ static void write_description_words(char **table, int64_t number, const MadeType
 }
 
 static void write_made_description(char **table, int64_t type) {
-    check_stack();
+    check_type_stack(table);
     write_inner_descriptions(table, &get_made_type(type)->fields);
     TypeKey words = {0};
     write_description_words(table, type, get_made_type(type), &words);
@@ -976,6 +1008,7 @@ static int64_t find_shortened_braces(char **table, const MadeType *type) {
 
 // Takes away the new types, because the program can not have one of them.
 static void forget_new_types(char **table) {
+    clear_near_rows();                  // the next new types get the same numbers
     Machine *run = get_machine(table);
     while (made_count > ready_count) {
         int64_t type = SLOT_LIMIT + made_count--;
@@ -990,6 +1023,64 @@ static void forget_new_types(char **table) {
     make_known_types(table);
 }
 
+// A full stack can end the work on new types in the middle. The program goes on when a `catch` takes the exception, and the next work must not find these types.
+static void forget_unfinished_types(char **table) {
+    if (__builtin_expect(ready_count < made_count, 0)) forget_new_types(table);
+}
+
+// The names of the parts of a tuple whose names only the run knows, as the part for Julia of a tuple type without a part has them. Two types with the same names share them.
+typedef struct TupleNames {
+    struct TupleNames *next;
+    Text *fields;                       // the names as `compiler/OpenField.gl` writes those of the fields of a type: a line with a mark for each one
+    JuliaPart part;
+} TupleNames;
+
+static TupleNames *find_tuple_names(const char *names, int64_t count, int64_t symbol_type) {
+    static TupleNames *all_names;
+    for (TupleNames *known = all_names; known; known = known->next) {
+        const Text *text = get_part_names(&known->part);
+        if (text->count == count && memcmp(text->bytes, names, count) == 0) return known;
+    }
+    Text *fields = allocate(1, sizeof *fields + 2 * count + 2);
+    if (count) fields->bytes[fields->count++] = READ_FIELD_MARK;
+    for (int64_t index = 0; index < count; index++) {
+        fields->bytes[fields->count++] = names[index] == ',' ? '\n' : names[index];
+        if (names[index] == ',') fields->bytes[fields->count++] = READ_FIELD_MARK;
+    }
+    // The type number of `Symbol`, a word that no made type reads, and the text with a 0 at its end.
+    TupleNames *added = allocate(1, sizeof *added + 2 * sizeof(int64_t) + sizeof(Text) + count + 1);
+    memset(added, 0, sizeof *added + 2 * sizeof(int64_t) + sizeof(Text) + count + 1);
+    added->part.kind = VALUE_NAMED_TUPLE;
+    added->part.fields[0] = symbol_type;
+    Text *text = (Text *)&added->part.fields[2];
+    text->count = count;
+    memcpy(text->bytes, names, count);
+    added->next = all_names;
+    added->fields = fields;
+    all_names = added;
+    return added;
+}
+
+// The fields that Julia gives to an array, as `list_julia_fields` of `compiler/OpenField.gl` has them.
+static Text *get_array_fields(void) {
+    static const char NAMES[] = {JULIA_FIELD_MARK, 'r', 'e', 'f', '\n', JULIA_FIELD_MARK, 's', 'i', 'z', 'e', 0};
+    static Text *fields;
+    if (fields) return fields;
+    fields = allocate(1, sizeof *fields + sizeof NAMES);
+    fields->count = sizeof NAMES - 1;
+    memcpy(fields->bytes, NAMES, sizeof NAMES);
+    return fields;
+}
+
+// The names of the fields of a new type. A tuple without names has none.
+static Text *find_made_fields(char **table, const MadeType *type) {
+    if (type->forms_slot) return get_machine(table)->field_names[type->forms_slot];
+    if (type->kind == VALUE_ARRAY || type->open_struct) return get_array_fields();
+    if (type->kind != VALUE_NAMED_TUPLE) return find_tuple_names("", 0, 0)->fields;
+    const Text *names = get_part_names(type->names);
+    return find_tuple_names(names->bytes, names->count, type->names->fields[2 * type->names->count])->fields;
+}
+
 // Gives each new type its name, its description and the names of its fields.
 static void complete_new_types(char **table) {
     Machine *run = get_machine(table);
@@ -999,7 +1090,7 @@ static void complete_new_types(char **table) {
         // The name of a type and the size of a struct can need those of a newer type.
         if (!run->names[type]) run->names[type] = write_made_name(table, &made_types[place]);
         if (!table[type]) write_made_description(table, type);
-        if (run->field_names) run->field_names[type] = run->field_names[made_types[place].forms_slot];
+        if (run->field_names) run->field_names[type] = find_made_fields(table, &made_types[place]);
     }
     for (int64_t place = ready_count; place < made_count; place++) {
         const char *start = "the type ", *end = ", whose type parameter is outside of its limit,";
@@ -1040,17 +1131,27 @@ static int64_t read_made_type(char **table, const int64_t *form, const int64_t *
 
 typedef struct KeptTypes {
     struct KeptTypes *next;
+    const int64_t *method;              // when a type parameter stands for a tuple in the place of an open type, the word after the entry of the method, or else NULL
+    int64_t count;                      // the types of the call for such a method
+    const int64_t *call_types;
     int64_t types[PARAMETER_LIMIT];
 } KeptTypes;
+
+// The lowest bit in the address of such a list. A code that uses its type parameters as types tests it at its start.
+enum { TUPLE_LIST_MARK = 1 };
+
+// The place of the types of such a list, without the mark.
+static const int64_t *get_kept_types(const int64_t *selected) { return (const int64_t *)((uintptr_t)selected & ~(uintptr_t)TUPLE_LIST_MARK); }
 
 static KeptTypes *kept_types;
 
 // The types that a selection found for the type parameters of the method that wins: 0 for one without a type. The code of the method reads the list as long as
 // it runs, and a closure of the method can live longer, so the list stays until the process ends. The same types have one list, because two closures with other lists
-// are not the same value for `===`. `method` is the word after the entry of the method.
+// are not the same value for `===`. `method` is the word after the entry of the method. When a type parameter stands for a tuple in the place of an open type, the list also keeps what
+// `complete_selected_types` needs, and its address has the mark.
 static const int64_t *keep_selected_types(char **table, const int64_t *method, const int64_t *types, int64_t count) {
     TypeSet found[PARAMETER_LIMIT] = {0};
-    fits_method(table, method, types, count, NULL, found);
+    fits_method(table, method, types, count, NULL, found, NULL);
     int64_t selected[PARAMETER_LIMIT] = {0};
     for (int64_t index = 0; index < method[0]; index++) {
         if (found[index].count == 1 && is_part_value(found[index].types[0])) {
@@ -1065,14 +1166,25 @@ static const int64_t *keep_selected_types(char **table, const int64_t *method, c
         if (is_written_tuple) selected[index] = -selected[index];
     }
     if (ready_count < made_count) complete_new_types(table);
+    // A new union has its description only now.
+    bool has_tuple = false;
+    for (int64_t index = 0; index < method[0]; index++) has_tuple |= selected[index] > 0 && !is_part_value(selected[index]) && is_any_tuple(table, selected[index]);
     for (const KeptTypes *kept = kept_types; kept; kept = kept->next) {
-        if (memcmp(kept->types, selected, sizeof selected) == 0) return kept->types;
+        if (memcmp(kept->types, selected, sizeof selected) != 0 || kept->method != (has_tuple ? method : NULL)) continue;
+        if (!has_tuple) return kept->types;
+        if (kept->count == count && memcmp(kept->call_types, types, count * sizeof *types) == 0) return (const int64_t *)((const char *)kept->types + TUPLE_LIST_MARK);
     }
     KeptTypes *kept = allocate(1, sizeof *kept);
-    kept->next = kept_types;
+    *kept = (KeptTypes){.next = kept_types};
     memcpy(kept->types, selected, sizeof selected);
     kept_types = kept;
-    return kept->types;
+    if (!has_tuple) return kept->types;
+    int64_t *call_types = allocate(count, sizeof *call_types);
+    memcpy(call_types, types, count * sizeof *types);
+    kept->method = method;
+    kept->count = count;
+    kept->call_types = call_types;
+    return (const int64_t *)((const char *)kept->types + TUPLE_LIST_MARK);
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the values of a made type
@@ -1112,17 +1224,33 @@ static bool starts_with_filler(char **table, int64_t type, const char *filler) {
     return ((const TypeDescription *)table[type])->kind == DESCRIPTION_UNION && has_no_address(table, type, NULL) && is_type_below(table, get_type(filler), type, NULL);
 }
 
+// A value of a list needs a method of `convert`. The code changes this value in the list and calls the function again.
+static void *ask_for_value(char **table, int64_t index) {
+    get_machine(table)->needed_value = index;
+    return NULL;
+}
+
+// The field of a struct for the value at a place of a list. The variables of a closure stand in such a list in the order of their names, which `names` has.
+static const int64_t *find_listed_field(const JuliaPart *part, const Text *names, int64_t index) {
+    return part->fields + 2 * (names ? find_variable_place(names, index) : index);
+}
+
 // A struct of a type from the values of its first fields, which it converts as `new` of Julia does. When a field has no value, `nothing` stands behind the values.
 static char *make_struct(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     const JuliaPart *part = find_julia_part(description);
+    const Text *names = part->kind == VALUE_FUNCTION ? get_field_names(table, type) : NULL;
+    if (count < 0 || count > part->count) fail("a struct gets another count of values than it has fields");
     char *converted[part->count + 1];
     mark_type(table, type);
-    for (int64_t index = 0; index < count; index++) converted[index] = convert_value(table, part->fields[2 * index + 1], values[index], types);
+    for (int64_t index = 0; index < count; index++) {
+        converted[index] = convert_value(table, find_listed_field(part, names, index)[1], values[index], types);
+        if (!converted[index]) return ask_for_value(table, index);
+    }
     char *object = make_object(table, type, description->size);
     memset(object, 0, description->size);
     for (int64_t index = 0; index < part->count; index++) {
-        const int64_t *field = part->fields + 2 * index;
+        const int64_t *field = find_listed_field(part, names, index);
         if (index < count) write_open_value(table, field[1], object + field[0], converted[index]);
         else if (starts_with_filler(table, field[1], values[count])) *(char **)(object + field[0]) = values[count];
     }
@@ -1137,31 +1265,23 @@ static Array *make_array(char **table, int64_t type, int64_t count, const char *
     return make_undefined_array(table, type, count, description->size, starts_with_filler(table, element, filler) ? filler : NULL);
 }
 
-// The part for Julia of a type of the program whose values are tuples with some names. The code that needs one names such a type.
-static const JuliaPart *find_names_part(char **table, const Text *names) {
-    const Machine *run = get_machine(table);
-    for (int64_t slot = 1; slot <= run->name_count; slot++) {
-        if (!is_type_number(table, run->names, slot)) continue;
-        const JuliaPart *part = find_julia_part((const TypeDescription *)table[slot]);
-        if (part->kind == VALUE_NAMED_TUPLE && has_text(get_part_names(part), names->bytes)) return part;
-    }
-    stop_match(table, "an array of tuples whose names only the run knows");
-}
-
-// The type of a value. A tuple in the place of an open type has the types of its parts, so its type is the one with these parts.
+// The type of a value. A tuple in the place of an open type has the types of its parts, so its type is the one with these parts. A new type has no description yet.
 static int64_t find_value_type(char **table, const char *value) {
-    check_stack();
+    check_type_stack(table);
     int64_t type = get_type(value);
     if (!is_tuple(table, value)) return type;
     const Tuple *parts = (const Tuple *)value;
     bool has_names = is_named_tuple(table, value), is_new;
     MadeType tuple = {.kind = has_names ? VALUE_NAMED_TUPLE : VALUE_TUPLE, .seed = type};
     TuplePart part = {.tuple = parts};
+    if (has_names) add_form_type(&tuple.above, false, type);
+    if (has_names && !parts->count) tuple.names = &find_tuple_names("", 0, 0)->part;
     while (find_next_part(table, &part)) {
         if (has_names && part.index == 1) {
-            tuple.names = find_names_part(table, *(const Text *const *)part.value);
-            add_form_type(&tuple.above, false, type);
+            const Text *names = *(const Text *const *)part.value;
+            tuple.names = &find_tuple_names(names->bytes, names->count, part.type)->part;
         } else {
+            if (find_julia_part(part.description)->kind == VALUE_VAL) stop_match(table, "the type of a tuple with a `Val` whose value only the run knows");
             bool is_open = part.description->kind == DESCRIPTION_TUPLE;
             add_form_type(&tuple.fields, false, is_open ? find_value_type(table, *(const char *const *)part.value) : part.type);
         }
@@ -1169,19 +1289,30 @@ static int64_t find_value_type(char **table, const char *value) {
     return find_or_add_type(table, &tuple, &is_new);
 }
 
-// The type of the elements of the array `[a, b]`, which starts as 0: Julia changes numbers to one type, and each other array here has values of one type.
-typedef struct {
-    int64_t type, kind;
-} ElementType;
-
-static void add_element_value(char **table, ElementType *element, char *value, const int64_t *types) {
-    int64_t kind = read_operand(table, value).kind, type = find_value_type(table, value);
-    if (!element->type) *element = (ElementType){type, kind};
-    if (type == element->type) return;
-    if (!is_number_kind(element->kind) || !is_number_kind(kind)) stop_match(table, "an array of values with different types, whose types only the run knows,");
-    element->kind = find_common_kind(element->kind, kind);
-    element->type = types[number_kinds[element->kind].type];
+// The same type with its description.
+static int64_t find_exact_type(char **table, const char *value) {
+    int64_t type = find_value_type(table, value);
+    if (ready_count < made_count) complete_new_types(table);
+    mark_type(table, type);
+    return type;
 }
+
+// The types of the values of the array `[a, b]`, from the first value on. A value with the type of the value before it adds none, and the list stays empty for one type.
+typedef struct {
+    int64_t last;                       // the type of the last value, or 0
+    FormTypes types;
+} ElementTypes;
+
+static void add_element_value(char **table, ElementTypes *found, const char *value) {
+    int64_t type = find_value_type(table, value);
+    if (type == found->last) return;
+    if (found->last && !found->types.count) add_form_type(&found->types, false, found->last);
+    if (found->last) add_form_type(&found->types, false, type);
+    found->last = type;
+}
+
+// The type of the elements for these types, and `runtime/PromotedType.h` finds it. It frees the list.
+static int64_t find_element_type(char **table, ElementTypes *found, const int64_t *types);
 
 static int64_t make_vector_type(char **table, int64_t type) {
     FormTypes parts = {0};
@@ -1191,18 +1322,47 @@ static int64_t make_vector_type(char **table, int64_t type) {
     return vector;
 }
 
-// An array of a type with some values, which it converts as `Item[a, b]` of Julia does. The type is 0 for `[a, b]`, where the values give it.
+static int64_t widen_element_type(char **table, int64_t type, int64_t other, const int64_t *types);
+
+// The list from a rule, from an array with its elements as values of the type `Any`. As `collect` of Julia, it has the type of the first element, and a wider one from each element on that
+// does not fit. `type` is the type of a list without elements.
+static Array *collect_rule(char **table, int64_t type, const Array *values, const int64_t *types) {
+    char *const *elements = (char *const *)values->elements;
+    int64_t element = 0, last_type = 0;
+    for (int64_t index = 0; index < values->count; index++) {
+        int64_t found = find_value_type(table, elements[index]);
+        if (found == last_type) continue;
+        last_type = found;
+        if (ready_count < made_count) complete_new_types(table);
+        if (!element) element = found;
+        else if (!is_type_below(table, found, element, NULL)) element = widen_element_type(table, element, found, types);
+    }
+    if (element) type = make_vector_type(table, element);
+    else element = find_julia_part((const TypeDescription *)table[type])->count;
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    mark_type(table, type);
+    Array *array = make_undefined_array(table, type, values->count, description->size, NULL);
+    for (int64_t index = 0; index < values->count; index++) write_open_value(table, element, array->elements + index * description->size, elements[index]);
+    return array;
+}
+
+// An array of a type with some values, which it converts as `Item[a, b]` of Julia does. The type is 0 for `[a, b]`, where the values give it. For a list from a rule, the type is that
+// of the list without elements as a negative number, `values` is an array with the elements, and `types` are those of `runtime/PromotedType.h`.
 static Array *collect_values(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types) {
+    if (type < 0) return collect_rule(table, -type, (const Array *)values, types);
     if (!type) {
-        ElementType found = {0};
-        for (int64_t index = 0; index < count; index++) add_element_value(table, &found, values[index], types);
-        type = make_vector_type(table, found.type);
+        ElementTypes found = {0};
+        for (int64_t index = 0; index < count; index++) add_element_value(table, &found, values[index]);
+        type = make_vector_type(table, find_element_type(table, &found, types));
     }
     const TypeDescription *description = (const TypeDescription *)table[type];
     int64_t element = find_julia_part(description)->count;
     char *converted[count + 1];
     mark_type(table, type);
-    for (int64_t index = 0; index < count; index++) converted[index] = convert_value(table, element, values[index], types);
+    for (int64_t index = 0; index < count; index++) {
+        converted[index] = convert_value(table, element, values[index], types);
+        if (!converted[index]) return ask_for_value(table, index);
+    }
     Array *array = make_undefined_array(table, type, count, description->size, NULL);
     for (int64_t index = 0; index < count; index++) write_open_value(table, element, array->elements + index * description->size, converted[index]);
     return array;
@@ -1215,19 +1375,32 @@ static char *take_source_part(char **table, const SourceWalk *walk) {
     return make_open_value(table, walk->type, walk->value);
 }
 
+// A part of a list in a place of a type. The code can not change a value inside of the list.
+static char *convert_part(char **table, int64_t type, char *part, const int64_t *types) {
+    char *converted = convert_value(table, type, part, types);
+    if (converted) return converted;
+    get_machine(table)->needed_type = NULL;
+    char name[TYPE_NAME_ROOM];
+    Operand operand = read_operand(table, part);
+    write_type_name(table, name, &operand);
+    snprintf(fault_text, sizeof fault_text, "a method of `convert` changes no part of a list such as `rest...` in an array yet, and a value of `%s` needs one to be `%s`; push each part into the array",
+             name, name_type(table, type));
+    stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+}
+
 // An array of a type with the parts that the lists give, or with the type that these values give. The first walk reads each part, so a list without a value for an
 // element throws before a value changes its type, as in Julia.
 static Array *collect_list(char **table, int64_t type, int64_t empty, int64_t count, char *const *values, const int8_t *are_lists, const int64_t *types) {
     const SourceWalk start = {.sources = values, .are_lists = are_lists, .types = types, .source_count = count};
-    ElementType found = {0};
+    ElementTypes found = {0};
     int64_t part_count = 0, last_type = 0;
     for (SourceWalk walk = start; find_next_source_part(table, &walk); part_count++) {
         // Two tuples of an open type can have different types.
         bool is_tuple_part = walk.inline_type || is_open_tuple_kind(find_julia_part((const TypeDescription *)table[walk.type])->kind);
-        if (!type && (is_tuple_part || walk.type != last_type)) add_element_value(table, &found, take_source_part(table, &walk), types);
+        if (!type && (is_tuple_part || walk.type != last_type)) add_element_value(table, &found, take_source_part(table, &walk));
         last_type = walk.type;
     }
-    if (!type) type = part_count ? make_vector_type(table, found.type) : empty;
+    if (!type) type = part_count ? make_vector_type(table, find_element_type(table, &found, types)) : empty;
     const TypeDescription *description = (const TypeDescription *)table[type];
     int64_t element = find_julia_part(description)->count;
     bool holds_objects = holds_address(find_julia_part((const TypeDescription *)table[element]));
@@ -1236,7 +1409,7 @@ static Array *collect_list(char **table, int64_t type, int64_t empty, int64_t co
     char *place = array->elements;
     for (SourceWalk walk = start; find_next_source_part(table, &walk); place += description->size) {
         if (walk.type == element && !walk.inline_type && !holds_objects) memcpy(place, walk.value, description->size);
-        else write_open_value(table, element, place, convert_value(table, element, take_source_part(table, &walk), types));
+        else write_open_value(table, element, place, convert_part(table, element, take_source_part(table, &walk), types));
     }
     return array;
 }

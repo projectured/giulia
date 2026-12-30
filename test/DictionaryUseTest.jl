@@ -1,7 +1,7 @@
 # The functions, the loops and the prints of `Dict`, `IdDict`, `Set` and `IdSet` in small programs, against stock Julia, and the calls that an edit refuses. `DictionaryTest` has the
 # random series of edits. Julia has another order of the entries, so no program here shows the order of two entries.
 
-load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
+load_helpers("LanguageComparison", "LibraryCalls")
 
 const DICTIONARY_GROUPS = ["pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl"]
 const DICTIONARY_LIBRARY = string(join(map(read_library_group, DICTIONARY_GROUPS), "\n"), "\n", TEXT_FUNCTIONS)
@@ -632,6 +632,14 @@ end
 end
 
 # These texts have the order of the program, or they show a type or a message that Julia writes in another way.
+# The key of the dictionary is the object that `getkey` gives, also for an equal key of another type.
+const KEY_CALLS = ["getkey(Dict(\"a\" => 1), \"a\", nothing)", "getkey(Dict(\"a\" => 1), \"b\", nothing)", "getkey(Dict(\"a\" => 1), SubString(\"xa\", 2), 0)", "typeof(getkey(Dict(\"a\" => 1), SubString(\"xa\", 2), 0))", "getkey(Dict(1 => 2), 1.0, \"none\")",
+                   "getkey(Dict{Any,Any}(1.0 => 2), 1, \"none\")", "getkey(Dict{String,Int}(), \"a\", 'd')"]
+
+@testset "getkey gives the key of the dictionary" begin
+    @test compare_bodies(CALL_LIBRARY, "", write_body.(KEY_CALLS)) == []
+end
+
 @testset "the prints that have no equal text in Julia" begin
     bodies = ["d = Dict{Int,Int}()\n for number in 1:12\n d[13 - number] = number\n end\n delete!(d, 11)\n return repr(d; context = IOContext(IOBuffer(), :limit => true))" =>
                   "Dict(12 => 1, 10 => 3, 9 => 4, 8 => 5, 7 => 6, 6 => 7, 5 => 8, 4 => 9, 3 => 10, 2 => 11…)",
@@ -740,9 +748,9 @@ const WRONG_USE = """
 @testset "a wrong use of a dictionary says what is missing" begin
     make_wrong_program(body) = "$DICTIONARY_LIBRARY\n$USE_TYPES\n$WRONG_USE\nfunction run(text::String)\n $body\nend\n"
     for (body, message) in ("return length(Dict(1 => 2, 3 => :a))" => "there is no Dict(Pair{Int,Int}, Pair{Int,Symbol}); Dict exists as Dict(), Dict(AbstractDict), Dict(Pair), Dict(Pair{#1,#2}, Pair{#1,#2}, Vararg{Pair{#1,#2}}), Dict(Tuple), Dict(Vector{Pair{#1,#2}}), Dict(Vector{Tuple{#1,#2}})",
-                            "return length(Set(1))" => "there is no Set(Int); Set exists as Set(), Set(IndexedSet), Set(Vector)",
+                            "return length(Set(1))" => "there is no Set(Int); Set exists as Set(), Set(AbstractSet), Set(Vector)",
                             "return get(Dict([1 => 2]), 1, Val(:a))" => "a type parameter that is the type of a `Val`, as `T` of `f(x::T)`, is not in the language yet; write `x::Val` or `x` in the method",
-                            "count = get(Dict([1 => 2]), 1, 0)\n count = text\n return count" => "count is Int, text gives String",
+                            "count = get(Dict([1 => 2]), 1, 0)\n count = text\n return count" => "count is Int, text gives String; write `count::Any = …` at its first value",
                             "return Dict([1 => 2]) + 1" => "`+` needs two numbers, it gets Dict{Int,Int} and Int")
         @test unique(last.(find_errors(ask_about(make_wrong_program(body))))) == [message]
     end

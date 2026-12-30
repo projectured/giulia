@@ -42,7 +42,14 @@ function raise_to_float₈₁₃₀(x::Float64, y::Float64)
     number = 0
     if is_whole
         number = Int(exponent)
-        if number >= -4096 && number <= 24576
+        if number == 2
+            # `x ^ 2` has no part for the error of the product, and Julia gives it to `x ^ 2.0`.
+            square = x * x
+            if square < Inf
+                return square + fma(x, x, -square)
+            end
+            return square
+        elseif number >= -4096 && number <= 24576
             return x ^ number
         end
     end

@@ -1496,7 +1496,7 @@ The first three change the approved plan, and the last one is a new form of the 
 
 1. **`@cfunction` leaves step 4 and waits until a program needs it** (a change of the plan). No run of the editor on Linux uses it. Section 8 stays its design.
 2. **`FolderMonitor` comes in place of `watch_folder` and `watch_file`** (a change of section 4), because the editor uses only this one.
-3. **`redirect_stdout`, `redirect_stderr` and `atexit` are not in step 4.** The editor uses them in 3 and 2 places. Giulia runs no code at the end of a run, so a program that must end its programs does it in a `finally`.
+3. **`redirect_stdout`, `redirect_stderr` and `atexit` are not in step 4.** The editor uses them in 3 and 2 places. `atexit` came later, with step 11 of [the plan of the language](the-language-takes-more-code-of-julia-as-it-is.md).
 4. **A constant can hold a struct that can not change** (a new form of the language).
 
 ### The parts of step 4
@@ -1519,7 +1519,7 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - A function that a test of Giulia calls in a copy of the run process has an empty standard input. The input of this process is the request.
     - Tests: `test/OutsideTest.jl` has the wait with pipes, the environment and the texts of both outputs in a run, an instance, a report and an executable.
   - [x] **The library:** the streams, `ENV`, `homedir` and `getpid` ([library.md](../../documentation/package/library/library.md#the-standard-streams)). `withenv` and a loop over `ENV` need the type `Pair`, which part 3 of the plan
-    of the memory brings. So these two come after it. The facts of the build:
+    of the memory brings. So these two came after it. The facts of the build:
     - **One read for each kind of input.** The group `library/stream.gl` has the abstract type `InputStream` above `IOStream` and `StandardInput`. A type gives `has_byte!`, `move_bytes!` and `read_up_to!`, and `read`, `readline`,
       `readlines`, `readuntil` and `eof` are methods with a type parameter on top of these three. The pipes and the sockets of parts 2 and 4 use them too.
     - `eachline(stdin)` gives each line when the loop asks for it, and `eachline` of a file still gives an array.
@@ -1530,9 +1530,24 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - The comparisons `files` (48,000 actions) and `library` (1,360,000 calls) show no difference.
     - Of 38 random faults in `Constant.gl`, `StructConstantTest` finds 29 and `ReaderComparisonTest` 2 more. The faults that both missed gave two new cases and one new text for the readers. Six others change nothing that a program sees.
     - A test that reads `ENV` or `stdin` or asks `getpid()` without the statement has an error at this step. A test that only writes to `stdout`, `stderr` or `devnull` needs no statement.
-  - [ ] **`withenv` and the loop over `ENV`.** The type `Pair` is on `main` since the branch `dictionaries` landed, so nothing blocks them now.
+  - [x] **`withenv`, and four small functions beside it** (branch `environment-functions`, 2026-12-27): `addenv` and `setenv` with pairs or a dictionary, `path_separator`, `which` and `isexecutable`. The facts of the build:
+    - Giulia has no modules, so `Sys.which` is `which` and `Base.Filesystem.path_separator` is `path_separator`. The converter will write the short name.
+    - A call can not select a method by the types inside a tuple. So `setenv` takes each tuple and checks its values one by one.
+    - Stock Julia takes `addenv(command, texts)` for an array of `SubString` and then throws a `MethodError`. Here the array must be a `Vector{String}`.
+    - `addenv` works on a `Dict`, which keeps the first order of the names. Before, it searched the whole list for each name.
+    - `withenv` gives back only the variables of its pairs, also after an exception. When a change of a variable itself throws, the changes before it stay, as in Julia.
+    - **`showerror` of a `SystemError` gives the text of Julia.** Before, it printed the fields. The user said yes to this part on 2026-12-27. The words are a table of 134 texts in the library, beside that for an `IOError`. A call of `strerror` would be an effect of C:
+      a test that shows an exception of an open type could then need `declares(outside_effect)`. `test/FileTest.jl` compares each number from -3 to 140, three other numbers and a value in the third field with stock Julia.
+    - Tests: three new functions in `test/ProcessTest.jl` compare 32 commands with a changed environment, 38 results with `withenv`, and 74 searches for a program with stock Julia. The short comparisons `library` (235,000 calls) and `files` (48,000 actions) show no difference.
+  - [x] **`username()`** (branch `user-name`, 2026-12-27), which Julia has as `Sys.username`. The editor calls it at one place, when a person saves a version of a document. The user said yes to this part on 2026-12-27. The facts of the build:
+    - It calls `getpwuid_r` of C with the number of the effective user, as the library libuv does for Julia. The memory for the texts starts with 2,000 bytes and doubles when they need more.
+    - The texts are in memory that C gives, and not in an array. Nothing keeps an array alive while the program copies the name.
+    - A user that is not in the list of the system gives the `IOError` of Julia, `getpw: no such file or directory (ENOENT)`.
+    - `test/LibraryOutsideTest.jl` compares this user, each user of `/etc/passwd` and a number without a user with stock Julia. There the memory starts with 1 byte. A test that fails shows no name of a user.
+    - `homedir()` without `HOME` still throws. Julia reads the folder from the same list, so `find_user_name` is the place for it when a program needs this case.
+  - [ ] **The loop over `ENV`.** The type `Pair` is on `main` since the branch `dictionaries` landed, so nothing blocks it now. The whole editor does not use it.
   - **What the whole editor uses,** counted on 2026-12-27 by the names in its source, and not compiled: this part has each form of `ENV`, `homedir` and `getpid` that it needs. It also writes into `ENV` at two places, before its window opens.
-    Four small things lack: `addenv` and `setenv` with pairs or a dictionary, `Base.Filesystem.path_separator`, `Sys.which` and `withenv`.
+    Four small things lacked: `addenv` and `setenv` with pairs or a dictionary, `Base.Filesystem.path_separator`, `Sys.which` and `withenv`. The branch `environment-functions` has them.
 - [x] **Part 2: commands.** The literal, `Cmd`, `pipeline`, `Pipe`, `run`, `open`, `read`, and all functions of the table for a program that runs.
   *Done when* each one has a test against stock Julia, also for the errors, no test leaves a program behind, and 10,000 programs one after the other leave no open file and no dead process.
   It has four pieces. The facts of the build stand at each one, and each choice there is one of the assistant:
@@ -1545,7 +1560,7 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - The new name `:lseek` is not in the design: a program and an open `IOStream` share one place in the file, so the stream must move there before the start of the program and ask for it afterwards. The design had `:read`, and `:pread` with a place below 0 does it.
     - `vfork` and `execvp` start a program, and not a function of a C library.
     - A program that writes to file 1 or 2 in a run of the server gets a pipe, and its text goes to the output of the run ([runtime.md](../../documentation/package/runtime/runtime.md#the-programs-that-a-program-starts)). This is not in the design.
-  - [x] **The library:** `library/command.gl` and `library/process.gl` ([library.md](../../documentation/package/library/library.md#commands-and-programs)). `addenv` with a pair waits for the type `Pair`. These parts of Julia stay out, because the editor
+  - [x] **The library:** `library/command.gl` and `library/process.gl` ([library.md](../../documentation/package/library/library.md#commands-and-programs)). `addenv` with a pair came with `withenv` in part 1. These parts of Julia stay out, because the editor
     does not use them: `&`, `cpus`, `uid`, `gid`, and `kill` with a number of a process. The facts of the build:
     - `EachLine` has a type parameter for its stream, so `eachline` of a command gives each line when the loop asks for it.
     - A program goes on at the place of an `IOStream`, also when the stream holds bytes. In stock Julia the program needs a `flush`, and a stream with a used line gives it nothing.
@@ -1628,16 +1643,62 @@ The number is fixed. Each part ends with green tests, the documents up to date a
 
 **Parts 3 to 5 wait.** On 2026-12-25 the owner decided that the JSON editor goes first, and work that it does not need stops after its land. The JSON editor uses parts 1 and 2: it asks the environment and starts `xrdb` and `xrandr`.
 
-- [ ] **Part 3: watched folders.** *Done when* a test changes, adds, renames and removes files, and gets the events of stock Julia.
-- [ ] **Part 4: sockets.** *Done when* two tasks of one program send each other 100 MB through a port and through a path, and each error is that of Julia.
-- [ ] **Part 5: the proof.** A random comparison `programs` with stock Julia: commands with values in them, exit codes, signals, pipelines, streams that close early, and sockets between tasks. Then these measures:
+- [x] **Part 3: watched folders.** *Done when* a test changes, adds, renames and removes files, and gets the events of stock Julia.
+  - [x] **The library:** `library/monitor.gl` has `FolderMonitor` with `wait`, `take!`, `isopen` and `close`, and `FileEvent` ([library.md](../../documentation/package/library/library.md#watched-folders)). `inotify_init1` and `inotify_add_watch` are calls of the C library, as for
+    the connections ([decision 305](../../documentation/design/architecture-decisions.md#305-the-connections-are-code-of-the-library-and-not-names-of-call_system)), so `call_system` gets none of the two names above, and the part needs no new seed.
+  - [x] **All monitors of a program share one open file of `inotify`,** which a line at the start of the program gives them, as the line for the log: `with(WATCH_PLACE => make_watch_place()) do` ([decision 306](../../documentation/design/architecture-decisions.md#306-all-monitors-of-a-program-share-one-open-file-which-its-start-gives-them)). The owner approved it on 2026-12-29. Linux gives a user 128 of these files at one time, the sum over all
+    programs, and the explorer of the editor watches the opened folder and each folder shown in it. With one file for each monitor, a folder with 160 folders in it takes all of them, and no other program of the person gets a watch any more. Without the line, each monitor has a file of its own.
+    *Rejected:* the list of the monitors in the run process, which needs no line, but new code in C, a new seed, and bytes in each executable.
+  - [x] **One task at a time reads the file for all monitors,** and it waits for a second number of this file. The end of a monitor closes this number, so the task wakes up and the file stays open. No task runs in the background, so a monitor in an instance can wait for the next request.
+  - [x] **A fact of stock Julia:** it reads the changes only while a task waits. So Linux joins equal changes that follow each other in the same way for both, and the test needs no wait for a time.
+  - [x] **The tests:** [MonitorTest.jl](../../test/MonitorTest.jl) runs six cases in Giulia and in stock Julia and compares each line: 19 actions in a folder, one of them with 300 new files, the changes of the watched file or folder itself, the end of a monitor while three tasks wait, four monitors with a task for each, two of them of one folder,
+    and the exceptions. The cases with several monitors run with and without a shared place. 200 watched folders use one file of `inotify`. A monitor in an instance gets the changes between two requests, and an executable writes the changes of a folder.
+- [x] **Part 4: sockets.** *Done when* two tasks of one program send each other 100 MB through a port and through a path, and each error is that of Julia.
+  - [x] **The library:** `library/pipe.gl` has the code that the pipe of a program and a connection share, `library/address.gl` the addresses, and `library/socket.gl` the servers, the connections and the search for the address of a name
+    ([library.md](../../documentation/package/library/library.md#connections)). `getpeername`, `nagle` and `quickack` came with them, because a server of the editor uses them.
+  - [x] **A change of the design:** the connections are code of the library, and `call_system` gets none of the seven names above ([decision 305](../../documentation/design/architecture-decisions.md#305-the-connections-are-code-of-the-library-and-not-names-of-call_system)). So an executable
+    that opens no connection has no code for one, and the part needs no new seed.
+  - [x] **A fact of stock Julia:** `close` waits until the writes of other tasks end. The pipes of part 2 closed at once and lost these bytes. Now both wait.
+  - [x] **The tests:** [SocketTest.jl](../../test/SocketTest.jl) runs seven cases in Giulia and in stock Julia and compares each line: the bytes, the states, the prints and the exceptions. It also has 1,200 random addresses, the text of each error of Linux, a server and a client in an instance, and two
+    executables beside a script of stock Julia.
+  - [x] **The numbers,** on the computer of the owner on 2026-12-29. The time is the median of three runs of [the program of the test](../../test/SocketTest.jl): two tasks send each other 100 MB at the same time, through a port and then through a path, 400 MB in total.
 
-| Measure | Limit | Julia |
-|---|---|---|
-| a program that does nothing | 0.19 ms | 0.17 to 0.19 ms |
-| run a program and read its text | 1.0 ms | 0.76 to 0.80 ms |
-| a value to another task through a pipe, and back | that of Julia, which part 5 measures first | |
-| the compile of the compiler by itself | 2 % slower | |
+    | Measure | Before | Now | Julia |
+    |---|---|---|---|
+    | the time to send the 400 MB and to add up the bytes | | 354 ms | 300 ms |
+    | an executable that connects to a port, sends a line and reads the answer | | 406 kB | |
+    | the same with the search for the name of a computer | | 527 kB | |
+    | an executable that prints a text | 353 kB | 353 kB | |
+    | an executable that reads a file | 453 kB | 458 kB | |
+    | an executable that runs a program and reads its text | 557 kB | 566 kB | |
+- [ ] **Part 5: the proof.** A random comparison with stock Julia: commands with values in them, exit codes, signals, pipelines, streams that close early, and connections between tasks.
+  - [x] **The comparison is the kind `commands`** ([CommandsComparison.jl](../../comparison/CommandsComparison.jl)), because a kind `programs` exists. A round makes 18 random functions and runs all of them in an executable or all in an instance. Each action gives one line with its result, its end or its exception.
+  - [x] **The faults, all repaired:** the comparison found 303, and the work on it found 304 and 309. After the repairs, 41 rounds with different seeds gave no difference. They have 738 random functions.
+  - [x] **Three differences stay, and a round leaves them out:** `pwd` without a folder, because an instance runs in the folder of its store; a signal to a chain whose last program can end by itself before; and in an instance, a task that did not end at the end of the function (step 6).
+  - [x] **A difference that no round compares:** when the write of an `IOBuffer` to a program fails, Julia also writes the warning `Process I/O error` to `stderr`. The exception is the same.
+  - [x] **A race in a test of part 2:** `true` can end before it gets a small text, and then the write fails in both systems. `ProcessTest` compared the lines of the calls of this exception. This was red one time at GitHub, on 2026-12-29. Now the test takes both ends of a small write.
+  - [x] **The measures** of [command-costs.gl](../../probe/command-costs.gl), on the computer of the owner on 2026-12-29. Other jobs used about half of its processors, so the times are rough. The table shows the range of four runs with two processors.
+    Each run has the median of five starts of each system, by turns. The last column divides the time of Giulia by that of Julia in the same run.
+
+    | Measure | Limit | Giulia | Julia | Giulia / Julia |
+    |---|---|---|---|---|
+    | a program that does nothing | 0.19 ms | 0.17 to 0.29 ms | 0.18 to 0.29 ms | 0.98 to 1.06 |
+    | run a program and read its text | 1.0 ms | 0.79 to 1.92 ms | 0.80 to 1.83 ms | 0.89 to 1.06 |
+    | a byte to another task through two pipes, and back | that of Julia | 2.1 to 3.5 µs | 2.4 to 4.0 µs | 0.85 to 0.88 |
+    | the same through a path | none | 2.7 to 4.3 µs | 3.6 to 5.9 µs | 0.73 to 0.75 |
+    | the same through a port | none | 4.7 to 7.5 µs | 5.9 to 9.3 µs | 0.78 to 0.81 |
+    | two tasks send each other 100 MB, through a port and then through a path | none | 342 to 432 ms | 294 to 300 ms | 1.16 to 1.44 |
+
+    The compile of the compiler by itself had the limit of 2 % more. `CompilerRounds` in `run-measures.jl exact` needs 18,101,538,370 instructions with parts 3 to 5, and its record has 18,175,335,127, so it is 0.4 % less.
+    Parts 1 and 2 needed 0.02 % more for the same source, and 4.3 % more for the longer source of the compiler.
+  - [x] **Large data between tasks is 1.16 to 1.44 times slower than in Julia.** For the 400 MB of the table, Giulia needs 379 ms of processor time and Julia 308 ms. About 265 ms of both are the loop that adds up the bytes.
+    Giulia needs 43 ms more in the system: a read takes at most 32,768 bytes (`STREAM_PART_SIZE`), so there are about 13,000 reads, and Julia has about 6,000 with up to 100,003 bytes. The other 28 ms are in the program, where `memset` fills each new array for a read with zeros.
+    So the likely cause is the size of a read. No larger size was tried.
+  - [x] **A write that comes too late is rare in both systems.** When `true` gets a small text, it ended before the write in 42 of 6,000 runs in Giulia and in 9 of 4,000 runs in Julia.
+  - [ ] **The two limits for programs,** 0.19 ms and 1.0 ms, need one run on a computer without other work. One of the four runs is inside both, with 0.17 and 0.79 ms. The other three are above both, and Julia is so too in the same runs.
+  - [ ] **An open point, a proposal of the assistant: a read of up to 65,536 bytes in place of 32,768.** It aims at the 43 ms that Giulia needs more in the system for 400 MB, and the measure above shows whether it helps.
+    Each stream keeps one array of this size from its first read until its end. So each pipe or connection that reads needs 32 kB more: 64 kB in place of 32 kB, and 3.2 MB more for 100 connections.
+    It does not change the 28 ms for the zeros, because each part still gets a new array. The owner did not approve this step yet.
 
 **What can go wrong:**
 

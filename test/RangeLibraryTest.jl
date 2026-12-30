@@ -1,7 +1,7 @@
 # The ranges as values: `first:last`, `first:step:last` and `eachindex(items)`, which are calls of the library, and the part of a list or of a text at the places of a range. The program calls each function with
 # known and with open types, and stock Julia runs the same program with its own functions.
 
-load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
+load_helpers("LanguageComparison", "LibraryCalls")
 
 const RANGE_LIBRARY = join(map(read_library_group, ["range.gl", "list.gl", "array.gl", "function.gl", "text.gl", "character.gl", "number.gl", "output.gl"]), "\n")
 
@@ -309,11 +309,11 @@ const RANGE_BODIES = [
     "x = a:b", "x = a : b" => "x = a:b", "x = (a:b)" => "x = a:b", "x = a:b:a", "x = (a:b):a", "x = a:(b:a)", "x = a:b:a:b" => "x = (a:b:a):b", "x = -a:b" => "x = (-a):b", "x = a:-b" => "x = a:(-b)", "x = a + 1:b * 2" => "x = (a + 1):(b * 2)", "x = (a + 1):b",
     "x = a:b == a", "x = a == b:a", "x = (a == b):a", "x = a in 1:b", "x = (a in 1):b", "x = 1:b |> a", "x = (b |> a):1", "x = a:b isa Int", "x = a:b && b", "x = a[2:end]", "x = a[end:-1:1]", "x = a[1:2:end - 1]" => "x = a[1:2:(end - 1)]", "x = a[(1:2)]" => "x = a[1:2]",
     "x = f(a:b, 1)", "x = f(; b = 1:2)", "x = (1:b)[a]", "x = (a:b).stop", "x = [a:b, 1:2]", "x = (a:b, 1)", "x = y -> 1:y", "x = \"\$(a:b)\"", "x = 'a':'b'", "x = :a", "x = (:a):(:b)" => "x = :a:(:b)", "x = (a:b)::Int", "x = a::Int:b",
-    "x = !(a:b)", "x = -(a:b)", "x = (1:2) + (3:4)", "x = a:b ∘ a" => "x = a:(b ∘ a)", "x = eachindex(a)", "x = reverse(eachindex(a))", "x = a in eachindex(b)", "x = eachindex(a):3", "a[1:2] = b", "b && return 1:2", "for i in (1:b)\n end" => "for i in 1:b\n    end",
+    "x = !(a:b)", "x = -(a:b)", "x = (1:2) + (3:4)", "x = a:b ∘ a" => "x = a:(b ∘ a)", "x = eachindex(a)", "x = reverse(eachindex(a))", "x = a in eachindex(b)", "x = a:b in a in b", "x = eachindex(a):3", "a[1:2] = b", "b && return 1:2", "for i in (1:b)\n end" => "for i in 1:b\n    end",
     "for i in a:b:a\n end" => "for i in a:b:a\n    end", "for i in (a:b)[1:2]\n end" => "for i in (a:b)[1:2]\n    end", "for i in a:eachindex(b)\n end" => "for i in a:eachindex(b)\n    end"]
 
 "The bodies that both readers refuse."
-const WRONG_RANGE_BODIES = ["x = a:", "x = :", "x = a::b:", "x = a:<b", "(a:b) = 1", "x = a:b in a in b"]
+const WRONG_RANGE_BODIES = ["x = a:", "x = :", "x = a::b:", "x = a:<b", "(a:b) = 1"]
 
 "The text for stock Julia, where a method of a function of `Base` names the module, and where `OneTo` has the name of its module."
 write_for_julia(text) = replace(text, "function size(" => "function Base.size(", r"\bOneTo\b" => "Base.OneTo")
@@ -340,6 +340,29 @@ differs_in_name((_, expected, result)) = replace(expected[2], "Base.OneTo{" => "
         program = compile_program(string(RANGE_LIBRARY, "\n", TEXT_FUNCTIONS, RANGE_PROGRAM); is_direct)
         @test filter(!differs_in_name, find_differences(program, write_for_julia(TEXT_FUNCTIONS * RANGE_PROGRAM), calls)) == []
     end
+end
+
+"Calls with a range of `Int32`, with its places, and with values of an open type."
+const SMALL_RANGE_CALLS = [[replace(call, "T" => "Int32") for call in
+                            ("T(2):T(5)", "typeof(T(2):T(5))", "length(T(2):T(5))", "length(T(5):T(2))", "isempty(T(3):T(2))", "last(T(3):T(1))", "typeof(length(T(1):T(2)))", "collect(T(2):T(4))", "collect(T(4):T(2))", "(T(2):T(5))[3]",
+                             "typeof((T(2):T(5))[3])", "(T(2):T(5))[5]", "(T(2):T(5))[0]", "T(3) in T(2):T(5)", "6 in T(2):T(5)", "first(T(2):T(5))", "open_value(T(2)):open_value(T(4))", "open_value(T(2):T(5))[2]", "sum_items(T(1):T(100))",
+                             "sum_items(open_value(T(250):T(255)))", "T(2):T(3) == T(2):T(3)", "[2, 3] == T(2):T(3)", "reverse(T(2):T(4)) == [4, 3, 2]")]; "sum_items(Int32(2147483646):Int32(2147483647))"; "length(Int32(-2147483648):Int32(2147483647))"]
+
+const SMALL_RANGE_TEXT = """
+    function open_value(value)::Any
+        return value
+    end
+    function sum_items(items)::Int
+        total = 0
+        for item in items
+            total = total + Int(item)
+        end
+        return total
+    end
+    """
+
+@testset "a range of `Int32` gives what that of stock Julia gives" begin
+    @test compare_bodies(RANGE_LIBRARY, SMALL_RANGE_TEXT, write_body.(SMALL_RANGE_CALLS)) == []
 end
 
 # No `catch` takes this end, because the program goes on another way in Julia.
