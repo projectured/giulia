@@ -2576,7 +2576,9 @@ function place_variable_value!(checker::FunctionChecker, node::Node, name::Int, 
         # As in `check_new_value!`, the code of the place calls the method.
         return 0
     end
-    if !fits_place(program, found, type)
+    if found == 0
+        return 0                             # the result type of the call of `convert` is not known yet
+    elseif !fits_place(program, found, type)
         add_new_value_error!(checker, node, get_text(program.names, name), type, found, part)
         return 0
     elseif find_placed_type(program, found, type) != 0
