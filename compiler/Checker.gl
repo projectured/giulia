@@ -44,7 +44,7 @@ mutable struct FunctionChecker
     is_request::Bool                         # the function is the code of a request, and its result type is the type of its value
     value_variable::Int                      # in a request, the variable without a name that keeps the value of the last statement, or 0
     value_node::Int                          # the number of this statement
-    question_size::Int                       # the most types of a `hasmethod` that the run process answers, or 0
+    question_size::Int                       # the most types and values of a `hasmethod` that the run process answers, or 0
     text_size::Int                           # the most parts of a text that the run process joins from values or prints, at least 1 for a number from a text, or 0
     warning_nodes::Vector{Int}               # the warnings: a call that can stop the run, which blocks nothing
     warning_messages::Vector{String}
@@ -3246,16 +3246,12 @@ end
 function find_function_value_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
-    method = find_tuple_method(program, node.name)
-    if method != 0
-        add_check_error!(checker, node, combine_texts([get_text(names, node.name), " is no value here: a call selects ", get_text(names, get_shown_method(names, method)),
-            " by the types in a tuple, which is not in the language yet; write a closure whose arguments have types"]))
-        return 0
-    elseif selects_by_tuple(program, node.name)
-        add_check_error!(checker, node, combine_texts([get_text(names, node.name), " has methods that differ only in the types of tuples, so the call of it as ",
-            "a value is not in the language yet; write a closure that calls it, such as `value::Type -> ", get_text(names, node.name), "(value)`"]))
-        return 0
-    elseif node.name == NAME_PUSH && !check_ambiguous_method!(checker, node, get_slot!(names, NAME_PUSH, [NAME_ANY, NAME_ANY]))
+    # The call of the value can run each method. The search for the callers of a method finds this body as a reader of the list.
+    ask(program, ASK_METHODS, get_list_name(names, node.name))
+    if node.name == NAME_ISEQUAL
+        ask(program, ASK_METHODS, get_list_name(names, NAME_EQUAL))
+    end
+    if node.name == NAME_PUSH && !check_ambiguous_method!(checker, node, get_slot!(names, NAME_PUSH, [NAME_ANY, NAME_ANY]))
         return 0
     end
     call = get_slot!(names, node.name, [NAME_ANY, NAME_ANY])
@@ -3683,7 +3679,10 @@ function find_method_type!(checker::FunctionChecker, node::Node, name::Int, type
         return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, name, types)))
     end
     if node.name == name && length(node.children) == length(types)
-        types = open_run_tuples!(program, node, types)
+        types = open_run_tuples!(program, node, name, types)
+    else
+        # An index and the new value of an element: the code gives each value the type of the slot.
+        types = open_tuple_types(program, name, types)
     end
     if has_open_type(program, types)
         return find_open_method_type!(checker, node, name, types)
@@ -3792,6 +3791,10 @@ function find_open_method_type!(checker::FunctionChecker, node::Node, name::Int,
     if (is_in_place || name == NAME_BOOL || find_open_operation(name, length(types)) == OPERATION_OTHER_COUNT) &&
        length(find_possible_methods(program, slot)) == 0
         return NO_METHOD
+    end
+    if name == NAME_ISEQUAL
+        # The run can call a method of `==` too. The search for the callers of this method finds the body as a reader of the selection.
+        ask(program, ASK_SELECTION, make_selection_slot(names, SELECT_SLOT_START, get_slot!(names, NAME_EQUAL, types)))
     end
     if !check_ambiguous_method!(checker, node, slot)
         return 0
@@ -4527,7 +4530,7 @@ end
 # The type of a call whose values have the types `types` and no error. A value of an open type leaves the selection of the method to the run.
 function find_selected_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
     program = checker.program
-    types = open_run_tuples!(program, node, types)
+    types = open_run_tuples!(program, node, node.name, types)
     slot = get_slot!(program.names, node.name, types)
     if maps_named_tuple(program, slot, types)
         if types[2] == NAME_NAMED_TUPLE
@@ -4689,7 +4692,7 @@ end
 # the compiler when each of them has an exact type, and the run process in each other call. The result type of the slot gives the error of a keyword.
 function find_keyword_call_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
     program = checker.program
-    value_types = open_run_tuples!(program, node, copy_first_types(types, length(types) - count_keywords(node)))
+    value_types = open_run_tuples!(program, node, node.name, copy_first_types(types, length(types) - count_keywords(node)))
     slot = add_call_keywords(program, node, get_slot!(program.names, node.name, value_types), types)
     if has_run_tuple(program, value_types) && !check_tuple_selection!(checker, node, slot)
         return 0
@@ -5708,6 +5711,9 @@ function find_question_type!(checker::FunctionChecker, node::Node)
         node.target = add_slot!(checker, make_selection_slot(program.names, HAS_SLOT_START, slot))
         add_winner_warning!(checker, node, slot, "the question for ")
         count = length(list_key_types(program, slot))
+        if selects_by_parts(program, slot, find_possible_methods(program, slot))
+            count = 2 * count                # the values stand behind their types
+        end
         if count > checker.question_size
             checker.question_size = count
         end
@@ -5835,7 +5841,11 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
     end
     value_types = Int[]
     for index in 1:length(written_types)
-        push!(value_types, types[index])
+        if !is_exact_type(program, types[index]) && is_exact_type(program, written_types[index])
+            push!(value_types, written_types[index])             # the test of the code lets no other type through
+        else
+            push!(value_types, types[index])
+        end
     end
     value_types = list_selecting_types(program, call.name, call.children, value_types)
     for index in 1:length(written_types)
@@ -5848,7 +5858,7 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
         return keep_call_type!(call, find_called_type!(checker, call, slot))
     elseif leaves_parameter_open(program, invoked, value_types)
         add_check_error!(checker, node, combine_texts(["the `invoke` of ", get_text(names, get_shown_method(names, get_general_slot(names, invoked))), " with a value of an open type",
-            NOT_IN_RUN_YET]))
+            NOT_IN_RUN_YET, "; write a type that the compiler knows, as in `value::Int` or `(value::Int, 2)`"]))
         return 0
     end
     return keep_call_type!(call, find_method_result_type!(checker, call, invoked))
@@ -5897,9 +5907,11 @@ function check_invoked_values!(checker::FunctionChecker, node::Node, types::Vect
     return true
 end
 
-# Whether only the run knows the type parameters of a method for values of some types: one has an open type, or it is a type that only the run knows and the method has a `Type{T}`.
+# Whether only the run knows the type parameters of a method for values of some types: one has an open type, it is a type that only the run knows and the method has a `Type{T}`, or it is a
+# tuple with a part of an open type and the method needs its whole type.
 function leaves_parameter_open(program::Program, method::Int, types::Vector{Int})
-    return has_open_type(program, types) || has_selecting_value(types) && selects_by_types(program, [method])
+    return has_open_type(program, types) || has_selecting_value(types) && selects_by_types(program, [method]) ||
+           has_opened_tuple(program, [get_general_slot(program.names, method)], types)
 end
 
 # The exact code that an `invoke` calls, or 0 when its method has no type parameters. The written types select the method, and the values give the type of each type
@@ -6034,7 +6046,7 @@ function uses_default_constructor(program::Program, name::Int, types::Vector{Int
         return constructor != 0
     end
     call = get_slot!(names, name, types)
-    if has_open_type(program, types)
+    if has_open_type(program, types) || opens_run_tuple(program, call)
         for method in find_possible_methods(program, call)
             if method != constructor
                 return false

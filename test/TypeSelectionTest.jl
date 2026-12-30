@@ -343,6 +343,30 @@ end
     end
 end
 
+# The run process reads a type in a value of an open type as the word of a type, and not as the number of a tuple type.
+@testset "a type and a `Val` that only the run knows, beside a method with a tuple type" begin
+    program = """
+        struct Reader
+            size::Int
+        end
+        function hide(value::Any)::Any
+            return value
+        end
+        function (reader::Reader)(kind::Type{Int})
+            return "the type Int"
+        end
+        function (reader::Reader)(pair::Tuple{T,T}) where {T}
+            return "a pair"
+        end
+        function (reader::Reader)(value::Any)
+            return "a value"
+        end
+        """
+    text, runs = make_call_program(program, ["hide(Reader(1))(hide($value))" for value in ("Int", "String", "Vector{Int}", "Val(1)", "5", "\"a\"")])
+    @test find_errors(ask_about(text)) == []
+    @test find_differences(text, runs) == []
+end
+
 # The error of the method stops each usual way to the code of the call. The server asks for this code in a walk over all functions, when a code that the compiler made still has an error of an
 # older program.
 @testset "a call that selects its method in the run has no code for a result type without a layout: $result" for (result, value) in [("Type{Int}", "Int"), ("Val{:plan}", "Val(:plan)"), ("Tuple{Int,Type{Int}}", "(value, Int)")]

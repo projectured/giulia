@@ -20,6 +20,8 @@ function compute_selection(program::Program, slot::Int)
             return ""
         end
         return get_text(names, list)
+    elseif has_slot_start(names, slot, METHODS_SLOT_START)
+        return compute_tuple_selection(program, get_inner_slot(names, slot))
     elseif has_keyword_part(names, slot)
         return compute_keyword_selection(program, slot)
     elseif is_shown_name(find_function_name(program, slot))
@@ -802,7 +804,7 @@ end
 # The record of a test names what its run found, beside the functions that ran:
 #   - `selected f(M)` for each row that a call or a `hasmethod` added to the table of selections, with the type at each place of the call `select f(T)` or
 #     `has f(T)` when it ran, as `find_selected_type` gives it, and with the keywords of the call. Its key is the answer of `ASK_SELECTION` for `f(M)`, so a new method changes it only where
-#     it wins.
+#     it wins. When a type of `M` is that of a tuple, the key is the answer for `methods f(M)`, because the row does not say which types the tuples of the run had.
 #   - `found size(Item)` for a name that the run looked for in a type, also when the type does not have the field. Its key is the answer of `ASK_FIELD` for
 #     `size(Item)`. `found (Item)` stands for all names of the fields of the type.
 #   - `type Box` for a type whose description the run read, for the abstract types above it, for its calls, or for a write into a field that it found. Its key is the code of this slot.
@@ -853,8 +855,7 @@ function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
 end
 
 # The type of a place in the name of a selection. The type that the run found for a tuple is only `Tuple` or `NamedTuple`, and the type of the call can say which
-# tuples stand there: `Tuple{Vararg{Int}}` for a value of the type `Union{Nothing,Tuple{Vararg{Int}}}`. A method takes each of them or none, because a call selects no
-# method by the types that only the run finds in a tuple.
+# tuples stand there: `Tuple{Vararg{Int}}` for a value of the type `Union{Nothing,Tuple{Vararg{Int}}}`.
 function find_selected_type(names::TextTable, found::Int, call_type::Int)
     if found != NAME_TUPLE && found != NAME_NAMED_TUPLE
         return found
@@ -898,7 +899,15 @@ function get_key_name(names::TextTable, name::Int)
     if get_key_kind(names, name) == ASK_CODE
         return name
     end
-    return get_inner_slot(names, name)
+    slot = get_inner_slot(names, name)
+    if has_slot_start(names, name, SELECTED_NAME_START)
+        for type in get_selecting_types(names, slot)
+            if type != NAME_ANY && can_hold_tuple(names, type)
+                return make_selection_slot(names, METHODS_SLOT_START, slot)
+            end
+        end
+    end
+    return slot
 end
 
 function has_open_type(program::Program, types::Vector{Int})
