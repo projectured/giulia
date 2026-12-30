@@ -1,0 +1,906 @@
+# The change of a program that runs to another version of it: step 1 of `plan/pending/a-program-changes-itself.md`. The server made the versions, and each one has a build of the same start
+# function in the store of this program. The process compares the list of the functions of the build with what its table has, loads the code of the others, and changes the table when no
+# function with other code waits in a task.
+#
+# **The codes.** The code of a function in the table has a name of its own: the number of its text for LLVM in the store. So two versions with the same code of a function share one block, and
+# the way back to an older version loads nothing.
+#
+# **The numbers.** A slot has the number of the store, as in `NewCode.gl`. A closure whose code changed gets another number in this process, with each slot that has its type in the name,
+# because the values of the old closure hold the old number. The code that uses such a number is compiled again with the new one.
+#
+# **The tables.** The version of now has the table of the process, which keeps its address. A version that the process leaves gets a copy when a closure or a function that a value can name
+# is gone in the next one. The old closure and all that it calls run with this copy. Each table has all types of the process, and the entry `called f(Any)` of a function that a version does
+# not have is a jump into a table that has it.
+
+# A version of the program, with the lists that the server kept about its build.
+mutable struct ProgramVersion
+    program::Int                             # its number in the store
+    entries::Vector{Int}                     # `entries` of `KeptBuild`
+    slots::Vector{Int}                       # for each entry the number of the name of its slot in the store
+    numbers::Vector{Int}                     # for each entry the number of its slot in this process; empty before the first change to this version
+    places::Vector{Int}                      # for each entry the place of its code in the lists of the changer
+    has::NumberMap                           # for the number of a slot in this process 1 more than the place of its code
+    table::Int                               # the address of the table that the version left behind, or 0
+    table_places::NumberMap                  # what this table has, as `has`, with the jumps
+end
+
+# What a change needs, beside what is in the table.
+mutable struct ProgramChanger
+    new_code::NewCode
+    versions::Vector{ProgramVersion}
+    current::ProgramVersion
+    table::NumberMap                         # what the table of the process has: for each number of a slot 1 more than the place of its code
+    # The codes.
+    codes::TextTable                         # the name of each code: the number of its text, with the numbers of the slots that are not those of the store; or a jump
+    code_addresses::Vector{Int}
+    jump_tables::Vector{Int}                 # for a jump the address of the table that it goes to, or 0
+    # The slots, by their numbers in the store.
+    slot_kinds::NumberMap                    # 1 more than the sum of the marks below, or 0 for a slot that no version had yet
+    slot_names::NumberMap                    # the number of the name in the store
+    named_slots::NumberMap                   # the number of the slot for the number of a name
+    slot_owners::NumberMap                   # the closure whose code, entry or type the slot is
+    slot_closures::NumberMap                 # the place in `closure_lists` of the closures whose types the name has
+    closure_lists::Vector{Vector{Int}}
+    own_numbers::NumberMap                   # the number in the store for a number that only this process has
+    used_places::NumberMap                   # the place in `used_lists` for the number of a text for LLVM
+    used_lists::Vector{Vector{Int}}          # the slots that such a text uses, with the first one for the function itself
+    # The closures.
+    closures::TextTable                      # the types, such as `Closure {1, f(Int)}`
+    closure_types::Vector{Int}               # the number of the slot of each type
+    first_states::Vector{Vector{Int}}        # the slots of each closure and the numbers of their codes in the first version that has it
+    closure_states::TextTable                # each other state of a closure, with those of the closures that its type names
+    # The last change.
+    times::Vector{Int}                       # in nanoseconds: the read of the lists, the comparison, the load of the code, and the time in which the program stands still
+    changed_count::Int                       # how many entries it gave other code
+    table_count::Int                         # the tables of all versions that the process left
+end
+
+const CHANGE_TIME_READ = 1
+const CHANGE_TIME_COMPARE = 2
+const CHANGE_TIME_LOAD = 3
+const CHANGE_TIME_STILL = 4
+
+# The marks of a slot.
+const SLOT_IS_TYPE = 1
+const SLOT_IS_FUNCTION_TYPE = 2              # the type of a closure or of a function as a value
+const SLOT_IS_CALLED = 4                     # the entry `called f(Any)`, which a call finds through the description of the type of its function
+
+const WAITING_NUMBER_COUNT = 4               # for each function that waits: the task, the slot, the address of its code, and whether it waits for sure
+
+# The programs of the store that one change reads, each one opened one time.
+struct OpenVersions
+    new_code::NewCode
+    numbers::Vector{Int}
+    bounds::Vector{BoundProgram}
+end
+
+# Entries of one table that a change gives other code.
+struct TableChange
+    numbers::Vector{Int}
+    places::Vector{Int}                      # of the codes, or 0 for no code
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the versions
+
+# Prepare the changes of this process. Its table has the code of the build that made its file.
+function open_program_changer()
+    new_code = get_new_code()
+    start_reading_program!(new_code)
+    version = read_program_version(new_code, new_code.own.program)
+    changer = ProgramChanger(new_code, [version], version, version.has, make_text_table(), Int[], Int[], make_number_map(), make_number_map(), make_number_map(),
+                             make_number_map(), make_number_map(), Vector{Int}[], make_number_map(), make_number_map(), Vector{Int}[], make_text_table(), Int[], Vector{Int}[],
+                             make_text_table(), [0, 0, 0, 0], 0, 0)
+    for index in 1:length(version.slots)
+        add_known_code!(changer, make_number_text(get_entry_key(version, index)), get_process_entry(get_entry_number(version, index)), 0)
+    end
+    open = OpenVersions(new_code, Int[], BoundProgram[])
+    prepare_version!(changer, open, version)
+    changer.table = copy_number_map(version.has)
+    close_open_versions!(open)
+    end_reading_program!(new_code)
+    return changer
+end
+
+function get_entry_number(version::ProgramVersion, index::Int)
+    return version.entries[KEPT_ENTRY_SIZE * (index - 1) + 1]
+end
+
+function get_entry_key(version::ProgramVersion, index::Int)
+    return version.entries[KEPT_ENTRY_SIZE * (index - 1) + 2]
+end
+
+function get_process_entry(number::Int)
+    return ccall((:get_slot_entry, RUNTIME), Int, (Int,), number)
+end
+
+function copy_number_map(map::NumberMap)
+    return NumberMap(copy(map.keys), copy(map.values), map.count)
+end
+
+function read_program_version(new_code::NewCode, number::Int)
+    statement = prepare_statement(new_code.own.database, "SELECT program, lists, texts FROM kept_builds WHERE program = ? ORDER BY rowid DESC LIMIT 1")
+    bind_number!(statement, 1, number)
+    if !next_row!(statement)
+        ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
+        error(combine_texts(["the store has no build of the program ", make_number_text(number)]))
+    end
+    kept = split_build_parts(read_number_column(statement, 1), read_numbers_column(statement, 2), read_bytes_column(statement, 3))
+    ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
+    return ProgramVersion(number, kept.entries, kept.slots, Int[], Int[], make_number_map(), 0, make_number_map())
+end
+
+# The version with the number of a program of the store.
+function get_program_version!(changer::ProgramChanger, number::Int)
+    for version in changer.versions
+        if version.program == number
+            return version
+        end
+    end
+    version = read_program_version(changer.new_code, number)
+    push!(changer.versions, version)
+    return version
+end
+
+# Add a code that is in the process, and return its place in the lists. A code that is there already keeps its place.
+function add_known_code!(changer::ProgramChanger, name::String, address::Int, jump_table::Int)
+    place = get_number!(changer.codes, name)
+    if place > length(changer.code_addresses)
+        push!(changer.code_addresses, address)
+        push!(changer.jump_tables, jump_table)
+    end
+    return place
+end
+
+# A program of the store in the memory of the compiler, with nothing loaded yet.
+function open_version_program(new_code::NewCode, number::Int)
+    own = new_code.own
+    store = make_store()
+    store.database = own.database
+    store.statements = make_zeros(QUERY_COUNT)
+    store.compiler = own.compiler
+    store.machine = own.machine
+    program = make_program()
+    link = program.store
+    link.store = store
+    program.part_names = store.part_numbers
+    set_program_number!(link, number)
+    link.collect_count = read_collect_count(store)
+    link.last_text = read_last_text_number(store)
+    set_check_number!(link, find_check(store, number))
+    return make_bound_program(program)
+end
+
+function get_version_program!(open::OpenVersions, number::Int)
+    for index in 1:length(open.numbers)
+        if open.numbers[index] == number
+            return open.bounds[index]
+        end
+    end
+    bound = open_version_program(open.new_code, number)
+    push!(open.numbers, number)
+    push!(open.bounds, bound)
+    return bound
+end
+
+# Let the store close all queries of the programs of a change. No query can be in use after this.
+function close_open_versions!(open::OpenVersions)
+    for bound in open.bounds
+        store = bound.program.store.store
+        close_other_code_files!(store, 0)
+        for statement in store.statements
+            if statement != 0
+                ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
+            end
+        end
+    end
+end
+
+# -------------------------------------------------------------------------------------------------------------- the numbers and the code of a version
+
+# Find the number and the code of each slot of a version. A change to a version that has them compares numbers only.
+function prepare_version!(changer::ProgramChanger, open::OpenVersions, version::ProgramVersion)
+    if length(version.numbers) > 0
+        return
+    end
+    program = get_version_program!(open, version.program).program
+    for index in 1:length(version.slots)
+        add_slot_facts!(changer, program, get_entry_number(version, index), version.slots[index])
+    end
+    moved = find_moved_slots!(changer, program, version)
+    numbers = Int[]
+    places = Int[]
+    for index in 1:length(version.slots)
+        slot = get_entry_number(version, index)
+        number = get_moved_number(moved, slot)
+        place = load_version_code!(changer, program, get_entry_key(version, index), number, moved)
+        push!(numbers, number)
+        push!(places, place)
+        set_value!(version.has, number, 1 + place)
+    end
+    version.places = places
+    version.numbers = numbers
+end
+
+function get_moved_number(moved::NumberMap, slot::Int)
+    number = find_value(moved, slot)
+    if number == 0
+        return slot
+    end
+    return number
+end
+
+# Read what the name of a slot says.
+function add_slot_facts!(changer::ProgramChanger, program::Program, slot::Int, name::Int)
+    if find_value(changer.slot_kinds, slot) != 0
+        return
+    end
+    names = program.names
+    place = load_name!(program, name)
+    text = get_text(names, place)
+    kind = 0
+    if is_type_slot(names, place)
+        kind = SLOT_IS_TYPE
+        if is_function_type(names, get_slot_type(names, place))
+            kind = kind + SLOT_IS_FUNCTION_TYPE
+        end
+    elseif has_slot_start(names, place, CALLED_SLOT_START)
+        kind = SLOT_IS_CALLED
+    end
+    set_value!(changer.slot_kinds, slot, 1 + kind)
+    set_value!(changer.slot_names, slot, name)
+    set_value!(changer.named_slots, name, slot)
+    closures = Int[]
+    first = 1
+    while first <= ncodeunits(text)
+        last = find_closure_end(text, first)
+        if last != 0
+            closure = get_number!(changer.closures, get_text_part(text, first, last))
+            if closure > length(changer.closure_types)
+                push!(changer.closure_types, 0)
+                push!(changer.first_states, Int[])
+            end
+            if !has_number(closures, closure)
+                push!(closures, closure)
+            end
+            if is_closure_slot(text, first, last)
+                set_value!(changer.slot_owners, slot, closure)
+                if kind != 0 && kind != SLOT_IS_CALLED
+                    changer.closure_types[closure] = slot
+                end
+            end
+        end
+        first = first + 1
+    end
+    if length(closures) > 0
+        push!(changer.closure_lists, closures)
+        set_value!(changer.slot_closures, slot, length(changer.closure_lists))
+    end
+end
+
+# The last byte of the type of a closure that starts at a byte of a text, or 0.
+function find_closure_end(text::String, first::Int)
+    start = CLOSURE_TYPE_START
+    if first + ncodeunits(start) > ncodeunits(text)
+        return 0
+    end
+    for index in 1:ncodeunits(start)
+        if codeunit(text, first + index - 1) != codeunit(start, index)
+            return 0
+        end
+    end
+    depth = 0
+    for place in first:ncodeunits(text)
+        byte = get_byte(text, place)
+        if byte == 123
+            depth = depth + 1
+        elseif byte == 125
+            depth = depth - 1
+            if depth == 0
+                return place
+            end
+        end
+    end
+    return 0
+end
+
+# Whether the slot with a name is the type, the code or an entry of the closure whose type lies between two bytes of it, such as `called Closure {1, f(Int)}(Any)`.
+function is_closure_slot(text::String, first::Int, last::Int)
+    spaces = 0
+    for place in 1:(first - 1)
+        byte = get_byte(text, place)
+        if byte == 32
+            spaces = spaces + 1
+        elseif byte == 40 || byte == 44 || byte == 123
+            return false
+        end
+    end
+    return spaces <= 1 && (last == ncodeunits(text) || get_byte(text, last + 1) == 40)
+end
+
+function has_slot_kind(changer::ProgramChanger, slot::Int, mark::Int)
+    kind = find_value(changer.slot_kinds, slot)
+    return kind != 0 && (kind - 1) & mark != 0
+end
+
+function get_slot_closures(changer::ProgramChanger, slot::Int)
+    place = find_value(changer.slot_closures, slot)
+    if place == 0
+        return Int[]
+    end
+    return changer.closure_lists[place]
+end
+
+# The slots that a text for LLVM uses, with their numbers in the store. The first one is the function itself.
+function get_used_slots!(changer::ProgramChanger, program::Program, key::Int)
+    place = find_value(changer.used_places, key)
+    if place != 0
+        return changer.used_lists[place]
+    end
+    used = Int[]
+    for name in read_code_slots(program, read_text(program.store.store, key))
+        push!(used, find_store_slot!(changer, program, name))
+    end
+    push!(changer.used_lists, used)
+    set_value!(changer.used_places, key, length(changer.used_lists))
+    return used
+end
+
+function find_store_slot!(changer::ProgramChanger, program::Program, name::Int)
+    text_number = find_name_number!(program, name)
+    slot = find_value(changer.named_slots, text_number)
+    if slot == 0
+        statement = prepare_shared_query!(program.store.store, QUERY_SLOT_NUMBER, "SELECT number FROM slots WHERE slot = ?")
+        bind_number!(statement, 1, text_number)
+        slot = take_number!(statement)
+        set_value!(changer.named_slots, text_number, slot)
+    end
+    return slot
+end
+
+# The slots of a version that have another number in this process, because their names have the type of a closure that is not the one of the first version with this closure. A closure is
+# another one when the code of one of its slots is, or when its type names a closure that is another one.
+function find_moved_slots!(changer::ProgramChanger, program::Program, version::ProgramVersion)
+    moved = make_number_map()
+    count = length(changer.closure_types)
+    states = Vector{Int}[]
+    for closure in 1:count
+        push!(states, Int[])
+    end
+    for index in 1:length(version.slots)
+        slot = get_entry_number(version, index)
+        closure = find_value(changer.slot_owners, slot)
+        if closure != 0
+            add_state_pair!(states[closure], slot, get_entry_key(version, index))
+        end
+    end
+    is_other = make_number_map()
+    has_other = false
+    for closure in 1:count
+        if length(states[closure]) > 0
+            if length(changer.first_states[closure]) == 0
+                changer.first_states[closure] = states[closure]
+            elseif !has_same_numbers(changer.first_states[closure], states[closure])
+                set_value!(is_other, closure, 1)
+                has_other = true
+            end
+        end
+    end
+    if !has_other
+        return moved
+    end
+    named = Vector{Int}[]
+    for closure in 1:count
+        push!(named, list_named_closures!(changer, program, states[closure], closure))
+    end
+    is_complete = false
+    while !is_complete
+        is_complete = true
+        for closure in 1:count
+            if find_value(is_other, closure) == 0
+                for other in named[closure]
+                    if find_value(is_other, other) != 0
+                        set_value!(is_other, closure, 1)
+                        is_complete = false
+                    end
+                end
+            end
+        end
+    end
+    for index in 1:length(version.slots)
+        slot = get_entry_number(version, index)
+        state = String[]
+        for closure in get_slot_closures(changer, slot)
+            if find_value(is_other, closure) != 0
+                push!(state, make_number_text(get_closure_state!(changer, closure, states, named)))
+            end
+        end
+        if length(state) > 0
+            set_value!(moved, slot, make_own_number!(changer, program, slot, version.slots[index], join_texts(state, ",")))
+        end
+    end
+    return moved
+end
+
+# Add a slot and the number of its code to a state, whose slots have the order of their numbers.
+function add_state_pair!(state::Vector{Int}, slot::Int, key::Int)
+    push!(state, slot)
+    push!(state, key)
+    place = length(state) - 1
+    while place > 1 && state[place - 2] > state[place]
+        for offset in 0:1
+            number = state[place + offset]
+            state[place + offset] = state[place + offset - 2]
+            state[place + offset - 2] = number
+        end
+        place = place - 2
+    end
+end
+
+function has_same_numbers(numbers::Vector{Int}, other::Vector{Int})
+    if length(numbers) != length(other)
+        return false
+    end
+    for index in 1:length(numbers)
+        if numbers[index] != other[index]
+            return false
+        end
+    end
+    return true
+end
+
+# The other closures whose types stand in the type of a closure: in its name, and in the types of its variables.
+function list_named_closures!(changer::ProgramChanger, program::Program, state::Vector{Int}, closure::Int)
+    named = Int[]
+    type = changer.closure_types[closure]
+    for place in 1:div(length(state), 2)
+        if state[2 * place - 1] == type
+            for used in get_used_slots!(changer, program, state[2 * place])
+                for other in get_slot_closures(changer, used)
+                    if other != closure && !has_number(named, other)
+                        push!(named, other)
+                    end
+                end
+            end
+        end
+    end
+    return named
+end
+
+# The number of the state of a closure: its codes, and those of the closures that its type names.
+function get_closure_state!(changer::ProgramChanger, closure::Int, states::Vector{Vector{Int}}, named::Vector{Vector{Int}})
+    reached = [closure]
+    next = 1
+    while next <= length(reached)
+        for other in named[reached[next]]
+            if !has_number(reached, other)
+                push!(reached, other)
+            end
+        end
+        next = next + 1
+    end
+    texts = String[]
+    for other in reached
+        push!(texts, make_number_text(other))
+        for number in states[other]
+            push!(texts, make_number_text(number))
+        end
+        push!(texts, ";")
+    end
+    return get_number!(changer.closure_states, join_texts(texts, " "))
+end
+
+# The number of a slot that only this process has.
+function make_own_number!(changer::ProgramChanger, program::Program, slot::Int, name::Int, state::String)
+    new_code = changer.new_code
+    number = new_code.own.last_slot + get_number!(new_code.own_slots, combine_texts([get_text(program.names, load_name!(program, name)), " in the state ", state]))
+    set_value!(changer.own_numbers, number, slot)
+    return number
+end
+
+# The slot in the store for the number of a slot in this process.
+function get_store_slot(changer::ProgramChanger, number::Int)
+    slot = find_value(changer.own_numbers, number)
+    if slot == 0
+        return number
+    end
+    return slot
+end
+
+# The place of the code of a slot in a version. Code that uses a slot with another number than in the store is compiled again.
+function load_version_code!(changer::ProgramChanger, program::Program, key::Int, number::Int, moved::NumberMap)
+    name = make_number_text(key)
+    if moved.count > 0
+        parts = [name]
+        for used in get_used_slots!(changer, program, key)
+            other = find_value(moved, used)
+            if other != 0
+                push!(parts, make_number_text(used))
+                push!(parts, make_number_text(other))
+            end
+        end
+        if length(parts) > 1
+            name = join_texts(parts, " ")
+            place = find_number(changer.codes, name)
+            if place != 0
+                return place
+            end
+            code = read_code(program, read_text(program.store.store, key))
+            numbers = Int[]
+            for used in get_used_slots!(changer, program, key)
+                push!(numbers, get_moved_number(moved, used))
+            end
+            return add_known_code!(changer, name, add_changed_code(compile_block(fill_slot_numbers(code.text, numbers), changer.new_code.machine), number), 0)
+        end
+    end
+    place = find_number(changer.codes, name)
+    if place != 0
+        return place
+    end
+    block = read_key_code!(program.store.store, changer.new_code.own.folder, key)
+    if length(block) == 0
+        error(combine_texts(["the store has no machine code for the slot ", make_number_text(number)]))
+    end
+    return add_known_code!(changer, name, add_changed_code(block, number), 0)
+end
+
+# The block of a text for LLVM from the code file of the store, or no bytes when the store does not have it.
+function read_key_code!(store::Store, folder::String, key::Int)
+    place = find_code_place(store, key, store.machine)
+    if place < 0
+        return UInt8[]
+    end
+    number = read_code_file_number(store)
+    if !open_code_path!(store, number, combine_texts([folder, "/", make_code_path(number)]))
+        return UInt8[]
+    end
+    file = find_code_file(store, number)
+    size = take_number_of_block(store, place)
+    return read_at(file, place - BLOCK_START_SIZE, BLOCK_START_SIZE + size)
+end
+
+# The size of the block at a place of the code file, with the sizes of its frames and the table of its calls.
+function take_number_of_block(store::Store, place::Int)
+    statement = prepare_shared_query!(store, QUERY_BLOCK_SIZE, "SELECT size FROM code WHERE place = ?")
+    bind_number!(statement, 1, place)
+    return take_number!(statement)
+end
+
+function add_changed_code(block::Vector{UInt8}, number::Int)
+    return ccall((:add_new_block, RUNTIME), Int, (Ptr{UInt8}, Int, Int), block, length(block), number)
+end
+
+# The place of the jump that calls a slot with another table.
+function get_table_jump!(changer::ProgramChanger, number::Int, table::Int)
+    name = combine_texts(["jump ", make_number_text(number), " ", make_number_text(table)])
+    place = find_number(changer.codes, name)
+    if place != 0
+        return place
+    end
+    return add_known_code!(changer, name, ccall((:add_table_jump, RUNTIME), Int, (Int, Int), number, table), table)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the change
+
+# Change the program that runs to another version. Return "", or the reason why the process can not change now. Then nothing changed.
+function change_program!(changer::ProgramChanger, number::Int)::String
+    new_code = changer.new_code
+    start = read_change_time()
+    start_reading_program!(new_code)
+    open = OpenVersions(new_code, Int[], BoundProgram[])
+    reason = ""
+    try
+        version = get_program_version!(changer, number)
+        start = note_change_time!(changer, CHANGE_TIME_READ, start)
+        reason = find_struct_change(changer, open, version)
+        start = note_change_time!(changer, CHANGE_TIME_COMPARE, start)
+        if reason == ""
+            reason = prepare_and_change!(changer, open, version, start)
+        end
+    finally
+        close_open_versions!(open)
+        end_reading_program!(new_code)
+    end
+    return reason
+end
+
+function read_change_time()
+    return Int(time_ns())
+end
+
+function note_change_time!(changer::ProgramChanger, kind::Int, start::Int)
+    now = read_change_time()
+    changer.times[kind] = now - start
+    return now
+end
+
+# Why a struct of the process is another one in a version, or "". A new struct is no reason. The table of now has each type that a version before had.
+function find_struct_change(changer::ProgramChanger, open::OpenVersions, version::ProgramVersion)::String
+    bound = get_version_program!(open, version.program)
+    names = bound.program.names
+    for index in 1:length(version.slots)
+        number = get_entry_number(version, index)
+        place = find_value(changer.table, number)
+        if place == 0 || is_code_of_key(changer, place - 1, get_entry_key(version, index)) || find_value(changer.slot_kinds, number) != 1 + SLOT_IS_TYPE
+            continue
+        end
+        old_bound = get_version_program!(open, find_version_with(changer, number))
+        comparison = TypeComparison(old_bound, bound, make_number_map())
+        type = get_slot_type(names, load_name!(bound.program, version.slots[index]))
+        old_type = get_number!(old_bound.program.names, get_text(names, type))
+        if find_old_kind!(comparison, old_type) != KEPT_TYPE
+            return combine_texts(["the struct ", show_names(bound, get_text(names, type)), " has other fields"])
+        elseif has_new_supertypes(comparison, old_type)
+            return combine_texts(["the type ", show_names(bound, get_text(names, type)), " has other types above it"])
+        end
+    end
+    return ""
+end
+
+function is_code_of_key(changer::ProgramChanger, place::Int, key::Int)
+    return get_text(changer.codes, place) == make_number_text(key)
+end
+
+# The program of the version that the process had last, among those that have a slot.
+function find_version_with(changer::ProgramChanger, number::Int)
+    if find_value(changer.current.has, number) != 0
+        return changer.current.program
+    end
+    for version in changer.versions
+        if find_value(version.has, number) != 0
+            return version.program
+        end
+    end
+    return changer.current.program
+end
+
+# Load the code of a version, look at the tasks, and change the tables. The program stands still from the look at the tasks on.
+function prepare_and_change!(changer::ProgramChanger, open::OpenVersions, version::ProgramVersion, start::Int)::String
+    prepare_version!(changer, open, version)
+    current = changer.current
+    new_table = ccall((:get_program_table, RUNTIME), Int, ())
+    # What the table of now gets for the version.
+    change = TableChange(Int[], Int[])
+    first_numbers = Int[]                    # those that the table of now does not have
+    named_slots = Int[]
+    for index in 1:length(version.numbers)
+        number = version.numbers[index]
+        known = find_value(changer.table, number)
+        if known != 1 + version.places[index]
+            push!(change.numbers, number)
+            push!(change.places, version.places[index])
+            push!(named_slots, load_name!(get_version_program!(open, version.program).program, version.slots[index]))
+            if known == 0
+                push!(first_numbers, index)
+            end
+        end
+    end
+    # What the version does not have.
+    gone = Int[]
+    leaves_closure = false
+    for number in current.numbers
+        if find_value(version.has, number) == 0
+            if has_slot_kind(changer, get_store_slot(changer, number), SLOT_IS_FUNCTION_TYPE)
+                leaves_closure = true
+            elseif !has_slot_kind(changer, get_store_slot(changer, number), SLOT_IS_TYPE)
+                push!(gone, number)
+            end
+        end
+    end
+    if leaves_closure && current.table == 0
+        copy_version_table!(changer, new_table)
+    end
+    for number in gone
+        push!(change.numbers, number)
+        if current.table != 0 && has_slot_kind(changer, get_store_slot(changer, number), SLOT_IS_CALLED)
+            push!(change.places, get_table_jump!(changer, number, current.table))
+        else
+            push!(change.places, 0)
+        end
+    end
+    # What each older table does not have yet.
+    others = TableChange[]
+    for other in changer.versions
+        added = TableChange(Int[], Int[])
+        if other.table != 0
+            for index in first_numbers
+                number = version.numbers[index]
+                slot = get_store_slot(changer, number)
+                if find_value(other.table_places, number) != 0
+                    continue
+                elseif has_slot_kind(changer, slot, SLOT_IS_TYPE)
+                    push!(added.numbers, number)
+                    push!(added.places, version.places[index])
+                elseif has_slot_kind(changer, slot, SLOT_IS_CALLED)
+                    push!(added.numbers, number)
+                    push!(added.places, get_table_jump!(changer, number, new_table))
+                end
+            end
+        end
+        push!(others, added)
+    end
+    shown = make_shown_names(get_version_program!(open, version.program), named_slots, change.numbers)
+    constants = list_changed_constants(changer, open, version)
+    still = note_change_time!(changer, CHANGE_TIME_LOAD, start)
+    reason = find_waiting_function(changer, open, version)
+    if reason == ""
+        disable_sigint(() -> change_tables!(changer, version, change, others, shown, constants))
+    end
+    note_change_time!(changer, CHANGE_TIME_STILL, still)
+    return reason
+end
+
+# Copy the table of now for the version that the process leaves. A function that this version does not have either is a jump into the table of now, which knows where it is.
+function copy_version_table!(changer::ProgramChanger, new_table::Int)
+    current = changer.current
+    current.table = ccall((:copy_program_table, RUNTIME), Int, ())
+    current.table_places = copy_number_map(changer.table)
+    change = TableChange(Int[], Int[])
+    for index in 1:length(changer.table.keys)
+        number = changer.table.keys[index]
+        if number != 0 && changer.table.values[index] != 0 && changer.jump_tables[changer.table.values[index] - 1] != 0
+            push!(change.numbers, number)
+            push!(change.places, get_table_jump!(changer, number, new_table))
+        end
+    end
+    write_table_change!(changer, current.table, current.table_places, change)
+    changer.table_count = changer.table_count + 1
+end
+
+function write_table_change!(changer::ProgramChanger, table::Int, known::NumberMap, change::TableChange)
+    addresses = Int[]
+    for index in 1:length(change.numbers)
+        if change.places[index] == 0
+            push!(addresses, 0)
+            set_value!(known, change.numbers[index], 0)
+        else
+            push!(addresses, changer.code_addresses[change.places[index]])
+            set_value!(known, change.numbers[index], 1 + change.places[index])
+        end
+    end
+    ccall((:change_entries, RUNTIME), Cvoid, (Int, Ptr{UInt8}, Ptr{UInt8}, Int), table, change.numbers, addresses, length(addresses))
+end
+
+function change_tables!(changer::ProgramChanger, version::ProgramVersion, change::TableChange, others::Vector{TableChange}, shown::SlotNames, constants::Vector{Int})
+    for index in 1:length(change.numbers)
+        if change.places[index] != 0 && find_value(changer.table, change.numbers[index]) == 0
+            ccall((:set_new_entry, RUNTIME), Cvoid, (Int, Int), change.numbers[index], changer.code_addresses[change.places[index]])
+        end
+    end
+    write_table_change!(changer, ccall((:get_program_table, RUNTIME), Int, ()), changer.table, change)
+    for index in 1:length(others)
+        if length(others[index].numbers) > 0
+            other = changer.versions[index]
+            write_table_change!(changer, other.table, other.table_places, others[index])
+        end
+    end
+    for index in 1:length(shown.numbers)
+        ccall((:set_new_name, RUNTIME), Cvoid, (Int, Ptr{UInt8}, Int), shown.numbers[index], shown.texts[index], ncodeunits(shown.texts[index]))
+    end
+    for constant in constants
+        ccall((:forget_constant_value, RUNTIME), Cvoid, (Int,), constant)
+    end
+    ccall((:forget_old_program, RUNTIME), Cvoid, ())
+    changer.current = version
+    changer.changed_count = length(change.numbers)
+    return
+end
+
+# ----------------------------------------------------------------------------------------------------------------------- what stops a change
+
+# Why a function that waits can not go on after a change, or "". A function holds the address of its table, so one of the version of now goes on with the table of the new version, which must
+# have the same code of it. One of an older version keeps its table.
+function find_waiting_function(changer::ProgramChanger, open::OpenVersions, version::ProgramVersion)::String
+    waiting = list_waiting_calls()
+    last = div(length(waiting), WAITING_NUMBER_COUNT)
+    while last > 0
+        # The list starts with the function that a task called last, and the table of a function depends on its caller.
+        first = last
+        is_sure = true
+        while first > 0 && get_waiting_part(waiting, first, 1) == get_waiting_part(waiting, last, 1)
+            is_sure = is_sure && get_waiting_part(waiting, first, 4) != 0
+            first = first - 1
+        end
+        holder = 0                           # the version whose table the function has, or 0 for the table of now
+        for index in last:(0 - 1):(first + 1)
+            number = get_waiting_part(waiting, index, 2)
+            address = get_waiting_part(waiting, index, 3)
+            holder = find_table_holder(changer, number, address, holder)
+            if holder == 0 && !is_code_in(changer, version.has, number, address)
+                return describe_waiting_function(changer, open, number, get_waiting_part(waiting, index, 1))
+            elseif !is_sure
+                # A word that is no call can not say which table the next function has.
+                holder = 0
+            end
+        end
+        last = first
+    end
+    return ""
+end
+
+function get_waiting_part(waiting::Vector{Int}, index::Int, part::Int)
+    return waiting[WAITING_NUMBER_COUNT * (index - 1) + part]
+end
+
+# Whether a table has a code for a slot. The address 0 stands for the code of the file.
+function is_code_in(changer::ProgramChanger, has::NumberMap, number::Int, address::Int)
+    place = find_value(has, number)
+    if address == 0
+        return place != 0 && place == find_value(changer.versions[1].has, number)
+    end
+    return place != 0 && changer.code_addresses[place - 1] == address
+end
+
+# The version whose table a function has. It is that of its caller, unless a jump is there in place of the function: then the function has the table that the jump goes to.
+function find_table_holder(changer::ProgramChanger, number::Int, address::Int, holder::Int)
+    next = holder
+    for step in 0:length(changer.versions)
+        has = changer.table
+        if next != 0
+            has = changer.versions[next].table_places
+        end
+        place = find_value(has, number)
+        if place == 0
+            return holder
+        elseif is_code_in(changer, has, number, address)
+            return next
+        elseif changer.jump_tables[place - 1] == 0
+            return holder
+        end
+        next = find_version_of_table(changer, changer.jump_tables[place - 1])
+    end
+    return holder
+end
+
+# The version that left a table behind, or 0 for the table of now.
+function find_version_of_table(changer::ProgramChanger, table::Int)
+    for index in 1:length(changer.versions)
+        if changer.versions[index].table == table
+            return index
+        end
+    end
+    return 0
+end
+
+function describe_waiting_function(changer::ProgramChanger, open::OpenVersions, number::Int, task::Int)
+    bound = get_version_program!(open, changer.current.program)
+    name = load_name!(bound.program, find_value(changer.slot_names, get_store_slot(changer, number)))
+    return combine_texts(["the function ", show_names(bound, get_text(bound.program.names, name)), " waits in the task ", make_number_text(task)])
+end
+
+# Four numbers for each function that waits, as `list_waiting_functions` of `runtime/NewCode.h` says.
+function list_waiting_calls()
+    count = 4000
+    while true
+        numbers = make_zeros(count)
+        found = ccall((:list_waiting_functions, RUNTIME), Int, (Ptr{UInt8}, Int), numbers, count)
+        if found <= count
+            return copy_first_numbers(numbers, found)
+        end
+        count = found
+    end
+end
+
+function copy_first_numbers(numbers::Vector{Int}, count::Int)
+    copied = Int[]
+    for index in 1:count
+        push!(copied, numbers[index])
+    end
+    return copied
+end
+
+# The numbers of the computed constants that have a value which another version computes with other code.
+function list_changed_constants(changer::ProgramChanger, open::OpenVersions, version::ProgramVersion)
+    old_bound = get_version_program!(open, changer.current.program)
+    found = InstanceTypes(Int[], Int[], Int[], Int[], Int[])
+    for index in 1:length(changer.current.slots)
+        number = get_entry_number(changer.current, index)
+        if ccall((:has_process_constant, RUNTIME), Int, (Int,), number) != 0
+            push!(found.constants, load_name!(old_bound.program, changer.current.slots[index]))
+            push!(found.constant_numbers, number)
+        end
+    end
+    if length(found.constants) == 0
+        return Int[]
+    end
+    return list_old_constants(old_bound.program, get_version_program!(open, version.program).program, found)
+end

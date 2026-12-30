@@ -1,0 +1,205 @@
+# group probe.gl
+
+# The small program of the probe: a loop that reads commands, a second task that waits, and cells that hold closures. `parser/ProgramChange.gl` has the change to another version. The versions differ in the
+# functions of the first part. The functions of the second part wait on a stack during each change, so no version changes them.
+
+abstract type Shape end
+
+struct Circle <: Shape
+    radius::Int
+end
+
+struct Square <: Shape
+    side::Int
+end
+
+mutable struct Cell
+    compute::Any
+    name::String
+end
+
+# ----------------------------------------------------------------------------------------------------------------------- the part that versions change
+
+const COLORS = make_colors()
+const MARKS = make_marks()
+
+function make_colors()
+    return ["red", "green", "blue"]
+end
+
+# The value of `MARKS`, which a command can read for the first time after a change.
+function make_marks()
+    return ["mark"]
+end
+
+function get_scale()
+    return 2
+end
+
+function get_size(title::String)
+    return length(title)
+end
+
+function describe_shape(circle::Circle)
+    return string("circle ", circle.radius * get_scale())
+end
+
+function describe_shape(square::Square)
+    return string("square ", square.side)
+end
+
+function draw_shape(shape::Shape)
+    return string("[", describe_shape(shape), "]")
+end
+
+function make_label(title::String, count::Int)
+    return Cell(() -> string(title, " ", get_size(title) + count), title)
+end
+
+# A cell whose closure gives the value of a constant.
+function make_mark_cell()
+    return Cell(() -> MARKS, "marks")
+end
+
+# A task that starts later.
+function make_work(title::String, count::Int)
+    return Task(() -> string("work ", title, " ", get_size(title) + count))
+end
+
+function make_shapes()
+    shapes = Any[Circle(3), Square(4)]
+    return shapes
+end
+
+function work_once(count::Int)
+    return count + 1
+end
+
+# This function waits while the change runs.
+function change_inside(state::ProbeState, number::Int)
+    println("inside")
+    change_version(state, number)
+    return
+end
+
+# This function waits in a task of its own until the next tick.
+function hold_in_task(state::ProbeState)
+    tick = take!(state.ticks)::Int
+    println("held ", tick)
+    return
+end
+
+function draw_picture()
+    lines = String[]
+    for shape in make_shapes()
+        push!(lines, draw_shape(shape))
+    end
+    for index in 1:3
+        push!(lines, call_cell(make_label(string(COLORS[index]), index)))
+    end
+    push!(lines, string("work ", work_once(10)))
+    return join(lines, "\n")
+end
+
+# ----------------------------------------------------------------------------------------------------------------------- the part that stays
+
+function call_cell(cell::Cell)
+    return string(cell.compute())
+end
+
+mutable struct ProbeState
+    cells::Vector{Cell}
+    works::Vector{Task}
+    count::Int
+    ticks::Channel
+    changer::CompilerProgramChanger
+end
+
+function change_version(state::ProbeState, number::Int)
+    reason = compiler_change_program!(state.changer, number)
+    if reason == ""
+        println("changed to ", number, ", entries ", state.changer.changed_count)
+    else
+        println("refused: ", reason)
+    end
+    return
+end
+
+function show_memory(state::ProbeState)
+    println("tables ", state.changer.table_count, ", codes ", length(state.changer.code_addresses), ", versions ", length(state.changer.versions))
+    return
+end
+
+function show_times(state::ProbeState)
+    println("times ", join([string(time) for time in state.changer.times], " "))
+    return
+end
+
+function work_in_task(state::ProbeState)
+    while true
+        tick = take!(state.ticks)::Int
+        if tick == 0
+            return
+        end
+        state.count = work_once(state.count)
+    end
+end
+
+function answer_command(state::ProbeState, words::Vector{String})
+    if words[1] == "draw"
+        println(draw_picture())
+    elseif words[1] == "label"
+        println(call_cell(make_label(words[2], parse(Int, words[3]))))
+    elseif words[1] == "keep"
+        push!(state.cells, make_label(words[2], parse(Int, words[3])))
+    elseif words[1] == "marks"
+        push!(state.cells, make_mark_cell())
+    elseif words[1] == "call"
+        println(call_cell(state.cells[parse(Int, words[2])]))
+    elseif words[1] == "same"
+        println(state.cells[parse(Int, words[2])].compute() === state.cells[parse(Int, words[3])].compute())
+    elseif words[1] == "later"
+        push!(state.works, make_work(words[2], parse(Int, words[3])))
+    elseif words[1] == "start"
+        println(fetch(schedule(state.works[parse(Int, words[2])])))
+    elseif words[1] == "tick"
+        put!(state.ticks, 1)
+        yield()
+        println("count ", state.count)
+    elseif words[1] == "change"
+        change_version(state, parse(Int, words[2]))
+    elseif words[1] == "times"
+        show_times(state)
+    elseif words[1] == "memory"
+        show_memory(state)
+    elseif words[1] == "inside"
+        change_inside(state, parse(Int, words[2]))
+    elseif words[1] == "hold"
+        @async hold_in_task(state)
+        yield()
+    end
+    return
+end
+
+function run_probe()
+    state = ProbeState(Cell[], Task[], 0, Channel(10), compiler_open_program_changer())
+    @async work_in_task(state)
+    yield()
+    for line in eachline(stdin)
+        words = split_words(line)
+        answer_command(state, words)
+        println("ready")
+        flush(stdout)
+    end
+    put!(state.ticks, 0)
+    yield()
+    return
+end
+
+function split_words(line::String)
+    words = String[]
+    for word in split(line)
+        push!(words, String(word))
+    end
+    return words
+end

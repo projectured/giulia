@@ -207,3 +207,138 @@ void end_code_hook(void) {
     if (--hook.count == 0) call_code_hook = NULL;
     pthread_mutex_unlock(&hook.lock);
 }
+
+// ----------------------------------------------------------------------------------------------------------------- the change to another version
+
+// The blocks that the process got while it runs, in the order of their addresses. The table has only the newest block of a slot, and an older one can still wait on a stack.
+typedef struct {
+    const char *start;
+    int64_t slot, code_size;
+} NewBlock;
+
+static struct {
+    NewBlock *items;
+    int64_t count, room;
+} new_blocks;
+
+// Puts a block of the store with its two sizes, the sizes of its frames and the table of its calls behind the other new code. Gives the address of its code.
+int64_t add_new_block(const char *bytes, int64_t size, int64_t slot) {
+    if (!new_code.code) new_code.code = map_memory(NEW_CODE_SPACE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_NORESERVE);
+    int64_t place = (new_code.size + sizeof(BlockSizes) + 63) / 64 * 64;
+    if (place + size > (int64_t)NEW_CODE_SPACE) fail("the new code of the program is too large");
+    char *start = new_code.code + place;
+    memcpy(start - sizeof(BlockSizes), bytes, size);
+    new_code.size = place - sizeof(BlockSizes) + size;
+    if (new_blocks.count == new_blocks.room) {
+        new_blocks.room = new_blocks.room ? 2 * new_blocks.room : 256;
+        new_blocks.items = realloc(new_blocks.items, new_blocks.room * sizeof *new_blocks.items);
+        if (!new_blocks.items) fail("there is no memory for the list of the new code");
+    }
+    new_blocks.items[new_blocks.count++] = (NewBlock){start, slot, read_block_sizes(start).code_size};
+    return (int64_t)start;
+}
+
+// The same as `find_executable_frame` for the code that the process got while it runs. `block` gets the address of the code of the function.
+static int64_t find_new_frame(const char *instruction, int64_t *slot, const char **block) {
+    int64_t first = 0, last = new_blocks.count - 1;
+    if (last < 0 || !is_new_code(instruction)) return -2;
+    while (first < last) {
+        int64_t middle = (first + last + 1) / 2;
+        if (new_blocks.items[middle].start <= instruction) first = middle;
+        else last = middle - 1;
+    }
+    const NewBlock *found = &new_blocks.items[first];
+    if (instruction < found->start || instruction >= found->start + found->code_size) return -2;
+    *slot = found->slot;
+    *block = found->start;
+    return read_block_distance(found->start, instruction - found->start);
+}
+
+static int64_t find_process_frame(const char *instruction, int64_t *slot, const char **block) {
+    *block = NULL;
+    int64_t distance = find_executable_frame(instruction, slot);
+    return distance == -2 ? find_new_frame(instruction, slot, block) : distance;
+}
+
+// Writes four numbers for each function that waits in a task: the number of the task, the slot, the address of its code when the process got it while it runs, or else 0, and whether it waits for
+// sure. `entry` is the place of the return address into the code. Behind the frame of a C function, nobody knows where the next return address lies. So from there on, each word that is an
+// address in the code counts, and a function can then be in the list although it does not wait.
+static int64_t add_waiting_functions(int64_t *numbers, int64_t count, int64_t room, int64_t task, const char *const *entry, const char *end) {
+    const char *const *stack = entry;
+    bool has_gap = false;
+    while ((const char *)stack < end) {
+        int64_t slot = 0;
+        const char *block;
+        int64_t distance = find_process_frame(*stack++ - 1, &slot, &block);
+        if (distance == -2) {
+            has_gap = true;
+            continue;
+        }
+        if (slot && count + 4 <= room) {
+            numbers[count] = task;
+            numbers[count + 1] = slot;
+            numbers[count + 2] = (int64_t)block;
+            numbers[count + 3] = !has_gap;
+        }
+        if (slot) count += 4;
+        if (distance < 0) has_gap = true;
+        else if (!has_gap) stack += distance;
+    }
+    return count;
+}
+
+// Lists the functions that wait in each task: first those of the first task, and then those of the others, the oldest task first. The function that a task called last comes first. Gives the count of the numbers, which can be larger than `room`.
+__attribute__((noinline)) int64_t list_waiting_functions(int64_t *numbers, int64_t room) {
+    const char *const *own_entry = (const char *const *)__builtin_frame_address(0) + 1;
+    const TaskLine *tasks = machine.tasks;
+    const TaskRecord *oldest = tasks->records, *first = &tasks->first_record;
+    while (oldest && oldest->next) oldest = oldest->next;
+    int64_t count = 0, task = 0;
+    for (const TaskRecord *record = first; record; record = record == first ? oldest : record->before) {
+        const char *const *entry = record == tasks->current ? own_entry : record->entry_stack;
+        count = add_waiting_functions(numbers, count, room, ++task, entry, record->stack.end);
+    }
+    return count;
+}
+
+int64_t get_slot_entry(int64_t slot) { return slot < 1 || slot > get_called_program()->slot_count ? 0 : (int64_t)get_called_program()->table[slot]; }
+
+// The table that each function of the version of now has. It keeps its address, because each function that waits holds it.
+int64_t get_program_table(void) { return (int64_t)get_called_program()->table; }
+
+// Copies the table of now for the version that the process leaves. An old closure and all that it calls run with the copy.
+int64_t copy_program_table(void) {
+    char **table = copy_table(get_called_program(), made_count);
+    if (version_tables.count == version_tables.room) {
+        version_tables.room = version_tables.room ? 2 * version_tables.room : 16;
+        version_tables.items = reallocate(version_tables.items, version_tables.room * sizeof *version_tables.items);
+    }
+    version_tables.items[version_tables.count++] = table;
+    return (int64_t)table;
+}
+
+// Makes the entry of a function that the version of a table does not have: `mov $target, %rdi` and `jmp *8 * slot(%rdi)`. It goes on with the table `target` and with the same arguments, so it
+// fits each function that gives its result in a register, as each entry `called f(Any)` does.
+int64_t add_table_jump(int64_t slot, int64_t target) {
+    char code[16];
+    int32_t distance = (int32_t)(slot * 8);
+    memcpy(code, "\x48\xbf", 2);
+    memcpy(code + 2, &target, sizeof target);
+    memcpy(code + 10, "\xff\xa7", 2);
+    memcpy(code + 12, &distance, sizeof distance);
+    return add_new_code(code, sizeof code);
+}
+
+// Gives entries of a table other code. Nothing runs between two of them.
+void change_entries(int64_t table, const int64_t *slots, const int64_t *addresses, int64_t count) {
+    for (int64_t index = 0; index < count; index++) ((char **)table)[slots[index]] = (char *)addresses[index];
+}
+
+// Forgets what the process computed from the old table: the selections of the open calls, and the numbers of the types that the run looked up.
+void forget_old_program(void) {
+    clear_selections();
+    forget_known_types();
+    forget_frames();
+}
+
+int64_t has_process_constant(int64_t slot) { return has_constant_value(slot); }

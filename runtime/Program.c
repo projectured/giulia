@@ -122,6 +122,15 @@ Program copy_program(const Program *program) {
     return copy;
 }
 
+// The same entries in a table of its own, for the slots of the program and for `made_count` types that the run made.
+char **copy_table(const Program *program, int64_t made_count) {
+    char *memory = map_memory(compute_marks_space() + TABLE_SPACE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+    char **table = (char **)(memory + compute_marks_space());
+    memcpy(table, program->table, (program->slot_count + 1) * sizeof(char *));
+    memcpy(table + SLOT_LIMIT + 1, program->table + SLOT_LIMIT + 1, made_count * sizeof(char *));
+    return table;
+}
+
 // Lets the program have more slots.
 void grow_table(Program *program, int64_t slot_count) {
     if (slot_count > SLOT_LIMIT) fail("the number of slots is outside of its limits");

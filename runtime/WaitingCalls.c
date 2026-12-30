@@ -63,6 +63,18 @@ static const unsigned char *get_call_table(const char *block) {
     return (const unsigned char *)block + sizes.code_size + sizes.frame_size;
 }
 
+// The words between the stack pointer and the return address at a place of a block, or -1 when nobody knows them.
+int64_t read_block_distance(const char *block, int64_t offset) {
+    const unsigned char *table = get_call_table(block);
+    int64_t row_place = 0, found = -1;
+    for (int64_t count = read_packed_number(&table); count > 0; count--) {
+        row_place += read_packed_number(&table);
+        int64_t distance = read_packed_number(&table) - 1;
+        if (row_place <= offset) found = distance;
+    }
+    return found;
+}
+
 static Frame read_frame(const char *instruction) {
     Frame frame = {.instruction = instruction, .distance = -1};
     const char *block = find_block(instruction, &frame.slot);

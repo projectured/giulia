@@ -1,0 +1,167 @@
+# The versions of the small program: for each one, its name and the edit that makes it from the first version.
+using Random: Xoshiro
+
+const VERSIONS = [
+    "first" => "",
+    # The body of a function.
+    "body" => """
+        function describe_shape(square::Square)
+            return string("SQUARE of ", square.side * square.side)
+        end
+        """,
+    # A function whose result has another type, with its callers.
+    "result" => """
+        function get_scale()
+            return 2.5
+        end
+        """,
+    # A small function that its callers copy.
+    "copied" => """
+        function work_once(count::Int)
+            return count + 100
+        end
+        """,
+    # A new struct, a new method, and a function that makes a value of it.
+    "struct" => """
+        struct Triangle <: Shape
+            sides::Vector{Int}
+        end
+
+        function describe_shape(triangle::Triangle)
+            return string("triangle ", length(triangle.sides), " ", sum(triangle.sides))
+        end
+
+        function make_shapes()
+            shapes = Any[Circle(3), Square(4), Triangle([3, 4, 5])]
+            return shapes
+        end
+        """,
+    # A constant whose computation changed.
+    "constant" => """
+        function make_colors()
+            return ["black", "white", "grey"]
+        end
+        """,
+    # The functions that wait on a stack in some commands.
+    "inside" => """
+        function change_inside(state::ProbeState, number::Int)
+            println("inside of another version")
+            change_version(state, number)
+            return
+        end
+        """,
+    "held" => """
+        function hold_in_task(state::ProbeState)
+            tick = take!(state.ticks)
+            println("held in another version ", tick)
+            return
+        end
+        """,
+]
+
+# Versions that the process of the first one refuses, because a struct is another one.
+const REFUSED_VERSIONS = [
+    "field" => """
+        struct Square <: Shape
+            side::Int
+            name::String
+        end
+
+        function make_shapes()
+            shapes = Any[Circle(3), Square(4, "s")]
+            return shapes
+        end
+        """,
+    "type" => """
+        struct Square <: Shape
+            side::Float64
+        end
+
+        function make_shapes()
+            shapes = Any[Circle(3), Square(4.0)]
+            return shapes
+        end
+        """,
+    "mutable" => """
+        mutable struct Square <: Shape
+            side::Int
+        end
+        """,
+    "above" => """
+        abstract type Corner <: Shape end
+
+        struct Square <: Corner
+            side::Int
+        end
+        """,
+]
+
+# The parts of the small program that a random version chooses, each one with its texts. `Triangle` is a struct that some versions do not have.
+const PARTS = [
+    :colors => ["""
+        function make_colors()
+            return $value
+        end
+        """ for value in ("[\"red\", \"green\", \"blue\"]", "[\"black\", \"white\", \"grey\"]", "[1, 22, 333]")],
+    :marks => ["""
+        function make_marks()
+            return $value
+        end
+        """ for value in ("[\"mark\"]", "[\"other\", \"marks\"]", "[5, 6]")],
+    :scale => ["""
+        function get_scale()
+            return $value
+        end
+        """ for value in ("2", "2.5", "7")],
+    :size => ["""
+        function get_size(title::String)
+            return $value
+        end
+        """ for value in ("length(title)", "10 * length(title)", "1.5 * length(title)")],
+    :square => ["""
+        function describe_shape(square::Square)
+            return string("$word", square.side)
+        end
+        """ for word in ("square ", "SQUARE of ")],
+    :label => ["""
+        function make_label(title::String, count::Int)
+            $text
+        end
+        """ for text in ("return Cell(() -> string(title, \" \", get_size(title) + count), title)", "return Cell(() -> string(title, \"+\", count), title)",
+                         "mark = string(count, \"!\")\n    return Cell(() -> string(title, \" \", get_size(title), \" \", mark), title)")],
+    :work => ["""
+        function work_once(count::Int)
+            return count + $value
+        end
+        """ for value in (1, 100)],
+    :shapes => ["", """
+        struct Triangle <: Shape
+            sides::Vector{Int}
+        end
+
+        function describe_shape(triangle::Triangle)
+            return string("triangle ", length(triangle.sides), " ", sum(triangle.sides))
+        end
+
+        function make_shapes()
+            shapes = Any[Circle(3), Square(4), Triangle([3, 4, 5])]
+            return shapes
+        end
+        """],
+]
+
+"""
+Random versions: for each one its name, its edit and its choices. The first one has the first choice of each part, as the small program.
+"""
+function make_random_versions(count, seed)
+    random = Xoshiro(seed)
+    versions = [(name = "first", edit = "", choices = Dict(name => 1 for (name, _) in PARTS))]
+    while length(versions) < count
+        choices = Dict(name => rand(random, 1:length(texts)) for (name, texts) in PARTS)
+        any(version -> version.choices == choices, versions) && continue
+        push!(versions, (name = "random$(length(versions))", edit = join((texts[choices[name]] for (name, texts) in PARTS if choices[name] != 1), "\n"), choices = choices))
+    end
+    return versions
+end
+
+const RANDOM_VERSIONS = make_random_versions(17, 1)
