@@ -300,6 +300,37 @@ compiler. All times are from 2026-12-30, on a computer with other work.
 - The type of a function as a value (`typeof(f)`) can have two descriptions after a change, so a comparison of two such types with `===` can give `false`.
 - Two closures of one place with other code can be equal with `===`, when the function that makes them has more than one code.
 
+### 6.2 The design of step 2
+
+**Status:** in work on the local branch `program-changes-edit` since 2026-12-30. Each point below says whether it is decided.
+
+**The lists of the process.** The process keeps the lists of the version of now, and of no other one. A change back is a normal change: the process reads the older version from the store and puts its entries into the
+same table. A second table exists only for a version that left an old closure behind (section 4.4), because this closure can run at each moment. The store has the code of a version, and not its data, so the
+process also keeps the values of the constants that changed. *Origin:* the owner asked on 2026-12-30 whether one version in memory is enough, because the store can always bring back the others.
+
+**How an edit finds the functions of the file that it changes.** *Status: a proposal, not built.*
+
+- **The problem.** The file has code that no check asks for: the code that selects a method in the run (`ASK_DIRECT_CODE`), and the code of slots that only the compiler makes. The store keeps these answers as records
+  without a state ([decision 292](../../documentation/design/architecture-decisions.md#292-a-build-keeps-its-answers-as-records)), and `readers` has no row for them. So nothing leads from a changed method to them.
+- **Example.** `draw(shape::Shape)` calls `get_size(shape)`. The code of this call in the file holds a copy of the small method `get_size(circle::Circle)`. An edit of this method must also change that code.
+- **Way A, the proposal:** a build writes a second list, `build_readers`, with the rows that `readers` leaves out. An edit in a program follows both lists. An edit in the server follows only `readers`, so it does the
+  same work as before.
+- **Way B:** each process makes this list in its memory at its first edit, from all records of the build. This needs at least 13 MB in each process, because the reads alone have this size, and a read of 163,000 records.
+- **Way C:** compare the code of all functions, as a build does. A build of the complete editor after a small change needs 8.0 s.
+
+Measured on 2026-12-30 in three stores of the converted editor and of a larger program that other work left, only with reads of the database:
+
+| | the editor | the larger program |
+|---|---|---|
+| answers of the build without a state | 163,066 | 186,552 |
+| what they read | 1,656,079 | 1,972,792 |
+| the list on the disk | 26.1 MB, 1.7 % of the store | 31.2 MB, 1.8 % |
+| the time to write it, with Python | 1.4 s | 1.8 s |
+
+- **What an edit finds:** the edits of these stores that changed 1 to 3 codes led to 0 to 10 answers of the build, in less than 0.5 ms. This is the first step of the walk only. An answer that changed can lead to more.
+- **What an edit can never change:** the other questions that these answers read and that have no state are versions of the compiler and of libraries, settings, and definitions of slots that no program can define. The
+  exception is the constant that declares a C function as pure. The edit knows this one from its own changes.
+
 ## 7. Not in this plan
 
 - A change of a struct that the process has. [A live program takes a changed struct](a-live-program-takes-a-changed-struct.md) has the design for it.
