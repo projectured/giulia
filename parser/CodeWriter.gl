@@ -181,17 +181,75 @@ function is_closed_form(value::Any)
            head == "flatten" || head == "\$"
 end
 
-# Write a value of an expression.
+# Write a value of an expression. An update such as `count += 1` keeps its sign, because the language takes no other assignment without a `;` as an argument.
 function write_code_value!(writer::CodeWriter, given::Any)
     value = drop_marks(given)
-    if is_closed_form(value)
+    if is_closed_form(value) || value isa Code && value.head == :block && can_stand_in_line(value.args)
         write_code_form!(writer, value)
         return
     end
     add_code_text!(writer, "(")
-    write_code_form!(writer, value)
+    if value isa Code && is_plain_update(writer, value)
+        write_code_plain_update!(writer, value)
+    else
+        write_code_form!(writer, value)
+    end
     add_code_text!(writer, ")")
     return
+end
+
+# A block is `(a; b)`, because a `begin` between brackets is the first index of an array.
+function write_code_block!(writer::CodeWriter, code::Code)
+    if !can_stand_in_line(code.args)
+        write_code_body!(writer, "begin", code)
+        add_code_text!(writer, "end")
+        return
+    end
+    add_code_text!(writer, "(")
+    write_code_statements!(writer, code.args, "; ")
+    if length(code.args) == 1
+        add_code_text!(writer, ";")
+    end
+    add_code_text!(writer, ")")
+    return
+end
+
+# Whether the statements of a block can stand as `(a; b)`. A definition of a program, which code for a macro can have, stands only in lines of its own. A function there is a local one: it has
+# no argument with `...`, and its name has one method.
+function can_stand_in_line(statements::Vector{Any})::Bool
+    names = Any[]
+    for statement in statements
+        value = drop_marks(statement)
+        if value isa Code
+            head = string(value.head)
+            if head == "struct" || head == "abstract" || head == "const" || head == "macro" || head == "function" && length(value.args) == 1 || head == "toplevel" && !can_stand_in_line(value.args)
+                return false
+            elseif (head == "function" || head == "=") && is_code_signature(value.args[1])
+                call = get_signature_call(value.args[1])
+                for part in call.args
+                    if has_code_head(part, "...")
+                        return false
+                    end
+                end
+                for name in names
+                    if name == call.args[1]
+                        return false
+                    end
+                end
+                push!(names, call.args[1])
+            end
+        end
+    end
+    return length(statements) > 0
+end
+
+# The call `f(x)` in the head `f(x)::Int` or `f(x) where {T}` of a function.
+function get_signature_call(value::Any)::Code
+    code = value::Code
+    while code.head != :call
+        code = code.args[1]::Code
+    end
+    return code
 end
 
 function write_code_values!(writer::CodeWriter, values::Vector{Any}, first::Int)
@@ -346,9 +404,33 @@ function write_code_call!(writer::CodeWriter, code::Code)
     return
 end
 
+# In a tree of `Meta.parse`, `(a = 1, b = 2)` has an assignment for each name.
+function has_named_parts(code::Code)::Bool
+    for part in code.args
+        if !has_code_head(part, "=")
+            return false
+        end
+    end
+    return length(code.args) > 0
+end
+
 function write_code_tuple!(writer::CodeWriter, code::Code)
     add_code_text!(writer, "(")
-    write_code_arguments!(writer, code.args, 1)
+    if has_named_parts(code)
+        for index in 1:length(code.args)
+            part = code.args[index]::Code
+            if is_plain_update(writer, part)
+                name = string(part.args[1])
+                refuse_code(combine_texts(["a tuple has `", name, " = ", name, " …`, which is a name or an update; write `(; ", name, " = …)` for the name, or `(", name, " = …;)` for the update"]))
+            end
+            if index > 1
+                add_code_text!(writer, ", ")
+            end
+            write_code_argument!(writer, make_keyword_argument(part))
+        end
+    else
+        write_code_arguments!(writer, code.args, 1)
+    end
     if length(code.args) == 1
         only_part = code.args[1]
         if !(only_part isa Code && only_part.head == :parameters)
@@ -486,7 +568,6 @@ function write_code_command!(writer::CodeWriter, text::String)
     return
 end
 
-# A closure. The value of one expression stands behind the `->`. More statements stand in a `function`, because a `begin` between brackets is the first index of an array.
 # The arguments of a closure. The one argument of `x -> x` has no list in the tree of Julia, and `(x; size) -> x` has a block.
 function get_closure_arguments(value::Any)::Vector{Any}
     if !(value isa Code && (value.head == :tuple || value.head == :block))
@@ -515,13 +596,14 @@ function make_keyword_argument(value::Any)::Any
     return value
 end
 
+# A closure. The value of one expression stands behind the `->`. Other statements stand in a `function`, because a `begin` between brackets is the first index of an array.
 function write_code_closure!(writer::CodeWriter, code::Code)
     arguments = get_closure_arguments(code.args[1])
     body = code.args[2]
     if !(body isa Code && body.head == :block)
         refuse_code_head(code)
     end
-    has_value = length(body.args) == 1
+    has_value = length(body.args) == 1 && !is_inner_statement(body.args[1])
     if !has_value
         add_code_text!(writer, "function ")
     end
@@ -539,6 +621,16 @@ function write_code_closure!(writer::CodeWriter, code::Code)
         add_code_text!(writer, "end")
     end
     return
+end
+
+# Whether the only statement of a closure needs a line of its own: a `local`, a function with a name, or a block in the block of the closure, as in `x -> @inline begin … end`.
+function is_inner_statement(given::Any)::Bool
+    value = drop_marks(given)
+    if !(value isa Code)
+        return false
+    end
+    head = string(value.head)
+    return head == "block" || head == "local" || head == "function" && !has_code_head(value.args[1], "tuple") || head == "=" && is_code_signature(value.args[1])
 end
 
 # `f(items) do x … end` is a call whose first argument is a closure.
@@ -817,16 +909,53 @@ function write_code_update!(writer::CodeWriter, code::Code, parts::Vector{Any})
     return
 end
 
+# Whether an assignment is that of `name += value`, or of an update of another place that has no call in it. The tree has the place two times.
+function is_plain_update(writer::CodeWriter, code::Code)::Bool
+    if code.head != Symbol("=") || length(code.args) != 2
+        return false
+    end
+    operation = code.args[2]
+    return operation isa Code && operation.head == :call && length(operation.args) == 3 && is_infix_call(operation) && has_operator_rank(writer, operation.args[1], RANK_SUM, RANK_POWER) &&
+           is_plain_place(code.args[1]) && is_second_use(code.args[1], operation.args[2])
+end
+
+function is_plain_place(value::Any)::Bool
+    if !(value isa Code)
+        return true
+    elseif value.head != :ref && value.head != Symbol(".") && value.head != :quote
+        return false
+    end
+    for part in value.args
+        if part == Symbol("end") || !is_plain_place(part)
+            return false
+        end
+    end
+    return true
+end
+
+function write_code_plain_update!(writer::CodeWriter, code::Code)
+    operation = code.args[2]::Code
+    write_code_argument!(writer, code.args[1])
+    add_code_text!(writer, combine_texts([" ", string(operation.args[1]), "= "]))
+    write_code_value!(writer, operation.args[3])
+    return
+end
+
 # -------------------------------------------------------------------------------------------------------------------------------------- statements
 
 function write_code_lines!(writer::CodeWriter, statements::Vector{Any})
+    write_code_statements!(writer, statements, "\n")
+    return
+end
+
+function write_code_statements!(writer::CodeWriter, statements::Vector{Any}, separator::String)
     for index in 1:length(statements)
         if index > 1
-            add_code_text!(writer, "\n")
+            add_code_text!(writer, separator)
         end
         statement = statements[index]
         if statement isa Code && statement.head == :toplevel
-            write_code_lines!(writer, statement.args)
+            write_code_statements!(writer, statement.args, separator)
         else
             write_code_form!(writer, statement)
         end
@@ -853,8 +982,9 @@ end
 
 function write_code_conditional!(writer::CodeWriter, code::Code)
     write_code_value!(writer, code.args[1])
+    # Without the parentheses, `return 1 : 2` returns a range.
     add_code_text!(writer, " ? ")
-    write_code_path!(writer, code.args[2])
+    write_code_value!(writer, code.args[2])
     add_code_text!(writer, " : ")
     write_code_path!(writer, code.args[3])
     return
@@ -1239,8 +1369,7 @@ function write_code_statement!(writer::CodeWriter, code::Code)
     elseif head == "do" && count == 2
         write_code_do!(writer, code)
     elseif head == "block"
-        write_code_body!(writer, "begin", code)
-        add_code_text!(writer, "end")
+        write_code_block!(writer, code)
     elseif is_conditional_code(code)
         write_code_conditional!(writer, code)
     elseif head == "if" && (count == 2 || count == 3)

@@ -14,8 +14,8 @@ const ONE_TIME_TEXTS = ["a < f(x) < b", "a < b < f(x) < c", "a < f(x) < b < c < 
     "for i in a, j in b\n c && break\nend", "for i in a, j in b\n c(i, j)\nend", "for i in a, j in b, k in c\n if d\n  break\n else\n  continue\n end\nend", "for i in a\n for j in b, k in c\n  break\n end\nend", "for i in a, j in b\n for k in c\n  break\n end\nend",
     "for i in a, j in b\n for k in c\n  break\n end\n d && break\nend", "for i in a, j in b\n while c\n  break\n end\n try\n  break\n catch\n  d\n end\nend", "for i in a\n for j in b\n  break\n end\nend", "while a\n for i in b, j in c\n  break\n end\n break\nend",
     "for (a, b) in c, d in e\n break\nend",
-    "a ? return 1 : b", "a ? b : return 1", "for i in a\n c ? break : continue\nend", "x[a ? 1 : 2] += f(1)", "1 + (a ? b : c)", "let a = 1\n x[f(a)] += 1\nend", "(x -> let a = x\n a\nend, 1)", "f(x) = x ? 1 : 2", "f(x)::Int = g(x)",
-    "function f(x)\n x\nend", "function f(x)\n return x\nend", "x -> begin\n g(y) = y + 1\n g(x)\nend", "let f(x) = x, g(y::T) where {T} = y\n f(g(1))\nend", "a < 0x1f < b", "a < UInt8(31) < b", "f(x) < 0xffffffffffffffff < g(x) < 0x0102 < b", "x[0x01] += f(1)", "x[UInt8(1), 0x01] += 1", "x[f(1), 0xff, 0x00000001] += 1", "a < 1:2:n < b", "1:2:3", "(1:2):3", "1:(:(2)):3", "\"\$(\"a\")b\"", "\"a\$(\"b\")\$c\""]
+    "x -> @inline begin\n y = x\n return y\nend", "x -> (g(y) = y;)", "a[(g(x) = x; g(1))]", "a[f((b; c))]", "(a, (b += 1))", "f((a.b += 1), (a[1] *= 2))", "f(begin\n g(x) = x\n g(1)\nend)", "a ? (return 1) : b", "a ? b : return 1", "for i in a\n c ? break : continue\nend", "x[a ? 1 : 2] += f(1)", "1 + (a ? b : c)", "let a = 1\n x[f(a)] += 1\nend", "(x -> let a = x\n a\nend, 1)", "f(x) = x ? 1 : 2", "f(x)::Int = g(x)",
+    "function f(x)\n x\nend", "function f(x)\n return x\nend", "x -> begin\n g(y) = y + 1\n g(x)\nend", "let f(x) = x, g(y::T) = y\n f(g(1))\nend", "a < 0x1f < b", "a < UInt8(31) < b", "f(x) < 0xffffffffffffffff < g(x) < 0x0102 < b", "x[0x01] += f(1)", "x[UInt8(1), 0x01] += 1", "x[f(1), 0xff, 0x00000001] += 1", "a < 1:2:n < b", "1:2:3", "(1:2):3", "1:(:(2)):3", "\"\$(\"a\")b\"", "\"a\$(\"b\")\$c\""]
 
 "Count the texts that `parse_code` reads, and print each one whose tree has a text with another tree."
 function count_written_codes(texts)
@@ -96,6 +96,8 @@ end
         @test result.different == 0 && result.same > 150
     end
     @testset "a tree that no text has is an error" begin
+        # `parse_code` gives this tree for `((a += 1),)`, and `Meta.parse` gives it for `(a = a + 1,)`.
+        @test startswith(find_code_refusal(Expr(:tuple, :(a = a + 1))), "a tuple has `a = a …`, which is a name or an update; write `(; a = …)` for the name")
         for head in (:comparison, :do, :elseif, :comment, :macro_call)
             @test find_code_refusal(Expr(head, :a, :b)) == "a `Code` with the head `$head` and 2 parts is no code of the language; `parse_code` gives the code of a text"
         end
