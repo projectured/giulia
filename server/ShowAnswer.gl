@@ -793,10 +793,20 @@ function make_kept_obstacles()
 end
 
 function compute_obstacles(bound::BoundProgram, faults::Vector{Fault})
+    program = bound.program
     listed = make_number_map()                # the definitions in the list of the errors
+    own_definitions = Int[]                   # for each fault, the definition that a person reads for its slot
+    has_own_error = Bool[]                    # whether this definition has the error, so that no walk has to find it
     for fault in faults
+        is_made = is_made_slot(program.names, fault.slot)
+        own_definition = get_shown_slot(program.names, fault.slot)
+        if is_made
+            own_definition = find_error_definition(program, fault.slot)
+        end
+        push!(own_definitions, own_definition)
+        push!(has_own_error, fault.has_errors && !is_made)
         if fault.has_errors
-            set_value!(listed, find_error_definition(bound.program, fault.slot), 1)
+            set_value!(listed, own_definition, 1)
         end
     end
     # Each definition where the walk from a function that is not valid ends, with these functions.
@@ -804,19 +814,25 @@ function compute_obstacles(bound::BoundProgram, faults::Vector{Fault})
     names = String[]
     stopped_slots = Vector{Int}[]
     places = make_number_map()
-    own_definitions = make_number_map()       # for a function with an error in its own text, the definition with this text
-    for fault in faults
+    error_definitions = make_number_map()     # for a function with an error in its own text, the definition with this text
+    for index in 1:length(faults)
+        fault = faults[index]
         if fault.is_function
-            definition = find_error_slot(bound, fault.slot)
-            if find_value(places, definition) == 0
+            definition = own_definitions[index]
+            if !has_own_error[index]
+                definition = find_error_slot(bound, fault.slot)
+            end
+            place = find_value(places, definition)
+            if place == 0
                 push!(definitions, definition)
                 push!(names, show_name(bound, definition))
-                push!(stopped_slots, Int[])
+                push!(stopped_slots, [fault.slot])
                 set_value!(places, definition, length(definitions))
+            else
+                push!(stopped_slots[place], fault.slot)
             end
-            push!(stopped_slots[find_value(places, definition)], fault.slot)
-            if find_value(listed, definition) != 0 && definition == find_error_definition(bound.program, fault.slot)
-                set_value!(own_definitions, fault.slot, definition)
+            if definition == own_definitions[index] && find_value(listed, definition) != 0
+                set_value!(error_definitions, fault.slot, definition)
             end
         end
     end
@@ -827,7 +843,7 @@ function compute_obstacles(bound::BoundProgram, faults::Vector{Fault})
     for has_error in [true, false]
         for place in order
             if (find_value(listed, definitions[place]) != 0) == has_error
-                add_stopped_functions!(obstacles, search, own_definitions, stopped_slots[place], definitions[place])
+                add_stopped_functions!(obstacles, search, error_definitions, stopped_slots[place], definitions[place])
             end
         end
     end
@@ -835,28 +851,31 @@ function compute_obstacles(bound::BoundProgram, faults::Vector{Fault})
 end
 
 # Add the functions in `slots` and each function that reaches one of them, when no definition before stops them.
-function add_stopped_functions!(obstacles::Obstacles, search::CallerSearch, own_definitions::NumberMap, slots::Vector{Int}, definition::Int)
+function add_stopped_functions!(obstacles::Obstacles, search::CallerSearch, error_definitions::NumberMap, slots::Vector{Int}, definition::Int)
     waiting = Int[]
     for slot in slots
-        add_stopped_function!(obstacles, own_definitions, waiting, slot, definition)
+        if find_value(obstacles.error_slots, slot) == 0
+            add_stopped_function!(obstacles, error_definitions, waiting, slot, definition)
+        end
     end
     while length(waiting) > 0
         for caller in list_reaching_callers!(search, pop!(waiting))
-            add_stopped_function!(obstacles, own_definitions, waiting, caller, definition)
+            # Most callers of a method with an error call more than one of them, so this test stands in front of the call.
+            if find_value(obstacles.error_slots, caller) == 0
+                add_stopped_function!(obstacles, error_definitions, waiting, caller, definition)
+            end
         end
     end
 end
 
-# Add a function to those that a definition stops, and to those whose callers the search looks for. No run passes a function with an error of its own, and the compiler does not know
+# Add a function that no definition stops yet to those that a definition stops, and to those whose callers the search looks for. No run passes a function with an error of its own, and the compiler does not know
 # each call of it. So the search from another definition ends there.
-function add_stopped_function!(obstacles::Obstacles, own_definitions::NumberMap, waiting::Vector{Int}, slot::Int, definition::Int)
-    if find_value(obstacles.error_slots, slot) == 0
-        own_definition = find_value(own_definitions, slot)
-        if own_definition == 0 || own_definition == definition
-            set_value!(obstacles.error_slots, slot, definition)
-            push!(obstacles.slots, slot)
-            push!(waiting, slot)
-        end
+function add_stopped_function!(obstacles::Obstacles, error_definitions::NumberMap, waiting::Vector{Int}, slot::Int, definition::Int)
+    error_definition = find_value(error_definitions, slot)
+    if error_definition == 0 || error_definition == definition
+        set_value!(obstacles.error_slots, slot, definition)
+        push!(obstacles.slots, slot)
+        push!(waiting, slot)
     end
 end
 
