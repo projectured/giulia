@@ -185,11 +185,11 @@ const MATRIX_CALLS = split_calls("""
     fill(make_matrix(1, 2), 1, 2)
     [zeros(0, 2)]
     [zeros(0, 2), zeros(1, 2)]
-    sprint(io -> show(IOContext(io, :limit => true), make_matrix(6, 6)))
-    sprint(io -> show(IOContext(io, :limit => true), make_matrix(6, 1)))
-    sprint(io -> show(IOContext(io, :limit => true), make_matrix(1, 6)))
-    sprint(io -> show(IOContext(io, :limit => true), make_matrix(5, 5)))
-    sprint(io -> show(IOContext(io, :limit => true), make_matrix(4, 4)))
+    repr(make_matrix(6, 6); context = IOContext(IOBuffer(), :limit => true))
+    repr(make_matrix(6, 1); context = IOContext(IOBuffer(), :limit => true))
+    repr(make_matrix(1, 6); context = IOContext(IOBuffer(), :limit => true))
+    repr(make_matrix(5, 5); context = IOContext(IOBuffer(), :limit => true))
+    repr(make_matrix(4, 4); context = IOContext(IOBuffer(), :limit => true))
     [make_matrix(1, 2), make_matrix(2, 1)]
     [make_matrix(1, 2), [1]]
     Any[make_matrix(1, 2), 1]
@@ -487,8 +487,9 @@ end
 @testset "the functions for matrices give what those of stock Julia give" begin
     bodies = [map(write_body, [MATRIX_CALLS; OWN_MATRIX_CALLS]); MATRIX_STEPS; map(write_place_read, PLACE_READS); map(write_place_write, PLACE_WRITES)]
     # A program of Julia names `size` with its module to give it a method. One program with all bodies needs more memory than a test file has.
-    for part in Iterators.partition(bodies, 120)
+    for part in Iterators.partition(bodies, 60)
         @test compare_bodies(MATRIX_LIBRARY, MATRIX_TYPES, collect(part); julia_head = "import Base: size\n", forget = forget_known_parts) == []
+        GC.gc()
     end
 end
 
