@@ -1297,11 +1297,13 @@ of the library again. In a store, each function is compiled once. So the convert
 1. **A file for each program,** `test/programs/<the Julia file>/<number>.gl`. It holds the definitions of the program and its tests, and each test names the answer of stock Julia. The helpers of these tests are in one file,
    `test/RecordedCall.gl`. The names of the files come from the titles of the test sets.
 2. **The same file runs in stock Julia.** The syntax of Giulia is a part of that of Julia, so the comparison `programs` of `comparison/` loads a file as it is, with the helpers in a form for Julia, and calls each test. So no other
-   text holds the answers, no program has a second form, and nobody writes the record again: a wrong answer in a test fails in stock Julia. *The trial:* 413 of the 417 programs run as they are, with 2,372 of 2,376 tests. Of the other four, one names the place of the log
-     in the form of Giulia, one reads the text of a log line, one calls a C function that the helper of the test refuses, and one uses a name that the comparison does not load yet. All of them together need 258 s, one after the other.
+   text holds the answers, no program has a second form, and nobody writes the record again: a wrong answer in a test fails in stock Julia. *The trial:* 414 of the 417 programs run as they are, with 2,373 of
+   2,376 tests. Of the other three, one names the place of the log in the form of Giulia, one reads the text of a log line, and one calls a C function that the helper of the test refuses. All of them together need about 230 s, one
+   after the other.
    - Each file runs in a process of its own, because a program can add methods to `Base`.
    - The programs run without the inference of Julia first, which saves most of the time. A program that fails runs again with it.
    - A method that a program adds to a function of `Base` has the form `function Base.size(…)`, which Giulia takes too.
+   - A program has no copy of a function of the library. The record had some, and a copy grows old: 89 programs had an old `findlast`.
    - A program uses names such as `strftime` as they are. The comparison loads a name that Julia does not export from the module that has it.
    - `differs(here, julia)` holds both answers of a call where Giulia gives another one on purpose. Stock Julia checks the second one.
 3. **The run in Giulia:** a test file of the runner copies the prepared store, loads the library, and gives each program to a branch of its own. A program with a name of the library for something else starts without the library.
