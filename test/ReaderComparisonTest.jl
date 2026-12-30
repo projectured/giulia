@@ -43,6 +43,13 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
         others = [make_text.(["requires()", "requires(x, 1, 2)", "declares(writes, x y)"]); "keeps(area, f(x))"; "const A = restrictions(f(x))"; "precompile(f)"; "maintains(List)"]
         @test compare_readers(others) == (; accepted = 0, rejected = length(others), stricter = 0, different = 0)
     end
+    @testset "`...` has no gap in it, and a letter in quotes ends in its line" begin
+        gaps = [" ", "\n", " # c\n ", " #= c =# ", "\n# c\n#= c\n =# "]
+        points = [start * gap * rest for (start, rest) in ("." => "..", ".." => ".") for gap in gaps]
+        texts = ["$place$sign)$rest" for (place, rest) in ("function f(a::Int" => "\n return 1\nend", "macro m(a" => "\n return 1\nend", "function g(a)\n return f(a" => "\nend") for sign in points]
+        @test compare_readers(texts) == (; accepted = 0, rejected = 0, stricter = length(texts), different = 0)
+        @test compare_readers(["function f(a)\n return a == '$letter'\nend" for letter in ("\n", "\\n")]) == (; accepted = 1, rejected = 0, stricter = 1, different = 0)
+    end
     @testset "behind the `for` of a list, `begin` starts a block and `end` is no place" begin
         block, place = "begin\n a\n end", "end"
         make_text(value) = "macro m(x)\n return quote\n y = $value\n end\nend"

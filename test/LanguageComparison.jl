@@ -38,6 +38,11 @@ const VALUE_ENDS_BEFORE_NAME = r"^(a new line or `;` is missing between two stat
 # In `if found && :!g(found)`, Julia ends the condition behind the quoted operator, and `g(found)` is the first statement of the block. In the language, a new line or a `;` ends a condition.
 const CALL_BEHIND_QUOTED_OPERATOR = r"^`(:(?:\.\.?|[-+*/÷%∘<>=!&|^~]+)[\p{L}_][\w!]*\().*`: this is not in the language$"s
 
+# Julia reads the points of `parts.. .` as one `...`, also with a new line or a comment between them. In the language, `...` has no gap.
+const POINTS_WITH_GAP = r"\.(\s|#=.*?=#|#[^\n]*\n)+\.\.|\.\.(\s|#=.*?=#|#[^\n]*\n)+\."s
+# In Julia, a new line between two `'` is a letter. In the language, a letter ends in its line, and this one is written `'\n'`.
+const LETTER_WITH_NEW_LINE = "'\n'"
+
 # A variable can have the name of a question, and a call of it then calls this variable. The parser of Julia does not know the variables, so its tree has
 # the question.
 const HIDDEN_QUESTION = r"\b(hasmethod|invoke)\b(?!\()"
@@ -85,6 +90,8 @@ is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> o
                               occursin(DECLARATION_WITH_SEMICOLON, text) && any(contains("is missing in a `declares`"), messages) ||
                               occursin(TEXT_BEFORE_FIELD, text) && any(contains("is missing between two statements"), messages) ||
                               occursin(NAME_BEHIND_QUOTED_OPERATOR, text) && any(contains(VALUE_ENDS_BEFORE_NAME), messages) ||
+                              occursin(POINTS_WITH_GAP, text) && any(contains(r"^(a value is missing before `\.\.?`|the name of a field is missing after `\.`)$"), messages) ||
+                              occursin(LETTER_WITH_NEW_LINE, text) && any(contains("this letter in quotes has no end"), messages) ||
                               ends_with_quoted_operator(text, messages)
 find_messages(text) = Compiler.read_definitions(text, Compiler.make_names()).error_messages
 
