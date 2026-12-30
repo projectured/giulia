@@ -195,6 +195,54 @@ hide_values(calls) = [replace(call, (value => "hide($value)" for value in [POINT
     end
 end
 
+# Methods of one struct with some of its type parameters in the braces, which call each other. Each one is a method of its own. A call of `Grid{T,2}` never goes to a method of `Grid{T}`, also in
+# the general code, where `T` is unknown.
+const PARTS_PROGRAM = """
+    struct Rows
+        items::Vector{Float64}
+    end
+    struct Grid{T,N}
+        items::Vector{T}
+        name::String
+    end
+    Grid{T,2}(rows::Rows) where {T} = Grid{T,2}(T[], "two")
+    Grid{T}(rows::Rows) where {T} = Grid{T,2}(rows)
+    Grid{T,2}(rows::Rows, first::Int, second::Int) where {T} = Grid{T,2}(T[], string("two ", first, second))
+    Grid{T}(rows::Rows, others::Tuple{Int,Int}) where {T} = Grid{T,2}(rows, others...)
+    struct Board{T,N}
+        items::Vector{T}
+    end
+    Board{T}(rows::Rows) where {T} = Board{T,3}(T[])
+    Board{T,3}(rows::Rows) where {T} = Board{T}(rows)
+    struct Table{T,S,B}
+        items::Vector{T}
+        others::Vector{S}
+    end
+    Table{T,S,true}(rows::Rows) where {T, S} = Table{T,S,true}(T[], S[])
+    Table{T,S}(rows::Rows) where {T, S} = Table{T,S,true}(rows)
+    Table{T}(rows::Rows) where {T} = Table{T,Vector{T}}(rows)
+    struct Plain{T,N}
+        items::Vector{T}
+    end
+    Plain{T}(rows::Rows) where {T} = Plain{T,2}(T[])
+    make_plain(value::T, rows::Rows) where {T} = Plain{T,2}(rows)
+    make_grid(value::T, rows::Rows) where {T} = Grid{T}(rows)
+    hide(value::Any)::Any = value
+    """
+const PARTS_CALLS = [string("repr(", replace(call, "ROWS" => rows), ")") for rows in ("Rows([1.0])", "hide(Rows([1.0]))") for call in
+                     ["Grid{Int}(ROWS)", "Grid{Int,2}(ROWS)", "Board{Int}(ROWS)", "Board{Int,3}(ROWS)", "Table{Int}(ROWS)", "Table{Int,Bool}(ROWS)", "Table{Int,Bool,true}(ROWS)", "make_grid(1, ROWS)",
+                      "make_grid(hide(1.5), ROWS)", "make_plain(hide(1), ROWS)"]]
+# The general code has no call with the values of a tuple yet.
+append!(PARTS_CALLS, ["repr(Grid{String}(Rows([1.0]), (1, 2)))", "repr(Grid{Int}(Rows([1.0]), (3, 4)))"])
+
+@testset "a call of a type in braces goes only to a method with as many parts in the braces" begin
+    @test find_call_differences(PARTS_PROGRAM, PARTS_CALLS) == []
+    start = "struct Rows\n    items::Vector{Float64}\nend\nstruct Grid{T,N}\n    items::Vector{T}\nend\nhide(value::Any)::Any = value\n"
+    for methods in ("Grid{T}(rows::Rows) where {T} = Grid{T}(rows)", "Grid{T}(rows::Rows) where {T} = Grid{T,2}(rows)\nGrid{T,2}(rows::Rows) where {T} = Grid{T}(rows)")
+        @test_throws "calls itself" compile_program(string(start, methods, "\nrun(text::String)::String = repr(Grid{Int}(hide(Rows([1.0]))))\n"))
+    end
+end
+
 # A method with a value below a type parameter: the 3 of `Tag{3}` for `Tag{<:T}`. Only `Any` is above it and above a type. Stock Julia ends with a fault when such a method reads its `T`,
 # so each method here gives only its name.
 const LIMIT_PROGRAM = """

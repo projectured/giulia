@@ -665,13 +665,16 @@ function find_exact_called_type(program::Program, slot::Int)
     return replace_parameters(names, get_made_type(names, signature), signature.parameters, list_found_types(signature.parameters, types))
 end
 
-# Whether a call of `name` can go to a method, by the type in braces that both name. An unknown type can be each type.
+# Whether a call of `name` can go to a method, by the type in braces that both name. An unknown type can be each type, but a call of `Box{T,2}` never goes to a method of `Box{T}`.
 function fits_called_type(program::Program, name::Int, method::Int)
     names = program.names
-    if !has_braces(names, name) || names_unknown_type(names, name)
+    if !has_braces(names, name)
         return true
     end
     signature = ask_signature(program, method)
+    if names_unknown_type(names, name)
+        return length(get_type_arguments(names, name)) == length(get_type_arguments(names, get_made_type(names, signature)))
+    end
     made = signature.types[length(signature.types)]
     return fits_signature(program, [get_vector_type(names, name)], MethodSignature([made], signature.parameters), Int[], false)
 end
