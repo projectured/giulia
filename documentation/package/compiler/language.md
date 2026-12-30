@@ -3019,7 +3019,7 @@ end
 | ``write a function inside another one as `argument -> value`, …`` | another form of closure or local function |
 | ``a function with a name is a statement; …`` | a local function in the place of a value |
 | ``a path through the closure ends without `return` `` | a block of a closure that gives a value on another path |
-| ``the value of `return` ends with its line, also in parentheses; …`` | `x > 1 \|\| (return a` with `+ b)` in the next line. Julia gives `a` there. |
+| ``the value of a `return` and of a `local` ends with its line, also in parentheses; …`` | `x > 1 \|\| (return a` with `+ b)` in the next line. Julia gives `a` there. |
 | ``the default value of the argument y names y, which is no argument before it; …`` | `(x, y = y) -> x`, `(x, y = z, z = 1) -> x`. In Julia, the name is the variable around the closure |
 | ``a closure in the default value of an argument of a closure is not in the language yet`` | `(x, y = z -> z) -> x` |
 | ``the call of `length` as a value takes no keyword in the language yet`` | `count = length` and then `count(items; deep = true)` |
