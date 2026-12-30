@@ -9,6 +9,14 @@ function identity₆₈₇₂(value)
     return value
 end
 
+# One of two values. A call computes both of them, as in Julia.
+function ifelse₉₆₁₂(condition::Bool, first::A, other::B)::Union{A,B} where {A, B}
+    if condition
+        return first
+    end
+    return other
+end
+
 function any₆₈₇₃ end
 
 # Whether the test is `true` for an item of the list. The items after the first one of them get no test.
@@ -396,6 +404,31 @@ function find_largest₈₃₀₇(measure::F, items::A, first::Int, start)::Any 
         largest = max(largest, measure(items[place]))
     end
     return largest
+end
+
+# The smallest and the largest item, or the smallest and the largest result of a function for the items.
+function extrema₉₆₁₃(items::A) where {A<:Union{AbstractVector,NamedTuple,Tuple}}
+    check_not_empty(length(items))
+    least = items[1]
+    largest = items[1]
+    for place in 2:length(items)
+        least = min(least, items[place])
+        largest = max(largest, items[place])
+    end
+    return (least, largest)
+end
+
+function extrema₉₆₁₃(measure::F, items::A)::Tuple{Any,Any} where {F,
+        A<:Union{AbstractVector,NamedTuple,Tuple}}
+    check_not_empty(length(items))
+    least = measure(items[1])
+    largest = least
+    for place in 2:length(items)
+        value = measure(items[place])
+        least = min(least, value)
+        largest = max(largest, value)
+    end
+    return (least, largest)
 end
 
 # A tuple with the results of a function for the numbers from 1 to a count.

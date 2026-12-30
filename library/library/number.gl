@@ -171,6 +171,11 @@ function mod1₃₃(number::Int, divisor::Int)
     return rest
 end
 
+# The quotient that belongs to `mod1`: the places from 1 to the divisor have the quotient 1.
+function fld1₉₆₀₈(number::Int, divisor::Int)::Int
+    return cld(number, divisor)
+end
+
 function isodd₃₄(number::Int)
     return (number & 1) == 1
 end

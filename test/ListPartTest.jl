@@ -70,6 +70,19 @@ const CHANGE_CALLS = [
     ["splice!(items, $places)" for places in ("2", "4", "0", "1:2", "2:1", "1:3", "2:4")];
     ["splice!(items, 2, [5, 6])", "copyto!(items, [9, 8])", "copyto!(items, Int[])", "copyto!(items, [1.0, 2.0])", "copyto!(items, [1, 2, 3, 4])", "copyto!(items, Any[1, 2, 3, 4, 5])", "append!(items, [2], [3, 4])", "append!(items, [2], (3, 4), [5])", "empty(items)", "empty(Dict(1 => \"a\"))"]]
 
-@testset "a list gets other items in the place of some" begin
-    @test compare_bodies(CALL_LIBRARY, "", ["items = [1, 2, 3]\nresult = $call\nreturn string(result, \" \", items)" for call in CHANGE_CALLS]) == []
+"The calls that make one value from a list, also from one without items, for which Julia knows the value of some calls."
+const FOLD_CALLS = [
+    ["mapreduce($change, $join, $type[])" for (change, join, type) in (("identity", "+", "Int"), ("identity", "max", "Int"), ("abs", "+", "Float64"), ("abs", "max", "Int"), ("abs2", "*", "Int"), ("abs2", "max", "Float64"), ("x -> x", "+", "Int"))];
+    ["foldl($join, $type[])" for (join, type) in (("+", "Int"), ("+", "Bool"), ("+", "UInt8"), ("*", "Float64"), ("*", "Char"), ("*", "String"), ("&", "Bool"), ("|", "Bool"), ("max", "Int"), ("(a, b) -> a", "Int"))]; "foldr(+, Bool[])"; "reduce(*, Char[])";
+    ["foldl(-, items)", "foldr(-, items)", "foldr(-, Int[]; init = 4)", "foldl(+, ())", "mapreduce(x -> x * 2, *, (1, 2, 3))", "mapreduce(x -> string(x), *, items)", "mapreduce(abs, max, items; init = 1.5)",
+     "mapreduce(x -> x / 3, +, 1:3000)", "mapreduce(x -> x, (a, b) -> a, ())", "extrema([2.5, 0.0 / 0.0, 1.0])", "extrema((3, 1.5))", "extrema((a = 4, b = -1))", "extrema([0.0, -0.0])", "extrema(Int[])",
+     "extrema(x -> x * 0.5, (1, 2, -9))", "extrema(abs, Int[])", "copymutable(2:4)", "copymutable(items) === items", "ifelse(items[1] > 1, nothing, items)"]]
+
+"Folds that throw for a list without items or for items without an order. The type of the exception is that of Julia, and a `catch` takes it."
+const FAILED_FOLDS = [["$start$type[])" for start in ("reduce(+, ", "foldl(+, ", "foldr(*, ", "mapreduce(identity, +, ", "mapreduce(abs2, max, ") for type in ("Any", "String", "Plain")];
+                      "mapreduce(x -> x, +, Any[])"; "reduce(max, Any[])"; "extrema(Any[])"; "extrema(abs, Any[])"; "extrema([Plain(1), Plain(2)])"; "extrema(Any[1, \"a\"])"]
+
+@testset "a list gets other items in the place of some, and becomes one value" begin
+    @test compare_bodies(CALL_LIBRARY * read_groups("fold.gl"), "", ["items = [1, 2, 3]\nresult = $call\nreturn string(result, \" \", typeof(result), items)" for call in [CHANGE_CALLS; FOLD_CALLS]]; julia_head = "using Base: copymutable\n") == []
+    @test compare_bodies(CALL_LIBRARY * read_groups("fold.gl"), "struct Plain\n    x::Int\nend\n", ["try\n    return string($call)\ncatch exception\n    return string(typeof(exception))\nend" for call in FAILED_FOLDS]) == []
 end

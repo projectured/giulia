@@ -149,7 +149,7 @@ const LIBRARY_CALLS = [
     LibraryCall("splitpath", ["String"], "Vector{String}", random -> (draw_path(random),); is_short = false),
     (LibraryCall("joinpath", fill("String", count), "String", random -> ntuple(_ -> draw_path(random), count)) for count in 2:6)...,
     LibraryCall("joinpath", ["Vector{String}"], "String", random -> ([draw_path(random) for _ in 1:rand(random, 0:7)],)),
-    (make_number_call(name, 2) for name in ("max", "min", "fld", "cld", "mod", "mod1"))...,
+    (make_number_call(name, 2) for name in ("max", "min", "fld", "cld", "mod", "mod1", "fld1"))...,
     # For each base but 2, Julia computes the power with a logarithm that can round up, so `prevpow(8, typemax(Int))` is negative there. `LibraryFunctionTest` has the large numbers.
     LibraryCall("prevpow", ["Int", "Int"], "Int", random -> rand(random, Bool) ? (2, draw_number(random)) : (draw_number(random), rand(random, -2:rand(random, (20, 2^20, 2^40))))),
     (make_number_call(name, 3) for name in ("max", "min", "clamp"))...,

@@ -219,6 +219,10 @@ const ENVIRONMENT_TEXT = FAILURE_TEXT * """
         push!(steps, describe_outside(() -> set_variable(name, String(copy(UInt8[120, 0, 121])))))
         return join(steps, "\\n")
     end
+    function find_display(text::String)::String
+        sizes = Any[displaysize(), displaysize(IOBuffer()), displaysize(IOContext(IOBuffer(), :displaysize => (5, 7))), withenv(() -> displaysize(), "LINES" => "30"), withenv(() -> displaysize(IOBuffer()), "COLUMNS" => "100")]
+        return string(sizes, describe_outside(() -> withenv(() -> displaysize(), "LINES" => "many")))
+    end
     function set_variable(name::String, value)
         ENV[name] = value
         return ENV[name]
@@ -325,7 +329,7 @@ end
     program = compile_program(join((OUTSIDE_LIBRARY, ACTION_TEXT, ENVIRONMENT_TEXT), "\n"))
     julia_module = define_in_julia("const IOError = Base.IOError\n" * ACTION_TEXT * "\n" * ENVIRONMENT_TEXT)
     call_julia(name, text) = Base.invokelatest(() -> getglobal(julia_module, Symbol(name))(text))
-    calls = [["use_environment" => "GIULIA_TEST_VARIABLE", "find_home" => "", "find_process" => ""]; "list_names" => ""]
+    calls = [["use_environment" => "GIULIA_TEST_VARIABLE", "find_home" => "", "find_process" => "", "find_display" => ""]; "list_names" => ""]
     withenv("GIULIA_TEST_VARIABLE" => nothing) do
         for value in (nothing, "first")
             value === nothing || (ENV["GIULIA_TEST_VARIABLE"] = value)

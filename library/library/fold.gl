@@ -5,8 +5,9 @@ function foldl₈₃₁₄(join::F, items::A; init = use_first_item)::Any where 
         A<:Union{AbstractVector,Tuple}}
     if init !== use_first_item
         return fold_part(join, items, 1, length(items), init)
+    elseif length(items) == 0
+        return fold_empty(identity, join, items)
     end
-    check_not_empty(length(items))
     return fold_part(join, items, 2, length(items), items[1])
 end
 
@@ -25,8 +26,9 @@ function foldr₈₃₁₆(join::F, items::A; init = use_first_item)::Any where 
         A<:Union{AbstractVector,Tuple}}
     if init !== use_first_item
         return fold_back(join, items, length(items), init)
+    elseif length(items) == 0
+        return fold_empty(identity, join, items)
     end
-    check_not_empty(length(items))
     return fold_back(join, items, length(items) - 1, items[length(items)])
 end
 
@@ -45,8 +47,9 @@ end
 function reduce₈₃₁₈(join::F, items::A; init = use_first_item)::Any where {F, A<:AbstractVector}
     if init !== use_first_item
         return fold_part(join, items, 1, length(items), init)
+    elseif length(items) == 0
+        return fold_empty(identity, join, items)
     end
-    check_not_empty(length(items))
     return fold_halves(join, items, 1, length(items))
 end
 
@@ -61,4 +64,105 @@ function fold_halves₈₃₁₉(join::F, items::A, first::Int, last::Int)::Any 
                     fold_halves(join, items, middle + 1, last))
     end
     return fold_part(join, items, first + 1, last, items[first])
+end
+
+# Join the results of a function for the items, in the order of `reduce`.
+function mapreduce₉₆₁₄(change::C, join::F, items::A; init = use_first_item)::Any where {C, F,
+        A<:Union{AbstractVector,Tuple}}
+    if init !== use_first_item
+        return fold_changed(change, join, items, 1, length(items), init)
+    elseif length(items) == 0
+        return fold_empty(change, join, items)
+    end
+    return fold_changed_halves(change, join, items, 1, length(items))
+end
+
+function fold_changed₉₆₁₅(change::C, join::F, items::A, first::Int, last::Int, start)::Any where {C,
+        F, A<:Union{AbstractVector,Tuple}}
+    total = start
+    for place in first:last
+        total = join(total, change(items[place]))
+    end
+    return total
+end
+
+function fold_changed_halves₉₆₁₆(change::C, join::F, items::A, first::Int, last::Int)::Any where {C,
+        F, A<:Union{AbstractVector,Tuple}}
+    if last - first >= 1024 && items isa AbstractVector
+        middle = first + (last - first) ÷ 2
+        return join(fold_changed_halves(change, join, items, first, middle),
+                    fold_changed_halves(change, join, items, middle + 1, last))
+    end
+    return fold_changed(change, join, items, first + 1, last, change(items[first]))
+end
+
+# The result for a list without items, as in Julia: a value that changes nothing in the join, where Julia names one for the type of the items. An empty tuple has no such type.
+function fold_empty₉₆₁₇(change::C, join::F, items::A)::Any where {C, F, T, A<:AbstractVector{T}}
+    return mapreduce_empty(change, join, T)
+end
+
+function fold_empty₉₆₁₇(change::C, join::F, items::Tuple)::Any where {C, F}
+    check_not_empty(0)
+    return nothing
+end
+
+function reduce_empty₉₆₁₈(join::F, ::Type{T}) where {F, T}
+    check_not_empty(0)
+    return nothing
+end
+
+function reduce_empty₉₆₁₈(join::typeof(+), ::Type{T}) where {T}
+    return find_zero(T)
+end
+
+function reduce_empty₉₆₁₈(join::typeof(+), ::Type{Bool})::Int
+    return 0
+end
+
+function reduce_empty₉₆₁₈(join::typeof(*), ::Type{T}) where {T<:Union{AbstractString,Number}}
+    return one(T)
+end
+
+function reduce_empty₉₆₁₈(join::typeof(*), kind::Type)
+    return one(kind)
+end
+
+function reduce_empty₉₆₁₈(join::typeof(*), ::Type{Char})::String
+    return ""
+end
+
+function reduce_empty₉₆₁₈(join::typeof(&), ::Type{Bool})::Bool
+    return true
+end
+
+function reduce_empty₉₆₁₈(join::typeof(|), ::Type{Bool})::Bool
+    return false
+end
+
+# The number 0 of a type. A type that is no number has it only when the program writes a method, so the run looks for the method, and a missing one is a `MethodError`.
+function find_zero₉₆₁₉(::Type{N}) where {N<:Number}
+    return zero(N)
+end
+
+function find_zero₉₆₁₉(kind::Type)
+    return zero(kind)
+end
+
+function mapreduce_empty₉₆₂₀(change::C, join::F, ::Type{T}) where {C, F, T}
+    check_not_empty(0)
+    return nothing
+end
+
+function mapreduce_empty₉₆₂₀(change::typeof(identity), join::F, ::Type{T}) where {F, T}
+    return reduce_empty(join, T)
+end
+
+function mapreduce_empty₉₆₂₀(change::C, join::F,
+                             ::Type{T}) where {C<:Union{typeof(abs2),typeof(abs)}, F, T}
+    return change(reduce_empty(join, T))
+end
+
+function mapreduce_empty₉₆₂₀(change::C, join::typeof(max),
+                             ::Type{T}) where {C<:Union{typeof(abs2),typeof(abs)}, T}
+    return change(find_zero(T))
 end

@@ -1349,13 +1349,12 @@ write(String, Vector{UInt8}) bppop5584i
 7191(Type{Int32}) gaijy58nsm
 7191(Type{Int}) z3b09al4ui
 7192 n4wpudc686
-7192(Float64) jq6eltdnb5
-7192(Int) ep8z5h2t0p
+7192(Bool) q0dqp9iy98
+7192(Number) yn69zegoh2
+7192(Type{<:Number}) zsqlvhi3av
+7192(Type{AbstractFloat}) fl4qn3m7cr
 7192(Type{Bool}) dht8cyqycf
-7192(Type{Float64}) ma807n8iyu
-7192(Type{Int32}) oov1lkzj2z
-7192(Type{Int}) zpqmwxm813
-7192(Type{UInt8}) vfhdnxt1hi
+7192(Type{Unsigned}) jyss7wfm62
 7193 seqavxa5ot
 7193(5797) kb81fgh3in
 7193(7070) l24gl87ouc
@@ -3315,3 +3314,62 @@ write(String, Vector{UInt8}) bppop5584i
 9603 a6gedoznm0
 9604 armzc4fnsl
 9604() e7auor777w
+9605 btpoh33c3o
+9605(AbstractString) ld0yqs9nau
+9605(Bool) f3jgfkjv33
+9605(Number) ukmscig9u4
+9605(Type{<:AbstractString}) ts8zf0kkb8
+9605(Type{<:Number}) zqq2derfev
+9605(Type{AbstractFloat}) v55oujuod9
+9605(Type{Bool}) ng8mk560ww
+9605(Type{Unsigned}) gzcbgsz4w1
+9606 gzfipnibyu
+9606(AbstractFloat) p9kaby3s3n
+9606(Integer) ec7gpq8xjm
+9606(Type{<:AbstractFloat}) qcuac8u6v7
+9606(Type{<:Integer}) tiapdcbp6n
+9607 mqfrjyasq4
+9607(Union{Bool,Int8,UInt8}) emnpge0acg
+9607(Union{Int,Int16,Int32,UInt16,UInt32,UInt64}) tl0bhbzc1w
+9608 ktbytuokm3
+9608(Int, Int) eyi2l6nn55
+9609 cwicp74ge2
+9609(Char) tteg7v74bm
+9610 joo1ybkpqo
+9610(String) iow64p1o62
+9611 v92401olut
+9611(AbstractVector) xcuywyckpr
+9612 tppnme74k9
+9612(Bool, Any, Any) y3to2tqjm9
+9613 gob7n7av3t
+9613(Any, Union{AbstractVector,NamedTuple,Tuple}) o0fuzfwppm
+9613(Union{AbstractVector,NamedTuple,Tuple}) zj82qwq7ll
+9614 wuatu4jdfb
+9614(Any, Any, Union{AbstractVector,Tuple}) ymt4jm0btb
+9615 qqxfpv5454
+9615(Any, Any, Union{AbstractVector,Tuple}, Int, Int, Any) ssmufeu8fv
+9616 b1bler0mym
+9616(Any, Any, Union{AbstractVector,Tuple}, Int, Int) mq3wqhsoo9
+9617 hrq2fktftt
+9617(Any, Any, AbstractVector) x90xlqbpvs
+9617(Any, Any, Tuple) z4dq9cc6x4
+9618 vp01z9y8o8
+9618(Any, Type) jp2a7udk5w
+9618(Typeof {&}, Type{Bool}) j07b4tsv28
+9618(Typeof {*}, Type) ro5lmoqeih
+9618(Typeof {*}, Type{<:Union{AbstractString,Number}}) r199znlyo6
+9618(Typeof {*}, Type{Char}) u9ejbpq856
+9618(Typeof {+}, Type) m6i0d8wtih
+9618(Typeof {+}, Type{Bool}) qxmq104q94
+9618(Typeof {|}, Type{Bool}) hsgnhgo359
+9619 m57jr9qj00
+9619(Type) lqayk6ykjk
+9619(Type{<:Number}) etn88sq6lq
+9620 l6sd4lkocf
+9620(Any, Any, Type) t7ypzhxrf1
+9620(Typeof {6872}, Any, Type) m609kpea51
+9620(Union{Typeof {8851},Typeof {26}}, Any, Type) fifqyozt1y
+9620(Union{Typeof {8851},Typeof {26}}, Typeof {23}, Type) w4ms4nxmzx
+9621 ageeu8kze5
+9621() asfb0fdpmt
+9621(IO) jea8av0ir0

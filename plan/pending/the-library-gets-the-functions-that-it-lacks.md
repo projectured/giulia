@@ -211,6 +211,30 @@ Step 5 of the plan of the smaller converter, on the local branch `bytes-and-buff
 - [ ] **The new seed.** It comes after the merge of `main` before the land. `CloneTest` starts a clone with the old seed, but it needs 110 % of its instructions.
 - **What can go away in the converter:** its form `:emptied_list` with `take_text!` for `String(bytes)`, and its forms for a `write` of another value and for a buffer of a text.
 
+## Small functions of `Base`
+
+On the local branch `small-functions` above `main` 5e06518f8: 267 new lines of the library, no change of the compiler and no seed. A list of the names that packages of Julia use and the library
+lacks, with the number of methods that wait for each name, gave the order. These functions need no new form of the language.
+
+- [x] **`zero`** for each type of numbers, and **`one`**, **`float`**, **`bswap`** and **`fld1`**. `ismalformed` of a character.
+- [x] **`mapreduce`**, and the value of Julia for a list without items in `mapreduce`, `reduce`, `foldl` and `foldr`: `reduce(+, Int[])` is 0, and it threw an exception before.
+- [x] **`extrema`**, **`ifelse`** and **`copymutable`**.
+- [x] **`displaysize`** from the key of an `IOContext` and from the variables `LINES` and `COLUMNS`.
+- [x] **The comparison with stock Julia:** 400 calls, with those of the next branch, in an instance and in an executable, also with lists without items, with own types and with the exceptions. The list below has the differences.
+
+**What is not there:**
+
+- **`zero` and `one` of an own type of numbers.** Julia calls its constructor. The language does not change an `Int` into an own type yet, so the run stops there. A program can write a method of `zero` for its type.
+- **`max` and `min` of texts, symbols and tuples.** They take only numbers, so `extrema(["b", "a"])` throws a `MethodError`, as `maximum(["b", "a"])` did before.
+- **`mapreduce(abs, +, UInt8[])`** and its like, because `abs` has no method for a `UInt8`. `float(Number)`, `float(Real)` and `bswap` of a float throw a `MethodError`.
+- **The size of a terminal.** `displaysize(stdout)` gives 24 and 80 when the variables are not set, also in a terminal.
+- **`skipmissing` and `nonmissingtype`** wait for the branch with `missing`.
+- **`escape_string` with an output and with its keywords, `isoverlong`, `'a' in "plan"`, `log2` and `sprint` with three values** are the next branch, `escape-keywords`. All together needed 1.41 % more for the load, which was too much for one branch.
+- **`showable`, `HTML`, `display`, `RoundUp`, `BitSet` and `Unicode.normalize`** need a decision, or each one is a larger part of its own.
+
+**The cost:** the load of the whole library into a new store needs 15,200 million instructions, where `main` needs 15,055 million: 0.97 % more. Of six small executables, five keep their size, and the one
+with `reduce(+, items)` gets 384 bytes larger.
+
 ## Outside of this list
 
 - **Packages of Julia:** `Dates`, `TOML`, `Serialization`, the logs, and the reader JuliaSyntax. Each one is a question of its own.

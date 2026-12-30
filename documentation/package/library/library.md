@@ -47,13 +47,15 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `SubstitutionString` | [a text that names the groups of a match](#the-functions-for-texts-with-a-pattern), such as `SubstitutionString("\\2, \\1")` |
 | | `unescape_string` | a text, alone or with the characters that keep their backslash |
 | [library/character.gl](../../../library/library/character.gl) | `isdigit`, `isxdigit`, `isletter`, `isspace`, `isuppercase`, `islowercase`, `isascii`, `titlecase`, `lowercase`, `uppercase`, `textwidth`, `codepoint`, `isprint` | a `Char`; `isascii` also a text |
+| | `ismalformed` | a `Char`: whether its bytes are no form of UTF-8 |
 | | `isidentifier` | a text, a part of a text or a `Symbol`. Julia does not export it, so write `Base.isidentifier` there. |
 | [library/operator.gl](../../../library/library/operator.gl) | `isoperator` | a `Symbol` or a text: whether it is an operator of the parser of Julia. Julia does not export this name and the next one. |
 | | `operator_precedence` | a `Symbol`: 1 to 17 for an operator between two values, from `=` to `.`, and 0 for each other name |
 | [library/number.gl](../../../library/library/number.gl) | `max`, `min` | two or three values of the type `Int`, or of the type `Float64`, or one value of each type |
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64`; `clamp` also a `Float64` between two numbers of the type `Int`, and `mod` also one of each type |
 | | `floor`, `ceil` | `Float64` |
-| | `fld`, `cld`, `mod1`, `isodd`, `iseven`, `prevpow`, `divrem`, `ndigits` | `Int` |
+| | `fld`, `cld`, `mod1`, `fld1`, `isodd`, `iseven`, `prevpow`, `divrem`, `ndigits` | `Int` |
+| | `bswap` | each whole number and a `Bool` |
 | | `isnan`, `isinf`, `isfinite`, `isinteger`, `isone` | each number |
 | | `isapprox` | two values of the type `Float64`, `Int` or `Float32`, of which at least one is a `Float64` or both are an `Int`, with the keyword `atol`, and with a float also `rtol` and `nans` |
 | | `signbit`, `iszero`, `copysign`, `eps` | an `Int` or a `Float64`, `copysign` two floats, and `eps` a `Float64` |
@@ -64,7 +66,9 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/trigonometry.gl](../../../library/library/trigonometry.gl) | `sin`, `cos`, `atan`, `sind`, `cosd`, `tand`, `rad2deg`, `deg2rad` | [a `Float64` or an `Int`](#the-angles) |
 | | `atan(y, x)`, `hypot(x, y)` | two values of the type `Float64` or `Int` |
 | [library/type.gl](../../../library/library/type.gl) | `typemax`, `typemin` | the types `Int`, `Int32` and `Float64` |
-| | `zero` | the types `Int`, `Float64`, `Int32`, `UInt8` and `Bool`, and a value of the first two |
+| | `zero` | a number, or the type of one |
+| | `one` | a number, a text, or the type of one. A text gives the empty text. |
+| | `float` | a number, or the type of one. A float stays as it is, and a whole number becomes a `Float64`. |
 | | `floor(Int, x)`, `ceil(Int, x)` | `Int`, or `Float64` |
 | | `eltype` | a type, or a value. A tuple and a pair are an error. |
 | | `eps`, `floatmin`, `floatmax` | the type `Float64`, for `eps` also nothing |
@@ -77,6 +81,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `sprint` | a function that takes an output and no, one or two values more, with the keywords `context` and `sizehint`. `context` is an output with keys, or `nothing`. |
 | | `summary` | [a value](#texts-from-other-values), alone or with an output before it. The groups of the sets and of the dictionaries have the methods for them. |
 | [library/list.gl](../../../library/library/list.gl) | `size`, `length`, `firstindex`, `lastindex`, the loop with `iterate`, `collect`, `copy`, `==`, `isequal`, `hash` | [each list](#the-functions-for-each-list): a `Vector`, and an own type below `AbstractVector` |
+| | `copymutable` | each list, for which it gives an array with the same items |
 | | `firstindex`, `lastindex`, `collect` | a text or a part of a text |
 | | `lastindex` | a tuple |
 | [library/range.gl](../../../library/library/range.gl) | `first:last`, `first:step:last`, `UnitRange`, `StepRange`, `OneTo`, `step` | [the ranges](#the-ranges), with items of the type `Int` or `Char`, and `first:last` also of the type `Int32` |
@@ -115,6 +120,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `argmax` | a function and a list or a tuple |
 | | `argmin` | a list or a tuple, which gives the place of the smallest item, or a function before it, which gives the item |
 | | `minimum`, `maximum` | a list or a tuple, also one with names, with a function before it or alone. `min` and `max` compare two items, so they are of the type `Int` or `Float64`. `maximum` with a function has the keyword `init`. |
+| | `extrema` | the smallest and the largest item of such a list or tuple, also with a function before it |
+| | `ifelse` | a `Bool` and two values of any types. A call computes both values. |
 | | `ntuple` | a function and the count of the parts |
 
 | | `map` | a function and a tuple without names. A type is no function here: write `map(item -> Int(item), items)`. |
@@ -122,6 +129,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `!test`, `f ∘ g` | [functions](#a-function-from-functions) |
 | | `identity` | each value |
 | [library/fold.gl](../../../library/library/fold.gl) | `foldl`, `foldr`, `reduce` | a function of two values and [a list or a tuple](#one-list-from-many-values), with the keyword `init` |
+| | `mapreduce` | a function for each item, and then the same values and keyword |
 | [library/sum.gl](../../../library/library/sum.gl) | `sum` | a list or a tuple, or a function and a list. A call with a list has the keyword `init`. |
 | | `prod` | a list of whole numbers, or a tuple of numbers. Small whole numbers get more bits, as in Julia. A list of floats is not there, because the order of the products of Julia depends on the processor. |
 | [library/conversion.gl](../../../library/library/conversion.gl) | `String` | a symbol, or a `Vector{Char}`. The `String` of a text and of `copy(bytes)` is a part of the language. |
@@ -174,6 +182,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/write.gl](../../../library/library/write.gl) | `write(stream, 'c')`, `write(stream, first, second, others...)` | a character, and several values in one call, for each `IO`: a file, a process, `stdout`, `stderr`, `devnull`, an `IOBuffer`, an `IOContext` and an own type |
 | | `write(stream, number)`, `write(stream, :name)`, `write(stream, numbers)` | a number, a `Bool`, a symbol, and a `Vector` of numbers ([below](#the-writes-of-other-values)) |
 | [library/standard.gl](../../../library/library/standard.gl) | `stdout`, `stderr`, `devnull` with `write`, `print`, `println`, `show`, `flush` | the output of the process |
+| | `displaysize` | nothing, or an output: [the lines and the columns](#the-standard-streams) for a text |
 | | `atexit`, `exit` | [the end of a program](#the-end-of-a-program) |
 | | `stdin` with `eof`, `peek`, `read`, `readline`, `readlines`, `eachline`, `readuntil`, `readavailable`, `bytesavailable`; `readline()`, `readlines()`, `eachline()` | the input of the process |
 | [library/command.gl](../../../library/library/command.gl) | `Cmd` with the keywords `dir`, `env`, `ignorestatus` and `detach`, `ignorestatus`, `detach`, `setenv`, `addenv` | a command, and an environment: a `Vector{String}` with texts such as `A=1`, a `Dict`, or pairs such as `"A" => 1` |
@@ -552,9 +561,11 @@ insert!(sizes, searchsortedfirst(sizes, size), size)
 - **`vcat(items, others)`** makes one list from lists and items. The type of the items of the one must contain the type of the others: `vcat(steps, FieldStep("name"))` works with a `Vector{Any}` and with a `Vector{Step}`. `vcat([1], 2.5)` is an error of the edit, and Julia
   changes both to floats.
 - **`foldr(join, items; init = last)`** joins from the end: `join(items[1], join(items[2], last))`. The result of `foldl`, `foldr` and `reduce` is open. `init` can also be `nothing`.
-- **`reduce` joins a list with more than 1,024 items in halves** when the call has no `init`, as in Julia.
+- **`reduce` and `mapreduce` join a list with more than 1,024 items in halves** when the call has no `init`, as in Julia.
+- **A list without items** gives the value of Julia: `reduce(+, Int[])` is 0, `foldl(*, Float64[])` is 1.0, `&` gives `true`, `|` gives `false`, and `*` of texts and characters gives the empty text. `mapreduce` does this only with
+  `identity`, `abs` and `abs2` as its function. Each other call throws the `ArgumentError` of Julia. A program can add methods to `reduce_empty` and `mapreduce_empty`, which give these values.
 - **A type is no function here:** write `foldr((step, rest) -> Path(step, rest), steps; init = nothing)` and not `foldr(Path, steps; init = nothing)`. The compiler has no call of a type that is a value yet.
-- **What is missing:** `vcat` of items without a list, for which `[a, b]` is shorter; the empty lists of `reduce(+, Int[])` and `foldl(*, Int[])`, for which Julia has a value; and each of these functions for a set or a dictionary.
+- **What is missing:** `vcat` of items without a list, for which `[a, b]` is shorter; and each of these functions for a set or a dictionary.
 
 ## A function from functions
 
@@ -896,7 +907,8 @@ end
 - **In a run of the server,** `stdin` is empty, so `readline()` gives `""`. A test that reads it needs `declares(outside_effect)`.
 - **`devnull`** takes each text and gives none.
 - **What is different:** `isopen(stdin)` is always `true` and `iswritable(stdin)` always `false`, where Julia gives `true` for a file as the input. The types have other names than in Julia, where they depend on the terminal. `readavailable` and `bytesavailable` work for `stdin` only.
-- **What is missing:** `redirect_stdout`, `redirect_stderr`, `close` of a standard stream, `displaysize`, and `read(stdin, Char)`.
+- **`displaysize(io)`** gives the key `:displaysize` of an `IOContext`. Without the key, it gives the numbers of the variables `LINES` and `COLUMNS`, or 24 and 80, as Julia does for an output that is no terminal.
+- **What is missing:** `redirect_stdout`, `redirect_stderr`, `close` of a standard stream, the size of the terminal in `displaysize(stdout)`, and `read(stdin, Char)`.
 
 ### The end of a program
 
