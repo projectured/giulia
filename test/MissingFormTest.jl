@@ -3,6 +3,9 @@
 
 load_helpers("CallTableUse", "ExecutableComparison", "InstanceUse")
 
+# A reason that is longer than the room for a short text in the run process.
+const LONG_REASON = "the program has no text for $("x"^500) here"
+
 const MISSING_FORMS = """
     struct Shelf{A,B}
         first::A
@@ -48,6 +51,8 @@ const MISSING_FORMS = """
             return name_type(hide(((2.5, 'a', :b), Val(:a))))
         elseif kind == "written"
             return string(count_rows(hide(kind)))
+        elseif kind == "long"
+            stop_at_missing_form("$LONG_REASON")
         elseif kind == "endless"
             return string(count_links(hide('a'))::Int)
         end
@@ -146,7 +151,8 @@ const MISSING_FORM_TEXTS = [
     "parameter" => "the type T in a call that selects its method in the run is not in the language yet",
     "power" => "the exponent 30000 of a float is outside of -4096 to 24576, where Julia computes the power with `log` and `exp`, which the language does not have",
     "tuple" => "the type of a tuple with a `Val` whose value only the run knows is not in the language yet",
-    "written" => "the program has no text for count_rows(file::String)"]
+    "written" => "the program has no text for count_rows(file::String)",
+    "long" => LONG_REASON]
 const MISSING_FORM_KINDS = first.(MISSING_FORM_TEXTS)
 
 @testset "a missing form in an executable" begin
@@ -187,6 +193,7 @@ const MISSING_FORM_KINDS = first.(MISSING_FORM_TEXTS)
             end
             @testset "a program can read the message" begin
                 @test run_forms("message", "question")[1:2] == (0, "question: $(Dict(MISSING_FORM_TEXTS)["question"])\n")
+                @test run_forms("message", "long", "power", "written")[2] == join("$kind: $(Dict(MISSING_FORM_TEXTS)[kind])\n" for kind in ("long", "power", "written"))
             end
             @testset "without a `catch`, the program ends as today: $kind" for (kind, text) in MISSING_FORM_TEXTS
                 code, output, errors = run_forms("use", kind)

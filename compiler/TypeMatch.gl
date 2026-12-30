@@ -1512,6 +1512,25 @@ function takes_each_value_at_places(names::TextTable, signature::MethodSignature
     return true
 end
 
+# Whether two types are such as `Type{<:Item}` and `Type{<:Union{Item,String}}`, with the members of the first limit in the second one. Julia prefers the first one alone, and no union with it.
+function is_member_limit(names::TextTable, type::Int, other::Int)
+    if !is_type_of_type(names, type) || !is_type_of_type(names, other)
+        return false
+    end
+    inner = get_type_of_value(names, type)
+    other_inner = get_type_of_value(names, other)
+    if !is_limit(names, inner) || !is_limit(names, other_inner)
+        return false
+    end
+    members = get_member_types(names, get_limit_type(names, other_inner))
+    for member in get_member_types(names, get_limit_type(names, inner))
+        if !has_number(members, member)
+            return false
+        end
+    end
+    return true
+end
+
 # Whether a type is a union that Julia surely prefers to a type that is no union: one of its members is below the other type, and the other type is not below the union.
 function is_preferred_union(program::Program, type::Int, other::Int)
     names = program.names
@@ -1519,7 +1538,7 @@ function is_preferred_union(program::Program, type::Int, other::Int)
         return false
     end
     for member in get_member_types(names, type)
-        if is_subtype(program, member, other)
+        if is_subtype(program, member, other) && !is_member_limit(names, member, other)
             return true                      # it is not the other type itself, which is not below the union
         end
     end

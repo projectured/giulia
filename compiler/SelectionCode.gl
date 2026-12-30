@@ -122,9 +122,9 @@ function find_known_result_type(program::Program, slot::Int)
 end
 
 # Whether a call can have values of some types and a result of a type. A written result type is known also when a type of an argument has an error,
-# and then no value of this type can exist.
+# and then no value of this type can exist. `Type{Int}` can be the type of an argument, but it has no layout for a result.
 function can_have_call(checker::FunctionChecker, types::Vector{Int}, result::Int)
-    if result != NAME_NOTHING && !can_have_values(checker, result)
+    if result != NAME_NOTHING && (describe_unchecked_type(checker.program.names, result) != "" || !can_have_values(checker, result))
         return false
     end
     for type in types
