@@ -60,6 +60,17 @@ Each repair is one commit with a test that fails without it.
 - [x] The commit 433507abf, which holds `edit-own-program` and `choose-by-tuple-parts` as they go to `main`, and the new records of `choose-by-tuple-parts` are merged. The one conflict was the repair of 381, which both sides had: `server/QueryAnswer.gl` and `test/CompareTest.jl` are those of `main`.
 - [x] `CloneTest` uses 96 % of its limit of 490 G instructions, and 94 % on `main` 008e6057b. The part that grew is the compile of the whole server in the two rounds of the clone. `choose-by-tuple-parts` alone uses 96 % too, so the growth comes from it, and these repairs add less than 1 %. A branch above this one that comes over 98 % needs a look first.
 - [x] A new seed on this state, the same in two rounds (code 5,642,628 bytes). `jobs-share-one-build` is merged above it; it changes no file of the compiler or of the server.
+- [x] The first complete exact run had three rows that were more than 2 % worse than their records. `main` was within 0.7 % of the records, so these repairs added the rest. Two searches in the server did needless work, and they are shorter now:
+
+  | Row, in instructions | `main` | before | now |
+  |---|---|---|---|
+  | an edit beside an error that stops 2000 functions | 0.41 % worse | 5.36 % worse | 0.66 % worse |
+  | a new method of a function with 300 methods that have an error | 0.66 % worse | 2.38 % worse | 0.36 % better |
+  | `show main wrap State work_1`, 10000 functions | 0.19 % worse | 2.88 % worse | 1.27 % better |
+
+  The search for the functions that an error stops (fault 57) looked at a function again for each method with the error that it calls, and it walked from a function to its own error. The search for the callers (fault 368) asked two times for the kind of each caller.
+- [x] The repair of 368 left out a caller behind a default value, when the definition with the default value also calls the method in its text. `note_caller!` follows such a slot now, and `test/GeneralAnswerServerTest.jl` has a test for it.
+- [x] The end of the entries before this land, 82ac155c5, is merged, and the seed is new again, the same in two rounds (code 5,643,908 bytes).
 - [ ] One seed on `main` with the branches before this land, all tests, and the exact measures against the record of `main`.
 - [x] The converted ProjecturEd and IDE: `main` and this branch both load the text with 0 errors and 0 blocked calls, and the 5,469 warnings about two methods that fit are equal line for line. So the repairs of 362, 374 and 377 stop
   no call there. The converter already wrote other forms for the calls that an older Giulia refused, so this program does not show such calls.
