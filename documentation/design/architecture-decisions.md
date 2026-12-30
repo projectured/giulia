@@ -7475,7 +7475,7 @@ end
 - **The limit:** the check compares two trees that the reader of Giulia made. So it does not find a text that the reader takes wrong in the same way both times. Only a comparison with another reader finds such a fault, as the kind
   `reader` of [comparison/](../../comparison/compare.jl) does with the parser of Julia.
 - **The answer** is `a fault in Giulia: the text that the store would keep means something else than line 2 of get_size₄₁(Row); nothing has changed; report the line, and write it in another form`. The line is that of the innermost
-  node that differs.
+  node that differs. A new definition has no name and no number yet, so the answer gives the line of the text that came in: `line 14 of the text that came in`.
 - **The cost:** a `set --whole` of 10,000 functions after a change of one function needs 1,062 M instructions in place of 1,057 M, which is 0.5 % more, also when the text comes in another layout. The first one after the start
   of a holder needs 1,899 M in place of 1,496 M, which is 27 % more, because it reads each definition one time.
 - **Rejected: only random comparisons with the parser of Julia.** They found faults of this group, but a program can always hold a form that they do not write. The check covers each form that a program really uses.

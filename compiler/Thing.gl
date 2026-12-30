@@ -580,7 +580,14 @@ function set_definition_tree!(bound::BoundProgram, index::Int, tree::Node, notes
         if can_be_read
             different = find_different_node(tree, reading.definitions[1].tree)
         end
-        refuse!(bound, combine_texts(["a fault in Giulia: the text that the store would keep means something else than line ", make_number_text(different.line - tree.line + 1), " of ", get_exact_name(bound, index),
+        # A new definition has no name and no number yet.
+        line = different.line
+        definition = "the text that came in"
+        if thing.content != ""
+            line = different.line - tree.line + 1
+            definition = get_exact_name(bound, index)
+        end
+        refuse!(bound, combine_texts(["a fault in Giulia: the text that the store would keep means something else than line ", make_number_text(line), " of ", definition,
             "; nothing has changed; report the line, and write it in another form"]))
         return
     elseif !is_kept
