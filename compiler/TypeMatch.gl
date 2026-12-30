@@ -718,7 +718,7 @@ end
 # The type of each type parameter of a method for a call with some types, or an empty list when the call does not fit the method. A 0 stands for a type parameter
 # that the call leaves without a type. The rules are those of Julia:
 #
-# - A type parameter in braces is the type that stands there. Each other place takes a type below it.
+# - A type parameter in braces is the type that stands there, also in a limit in two braces, as in `Vector{Box{<:Vector{T}}}`. Each other place takes a type below it.
 # - Without a place in braces, it is the type of the values: their union, when they have more than one.
 # - When it is the type of two values or more, and stands nowhere in braces, it is one exact type. So `f(1, "a")` does not fit `f(a::T, b::T)`. The same is so for two
 #   parts of a tuple in one limit, as in `Vector{<:Tuple{T,T}}`. The unknown types in `single_types` count as exact. In a general call, a type with an unknown type in its
@@ -1106,8 +1106,8 @@ function equal_type!(match::TypeMatch, type::Int, other::Int)::Bool
     elseif !names_parameter(match, other)
         return is_same_type(program, type, other)
     elseif is_limit(names, other)
-        # A limit in two braces gives a type parameter no type, as in Julia.
-        return is_limit(names, type) && fit_type!(copy_match(match), get_limit_type(names, type), get_limit_type(names, other))
+        # In two braces, only the same limit is the same type: `Vector{Box{<:Int}}` is the `Vector{Box{<:T}}` of a method when `T` is `Int`.
+        return is_limit(names, type) && equal_type!(match, get_limit_type(names, type), get_limit_type(names, other))
     elseif is_union_type(names, other)
         return equal_union!(match, type, other)
     elseif is_open_tuple_type(names, other) && read_tuple_parts(names, other).count != 0
@@ -1132,12 +1132,13 @@ function equal_type!(match::TypeMatch, type::Int, other::Int)::Bool
     return true
 end
 
-# The same for a union of the method: `Union{Nothing,Int}` gives the `T` of `Union{Nothing,T}` the type `Int`. The members with a type parameter get the members
-# of the type that no other member has. `T` can be the whole union too, when another place needs it.
+# The same for a union of the method: `Union{Nothing,Int}` gives the `T` of `Union{Nothing,T}` the type `Int`. Each member with a type parameter takes one member
+# of the type, and `T` gets the members that no other one has. `T` can be the whole union too, when another place needs it.
 function equal_union!(match::TypeMatch, type::Int, other::Int)::Bool
     program = match.program
     names = program.names
-    left_members = list_members(names, type)
+    members = list_members(names, type)
+    left_members = members
     open_members = Int[]
     for member in get_member_types(names, other)
         if names_parameter(match, member)
@@ -1152,14 +1153,12 @@ function equal_union!(match::TypeMatch, type::Int, other::Int)::Bool
     for member in open_members
         if find_parameter(match, member) != 0
             parameter = member
-        elseif length(left_members) == 0
-            return false
         else
-            place = choose_member!(match, length(left_members))
-            if !equal_type!(match, left_members[place], member)
+            taken = members[choose_member!(match, length(members))]
+            if !equal_type!(match, taken, member)
                 return false
             end
-            left_members = remove_lower_types(program, left_members, left_members[place])
+            left_members = remove_lower_types(program, left_members, taken)
         end
     end
     if parameter == 0
@@ -1193,12 +1192,6 @@ end
 
 function is_same_type_pair(program::Program, type::Int, other::Int)
     return is_subtype(program, type, other) && is_subtype(program, other, type)
-end
-
-# A copy that a test can change.
-function copy_match(match::TypeMatch)
-    return TypeMatch(match.program, match.parameters, copy(match.lower_types), copy(match.equal_types), copy(match.upper_places), copy(match.upper_types),
-                     copy(match.value_counts), copy(match.largest_counts), match.single_types, Int[], Int[], 0, match.is_general, false, 0, Int[])
 end
 
 # A type with a limit again at each place that `fill_open_parts` filled: `Box{<:Item}` for `Box{#1 {Item}}`, and `Item` for `#1 {Item}` itself. A type in braces is
