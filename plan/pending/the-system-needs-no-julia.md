@@ -1266,11 +1266,19 @@ of the library again. In a store, each function is compiled once. So the convert
 
 **What the trial shows** (2026-12-30, the store of `main` 4c5b16871 with the library):
 
-- 93 of the 117 files give 418 programs with 44,529 calls. 367 of the programs pass in full at the first run. Two leave the list: `language-tests` has one of them already, and the other one needs a library in C that the Julia test builds.
-- *Each call that does not give the answer of Julia is a call that a Julia test names.* 142 functions are refused by the checker, where Julia throws a `MethodError`. 153 calls stop, because they break a declaration on purpose or
-  use a form that the language does not have yet. The others give another answer on purpose, for example the name `OneTo{Int64}` for `Base.OneTo{Int64}`.
+- 93 of the 117 files give 420 programs with about 44,700 calls. 367 of the programs pass in full at the first run. The others pass when their calls that differ are on a list. Three leave the list: `language-tests` has one
+  of them already, and two need a library in C that the Julia test builds.
+- *`find_differences` of the Julia tests checked the lists.* It ran the 40 programs with a list, and its answer is this:
+  - The 408 functions that the checker refuses, where Julia throws a `MethodError`, are the same in both.
+  - 213 calls differ in both. They are gaps that a Julia test names, or another answer on purpose, for example the name `OneTo{Int64}` for `Base.OneTo{Int64}`.
+  - 45 calls stop because they break a declaration on purpose. The Julia side throws a `DeclarationError` there, so the Julia test finds no difference. In Giulia the stop ends the test, and no test can catch it. These calls need
+    a test form that expects the end of a run.
+  - 39 calls give the answer of Julia with the library, and a program without the library does not. 27 calls are the other way: `convert` of the library takes no part of a list such as `rest...`, and a method of the library
+    has a type parameter that is the type of a `Val`. These are two gaps of the language that only a program with the library shows.
+- *The record must run each program in the mode of its test.* The first record ran Julia with `infer = false` to save time, and then the type of an empty list from a rule is `Vector{Any}`. The test uses the inference of Julia.
+- *The time zone is a part of a program.* The clock test runs the same calls in three zones, so it gives three programs, and each of their tests sets its zone.
 - *Three programs run at the safety level 1*, with `giulia test --safety 1`, as in the Julia test.
-- *A program with a name of the library for something else starts without the library.* These are 15 programs. One defines a function `step`, and in Giulia this is one more method of the `step` of the library.
+- *A program with a name of the library for something else starts without the library.* These are 16 programs. One defines a function `step`, and in Giulia this is one more method of the `step` of the library.
 - *The short form.* 28,023 of the calls are a function with one expression. Such a call is one line in a test: `check_method(() -> string(ask_495(hide(1), :light, Val(:dark))), "false")`. The 26 helpers for texts that more
   than 100 programs share are in the start branch. The text of all programs goes from 15.8 MB to 8.9 MB, and it needs about 1 MB in git. The Julia tests have 6.6 MB now.
 - *The value:* on GitHub, the 117 Julia files need 5,692 of the 9,526 seconds that all test files need together. All recorded programs, one after the other, need 558 s on the computer of the owner, with other work beside them.
