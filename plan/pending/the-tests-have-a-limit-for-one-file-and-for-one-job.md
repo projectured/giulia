@@ -296,6 +296,41 @@ files come next, and the random comparisons start when all test files passed. [l
 the run, and the run of an entry that left the queue. GitHub refuses this for the login `gh` uses on this computer, because it can only read. Then the jobs that work go on to their end, and no other job starts new work. With all kinds, 8 jobs are early, 12 have the test files, and 20 follow. An estimate for an entry alone: a fault in a test file shows after about 11 minutes in place of 27, and all
 is green after about 22 minutes in place of 26. The price is that a run shows only its first fault.
 
+**The first run with the new order,** of the change itself, on 2026-12-30, with all kinds and no other land beside it. All 43 jobs were green:
+
+| | Estimate | Real |
+|---|---|---|
+| the last test file | 11 min | 14.7 min, and 11 of the 12 jobs with test files at 11.6 min |
+| the end | 22 min | 28.9 min |
+| all jobs together | | 308 min |
+
+Only 19 machines worked for the run, because ProjecturEd used one. So one job of each round waited, and the next round waited for it. In the first round it was the job with the prepared store, the second longest one. A calculation with 19 machines and
+the recorded seconds gives 29.2 minutes, so it fits the real run. With 18 jobs for each round it gives 24.6 minutes with 18 machines and 24.3 minutes with 19 or 20. So a round has 18 jobs, and an entry at most 36, which is less than the
+40 of the owner. The warning still comes at 312 minutes of tests, which is now the time of all 36 jobs.
+
+**What grew, and the room that is left.** All kinds need 285 minutes of tests on 2026-12-30, so 27 minutes are left before the warning. The first column has the medians of nine runs before, and the second one those of three runs with recorded times:
+
+| | Before | On 2026-12-30 |
+|---|---|---|
+| all test files, the seconds of a machine | 2,732 | 3,172 |
+| `reader` | 442 | 591 |
+| `questions` | 875 | 1,007 |
+| `printer` | 358 | 471 |
+| `code` | 359 | 457 |
+| `commands` | 268 | 350 |
+| `library` | 582 | 661 |
+| `tasks` | 153 | 220 |
+| `harmless` | 220 | 285 |
+
+- **The test files grow by new files.** From the evening of 2026-12-29 to the next afternoon, 206 files became 238. The 32 new ones need 1,638 s of 11,065 s. The most expensive of them: `ComputedItemsTest` 120 s, `GeneratorValueTest` 118 s,
+  `ServerSaveProgramTest` 108 s, `ClosurePlaceTest` 104 s and `DateTest` 99 s. The files that existed before need less than before. A machine runs four files at the same time.
+- **An estimate:** a new file needs 51 s in the mean, so 74 more files need about 16 minutes of a machine. With them, 11 minutes are left.
+- **The most expensive files now:** `NewServerTest` 200 s, `ReaderComparisonTest` 171 s, `MadeTypeTest` 170 s, `KeptAnswerTest` 145 s and `GeneralCodeTest` 143 s.
+- The machines of GitHub differ by up to 1.6 times, so the change of one kind is certain only from about 30 %: `reader`, `printer`, `commands`, `tasks`, `harmless`.
+
+**"Done when" of step 2:** two of the five entries with all kinds ran, `jobs-share-one-build` and `test-files-go-first`. Both had 40 jobs. The machine time outside of the tests was 33 and 23 minutes, and the target is 20. Two jobs of the first one and
+seven of the second one needed more than 10 minutes, at most 709 s. The medians of five entries decide.
+
 **Later, when the tests are written in Giulia.** The owner, on the same day: "Later when the tests are bootstrapped we can do only tests based on what changed and run the full tests after the land to detect incremental testing
 issues". So a land then runs only the tests that its change reaches, and all tests run on `main` after it. A test that is red only there shows a fault in the choice of the tests. This is no step of this plan. It changes the answer of the owner
 from the same morning that no test leaves the check before a land, so it needs a plan of its own.
