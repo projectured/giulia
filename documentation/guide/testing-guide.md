@@ -792,6 +792,8 @@ clone from the seed; `long-chain`, the longest chain of calls that the compiler 
 the server into an empty folder. Run `exact` in a job with 4 cores and 8 GB, and `times` in a job with 8 cores. The server splits a
 compile among the processors that it can use, and each more compile process counts more instructions. So `exact` gives each server 4 processors, and
 stops when the job has fewer. In a job with more cores each server still gets 4.
+The server of the rows `from the edit to its results` has one processor. With 4, one to three compile processes got a function of this small edit, and each one costs 5.9 million instructions, so the same commit gave three
+values. With one processor, these rows count the work of the edit, and they do not show when the start of more compile processes becomes more expensive. The rows of the builds have 4 processors and show it.
 The group `work` runs the test files, so its job needs 24 GB. Each result goes into the history
 `~/.local/state/giulia-measures/history.tsv`, with the commit, the load of the machine and the configuration: the processor and the versions
 of LLVM, the C compiler, the C library and Julia. The variable `GIULIA_MEASURES_HOME` puts the history into another folder. An exact value of

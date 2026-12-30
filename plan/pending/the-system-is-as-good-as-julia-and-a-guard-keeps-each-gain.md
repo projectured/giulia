@@ -977,6 +977,15 @@ that landed made the exact run. The session that keeps the order of the lands as
 - **The time:** 70 s from its start to its end on 4 cores without a compile of the package, and 44 s on 8 cores with the form before.
 - **The counter chooses the processors by its process number.** With the first ones for each command, all servers of a job with 8 cores would use the same 4.
 - **The gain is the wait:** a session can make the exact run before its turn, beside the checks of the branch that lands.
+- **The four rows `from the edit to its results` have one processor since 2026-12-30,** with the word of the owner. 19 of 120 single edits of one commit were 5.97 million instructions higher or lower than the others. One rule gives all values:
+  48.0 million for the request in the large program, 2.4 million for each compile process that starts, and 5.9 million for each one that gets a function. With 4 processors, three processes start, and one, two or three get a function. The
+  five edits of a row, in millions of instructions:
+
+  | Row | 4 processors | 1 processor |
+  |---|---|---|
+  | all others reach `wrap` | 56.8, 62.8, 63.0, 57.1, 63.3 | 46.0, 46.1, 46.3, 46.3, 46.5 |
+  | no other reaches `wrap` | 67.1, 72.9, 66.8, 66.9, 67.0 | 56.3, 56.2, 56.2, 56.2, 56.2 |
+  | `advance` reaches all | 276.0, 276.0, 270.1, 276.1, 270.0 | 265.3, 265.2, 265.3, 265.3, 265.3 |
 
 ## 20. What the probes for step 7 found
 
