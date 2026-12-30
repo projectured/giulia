@@ -6725,7 +6725,7 @@ method of `convert` follows Julia completely. The points below are proposals of 
   Together with the constants that have a computed value and the errors behind a call that the run selects, which land with it, the file of `DictionaryCopies` gets 46 kB more (9.4 %), and the compiler as a file
   needs 1.6 % more instructions and 8.6 % more memory.
 - **Shown by:** [ConvertPlaceTest.jl](../../test/ConvertPlaceTest.jl) for each kind of place, [ConvertTest.jl](../../test/ConvertTest.jl) for the written call and for the order of the methods, and
-  [ConvertLibraryTest.jl](../../test/ConvertLibraryTest.jl) for the methods of the library. All three compare with stock Julia.
+  [ConvertLibraryTest.jl](../../test/ConvertLibraryTest.jl) and [ConvertedPartTest.jl](../../test/ConvertedPartTest.jl) for the methods of the library. All four compare with stock Julia.
 
 ## 282. A search fetches the next values before it follows them
 
