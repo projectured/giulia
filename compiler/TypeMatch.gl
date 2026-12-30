@@ -1513,7 +1513,7 @@ function loses_surely(program::Program, signature::MethodSignature, other::Metho
             repeated = 0
         end
     end
-    is_same = true                           # whether the types at all places before are the same
+    is_same = true                           # whether the types at all places before are the same, and name no type parameter, because `T<:Real` and `T` can have one name
     for index in 1:length(signature.types)
         type = signature.types[index]
         other_type = other.types[index]
@@ -1531,7 +1531,7 @@ function loses_surely(program::Program, signature::MethodSignature, other::Metho
         elseif index != repeated && loses_in_tuple(program, signature, other, index)
             return true
         end
-        is_same = is_same && type == other_type
+        is_same = is_same && is_closed && type == other_type
     end
     return false
 end

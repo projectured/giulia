@@ -261,6 +261,10 @@ end
     differences, sure_count, winner_count = compare_sure_losses(Xoshiro(1), 60; make_head = make_tuple_head)
     @test differences == []
     @test sure_count > 1000 && winner_count > 50
+    # A type parameter with the same name can have another limit, so the last place does not decide here.
+    for heads in (["(::Tuple{T,Vararg{Union{Int,String}}}) where {T<:Real}", "(::Tuple{T,Vararg{Int}}) where {T}"], ["(::T, ::Union{Int,String}...) where {T<:Real}", "(::T, ::Int...) where {T}"])
+        @test first(compare_sure_losses(Xoshiro(1), 2; make_head = (random, name, _) -> name * rand(random, heads))) == []
+    end
 end
 
 # The type of a tuple as a part of a tuple has no place at the start of the general code of the method.
