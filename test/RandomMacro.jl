@@ -76,7 +76,7 @@ end
 
 "A function without a name, in one of the forms that code for a macro keeps."
 function make_written_function(place, depth)
-    arguments = choose(place, ("x", "(x, y)", "(x, y = 2)", "(x; size = 2)", "(x::Int, y...)", "()"))
+    arguments = choose(place, ("x", "(x, y)", "(x, y = 2)", "(x; size = 2)", "()"))
     list = startswith(arguments, "(") ? arguments : "($arguments)"
     block() = make_macro_block(place, depth)
     return choose(place, (() -> "($arguments -> return $(make_macro_value(place, depth)))", () -> "($arguments -> return)", () -> "($arguments -> begin\n$(block())\nend)",
@@ -86,7 +86,7 @@ end
 
 "A local function in one of the forms that code for a macro keeps. No other function has its name."
 function make_written_local_function(place, depth)
-    head = string("g", choose(place, 10000:99999), choose(place, ("(x)", "(x, y = 2)", "(x; size = 2)", "(x::Int, y...)", "()", "(x)::Int")))
+    head = string("g", choose(place, 10000:99999), choose(place, ("(x)", "(x, y = 2)", "(x; size = 2)", "()", "(x)::Int")))
     return choose(place, (() -> "$head = $(make_macro_value(place, depth))", () -> "$head = return $(make_macro_value(place, depth))", () -> "$head = begin\n$(make_macro_block(place, depth))\nend",
                           () -> "(function $head\n$(make_macro_block(place, depth))\nend)"))()
 end

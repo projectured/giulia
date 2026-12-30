@@ -28,6 +28,7 @@ const C_TYPES = Dict(name => (type = getfield(Base, name); type === Int ? "Int" 
 "The definitions of a text, or `nothing` when the text holds anything else. For `has_local_functions`, look at `HAS_LOCAL_FUNCTIONS`."
 function describe_definitions(text::String; has_values = false, has_local_functions = false)
     HAS_LOCAL_FUNCTIONS[] = has_local_functions
+    ENCLOSED_FUNCTIONS[] = Set(Symbol(found[1]) for found in eachmatch(r"(?<![\w:!])\(\s*function\s+(\w+)\(", text))
     try
         return map(definition -> describe_definition(definition; has_values), mapreduce(split_struct, vcat, map(write_long_forms ∘ remove_method_marks ∘ remove_description, collect_definitions(Meta.parseall(text))); init = []))
     catch exception
@@ -937,9 +938,19 @@ first one is a value with a local function, and the second one holds a definitio
 """
 const HAS_LOCAL_FUNCTIONS = Ref(false)
 
+"The names of the functions in parentheses, as in `:((function g(x) … end))`. Such a function is a value, so it is a local function. The tree of Julia has no parentheses."
+const ENCLOSED_FUNCTIONS = Ref(Set{Symbol}())
+
+function is_local_function(statement, is_in_block)
+    is_named_function(statement) || return false
+    name = first(split_where(statement.args[1]))
+    name = Meta.isexpr(name, :(::), 2) ? name.args[1] : name
+    return is_in_block && HAS_LOCAL_FUNCTIONS[] || name.args[1] in ENCLOSED_FUNCTIONS[]
+end
+
 function describe_code_statement(statement; is_in_block = false)
     check(!Meta.isexpr(statement, :macro))
-    return is_definition(statement) && !(is_in_block && HAS_LOCAL_FUNCTIONS[] && is_named_function(statement)) ? describe_definition(remove_method_marks(statement)) : describe_statement(statement)
+    return is_definition(statement) && !is_local_function(statement, is_in_block) ? describe_definition(remove_method_marks(statement)) : describe_statement(statement)
 end
 
 "A part of a struct: a field, which can have a default value in code for a macro, a text about the next field, or a method."
