@@ -1551,6 +1551,7 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - A command splits `=A=1` behind the second `=` in Julia too, so `find_name_end` stays for the texts of a command.
     - Bytes that belong to no character need no rule: both languages keep them.
     - Tests: `test/LibraryOutsideTest.jl` starts a program and stock Julia with the same 12 unusual texts, and with none. The comparison `commands` has a loop after random changes.
+    - The cost: the load of the library into a new store needs 15,112 million instructions, where `main` 5e06518f8 needs 15,050 million, so 0.4 % more. Each number is the median of 4 loads with 2 processors.
   - **What the whole editor uses,** counted on 2026-12-27 by the names in its source, and not compiled: this part has each form of `ENV`, `homedir` and `getpid` that it needs. It also writes into `ENV` at two places, before its window opens.
     Four small things lacked: `addenv` and `setenv` with pairs or a dictionary, `Base.Filesystem.path_separator`, `Sys.which` and `withenv`. The branch `environment-functions` has them.
 - [x] **Part 2: commands.** The literal, `Cmd`, `pipeline`, `Pipe`, `run`, `open`, `read`, and all functions of the table for a program that runs.
