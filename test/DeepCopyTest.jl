@@ -2,7 +2,7 @@
 
 load_helpers("LibraryCalls")
 
-const COPY_LIBRARY = CALL_LIBRARY * read_groups("eachsplit.gl", "deepcopy.gl", "task.gl", "pattern.gl", "match.gl", "fold.gl", "flags.gl", "matrix.gl")
+const COPY_LIBRARY = CALL_LIBRARY * read_groups("eachsplit.gl", "deepcopy.gl", "task.gl", "pattern.gl", "match.gl", "fold.gl", "flags.gl", "iterator.gl", "generator.gl", "matrix.gl")
 
 const COPY_TYPES = """
     mutable struct Thing

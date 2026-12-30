@@ -2,7 +2,7 @@
 
 load_helpers("LibraryCalls")
 
-const MATRIX_LIBRARY = string(CALL_LIBRARY, "\n", read_groups("fold.gl", "flags.gl", "matrix.gl"))
+const MATRIX_LIBRARY = string(CALL_LIBRARY, "\n", read_groups("fold.gl", "flags.gl", "iterator.gl", "generator.gl", "matrix.gl"))
 
 # A call has a line of numbers for each case, with a `\1` between them: the kind of the items, the height, the width, whether the types are open, the operation, two indices with five
 # numbers each, and the kind, the height and the width of the matrix that a write takes. The result has a `\2` between the results of the lines.
