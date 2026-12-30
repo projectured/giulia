@@ -420,7 +420,7 @@ end
 
 @testset "a long list of tests that run again shows the first ones, and the number of the others" begin
     get_name(number) = "test_symbol_with_a_comma_$number"
-    test_text = join("function $(get_name(number))()\n    return is_comma(hide(Val(Symbol(string(\",\", $number)))))\nend\n" for number in 101:200)
+    make_tests(numbers) = join("function $(get_name(number))()\n    return is_comma(hide(Val(Symbol(string(\",\", $number)))))\nend\n" for number in numbers)
     program = """
         function hide(value::Any)::Any
             return value
@@ -431,12 +431,14 @@ end
         function is_comma(value::Val{:dark})
             return false
         end
-        """ * test_text
+        """
     entries = ["{\"test\": \"$(get_name(number))()\", \"reason\": \"its run used a type that a kept result can not name\"}" for number in 101:200]
     # An answer of `test` has at most 10,000 characters in its lists, with the two between two entries.
     shown_count = count(<=(10000), cumsum(length.(entries) .+ 2))
     with_both_servers() do ask
         ask("set"; input = program)
+        # The changes of 25 functions fit into an answer of each server. The versions, which only the server in the language writes, count for the limit of the list.
+        foreach(numbers -> ask("set"; input = make_tests(numbers)), Iterators.partition(101:200, 25))
         answer = ask("test")
         @test contains(answer, "{\"passed\": 100, \"problems\": [], \"blocked\": [], \"runs_again\": [$(join(entries[1:shown_count], ", "))], ")
         @test 0 < shown_count < 100 && contains(answer, "\"ran_count\": 100, \"left_out\": {\"runs_again\": $(100 - shown_count)}}")
