@@ -5282,6 +5282,17 @@ function test_checker_needs_the_dimensions_of_a_new_array()
                         "Array{#1,#2}(Init, Vector{#1}, Tuple{Vararg{Int,#2}})", 2, fault)]) == ""
 end
 
+# The struct of an `Array` has no default constructor, as in Julia. A method that the program has calls `new`, and no other call takes the values of the fields.
+function test_checker_gives_an_array_no_default_constructor()
+    start = "struct Start end\nfunction Base.Array{T,2}(::Start, size::Tuple{Int,Int}) where {T}\n return "
+    return find_first_wrong_case([
+        make_error_case("f() = Matrix{Int}([1, 2], (1, 2))", "f()", 1, "there is no function or struct Matrix{Int}"),
+        make_error_case("f() = Array{Int,3}([1], (1, 1, 1))", "f()", 1, "there is no function or struct Array{Int,3}"),
+        make_error_case("f() = Matrix([1, 2], (1, 2))", "f()", 1, "there is no function or struct Matrix"),
+        make_error_case(combine_texts([start, "Matrix{T}(T[], size)\nend\nf() = Matrix{Int}(Start(), (0, 0))"]), "Matrix{#1}(Start, Tuple{Int,Int})", 3, "there is no Matrix{T}(Vector{T}, Tuple{Int,Int}); Matrix{T} exists as Matrix{#1}(Start, Tuple{Int,Int})"),
+        make_valid_case(combine_texts([start, "new{T,2}(T[], size)\nend\nf() = Matrix{Int}(Start(), (0, 0))"]))]) == ""
+end
+
 # A list from a rule with the elements of a matrix is a matrix in Julia. A loop with an `if` and two loops make a list, as in Julia, and the run tests a value of an unknown type.
 function test_checker_refuses_a_list_from_a_rule_over_a_matrix()
     grid = "struct Grid <: AbstractMatrix{Int}\n height::Int\nend\nfunction Base.iterate(grid::Grid, place::Int = 1)\n return place > 2 ? nothing : (place, place + 1)\nend\n"

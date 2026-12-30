@@ -255,8 +255,11 @@ function list_methods(program::Program, name::Int)
     return methods
 end
 
-# Whether a method of a struct calls `new`.
+# Whether a method of a struct calls `new`. The struct of an `Array` counts as one with such a method, also in a program without it: in Julia, no method takes the values of its fields.
 function has_inner_method(program::Program, name::Int)
+    if get_type_name(program.names, name) == NAME_ARRAY
+        return true
+    end
     for method in ask_methods(program, name)
         if has_call_of_new(ask(program, ASK_TREE, method))
             return true

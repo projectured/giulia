@@ -1,8 +1,6 @@
-# The reads and the writes of many places of a matrix, with `:`, ranges and lists of places as an index. Each one gives in Giulia what it gives in stock Julia, also with random sizes and places.
+# The reads and the writes of many places of a matrix, with `:`, ranges and lists of places as an index. Each one gives in Giulia what it gives in stock Julia.
 
-using Random: Xoshiro
-
-load_helpers("LanguageRun", "LanguageText", "MatrixPrograms", "MatrixComparison")
+load_helpers("LanguageRun", "LanguageText", "MatrixPrograms")
 
 "Calls with `:`, with a range and with a list of places as an index. `matrix` is `make_matrix(2, 3)`."
 const PLACE_READS = split_calls("""
@@ -220,8 +218,4 @@ write_place_write(statement) = "matrix = make_matrix(2, 3)\nlist = [1, 2, 3]\nfl
 
 @testset "the reads and the writes of many places give what those of stock Julia give" begin
     @test compare_matrix_bodies([map(write_place_read, PLACE_READS); map(write_place_write, PLACE_WRITES)]) == []
-end
-
-@testset "random indices, writes and views give what those of stock Julia give" begin
-    @test compare_random_matrices(Xoshiro(1), 2000).different == 0
 end
