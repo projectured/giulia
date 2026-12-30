@@ -1,7 +1,10 @@
 # A name belongs to a namespace, and each definition has versions
 
-> **Status (2026-12-30):** approved. Step 1 is done, and step 2 is built on the branch `definition-versions`: its land needs a new word of the owner. The owner made the model of [section 2](#2-what-is-decided) on 2026-12-29 and 2026-12-30, one point at a time. The points of
+> **Status (2026-12-30):** approved. Step 1 is done, and step 2 is built on the branch `definition-versions`, and step 3 is in work on the branch `namespaces`. The owner made the model of [section 2](#2-what-is-decided) on 2026-12-29 and 2026-12-30, one point at a time. The points of
 > [section 3](#3-the-proposals) are proposals of the assistant, and the owner approved them with the plan on 2026-12-30: "Yes, I approve this". Each step starts only with the word of the owner.
+>
+> **The word for step 2 and step 3 (2026-12-30, 14:57).** The question was: "Can "Giulia team" start step 3 on a branch, and can step 2 land and be pushed when all its tests pass and its limits still hold?" The answer of the owner: "Yes".
+> So step 2 lands without a new question only when all three limits of [step 2](#5-the-steps) hold on the final base. When one does not hold, or when the row of a `load` of one more commit is over 2 %, the owner decides again. A land of step 3 needs a new word.
 
 [Names, groups and versions](../../documentation/design/names-and-versions.md) describes the model. This plan says how Giulia gets it.
 
@@ -208,7 +211,9 @@ Each step has a land of its own, and it updates the documents of its part and [n
   two numbers. `merge_edit!` compares `edited` with its stored parts, so it comes before 2. `start_change_answer` gets `edited` too, and it must need nothing from before 2. The checks are `MergedEditTest` and the comparisons `agent-texts` and
   `program-merges`; the last one needs edits with `--from` of an older program, which it does not have.
 
-  **The numbers of the queries** in `server/Store.gl`: when both `build-copies-parts` and `new-code-in-a-program` are on `main`, 135 to 139 become 145 to 149, and `QUERY_COUNT` becomes 149. Git shows no conflict for this either.
+  **The numbers of the queries** in `server/Store.gl`: `build-copies-parts` is on `main` with 135 to 139, and this branch lands before `new-code-in-a-program`. So 135 to 139 of this branch become 140 to 144, and `QUERY_COUNT` becomes 144. Git shows no conflict for this either.
+
+  **The order of the lands:** the repair of the fault 387 with `choose-by-tuple-parts`, then `ten-repairs`, `memory-joined`, and this branch.
 - [ ] **Step 3: namespaces in the store and in the binder.** The part of a definition, the entries, the words of `Base`, the long form in the reader and the printer, the line `# namespace`, the rule for a definition with a plain
   word, and the refusal and the conflict of proposal 9. A program without a line `# namespace` stands in `Main`. This closes fault 329: the six programs of its test, and each of the 1,100 words of the library as an own function.
 - [ ] **Step 4: the operations.** `using`, `import`, `export`, `move --namespace` and `namespaces`, the links with a version, the rule for two links, and the move of a link by an edit, with its refusal (proposal 10).
