@@ -68,7 +68,7 @@ end
 function list_children(process::Int)::Vector{Int}
     children = Int[]
     number = 0
-    text = read_file(make_process_path(process, combine_texts(["task/", make_number_text(process), "/children"])))
+    text = read_process_file(process, combine_texts(["task/", make_number_text(process), "/children"]))
     for place in 1:ncodeunits(text)
         if get_byte(text, place) == 32
             push!(children, number)

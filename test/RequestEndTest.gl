@@ -18,7 +18,7 @@ end
 
 function has_ended_child(process::Int)::Bool
     for child in list_children(process)
-        if has_text_part(read_file(make_process_path(child, "stat")), ") Z ")
+        if has_text_part(read_process_file(child, "stat"), ") Z ")
             return true
         end
     end
@@ -29,7 +29,7 @@ end
 function list_holders(process::Int)::Vector{Int}
     holders = Int[]
     for child in list_children(process)
-        if read_file(make_process_path(child, "comm")) == "holder\n"
+        if read_process_file(child, "comm") == "holder\n"
             push!(holders, child)
         end
     end

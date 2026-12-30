@@ -1059,11 +1059,7 @@ function measure_request_memory(reserve::String)::Int
     wait_for_holders(server, 1)
     make_slow_write(server, "UPDATE ON branches")
     edit = start_edit(server, "main", find_main_program(server), make_work_functions(5000, 0))
-    writer = find_writer(server.process)
-    while writer == 0
-        wait_shortly()
-        writer = find_writer(server.process)
-    end
+    writer = wait_for_slow_writer(server.process)
     # The write of the rows before the slow one takes memory too. The slow one only uses the processor, so the process is there when it worked for 0.1 s and took no more memory.
     size = -1
     start = 0

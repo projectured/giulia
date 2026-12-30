@@ -204,7 +204,7 @@ const SEARCH_RUN = """
 # wait for a line of the program. The lines of all looks fit into the pipe.
 function find_look_with_helper(run::StartedProgram, limit::Int)::Int
     for look in 1:limit
-        if !has_text_part(read_file(make_process_path(run.process, "status")), "Threads:\t1\n")
+        if !has_text_part(read_process_file(run.process, "status"), "Threads:\t1\n")
             return look
         end
         ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(300))
