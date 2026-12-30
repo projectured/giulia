@@ -237,15 +237,6 @@ make_count_method(type, count) = "function count_parts(parts::$type)\n    return
     end
 end
 
-@testset "a code that lost its last call is no caller of a method" begin
-    with_both_servers() do ask
-        ask("set"; input = "function wrap(value::Int)\n    return value\nend\nfunction pass(value::P) where {P}\n    return wrap(value)\nend\nfunction use_pass()\n    return pass(3)\nend\n")
-        @test contains(ask("show", "wrap(Int)"), "\"callers\": [\"pass(Any)\"]")
-        ask("set"; input = "function use_pass()\n    return 3\nend\n")
-        @test contains(ask("show", "wrap(Int)"), "\"callers\": []")
-    end
-end
-
 @testset "a type in braces that does not exist is no value, also when the struct has a constructor with braces" begin
     message = "C has no type parameters, so nothing stands in braces behind it"
     with_both_servers() do ask
@@ -275,22 +266,22 @@ end
     end
 end
 
-# For each kind of use: the definition that calls `pass_…(3)`, which is a method with a type parameter, and the text of this definition. `pass_…` calls `work_…` only in its exact code for an Int.
+# For each kind of use: the text of a definition that calls `pass_…(3)`, which is a method with a type parameter. `pass_…` calls `work_…` only in its exact code for an Int.
 const KINDS_OF_USE = [
-    "constant" => ("SIZE", "const SIZE = pass_constant(3)"),
-    "test" => ("test_use()", "function test_use()\n    return pass_test(3) == 3\nend"),
-    "start" => ("main()", "function main()\n    println(pass_start(3))\nend"),
-    "precompile" => ("precompile(pass_precompile, Int)", "precompile(pass_precompile, (Int,))"),
-    "argument" => ("take_argument(Int, Int)", "function take_argument(first::Int, second::Int = pass_argument(3))\n    return first + second\nend"),
-    "keyword" => ("take_keyword(Int)", "function take_keyword(first::Int; second::Int = pass_keyword(3))\n    return first + second\nend"),
-    "condition" => ("take_positive(Int)", "function take_positive(value::Int)\n    requires(pass_condition(value) > 0)\n    return value\nend"),
-    "struct" => ("maintains(Even)", "maintains(Even, even -> pass_struct(even.value) % 2 == 0)"),
-    "value" => ("use_value()", "function use_value()\n    return apply(pass_value, 3)\nend"),
-    "error" => ("use_error()", "function use_error()\n    return missing_name + pass_error(3)\nend"),
-    "list" => ("use_list(Vector{Int})", "function use_list(values::Vector{Int})\n    return pass_list(values...)\nend"),
-    "union" => ("use_union(Union{Nothing, Int})", "function use_union(value::Union{Int,Nothing})\n    if value === nothing\n        return 0\n    end\n    return pass_union(value)\nend")]
+    "constant" => "const SIZE = pass_constant(3)",
+    "test" => "function test_use()\n    return pass_test(3) == 3\nend",
+    "start" => "function main()\n    println(pass_start(3))\nend",
+    "precompile" => "precompile(pass_precompile, (Int,))",
+    "argument" => "function take_argument(first::Int, second::Int = pass_argument(3))\n    return first + second\nend",
+    "keyword" => "function take_keyword(first::Int; second::Int = pass_keyword(3))\n    return first + second\nend",
+    "condition" => "function take_positive(value::Int)\n    requires(pass_condition(value) > 0)\n    return value\nend",
+    "struct" => "maintains(Even, even -> pass_struct(even.value) % 2 == 0)",
+    "value" => "function use_value()\n    return apply(pass_value, 3)\nend",
+    "error" => "function use_error()\n    return missing_name + pass_error(3)\nend",
+    "list" => "function use_list(values::Vector{Int})\n    return pass_list(values...)\nend",
+    "union" => "function use_union(value::Union{Int,Nothing})\n    if value === nothing\n        return 0\n    end\n    return pass_union(value)\nend"]
 
-@testset "each kind of use makes an exact code a caller, and a code without a use is none" begin
+@testset "each kind of use makes an exact code a caller, and a code that never had a use is none" begin
     work(kind) = "function work_$kind(value::Int)\n    return value\nend\n"
     pass(kind) = "function pass_$kind(value::T) where {T}\n    return work_$kind(value)\nend\n"
     helpers = "struct Even\n    value::Int\nend\nfunction apply(call::F, value::Int) where {F}\n    return call(value)\nend\n"
@@ -298,11 +289,8 @@ const KINDS_OF_USE = [
         find_callers(kind) = match(r"\"callers\": (\[[^\]]*\])", ask("show", "work_$kind(Int)"))[1]
         ask("set"; input = helpers * join(work(kind) * pass(kind) for (kind, _) in KINDS_OF_USE))
         @test [(kind, find_callers(kind)) for (kind, _) in KINDS_OF_USE] == [(kind, "[]") for (kind, _) in KINDS_OF_USE]
-        ask("set"; input = join(text * "\n" for (_, (_, text)) in KINDS_OF_USE))
+        ask("set"; input = join(text * "\n" for (_, text) in KINDS_OF_USE))
         @test [(kind, find_callers(kind)) for (kind, _) in KINDS_OF_USE] == [(kind, "[\"pass_$kind(Any)\"]") for (kind, _) in KINDS_OF_USE]
-        # The exact codes stay in the store.
-        foreach(((_, (slot, _)),) -> ask("delete", slot), KINDS_OF_USE)
-        @test [(kind, find_callers(kind)) for (kind, _) in KINDS_OF_USE] == [(kind, "[]") for (kind, _) in KINDS_OF_USE]
     end
 end
 
@@ -341,5 +329,12 @@ end
         for (kind, caller) in ("convert" => "convert(Type{Meter}, Integer)", "equal" => "==(Pack{#1}, Pack{#1})", "hash" => "hash(Pack, UInt64)", "property" => "getproperty(Pack, Symbol)", "constant" => "SIZE")
             @test contains(ask("show", "work_$kind(Int)"), "\"callers\": [\"$caller\"]")
         end
+    end
+end
+
+@testset "a call in the default value of a keyword counts, also when the called method has an error" begin
+    with_both_servers() do ask
+        ask("set"; input = "function pass(value::T) where {T}\n    return value + missing_name\nend\nfunction use(value::Int; size::Int = pass(3))\n    return value\nend\n")
+        @test contains(ask("show", "pass(Any)"), "\"callers\": [\"use(Int)\"]")
     end
 end

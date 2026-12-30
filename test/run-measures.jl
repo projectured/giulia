@@ -492,28 +492,6 @@ function measure_quiet_edits()
     end
 end
 
-"The functions of `measure_old_callers`. `use_old_pass` is the only function that calls the exact code of `old_pass` for an Int, and an edit takes this call away."
-const OLD_CALLER_TEXT = "function old_wrap(value::Int)\n    return value\nend\nfunction old_pass(value::T) where {T}\n    return old_wrap(value)\nend\nfunction use_old_pass()\n    return old_pass(3)\nend\n"
-
-"""
-Give a method another result type when only a code that an older edit left in the store calls it. The answer names the callers, so the server must find whether a function still needs this code,
-and the work must not grow with the functions of the program.
-"""
-function measure_old_callers()
-    with_counted_server(; program = CALLERS_PROGRAM) do server
-        send_edit(server.folder, "set"; input = OLD_CALLER_TEXT)
-        send_edit(server.folder, "set"; input = "function use_old_pass()\n    return 3\nend\n")
-        samples = RequestSamples()
-        warm_count, counted_count = OTHER_RUNS
-        for index in 1:warm_count+counted_count
-            value = isodd(index) ? "string(value)" : "value"
-            answer = measure_run!(() -> send_edit(server.folder, "set"; input = "function old_wrap(value::Int)\n    return $value\nend\n"), samples, server, index, warm_count)
-            occursin("\"callers\": [\"old_pass(", answer) || push!(CHECK_FAILURES, "the edit of a method with an old caller does not name it: $(first(answer, 500))")
-        end
-        return make_request_results("a new result type of a method that only an old code calls, $FUNCTION_COUNT functions", samples)
-    end
-end
-
 # The groups of closures in the test of `measure_closures`, and the closures in each group.
 const CLOSURE_GROUP_COUNT, CLOSURE_COUNT = 10, 10
 
@@ -1385,7 +1363,7 @@ const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" =
                 "cycles" => [() -> measure_cycles(label, program) for (label, program) in LABELED_PROGRAMS],
                 "memory" => [() -> measure_memory("the example", EXAMPLE), () -> measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)],
                 "queries" => [measure_queries], "executables" => [measure_executables],
-                "quiet-edits" => [measure_quiet_edits, measure_old_callers], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "open-builds" => [measure_open_builds, measure_open_checks], "first-set" => [measure_first_set], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "kept-tests" => [measure_kept_tests], "field-names" => [measure_field_names], "listed-callers" => [measure_listed_callers], "whole-texts" => [measure_whole_texts],
+                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "open-builds" => [measure_open_builds, measure_open_checks], "first-set" => [measure_first_set], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "kept-tests" => [measure_kept_tests], "field-names" => [measure_field_names], "listed-callers" => [measure_listed_callers], "whole-texts" => [measure_whole_texts],
                 "renames" => [measure_renames, measure_field_renames],
                 "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
                 "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],

@@ -861,7 +861,7 @@ function write_change!(writer::JsonWriter, bound::BoundProgram, changed::Changed
             end
         end
         if slot != 0
-            for caller in find_method_callers!(bound, read_callers.after, slot).definitions
+            for caller in find_method_callers!(read_callers.after, slot).definitions
                 add_number!(callers, caller)
             end
         end

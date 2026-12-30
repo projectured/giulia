@@ -382,48 +382,6 @@ function is_needed_slot(bound::BoundProgram, slot::Int)
     return find_value(needed.slots, slot) != 0
 end
 
-# Whether a definition of now needs the code in a slot, for a code that calls a method. An edit asks this about each caller that the compiler makes, and `find_needed_slots!` looks at each function of the
-# program. So this looks only at the codes that lead to the code, and at the questions that read the answers about them. The list of the errors does not use this short search.
-function is_needed_caller(bound::BoundProgram, slot::Int)
-    codes = list_unselected_codes(bound, slot)
-    if length(codes) == 0 || has_own_constant(bound.program, codes)
-        return true
-    end
-    return has_other_reader(bound.program, codes) && is_needed_slot(bound, slot)
-end
-
-# Whether one of the slots gives the value of a computed constant of the program. The program needs this value, also when no function reads the constant.
-function has_own_constant(program::Program, slots::Vector{Int})
-    for slot in slots
-        if has_slot_start(program.names, slot, CONSTANT_SLOT_START) && find_code_slot(program, get_constant_name(program, slot)) == slot
-            return true
-        end
-    end
-    return false
-end
-
-# Whether a question about another slot read an answer about one of the codes in `slots`, or read it through other questions about these codes.
-function has_other_reader(program::Program, slots::Vector{Int})
-    waiting = Int[]
-    for slot in slots
-        push!(waiting, get_question!(program, ASK_RESULT_TYPE, slot))
-        push!(waiting, get_question!(program, ASK_FUNCTION, slot))
-    end
-    place = 1
-    while place <= length(waiting)
-        for reader in load_readers!(program, waiting[place])
-            if get_question_state(program, reader) == STATE_VALID && !has_number(waiting, reader)
-                if !has_number(slots, program.questions[reader].name)
-                    return true
-                end
-                push!(waiting, reader)
-            end
-        end
-        place = place + 1
-    end
-    return false
-end
-
 function find_needed_slots!(program::Program)
     names = program.names
     needed = make_number_map()
@@ -1154,7 +1112,7 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_n
         answer = ask_function_answer(bound, code_slot)
         obstacle = answer.obstacle
         write_open_field!(writer, "result", show_name(bound, answer.result_type))
-        write_texts_field!(writer, "callers", show_sorted_names(bound, find_method_callers!(bound, make_reached_lists(bound.program), code_slot).definitions))
+        write_texts_field!(writer, "callers", show_sorted_names(bound, find_method_callers!(make_reached_lists(bound.program), code_slot).definitions))
     end
     if has_other_answer
         obstacle = ask_errors(bound, thing.slot, false).obstacle

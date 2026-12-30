@@ -73,30 +73,25 @@ end
 # Whether a run can come to a code although no call names it or a code before it: a call selects a general code when the program runs, and an open use such as `item.title` selects the code of an
 # own method for this name.
 function is_selected_in_run(bound::BoundProgram, slot::Int)
-    return length(list_unselected_codes(bound, slot)) == 0
-end
-
-# The code in a slot with each code that leads to it by calls, when a run can come to none of them, else an empty list.
-function list_unselected_codes(bound::BoundProgram, slot::Int)
     program = bound.program
     slots = [slot]
     reached = make_reached_lists(program)
     place = 1
     while place <= length(slots)
         if is_needed_general_code(program, slots[place])
-            return Int[]
+            return true
         end
         callers = list_callers!(reached, slots[place])
         add_numbers!(callers, list_property_users(program, slots[place]))
         for caller in callers
             if !is_made_slot(program.names, caller)
-                return Int[]
+                return true
             end
             add_number!(slots, caller)
         end
         place = place + 1
     end
-    return slots
+    return false
 end
 
 # The functions with an open use of a property that can select the code of an own method for one name.
