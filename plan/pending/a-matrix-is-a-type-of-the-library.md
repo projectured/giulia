@@ -333,7 +333,7 @@ If the sum is still more than 10 % slower, the work stops, and the owner decides
 - [x] *Part 2:* the file `matrix.gl` of the library: the size, the index with numbers, the loop, `==`, `isequal`, `hash`, `copy`, the print, `zeros`, `ones`, `fill`, `hcat` and `reduce(hcat, lists)`, and `BitMatrix` with `falses` and `trues`.
 - [x] *Part 3:* `:` and lists of places as an index, for the read and the write, in the parser, the printer and the library.
 - [x] *Part 4:* the measure against Julia, and the copy of the read and of the write (decision 343). The second check stays, because the code without it was not faster.
-- [ ] *Part 5:* the random comparison with 10,000 calls, the code of the four files of the editor, the documents and the decision.
+- [x] *Part 5:* the random comparison with 10,000 calls, the code of the four files of the editor, the documents and the decision. On 2026-12-30, 120,000 random reads, writes and views had no difference from stock Julia, with the seeds 1 to 6 and 11 to 16.
 
 **What the build decided and found:**
 
