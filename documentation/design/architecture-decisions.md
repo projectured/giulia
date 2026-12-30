@@ -5866,7 +5866,7 @@ find_entry((spans = [], by_key = entries), key)
 - **A name that the tuple does not have ends the run without a `catch`,** as in [decision 164](#164-a-tuple-with-names-has-the-type-of-julia), because the run can not make the type for the `FieldError` of Julia yet.
 - **The facts say that such a read can make a value:** a part gets a box. A field of a type that needs no box gets none.
 - **`uses` and `rename` do not change.** A part has no number, so a new name of a field reaches no tuple, and the use stays in `open_uses`.
-- **One question waits for the owner:** the message for a name that no struct has. Section 20 of the plan has it.
+- **A name that no struct has** gets a warning ([decision 340](#340-a-field-that-no-struct-has-gets-a-warning-when-a-tuple-can-have-it)).
 - **Shown by:** [OpenPartTest.jl](../../test/OpenPartTest.jl) beside stock Julia, [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl) in the store, in an instance and in an executable, and
   [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl).
 
@@ -7376,3 +7376,26 @@ get_size((size = "text",))     # "text". With the type `Int` for the use, the ru
 - **Rejected: the type of the fields, as [decision 164](#164-a-tuple-with-names-has-the-type-of-julia) had it,** "because a tuple is rare there and a field of a struct is not". The run then ends for a tuple with a part of another type, where Julia gives a value.
 - **Shown by:** "a use takes a part of each type, also when all fields with the name have one type" and "a read gives `Any` when a tuple with names can be the value, and else the type of the fields" and
   "a write into a value of the type `Any` has the type of the fields" in [OpenPartTest.jl](../../test/OpenPartTest.jl).
+
+## 340. A field that no struct has gets a warning when a tuple can have it
+
+**Built** in `find_open_use_type!` of [Checker.gl](../../compiler/Checker.gl) by part 3 of section 20 of the plan
+[a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md#20-the-design-of-a-part-of-a-tuple-with-names). **The owner** decided it on 2026-12-30: a warning in place of an error. The points about a union and about a write are proposals of the
+assistant.
+
+```julia
+get_children(iomap) = iomap.child_iomaps
+get_children((child_iomaps = ["a", "b"],))    # right, and no struct has the field
+get_width(label) = label.widht                # a wrong name: a warning at the edit, and a `FieldError` in the run
+```
+
+- **What it says:** the edit takes a use of a field that no struct of the program has, when its object can have each type. The use has the type `Any`, and the definition gets a warning with the line and the name of the field.
+- **Why:** the first function is right, and Julia runs it. The edit can not know which tuples come later, for example from a test that does not exist yet.
+- **The order of the edits does not matter.** The struct with the field can come after the function that uses it. Then the warning goes away.
+- **An own `getproperty` that takes each name** gives such a use no warning, because the method can give a value for the name.
+- **A union names what the value can be.** With `Union{Label,@NamedTuple{width::Int}}` or `Union{Nothing,NamedTuple}`, a use of `width` is right and gets no warning. With `Union{Label,Point}`, no value has it, so the use has an error.
+- **A write has the same rule as a read,** although no tuple can change. It is right as soon as a struct with the field comes.
+- **Price:** a wrong name is no error of the edit any more. An agent sees the warning in the answer of its edit.
+- **Rejected: an error, but not when a tuple in the text of the program has the name.** The function is then refused until this text comes, and each edit has to keep a list of the names in all tuples.
+- **Rejected for now: the nearest name of a field in the warning.** The store has no list of all names of fields, and the server loads a thing of a program only when it needs it. No other message about a missing name has it.
+- **Shown by:** "a field that no struct has gets a warning, and a tuple can have it" in [OpenPartTest.jl](../../test/OpenPartTest.jl) beside stock Julia, and `test_checker_warns_about_a_field_that_no_struct_has` in [CheckerTest.gl](../../test/CheckerTest.gl).

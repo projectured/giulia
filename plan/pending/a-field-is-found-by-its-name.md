@@ -1298,7 +1298,7 @@ The owner agreed to these four recommendations of the assistant on 2026-12-25:
 
 ## 20. The design of a part of a tuple with names
 
-**State: part 1 is approved and built.** The owner approved it with `keys(value)` on 2026-12-25. The rest is a proposal of the assistant from the same day. The owner answered question 1 on 2026-12-30: way A. Question 2 waits. [Decision 252](../../documentation/design/architecture-decisions.md#252-a-use-of-the-type-any-takes-a-part-of-a-tuple-with-names) replaces the fourth point of
+**State: part 1 is approved and built.** The owner approved it with `keys(value)` on 2026-12-25. The rest is a proposal of the assistant from the same day. The owner answered both questions on 2026-12-30: way A for each one. [Decision 252](../../documentation/design/architecture-decisions.md#252-a-use-of-the-type-any-takes-a-part-of-a-tuple-with-names) replaces the fourth point of
 [decision 164](../../documentation/design/architecture-decisions.md#164-a-tuple-with-names-has-the-type-of-julia).
 
 ### The problem
@@ -1354,7 +1354,7 @@ A is the rule of Julia, and it needs no reason that a user must learn. A program
 
 **Question 2: what does the edit say about a name that no struct has?** For example `iomap.child_iomaps` above, or a wrong name such as `label.widht` with `label::Any`. Today, it is an error, which also finds the wrong name.
 
-| | A: a warning (proposed) | B: an error, unless the text of the program has a tuple with a part of this name |
+| | A: a warning | B: an error, unless the text of the program has a tuple with a part of this name |
 |---|---|---|
 | `iomap.child_iomaps` | runs | runs, because the text has `(child_iomaps = …,)` |
 | The wrong name `label.widht` | a warning at the edit, and the end of the run | an error at the edit |
@@ -1362,6 +1362,8 @@ A is the rule of Julia, and it needs no reason that a user must learn. A program
 | The work of the compiler | none | a new list of the names in all tuples of the program, which each edit keeps up to date |
 
 In a program with an own `getproperty`, the edit says nothing about such a name today, because the method can take each name. Both answers keep this. So the editor gets no warning here, and the question is about other programs.
+
+**Answer of the owner on 2026-12-30: way A.** The question was "Do you agree with way A, a warning in place of an error?", and the answer "Yes". It is [decision 340](../../documentation/design/architecture-decisions.md#340-a-field-that-no-struct-has-gets-a-warning-when-a-tuple-can-have-it).
 
 ### What it reaches, and what it costs
 
@@ -1409,5 +1411,8 @@ In a program with an own `getproperty`, the edit says nothing about such a name 
      | `item.size = i` | 9.9 ns | 10.2 ns | 45 ns | 240 and 240 |
 
    - **A program that `main` takes can be refused:** `declares(makes_nothing)` with `return item.size` and `item::Any`. The part of a tuple needs a box, so the read can take memory. With `item::Item` the method is correct.
-3. The message of question 2.
+3. The message of question 2. *Built on 2026-12-30 on the branch `open-field-is-any`, not landed.* Facts from the work, by the assistant:
+   - **The warning needs no new question.** The answer about the field, `ASK_FIELD`, says already that no struct has the name, and a new struct with the field changes this answer. So the check of the function runs again, and the warning goes away.
+   - **A union keeps its error,** when no struct and no tuple that it names has the field. When one of its tuples has it, or it holds `NamedTuple`, the use has no error and no warning.
+   - **A proposal for later: a near name for each missing name,** a function, a struct or a field, such as `width` for `widht`. No message has one today, and the store has no list of all names. It needs a word of the owner.
 4. The random programs of `test/PropertyComparison.jl` get tuples with names, and structs with type parameters. The documents say what the two answers change.

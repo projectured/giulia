@@ -2212,7 +2212,9 @@ end
   and in a method with `declares(makes_nothing)`, write a type for the argument, as in `item::Item`. The type of the result, as in `item.size::Int`, helps less, because the read still makes a box.
 - **For each other type of the value,** such as an abstract type `Item` of the program or `Union{Label,Point}`, the result has the type that the fields with this name have, in the structs that the value can be. When these fields have
   two types, it is the same type as for a call that selects one of two methods with these results.
-- **When no struct that the value can be has the field,** the use has an error.
+- **When no struct of the program has the field,** a use whose value can have each type gets a warning, because a tuple with names can have the name
+  ([decision 340](../../design/architecture-decisions.md#340-a-field-that-no-struct-has-gets-a-warning-when-a-tuple-can-have-it)). A new struct with this field takes the warning away. For each other type, such as `Union{Label,Point}`, the use has an error when no struct
+  and no tuple with names that the value can be has the name.
 - **A value without the field** gives a `FieldError`, as in Julia.
 - **A new name of the field does not change the use.** `giulia uses main Label.size` lists the open uses that can mean the field ([command-reference.md](../../guide/command-reference.md#the-queries)).
 - **`item.size = 3`** writes the field, and changes a number into the type of the field, as in each other place. A value without the field gives its `FieldError` before this change, and a value
@@ -2785,7 +2787,7 @@ end
 | `` `makes` takes the most bytes that a call can make, as in `declares(makes, bytes = 8 * length(items) + 48)` `` | a `makes` without a value, with a value of another name, or with more than one value. Bytes of another type get ``the number of bytes needs Int, the value gives Float64`` |
 | ``the number of bytes is above 0; a method that makes no value declares `makes_nothing` `` | a number or a constant that is 0 or less. The run compares the value of another expression, also when it is below 0 |
 | ``a number of bytes keeps `reads_only` of `condition`, and `pop!` changes items`` | bytes that break the rule of a condition. They can not call a method of the cycle of calls of their method, as a measure can not |
-| ``a value of Shape can be no struct with a field width`` | a field of a value of an open type, when no struct below the type has it. When the value can be a tuple with names, the message says to test it with `isa` first. |
+| ``a value of Shape can be no struct with a field width`` | a field of a value of an open type, when no struct below the type has it. For a value that can have each type, it is the warning ``no struct of the program has a field width, so only a tuple with names can have it`` |
 | ``the use holds the field ~size of one struct, and shape gives Shape; test the value with `isa` first, or write the name without its number`` | a use of the field of one struct, when an edit gave its object an open type |
 | ``a `while` declares only `ends` with a measure, as in `declares(ends, measure = count)` `` | a `declares` at the start of a `while` with another word, or without exactly one value with the name `measure` ([decision 139](../../design/architecture-decisions.md#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)) |
 | ``a measure can not call count_nodes(Int), which is in the cycle of calls of the method`` | a measure of a method that calls a method of the cycle of calls of its method. The run computes the measure before it compares it, so such a call does not end |

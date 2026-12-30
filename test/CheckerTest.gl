@@ -1454,17 +1454,16 @@ function test_checker_gives_a_field_of_an_open_exception_its_type()
                                    FieldRead("Exception", "field", "Symbol")]) == ""
 end
 
-# A type of the argument of `f`, a field that no struct of the value has, and what the message says after the field.
+# A type of the argument of `f`, and a field that no value of this type has.
 struct FieldRefusal
     type::String
     field::String
-    advice::String
 end
 
 function find_wrong_field_refusals(refusals::Vector{FieldRefusal})::String
     for refusal in refusals
         text = combine_texts([make_field_shapes_text(), "function f(x::", refusal.type, ")\n return x.", refusal.field, "\nend"])
-        message = combine_texts(["a value of ", refusal.type, " can be no struct with a field ", refusal.field, refusal.advice])
+        message = combine_texts(["a value of ", refusal.type, " can be no struct with a field ", refusal.field])
         wrong = find_wrong_field_answer(text, "", [LineMessage(2, message)])
         if wrong != ""
             return wrong
@@ -1474,14 +1473,44 @@ function find_wrong_field_refusals(refusals::Vector{FieldRefusal})::String
 end
 
 function test_checker_refuses_a_field_that_no_struct_of_an_open_value_has()
-    return find_wrong_field_refusals([FieldRefusal("Shape", "width", ""), FieldRefusal("Any", "width", "; test a tuple with names with `isa` first"),
-                                      FieldRefusal("Round", "shown", ""), FieldRefusal("Union{Nothing,Int}", "size", "")]) == ""
+    return find_wrong_field_refusals([FieldRefusal("Shape", "width"), FieldRefusal("Round", "shown"), FieldRefusal("Union{Nothing,Int}", "size")]) == ""
+end
+
+function make_missing_field_case(body::String)::MessageCase
+    text = combine_texts([make_field_shapes_text(), "function f(x)\n ", body, "\nend"])
+    return make_message_warning_case(text, "f(Any)", 2, "no struct of the program has a field width, so only a tuple with names can have it")
+end
+
+function make_width_read_text(type::String)::String
+    return combine_texts([make_field_shapes_text(), "function f(x::", type, ")\n return x.width\nend"])
+end
+
+# A tuple with names can have each name, so a use of a value of the type `Any` has no error. A union says which tuples the value can be, so a use that finds a part there has no warning.
+function test_checker_warns_about_a_field_that_no_struct_has()
+    return find_first_wrong_message_case([
+        make_missing_field_case("return x.width"),
+        make_missing_field_case("return getfield(x, :width)"),
+        make_missing_field_case("return getproperty(x, :width)"),
+        make_missing_field_case("return (x.width::Int) + 1"),
+        make_missing_field_case("x.width = 3"),
+        make_missing_field_case("return setproperty!(x, :width, 3)"),
+        make_silent_case(make_width_read_text("NamedTuple"), "f(NamedTuple)"),
+        make_silent_case(make_width_read_text("Union{Nothing,NamedTuple}"), "f(Union{Nothing,NamedTuple})"),
+        make_silent_case(make_width_read_text("Union{Box,@NamedTuple{width::Int}}"), "f(Union{Box,NamedTuple{:width,Tuple{Int}}})"),
+        make_message_error_case(make_width_read_text("Union{Box,@NamedTuple{depth::Int}}"), "f(Union{Box,NamedTuple{:depth,Tuple{Int}}})", 2,
+                                "a value of Union{Box,NamedTuple{:depth,Tuple{Int}}} can be no struct with a field width")]) == "" &&
+           find_wrong_field_reads([FieldRead("Any", "width", "Any"), FieldRead("Union{Nothing,NamedTuple}", "width", "Any"), FieldRead("Union{Box,@NamedTuple{width::Int}}", "width", "Any")]) == ""
+end
+
+# An own method that takes each name can give a value for this one too.
+function test_checker_gives_no_warning_about_a_name_that_an_own_method_takes()
+    text = combine_texts([make_field_shapes_text(), "function Base.getproperty(x::Box, name::Symbol)\n return 1\nend\nfunction f(x)\n return x.width\nend"])
+    return find_first_wrong_message_case([make_silent_case(text, "f(Any)")]) == ""
 end
 
 # A program can not read the fields `args` and `condition` of the exceptions.
 function test_checker_refuses_a_field_that_no_exception_has_for_a_program()
-    return find_wrong_field_refusals([FieldRefusal("Exception", "size", ""), FieldRefusal("Exception", "f", ""),
-                                      FieldRefusal("Exception", "condition", "")]) == ""
+    return find_wrong_field_refusals([FieldRefusal("Exception", "size"), FieldRefusal("Exception", "f"), FieldRefusal("Exception", "condition")]) == ""
 end
 
 function test_checker_names_the_struct_of_a_field_that_one_struct_lacks()
@@ -5177,9 +5206,7 @@ function test_checker_refuses_a_type_that_does_not_exist()
     return find_first_wrong_case([
         CheckCase("function f(x::A)::B\n return x\nend", [SlotError("f(A)", 1, "there is no type A"), SlotError("f(A)", 1, "there is no type B")]),
         # A test with a type that does not exist narrows nothing.
-        CheckCase("function f(x)\n x isa A || return 0\n return x.size\nend",
-                  [SlotError("f(Any)", 2, "there is no type A"),
-                   SlotError("f(Any)", 3, "a value of Any can be no struct with a field size; test a tuple with names with `isa` first")]),
+        CheckCase("struct C\n size::Int\nend\nfunction f(x)\n x isa A || return 0\n return x.size\nend", [SlotError("f(Any)", 2, "there is no type A")]),
         make_error_case("struct A\n x::Int\n b::B\nend", "A", 3, "there is no type B")]) == ""
 end
 

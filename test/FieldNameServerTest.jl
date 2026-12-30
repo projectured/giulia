@@ -1037,6 +1037,34 @@ const NAMED_VALUE_STORE_PROGRAM = """
     end
 end
 
+@testset "a field that no struct has gets a warning until a struct with the field comes, in each order of the edits" begin
+    warning(slot, name) = "\"warnings\": [{\"slot\": \"$slot\", \"line\": 2, \"message\": \"no struct of the program has a field $name, so only a tuple with names can have it\"}]"
+    get_width = "function get_width(label)\n    return label.width\nend\n"
+    label = "struct Label\n    width::Int\nend\n"
+    tests = "function test_tuple()::Bool\n    return get_width((width = 3,)) == 3\nend\n"
+    with_both_servers() do ask
+        answer = ask("set"; input = get_width * tests)
+        @test contains(answer, "\"errors\": []") && contains(answer, warning("get_width(Any)", "width")) && contains(answer, "\"passed\": 1")
+        # The answer of each edit has the warnings of the whole program.
+        @test contains(ask("set"; input = "function other()\n    return 1\nend\n"), warning("get_width(Any)", "width"))
+        @test !contains(ask("set"; input = label * "function test_label()::Bool\n    return get_width(Label(4)) == 4\nend\n"), "warnings")
+        @test contains(ask("test"), "\"passed\": 2")
+        # The last struct with the field loses its name, so the warning comes back.
+        @test contains(ask("rename", "Label.width", "height"), warning("get_width(Any)", "width")) && contains(ask("test"), "\"passed\": 1")
+        @test !contains(ask("rename", "Label.height", "width"), "warnings")
+        # An own method that takes each name can give a value for this name too.
+        ask("rename", "Label.width", "height")
+        @test !contains(ask("set"; input = "function Base.getproperty(label::Label, name::Symbol)\n    return getfield(label, :height)\nend\n"), "warnings")
+        @test contains(ask("test"), "\"passed\": 2")
+        @test contains(ask("delete", "getproperty(Label, Symbol)"), warning("get_width(Any)", "width"))
+    end
+    with_both_servers() do ask
+        @test !contains(ask("set"; input = label), "warnings")
+        @test !contains(ask("set"; input = get_width), "warnings")
+        @test contains(ask("delete", "Label"), warning("get_width(Any)", "width"))
+    end
+end
+
 @testset "a run finds the names of now" begin
     program = replace(FOUND_FIELD_RUN, "return value.size" => "return getfield(value, Symbol(\"size\"))")
     @test program != FOUND_FIELD_RUN
