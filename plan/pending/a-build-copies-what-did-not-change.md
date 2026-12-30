@@ -181,8 +181,19 @@ Each step lands after its own word of the owner, and step 1 does not land. **Ste
     outside of the file as before, because the table of the file has a place for each of them.
   - **The functions that compute constants keep their texts too.** The build made the texts of 854 constants again each time, 0.5 s of 2.1 s.
   - **The first edit that makes a small method larger than 20 nodes can need a new search:** the copy in the open call goes away, and this copy was the reason of the names in it. A second reason would save this one search, and the plan does not have it. The next edits of the method keep the list.
-  - **Rough numbers of the whole editor, on 2026-12-30 with other work on the computer (load 11 to 16):** a build after another body needs 2.2 to 2.4 s, after step 2 it needed 5.8 to 7.8 s. In instructions these are 20.5 G in place of 47.3 G. **A build with a new search needs 49.2 G, which is 4 %
-    more than after step 2,** so this limit does not hold yet. A row has 18.2 MB.
+  - **The whole editor against step 2, on 2026-12-30 with other work on the computer (load 11 to 14),** in one job with two fresh copies of the same store:
+
+    | The build | After step 2 | After step 3 |
+    | --- | --- | --- |
+    | after another body | 6.29 s, 47.6 G instructions | 1.79 s, 14.0 G |
+    | after a new function | 5.88 s, 47.6 G | 2.19 s, 14.4 G |
+    | with a new search | as above | 5.99 s, 46.3 G |
+    | without an edit | 5.71 s, 47.6 G | 1.67 s, 13.5 G |
+    | the first one of a store | 262 s | 268 s |
+
+  - **An earlier comparison said that a new search is 4 to 9 % slower, and it was wrong.** Its store had the answers of two versions of the server, so the search read twice as many rows. Both servers must have a fresh copy of the same store.
+  - **One of four builds after a new function needed 9.7 s.** The edit made `get_document_title` larger than 20 nodes, which is the case above.
+  - **The size of a row** is 18.2 MB.
   - **Two faults that these edits showed.** The code did not have the rule of [section 3.2](#32-when-the-list-of-the-functions-stays) for the result type of a function. And the type of the result of a method had this method as its reason, so each later edit of the method led to a new search. Both are
     corrected. No comparison found a file with other bytes.
   - **The functions for the texts of values** lie in the order of the numbers of their types in the file. Before, they had the order of the search.
