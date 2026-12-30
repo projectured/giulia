@@ -481,20 +481,36 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
 
     @testset "each form gives a definition the same change" begin
         make(name, value) = "function $name(x::Int)\n    return $value\nend\n"
-        # `Area` is an unknown name in the first program and a struct in the second one. The stored text of a union has its types in the order of their numbers, so the order changes too.
-        unions = "struct Row\n    sizes::Vector{Union{Area,Int}}\nend\nfunction use_union(x::Int)\n    y::Union{Area,Int} = x\n    return y\nend\n"
-        with_program("# group main.gl\n\n" * unions * make("wrap", "x") * make("turn", "x") * make("use_wrap", "wrap(x)") * make("use_later", "later(x)") * make("use_both", "wrap(x) + 1") * make("use_none", "x + 1") * make("use_other", "wrap(x)") * make("use_text", "ncodeunits(\"a \$LATER\")")) do ask
+        with_program("# group main.gl\n\n" * make("wrap", "x") * make("turn", "x") * make("use_wrap", "wrap(x)") * make("use_later", "later(x)") * make("use_both", "wrap(x) + 1") * make("use_none", "x + 1") * make("use_other", "wrap(x)") * make("use_text", "ncodeunits(\"a \$LATER\")")) do ask
             ask("branch", "agent-a", "main")
             # `later` and `LATER` get a thing, and `wrap` gets another one. So the first difference of each caller is in the place of a name.
             ask("rename", "agent-a", "wrap", "old_wrap")
-            ask("set", "agent-a"; input = "struct Area\nend\n$(unions)const LATER = 1\n" * make("later", "x") * make("wrap", "x + 2") * make("use_wrap", "wrap(x)") * make("use_both", "turn(x) + 1") * make("use_none", "x + 10") * make("use_other", "x"))
-            changes = Dict("later(Int)" => "added", "wrap(Int)" => "added", "old_wrap" => "renamed", "use_wrap(Int)" => "bound", "use_later(Int)" => "bound", "use_text(Int)" => "bound", "LATER" => "added", "Area" => "added", "Row" => "bound", "use_union(Int)" => "bound",
+            ask("set", "agent-a"; input = "const LATER = 1\n" * make("later", "x") * make("wrap", "x + 2") * make("use_wrap", "wrap(x)") * make("use_both", "turn(x) + 1") * make("use_none", "x + 10") * make("use_other", "x"))
+            changes = Dict("later(Int)" => "added", "wrap(Int)" => "added", "old_wrap" => "renamed", "use_wrap(Int)" => "bound", "use_later(Int)" => "bound", "use_text(Int)" => "bound", "LATER" => "added",
                            "use_both(Int)" => "changed", "use_none(Int)" => "changed", "use_other(Int)" => "changed")
             compare(form) = read_json(ask("compare", "main", "agent-a", form, "--all"))
             lines = read_json(ask("compare", "main", "agent-a"))["changes"]
             @test Dict(change["slot"] => change["change"] for change in lines) == changes
             @test Dict(name => key for (key, names) in only(compare("--names")["groups"]) if key != "group" for name in names) == changes
-            @test only(compare("--counts")["groups"]) == Dict("group" => "main.gl", "added" => 4, "renamed" => 1, "bound" => 5, "changed" => 3)
+            @test only(compare("--counts")["groups"]) == Dict("group" => "main.gl", "added" => 3, "renamed" => 1, "bound" => 3, "changed" => 3)
+        end
+    end
+
+    @testset "a union whose type gets its thing is bound in each form" begin
+        take(name, type) = "function $name(x::$type)\n    return 1\nend\n\n"
+        ask_type(name, test) = "function $name(x::Int)\n    return $test\nend\n\n"
+        with_program("# group main.gl\n\n" * take("take_box", "Union{Box,Int}") * take("take_zoo", "Union{Int,Zoo}") * take("take_boxes", "Vector{Union{Box,Int}}") * ask_type("is_box", "x isa Union{Box,Int}") *
+                     ask_type("is_other", "x isa Union{Box,Int}") * ask_type("is_large", "x isa Union{Int,Zoo} && x > 1")) do ask
+            ask("branch", "agent-a", "main")
+            # The content of a union has its types in the order of their texts, and a type with a thing has a long number as its text. So `Box` moves behind `Int` when it gets its thing.
+            ask("set", "agent-a", "main.gl"; input = "struct Box\n    a::Int\nend\n\nstruct Zoo\n    a::Int\nend\n\n" * ask_type("is_other", "x isa Union{Bool,Box}") *
+                                                     ask_type("is_large", "x isa Union{Int,Zoo} && x > 2"))
+            changes = Dict("Box" => "added", "Zoo" => "added", "take_box" => "bound", "take_zoo" => "bound", "take_boxes" => "bound", "is_box" => "bound", "is_other" => "changed", "is_large" => "changed")
+            get_name(slot) = first(split(slot, '('))
+            compare(words...) = read_json(ask("compare", "main", "agent-a", words...))
+            @test Dict(get_name(change["slot"]) => change["change"] for change in compare("--all")["changes"]) == changes
+            @test Dict(get_name(slot) => key for (key, slots) in only(compare("--names")["groups"]) if key != "group" for slot in slots) == changes
+            @test only(compare("--counts")["groups"]) == Dict("group" => "main.gl", "added" => 2, "bound" => 4, "changed" => 2)
         end
     end
 

@@ -86,7 +86,9 @@ edit by whole definitions is not much longer, and it needs no old text. Giulia h
 - **Only `--whole` deletes.** The system can not know that a text is complete, so a text without `--whole` deletes nothing. An empty text, and a whole
   program without the lines of the groups, are refused, because a shell command that fails can make them.
 - **An agent can edit a program that is not the newest one.** `--from` names the program in which it read the text. The server makes the edit there, and
-  merges it into the newest program ([program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program)).
+  merges it into the newest program ([program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program)). The answer gives the
+  number of the older program with this edit alone, which is right for each other text that the agent read
+  ([decision 45](architecture-decisions.md#45-each-edit-names-the-program-that-it-was-made-from)).
 
 ## The results of the tests
 
@@ -196,7 +198,8 @@ end
 - **The edit waits for the end of the code** ([decision 88](architecture-decisions.md#88-an-edit-by-code-waits-for-the-end-of-the-code)). **Built:** the 40
   changes of the example are one edit, with one check, one compile and one run of the tests. When the code stops at caller 25, the branch is as it was.
   When the code ended well, the copy stores one program as `set` does. When another agent changed the branch in this time, the edit is merged into the
-  newest program, and fails only on a conflict. Then the copy tells the instance to keep its new variables, or the backup takes the place of the
+  newest program, and fails only on a conflict. The code read the program of the start of the request, and not one that the agent named. So this edit
+  has no program without the edits of the others, and code must read a definition with `get_text` in the request that changes it. Then the copy tells the instance to keep its new variables, or the backup takes the place of the
   instance with the variables from before. The answer has the fields of `evaluate` and the field `edit` with the answer of `set`, or with the
   conflicts.
 - **Text first, trees later.** `get_text` and `set_text!` need nothing new in the language. Functions that change a tree come with

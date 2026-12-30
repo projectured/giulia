@@ -131,10 +131,14 @@ Two agents can edit one branch. When one of them was faster, the server merges t
 one common program:
 
 ```
-program 12 ── the request ──> program 12 with the edit        (not in the store)
+program 12 ── the request ──> program 15, the one of the agent
     │                                  │
-    └── the edits of others ──> program 14 ── merge ──> program 15, made from 14
+    └── the edits of others ──> program 14 ── merge ──> program 16, made from 14 and 15
 ```
+
+The branch gets the program 16, and the answer gives the agent the number 15 for her next edit
+([decision 45](../../design/architecture-decisions.md#45-each-edit-names-the-program-that-it-was-made-from)). The other texts that she read are those of 15. So when she changes one that another agent changed too, the
+merge finds the conflict. No branch has 15, so `collect` deletes it. An edit by the code of an instance stores only the merged program, because the agent named no program for it.
 
 A request takes effect completely, or not at all. So the merge of a request refuses some edits that a merge of two branches takes:
 

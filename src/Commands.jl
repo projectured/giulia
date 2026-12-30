@@ -179,7 +179,8 @@ end
 
 """
 Edit a branch. `from` is the number of the program in which the agent read the names and the text. When the branch has another program now, the edit is made in
-the old one, and then merged. Return the state of the branch and the answer that describes the edit, with at most `room` characters of entries.
+the old one, and then merged. The store then also gets the old program with the edit alone, whose number is the right one for the next edit of the agent. Return
+the state of the branch and the answer that describes the edit, with at most `room` characters of entries.
 """
 function edit_branch!(edit::Function, server::Server, branch::String, from::String, room::Int)
     known, seed = get_branch_state!(server, branch), server.draw_seed()
@@ -189,8 +190,15 @@ function edit_branch!(edit::Function, server::Server, branch::String, from::Stri
     while true
         is_merged = number != known.number
         merged = is_merged ? merge_edit(program, edited, known.checked, known.number, seed, server.store.last_number) : edited
-        stored = put_branch_state!(server, branch, known, [known.number], merged, room; source = is_merged ? edited.program : nothing)
-        stored === nothing || return stored
+        stored = put_branch_state!(server, branch, known, [known.number], merged, room; source = is_merged ? edited.program : nothing, own = is_merged ? number => edited : nothing)
+        if stored !== nothing
+            is_merged || return stored
+            (; state, answer) = stored
+            # The program of the agent comes directly before the merged one. An edit that changes nothing in the branch stores none of them.
+            own_number = state.number == known.number ? number : state.number - 1
+            fields = (; program = own_number, merged = (; program = state.number, with = known.number), answer.fields...)
+            return (; state, answer = EditAnswer(fields, answer.left_out, answer.lost_uses, answer.use_room, answer.field_names))
+        end
         # Another agent was faster.
         known = get_branch_state!(server, branch)
     end
