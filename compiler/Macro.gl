@@ -536,8 +536,7 @@ end
 function check_code_alone!(reading::Reading, node::Node)
     reader = make_path_reader(reading, false)
     assigned = Bool[]
-    enter_path_scope!(reader, assigned, node, 0)
-    add_block_variables!(reader, assigned, node)
+    add_scope_variables!(reader, assigned, node, 0)
     check_expression!(reader, node, assigned)
 end
 
@@ -603,8 +602,7 @@ function check_quote!(reader::PathReader, node::Node, assigned::Vector{Bool})
     code = node.children[1]
     code_reader = make_path_reader(reading, false)
     code_assigned = Bool[]
-    enter_path_scope!(code_reader, code_assigned, code, 0)
-    add_block_variables!(code_reader, code_assigned, code)
+    add_scope_variables!(code_reader, code_assigned, code, 0)
     check_code_part!(code_reader, code, code_assigned)
     reading.is_in_code = was_in_code
     reading.holds_definitions = held_definitions

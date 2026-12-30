@@ -827,7 +827,7 @@ function test_reader_refuses_a_bad_block_value()
         make_refused_body("(b for b in a)\nreturn 1", 2, unused), make_refused_body("x = ((b for b in a); 1)\nreturn x", 2, unused), make_refused_return("(b for b in a; 1)", "this is not in the language"),
         make_refused_body("x = if a\n 1\n 2\nend\nreturn x", 3, unused), make_refused_body("x = (1; 2)\nreturn x", 2, unused), make_refused_body("(a; f(b))\nreturn 1", 2, unused), make_refused_body("a ? f(b) : 1\nreturn 1", 2, unused),
         make_refused_body("x = a ? (c = 1) : 2\nreturn c", 3, "a path reads c before it has a value"), make_refused_body("x = a && (c = 1; b)\nreturn c", 3, "a path reads c before it has a value"),
-        make_refused_body("x = try c = 1; c catch; 2 end\nreturn c", 3, "c before it has a value"), make_refused_body("while (a ? break : b)\nend\nreturn 1", 2, "the test of a `while` holds no `break`"),
+        make_refused_body("while (a ? break : b)\nend\nreturn 1", 2, "the test of a `while` holds no `break`"),
         make_refused_body("for i in a\n for j in (i == 1 && break; a)\n end\nend", 3, "the values of a `for` hold no `break`"), make_refused_body("for i in a, j in (i == 1 && continue; a)\nend", 2, "the values of a `for` hold no `break`"),
         make_refused_body("f(a ? b : a...)\nreturn 1", 2, "write the value before `...` in parentheses"), make_refused_body("x = a ? @async f(b) : 2", 2, "is missing"), make_refused_body("requires(a ? b : true)\nreturn 1", 2, "hold no block and no `?`"), RefusedText("function f(a, b = (c = 1; c))\n    return 1\nend", 1, "assigns no variable, and this one assigns c"),
         make_refused_body("x = begin\n return 1\n 2\nend\nreturn x", 4, "this can never run"),
@@ -1453,11 +1453,9 @@ end
 
 # Each place gets its part before the next statement, and a part that nobody uses gives no variable.
 function test_reader_checks_the_paths_through_a_value_that_is_taken_apart()
-    part = "before it has a value"
     return are_refused([
         make_refused_body("if b\n x, y = a, a\nend\nreturn y", 5, "a path reads y before it has a value"),
         make_refused_body("x, y = a, x\nreturn y", 2, "a path reads x before it has a value"),
-        make_refused_body("for (x, y) in f(a)\nend\nreturn x", 4, part),
         make_refused_body("x, _ = f(a)\nreturn _", 3, "`_` can not be a name")])
 end
 
@@ -1648,6 +1646,33 @@ function test_reader_takes_no_variable_of_a_scope_for_a_use()
     return true
 end
 
+# A variable that only a loop or a part of a `try` has hides a thing with its name there, and nowhere else.
+function test_reader_takes_a_name_outside_of_the_block_of_its_variable_for_a_use()
+    cases = [
+        ExpectedText("for v in 1:x\nx += v\nend\nreturn v", "v 5"),
+        ExpectedText("x += v\nfor v in v\nx += v\nend\nreturn x", "v 2, v 3"),
+        ExpectedText("for (i, v) in g(v)\nx += v\nend\nreturn i + v", "g 2, v 2, i 5, v 5"),
+        ExpectedText("for i in 1:x\nv = i\nx += v\nend\nreturn v", "v 6"),
+        ExpectedText("while x > v\nv = x\nx -= v\nend\nreturn v(x)", "v 2, v 6"),
+        ExpectedText("try\nv = x\nv += 1\ncatch v\ng(v)\nfinally\nx = v\nend\nreturn v", "g 6, v 8, v 10"),
+        ExpectedText("try\ng(v)\ncatch\nv = 1\nx += v\nend\nreturn x", "g 3, v 3"),
+        ExpectedText("for i in 1:x\nfor j in 1:i\nv = j\nend\nx += v\nend\nreturn x", "v 6"),
+        ExpectedText("for i in 1:x\nfor v in 1:i\nx += v\nend\nv = i\nx += v\nend\nreturn v", "v 9"),
+        ExpectedText("for i in 1:x\nlet w = i\nv = w\nx += v\nend\nx += v\nend\nreturn w", "v 7, w 9"),
+        ExpectedText("h = () -> v\nfor v in 1:x\nx += h()\nend\nreturn x", "v 2"),
+        ExpectedText("for v in 1:x\nh = () -> v\nx += h()\nend\nreturn x", ""),
+        ExpectedText("h = () -> begin\nfor v in 1:3\ng(v)\nend\nreturn v\nend\nreturn h()", "g 4, v 6"),
+        ExpectedText("for i in 1:x\nv(a) = a + 1\nx = v(x)\nend\nreturn v(x)", "v 6"),
+        ExpectedText("for i in 1:x\nv = i\nend\nv = x\nreturn v", ""),
+        ExpectedText("for i in 1:x\nif i > 1\nv = i\nelse\nv = 2\nend\nx += v\nend\nreturn x", "")]
+    for case in cases
+        if describe_used_names(case.text) != case.expected
+            return false
+        end
+    end
+    return true
+end
+
 # Each path returns, and each statement can run
 
 function test_reader_takes_an_empty_function()
@@ -1689,11 +1714,11 @@ function test_reader_takes_a_variable_when_the_other_path_returns()
 end
 
 # Julia has a new variable in each pass of a loop, when only the loop assigns it.
+# Outside of its loop, the name of a variable of a loop can mean a thing of the program, and only the checker knows those.
 function test_reader_refuses_a_read_of_a_variable_of_a_loop()
     part = "before it has a value"
     return are_refused([
-        make_refused_body("while b\nx = 1\nend\nreturn x", 5, part),
-        make_refused_body("for i in 1:3\nx = 1\nend\nreturn x", 5, part),
+        make_refused_body("while b\nif a > 1\nx = 1\nend\na = x\nend\nreturn 1", 6, part),
         make_refused_body("for i in 1:3\nif i > 1\na = x\nend\nx = 1\nend\nreturn 1", 4, part)])
 end
 
@@ -1803,7 +1828,7 @@ end
 # A variable that gets its first value in a `try` or a `catch` has no value after it, as in Julia.
 function test_reader_checks_the_paths_through_a_try()
     return are_refused([
-        make_refused_body("try\nx = 1\ncatch\nx = 2\nend\nreturn x", 7, "a path reads x before it has a value"),
+        make_refused_body("try\nif a > 1\nx = 1\nend\nreturn x\ncatch\nreturn 2\nend", 6, "a path reads x before it has a value"),
         make_refused_body("try\nthrow(a)\ncatch\nthrow(a)\nend\nreturn a", 7, "this can never run")])
 end
 

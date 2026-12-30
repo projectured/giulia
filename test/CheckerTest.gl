@@ -247,6 +247,23 @@ function test_checker_finds_the_errors_inside_closures_of_a_method()
         make_body_error_case("Function", "return Ptr{UInt8}(k(1))", 2, make_open_value_message("Ptr{UInt8}", "the value"))]) == ""
 end
 
+# A name behind the block of its variable means a thing of the program. When the program has none, the error says that the variable has no value there.
+function test_checker_finds_a_read_of_a_variable_outside_of_its_block()
+    message = "a path reads v before it has a value"
+    return find_first_wrong_body(make_box_and_drop_text(), [
+        make_body_error_case("Int", "while k > 3\n v = 1\n k -= v\nend\nreturn v", 6, message),
+        make_body_error_case("Int", "for v in 1:3\n k += v\nend\nreturn v", 5, message),
+        make_body_error_case("Int", "for (v, i) in [(1, 2)]\n k += v + i\nend\nreturn v", 5, message),
+        make_body_error_case("Int", "k += v\nfor v in 1:3\n k += v\nend\nreturn k", 2, message),
+        make_body_error_case("Int", "for v in 1:3\n k += v\nend\nreturn v(k)", 5, message),
+        make_body_error_case("Int", "try\n v = 1\n k += v\ncatch\n v = 2\n k += v\nend\nreturn v", 9, message),
+        make_body_error_case("Int", "x = try v = 1; v catch; 2 end\nreturn v + x", 3, message),
+        make_body_error_case("Int", "for i in 1:3\n local v = i\n k += v\nend\nreturn v", 6, message),
+        make_body_error_case("Int", "for i in 1:3\n k += i\nend\nreturn v", 5, "there is no variable or constant v"),
+        make_body_valid_case("Int", "for drop in 1:3\n k += drop\nend\ndrop(k)\nreturn k"),
+        make_body_valid_case("Int", "try\n Box = 1\n k += Box\ncatch drop\n k = 2\nend\ndrop(Box(k).size)\nreturn k")]) == ""
+end
+
 # A function that gives no value, and the type of a value.
 function test_checker_finds_the_errors_of_calls_without_a_value_and_of_types_of_values()
     return find_first_wrong_body(make_box_and_drop_text(), [

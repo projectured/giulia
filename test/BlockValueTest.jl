@@ -497,6 +497,58 @@ const BLOCK_PROGRAM = """
         push!(parts, string(add(count), own_limit, own_size(1)))
         return join_texts(parts, "; ")
     end
+    # A variable that only a loop or a part of a `try` has hides a constant or a function with its name there. Before the block and behind it, the name means the constant or the function.
+    struct own_pair
+        first::Int
+        second::Int
+    end
+    function run_outside(text::String)
+        count = ncodeunits(text)
+        parts = String[string(own_limit, own_size(1))]
+        for own_limit in own_limit:own_limit + count
+            push!(parts, string(own_limit))
+        end
+        for (own_limit, own_size) in [(count, 1), (own_limit, own_size(2))]
+            push!(parts, string(own_limit, own_size))
+        end
+        while count > own_limit
+            own_limit = 3
+            own_limit += 1
+            count -= own_limit
+        end
+        push!(parts, string(count, own_limit, own_size(count)))
+        for index in 1:2
+            for own_size in 1:index
+                own_limit = own_size + index
+                push!(parts, string(own_limit))
+            end
+            own_pair = index
+            read = () -> own_pair + own_limit
+            push!(parts, string(own_size(index), read()))
+        end
+        try
+            own_size = own_limit
+            push!(parts, parts[own_size * 1000])
+        catch own_limit
+            own_pair = own_limit isa BoundsError
+            push!(parts, string(own_pair))
+        finally
+            own_size = count
+            push!(parts, string(own_size, own_limit))
+        end
+        for index in 1:2
+            own_size(value) = value * index
+            push!(parts, string(own_size(5)))
+        end
+        add = () -> begin
+            for own_limit in 1:2
+                count += own_limit
+            end
+            return count + own_limit
+        end
+        push!(parts, string(add(), own_pair(own_limit, own_size(3)).second))
+        return join_texts(parts, "; ")
+    end
 
     # The search for free memory runs while the values of a call wait for a block.
     function make_row(count::Int)
@@ -537,7 +589,7 @@ const BLOCK_PROGRAM = """
 const BLOCK_TEXTS = ["", "a", "12", "1234", "hello world"]
 
 @testset "a block, an `if`, a `try` and an assignment give the values of stock Julia" begin
-    calls = [name => text for name in ("run_paths", "run_types", "run_assignments", "run_order", "run_try", "run_closures", "run_let", "run_local", "run_hidden", "run_definitions") for text in BLOCK_TEXTS]
+    calls = [name => text for name in ("run_paths", "run_types", "run_assignments", "run_order", "run_try", "run_closures", "run_let", "run_local", "run_hidden", "run_outside", "run_definitions") for text in BLOCK_TEXTS]
     push!(calls, "run_memory" => "")
     for is_direct in (false, true)
         program = compile_program(string(CALL_LIBRARY, "\n", TEXT_FUNCTIONS, BLOCK_PROGRAM); is_direct)

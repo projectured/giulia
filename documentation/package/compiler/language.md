@@ -2138,7 +2138,10 @@ The reasons are in [decision 169](../../design/architecture-decisions.md#169-the
   ([decision 58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia)).
 - A loop has its own variables, as in Julia. A name that the function or a loop around assigns outside its own loops is the variable of
   that scope, also when a loop assigns it first. Any other name that a loop assigns is a new variable in each pass, and the variable of a
-  `for` is always a new one. The compiler rejects a read of a variable of a loop after the loop.
+  `for` is always a new one. The parts of a `try` have their own variables in the same way, with the variable of the `catch`.
+- A variable of a loop or of a part of a `try` hides a constant, a function or a struct with its name only there. Before the block and after it, the name means the thing of the program, as in
+  Julia. So `limit` after `for limit in 1:3 … end` is the constant `limit`. When the program has no thing with this name, the check gives the error `a path reads limit before it has a value`
+  ([decision 324](../../design/architecture-decisions.md#324-a-variable-hides-a-thing-of-the-program-only-in-its-block)).
 - An element of `Vector{T}(undef, count)` has no value before the first write. A number, a `Bool`, a character and an address are 0 then, where Julia gives any bits. Each other
   element throws an `UndefRefError` at a read, as in Julia, and so does a `for` over the array. It prints as `#undef`. In an array of a union with `Nothing` whose other
   members hold only numbers, each element is `nothing`, as in Julia. A struct that holds only numbers has 0 in each field. A tuple follows the same rules with its parts.
