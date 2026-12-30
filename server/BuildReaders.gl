@@ -320,13 +320,14 @@ struct CodeWalk
     waiting::Vector{Int}                     # the questions with another answer whose readers the walk did not look at yet
     codes::Vector{Int}                       # the slots with another code
     closures::Vector{Int}                    # the types of the closures about which the check gives another answer
+    scoped::Vector{Int}                      # the slots `first DEPTH()` of the scoped values with another type
 end
 
 # The codes with another answer in the second program, among the codes that `build_readers` or the process knows and those with a state. `questions` has the number in the store of each question whose
 # state can be another one. The walk goes from a question with another answer to its readers without a state, and it stops at each answer that is the same. So its work grows with the change, and not
 # with the program.
 function walk_changed_answers!(old_bound::BoundProgram, bound::BoundProgram, questions::Vector{Int}, own::OwnReaders)
-    walk = CodeWalk(old_bound.program, bound.program, own, make_number_map(), Int[], Int[], Int[])
+    walk = CodeWalk(old_bound.program, bound.program, own, make_number_map(), Int[], Int[], Int[], Int[])
     for question in questions
         compare_answers!(walk, make_memory_question(rem(question, KIND_ROOM), load_name!(walk.new, div(question, KIND_ROOM))))
     end
@@ -351,6 +352,8 @@ function compare_answers!(walk::CodeWalk, question::Int)
             push!(walk.codes, name)
         elseif kind == ASK_CLOSURE
             push!(walk.closures, name)
+        elseif kind == ASK_RESULT_TYPE && has_slot_start(walk.new.names, name, FIRST_SLOT_START)
+            push!(walk.scoped, name)
         end
     end
 end

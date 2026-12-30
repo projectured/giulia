@@ -171,6 +171,20 @@ const SPECIAL_VERSIONS = [
             return string("a note", mark)
         end
         """,
+    # A scoped value with another first value, and one with another type.
+    "level" => """
+        const LEVEL = ScopedValue(5)
+
+        @noinline function make_level_cell()
+            return Cell(() -> string("LEVEL ", LEVEL[]), "level")
+        end
+        """,
+    "leveltype" => """
+        const LEVEL = ScopedValue("high")
+        """,
+    "leveltypes" => """
+        const LEVEL = ScopedValue{Union{Int, Nothing}}(1)
+        """,
     # What only new code brings.
     "hidden" => """
         struct Hidden

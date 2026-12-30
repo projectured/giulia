@@ -26,6 +26,7 @@ end
 
 const COLORS = make_colors()
 const MARKS = make_marks()
+const LEVEL = ScopedValue(1)
 
 function make_colors()
     return ["red", "green", "blue"]
@@ -67,6 +68,11 @@ end
 # A cell whose closure gives the value of a constant.
 @noinline function make_mark_cell()
     return Cell(() -> MARKS, "marks")
+end
+
+# A cell whose closure reads a scoped value.
+@noinline function make_level_cell()
+    return Cell(() -> string("level ", LEVEL[]), "level")
 end
 
 # A cell with a function that a version deletes.
@@ -342,6 +348,8 @@ function answer_command(state::ProbeState, words::Vector{String})
         push!(state.cells, make_label(words[2], parse(Int, words[3])))
     elseif words[1] == "marks"
         push!(state.cells, make_mark_cell())
+    elseif words[1] == "level"
+        push!(state.cells, make_level_cell())
     elseif words[1] == "note"
         push!(state.cells, make_note_cell())
     elseif words[1] == "run"

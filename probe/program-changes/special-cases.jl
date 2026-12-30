@@ -129,6 +129,23 @@ check("the old closure at the end", ask_line(probe, "call 4"), "no method")
 check_codes("with other counts again")
 end_process("the counts of a function")
 
+# An old closure reads the first value of its version. The value of a `with` holds for each closure, so its type can not change.
+probe = start_process("first")
+ask(probe, "level")
+check("the first value", ask_line(probe, "call 1"), "level 1")
+change("level")
+ask(probe, "level")
+const EACH_LEVEL = "string(state.cells[1].compute(), \", \", state.cells[2].compute())"
+run_text("with the first values", EACH_LEVEL, "level 1, LEVEL 5")
+run_text("with another value", "with(() -> $EACH_LEVEL, LEVEL => 9)", "level 9, LEVEL 9")
+for name in ("leveltype", "leveltypes")
+    check("the refusal of $name", ask_line(probe, "change $(PROGRAMS[name])"), "refused: the scoped value LEVEL has another type")
+end
+change("first")
+run_text("with the first values again", EACH_LEVEL, "level 1, LEVEL 5")
+check_codes("with a scoped value")
+end_process("a scoped value")
+
 # Two closures of one place are the same when their code and their variables are the same.
 probe = start_process("first")
 for name in ("first", "first", "constant", "lazy", "lazy", "first")

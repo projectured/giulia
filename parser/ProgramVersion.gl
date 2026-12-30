@@ -16,11 +16,12 @@ mutable struct ProgramVersion
     numbers::Vector{Int}                     # the slots with another code than in `base`, by their numbers in the process
     codes::NumberMap                         # and these codes, as in a `CodeTable`
     states::NumberMap                        # the state of each closure and of each constant that the process knows in the version, by its number in `VersionStates`
+    scoped::Vector{String}                   # the slots `first DEPTH()` of the scoped values with another type than in `base`
     table::Int                               # the place of the table that the version left behind, or 0
 end
 
 function make_program_version(program::Int, base::Int)
-    return ProgramVersion(program, base, Int[], make_number_map(), make_number_map(), 0)
+    return ProgramVersion(program, base, Int[], make_number_map(), make_number_map(), String[], 0)
 end
 
 function copy_number_map(map::NumberMap)
@@ -81,6 +82,9 @@ function compare_version!(new_code::NewCode, place::Int)
     use_version!(new_code, place)
     bound = new_code.open.bound
     walk = walk_changed_answers!(old_bound, bound, list_changed_states(old_bound, bound), new_code.readers)
+    for slot in walk.scoped
+        push!(version.scoped, get_text(bound.program.names, slot))
+    end
     if length(walk.codes) == 0 && length(walk.closures) == 0
         return
     end

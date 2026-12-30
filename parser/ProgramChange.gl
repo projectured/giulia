@@ -77,6 +77,9 @@ function change_to_version!(new_code::NewCode, place::Int, start::Int)::String
     if reason == ""
         reason = find_struct_change!(new_code, set, kept, place)
     end
+    if reason == ""
+        reason = find_scoped_change!(new_code, place)
+    end
     if reason != ""
         return reason
     end
@@ -112,22 +115,28 @@ function has_called_type!(new_code::NewCode, slot::Int, number::Int)
     return get_process_number!(new_code, slot) == number && find_slot_code!(program, get_called_type_slot(program, slot)) != ""
 end
 
-# The numbers of the slots that can have another code in one of two versions. A version was made after the one that it was compared with.
+# The versions whose differences lie between two versions. A version was made after the one that it was compared with.
+function list_versions_between(versions::Vector{ProgramVersion}, first::Int, second::Int)
+    found = Int[]
+    while first != second
+        if first > second
+            push!(found, first)
+            first = versions[first].base
+        else
+            push!(found, second)
+            second = versions[second].base
+        end
+    end
+    return found
+end
+
+# The numbers of the slots that can have another code in one of two versions.
 function list_changed_numbers(versions::Vector{ProgramVersion}, first::Int, second::Int)
     found = Int[]
     is_known = make_number_map()
-    while first != second
-        newest = first
-        if second > first
-            newest = second
-        end
-        for number in versions[newest].numbers
+    for place in list_versions_between(versions, first, second)
+        for number in versions[place].numbers
             add_unknown_number!(found, is_known, number)
-        end
-        if first == newest
-            first = versions[newest].base
-        else
-            second = versions[newest].base
         end
     end
     return found
@@ -379,6 +388,28 @@ function find_struct_change!(new_code::NewCode, set::CodeSet, kept::CodeSet, pla
         end
     end
     return ""
+end
+
+# Why a scoped value is another one in a version, or "". The process has one place for the value of a `with`, and an old closure takes it for a value of the type in its own version.
+function find_scoped_change!(new_code::NewCode, place::Int)::String
+    now = new_code.now
+    for between in list_versions_between(new_code.versions, now, place)
+        for text in new_code.versions[between].scoped
+            use_version!(new_code, now)
+            old_type = find_scoped_type!(new_code.open.bound.program, text)
+            use_version!(new_code, place)
+            type = find_scoped_type!(new_code.open.bound.program, text)
+            if old_type != "" && type != "" && type != old_type
+                name = get_text_part(text, ncodeunits(FIRST_SLOT_START) + 1, ncodeunits(text) - 2)
+                return combine_texts(["the scoped value ", show_names(new_code.open.bound, name), " has another type"])
+            end
+        end
+    end
+    return ""
+end
+
+function find_scoped_type!(program::Program, text::String)::String
+    return find_question_text!(program, ASK_RESULT_TYPE, get_number!(program.names, text))
 end
 
 # Whether a struct that the process got while it runs has another description in the version that the compiler works on.
