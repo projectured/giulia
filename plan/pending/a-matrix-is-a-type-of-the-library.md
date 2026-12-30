@@ -328,11 +328,20 @@ If the sum is still more than 10 % slower, the work stops, and the owner decides
 
 **The build** has five parts, each with a commit:
 
-- [ ] *Part 1:* `Array{T,N}` and `Matrix{T}` as types, above `Vector{T}` where the number is open; `undef` as a value; the methods of `Base.Array`.
-- [ ] *Part 2:* the file `matrix.gl` of the library: the size, the index with numbers, the loop, `==`, `isequal`, `hash`, `copy`, the print, `zeros`, `ones`, `fill`, `hcat` and `reduce(hcat, lists)`, and `BitMatrix` with `falses` and `trues`.
-- [ ] *Part 3:* `:` and lists of places as an index, for the read and the write, in the parser, the printer and the library.
+- [x] *Part 1:* `Array{T,N}` and `Matrix{T}` as types, above `Vector{T}` where the number is open; `undef` as a value; the methods of `Base.Array`.
+- [x] *Part 2:* the file `matrix.gl` of the library: the size, the index with numbers, the loop, `==`, `isequal`, `hash`, `copy`, the print, `zeros`, `ones`, `fill`, `hcat` and `reduce(hcat, lists)`, and `BitMatrix` with `falses` and `trues`.
+- [x] *Part 3:* `:` and lists of places as an index, for the read and the write, in the parser, the printer and the library.
 - [ ] *Part 4:* one check for each element, and the measure against Julia.
 - [ ] *Part 5:* the random comparison with 10,000 calls, the code of the four files of the editor, the documents and the decision.
+
+**What the build decided and found:**
+
+- **An array with three or more dimensions is a type, and no function makes one.** `Array{Int,3}` stands in a text and in a method, and `zeros(2, 3, 4)` has no method. No code of the editor needs one, and each function of the library would need a second form.
+- **The fields of a matrix have a fixed place** in each `Array{T,N}`. So the run process finds the size of a matrix for its print, for a `BoundsError` and for `ismutable` without a function of the library.
+- **A list from a rule over a matrix stays out,** as `[x + 1 for x in matrix]`, because it is a matrix in Julia. The compiler refuses it, and the run stops when it alone knows the type of the values. Step 4 has the list with two `for`, so it can take this one too.
+- **`@view` belongs to other work.** It is a macro for each array, and not for matrices alone. The function `view(matrix, rows, columns)` is in the library.
+- **A view of rows and columns has the type `SubMatrix`,** where Julia writes `SubArray`. The struct `SubArray` of the library has one dimension.
+- **The printer keeps the name `Base.Array{T,2}`** in front of a method. It wrote `Matrix{T}(…)`, which the reader does not take, so the server could not store the constructors of the library.
 
 **A fault of `main` that the tests of this step found.** Fault 394: the compiler ends with an exception for an `IOContext` around an output whose type nobody knows.
 
