@@ -161,7 +161,8 @@ function make_version!(bound::BoundProgram, index::Int, last_text::Int)
     if number > last_text || get_stored_thing!(bound, index).kind == KIND_NONE && !had_definition(store, number)
         return 1
     end
-    statement = prepare_query!(store, QUERY_NEXT_VERSION, "SELECT 1 + MAX(IFNULL((SELECT MAX(version) FROM changes WHERE thing = ?1 AND part = ?2), 1),
+    # The `+` keeps SQLite away from the index `changes_by_version`, where it would read the versions of all definitions from the largest one down.
+    statement = prepare_query!(store, QUERY_NEXT_VERSION, "SELECT 1 + MAX(IFNULL((SELECT MAX(+version) FROM changes WHERE thing = ?1 AND part = ?2), 1),
         IFNULL((SELECT version FROM last_versions WHERE thing = ?1), 1))")
     bind_number!(statement, 1, number)
     bind_number!(statement, 2, PART_VERSION)
@@ -186,5 +187,5 @@ end
 # After that, only the versions stay that no row of `changes` has, of the things that a program still has.
 function drop_known_versions!(store::Store)
     run_commands!(store.database, combine_texts(["DELETE FROM last_versions WHERE thing NOT IN (SELECT thing FROM changes)
-        OR version <= (SELECT MAX(version) FROM changes WHERE changes.thing = last_versions.thing AND part = ", make_number_text(PART_VERSION), ")"]))
+        OR version <= (SELECT MAX(+version) FROM changes WHERE changes.thing = last_versions.thing AND part = ", make_number_text(PART_VERSION), ")"]))
 end
