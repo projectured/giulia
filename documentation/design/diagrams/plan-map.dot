@@ -7,10 +7,10 @@ digraph plan_map {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  LE [label="An edit loses no edit\nof another agent\n0 of 4 steps\n(3 are in work)"];
+  LE [label="An edit loses no edit\nof another agent\n3 of 4 steps"];
   GA [label="The compiler makes\nless garbage\n1 of 3 steps\n(in work)"];
   JT [label="The tests of Julia\nmeasure the language\n2 of 4 steps\n(step 3 is in work)"];
-  NV [label="Names, namespaces\nand versions\n0 of 8 steps\n(step 2 is in work)"];
+  NV [label="Names, namespaces\nand versions\n0 of 8 steps\n(2 and 3 are in work)"];
   NC [label="New code in a program,\nas with eval\n0 of 6 steps\n(3 are done on a branch)"];
   TC [label="A test makes only\nthe code that it calls\n2 of 4 steps"];
   MX [label="Matrices\n1 of 6 steps\n(step 2 is in work)"];
