@@ -293,7 +293,8 @@ section 5.
 
 The owner chose: "yes, test files first and stop at the first red job". So the jobs have three groups. The ten kinds of `compare.jl` use no build and run beside the job `build`, where 19 machines had no work for 4 minutes. The test
 files come next, and the random comparisons start when all test files passed. [land.sh](../../.github/land.sh) looks at the jobs of its run. At the first red one it prints the failure and ends. It also asks GitHub to stop
-the run, and the run of an entry that left the queue. GitHub refuses this for the login `gh` uses on this computer, because it can only read. Then the jobs that work go on to their end, and no other job starts new work. With all kinds, 8 jobs are early, 12 have the test files, and 20 follow. An estimate for an entry alone: a fault in a test file shows after about 11 minutes in place of 27, and all
+the run, and the run of an entry that left the queue. GitHub refuses this for the login that `gh` uses on this computer, because it can only read. The owner answered "Yes" to
+"Can the land command use your login `projectured` to stop the GitHub run of an entry that is red or that left the queue?" So the command takes this login for the stop, and for nothing else. With all kinds, 8 jobs are early, 12 have the test files, and 20 follow. An estimate for an entry alone: a fault in a test file shows after about 11 minutes in place of 27, and all
 is green after about 22 minutes in place of 26. The price is that a run shows only its first fault.
 
 **The first run with the new order,** of the change itself, on 2026-12-30, with all kinds and no other land beside it. All 43 jobs were green:
@@ -329,8 +330,15 @@ two-places-stay-free with the next complete land".
 - **The most expensive files now:** `NewServerTest` 200 s, `ReaderComparisonTest` 171 s, `MadeTypeTest` 170 s, `KeptAnswerTest` 145 s and `GeneralCodeTest` 143 s.
 - The machines of GitHub differ by up to 1.6 times, so the change of one kind is certain only from about 30 %: `reader`, `printer`, `commands`, `tasks`, `harmless`.
 
-**"Done when" of step 2:** two of the five entries with all kinds ran, `jobs-share-one-build` and `test-files-go-first`. Both had 40 jobs. The machine time outside of the tests was 33 and 23 minutes, and the target is 20. Two jobs of the first one and
-seven of the second one needed more than 10 minutes, at most 709 s. The medians of five entries decide.
+**"Done when" of step 2:** three of the five entries with all kinds ran, and the medians of five entries decide:
+
+| Entry | Jobs with tests | Outside of the tests | Jobs over 10 minutes | The longest one |
+|---|---|---|---|---|
+| `jobs-share-one-build` | 40 | 33 min | 2 | `library`, 709 s |
+| `test-files-go-first` | 40 | 23 min | 7 | `types names`, 693 s |
+| `ten-repairs`, the first one with 18 jobs for each round | 36 | 22 min | 7 | `library`, 765 s |
+
+`ten-repairs` needed 38.7 minutes, because the CI of ProjecturEd and another entry had machines at the same time. With the length of its jobs and a free machine for each one, it is 23.5 minutes, and the last test file ends after 11.7.
 
 **Later, when the tests are written in Giulia.** The owner, on the same day: "Later when the tests are bootstrapped we can do only tests based on what changed and run the full tests after the land to detect incremental testing
 issues". So a land then runs only the tests that its change reaches, and all tests run on `main` after it. A test that is red only there shows a fault in the choice of the tests. This is no step of this plan. It changes the answer of the owner

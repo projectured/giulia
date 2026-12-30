@@ -67,10 +67,14 @@ has_red_job() {
   [ "$(gh api "repos/{owner}/{repo}/actions/runs/${runs[$1]}/jobs?per_page=100" --jq 'any(.jobs[]; .conclusion == "failure" or .conclusion == "timed_out")')" = true ]
 }
 
-# Ends the run of an entry that left the queue, so its machines are free. GitHub refuses this for a login that can only read.
+# Ends the run of an entry that left the queue, so its machines are free. GitHub refuses this for a login that can only read. So this command, and no other one here, takes the login of the
+# owner of the repository when `gh` has it on this computer. The owner allowed it for this use only.
 stop_run() {
+  local owner token
   [ -n "${runs[$1]-}" ] || return 0
-  gh run cancel "${runs[$1]}" > /dev/null || echo "GitHub did not stop the run ${runs[$1]}, so its jobs that work now go on to their end"
+  owner=$(gh repo view --json owner --jq .owner.login) || owner=
+  token=$(gh auth token -u "$owner" 2> /dev/null) || token=
+  GH_TOKEN=$token gh run cancel "${runs[$1]}" > /dev/null || echo "GitHub did not stop the run ${runs[$1]}, so its jobs that work now go on to their end"
 }
 
 # Follows the entries from `main`: `chain` has their commits, and `green` the last commit before the first one that is not green. A red
