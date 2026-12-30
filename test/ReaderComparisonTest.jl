@@ -292,7 +292,10 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     functions = ["@m $long b", "@m if a\n $long\nend", "@m (function g(x)\n return x\nend) b", "@m (function g(x)\n y = x\n y\nend) b", "f(a) = :($long)", "f(a) = quote\n for x in a\n $long\n end\nend", "f(a) = quote\n \$(g(x -> begin\n y = x\n return y\nend))\nend", "@m (function (x)\n y = x\n y\nend) b",
                  "struct A\n x::Int\n \"a\"\n function A(x::Int)\n  return new(x)\n end\nend", "@noinline function f(x)\n return x\nend", "f(a) = g(@inline(begin\n h(x) = begin\n  y = x\n  return y\n end\n h(a)\nend))"]
     @test all(text -> find_printer_fault(text) === nothing, functions)
-    @test map(list_function_forms, functions) == [["="], ["="], ["function"], ["function"], ["="], ["="], [], [], [], [], []]
+    @test map(list_function_forms, functions) == [["="], ["="], ["function"], ["function"], ["="], ["="], [], ["function"], [], [], []]
+    closures = ["@m (x -> begin\n y = x\n y\nend) b", "f(a) = :(map(x -> x, a))", "f(a) = quote\n map(a) do x\n  y = x\n  y\n end\nend", "@m @n(function (x)\n x\nend)", "f(a) = map(x -> begin\n y = x\n return y\nend, a)"]
+    @test all(text -> find_printer_fault(text) === nothing, closures)
+    @test map(list_function_forms, closures) == [["->"], ["->"], ["->", "do"], ["function"], []]
     write_text(value) = "function f(x)\n return \"a$value b\"\nend"
     @test compare_readers(map(write_text, ("\$in", "\$(+)", "\$(in)", "\$( (in))"))) == (; accepted = 1, rejected = 1, stricter = 0, different = 0)
     stricter = ["function f(x. ..)\n return x\nend", "function f(x)\n return g(x..  .)\nend", "@m struct A\n \"a\" \"b\"\n x::Int\nend", "@m struct A\n \"a\" x::Int\nend"]
