@@ -302,6 +302,9 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     texts = ["$start$(write_place(first, "g")) $(write_place(second, "k"))$stop" for (first, _) in is_local for (second, _) in is_local for (start, stop) in ("@m " => "", "f(a) = quote\n @m " => "\nend", "f(a) = :(@m " => ")")]
     @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0) && all(text -> find_printer_fault(text) === nothing, texts)
     @test all(contains(only(JuliaReader.describe_definitions("@m $(write_place(place, "g")) 1")), "(closure g ") == is_closure for (place, is_closure) in is_local)
+    # The printer gives a tuple that nobody uses to `_`, also in the last line of a method and of a closure.
+    tuples = ["function f(x::Vector{Int})\n Tuple(x)\nend", "function f(x::Vector{Int})\n g = function (y)\n  h(y)\n  Tuple(x)\n end\n return g\nend", "function f(x::Vector{Int})\n if h(x)\n  Tuple(x)\n end\nend"]
+    @test map(find_printer_fault, tuples) == [nothing, nothing, nothing]
     write_text(value) = "function f(x)\n return \"a$value b\"\nend"
     @test compare_readers(map(write_text, ("\$in", "\$(+)", "\$(in)", "\$( (in))"))) == (; accepted = 1, rejected = 1, stricter = 0, different = 0)
     stricter = ["function f(x. ..)\n return x\nend", "function f(x)\n return g(x..  .)\nend", "@m struct A\n \"a\" \"b\"\n x::Int\nend", "@m struct A\n \"a\" x::Int\nend"]

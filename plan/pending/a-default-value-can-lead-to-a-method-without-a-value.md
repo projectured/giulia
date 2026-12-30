@@ -33,7 +33,7 @@ The run of `value = pick()` ended with signal 11, because `pick(size::Int)` wins
 
 ## 3. The checks
 
-- [x] The near files: 10 files pass. `DefaultValueOfQuietMethod.jl` of "Giulia adversarial" passes. In `ErrorMethodWithDefaultValue.jl`, 8 of the 16 forms have an error of their own, which `main` finds too: `find_message` gives an Int or a text and needs `::Any`. The other 8 pass.
+- [x] The near files: 9 files pass. `CallWithoutEndTest` failed in line 299: Giulia gives "done" and Julia throws a `MethodError`, because Julia loses the last value of a call such as `pick(items..., "a")` when it copies a function with this call into its caller. The land `language-repairs` writes `@noinline` before this function in the test, and then the file passes. `DefaultValueOfQuietMethod.jl` of "Giulia adversarial" passes. In `ErrorMethodWithDefaultValue.jl`, 8 of the 16 forms have an error of their own, which `main` finds too: `find_message` gives an Int or a text and needs `::Any`. The other 8 pass.
 - [x] 6,000 random programs with calls of lists: no program is lost, and 600 more are right. One has another result, which is fault 384 on both sides.
 - [ ] The random programs of "Giulia adversarial": 3,600 with calls of lists and 2,400 with default values. Each program that `main` runs and this branch refuses is a use of a value as in section 1.
 - [ ] The 11 programs that end with signal 11 on `main`.

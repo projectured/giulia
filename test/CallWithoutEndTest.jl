@@ -295,7 +295,7 @@ end
     @test find_messages("value = mark(items...)") == ["mark(Vararg{String}) $message"]
     @test find_messages("value = mark(others...)") == ["mark(Vararg{Any}) $message"]
     @test find_messages("pick(item)\n mark(items...)\n mark(items..., \"a\")\n mark(others...)") == []
-    # When stock Julia puts `use_lines` into the `try` of its caller, it loses the value "a" of the list, and the call fails. So it stays a call.
+    # The `@noinline` must stay: stock Julia is wrong when it inlines `use_lines`. It loses the value "a" of the list, and the call throws a `MethodError` for `iterate(::Nothing)`.
     lines = "@noinline function use_lines(item, items::Vector{String})\n pick(item)\n mark(items...)\n mark(items..., \"a\")\n return \"done\"\nend\n"
     @test find_call_differences(program * lines, ["use_lines(hide(:a), String[])", "use_lines(hide(3), [\"a\"])", "use_lines(hide(\"a\"), String[])"]) == []
 end

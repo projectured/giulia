@@ -28,6 +28,7 @@ const C_TYPES = Dict(name => (type = getfield(Base, name); type === Int ? "Int" 
 
 "The definitions of a text, or `nothing` when the text holds anything else."
 function describe_definitions(text::String; has_values = false)
+    HAS_VALUES[] = has_values
     try
         definitions = map(write_long_forms ∘ remove_method_marks ∘ remove_description, collect_definitions(Meta.parseall(mark_local_functions(text))))
         return map(definition -> number_kept_values(replace(describe_definition(definition; has_values), LOCAL_MARK => "")), mapreduce(split_struct, vcat, definitions; init = []))
@@ -535,6 +536,11 @@ statement here, as in a closure, with a mark that `describe_like` finds.
 """
 describe_value_block(block) = length(get_parts(block)) == 1 ? join_parts(VALUE_MARK, describe_closure_block(block)) : describe_block(block; gives_value = true)
 
+"""
+Whether the last line of each method is its value, as in Julia. The printer writes a line `Tuple(x)` as `_ = Tuple(x)`, and as the last line both give the tuple.
+"""
+const HAS_VALUES = Ref(false)
+
 "The last statement of a block that gives its value, and the one that stands where the value of a closure stands. A guard is an operation here."
 function describe_last_statement(statement)
     statement isa Expr || return describe_value(statement)
@@ -544,6 +550,7 @@ function describe_last_statement(statement)
     head in (:if, :elseif) && return describe_if(statement; gives_value = true)
     head === :try && return describe_try(args; gives_value = true)
     head === :let && return describe_let(args; gives_value = true)
+    HAS_VALUES[] && head === :(=) && args[1] === :_ && Meta.isexpr(args[2], :call) && is_tuple_call(args[2].args) && return describe_value(args[2])
     return Meta.isexpr(statement, (:(=), :while, :for, :return, :break, :continue, :local)) || is_named_function(statement) ? describe_statement(statement) : describe_value(statement)
 end
 
