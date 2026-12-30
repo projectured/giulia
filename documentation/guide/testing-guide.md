@@ -174,8 +174,9 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 
 1. The command merges the branch with `main`, or with the last branch that waits, and pushes the merge as a temporary branch `queue/<number>-facts`. It needs no checkout
    of the branch.
-2. GitHub runs all test files in four parts, and the comparisons that `--compare` names: [random comparisons](#the-random-comparisons) and kinds of
+2. GitHub runs all test files, and the comparisons that `--compare` names: [random comparisons](#the-random-comparisons) and kinds of
    [comparison/](#the-comparison-with-stock-julia-by-commands), in one list. For a branch that changes only documents, it runs only their check.
+   With a name that is no comparison, such as `all`, the command ends before it pushes, and prints all names.
 3. When all are green, `main` moves to exactly this commit, and the checkout of `main` follows.
 
 | Exit code | What it means | What you do |

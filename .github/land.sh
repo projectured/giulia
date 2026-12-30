@@ -27,6 +27,13 @@ done
 [[ "$kinds" =~ ^([a-z-]+(,[a-z-]+)*)?$ ]] || fail 2 "$usage"
 change=$(git rev-parse -q --verify "refs/heads/$branch^{commit}") || fail 2 "there is no branch $branch"
 
+# A name that is no comparison ends the command here. Else GitHub says it after a run of all other jobs.
+known=$({ git show "$change:test/run-comparisons.jl" | sed -nE 's/^    "([a-z-]+)" => \(; helper.*/\1/p'
+          git show "$change:comparison/compare.jl" | sed -nE 's/^    ([a-z]+) = \(; file.*/\1/p'; } 2> /dev/null || true)
+if [ -n "$kinds" ] && [ -n "$known" ] && unknown=$(grep -vxF "$known" <<< "${kinds//,/$'\n'}"); then
+  fail 2 "there is no comparison $(paste -sd' ' <<< "$unknown"). The comparisons are $(sort <<< "$known" | paste -sd' ')"
+fi
+
 # One script at a time looks at the queue and changes it.
 exec 9> "$(git rev-parse --git-common-dir)/land.lock"
 

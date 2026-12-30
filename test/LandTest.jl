@@ -78,6 +78,15 @@ read_state(run_git) = (; files = split(run_git("ls-tree", "--name-only", "origin
         end
     end
 
+    @testset "a name that is no comparison ends the command before the queue" begin
+        with_queue() do (; run_git, add_branch, land)
+            add_branch("facts", "test/run-comparisons.jl", "    \"proof\" => (; helper = 1),\n    \"git-merges\" => (; helper = 1),\n")
+            @test land("facts", "--compare", "all,proof,merges") == (; code = 2, text = "there is no comparison all merges. The comparisons are git-merges proof\n")
+            @test read_state(run_git) == (; files = ["start"], entries = [])
+            @test land("facts", "--compare", "proof,git-merges").code == 0
+        end
+    end
+
     @testset "a red branch leaves the queue, and those after it land without it" begin
         with_queue("facts", "red", "tasks") do (; run_git, hold, start)
             hold("facts", "red", "tasks")
