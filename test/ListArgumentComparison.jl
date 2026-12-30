@@ -60,7 +60,7 @@ make_list_call(random, name) = "$name($(join((rand(random) < 0.5 ? make_value_li
 
 """
 The calls of `count` random functions that select another method than stock Julia, in the code or in the run. Where Julia needs a union or a type parameter to find its
-winner, the language refuses the call. It also refuses a list whose count only the run knows for a method with a type parameter, and a call that would select by the types in a tuple.
+winner, the language refuses the call. It also refuses a list whose count only the run knows for a method with a type parameter.
 """
 function compare_list_calls(random, count)
     functions = Dict("f$index" => make_list_methods(random, "f$index", rand(random, 2:4)) for index in 1:count)
@@ -80,7 +80,7 @@ function compare_list_calls(random, count)
     show_difference(index, found) = push!(differences, "$(join(get_function(index)))$(calls[index]): Julia gives $(run_in_julia(expected, "run_$index", "")[2]), and Giulia $found")
     for (index, message) in refused
         kind = contains(message, "there is no ") ? "no method" : contains(message, "accepts fewer types") ? "no winner" :
-               contains(message, r"not in the language yet|a call selects no method by the types in a tuple yet") ? "not yet" : ""
+               contains(message, "not in the language yet") ? "not yet" : ""
         if kind == "" || kind == "no method" && run_in_julia(expected, "run_$index", "")[2] != "no method"
             show_difference(index, message)
         else

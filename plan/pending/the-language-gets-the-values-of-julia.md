@@ -1040,9 +1040,31 @@ the branch of the type parameters, as its session says.
     fault of Julia does not count, land short-tuples".
   - **Shown by** `ShortTupleTest`: 37 methods with six tuples each, and 14 lists behind `...`, beside stock Julia, also with a search for free memory at each new value.
   - **What stays:** a tuple in a place of another type, such as a field of the type `String`, still ends the run in an exact code, where Julia throws the `MethodError` of `convert`.
-- [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
+- [x] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100. It is built on the branch `choose-by-tuple-parts`, and it is not on `main` yet.
+  [How it is built](#how-step-1-of-part-62b-is-built) names what still stops.
 - [x] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia. It is on `main` since 2026-12-28,
   with the land 32ba3d406. The rules about the selection between methods belong to step 1. [What the build decided](#how-step-2-of-part-62b-is-built) names what still stops.
+
+#### How step 1 of part 6.2b is built
+
+**The owner, 2026-12-30, 01:01:** "Yes to all 7", to a list whose point 6 was "Build, on a branch only, the choice of a method by the types in a tuple? Without it, 485 methods of the IDE do not compile." **The owner, 2026-12-30, about 01:10:** "Yes, you can build that", to the
+question of the session "Giulia operation functions" whether it can build this on a branch and test it there, with no land and no push. The points below are decisions of the assistant inside this answer.
+
+[Decision 323](../../documentation/design/architecture-decisions.md#323-a-call-selects-by-the-types-in-a-tuple-that-only-the-run-knows) has the design and what still stops. The work had two parts:
+
+- [x] **The edit takes the call** (7749d9fa8). The run ended there only when the types in the tuple could change the winner. With this part, the program of the whole editor with 25,539 definitions has 0 errors in place of 483, and 0 blocked definitions in place of 13,175.
+- [x] **The run compares the types in the tuple.**
+
+**What the build decided:**
+
+- **A type parameter that stands at two places needs the values too,** as in `same(first::T, second::T)`. Two tuples are of one type only when all their parts are.
+- **The question `ASK_TUPLE_OBSTACLE` is gone** ([decision 302](../../documentation/design/architecture-decisions.md#302-the-check-for-a-tuple-behind-an-open-call-is-an-answer-of-the-store)), because the compiler refuses no such call.
+- **A body with a function as a value reads the list of the methods of its name.** The question that went away was the only thing that this body read about them, so the search for the callers did not find the body.
+- **A type parameter for a tuple in a tuple** still ends the run when the body uses it as a type. The types of a general code come from the values of open types, and a part of a tuple is no such value. This is open, for a later question to the owner.
+- **One open value can open another one.** For `find_both((value, 1), (value, 1))`, a method can be possible only when the run knows the types of the second value, and then the first value needs them too. So `open_tuple_types` looks again until nothing changes.
+- **An index opens the tuple too.** The first build refused `grid[(value, 1)]` and `grid[1] = (value, 1)` with the advice `value::Any = …`. This advice was wrong: a local variable with a written type keeps the narrower type of its value. The code of an index already gives
+  each value the type of the slot, so only the check of the edit had to change.
+- **A union with the type of a tuple in a tuple** stops the run as this type alone does. The random comparison found that `S` was `Union{Int64, Tuple}` in place of `Union{Int64, Tuple{Int64, String}}`.
 
 #### How step 2 of part 6.2b is built
 
@@ -1069,7 +1091,7 @@ joined commit.
 
 **What still stops:**
 
-- **A selection by the parts of a tuple,** such as `same(first::T, second::T)` with two tuples. This is step 1 of part 6.2b.
+- **A selection by the parts of a tuple,** such as `same(first::T, second::T)` with two tuples. This is [step 1 of part 6.2b](#how-step-1-of-part-62b-is-built).
 - **A tuple type that no text of the program names, in `giulia run` and in an instance**
   ([decision 188](../../documentation/design/architecture-decisions.md#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows)).
 - **A tuple with a `Val` whose value only the run knows** (fault 246). `make_list(hide((Val(:a), 1)))` gave `Vector{Tuple{Val, Int64}}`, which is wrong. Now the run ends with "the type of a tuple with a `Val` whose value only the run knows is not

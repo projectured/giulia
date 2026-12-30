@@ -765,7 +765,6 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         start = "struct Color\n    red::Int\nend\nfunction hide(x)::Any\n    return x\nend\nfunction call_two(f, a, b)\n    return f(a, b)\nend\n"
         test(call) = "function test_call()\n    return ($call) isa Bool\nend\n"
         no_value = "==(Any, Any) gives no value"
-        by_tuple = "only the run knows whether ==(Any, Any) fits ==(@NamedTuple{size::Int}, Color)"
         with_both_servers() do ask
             find_message(answer) = (found = match(r"\"slot\": \"test_call\(\)\", \"line\": 2, \"message\": \"([^\"]*)", answer); found === nothing ? "" : String(found[1]))
             set_test(call) = find_message(ask("set"; input = test(call)))
@@ -773,11 +772,10 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             foreach(call -> (@test startswith(set_test(call), no_value)), ("hide(1) == hide(1)", "hide(1) != 1", "Any[1] == hide([1])", "(1, 2) == hide((1, 2))"))
             @test startswith(set_test("call_two(!=, 1, 1)"), "!= is no value here: $no_value")
             @test set_test("1 == hide(1)") == ""
+            # The run compares the types in a tuple with those of an own method, so such a method refuses no call.
             ask("set"; input = "function Base.:(==)(a::Color, b::Color)\n    return true\nend\nfunction Base.:(==)(a::@NamedTuple{size::Int}, b::Color)\n    return true\nend\n")
-            foreach(call -> (@test startswith(set_test(call), by_tuple)), ("hide(1) == hide(1)", "hide(1) != 1", "[1] == hide([1])", "hide(1) <= 2"))
-            @test startswith(set_test("call_two(==, 1, 1)"), "== is no value here: a call selects ==(@NamedTuple{size::Int}, Color) by the types in a tuple")
-            @test startswith(set_test("call_two(>=, 1, 1)"), ">= is no value here: $by_tuple")
-            @test set_test("hide(1) < hide(2)") == set_test("Color(1) == hide(1)") == set_test("call_two(+, 1, 1)") == ""
+            foreach(call -> (@test set_test(call) == ""), ("hide(1) == hide(1)", "hide(1) != 1", "[1] == hide([1])", "hide(1) <= 2", "call_two(==, 1, 1)", "call_two(>=, 1, 1)", "hide(1) < hide(2)",
+                                                            "Color(1) == hide(1)", "call_two(+, 1, 1)", "call_two(==, (size = 1,), Color(1))", "hide((size = 1,)) == hide(Color(1))"))
         end
     end
 

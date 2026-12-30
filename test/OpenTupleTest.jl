@@ -670,6 +670,7 @@ const FOUND_TYPES = [
     "return typeof(get_steps())" => "DataType",
     "return choose((1, 2))" => "Int",
     "return choose((1, 2, 3))" => "String",
+    "return choose(get_steps())" => "Any",
     "return (1, 2)::Tuple" => "Tuple{Int,Int}"]
 
 const FOUND_ERRORS = [
@@ -677,8 +678,6 @@ const FOUND_ERRORS = [
     "return (nothing..., 1)" => "`...` needs a tuple, a pair, an array, a text, a character or a number, nothing gives Nothing",
     "steps = get_steps()\nsteps[1] = 5\nreturn steps" => "the parts of a tuple can not change; make a new tuple",
     "return take((1, \"a\"))" => "there is no take(Tuple{Int,String}); take exists as take(Tuple{Vararg{Int}})",
-    "return choose(get_steps())" =>
-        "only the run knows whether choose(Tuple{Vararg{Int}}) fits choose(Tuple{Int,Int}), and a call selects no method by the types in a tuple yet; test value 1 with `isa Tuple{Int,Int}` first",
     "return (a = get_steps(),)::@NamedTuple{a::Tuple}" => "a part with the type Tuple in the type of a tuple with names is not in the language yet; write `Any`"]
 
 @testset "the checker of tuples whose count only the run knows" begin

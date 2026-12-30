@@ -484,9 +484,9 @@ function find_struct_call_type!(checker::FunctionChecker, node::Node)
         push!(given, get_argument(value).type)
     end
     given = list_selecting_types(program, NAME_DECLARE, node.children, given)
-    types = copy_first_types(given, length(given) - count_keywords(node))
     call = make_node(NODE_CALL, NAME_DECLARE, node.children)
     call.number = node.number
+    types = open_run_tuples!(program, call, NAME_DECLARE, copy_first_types(given, length(given) - count_keywords(node)))
     slot = add_call_keywords(program, node, get_slot!(names, NAME_DECLARE, types), given)
     is_open = has_open_type(program, types) || is_selected_by_type(program, slot, types)
     has_method = false

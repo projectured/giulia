@@ -1258,7 +1258,13 @@ const GOOD_BODIES = [
     "return use((x, \"a\"))" => "Int",
     "return named((x, 1); size = 2)" => "Int",
     "return invoke(wide, Tuple{Tuple{Any,Any}}, (x, get_open(1)))" => "Int",
-    "return invoke(use, Tuple{Tuple{Int,Int}}, get_open(1))" => "Int"]
+    "return invoke(use, Tuple{Tuple{Int,Int}}, get_open(1))" => "Int",
+    "return use((x, get_open(1)))" => "Int",
+    "return wide(get_open(1))" => "Int",
+    "return named(get_open(1); size = 2)" => "Int",
+    "value = get_open(1)\nreturn invoke(wide, Tuple{typeof(value)}, value)" => "Int",
+    "value = get_open(1)\nreturn hasmethod(wide, Tuple{typeof(value)})" => "Bool",
+    "g = use\nreturn g((1, 2))" => "Int"]
 
 const WRONG_BODIES = [
     "return (x, 1)[3]" => ["the value gives Tuple{Int,Int}, which has no part 3"],
@@ -1276,28 +1282,10 @@ const WRONG_BODIES = [
     "for (a, b) in [1, 2]\nend\nreturn 1" => ["only a tuple, a pair or an array gives its parts, each pass of the loop gives Int"],
     "for (a, b, c) in [(1, 2)]\nend\nreturn 1" => ["each pass of the loop gives Tuple{Int,Int}, which has fewer than 3 parts"],
     "return (1, 2) < (1, 2)" => ["`<` needs two numbers, it gets Tuple{Int,Int} and Tuple{Int,Int}"],
-    "return use((x, get_open(1)))" =>
-        ["only the run knows whether use(Tuple{Int,Any}) fits use(Tuple{Int,Int}), and a call selects no method by the types in a tuple yet; " *
-         "test value 1 with `isa Tuple{Int,Int}` first"],
-    "return wide(get_open(1))" =>
-        ["only the run knows whether wide(Any) fits wide(Tuple{Any,Any}), and a call selects no method by the types in a tuple yet; " *
-         "test value 1 with `isa Tuple{Any,Any}` first"],
-    "return named(get_open(1); size = 2)" =>
-        ["only the run knows whether named(Any) fits named(Tuple{Int,Int}), and a call selects no method by the types in a tuple yet; " *
-         "test value 1 with `isa Tuple{Int,Int}` first"],
     "return named((x, 1.5); size = 2)" => ["named(Any) has no keyword size"],
-    "value = get_open(1)\nreturn invoke(wide, Tuple{typeof(value)}, value)" =>
-        ["only the run knows whether wide(Any) fits wide(Tuple{Any,Any}), and a call selects no method by the types in a tuple yet; " *
-         "test value 1 with `isa Tuple{Any,Any}` first"],
-    "value = get_open(1)\nreturn hasmethod(wide, Tuple{typeof(value)})" =>
-        ["only the run knows whether wide(Any) fits wide(Tuple{Any,Any}), and a call selects no method by the types in a tuple yet; " *
-         "test value 1 with `isa Tuple{Any,Any}` first"],
     "pair = (1, get_open(1))\nreturn invoke(wide, Tuple{typeof(pair)}, pair)" =>
-        ["a `hasmethod` and an `invoke` need a tuple whose parts have exact types, pair gives Tuple{Int,Any}; a call selects no method by the types in a tuple yet"],
+        ["a `hasmethod` and an `invoke` need a tuple whose parts have exact types, or a value of the type `Any`, pair gives Tuple{Int,Any}"],
     "return invoke(use, Tuple{Tuple{Int,Int}}, (1, \"a\"))" => ["the `invoke` needs Tuple{Int,Int} here, the value gives Tuple{Int,String}"],
-    "g = use\nreturn g((1, 2))" =>
-        ["use has methods that differ only in the types of tuples, so the call of it as a value is not in the language yet; write a closure that " *
-         "calls it, such as `value::Type -> use(value)`"],
     "f = ((a, b, c)::Tuple{Int,Int}, d::Int) -> a\nreturn 1" => ["argument 1 gives Tuple{Int,Int}, which has fewer than 3 parts"],
     "return (1, 2).x" => ["Tuple{Int,Int} has no field x"],
     "t = (1, 2)\nt[1] = 5\nreturn t" => ["the parts of a tuple can not change; make a new tuple"],

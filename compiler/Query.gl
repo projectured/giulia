@@ -90,7 +90,7 @@ function find_called_name(program::Program, slot::Int)
 end
 
 # These questions without the result type of a slot: they are the same for each slot of a function. A caller reads the methods of the name itself, by the list of those that can fit its
-# call, or by a selection. The list for a call with keywords comes from the list for the call without them. A caller with an error can read only that the run can not select its method.
+# call, or by a selection. The list for a call with keywords comes from the list for the call without them.
 function list_name_questions!(program::Program, name::Int)
     lists = [get_question!(program, ASK_METHODS, get_list_name(program.names, name))]
     selections = Int[]
@@ -99,7 +99,7 @@ function list_name_questions!(program::Program, name::Int)
     while place <= length(lists)
         for reader in load_readers!(program, lists[place])
             question = program.questions[reader]
-            if (question.kind == ASK_POSSIBLE_METHODS || question.kind == ASK_TUPLE_OBSTACLE) && find_value(known, reader) == 0
+            if question.kind == ASK_POSSIBLE_METHODS && find_value(known, reader) == 0
                 push!(lists, reader)
                 set_value!(known, reader, 1)
             elseif question.kind == ASK_SELECTION && find_value(known, reader) == 0 && (takes_methods(name) || has_slot_start(program.names, question.name, SELECT_SLOT_START))
