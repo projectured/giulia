@@ -998,12 +998,14 @@ __attribute__((visibility("hidden"))) extern const char full_stack_access[];
 
 static bool is_full_stack_access(const char *instruction) { return instruction == full_stack_access; }
 
+static bool is_new_code(const char *address);
+
 // Throws the exception of a full stack at an instruction. `stack` is the stack pointer there. It gives the last handler and takes it from the list, and the
 // caller, which handles a signal, continues the run at the handler. It gives NULL when the run ends: without a `try` that waits, and in the middle of the
-// work of a C function, whose calls nobody knows.
+// work of a C function, whose calls nobody knows. New code has no table of its calls, so their list is empty there.
 RARE const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack) {
     bool is_code = is_program_code(program, instruction);
-    const Handler *handler = is_code || is_full_stack_access(instruction) ? machine.handler : NULL;
+    const Handler *handler = is_code || is_full_stack_access(instruction) || is_new_code(instruction) ? machine.handler : NULL;
     if (is_full_stack_access(instruction)) {
         list_thrown_calls(handler);
     } else {

@@ -69,6 +69,70 @@ const RUN_CODE_THINGS = """
         end
     end
 
+    # The recursions fill the stack. No code of the program calls them, so their machine code comes while the program runs.
+    function call_deep(left::Int)::Int
+        if left < 1
+            return end_deep(-left)
+        end
+        return call_deep(left - 1) + call_deep(-1)
+    end
+
+    function end_deep(left::Int)::Int
+        if left < 1
+            return 1
+        end
+        return end_deep(left - 1) + end_deep(left - 2)
+    end
+
+    # The same two functions with other names, so the first call of `end_late` can come at each depth.
+    function call_late(left::Int)::Int
+        if left < 1
+            return end_late(-left)
+        end
+        return call_late(left - 1) + call_late(-1)
+    end
+
+    function end_late(left::Int)::Int
+        if left < 1
+            return 1
+        end
+        return end_late(left - 1) + end_late(left - 2)
+    end
+
+    function fits_stack(left::Int)
+        try
+            call_deep(left)
+            return true
+        catch
+            return false
+        end
+    end
+
+    # Calls `end_late` for the first time when no function of the run process has enough stack, at ten depths down to the last bytes. Gives how many of these calls throw.
+    function count_full_stacks()
+        low = 0
+        high = 1000000
+        while high - low > 1
+            middle = (low + high) ÷ 2
+            if fits_stack(middle)
+                low = middle
+            else
+                high = middle
+            end
+        end
+        count = 0
+        for place in 0:9
+            try
+                call_late(low - place)
+            catch exception
+                if exception isa StackOverflowError
+                    count = count + 1
+                end
+            end
+        end
+        return count
+    end
+
     const LIMIT = 40
 
     # The compiler has a struct and a function with these names too.
@@ -232,6 +296,7 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
     "((x; count = count) -> x + count)(1)" => "! CodeException CodeException(1, \"`count`: the default value of the argument count names count, which is no argument before it",
     "((; length = 2) -> length)()" => "! CodeException CodeException(1, \"`length` is a given value, a name of the language and the keyword of a closure; give the keyword or the value another name\")",
     "1 + println(count)" => "! CodeException CodeException(1, \"`println(count)`: this call gives no value\")", "error(\"no\")" => "! ErrorException no", "!flag || error(\"no\")" => "! ErrorException no", "x::Int = 3" => "! CodeException CodeException(1, \"a variable of the instance has the type of its last value, so write no type here\")", "mixed[9]" => "! BoundsError ", "throw_text()" => "! ErrorException own",
+    "call_deep(1000000)" => "! StackOverflowError StackOverflowError:",
     # The language itself has a `show`, and the last value in a closure needs a `return`.
     "show(count)" => "! CodeException CodeException(1, \"`show(count)`: `show` needs 2 values", "x -> begin\n    y = x + 1\n    y * y\nend" => "! CodeException CodeException(1, \"`y * y`: nothing uses this value",
     "x -> begin\n    count\nend" => "! CodeException CodeException(1, \"`count`: nothing uses this value",
@@ -286,6 +351,9 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
                     @test startswith(ask(text), start) || (println(text, "\n", ask(text)); false)
                     @test ask("count + 1") == "4\n"
                 end
+            end
+            @testset "a function whose first call comes at the end of the stack leaves the program in work" begin
+                @test (ask("count_full_stacks()"), ask("call_late(3)")) == ("10\n", "7\n")
             end
             @testset "the names can come in a list, and a value of one code can go into another one" begin
                 @test ask("lists") == "2.5 5 6\n0.5 $(repr(2 * sqrt(4) + 0.5))\n! CodeException CodeException(1, \"a `Code` with the head `comparison` and 5 parts is no code of the language; `parse_code` gives the code of a text\")\n"
