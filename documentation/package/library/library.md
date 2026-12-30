@@ -109,7 +109,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/view.gl](../../../library/library/view.gl) | `view` | [a list and a list of places](#a-part-of-a-list-without-a-copy) of the type `Int` |
 | [library/flags.gl](../../../library/library/flags.gl) | `falses`, `trues` | a count. They give a [`BitVector`](#a-list-of-true-and-false), which `push!`, `fill!`, `copy` and `flags[place] = flag` take too. |
 | [library/iterator.gl](../../../library/library/iterator.gl) | `take`, `drop`, `flatten`, `countfrom`, `partition` | [a collection with a loop](#loops-over-another-collection), for `partition` a list. Julia has them in the module `Base.Iterators`. |
-| | `union`, `intersect` | [two lists](#the-sets), or a list and a set; `union` also one list, and three or more lists and sets |
+| | `union`, `intersect` | [two lists](#the-sets), or a list and a set; `union` also one list, and three or more lists |
 | | `isempty` | a tuple, a number and a character |
 | | `intersect` | two of [a set, a list and a tuple](#the-sets) |
 | [library/deepcopy.gl](../../../library/library/deepcopy.gl) | `deepcopy` | [a value with all that it holds](#a-copy-with-all-that-a-value-holds) |
@@ -609,7 +609,7 @@ end
 - **`Forward` is the order of `isless`, and `Reverse` is its opposite.** `By(f)` compares the results of `f`, `Lt(f)` asks `f(a, b)`, and `Perm(order, items)` compares the items at two places. `By`, `Perm` and `ReverseOrdering` take another order in them.
 - **`lt(order, a, b)`** says whether `a` stands before `b`. The functions that sort and search compare two items only with it, so a type below `Ordering` with a method of `lt` is an order of its own.
 - **`ord(lt, by, rev, order)`** gives the order that these four keywords describe together. As in Julia, `lt` together with an `order` other than `Forward` and `Reverse` throws an `ErrorException`.
-- **The opposite of an order with two orders in it has a wide type.** `By(f, Reverse)` and `ReverseOrdering(By(f))` have an exact type, and `ReverseOrdering(By(f, By(g)))` has the type `By`. With such a value, a sort selects its methods in the run, which takes more time.
+- **The opposite of an order with two orders in it has a wide type.** `By(f, Reverse)` and `ReverseOrdering(By(f))` have an exact type. `ReverseOrdering(By(f, By(g)))` has the type `By`, and the opposite of a `Perm` has the type `Perm`. Write `Perm(Reverse, items)` for it. With such a value, a sort selects its methods in the run, which takes more time.
 - **`ord` and `reverse` take no order with a closure of the same method,** because they have no written result type. `By(x -> -x, Reverse)` and `ReverseOrdering(By(x -> -x))` work there.
 - **`issorted`, `searchsortedfirst` and `searchsortedlast`** also take an order as their last argument, and the last two take the first and the last place before it.
 - **These names are plain names of the library.** Julia has them in its module `Base.Order`. So a program with the library can not use one of them for a thing of its own
@@ -773,7 +773,7 @@ end
 - **`in!(key, set)`** says whether the set has the key, and puts it in when it does not. A `Set` changes a number into its type and does not compare it with the old one, as in Julia: `in!(0.1, Set{Float32}())` puts `0.1f0` in.
 - **`union` of lists** is a `Vector` with each item one time, in the order of the lists. Its items have the type that `vcat` gives, so `union([1], [2.5])` has no method yet. `union` of two `Base.OneTo` is a `Vector`, where Julia gives a `Base.OneTo`.
 - **`sizehint!(set, count)`** gives the set back and changes nothing, because its lists grow by two times when they are full. For an `IdSet` it gives `nothing`, as in Julia.
-- **What is missing:** `first(set)`, and `map` over a set.
+- **What is missing:** `union` of three values with a set among them, `first(set)`, and `map` over a set.
 
 ## The dictionaries
 

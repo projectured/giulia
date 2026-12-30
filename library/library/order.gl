@@ -42,13 +42,9 @@ function ReverseOrdering₉₆₅₃(order::ReverseOrdering{O}) where {O<:Orderi
     return order.fwd
 end
 
-# Two methods with the exact type of the most frequent orders. The others call themselves for the order inside, so they have a written result type, which is wider.
+# The exact type of the most frequent order. The two methods below call themselves for the order inside, so they have a written result type, which is wider.
 function ReverseOrdering₉₆₅₃(order::By{T,ForwardOrdering})::By{T,ReverseOrdering{ForwardOrdering}} where {T}
     return By(order.by, Reverse)
-end
-
-function ReverseOrdering₉₆₅₃(order::Perm{ForwardOrdering,V})::Perm{ReverseOrdering{ForwardOrdering},V} where {V<:AbstractVector}
-    return Perm(Reverse, order.data)
 end
 
 function ReverseOrdering₉₆₅₃(order::By{T,O})::By where {T, O}
@@ -106,63 +102,34 @@ function ord₉₆₆₁(lt::L, by::F, rev::Bool, order::O = Forward) where {L, 
     return combine_order(lt, by, order)
 end
 
-function combine_order₉₆₆₂(lt::typeof(isless), by::F, order::O) where {F, O<:Ordering}
-    return order_by(by, order)
-end
-
-function combine_order₉₆₆₂(lt::typeof(isless), by::F, order::ForwardOrdering) where {F}
-    return order_by(by, order)
-end
-
-function combine_order₉₆₆₂(lt::typeof(isless), by::F,
-                           order::ReverseOrdering{ForwardOrdering}) where {F}
-    return order_by(by, order)
-end
-
-function combine_order₉₆₆₂(lt::L, by::F, order::ForwardOrdering) where {L, F}
-    return order_by(by, Lt(lt))
-end
-
-function combine_order₉₆₆₂(lt::L, by::F, order::ReverseOrdering{ForwardOrdering}) where {L, F}
-    return order_by(by, ReverseOrdering(Lt(lt)))
-end
-
-function combine_order₉₆₆₂(lt::L, by::F, order::O)::Ordering where {L, F, O<:Ordering}
+# The compiler leaves a test of a known type out, so each call has the exact type of its order.
+function combine_order₉₆₆₂(lt::L, by::F, order::O) where {L, F, O<:Ordering}
+    if lt isa typeof(isless)
+        return order_by(by, order)
+    elseif order isa ForwardOrdering
+        return order_by(by, Lt(lt))
+    elseif order isa ReverseOrdering{ForwardOrdering}
+        return order_by(by, ReverseOrdering(Lt(lt)))
+    end
     throw(ErrorException("Passing both lt= and order= arguments is ambiguous; please pass order=Forward or order=Reverse (or leave default)"))
 end
 
 # The opposite of the order that `combine_order` gives. The opposite order stands in the `By` from the start, so the call has an exact type.
-function combine_reversed₉₆₆₃(lt::typeof(isless), by::F, order::O) where {F, O<:Ordering}
+function combine_reversed₉₆₆₃(lt::L, by::F, order::O) where {L, F, O<:Ordering}
+    if !(lt isa typeof(isless))
+        if order isa ReverseOrdering{ForwardOrdering}
+            return order_by(by, Lt(lt))
+        end
+        return combine_order(lt, by, ReverseOrdering(order))
+    end
     return order_by(by, ReverseOrdering(order))
 end
 
-function combine_reversed₉₆₆₃(lt::typeof(isless), by::F, order::ForwardOrdering) where {F}
-    return order_by(by, Reverse)
-end
-
-function combine_reversed₉₆₆₃(lt::typeof(isless), by::F,
-                              order::ReverseOrdering{ForwardOrdering}) where {F}
-    return order_by(by, Forward)
-end
-
-function combine_reversed₉₆₆₃(lt::L, by::F, order::ForwardOrdering) where {L, F}
-    return order_by(by, ReverseOrdering(Lt(lt)))
-end
-
-function combine_reversed₉₆₆₃(lt::L, by::F, order::ReverseOrdering{ForwardOrdering}) where {L, F}
-    return order_by(by, Lt(lt))
-end
-
-function combine_reversed₉₆₆₃(lt::L, by::F, order::O) where {L, F, O<:Ordering}
-    return combine_order(lt, by, order)
-end
-
 function order_by₉₆₆₄(by::F, order::O) where {F, O<:Ordering}
+    if by isa typeof(identity)
+        return order
+    end
     return By(by, order)
-end
-
-function order_by₉₆₆₄(by::typeof(identity), order::O) where {O<:Ordering}
-    return order
 end
 
 # The type of the values that an order compares when it sorts a list.

@@ -600,8 +600,8 @@ const WRONG_KEY_BODIES = ["""
 
 const UNION_CALLS = ["union([\"a\", \"b\"], [\"b\", \"c\"])", "union([2, 1, 2], [1, 3, 3])", "union(Int[], Int[])", "union(Int[], [1, 1])", "union([1, 1], Int[])", "union([1, 1])", "union(3:5)", "union([4], 2:5)", "union(1:2, 2:4)",
                      "union([1, 2], [2], [3, 1], [5])", "union(String[], [\"a\"], [\"a\", \"b\"])", "union(Any[1, \"a\"], [1, 2])", "union([1, 2], Any[1.0, \"a\"])", "union(Any[], [1])", "union([0.0, NaN], [-0.0, NaN])",
-                     "union([1, 2], Set([2]))", "union(Set([1]), [1], [1])", "union(Real[1, 2.5], [2, 3])", "union([:a], [:b, :a])", "union([(1, 2)], [(1, 2), (2, 3)])", "union(['a'], ['a', 'b'])",
-                     "union(Any[[1, 2]][1], Any[[2, 3]][1])", "union(Any[Set([1])][1], [1], Any[[1]][1])", "union([1], Any[[2]][1], 3:4, Set([4]))", "union(Any[[1.5, 1.5]][1])"]
+                     "union([1, 2], Set([2]))", "union(UInt8[1], UInt8[2, 1], UInt8[2])", "union(Real[1, 2.5], [2, 3])", "union([:a], [:b, :a])", "union([(1, 2)], [(1, 2), (2, 3)])", "union(['a'], ['a', 'b'])",
+                     "union(Any[[1, 2]][1], Any[[2, 3]][1])", "union(Any[Set([1])][1], [1])", "union([1], Any[[2]][1], 3:4)", "union([1], [2], [1, 3], Any[[4, 2]][1], 3:5)", "union(Any[[1.5, 1.5]][1])"]
 const KEPT_KEY_CALLS = [
     ["items = $items\nfirst = in!($key, items)\nsecond = in!($key, items)\nreturn string(first, second, length(items), typeof(items), $key in items)" for (items, key) in
         (("Set{Int}()", "3"), ("Set([3])", "3"), ("Set{Any}([1])", "1.0"), ("Set{Any}()", "\"a\""), ("Set{Float32}()", "0.1"), ("Set{Float64}([1.0])", "1"), ("Set{String}()", "SubString(\"abc\", 2)"), ("IdSet{Any}([1])", "1.0"),

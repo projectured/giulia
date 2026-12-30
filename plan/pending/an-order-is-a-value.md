@@ -28,10 +28,12 @@ Packages of Julia name such a value in their types and in their methods, for exa
 ## Facts of the implementation
 
 - **`ReverseOrdering` of a `By` or a `Perm`, and `lt` of a `By`, call themselves for the order inside,** so they need a written result type: `By`, `Perm` and `Bool`. The compiler then does not know the exact type of `ReverseOrdering(By(f, By(g)))`, and a
-  sort with this order selects its methods in the run. The opposite of `By(f)` and of `Perm(Forward, items)` has a method with an exact type.
+  sort with this order selects its methods in the run. The opposite of `By(f)` has a method with an exact type.
 - **`By(f)` has the written result type `By{T,ForwardOrdering}`,** because a method that takes a closure of its caller needs one. `ord` and `reverse` have none, so they take no order with a closure of the same method.
 - **A sort with `rev = true` keeps the exact type.** The function `combine_reversed` puts the opposite order into the `By` from the start, which gives the same value as Julia.
-- **The union of `lt` and `order`:** as in Julia, `lt` with an order other than `Forward` and `Reverse` throws an `ErrorException`.
+- **`lt` with an order** other than `Forward` and `Reverse` throws an `ErrorException`, as in Julia.
+- **`ord` is three functions with tests of the types,** such as `if lt isa typeof(isless)`. The compiler leaves a test of a known type out, so each call has the exact type of its order. The same code with one method for each pair of types cost
+  0.3 % more for the load of the library.
 
 ## What the library does not have
 

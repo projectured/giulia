@@ -545,15 +545,6 @@ function union₇₁₁₇(first::U, items::I) where {U<:AbstractSet, I}
     return union!(Set(first), items)
 end
 
-# Three lists or sets, or more of them, from the first one to the last one.
-function union₇₁₁₇(first, second, third, others...)::Any
-    joined = union(union(first, second), third)
-    for other in others
-        joined = union(joined, other)
-    end
-    return joined
-end
-
 function setdiff!₇₁₁₈(set::U, items::I)::U where {U<:StoredSet, I}
     for item in items
         delete!(set, item)
