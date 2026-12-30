@@ -1126,9 +1126,10 @@ function test_printer_writes_the_type_of_a_tuple_with_names_in_one_form()
 end
 
 # The names in braces stay there, and so does a minus before the tuple.
+# A tuple that nobody uses is the value of `_`.
 function test_printer_writes_a_tuple_whose_names_are_a_value()
     return print_text("function f(a, b)\nNamedTuple( ); x = -NamedTuple{ a }( b ); return NamedTuple{(:c, )}((b, )).c\nend") ==
-           "function f(a, b)\n    NamedTuple()\n    x = -NamedTuple{a}(b)\n    return NamedTuple{(:c,)}((b,)).c\nend\n"
+           "function f(a, b)\n    _ = NamedTuple()\n    x = -NamedTuple{a}(b)\n    return NamedTuple{(:c,)}((b,)).c\nend\n"
 end
 
 # A mark before an assignment in parentheses stays, also where the assignment is a statement.
