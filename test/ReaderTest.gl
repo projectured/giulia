@@ -877,9 +877,9 @@ end
 function test_reader_refuses_a_call_of_the_language_with_a_list()
     return are_refused([
         make_refused_return("with(a..., DEPTH => 1)", "write `with(NAME => value) do"), make_refused_return("with(f, a...)", "write `with(NAME => value) do"),
-        make_refused_return("+(a...)", "write `reduce(+, numbers)`"), make_refused_return("!(a...)", "write `reduce(+, numbers)`"),
+        make_refused_return("===(a...)", "the call of `===` with a list"),
         make_refused_return("hasmethod(a...)", "the call of `hasmethod` with a list"), make_refused_return("invoke(a...)", "the call of `invoke` with a list")]) &&
-           are_read(wrap_each_in_function(["return (+)(a...)", "return (!)(a...)", "return (-)(1, a...)", "a && (+)(a...)\n return 1"]))
+           are_read(wrap_each_in_function(["return +(a...)", "return !(a...)", "return -(1, a...)", "return (+)(a...)", "return (!)(a...)", "return (-)(1, a...)", "a && (+)(a...)\n return 1"]))
 end
 
 function test_reader_refuses_a_statement_that_leaves_a_list_from_a_rule()
