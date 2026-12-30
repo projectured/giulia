@@ -1139,6 +1139,9 @@ function check_struct_fields!(reading::Reading, node::Node)
         else
             push!(fields, child)
         end
+        if is_atomic(child) && node.kind == NODE_STRUCT
+            add_code_error!(reading, child, ATOMIC_FIELD_FORM)
+        end
     end
     check_typed_names!(reading, fields, "field")
     children = Node[]
@@ -1408,7 +1411,7 @@ end
 function get_form_message(reading::Reading, node::Node, message::String)
     if node.kind == NODE_OTHER
         text = get_text(reading.names, node.name)
-        if text == WHERE_OF_TYPE || text == BRACES_OF_METHOD || text == DESCRIPTION_FORM || text == MARK_FORM || text == NOSPECIALIZE_FORM
+        if text == WHERE_OF_TYPE || text == BRACES_OF_METHOD || text == DESCRIPTION_FORM || text == MARK_FORM || text == NOSPECIALIZE_FORM || text == ATOMIC_FIELD_FORM
             return text
         end
     end
@@ -2085,7 +2088,9 @@ function check_part_place!(reader::PathReader, place::Node, assigned::Vector{Boo
     if place.kind == NODE_EMPTY_ARRAY
         read_index!(reader, place)
     end
-    if place.kind == NODE_FIELD || place.kind == NODE_INDEX
+    if is_atomic(place)
+        add_code_error!(reader.reading, place, ATOMIC_FORM)
+    elseif place.kind == NODE_FIELD || place.kind == NODE_INDEX
         check_expression!(reader, place, assigned)
     else
         add_code_error!(reader.reading, place, "each part of a tuple goes to a variable, a field or an element, as `name, other = value`")

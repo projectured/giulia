@@ -2149,7 +2149,8 @@ task_local_storage()[:key] = 1
 fetch(@async haskey(task_local_storage(), :key))     # false
 ```
 
-The storage is a dictionary in the object `Task`, which the first use makes. Only the task itself reaches it, so it needs no lock, and it goes along when the task changes its thread. So it needs nothing of the threads and can land before them.
+The storage is a dictionary in the object `Task`, which the first use makes. Only the task itself reaches it, so it needs no lock, and it goes along when the task changes its thread. So it needs nothing of the threads. But `Task` is a type of the compiler, and only the
+compiler can give it the field `storage`. So the storage needs a new seed, as `sticky` does.
 
 ### The warning about shared state
 
@@ -2188,7 +2189,9 @@ The storage is a dictionary in the object `Task`, which the first use makes. Onl
 The number is fixed. Each part ends with green tests, the documents up to date and one commit. Each start and each land needs the word of the owner. The parts 2 to 8 wait until the open arenas and two more branches are on `main`, which part 2 names.
 
 - [ ] **Part 1: the names, with one thread.** `task_local_storage`, `Threads.@spawn` as a task of the one thread, `threadid`, `nthreads`, `threadpool`, `threadpooltids`, `sticky` and the two functions of [the given thread](#a-task-on-one-given-thread), `Threads.Atomic`, and `@atomic`.
-  All answers are those of Julia with `--threads=1,0`. **The owner ordered it on 2026-12-30.** It waits for no other branch, and it can come in two lands: the storage, and the rest with a new seed.
+  All answers are those of Julia with `--threads=1,0`. **The owner ordered it on 2026-12-30.** It waits for no other branch, and it comes in one land with one new seed.
+  *What it has of `@atomic`:* the field, the read, the write and an update such as `+=`, which are the forms of the editor. `@atomic max(object.field, value)`, `@atomicswap`, `@atomicreplace`, `@atomiconce` and the words for the order come with part 4, where a lock needs them.
+  *The names* stand without `Threads.` before them, as `threadid()` and `Atomic{Int}(0)`, until [the namespaces](a-name-belongs-to-a-namespace.md) come. Only `Threads.@spawn` has it.
   *What it brings:* the converter of the editor writes functions of its own today, because these names are missing. 3 of them put a task on a given thread, and 8 are there only because Giulia has no storage of a task. All 11 go away, and so do the rule that makes
   `@async` from `@spawn` (`has_one_thread`) and the converter's own form of `Threads.Atomic`.
   *Done when* each name gives the result of stock Julia, and the converter has none of these left.

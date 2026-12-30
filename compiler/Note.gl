@@ -230,7 +230,7 @@ function get_form(reader::NoteReader, node::Node)
     kind = node.kind
     if kind == NODE_CALL && length(node.children) == 2
         return get_operation_form(reader, node)
-    elseif kind == NODE_ASSIGNMENT && is_update(node) || kind == NODE_FUNCTION && is_written_function(node) && has_short_text(reader, node) && has_short_statement(node.children[3])
+    elseif kind == NODE_ASSIGNMENT && is_update(node) && !is_atomic_update(node) || kind == NODE_FUNCTION && is_written_function(node) && has_short_text(reader, node) && has_short_statement(node.children[3])
         return "="
     elseif kind == NODE_FOR
         return get_loop_form(reader, node)

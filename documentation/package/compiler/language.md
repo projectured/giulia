@@ -512,7 +512,8 @@ end
 | a stop at a missing form | `stop_at_missing_form(text)`, which the converter writes ([below](#a-form-that-giulia-does-not-have-yet)). Stock Julia does not have it |
 | the calls that waited at a throw | `catch_backtrace()` in a `catch` |
 | a scoped value | `DEPTH[]`, and `with(DEPTH => 1) do` … `end` or `with(f, DEPTH => 1)` ([below](#scoped-values)) |
-| a task | `@async value`, `Task(f)`, `schedule(task)`, `wait(task)`, `fetch(task)`, `yield()`, `current_task()` ([below](#tasks)) |
+| a task | `@async value`, `Threads.@spawn value`, `Task(f)`, `schedule(task)`, `wait(task)`, `fetch(task)`, `yield()`, `current_task()` ([below](#tasks)) |
+| a field that many tasks write | `@atomic count::Int` in a `mutable struct`, and `@atomic item.count += 1` ([below](#atomic-fields)) |
 | the clock | `sleep(seconds)`, `time()`, `time_ns()` ([below](#the-clock)) |
 | random numbers | `rand()`, `rand(count)`, `rand(first:last)`, `rand(values)`, `Random.seed!(number)` ([below](#random-numbers)) |
 | a function of Linux for files | `call_system(:mkdir, path, mode)` ([below](#a-call-of-the-system)). A program uses the functions of the library, such as `mkdir(path)`. |
@@ -1943,6 +1944,8 @@ end
   a wait takes the first one. A print is not a wait ([A print](#a-print)).
 - **`@async value`** makes a task and puts it into the line. It gives the task. The value is the body of a closure, so it shares the variables around it. A block has the form `@async begin` … `end`, and it
   gives a value only with `return`. `fetch` of a task that gave no value, with a use of the result, ends the run.
+- **`Threads.@spawn value`** does the same, and says that the task can run on each thread. The program has one thread, so the order is that of `@async`. A pool can stand before the value: `:default`, `:interactive` or `:samepool`,
+  as in `Threads.@spawn :default load(path)`. The reader also takes `@spawn` without `Threads.`, and the program shows the long form.
 - **`Task(f)`** makes a task that does not run yet, for a function without arguments, a closure, or a struct with a method such as `(step::Step)()`. `schedule(task)` puts it into the line and gives the task.
 - **`wait(task)`** goes on when the task ended. **`fetch(task)`** also gives the value of its function. The value has the type `Any`, so a program writes `fetch(task)::Int`.
 - **`yield()`** lets each task that stands in the line run first. **`current_task()`** gives the task that runs.
@@ -1958,6 +1961,10 @@ end
 - **Locks, conditions with a lock, events, timers and channels** are functions of [the library](../library/library.md#the-tasks), such as `lock(owned) do` … `end` and `take!(channel)`.
 - **`schedule(task, exception; error = true)`** ends the wait of a task with an exception, which its `try` can take. A task that did not start fails with it. `notify(condition, exception; error = true)` does
   the same for the tasks that wait for the condition.
+- **The fields of a task** that a program reads are `state`, `result`, `exception`, `storage` and `sticky`. It writes the last two. `storage` has the value that `task_local_storage()` of
+  [the library](../library/library.md#the-storage-of-a-task) uses. `sticky` is `false` for a task of `Threads.@spawn`, and `true` for each other one.
+- **`ccall(:jl_set_task_tid, Cint, (Any, Cint), task, number)`** gives a task that did not start to one thread. The first thread has the number 0 here, and 1 for `threadid()`. The answer is 1 when the thread exists, and else 0.
+  It is the one function of the inside of Julia that a program can call, because Julia has no public function for it.
 - **What a new task gets:** the scoped values and the declarations that are active where the program makes it. It gets no `try`, no measure and no `throws` of its maker.
   So the task keeps the objects of these scoped values, also when its function does not read them.
 - **The end.** The run ends when its first task ends, which is the one that called the function of the run. The other tasks then go away without their `finally`, as at the end of a program in Julia. A request of an
@@ -1970,8 +1977,37 @@ end
   another one can change each object and never wake it, so nothing is known about the end of a wait, and an exception of each type can come out of it. A method that starts a task has each outside effect of the
   body of the task, but the exceptions of the body do not leave the method. A program that only starts tasks can keep `ends`.
 
-**Differences from Julia.** A `$` before a value in an `@async` is refused. So are `@spawn`, `@lock` and `@sync`, and the message names what to write now. `wait` of the task that runs throws an `ErrorException`
+**Differences from Julia.** A `$` before a value in an `@async` or a `Threads.@spawn` is refused. So are `@lock` and `@sync`, and the message names what to write now. `wait` of the task that runs throws an `ErrorException`
 with the text of Julia, where Julia throws a type that it does not export. Julia gives a block without `return` the value of its last statement, and this language gives it no value.
+
+### Atomic fields
+
+A field with `@atomic` is for many tasks. Each read, write and update of it is one step for the other tasks:
+
+```julia
+mutable struct Progress
+    @atomic count::Int
+    @atomic work::Union{Work,Nothing}
+end
+
+function add_step(progress::Progress, work::Work)::Bool
+    @atomic progress.count += 1
+    before = @atomic progress.work
+    @atomic progress.work = work
+    return before === nothing
+end
+```
+
+- **The mark stands at the field and at each write of it.** A plain write of an atomic field is an error, and so is an `@atomic` at a use of another field. A plain read of an atomic field is allowed, as in Julia.
+- **An update is one step,** and `@atomic progress.count = @atomic(progress.count) + 1` is two: another task can write the field between its read and its write.
+- **`@atomic object.field`** goes to the end of its line. In a longer value it needs parentheses, as in `@atomic(progress.count) + 1`.
+- **The value of an update** is a variable or a literal. A call there could let another task run between the read and the write, so give its result a variable first.
+- **The field holds one number or one address,** because the processor writes at most 8 bytes in one step. So its type is no tuple and no struct that can not change.
+- **Only a `mutable struct`** has atomic fields. The default constructor takes their values as those of the other fields.
+- **An own method of `getproperty` or `setproperty!`** does not see a use with `@atomic`, because the one of Julia with an order is another method.
+
+**Differences from Julia.** A use whose object has an open type is not checked: the run reads and writes the field with and without an `@atomic`. So is `setfield!` with a name or a number that only the run knows. An order such as `:acquire` is refused, and so are
+`@atomic object.field + value`, `@atomic max(object.field, value)`, `@atomicswap`, `@atomicreplace` and `@atomiconce`.
 
 ### The clock
 
@@ -2215,7 +2251,7 @@ end
   that does not fit gives the `MethodError` of `convert`. [An own method of `convert`](#an-own-method-of-convert) changes a value here too. A struct that can not change ends the run.
 - **A field that only Julia has,** such as `size` of an array, `hash` of a `DataType` or `body` of a `UnionAll`, ends the run. No `catch` takes these ends.
 - **A closure with a variable of this name** ends the run too, because the type of the use comes from the structs. A name that is a value finds [the variable](#the-variables-of-a-closure-as-its-fields).
-- **A `Task`** gives its `state`, `result` and `exception`, as when the compiler knows the type. A write into one of them ends the run.
+- **A `Task`** gives its `state`, `result`, `exception`, `storage` and `sticky`, as when the compiler knows the type. A write into one of the first three ends the run.
 - **A tuple** without names has no field with a name, so a use throws a `FieldError` with the type of the tuple, as in Julia. In `giulia run` and in an instance, it ends the run.
 - **A tuple with names** gives its part with this name, as in Julia, when the use has the type `Any` ([decision 252](../../design/architecture-decisions.md#252-a-use-of-the-type-any-takes-a-part-of-a-tuple-with-names)):
 
@@ -3051,7 +3087,14 @@ end
 | ``LIMIT is no scoped value`` | a `with` that names another constant |
 | ``write a task as `@async value` or as `@async begin … end`, …`` | an `@async` without a value or with two values, such as `@async x -1` |
 | ``a `$` before a value is not in the language; …`` | `@async show(\$x)`, where Julia copies the value into the task |
-| `` `@spawn` is not in the language yet; …`` | `@spawn value` and `Threads.@spawn value`; `@lock` gets a message with `lock(name) do` |
+| ``write a task as `Threads.@spawn value` or as `Threads.@spawn begin … end`, …`` | a `Threads.@spawn` without a value, with two values, or with a pool that is no symbol of the text |
+| ``write `ccall(:jl_set_task_tid, Cint, (Any, Cint), task, number)`; …`` | the call with other types or with another number of values |
+| `` `@lock` is not in the language yet; …`` | `@lock owned value`; the message has the form `lock(name) do` |
+| ``write `@atomic object.field`, …`` | an `@atomic` before another value, with an order, or with an update whose value is a call |
+| ``write `@atomic name::Type` as a field of a `mutable struct`, …`` | an atomic field in a `struct`, or one with a default value |
+| ``the field count of Item has an `@atomic` in its struct; …`` | `item.count = 1`, without the mark |
+| ``the field size of Item has no `@atomic` in its struct, …`` | `@atomic item.size` |
+| ``an `@atomic` field holds one number or one address, …`` | an atomic field whose type is a tuple or a struct that can not change |
 | ``write `Task(f)`, where `f` is a function without arguments, …`` | a `Task` of another value, or of a function that takes values |
 | ``write `schedule(task)`, …``, ``write `notify(condition)` or …`` | another number of values, or a keyword that Julia does not have there |
 | ``write `errormonitor(task)` ``, ``write `Base.isempty(condition)` ``, ``write `Base._wait2(task, waiter)` `` | another number of values, or a keyword |

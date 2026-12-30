@@ -2757,7 +2757,9 @@ function check_place_value!(checker::FunctionChecker, node::Node, place::Node, t
         place.target = 0
         object_type = get_checked_type(checker, place.children[1], find_value_type!(checker, place.children[1]))
         found = -1
-        if has_own_property(checker, NAME_SETPROPERTY, object_type)
+        if is_atomic(place)
+            find_value_type!(checker, place.children[2])
+        elseif has_own_property(checker, NAME_SETPROPERTY, object_type)
             found = find_given_type!(checker, node, type, part)
             if takes_new_value(checker, object_type, found)
                 if place.kind == NODE_FIELD
@@ -2795,6 +2797,8 @@ function check_place_value!(checker::FunctionChecker, node::Node, place::Node, t
         elseif field_type != 0 && struct_type == NAME_TASK && !is_written_task_field(get_text(names, place.name))
             add_check_error!(checker, node, combine_texts(["a program can only read the field ", get_text(names, place.name),
                 " of a Task; `schedule(task, exception; error = true)` ends its wait with an exception"]))
+        else
+            check_atomic_use!(checker, node, place, true)
         end
         if found == -1
             found = find_given_type!(checker, node, type, part)
@@ -4245,7 +4249,15 @@ end
 function find_field_type!(checker::FunctionChecker, node::Node)
     object = node.children[1]
     type = get_checked_type(checker, object, find_value_type!(checker, object))
-    if has_own_property(checker, NAME_GETPROPERTY, type)
+    if is_atomic_use(node)
+        # As in Julia, an own method of `getproperty` for the name of a field takes no order, so this use reads the field itself.
+        if is_atomic(node)
+            find_value_type!(checker, node.children[2])
+        end
+        field_type = find_field_of_type!(checker, node, type)
+        check_atomic_use!(checker, node, node, false)
+        return field_type
+    elseif has_own_property(checker, NAME_GETPROPERTY, type)
         change_to_property_call!(node, NAME_GETPROPERTY)
         return find_property_type!(checker, node, type, 0)
     elseif selects_property(checker, NAME_GETPROPERTY, type)
@@ -4253,6 +4265,25 @@ function find_field_type!(checker::FunctionChecker, node::Node)
         return find_open_property_type!(checker, node, type, 0)
     end
     return find_field_of_type!(checker, node, type)
+end
+
+# A field with an `@atomic` in its struct has one at each write, and another field has none at a read and at a write. A plain read of an atomic field is allowed, as in Julia. `place` is
+# the use of the field with its number in the struct. No check looks at an open use, whose struct only the run knows.
+function check_atomic_use!(checker::FunctionChecker, node::Node, place::Node, is_write::Bool)
+    if place.target == 0 || place.children[1].type == 0
+        return
+    end
+    type = find_field_struct(checker.program, place.children[1].type)
+    if type == 0 || is_atomic(place) == has_number(get_layout!(checker, type).atomic_fields, place.target)
+        return
+    end
+    names = checker.program.names
+    field = get_text(names, place.name)
+    if is_atomic(place)
+        add_check_error!(checker, node, combine_texts(["the field ", field, " of ", get_text(names, type), " has no `@atomic` in its struct, so no use of it has one"]))
+    elseif is_write
+        add_check_error!(checker, node, combine_texts(["the field ", field, " of ", get_text(names, type), " has an `@atomic` in its struct; write it as `@atomic object.", field, " = value`"]))
+    end
 end
 
 # The type of the field that a node names in a value of a type, which is 0 when the value has an error. An open use has only a name: the number of a field says

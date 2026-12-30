@@ -62,6 +62,8 @@ const ASYNC_FORM = "write a task as `@async value` or as `@async begin … end`,
 const LOCK_FORM = "`@lock` is not in the language yet; write `lock(name) do`, with the statements of the `@lock` in its block"
 const SYNC_FORM = "`@sync` is not in the language yet; keep the tasks in an array, and write `wait(task)` for each one"
 const SPAWN_FORM = "write a task as `Threads.@spawn value` or as `Threads.@spawn begin … end`, with one value or one block; the pool before it is `:default`, `:interactive` or `:samepool`"
+const ATOMIC_FORM = "write `@atomic object.field`, `@atomic object.field = value` or an update such as `@atomic object.field += value`; the value of an update is a variable or a literal, and an order such as `:acquire` is not in the language yet"
+const ATOMIC_FIELD_FORM = "write `@atomic name::Type` as a field of a `mutable struct`, without a default value"
 const TASK_THREAD_FORM = "write `ccall(:jl_set_task_tid, Cint, (Any, Cint), task, number)`; a program can call no other function of the inside of Julia"
 const DOLLAR_FORM = "a `\$` before a value is not in the language; for an `@async`, give the value a variable of its own before it"
 const PLACE_FORM = "only a variable, a field or an element can get a value, as `name = value`"
@@ -627,7 +629,7 @@ end
 # Whether a mark can stand before a value. It says nothing before a name, a literal, another mark, an `@async` and a line that says something about the method, such as a
 # `requires`.
 function can_follow_mark(text::String, value::Node)
-    if is_literal(value) || is_based_number(text, value) || has_mark(text, open_assignment(value)) ||
+    if is_literal(value) || is_based_number(text, value) || has_mark(text, open_assignment(value)) || is_atomic(open_assignment(value)) ||
        value.kind == NODE_CALL && (starts_task(value.name) || value.name == NAME_REQUIRES || value.name == NAME_PROVIDES || value.name == NAME_DECLARES || value.name == NAME_KEEPS)
         return false
     end
@@ -661,6 +663,47 @@ function parse_marked_value!(parser::Parser)::Node
         # Without its parentheses, the assignment is a statement, and it keeps the mark.
         value.children[1].first = start.first
     end
+    return value
+end
+
+# The read, the write or the update of a field with `@atomic` before it. The second child of the field is its order, and that of the old value of an update is a `NODE_ATOMIC`. An update
+# reads its value before the field in Julia, and here behind it. So this value is a variable or a literal, whose place in the order changes nothing.
+function parse_atomic!(parser::Parser)::Node
+    start = take_token!(parser)
+    name = take_token!(parser)
+    next = parser.tokens[parser.place]
+    is_call = is_sign(next, NAME_LEFT_PARENTHESIS) && next.first == name.last + 1
+    value = make_node(NODE_NONE, 0, Node[])
+    if is_call
+        arguments = parse_arguments!(parser)
+        if length(arguments) == 1
+            value = arguments[1]
+        end
+    elseif next.first == name.last + 1
+        skip_statement!(parser)
+    else
+        value = parse_macro_value!(parser)
+    end
+    if value.kind == NODE_OTHER
+        return value
+    end
+    use = open_assignment(value)
+    place = use
+    if use.kind == NODE_ASSIGNMENT
+        place = use.children[1]
+    end
+    if place.kind != NODE_FIELD || length(place.children) != 1 || value.kind == NODE_ASSIGNMENT && is_call || has_written_type(use) || starts_with_macro(parser, use)
+        return finish_other(parser, start, ATOMIC_FORM)
+    elseif is_update(use)
+        added = use.children[2].children[2]
+        if !is_literal(added) && added.kind != NODE_NAME && !is_based_number(parser.text, added)
+            return finish_other(parser, start, ATOMIC_FORM)
+        end
+        push!(use.children[2].children[1].children, make_node(NODE_ATOMIC, 0, Node[]))
+    end
+    push!(place.children, make_node(NODE_SYMBOL, get_number!(parser.names, "sequentially_consistent"), Node[]))
+    use.first = start.first
+    value.first = start.first
     return value
 end
 
@@ -1657,9 +1700,14 @@ end
 
 # Whether the space before an operator ends a value in `[…]`. Julia reads `[a -b]` as two values, but `{T <:Item}` as one.
 function is_bracket_space(parser::Parser)
+    return parser.is_in_brackets && is_next_value_sign(parser)
+end
+
+# Whether an operator with a space before it and none behind it can start one more value.
+function is_next_value_sign(parser::Parser)
     token = parser.tokens[parser.place]
     # The last token of a text is no operator, so a token follows this one.
-    return parser.is_in_brackets && (is_prefix_operator(token.name) || token.name == NAME_COLON) && token.name != NAME_SUBTYPE && !is_adjacent(parser) &&
+    return (is_prefix_operator(token.name) || token.name == NAME_COLON) && token.name != NAME_SUBTYPE && !is_adjacent(parser) &&
            token.last + 1 == parser.tokens[parser.place + 1].first && parser.tokens[parser.place + 1].kind != TOKEN_NEW_LINE
 end
 
@@ -2302,7 +2350,7 @@ function has_task_thread_types(children::Vector{Node})
 end
 
 function is_c_integer(node::Node)
-    return node.kind == NODE_NAME && (node.name == NAME_CINT || node.name == NAME_INT32)
+    return node.kind == NODE_NAME && get_c_meaning(node.name) == NAME_INT32
 end
 
 # Read `(:name, LIBRARY)`, or `:jl_set_task_tid`. Return the name of the C function, or 0 when the form is another one.
@@ -2719,6 +2767,8 @@ function parse_macro_call!(parser::Parser)::Node
             return finish_other(parser, start, ASYNC_IN_INDEX)
         end
         return task
+    elseif text == "atomic"
+        return parse_atomic!(parser)
     elseif text == "inline" || text == "inbounds"
         return parse_marked_value!(parser)
     elseif text == "nospecialize"
@@ -2812,7 +2862,9 @@ function parse_pool!(parser::Parser)::Node
     word = parser.tokens[place + 1]
     if is_sign(first, NAME_COLON) && word.kind == TOKEN_NAME && word.first == first.last + 1 && is_pool_name(get_text(parser.names, word.name))
         parser.place = place + 2
-        if parser.tokens[place + 2].first > word.last + 1 && has_other_value(parser, false)
+        next = parser.tokens[place + 2]
+        # As in a list, a sign can start the value, as in `Threads.@spawn :default -count` and `Threads.@spawn :default :size`.
+        if next.first > word.last + 1 && (next.kind == TOKEN_SIGN && is_next_value_sign(parser) || has_other_value(parser, false))
             return Node(NODE_SYMBOL, word.name, Node[], first.first, word.last, first.line, 0, 0, 0)
         end
         parser.place = place
@@ -3745,10 +3797,36 @@ function parse_struct_part!(parser::Parser)::Node
         return parse_method!(parser)
     end
     start = get_token(parser)
+    if get_macro_word_at(parser, parser.place) == "atomic"
+        return parse_atomic_field!(parser)
+    end
     field = parse_statement!(parser)
     if field.kind != NODE_OTHER && has_mark(parser.text, field)
         return finish_other(parser, start, MARK_FORM)
     end
+    return field
+end
+
+# A field with `@atomic` before it, as in `@atomic count::Int`.
+function parse_atomic_field!(parser::Parser)::Node
+    start = take_token!(parser)
+    name = take_token!(parser)
+    next = parser.tokens[parser.place]
+    if is_statement_end(next) || next.first == name.last + 1
+        skip_statement!(parser)
+        return finish_other(parser, start, ATOMIC_FIELD_FORM)
+    end
+    field = parse_statement!(parser)
+    if field.kind == NODE_NAME
+        field = make_any_name(field)
+    elseif field.kind == NODE_OTHER
+        return field
+    end
+    if field.kind != NODE_TYPED_NAME || field.name == 0 || length(field.children) != 1
+        return finish_other(parser, start, ATOMIC_FIELD_FORM)
+    end
+    push!(field.children, make_node(NODE_ATOMIC, 0, Node[]))
+    field.first = start.first
     return field
 end
 

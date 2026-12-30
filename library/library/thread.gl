@@ -47,7 +47,7 @@ mutable struct Atomic{T}
     value::T
 
     function Atomic{T}() where {T}
-        return new(zero(T))
+        return new(convert(T, 0))
     end
 
     function Atomic{T}(value) where {T}
@@ -98,12 +98,6 @@ end
 function atomic_and!(atomic::Atomic{T}, value)::T where {T}
     before = atomic.value
     atomic.value = (before & value)::T
-    return before
-end
-
-function atomic_nand!(atomic::Atomic{T}, value)::T where {T}
-    before = atomic.value
-    atomic.value = (~(before & value))::T
     return before
 end
 

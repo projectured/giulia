@@ -168,10 +168,11 @@ function write_long_form(expression::Expr)
         return write_long_form(args[3])
     end
     head === :macrocall && args[1] === Symbol("@simd") && return write_long_form(find_simd_loop(args))
-    head in (:(=), keys(UPDATES)...) && check(!is_marked_value(args[1]))
+    is_atomic_use(expression) && return write_atomic_form(expression)
+    head in (:(=), keys(UPDATES)...) && check(!is_marked_value(args[1]) && !is_atomic_use(args[1]))
     (head in (:->, :function) || is_short_method(expression)) && check(!has_marked_argument(args[1]))
     # Behind a mark, `x = 1` is an assignment, and no value of a call or of a tuple.
-    head in (:call, :tuple, :parameters) && check(!any(part -> is_marked_value(part) && Meta.isexpr(part.args[3], (:(=), keys(UPDATES)...)), args))
+    head in (:call, :tuple, :parameters) && check(!any(part -> (is_marked_value(part) || is_atomic_use(part)) && Meta.isexpr(part.args[3], (:(=), keys(UPDATES)...)), args))
     head === :comparison && return write_long_chain(args)
     # `let x += 1` and `local x += 1` make no variable.
     head in (:let, :local) && check(!any(part -> Meta.isexpr(part, keys(UPDATES)), Meta.isexpr(args[1], :block) ? args[1].args : args))
@@ -192,6 +193,25 @@ function write_long_form(expression::Expr)
     # The object of a field runs before the value, and that of an element after it.
     new_place, old_value = Meta.isexpr(place, :.) ? (first_place, second_place) : (second_place, first_place)
     return Expr(:(=), new_place, Expr(:call, UPDATES[head], old_value, value))
+end
+
+is_atomic_use(value) = Meta.isexpr(value, :macrocall, 3) && value.args[1] === Symbol("@atomic")
+
+"""
+The field, its read or its write behind an `@atomic`. `Expr(:atomic_field, field)` is a field of a struct, `Expr(:atomic, place)` is a use, and `Expr(:updated, place)` is the old value of an
+update. The new value of an update is a variable or a literal.
+"""
+function write_atomic_form(expression)
+    use = expression.args[3]
+    (use isa Symbol || Meta.isexpr(use, :(::), 2)) && return Expr(:atomic_field, write_long_form(use))
+    is_update = Meta.isexpr(use, keys(UPDATES))
+    place = is_update || Meta.isexpr(use, :(=)) ? use.args[1] : use
+    check(Meta.isexpr(place, :., 2) && place.args[2] isa QuoteNode && (!is_update || use.args[2] isa Symbol && use.args[2] !== :end || is_literal(use.args[2]) || use.args[2] isa Unsigned))
+    long = write_long_form(use)
+    use === place && return Expr(:atomic, long)
+    place, value = long.args
+    is_update && (value = Expr(:call, value.args[1], Expr(:updated, value.args[2]), value.args[3]))
+    return Expr(:(=), Expr(:atomic, place), value)
 end
 
 """
@@ -351,6 +371,7 @@ function describe_definition(expression; has_values = false)
     (; head, args) = expression
     if head === :struct
         name, parameters = describe_head(args[2])
+        check(args[1] || !any(part -> Meta.isexpr(part, :atomic_field), get_parts(args[3])))
         return join_parts(args[1] ? "mutable" : "struct", name..., map(describe_struct_part, get_parts(args[3]))..., parameters...)
     elseif head === :abstract
         name, parameters = describe_head(only(args))
@@ -625,7 +646,11 @@ function describe_keyword_argument(expression)
 end
 
 "A field with its type. Julia refuses a field without a name."
-describe_field(expression) = (check(!Meta.isexpr(expression, :(::), 1)); describe_typed_name(expression))
+function describe_field(expression)
+    Meta.isexpr(expression, :atomic_field) && return join_parts(describe_typed_parts(only(expression.args))..., "@atomic")
+    check(!Meta.isexpr(expression, :(::), 1))
+    return describe_typed_name(expression)
+end
 
 "A name with its type. An argument without a name has the name `-`, and a name without a type has the type `Any`."
 describe_typed_name(expression) = join_parts(describe_typed_parts(expression)...)
@@ -770,7 +795,7 @@ function describe_statement(statement)
             check(!all(==('_'), string(name)))
             return join_parts("=", describe_variable(name), describe_value(args[2]), describe_type(type))
         end
-        place = args[1] isa Symbol && is_unused_name(args[1]) ? string(args[1]) : describe_place(args[1])
+        place = args[1] isa Symbol && is_unused_name(args[1]) ? string(args[1]) : Meta.isexpr(args[1], :atomic) ? describe_value(args[1]) : describe_place(args[1])
         return join_parts("=", place, describe_value(args[2]))
     elseif head === :block
         return IS_IN_CODE[] ? describe_code_part(statement) : describe_block(statement)
@@ -1041,6 +1066,11 @@ function describe_value(value)
     elseif head === :.
         check(length(args) == 2 && args[2] isa QuoteNode && args[2].value isa Symbol && is_name(args[2].value))
         return join_parts(".", describe_value(args[1]), args[2].value)
+    elseif head in (:atomic, :updated)
+        # The order stands behind the object. The old value of an update has none, because its read is a part of the write.
+        object, name = only(args).args
+        check(is_name(name.value))
+        return join_parts(".", describe_value(object), head === :atomic ? ":sequentially_consistent" : "@atomic", name.value)
     elseif head === :ref
         # Only the program says whether the name in `name[]` is a type or a variable.
         length(args) == 1 && (args[1] isa Symbol || Meta.isexpr(args[1], :curly) || is_condition_type(args[1]) || is_named_tuple_type(args[1])) && return join_parts("empty", describe_type(args[1]))
@@ -1352,6 +1382,7 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_FUNCTION && return join_parts("function", Compiler.get_method_name(names, node.name), parts...)
     kind == Compiler.NODE_NOINLINE && return "@noinline"
     kind == Compiler.NODE_MACRO && return "@"
+    kind == Compiler.NODE_ATOMIC && return "@atomic"
     kind == Compiler.NODE_MACRO_CALL && return join_parts(name, parts...)
     if kind == Compiler.NODE_QUOTE
         # The names of the values are `$11`, `$12` and so on, and `$210` for the tenth one.

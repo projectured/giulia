@@ -16,6 +16,7 @@ mutable struct Layout
     field_types::Vector{Int}
     fields_type::String                      # the type of LLVM for the fields, in the order of the memory
     last_fields::Vector{Int}                 # the numbers of the fields that stand behind the others in memory (`list_last_fields`)
+    atomic_fields::Vector{Int}               # the numbers of the fields with an `@atomic`
     has_data::Bool                           # whether a value has any byte
     is_abstract::Bool                        # the layout of an abstract type, of a set of restrictions, of a name for a type, of a scoped value or
                                              # of a computed constant, which only holds the errors
@@ -26,7 +27,7 @@ mutable struct Layout
 end
 
 function make_layout(is_mutable::Bool)
-    return Layout(Int[], String[], 0, is_mutable, Int[], Int[], "", Int[], is_mutable, false, false, false, false, 0)
+    return Layout(Int[], String[], 0, is_mutable, Int[], Int[], "", Int[], Int[], is_mutable, false, false, false, false, 0)
 end
 
 function is_layout_valid(layout::Layout)
@@ -145,8 +146,12 @@ function compute_layout(program::Program, name::Int)
             check_field_owner!(program, layout, field, name, shared_fields)
             push!(layout.field_names, field.name)
             push!(layout.field_types, field.children[1].name)
+            if is_atomic(field)
+                push!(layout.atomic_fields, length(layout.field_types))
+            end
             if !names_closure(names, field.children[1].name)
                 push!(types, add_field_type!(program, layout, field, field.children[1].name))
+                check_atomic_type!(program, layout, field, types[length(types)])
             elseif check_named_types!(program, layout, field, field.children[1].name)
                 add_closure_part!(program, layout, field.children[1].name)
             end
@@ -160,6 +165,14 @@ function compute_layout(program::Program, name::Int)
         layout.filled_count = count_filled_fields(program, tree, name)
     end
     return write_layout(program, layout)
+end
+
+# A field with an `@atomic` holds one number or one address, because the processor writes no more than 8 bytes in one step. `type` is the type of the field in LLVM.
+function check_atomic_type!(program::Program, layout::Layout, field::Node, type::String)
+    if is_atomic(field) && (starts_with(type, "{") || starts_with(type, "[") || type == "i128")
+        add_layout_error!(layout, field, combine_texts(["an `@atomic` field holds one number or one address, and a value of ", get_text(program.names, field.children[1].name),
+            " is no such value; use a `mutable struct`"]))
+    end
 end
 
 # The numbers of the fields of a struct that can change whose size depends on a type parameter. `Cell{Int}` has the order of `Cell`. The tree of `Cell` itself has an unknown type
@@ -568,6 +581,10 @@ function write_layout(program::Program, layout::Layout)
     for field in layout.last_fields
         append_number_field!(bytes, field)
     end
+    append_number_field!(bytes, length(layout.atomic_fields))
+    for field in layout.atomic_fields
+        append_number_field!(bytes, field)
+    end
     append_number_field!(bytes, length(layout.field_names))
     for index in 1:length(layout.field_names)
         append_name_field!(bytes, program, layout.field_names[index])
@@ -690,6 +707,9 @@ function read_layout_part!(reader::TextReader, program::Program)
     layout.filled_count = read_number_field!(reader)
     for index in 1:read_number_field!(reader)
         push!(layout.last_fields, read_number_field!(reader))
+    end
+    for index in 1:read_number_field!(reader)
+        push!(layout.atomic_fields, read_number_field!(reader))
     end
     count = read_number_field!(reader)
     for index in 1:count
