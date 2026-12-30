@@ -44,6 +44,9 @@ Each repair is one commit with a test that fails without it.
 - [x] The 20 rounds of the random comparisons that found the faults in the night: 19 have no difference. `forms` 202612300008 has 2, and the base has the same two: `compare --names` calls a definition changed that
   the full answer calls bound. It is not one of the ten faults.
 - [x] The rule of 362 against `Base.morespecific` of stock Julia: 1,164 pairs of a union and a type, all equal.
-- [ ] The near files of the eleven repairs together.
+- [x] The near files of the eleven repairs together: 21 files with the first ten, 5,419 checks, and the 10 files that the repair of fault 100 reaches, 4,268 checks. The comparisons `obstacles` with seeds 1 to 3 and
+  `histories` with seeds 1 and 2 have no difference.
+- [ ] The later commits of two other sessions: a correction of fault 374 (a method with a default value counts as one that never comes back only when each method that the call can select never comes back), and the
+  repair of fault 381, which the user approved on 2026-12-30, 10:46, "Land all and push". Each comes with its near files.
 - [ ] One seed on `main` with the branches before this land, all tests, and the exact measures against the record of `main`.
 - [ ] The number of the calls in the converted ProjecturEd and IDE that the repairs of 362 and 377 stop. A search in the text found none for 377.
