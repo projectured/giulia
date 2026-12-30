@@ -130,7 +130,7 @@ $ giulia versions main Base.isspace
 
 Each step has a land of its own, and it updates the documents of its part and [names-and-versions.md](../../documentation/design/names-and-versions.md), where the built part loses its mark "planned".
 
-- [ ] **Step 1: the probe, no change of the system. In work.** It answers four questions with the modules of ProjecturEd and its last 400 commits. It has 266 modules, and 201 of them have 2,265 links with `using`:
+- [x] **Step 1: the probe, no change of the system. Done on 2026-12-30.** It answers four questions with the modules of ProjecturEd and its last 400 commits. It has 266 modules, and 201 of them have 2,265 links with `using`:
   1. How often does an edit need a move of a link, because it uses a word that is new in another namespace? This is the largest risk of point I for an agent.
   2. How many rows and how much time do a word, a link and a version cost, for a load and for an edit?
   3. How often does a text of today show a small number, and for which of the reasons: two things with one name, a hidden name, a field, a deleted thing, a call of a macro?
