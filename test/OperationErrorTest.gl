@@ -119,18 +119,14 @@ function test_comparison_has_error_of_method_that_it_reaches()
     return true
 end
 
-function test_comparison_reaches_method_for_type_of_tuple()
+# The run compares the types in a tuple with those of an own method, so such a method refuses no call.
+function test_method_for_type_of_tuple_refuses_no_comparison()
     declares(outside_effect)
     server = make_test_server()
-    by_tuple = "only the run knows whether ==(Any, Any) fits ==(@NamedTuple{size::Int}, Color)"
     set_main(server, combine_texts([TREE_COMPARISON_PROGRAM, "function Base.:(==)(a::Color, b::Color)\n    return true\nend\n",
                                     "function Base.:(==)(a::@NamedTuple{size::Int}, b::Color)\n    return true\nend\n"]))
-    for call in ["hide(1) == hide(1)", "hide(1) != 1", "[1] == hide([1])", "hide(1) <= 2"]
-        check_call_message(server, call, by_tuple)
-    end
-    check_call_message(server, "call_two(==, 1, 1)", "== is no value here: a call selects ==(@NamedTuple{size::Int}, Color) by the types in a tuple")
-    check_call_message(server, "call_two(>=, 1, 1)", combine_texts([">= is no value here: ", by_tuple]))
-    for call in ["hide(1) < hide(2)", "Color(1) == hide(1)", "call_two(+, 1, 1)"]
+    for call in ["hide(1) == hide(1)", "hide(1) != 1", "[1] == hide([1])", "hide(1) <= 2", "call_two(==, 1, 1)", "call_two(>=, 1, 1)", "hide(1) < hide(2)", "Color(1) == hide(1)",
+                 "call_two(+, 1, 1)", "call_two(==, (size = 1,), Color(1))", "hide((size = 1,)) == hide(Color(1))"]
         check_call_message(server, call, "")
     end
     end_test_server(server)
