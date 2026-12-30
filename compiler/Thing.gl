@@ -675,7 +675,7 @@ function remove_links!(bound::BoundProgram, index::Int)
         # Another method can have the same types for a moment, while more than one thing changes.
         for other in list_thing_methods(bound, owner)
             method = load_thing!(bound, other)
-            if method.slot == thing.slot
+            if thing.slot != 0 && method.slot == thing.slot
                 set_definition!(bound.program, method.slot, get_definition_text(bound, other))
                 thing.slot = 0
             end
