@@ -343,6 +343,9 @@ If the sum is still more than 10 % slower, the work stops, and the owner decides
 - **`@view` belongs to other work.** It is a macro for each array, and not for matrices alone. The function `view(matrix, rows, columns)` is in the library.
 - **A view of rows and columns has the type `SubMatrix`,** where Julia writes `SubArray`. The struct `SubArray` of the library has one dimension.
 - **The printer keeps the name `Base.Array{T,2}`** in front of a method. It wrote `Matrix{T}(…)`, which the reader does not take, so the server could not store the constructors of the library. `main` does not have this fault: its reader refuses each method of `Array` with an error.
+- **`Array` has no default constructor,** also in a program without the library. Before this rule, `Matrix{Int}([1, 2], (1, 2))` made a matrix in such a program, and in Julia it is a `MethodError`. The general code of this constructor also had a stop and no method.
+  So the server could not load a commit that takes `library/matrix.gl` away: "a fault in the server: the index 0 is outside". An own struct does not reach this fault: eight forms of structs with type parameters compile on `main`.
+- **`Base.Matrix{T}(rows::Rows)` is no method yet.** The reader refuses it, and takes `Base.Array{T,2}(rows::Rows)`, which is the same method in Julia. DataFrames writes the first form.
 
 **A fault of `main` that the tests of this step found.** Fault 394: the compiler ends with an exception for an `IOContext` around an output whose type nobody knows.
 
