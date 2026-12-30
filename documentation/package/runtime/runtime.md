@@ -526,7 +526,9 @@ To give it only good code, let it follow a branch of its own, and merge into thi
 A program refuses an edit when `advance` has an error, when it is missing or gives another type, or when a struct in
 the state changed. It takes a new name of a struct or of a field, and prints the state with the names of its start. It stops when the command ends, when the server stops, or with exit code 1 when `make_state`
 breaks a limit. Ctrl-C ends it: at once between two steps, and in a step with an `InterruptException` in the function that runs. It then prints the line of this step and ends with the signal `SIGINT`,
-also when the step ended before the exception arrived. A program whose step takes the exception in a `catch` goes on.
+also when the step ended before the exception arrived. A program whose step takes the exception in a `catch` goes on. `SIGTERM` also ends the step, and no `catch`
+sees it. Then [the functions of `atexit`](tasks.md#the-end-by-sigterm) run. The step gives a line only when
+it ended before the check.
 
 The process maps a range of 64 GB of addresses for the code file, so it sees code that comes later. One program has
 0.12 MB of memory of its own, and 0.20 MB when the program has 10,000 functions.
@@ -576,7 +578,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Client.c](../../../runtime/Client.c) | sends a command and prints the answer |
 | [Help.c](../../../runtime/Help.c), [Help.txt](../../../runtime/Help.txt), [HelpBytes.S](../../../runtime/HelpBytes.S) | prints a page of the help; the text of all pages; the text inside the program |
 | [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types, of the fields and of the blocks of methods beside it |
-| [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit; takes the signal of Ctrl-C ([tasks.md](tasks.md#the-stop-by-a-person)) |
+| [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit; takes the signal of Ctrl-C ([tasks.md](tasks.md#the-stop-by-a-person)) and `SIGTERM` ([tasks.md](tasks.md#the-end-by-sigterm)) |
 | [WaitingCalls.c](../../../runtime/WaitingCalls.c) | the list of the calls that waited when a run ended, and that of the calls that wait at a sample |
 | [Samples.c](../../../runtime/Samples.c), [Samples.h](../../../runtime/Samples.h), [ProfileRun.c](../../../runtime/ProfileRun.c) | `giulia run-profile`: the samples of a run, and the runs of a function for its profile |
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |

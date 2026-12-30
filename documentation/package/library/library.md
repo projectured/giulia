@@ -1016,7 +1016,8 @@ end
 - **The function of the last `atexit` runs first.** They also run after an error, whose text comes before them, and after `exit`. [The document of the tasks](../runtime/tasks.md#the-functions-of-atexit) lists each end of a program.
 - **The exception of one of them** goes to `stderr`, and the others still run. Julia also writes the calls of the exception there.
 - **`exit(code)` runs no `catch` and no `finally`.** The code is 0 without a value, and the system takes its last 8 bits. An `exit` in a function of `atexit` changes the code.
-- **What differs from Julia:** a function of `atexit` takes no exit code as its argument, and it does not see the `ScopedValue` of the place of the `atexit`. After the signal `SIGTERM`, as the commands `kill` and `timeout` send it, Julia runs these functions, and here none runs.
+- **What differs from Julia:** a function of `atexit` takes no exit code as its argument, and it does not see the `ScopedValue` of the place of the `atexit`. After the signal `SIGTERM`, as the commands `kill` and `timeout` send it, these functions run, as in Julia. Julia also
+  prints a report with the calls to the standard error, and here nothing is printed. After the signal `SIGQUIT`, Julia runs these functions too, and here none runs.
 - **A test runs them at its end,** and its result is that of its own function. A test can call `exit` only when it declares `outside_effect`. It then stops with the reason `` `exit(1)` ended the run ``.
 
 ### Commands and programs
