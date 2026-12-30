@@ -157,7 +157,10 @@ function test_list_with_a_default_value_of_another_method()
     catch_text = "    try\n        call(Any[])\n    catch exception\n        return exception == ErrorException(\"small\")\n    end\n    return false\nend\n"
     maker = combine_texts(["struct Maker <: Function\n    size::Int\nend\n\nfunction (maker::Maker)(value::String, scale = 5)\n    error(\"stop\")\nend\n\n",
                            "function (maker::Maker)(value::String, scale::Int)\n    return scale\nend\n\n"])
+    draw = "function draw(text::String = \"a\", rest::String...)\n    return string(text, length(rest))\nend\n\nfunction draw(size::Real)\n    error(\"a size\")\nend\n\n"
+    draw_call = "function call(items::Vector{Any})\n    text = draw(items...)\n    return text\nend\n\n"
     return find_wrong_list_program([
+        combine_texts([draw, draw_call, "function test_call()\n    return call(Any[]) == \"a0\" && call(Any[\"b\", \"c\"]) == \"b1\"\nend\n"]),
         combine_texts([with_size, statement, "function test_call()\n    return call(Any[]) == 5 && call(Any[7]) == 5\nend\n"]),
         combine_texts([pick, "function pick(size::Int)\n    error(\"small\")\nend\n\n", statement, "function test_call()\n", catch_text]),
         combine_texts(["function pick(size = 5)\n    return size\nend\n\nfunction pick(size::Int)\n    error(\"small\")\nend\n\n", statement, "function test_call()\n    call(Any[\"a\"]) == 5 || return false\n", catch_text]),

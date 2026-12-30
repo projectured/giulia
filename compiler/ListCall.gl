@@ -263,7 +263,8 @@ function find_call_end(program::Program, slot::Int)::Int
     return found
 end
 
-# The methods that the call with all values in a slot `default f(Int)` can select. Only the check of this call knows the types of the default values.
+# The methods that the call with all values in a slot `default f(Int)` can select. Only the check of this call knows the types of the default values, and each one
+# fits the written type of its argument.
 function list_methods_of_default_values(program::Program, slot::Int)
     names = program.names
     call = get_general_slot(names, get_positional_slot(names, slot))
@@ -271,11 +272,7 @@ function list_methods_of_default_values(program::Program, slot::Int)
     if method == 0
         return Int[]
     end
-    count = length(get_slot_types(names, call))
-    types = copy_first_types(find_widest_types(program, method), count)
-    while length(types) < count_fixed_arguments(names, get_slot_types(names, method))
-        push!(types, NAME_ANY)
-    end
+    types = copy_first_types(find_widest_types(program, method), count_fixed_arguments(names, get_slot_types(names, method)))
     return find_possible_methods(program, get_slot!(names, find_method_name(program, call), types))
 end
 
