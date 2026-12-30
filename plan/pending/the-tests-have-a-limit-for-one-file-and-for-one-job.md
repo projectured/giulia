@@ -352,6 +352,9 @@ With the medians of these four entries, only `library` needs more than 10 minute
 are slow together: `proof:2/2 conditions exchange` needed 1.38, 1.32 and 1.28 times the usual seconds. So another division of the parts gives nothing. The slowest machine of each round decides when an entry ends. In
 `definition-versions`, the longest job of the test files needed 10.8 minutes and the mean one 6.7, and in the second round it was 12.5 against 9.1.
 
+**A branch gets the tests of GitHub before its land, and does not land.** On 2026-12-30, "Giulia macro" found that [land.sh](../../.github/land.sh) took each branch below `queue/` as an entry when its first parent was the newest `main`. So a green
+`queue/test-<name>` could land without the word of the owner. No branch landed in this way. The land command takes only the names with a number now, and [test-branch.sh](../../.github/test-branch.sh) pushes the merge for the tests alone.
+
 **Later, when the tests are written in Giulia.** The owner, on the same day: "Later when the tests are bootstrapped we can do only tests based on what changed and run the full tests after the land to detect incremental testing
 issues". So a land then runs only the tests that its change reaches, and all tests run on `main` after it. A test that is red only there shows a fault in the choice of the tests. This is no step of this plan. It changes the answer of the owner
 from the same morning that no test leaves the check before a land, so it needs a plan of its own.
