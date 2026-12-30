@@ -5223,7 +5223,7 @@ typedef struct {
     int64_t row_count;                  // in the last search before a run stops: the free pages in a row that the run needs, or 0
     int64_t row_first;                  // and the first page of the row that this search empties
     bool has_new_copy;                  // the process made a copy, or became one, after the last search, so any page can be shared
-    bool is_searched;                   // a search ended since the region was empty, so its pages have marks
+    bool is_searched;                   // a search, also one of an arena, ended since the region was empty, so its pages have marks
     int64_t live_values;                // the values that the last search marked
     int64_t thread_count;               // the largest number of the threads of a search (`set_search_threads`), or 0
     int64_t alone_size;                 // a search starts its helpers when one thread found more live bytes than this
@@ -6286,7 +6286,8 @@ void end_search_delay(void) {
 }
 
 // The most bytes that can live at a search which starts at the limit, before the search gives up. Only the first search of a run can give up: it comes
-// early, for the runs that go on with the smallest size. In a run with more live values, it would cost much and give almost nothing back.
+// early, for the runs that go on with the smallest size. In a run with more live values, it would cost much and give almost nothing back. After a search of an
+// arena, no search gives up: the marks say then where the values of the older pages start, and a search that gives up loses them.
 static int64_t get_most_live(void) {
     bool is_early = !memory.is_searched && !memory.given_limit && memory.limit < compute_search_size(LARGEST_SEARCH_SIZE / SEARCH_FACTOR);
     return is_early ? memory.limit / SEARCH_FACTOR : INT64_MAX;
@@ -6372,15 +6373,14 @@ static __attribute__((noinline)) bool search_pages(char **table, int64_t arena, 
     find_shared_pages();
     mark_values(table, most_live);
     if (search_threads[0].work_end > 0) {
+        clear_marks();                              // outside of a search, a new page has no marks
         for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].is_fixed = false;
         memory.limit = compute_search_size(LARGEST_SEARCH_SIZE / SEARCH_FACTOR);
         return false;
     }
     check_marks(table);
-    if (arena == COMMON_MEMORY) {
-        memory.is_searched = true;
-        free_lost_tasks(table);
-    }
+    memory.is_searched = true;
+    if (arena == COMMON_MEMORY) free_lost_tasks(table);
     empty_references(table);
     free_pages();
     if (empty_pages(table)) {

@@ -497,6 +497,116 @@ end
     end
 end
 
+# The first search of the common memory gives up when more than 2 MB live. Each program puts it into an arena, with the normal limits of a search.
+@testset "a search that gives up keeps the values of the arenas" begin
+    program = compile_program("""
+        mutable struct Small
+            number::Int
+        end
+        mutable struct Link
+            number::Int
+            next::Union{Link, Nothing}
+        end
+        mutable struct Pair2
+            first::Int
+            second::Int
+        end
+        mutable struct Node
+            item::Pair2
+            next::Union{Node, Nothing}
+        end
+        function make_garbage()
+            return length(Vector{Int}(undef, 60000))
+        end
+        # 80 MB of dead values in the common memory.
+        function fill_common(old::Vector{Small})
+            for number in 1:160
+                make_beside(make_garbage, old)
+            end
+        end
+        function make_links(count::Int)
+            last = nothing
+            for number in 1:count
+                last = Link(0, last)
+            end
+            return last
+        end
+        function count_links(link::Union{Link, Nothing})
+            count = 0
+            while link !== nothing
+                count = count + 1
+                link = link.next
+            end
+            return count
+        end
+        function make_nodes(count::Int)
+            last = nothing
+            for number in 1:count
+                last = Node(Pair2(number, number), last)
+            end
+            return last
+        end
+        function add_fields(item::Pair2)
+            return item.first + item.second
+        end
+        # The item of the node after `count` others. This node has another item then.
+        function take_item(node::Node, count::Int, other::Pair2)
+            for number in 1:count
+                node = node.next::Node
+            end
+            item = node.item
+            node.item = other
+            return item
+        end
+        function make_small_values(old::Vector{Small})
+            list = Small[]
+            for number in 1:300000
+                push!(list, Small(number))
+            end
+            fill_common(old)
+            for number in 1:20000
+                push!(list, Small(number))
+            end
+            return length(list)
+        end
+        function hold_links()
+            first = make_links(50001)
+            second = first.next
+            third = second.next
+            GC.gc()
+            return string(count_links(first), " ", count_links(second), " ", count_links(third))
+        end
+        # The second arena takes the pages of the first one, whose values had other places.
+        function run_next_arena(text::String)
+            old = Small[]
+            count = run_in_arena(() -> make_small_values(old))
+            return string(count, " ", run_in_arena(hold_links))
+        end
+        function hold_items(old::Vector{Small})
+            node = make_nodes(200000)::Node
+            search_arena()
+            fill_common(old)
+            make_links(5000)
+            other = Pair2(0, 0)
+            first, second, third = take_item(node, 100000, other), take_item(node, 150001, other), take_item(node, 190002, other)
+            GC.gc()
+            links = make_links(400000)
+            return string(add_fields(first), " ", add_fields(second), " ", add_fields(third), " ", count_links(links))
+        end
+        # A search of the arena comes before the one that gives up.
+        function run_after_search(text::String)
+            old = Small[]
+            return run_in_arena(() -> hold_items(old))
+        end
+        """; copy_limit = 0)
+    normal_limits = ("GIULIA_SEARCH_EACH" => nothing, "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => nothing)
+    for setting in (("GIULIA_CHECK_MEMORY" => nothing,), ("GIULIA_CHECK_MEMORY" => "1",), ("GIULIA_ARENAS" => "0",)),
+        (name, shown) in ("run_next_arena" => "320000 50001 50000 49999", "run_after_search" => "200000 99998 19996 400000")
+        # The first program ends the run process when the search finds an old mark, so each program has a process of its own.
+        @test (setting, name, withenv(() -> only(run_calls(program, [name => ""])).text, normal_limits..., setting...)) == (setting, name, shown)
+    end
+end
+
 @testset "only a program that calls `run_in_arena` has the checks of the writes" begin
     text = "mutable struct Item\n value::Any\nend\nfunction f(item::Item, other::Item)\n item.value = place_beside(item, other)\n return nothing\nend\nfunction g()\n return 1\nend\n"
     read_code_of(program) = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, "f(Item, Item)")).text

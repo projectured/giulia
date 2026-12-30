@@ -94,6 +94,35 @@ const ARENA_START = """
         end
         return total
     end
+    # A new item with `count` others behind it.
+    function make_chain(name::String, count::Int)
+        item = make_item(name)
+        for number in 1:count
+            next = make_item(make_name(name, number))
+            next.next = item
+            item = next
+        end
+        return item
+    end
+    function make_garbage()
+        return length(Vector{Int}(undef, 60000))
+    end
+    # Dead values of 72 MB in the common memory, where the log lies. A search with the normal limits comes after 64 MB there. A run does this at most three times.
+    function fill_common(log::Vector{String})
+        count = 0
+        for line in log
+            if line == "filled"
+                count = count + 1
+            end
+        end
+        if count < 3
+            push!(log, "filled")
+            for number in 1:150
+                make_beside(make_garbage, log)
+            end
+        end
+        return nothing
+    end
     """
 
 # At the safety level 2, each value of these types waits for a check after a write. The conditions always hold, so the program gives the results of stock Julia.
@@ -107,6 +136,7 @@ mutable struct ArenaGenerator
     function_count::Int                      # the functions that the text can call: f1 to this number
     call_count::Int                          # the calls that the function can still hold
     task_count::Int                          # the tasks that the function can still hold
+    fill_count::Int                          # the steps with a search that gives up that the program can still hold
     place::Int                               # gives each line of the log and each variable a number of its own
 end
 
@@ -155,8 +185,26 @@ function make_arena_statements(generator, names, depth; can_wait = true)
         push!(names, variable)
     end
     for _ in 1:choose(generator, 1:(depth < 3 ? 6 : 4))
-        kind = choose(generator, 1:47)
-        if kind <= 3
+        kind = choose(generator, 1:(generator.fill_count > 0 ? 56 : 47))
+        if kind > 47
+            # With the normal limits, the first search of the common memory comes in `waste`. It gives up, because the ballast has more than 2 MB. The search of `GC.gc()` goes to its end.
+            generator.fill_count -= 1
+            ballast, chain = "b$(make_place!(generator))", "i$(make_place!(generator))"
+            make_chain() = "make_chain($(make_arena_text(generator, names)), $(choose(generator, 1:40)))"
+            fill = ["$ballast = Vector{Int}(undef, 300000)", "fill_common(log)", "waste(3000)", "push!(log, string(length($ballast)))"]
+            if kind < 53
+                # The pages of the first arena go to the second one, whose values lie at other places.
+                add_item!("run_in_arena() do\n$indent    $chain = $(make_chain())\n$(join("$indent    $line\n" for line in fill))$(indent)    return $(choose(generator, (chain, "get_next($chain)", name())))\n$(indent)end")
+                next = [chain; ["$chain$letter" for letter in 'a':'e']]
+                add_item!("run_in_arena() do\n$indent    $chain = $(make_chain())\n$(join("$indent    $(next[index]) = get_next($(next[index - 1]))\n" for index in 2:6))$(inside())$indent    GC.gc()\n" *
+                          "$indent    push!(log, string($(join(("show_item($item, 1)" for item in next), ", "))))\n$indent    return $(choose(generator, (next[3], next[6], name())))\n$(indent)end")
+            else
+                # A search of the arena can come before the search that gives up.
+                append!(lines, [choose(generator, (["search_arena()"], String[])); fill])
+                add_item!("run_in_arena() do\n$(make_block())$(indent)end")
+                push!(lines, "GC.gc()")
+            end
+        elseif kind <= 3
             add_item!(item())
         elseif kind <= 5
             push!(lines, "$(name()).name = $(make_arena_text(generator, names))")
@@ -264,9 +312,12 @@ function make_arena_statements(generator, names, depth; can_wait = true)
     return join("$indent$line\n" for line in lines)
 end
 
-"The text of a random program without the functions of `Text.gl`: 1 to 4 functions, and one function `run` that calls the last one inside and outside of an arena."
-function make_arena_program(random)
-    generator = ArenaGenerator(random, 0, 0, 0, 0)
+"""
+The text of a random program without the functions of `Text.gl`: 1 to 4 functions, and one function `run` that calls the last one inside and outside of an arena. With `gives_up`, it can have
+steps after which the first search of the common memory gives up.
+"""
+function make_arena_program(random; gives_up = false)
+    generator = ArenaGenerator(random, 0, 0, 0, gives_up ? 3 : 0, 0)
     functions = map(1:choose(generator, 1:4)) do index
         generator.call_count = generator.task_count = 2
         body = make_arena_statements(generator, ["x", "y"], 1)
@@ -300,20 +351,24 @@ function make_arena_program(random)
     return join([ARENA_START; choose(generator, ("", ARENA_CONDITIONS)); functions; run], "\n")
 end
 
+# The settings of a program with a search that gives up: with a setting of the tests, no search gives up.
+const NORMAL_LIMITS = ("GIULIA_SEARCH_EACH" => nothing, "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => nothing)
 const ARENA_TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS)
 # Each program runs with one of them. The first one is that of a usual run.
 const ARENA_CHOICES = (("GIULIA_SEARCH_EACH" => nothing, "GIULIA_MOVE_ALL" => nothing), ("GIULIA_CHECK_MEMORY" => "1",), ("GIULIA_CHECK_MEMORY" => "1", "GIULIA_SEARCH_EACH" => "1"), ("GIULIA_SEARCH_EACH" => "20",), ("GIULIA_SEARCH_EACH" => "100", "GIULIA_SEARCH_EACH_CHECKS" => "1"),
                        ("GIULIA_CHECK_MEMORY" => "1", "GIULIA_JOIN_EACH" => "1"), ("GIULIA_CHECK_MEMORY" => "1", "GIULIA_JOIN_EACH" => "3"), ("GIULIA_CHECK_MEMORY" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_SEARCH_EACH" => "50"),
                        ("GIULIA_SEARCH_THREADS" => "3", "GIULIA_SEARCH_EACH" => "30"), ("GIULIA_ARENAS" => "0",))
 
-"Run `count` random programs with open arenas, and compare each call with stock Julia."
+"Run `count` random programs with open arenas, and compare each call with stock Julia. A quarter of them have steps with a search that gives up, and `fills` counts these steps."
 function compare_arena_programs(random, count)
-    calls = different = 0
+    calls = different = fills = 0
     for _ in 1:count
-        text = make_arena_program(random)
+        gives_up = rand(random, 1:4) == 1
+        text = make_arena_program(random; gives_up)
+        fills += length(collect(eachmatch(r"^ *fill_common\(log\)$"m, text)))
         program_calls = ["run" => argument for argument in ("", "a", "héllo")]
         settings = (; copy_limit = rand(random, (Compiler.COPY_LIMIT, 0)), safety_level = rand(random, 1:2))
-        choice = rand(random, ARENA_CHOICES)
+        choice = gives_up ? (NORMAL_LIMITS..., "GIULIA_CHECK_MEMORY" => rand(random, (nothing, "1"))) : rand(random, ARENA_CHOICES)
         differences = withenv(choice...) do
             find_differences(text, program_calls; known_text = TEXT_FUNCTIONS, known = ARENA_TEXT_MODULE, is_interpreted = true, time_limit = 2.0, settings...)
         end
@@ -321,5 +376,5 @@ function compare_arena_programs(random, count)
         different += length(differences)
         isempty(differences) || println("These calls differ with $settings and $choice: ", join(differences, '\n'), "\nin the program:\n$text\n")
     end
-    return (; calls, different)
+    return (; calls, different, fills)
 end

@@ -559,3 +559,23 @@ end
 - **What is safe:** only the answer of `explain` is wrong. Each normal run has the code of all its functions. The entry of a late function (`enter_late_call` in `runtime/Call.c`) keeps all registers and does
   not read the table.
 - **How it showed:** `test_end_of_process_of_commit()` stopped in its normal run, because the helper `change_tables` did not wait for a lock of the store. The traced run got no lock. The helper waits now.
+
+## 17. The load of one more commit
+
+The land of this plan with the arenas and the kept answers makes the row "`load` of one more commit, 10000 functions, instructions" 2.2 % larger in an exact run: 6,930 M in place of 6,780 M.
+
+**The cause is the moment of one search for free memory, and not more work.** The request makes three searches on both states. The second one leaves 7.1 MB in place of 2.6 MB, so the third one comes after 188 MB in place of
+64 MB, when 0.51 million values live in place of 0.18 million.
+
+| Measure | Before | With the land |
+| --- | --- | --- |
+| no search in the request | 6,709.8 M | 6,722.9 M (+0.2 %) |
+| an exact run | 6,780 M | 6,930 M (+2.2 %) |
+| an exact run, the second search 20 MB later | 6,905 M | |
+| normal use, where a request searches late | 6,710 M | 6,937 M (+3.4 %) |
+
+In normal use, a request searches after 512 MB in place of 1 GB. This load takes a number of bytes between the two, so it has one search in place of none. The owner accepted this row, up to 3.4 %, on 2026-12-30.
+
+**This work found a fault of the arenas.** A search that gives up left a part of its marks on the new pages, and took the marks of the pages that a search of an arena left. Then a later search ended the process or freed values that
+the program still used. The two rules are in [decision 162](../../documentation/design/architecture-decisions.md). The test "a search that gives up keeps the values of the arenas" in
+[ArenaTest.jl](../../test/ArenaTest.jl) has a program for each rule, and the random comparison `arenas` finds a break of each rule in 24 rounds: 9 rounds fail without the first one and 3 without the second one.

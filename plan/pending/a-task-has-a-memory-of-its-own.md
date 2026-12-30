@@ -1147,4 +1147,5 @@ copy of its result, 3 KB for a write that breaks the rule and for a join, 6 KB f
 - A number of a memory that C keeps while it takes memory can name a record that is free again. So C reads the number again.
 - A function that takes a new record joins the loose blocks before it makes the chains again.
 - An array must not grow in its place when its elements end where an open `make_beside` started.
+- A search that gives up clears its marks again, and no search gives up after a search of an arena. Outside of a search, a new page has no marks, and each other page has the marks of its values. With the settings of the tests, no search gives up, so a quarter of the programs has the normal limits.
 - The value of a broken condition can be a plain struct, whose bytes lie in the list of the values that wait and not in a page. When its exception leaves the block, each word of these bytes can name a value of the arena, and then the arena joins.

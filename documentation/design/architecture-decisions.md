@@ -4014,7 +4014,8 @@ new bytes. It then changes no value, and the next one starts when the run took 2
   without an edit needed 2 % more instructions with a first search after 64 MB, and 7 % more with a first search after 128 MB. With the search that gives up, it needs 0.1 % more.
 - **Why only before the first search that ends:** each search starts with a clear of the marks. After a search that ended, the marks say which values of the older pages were alive, so
   a search that gives up would lose this
-  ([decision 91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)).
+  ([decision 91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)). A search of an arena ends too, so it counts here. A search that gives up clears its own marks again,
+  because the next arena takes the pages of an arena that ended, and it does not clear the marks of a page that got its values after the last search.
 - **Why not less than 64 MB:** with at least 8 MB, small programs need 10 MB, and two programs of the measure are 14 to 20 % faster, because their pages stay in the cache of the processor. But three
   programs then need 3 to 13 % more instructions.
 - **A request of the server** has another limit ([decision 187](#187-a-request-of-the-server-searches-for-free-memory-late)).
@@ -4022,6 +4023,7 @@ new bytes. It then changes no value, and the next one starts when the run took 2
 - **Rejected:** a second early search at 128 MB, which gives up when more than 4 MB live. The compiler has many small values, and a search follows each of them, so
   the build then needed 3.5 % more instructions.
 - **Cost:** the marks of at most 2 MB of live values, one time for each run that takes more than 64 MB. The searches with a setting of the tests, `GC.gc()` and the search without a free page never give up.
+  After a search of an arena, the first search of the common memory goes to its end, also with more than 2 MB of live values.
 - **Shown by:** "the limit of a search follows the values that live" in [BuildTest.jl](../../test/BuildTest.jl), which counts the searches of three runs and checks their values.
 
 ## 163. The file `origins` in git says where a definition came from
