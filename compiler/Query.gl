@@ -297,20 +297,17 @@ end
 # definition says. Only the small code before the body of the method itself calls the body, and the text has no such call. A code that an edit left in the store is no caller.
 function note_caller!(callers::MethodCallers, bound::BoundProgram, caller::Int)
     program = bound.program
-    is_made = is_made_slot(program.names, caller)
     definition = caller
-    is_selecting = false
+    is_made = is_made_slot(program.names, caller)
     if is_made
         definition = find_made_method(program, caller)
-        is_selecting = has_selecting_call(program, callers.method, caller)
+        if definition == 0 && has_made_tree(program.names, caller) || has_selecting_call(program, callers.method, caller)
+            add_number!(callers.slots, caller)
+            return
+        end
     end
-    is_known = !is_selecting && has_number(callers.definitions, definition)
-    if is_known || is_made && !is_needed_slot(bound, caller)
-        return
-    end
-    if is_selecting || definition == 0 && has_made_tree(program.names, caller)
-        add_number!(callers.slots, caller)
-    elseif definition != 0 && (definition != callers.method || find_code_definition(program, caller) != 0)
+    if definition != 0 && !has_number(callers.definitions, definition) && (definition != callers.method || find_code_definition(program, caller) != 0) &&
+       (!is_made || is_needed_slot(bound, caller))
         push!(callers.definitions, definition)
     end
 end
@@ -320,7 +317,16 @@ function find_method_callers!(bound::BoundProgram, reached::ReachedLists, method
     callers = make_method_callers!(reached, method)
     place = 1
     while place <= length(callers.slots)
+        # The definitions come first: a code that the compiler makes from one of them says nothing new.
+        made = Int[]
         for caller in list_callers!(reached, callers.slots[place])
+            if is_made_slot(bound.program.names, caller)
+                push!(made, caller)
+            else
+                note_caller!(callers, bound, caller)
+            end
+        end
+        for caller in made
             note_caller!(callers, bound, caller)
         end
         place = place + 1

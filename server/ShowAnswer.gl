@@ -371,9 +371,13 @@ function is_needed_slot(bound::BoundProgram, slot::Int)
     end
     needed = program.store.needed_slots
     if needed.change_count != program.change_count
-        # Most codes with an error have a caller that names them. The search looks at each function of the program, so it starts only for another code.
-        if is_selected_in_run(bound, slot)
+        # Most codes with an error have a caller that names them, and no question reads the answers about a code that an edit left in the store. The search looks at each function of the
+        # program, so it starts only for another code, such as one that a function names only as its obstacle.
+        codes = list_unselected_codes(bound, slot)
+        if length(codes) == 0
             return true
+        elseif !has_other_reader(program, codes)
+            return false
         end
         needed.slots = find_needed_slots!(program)
         # The search can answer questions too, but it changes no answer that it read.
