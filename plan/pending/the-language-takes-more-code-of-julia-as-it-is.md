@@ -1170,7 +1170,17 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - [x] *Five functions for a server that answers through HTTP* (2026-12-30, branch `semaphore-and-flush`): `Semaphore`, `acquire`, `release`, `flush` for each `IO`, and `bytesavailable` of an `IOBuffer`. They are two of the 19 causes in the list of the HTTP package, which the owner approved as the limit of this work.
     - `Semaphore` stands on `LockedCondition`, as in Julia on `Threads.Condition`, so a waiting task gets its permit in the order of Julia. The random comparison `tasks` has it as one more kind of statement.
     - `flush` of an `IOContext` throws an exception. The library can not read the output inside, and a call that does nothing leaves a text for `stdout` in its buffer. A method in the compiler could reach it. That needs a new seed, and no program needs it yet.
-    - A range of two bytes, such as `UInt8('A'):UInt8('Z')`, is the third cause for the library. It gets a branch of its own, because another branch changes the same file.
+    - The third cause for the library is a range of two bytes, which the next point describes.
+  - [x] *A range of two bytes*, such as `UInt8('A'):UInt8('Z')` (2026-12-30, branch `byte-range`). It is one of the 19 causes in the list of the HTTP package, which the owner approved as the limit of this work.
+    - `UInt8` has methods of its own beside those of `Int32`. Methods for both types with `where {T<:Union{Int32,UInt8}, R<:AbstractUnitRange{T}}` stop each call whose types only the run knows, because their bodies use `T`.
+    - `item in range` compares with the two ends, for `Int32` too. Before, it went through all items.
+    - Julia takes the sum of a range from its ends, so `sum(0x02:0x04)` is an `Int`. The sum for each list gave a `UInt64`. The comparison of 180 calls with stock Julia found this case, and also that of `sum(x for x in 0x02:0x04)`.
+    - So `sum` of a unit range of `Int`, `Int32` or `UInt8` takes the start and the length, with the formula of Julia. `sum(1:n)` needs no loop now.
+    - `sort`, `unique`, `reverse`, `view` and a part of the range give an array, as for `Int32`. The guide has this difference already.
+  - [x] *`isodd` and `iseven` for each type of a whole number* (2026-12-30, branch `byte-range`, the owner said yes on the same day). Both took only an `Int`, so `any(isodd, bytes)` stopped with a `MethodError` in the run. One more method for each takes the other eight types, also `Bool`.
+    Its body uses no type parameter, so it also takes a value whose type only the run knows. A float is still an error, and Julia takes it. No program needs it yet.
+  - [x] *`eachline` of a connection, of the end of a pipe and of a `Pipe` in an instance* (2026-12-30, branch `byte-range`, the owner said yes on the same day). In a function that does not know the type of its stream, the loop needs a type such as `EachLine{TCPSocket}`. An instance makes no type that no text names, so the request stopped.
+    Each of the three types has a method of its own now, and its result names the type. `Process` has had one since step 4 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md).
   - *What the tests of the platform and the whole editor name as missing* (2026-12-27, two counts of the converter). The owner did not decide yet which of them the library gets:
 
     | Function | Tests of the platform that stop because of it, of 1,474 |

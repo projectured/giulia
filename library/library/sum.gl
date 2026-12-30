@@ -12,6 +12,22 @@ function sum₈₂₆₅(items::A; init::Union{Nothing,Number} = nothing)::Any w
     return add_part(identity, items, 1, length(items))
 end
 
+# The sum of a range comes from its start and its length, as in Julia. So a range of `UInt8` gives an `Int`, and not the `UInt64` of an array with these items. Half of the even one of
+# `count` and `count - 1` keeps the result exact when a product passes the limits of `Int`.
+function sum₈₂₆₅(range::R;
+                 init::Union{Nothing,Number} = nothing)::Any where {T<:Union{Int,Int32,UInt8},
+        R<:AbstractUnitRange{T}}
+    if init !== nothing
+        return add_to(identity, range, init)
+    end
+    count = length(range)
+    start = Int(first(range))
+    if iseven(count)
+        return count * start + (count - 1) * (count >> 1)
+    end
+    return count * start + count * ((count - 1) >> 1)
+end
+
 # The sum of the results of a function for the items.
 function sum₈₂₆₅(change::F, items::A; init::Union{Nothing,Number} = nothing)::Any where {F,
         A<:AbstractVector}

@@ -3210,7 +3210,7 @@ difference, and "no decision yet" stands where nobody accepted it.
 | In `a, b = items`, `a` keeps its old value when `iterate` throws at the second element or has none. | [A loop over a value of the program: `iterate`](#a-loop-over-a-value-of-the-program-iterate) | no decision yet |
 | `!test` is an `OppositeFunction`, whose result is a `Bool`. Julia has a `ComposedFunction`, which can also give a `missing`. | [Limits of today](#limits-of-today) | no decision yet |
 | `IOBuffer(bytes)` also shows a change of the length of `bytes`. | [An output](#an-output) | no decision yet |
-| `sort`, `unique` and a `view` of a range of floats, and `reverse` and a part of a range of `Int32`, give an array or a list. Julia gives a range. | [library.md, the ranges](../library/library.md#the-ranges) | no decision yet |
+| `sort`, `unique` and a `view` of a range of `Float64`, `Int32` or `UInt8`, and `reverse` and a part of a range of `Int32` or `UInt8`, give an array or a list. Julia gives a range. | [library.md, the ranges](../library/library.md#the-ranges) | no decision yet |
 | `prevpow` near the largest `Int` gives the right power. Julia gives a wrong one. | [library.md, the functions for collections, and `something`](../library/library.md#the-functions-for-collections-and-something) | no decision yet |
 | A search with a pattern has another result in nine cases. | [library.md, forms and results that differ from Julia](../library/library.md#forms-and-results-that-differ-from-julia) | [270](../../design/architecture-decisions.md#270-regular-expressions-have-an-own-engine-and-a-literal-has-machine-code-of-its-own) for the engine, no decision yet for the cases |
 | `addenv` keeps the order of the variables. | [library.md, commands and programs](../library/library.md#commands-and-programs) | no decision yet |
@@ -3323,7 +3323,7 @@ Each of them has a plan:
 - The sum of a list with 16 floats or more can differ from Julia in its last bits: Giulia always adds rows of 8 floats, and stock Julia has two orders, also on one computer.
 - `enumerate(items)` and `zip(items, others)` are only the lists of a `for`, and a `zip` takes only arrays and tuples behind its first list
   ([the count and the element](#the-count-and-the-element-and-two-lists-together)).
-- A range has items of the type `Int`, `Char`, `Int32` or `Float64`. `0x01:0x03` and `1:0x03` are errors of the edit. Julia has them.
+- A range has items of the type `Int`, `Char`, `Int32`, `UInt8` or `Float64`. `Int8(1):Int8(3)` and `1:0x03` are errors of the edit. Julia has them.
 - `1:2.5` and `1:2:7.5` are errors of the edit, and Julia has them. Write `1.0:2.5` and `1.0:2:7.5`: the start or the step says that the items are of the type `Float64`. The reason is a loop over `1:count`, where `count` has an open type. Such a
   range is a `UnitRange{Int}` here, so `items[place]` in the loop keeps the type of the items. With a method for `1:2.5`, `place` could be a `Float64`, and each such loop would lose its types. When `count` is a `Float64` in the run, the run ends with
   a reason, and no `catch` takes this end.
