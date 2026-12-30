@@ -1963,7 +1963,7 @@ end
   the same for the tasks that wait for the condition.
 - **The fields of a task** that a program reads are `state`, `result`, `exception`, `storage` and `sticky`. It writes the last two. `storage` has the value that `task_local_storage()` of
   [the library](../library/library.md#the-storage-of-a-task) uses. `sticky` is `false` for a task of `Threads.@spawn`, and `true` for each other one.
-- **`ccall(:jl_set_task_tid, Cint, (Any, Cint), task, number)`** gives a task that did not start to one thread. The first thread has the number 0 here, and 1 for `threadid()`. The answer is 1 when the thread exists, and else 0.
+- **`ccall(:jl_set_task_tid, Cint, (Any, Cint), task, number)`** gives a task that did not start to one thread. The first thread has the number 0 here, and 1 for `threadid()`. The answer is 1 when the thread exists, and else 0. `Int32` can stand in the place of `Cint`.
   It is the one function of the inside of Julia that a program can call, because Julia has no public function for it.
 - **What a new task gets:** the scoped values and the declarations that are active where the program makes it. It gets no `try`, no measure and no `throws` of its maker.
   So the task keeps the objects of these scoped values, also when its function does not read them.

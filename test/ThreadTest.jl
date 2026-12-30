@@ -285,6 +285,9 @@ const THREAD_TEXT = """
         first = ccall(:jl_set_task_tid, Cint, (Any, Cint), box.task, 0)
         second = ccall(:jl_set_task_tid, Cint, (Any, Cint), box.task, threadid())
         third = ccall(:jl_set_task_tid, Cint, (Any, Cint), box.task, Int32(0))
+        thread = threadid()
+        ccall(:jl_set_task_tid, Cint, (Any, Cint), box.task, thread - 1) == 1 || error("the task has no thread")
+        ccall(:jl_set_task_tid, Int32, (Any, Int32), box.task, thread - 1) == 1 || error("the task has no thread")
         schedule(box.task)
         return string(first, second, third, fetch(box.task)::Int, typeof(first))
     end
@@ -368,7 +371,7 @@ end
 @testset "the text of a `@spawn`" begin
     texts = ["y = @spawn g()" => "y = Threads.@spawn g()", "y = Threads.@spawn(:default, g())" => "y = Threads.@spawn :default g()", "y = Threads.@spawn(g()).state" => "y = (Threads.@spawn g()).state",
              "Threads.@spawn :samepool begin\n g()\nend" => "Threads.@spawn :samepool begin\n        g()\n    end", "Threads.@spawn begin\n a = 1\n g()\nend" => "Threads.@spawn begin\n        a = 1\n        g()\n    end",
-             "ccall(:jl_set_task_tid, Cint, (Any,Cint), task, 1+2)" => "ccall(:jl_set_task_tid, Cint, (Any, Cint), task, 1 + 2)"]
+             "ccall(:jl_set_task_tid, Cint, (Any, Int32), task, 1+2)" => "ccall(:jl_set_task_tid, Cint, (Any, Cint), task, 1 + 2)"]
     @test [(text, shown, format_text("function f(task)\n $text\n return\nend")) for (text, shown) in texts if format_text("function f(task)\n $text\n return\nend") != "function f(task)\n    $shown\n    return\nend\n"] == []
 end
 
@@ -468,6 +471,23 @@ const ATOMIC_FIELD_TEXT = """
         counter.count = 10
         return string(before, " ", counter.count, " ", getfield(counter, :reads))
     end
+    # A write and an update as a part of a value, in the order of Julia.
+    function run_values(text::String)
+        progress = make_progress(text)
+        steps = Int[]
+        note(count) = (push!(steps, count); count)
+        first = note(progress.count) + (@atomic progress.count += 2)
+        second = isempty(text) ? (@atomic progress.count = first + 1) : 0
+        third = note(progress.count) + (@atomic progress.item = let part = note(first)
+            part * 2
+        end)
+        change(factor) = (@atomic progress.count *= factor; @atomic progress.count)
+        fourth = change(3) + note(@atomic progress.count)
+        while (@atomic progress.count -= 5) > 0
+            push!(steps, progress.count)
+        end
+        return string(first, " ", second, " ", third, " ", fourth, " ", steps, " ", progress.item)
+    end
     # Only the run knows the struct of each item.
     function run_open(text::String)
         items = Any[make_progress(text), Counter(4, 0)]
@@ -483,7 +503,7 @@ const ATOMIC_FIELD_TEXT = """
 @testset "the fields with an `@atomic`" begin
     names = [String(m.captures[1]) for m in eachmatch(r"^function (run_\w+)\(text::String\)"m, ATOMIC_FIELD_TEXT)]
     calls = [name => argument for name in names for argument in ("", "a", "abc")]
-    @test length(names) == 7
+    @test length(names) == 8
     program_module = define_in_julia(ATOMIC_FIELD_TEXT)
     for settings in ((;), (; safety_level = 2), (; copy_limit = 0))
         results = run_calls(compile_program(STORAGE_LIBRARY * "\n" * ATOMIC_FIELD_TEXT; settings...), calls)

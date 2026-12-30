@@ -306,9 +306,9 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     @test compare_readers("function f(x)\n return $value\nend" for value in ("@spawn", "@spawn()", "@spawn x f(x)", "@spawn :other f(x)", "@spawn(x, f(x))", "@spawn(:default, x, x)", "Base.@spawn f(x)")) ==
           (; accepted = 0, rejected = 7, stricter = 0, different = 0)
     set_thread(types, values; result = "Cint") = "function f(x)\n return ccall(:jl_set_task_tid, $result, $types, $values)\nend"
-    @test compare_readers([set_thread("(Any, Cint)", "x, 0"), set_thread("(Any,Cint)", "x, y - 1")]) == (; accepted = 2, rejected = 0, stricter = 0, different = 0)
-    @test compare_readers([set_thread("(Any, Int)", "x, 0"), set_thread("(Any, Int32)", "x, 0"), set_thread("(Any, Cint)", "x"), set_thread("(Any, Cint)", "x, 0"; result = "Cvoid"), "function f(x)\n return ccall(:jl_threadid, Cint, ())\nend"]) ==
-          (; accepted = 0, rejected = 5, stricter = 0, different = 0)
+    @test compare_readers([set_thread("(Any, Cint)", "x, 0"), set_thread("(Any, Int32)", "x, y - 1"; result = "Int32")]) == (; accepted = 2, rejected = 0, stricter = 0, different = 0)
+    @test compare_readers([set_thread("(Any, Int)", "x, 0"), set_thread("(Any, Cint)", "x"), set_thread("(Any, Cint)", "x, 0"; result = "Cvoid"), "function f(x)\n return ccall(:jl_threadid, Cint, ())\nend"]) ==
+          (; accepted = 0, rejected = 4, stricter = 0, different = 0)
     # A field with an `@atomic`, its read, its write and its update.
     fields = ["@atomic x::Int", "@atomic x", "\"a\"\n @atomic x::Vector{T}", "@atomic x::Int\n y::Int\n @atomic z::T"]
     @test compare_readers("mutable struct A{T}\n $field\nend" for field in fields) == (; accepted = 4, rejected = 0, stricter = 0, different = 0)

@@ -73,6 +73,7 @@ stand two times in the tree. A `break` that ends more than one loop has their co
 
 - It has no numbers of lines.
 - A symbol such as `:size` is `Code(:quote, Any[:size])`, as in `parse_code`.
+- `ccall(:jl_set_task_tid, …)` has the type `Cint`, also when the text has its other name `Int32`.
 - The name of a macro is a symbol, such as `Symbol("@cmd")` for a command and `Symbol("@doc")` for a text above a definition. Julia has a `GlobalRef` there.
 - The [comments](#comments) are in the tree, and also the [statements that are not in the language](#statements-that-are-not-in-the-language).
 

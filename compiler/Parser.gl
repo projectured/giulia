@@ -2326,7 +2326,7 @@ function parse_c_call!(parser::Parser, start::Token)::Node
     parser.parentheses = parser.parentheses - 1
     parser.is_in_brackets = was_in_brackets
     if names_task_thread(children)
-        if is_complete && has_task_thread_types(parser, children)
+        if is_complete && has_task_thread_types(children)
             return finish_node(parser, start, NODE_CALL, NAME_SET_TASK_THREAD, [children[4], children[5]])
         end
         return finish_other(parser, start, TASK_THREAD_FORM)
@@ -2341,13 +2341,12 @@ function names_task_thread(children::Vector{Node})
     return length(children) > 0 && children[1].kind == NODE_NONE
 end
 
-# Whether the parts of such a call have the types of the function: the result `Cint`, and the values `Any` and `Cint`.
-function has_task_thread_types(parser::Parser, children::Vector{Node})
+# Whether the parts of such a call have the types of the function: the result `Cint`, and the values `Any` and `Cint`. `Int32` is another name of `Cint`.
+function has_task_thread_types(children::Vector{Node})
     if length(children) != 5 || length(children[3].children) != 2
         return false
     end
-    integer = get_number!(parser.names, "Cint")
-    return children[2].name == integer && children[3].children[1].name == NAME_ANY && children[3].children[2].name == integer
+    return get_c_meaning(children[2].name) == NAME_INT32 && children[3].children[1].name == NAME_ANY && get_c_meaning(children[3].children[2].name) == NAME_INT32
 end
 
 # Read `(:name, LIBRARY)`, or `:jl_set_task_tid`. Return the name of the C function, or 0 when the form is another one.

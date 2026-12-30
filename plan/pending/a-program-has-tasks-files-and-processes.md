@@ -2188,9 +2188,12 @@ compiler can give it the field `storage`. So the storage needs a new seed, as `s
 
 The number is fixed. Each part ends with green tests, the documents up to date and one commit. Each start and each land needs the word of the owner. The parts 2 to 8 wait until the open arenas and two more branches are on `main`, which part 2 names.
 
-- [ ] **Part 1: the names, with one thread.** `task_local_storage`, `Threads.@spawn` as a task of the one thread, `threadid`, `nthreads`, `threadpool`, `threadpooltids`, `sticky` and the two functions of [the given thread](#a-task-on-one-given-thread), `Threads.Atomic`, and `@atomic`.
+- [x] **Part 1: the names, with one thread.** *Built on 2026-12-30 on the branch `task-storage`; it is not on `main` yet, and its seed is not made.* `task_local_storage`, `Threads.@spawn` as a task of the one thread, `threadid`, `nthreads`, `threadpool`, `threadpooltids`, `sticky` and the two functions of [the given thread](#a-task-on-one-given-thread), `Threads.Atomic`, and `@atomic`.
   All answers are those of Julia with `--threads=1,0`. **The owner ordered it on 2026-12-30.** It waits for no other branch, and it comes in one land with one new seed.
   *What it has of `@atomic`:* the field, the read, the write and an update such as `+=`, which are the forms of the editor. `@atomic max(object.field, value)`, `@atomicswap`, `@atomicreplace`, `@atomiconce` and the words for the order come with part 4, where a lock needs them.
+  *An update is a form of its own in the tree.* `@atomic object.field += 1` and `@atomic object.field = @atomic(object.field) + 1` do the same with one thread, and not with two: another task can write between the read and the write of the second one. So a later part can
+  make one step of the update, and no saved program must change.
+  *The call for a given thread* takes `Cint` and `Int32`, because the converter writes the second name.
   *The names* stand without `Threads.` before them, as `threadid()` and `Atomic{Int}(0)`, until [the namespaces](a-name-belongs-to-a-namespace.md) come. Only `Threads.@spawn` has it.
   *What it brings:* the converter of the editor writes functions of its own today, because these names are missing. 3 of them put a task on a given thread, and 8 are there only because Giulia has no storage of a task. All 11 go away, and so do the rule that makes
   `@async` from `@spawn` (`has_one_thread`) and the converter's own form of `Threads.Atomic`.
