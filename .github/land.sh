@@ -5,6 +5,8 @@
 # GitHub tests each entry, and `main` moves forward to an entry when it and all entries before it are green. So nothing else holds the state of the
 # queue, and the script of any entry can land the entries before its own. The testing guide describes the queue.
 #
+# The first job that does not pass ends the run of the entry and this command, which prints the failure. The run of an entry that leaves the queue ends too.
+#
 # `--compare` names the short random comparisons that GitHub also runs. `--pause <seconds>` is the time between two looks, and `--patience <seconds>`
 # the time in which GitHub must give a result. The exit code is 0 after the land, 1 when the tests did not pass, 2 when the branch can not
 # enter the queue, and 3 when GitHub gave no result.
@@ -39,17 +41,17 @@ exec 9> "$(git rev-parse --git-common-dir)/land.lock"
 
 # Reads `main`, the entries and their results, and fails without an answer of GitHub, such as in a gap of the network. An entry without a result for
 # too long counts as red, because its script can be gone.
-declare -A results places
+declare -A results runs
 read_queue() {
   git fetch -q --prune origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/queue/*:refs/remotes/origin/queue/*' || return 1
-  local list commit result
-  list=$(gh run list --workflow tests.yml --limit 100 --json headSha,status,conclusion \
-           --jq '.[] | "\(.headSha) \(if .status != "completed" then "waiting" elif .conclusion == "success" then "green" else "red" end)"') || return 1
-  results=()
-  while read -r commit result; do
+  local list commit result run
+  list=$(gh run list --workflow tests.yml --limit 100 --json headSha,status,conclusion,databaseId \
+           --jq '.[] | "\(.headSha) \(if .status != "completed" then "waiting" elif .conclusion == "success" then "green" else "red" end) \(.databaseId)"') || return 1
+  results=() runs=()
+  while read -r commit result run; do
     [ -n "$commit" ] || continue
     # A commit can have more than one run, and one green run is enough.
-    [ "${results[$commit]-}" = green ] || results[$commit]=$result
+    [ "${results[$commit]-}" = green ] || results[$commit]=$result runs[$commit]=$run
   done <<< "$list"
 }
 
@@ -58,6 +60,13 @@ get_result() {
   if [ "$result" = waiting ] && (( $(date +%s) - $(git log -1 --format=%ct "$1") > patience )); then result=late; fi
   echo "$result"
 }
+
+has_red_job() {
+  [ "$(gh api "repos/{owner}/{repo}/actions/runs/${runs[$1]}/jobs?per_page=100" --jq 'any(.jobs[]; .conclusion == "failure" or .conclusion == "timed_out")')" = true ]
+}
+
+# Ends the run of an entry that left the queue, so its machines are free.
+stop_run() { [ -z "${runs[$1]-}" ] || gh run cancel "${runs[$1]}" > /dev/null 2>&1 || true; }
 
 # Follows the entries from `main`: `chain` has their commits, and `green` the last commit before the first one that is not green. A red
 # entry ends the chain, so the next entry gets the parent of the red one.
@@ -153,17 +162,28 @@ while true; do
     (( $(date +%s) - $(git log -1 --format=%ct "$commit") <= patience )) || fail 3 "GitHub gives no answer, and $entry stays in the queue"
     continue
   fi
+  # A red job decides the result before the end of the run.
+  if [ "${results[$commit]-}" = waiting ] && has_red_job "$commit"; then results[$commit]=red; fi
   find_chain
   land_green_entries
   if git merge-base --is-ancestor "$commit" origin/main; then echo "main is $(git rev-parse origin/main)"; exit 0; fi
   if ! is_in_chain "$commit"; then
     result=$(get_result "$commit") parent=$(git rev-parse "$commit^1")
+    before=
+    if is_in_chain "$parent" && [ "$parent" != "$green" ]; then before=$(name_entry "$parent"); fi
     remove_entry "$entry"
-    # The entries before this one are on `main`, or they are green, so the fault is in this branch.
-    if [ "$parent" = "$green" ] || [ "$parent" = "$(git rev-parse origin/main)" ]; then
-      [ "$result" != late ] || fail 3 "GitHub gave no result for $entry in $patience s"
-      if [ "$result" = red ]; then echo "the tests of $entry did not pass"; show_failure "$commit"; exit 1; fi
+    # The entries before this one are on `main`, or they are green, so the fault is in this branch. An entry before it without a result began earlier, so its test files probably passed.
+    if [ -n "$before" ] || [ "$parent" = "$green" ] || [ "$parent" = "$(git rev-parse origin/main)" ]; then
+      if [ "$result" = red ]; then
+        echo "the tests of $entry did not pass"
+        [ -z "$before" ] || echo "$before before it has no result yet. When it does not pass, the fault can be there: then start this command again"
+        show_failure "$commit"
+        stop_run "$commit"
+        exit 1
+      fi
+      [ -n "$before" ] || [ "$result" != late ] || fail 3 "GitHub gave no result for $entry in $patience s"
     fi
+    stop_run "$commit"
     check_commits_of_others
     echo "an entry before $entry left the queue, or main moved, so $branch enters again"
     add_entry
