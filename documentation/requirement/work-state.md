@@ -101,6 +101,7 @@ The owner wants a more complete executable of ProjecturEd first, with the assist
 - **A type as a function,** `type(value)` for a type that only the run knows: step 4.5 of
   [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). 31 replacements of the converter exist only for it.
 - **The repairs of the other open faults** below. None starts without a word.
+- **A near name for each missing name** in a message: a function, a struct or a field, such as `width` for `widht`. No message has one today, and the store has no list of all names.
 - **56 test sets of ProjecturEd** ask Julia how many bytes a call takes, how large a value is, or which methods a function has. Giulia has no answer for these questions yet. The proposal starts with the count of the bytes.
 - **The limits of the tests that hold the whole compiler.** With the search for free memory of today, the four files need 2,766 to 2,938 MB. So their limits of 5,000 and 4,500 MB can go back to the common 3,500 MB, when a run with the `main` of today gives the same numbers.
 - **The speedup for real commits:** row 5 of [the numbers in the roadmap](../../plan/pending/the-roadmap.md#72-the-numbers-come-next). It starts when the whole program and its tests run in Giulia.
@@ -190,6 +191,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 357, 370 | after a start by its memory limit, `uses` of the server in Julia misses a caller of a struct with an error. The two servers name other callers of a method with an error. | the random comparisons of a night |
 | 371, 373 | the reader takes `[f()do end for x in c]`, and Julia refuses it. Two rare control characters in a text get one note more after a print. | the random comparison `reader` |
 | 180, 196 | the lists of the open uses and of the callers are not exact after an edit | the random comparison `servers` |
+| 398 | after a run stopped at an open call, the list of the waiting calls misses a function that gives the result of the run process directly, such as `add_open(item, other) = item + other`. The result of each program is right. | a program of 3 lines from "Giulia macro" |
 | 182 | `set` shows no error for five forms that are missing, and the run stops there | |
 | 202 | an exact code of a method has an error that the method does not have | |
 | 211, 212 | `uses` leaves out a use of a field, and the caller of a condition | the random comparisons of a night |
