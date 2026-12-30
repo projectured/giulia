@@ -136,16 +136,21 @@ function is_program_function(names::TextTable, slot::Int)
     return !is_closure_slot(names, slot) && !is_request_method(names, slot)
 end
 
-# The slots that the functions of some answers reach, for a search that comes to the same answers many times: the callers of each method with one name read the methods of
-# this name. An answer can get another number after a write, so the lists live only as long as the search.
+# What a search for the callers of some methods knows. The callers of each method with one name read the same questions about this name, so the search goes over them once for each name and
+# writes down what they call. An answer can get another number after a write, so the lists live only as long as the search.
 struct ReachedLists
     program::Program
     places::NumberMap                        # the place of an answer in `lists`, or 0
-    lists::Vector{Vector{Int}}
+    lists::Vector{Vector{Int}}               # the slots that the function of an answer reaches
+    known_names::NumberMap                   # has a name, plus 1, when `callers` and `made_slots` have what the readers of its questions call
+    callers::SlotLists                       # for each slot of a known name, the functions that call it; one can be there more than once
+    made_slots::SlotLists                    # for each method of a known name, the slots that the compiler makes from it and that a function calls
+    called_names::NumberMap                  # for a slot, the name that `find_called_name` gives, plus 1
+    made_methods::NumberMap                  # for a slot, the method that the compiler makes it from, plus 1
 end
 
 function make_reached_lists(program::Program)
-    return ReachedLists(program, make_number_map(), Vector{Int}[])
+    return ReachedLists(program, make_number_map(), Vector{Int}[], make_number_map(), make_slot_lists(), make_slot_lists(), make_number_map(), make_number_map())
 end
 
 function list_reached_slots!(reached::ReachedLists, answer::Int)
@@ -158,18 +163,78 @@ function list_reached_slots!(reached::ReachedLists, answer::Int)
     return reached.lists[place]
 end
 
+function get_called_name!(reached::ReachedLists, slot::Int)
+    name = find_value(reached.called_names, slot)
+    if name == 0
+        name = find_called_name(reached.program, slot) + 1
+        set_value!(reached.called_names, slot, name)
+    end
+    return name - 1
+end
+
+# The method that the compiler makes a slot from, or 0 for a slot of the program and for that of a closure.
+function get_made_method!(reached::ReachedLists, slot::Int)
+    method = find_value(reached.made_methods, slot)
+    if method == 0
+        method = 1
+        names = reached.program.names
+        if has_made_tree(names, slot) && !is_closure_slot(names, slot)
+            method = find_made_method(reached.program, slot) + 1
+        end
+        set_value!(reached.made_methods, slot, method)
+    end
+    return method - 1
+end
+
+# Whether a question is one about a body, with an answer that holds.
+function is_checked_body(program::Program, question::Int)
+    return is_body_kind(program.questions[question].kind) && get_question_state(program, question) == STATE_VALID
+end
+
+# Write down what the functions call that read the questions about a name (`list_name_questions!`).
+function add_name_readers!(reached::ReachedLists, name::Int)
+    if find_value(reached.known_names, name + 1) != 0
+        return
+    end
+    set_value!(reached.known_names, name + 1, 1)
+    program = reached.program
+    seen = make_number_map()
+    for read in list_name_questions!(program, name)
+        for reader in load_readers!(program, read)
+            if is_checked_body(program, reader)
+                question = program.questions[reader]
+                is_function = is_program_function(program.names, question.name)
+                for slot in list_reached_slots!(reached, question.answer)
+                    if is_function && get_called_name!(reached, slot) == name
+                        add_to_slot_list!(reached.callers, slot, question.name)
+                    end
+                    if find_value(seen, slot) == 0
+                        set_value!(seen, slot, 1)
+                        method = get_made_method!(reached, slot)
+                        if method != 0 && get_called_name!(reached, method) == name
+                            add_to_slot_list!(reached.made_slots, method, slot)
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
 # The slots of the functions that call the function in a slot now.
 function list_callers!(reached::ReachedLists, slot::Int)
     program = reached.program
+    add_name_readers!(reached, get_called_name!(reached, slot))
     callers = Int[]
-    for read in list_call_questions!(program, slot)
-        for reader in load_readers!(program, read)
-            question = program.questions[reader]
-            if is_body_kind(question.kind) && get_question_state(program, reader) == STATE_VALID && has_number(list_reached_slots!(reached, question.answer), slot) &&
-               !has_number(callers, question.name) && is_program_function(program.names, question.name)
-                push!(callers, question.name)
-            end
+    known = make_number_map()
+    for reader in load_readers!(program, get_question!(program, ASK_RESULT_TYPE, slot))
+        question = program.questions[reader]
+        if is_checked_body(program, reader) && has_number(list_reached_slots!(reached, question.answer), slot) && is_program_function(program.names, question.name)
+            add_unknown_number!(callers, known, question.name)
         end
+    end
+    for caller in get_slot_list(reached.callers, slot)
+        add_unknown_number!(callers, known, caller)
     end
     return callers
 end
@@ -190,14 +255,21 @@ end
 # an error before its call asks for none of them, so the answers about the callers name the slots that only such callers reach.
 function list_code_slots!(reached::ReachedLists, method::Int)
     program = reached.program
-    slots = [method]
-    for read in list_call_questions!(program, method)
-        for reader in load_readers!(program, read)
-            question = program.questions[reader]
-            if is_body_kind(question.kind) && get_question_state(program, reader) == STATE_VALID
-                add_called_code!(slots, reached, question.answer, method)
+    add_name_readers!(reached, get_called_name!(reached, method))
+    slots = Int[]
+    known = make_number_map()
+    add_unknown_number!(slots, known, method)
+    for reader in load_readers!(program, get_question!(program, ASK_RESULT_TYPE, method))
+        if is_checked_body(program, reader)
+            for slot in list_reached_slots!(reached, program.questions[reader].answer)
+                if get_made_method!(reached, slot) == method
+                    add_unknown_number!(slots, known, slot)
+                end
             end
         end
+    end
+    for slot in get_slot_list(reached.made_slots, method)
+        add_unknown_number!(slots, known, slot)
     end
     place = 1
     while place <= length(slots)
@@ -205,22 +277,12 @@ function list_code_slots!(reached::ReachedLists, method::Int)
             question = program.questions[reader]
             if (question.kind == ASK_TREE || question.kind == ASK_RESULT_TYPE) && question.name != method && !is_closure_slot(program.names, question.name) &&
                find_made_method(program, question.name) == method
-                add_number!(slots, question.name)
+                add_unknown_number!(slots, known, question.name)
             end
         end
         place = place + 1
     end
     return slots
-end
-
-# Add the slots that the compiler makes from a method and that the function with an answer about its body calls.
-function add_called_code!(slots::Vector{Int}, reached::ReachedLists, answer::Int, method::Int)
-    program = reached.program
-    for slot in list_reached_slots!(reached, answer)
-        if has_made_tree(program.names, slot) && !has_number(slots, slot) && !is_closure_slot(program.names, slot) && find_made_method(program, slot) == method
-            push!(slots, slot)
-        end
-    end
 end
 
 # Whether a caller of a method is a slot of default values of the same function. The last call of its code selects a method for all values, which can be another one than the

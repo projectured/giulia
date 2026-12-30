@@ -559,7 +559,7 @@ end
 
 # What the search for the callers of the changed methods reads, in the program before the changes and in the one after them.
 struct ReadCallers
-    before::ReachedLists
+    before::OldReachedLists
     after::ReachedLists
 end
 
@@ -575,7 +575,7 @@ function list_shown_changes(bound::BoundProgram, changed::ChangedThings, room::A
     end
     list = make_answer_list("changes", length(kinds))
     order = compute_text_order(keys)
-    callers = ReadCallers(make_reached_lists(changed.old_bound.program), make_reached_lists(bound.program))
+    callers = ReadCallers(make_old_reached_lists(changed.old_bound.program), make_reached_lists(bound.program))
     for index in order
         if list.size <= room.limit
             add_long_entry!(list, describe_shown_change(bound, changed, callers, kinds[index], slots[index], true))
