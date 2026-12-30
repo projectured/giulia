@@ -1193,6 +1193,13 @@ The number of parts is fixed. Each part ends with its tests green, the documents
     Giulia has it for them too.
   - **The next step for this part:** only `HolderTest.gl` needs a late search. A part of its own, without the settings, gives the check of the memory back to the 11 other files. It is an eighth part, which costs one more copy
     of the store and the edits of all helpers, so it comes after this land.
+  - **The first try of the land was red** (2026-12-30, run 52653850626 of GitHub, part 3 of 4), and `main` did not change. Four test files had one test each that did not pass. No check was wrong. Two causes:
+    - *A test has 1 s of processor time, and GitHub needs up to four times as long.* A run of all seven parts on the computer of the owner with a limit of 0.3 s in place of 1 s found the tests that come near it. These tests are now
+      two or more: the forms of an own comparison in `OwnComparisonTest.gl` (12 tests in place of 6), the values without a function of the language in `ExecutableValueTest.gl`, and the 200,000 calls of `TestFolderTest.gl`, which are four
+      requests. Each check stays. `test_profile_that_ends_in_last_run` counts the time of the clock, so its run is five times shorter. The limit stays.
+    - *All files with the prepared store are in one of the four jobs of GitHub.* This job had 4,047 s of work and the smallest one 1,862 s, and four servers ran beside each other in it. `choose_files` now gives this job
+      half as many of the other files, and `put_apart` puts three other files behind each of them. The computed work of the four jobs is 2,138, 1,997, 1,584 and 2,358 s.
+    - *The runner hid the causes:* `explain` got no answer in 30 s, and the test file ended with this error. Now the outcome of each test that does not pass comes first (`explain_test`).
   - **Six more files have tests in Giulia:** what an update of an instance keeps and refuses (`InstanceUpdateTest`, 59 tests, from the second half of `InstanceCommandTest.jl`), the uses of a field that only the run finds (`FieldUseTest`, 70,
     from the first half of `FieldNameServerTest.jl`), own operations (`OwnOperationTest`, 13, `OperationErrorTest`, 13, and `CallMethodTest`, 13, from `OperationServerTest.jl`), and the short forms (`ShortFormServerTest`, 2). A constant that
     holds a struct is in `ComputedConstantServerTest.gl`, and a struct that becomes mutable is in `TypeQuestionServerTest.gl`. `server-tests` has 1,134 tests.
@@ -1283,9 +1290,33 @@ of the library again. In a store, each function is compiled once. So the convert
   than 100 programs share are in the start branch. The text of all programs goes from 15.8 MB to 8.9 MB, and it needs about 1 MB in git. The Julia tests have 6.6 MB now.
 - *The value:* on GitHub, the 117 Julia files need 5,692 of the 9,526 seconds that all test files need together. All recorded programs, one after the other, need 558 s on the computer of the owner, with other work beside them.
 
-**The record** is a text with a section for each program and a line for each call: the name, the argument, the outcome, the type of the exception and the result. The key of a section is a hash of the text
-of the program. So a changed program has no results, and its test says that somebody must write the record again. 116 files give 427 programs with 43,726 calls. 22 of the files ask stock Julia nothing through
-`find_differences`, so they have no record.
+**Where the recorded programs live** (a proposal of the assistant, 2026-12-30)
+
+*The problem.* The Julia tests hold 420 programs and ask stock Julia for the answer of each call in each run. Without the package in Julia, somebody else must hold the programs, know the right answers, and compare with stock Julia.
+
+1. **A file for each program,** `test/programs/<the Julia file>/<number>.gl`. It holds the definitions of the program and its tests, and each test names the answer of stock Julia. The helpers of these tests are in one file,
+   `test/RecordedCall.gl`. The names of the files come from the titles of the test sets.
+2. **The same file runs in stock Julia.** The syntax of Giulia is a part of that of Julia, so the comparison `programs` of `comparison/` loads a file as it is, with the helpers in a form for Julia, and calls each test. So no other
+   text holds the answers, no program has a second form, and nobody writes the record again: a wrong answer in a test fails in stock Julia. *The trial:* 413 of the 417 programs run as they are, with 2,372 of 2,376 tests. Of the other four, one names the place of the log
+     in the form of Giulia, one reads the text of a log line, one calls a C function that the helper of the test refuses, and one uses a name that the comparison does not load yet. All of them together need 258 s, one after the other.
+   - Each file runs in a process of its own, because a program can add methods to `Base`.
+   - The programs run without the inference of Julia first, which saves most of the time. A program that fails runs again with it.
+   - A method that a program adds to a function of `Base` has the form `function Base.size(…)`, which Giulia takes too.
+   - A program uses names such as `strftime` as they are. The comparison loads a name that Julia does not export from the module that has it.
+   - `differs(here, julia)` holds both answers of a call where Giulia gives another one on purpose. Stock Julia checks the second one.
+3. **The run in Giulia:** a test file of the runner copies the prepared store, loads the library, and gives each program to a branch of its own. A program with a name of the library for something else starts without the library.
+4. **The settings of the compiler.** The Julia tests run many of the programs with the copy limits 0, 20 and 100, and 98 of them also with the direct form of a call, which only an executable has.
+   - The copy limit: a second server with `GIULIA_SETTINGS="copy limit=0"` runs the programs again.
+   - The direct form: `giulia build` makes one executable from the tests of a program, and each test runs in a process of its own.
+5. **The calls that stop, and the functions that the checker refuses,** stay in the converted tests that ask the compiler. A Julia test names each one with its message, and the converter keeps such a check. The 43 calls that break a
+   declaration are the exception: the Julia test has no line for them, because both sides stop. So the check of these five programs stays in the converted form, with the answers of the record.
+
+*The cost, measured:* all programs, one after the other, need 650 s of a server on the computer of the owner, with other work beside it. The Julia files that go away need 5,692 s at GitHub.
+
+*Rejected:*
+
+- **One file with all answers, beside the programs,** with a section for each program and a line for each call. It is a second text for each change, and a test does not show what it expects.
+- **The programs as texts in converted tests,** as the Julia tests have them. A text is not in the store, so no edit checks it, and each test compiles its program with LLVM again, which can need more than the 1 s of a test.
 
 ### Measure 4 for the server
 

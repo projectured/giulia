@@ -44,7 +44,7 @@ const REPORT_PROGRAM = """
     end
     function run_many_reports()
         count = 0
-        for round in 1:100
+        for round in 1:20
             count = count + count_words(make_line())
         end
         return count
@@ -284,7 +284,7 @@ function test_profile_does_not_wait_for_sleep()
     return !has_text_part(answer, "\"end\"")
 end
 
-# The time of the profile ends in the last run, and the answer gives the function no end for this. A run needs about 50 ms.
+# The time of the profile ends in the last run, and the answer gives the function no end for this. A run needs about 10 ms, so some runs end in this time also when other processes need the processors.
 function test_profile_that_ends_in_last_run()
     declares(outside_effect)
     answer = profile_program(REPORT_PROGRAM, ["run_many_reports", "--time", "1"])

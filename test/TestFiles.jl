@@ -55,14 +55,32 @@ end
 
 """
 The files that the test command runs: the named files, or all of them, and of these the ones of the part. Without a name and a part, it is `LOCAL_FILES`,
-because an agent waits for this run. The files that copy the prepared store are in one part, because each machine makes a store of its own.
+because an agent waits for this run. The files that copy the prepared store are in one part, because each machine makes a store of its own. Together they are about half of the work of a
+part, so this part gets half as many of the other files as each other part.
 """
 function choose_files(names, part)
     isempty(part) && return isempty(names) ? LOCAL_FILES : names
     files = isempty(names) ? TEST_FILES : names
     store_files = filter(uses_prepared_store, files)
-    chosen = select_part(filter(name -> !(name in store_files[2:end]), files), part)
-    return reduce(vcat, (name in store_files ? store_files : [name] for name in chosen))
+    isempty(store_files) && return select_part(files, part)
+    number, count = read_part(files, part)
+    store_part = mod1(findfirst(==(first(store_files)), files), count)
+    turns = [repeat(setdiff(1:count, store_part), 2); store_part]
+    chosen = [name for (index, name) in enumerate(setdiff(files, store_files)) if turns[mod1(index, length(turns))] == number]
+    return number == store_part ? put_apart(store_files, chosen) : chosen
+end
+
+"""
+The files with a prepared store and other files in one list, with three others behind each one while there are enough. The server of such a file runs its tests in as many processes as
+the machine has processors. So four such files at the same time slow each other down, and a test can reach the end of its time.
+"""
+function put_apart(store_files, others)
+    files, left = String[], copy(others)
+    for name in store_files
+        push!(files, name)
+        append!(files, splice!(left, 1:min(3, length(left))))
+    end
+    return append!(files, left)
 end
 
 "Whether a test file copies the prepared store."

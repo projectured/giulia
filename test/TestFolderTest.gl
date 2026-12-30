@@ -458,7 +458,10 @@ function test_path_with_parent_during_renames()
             ccall((:rename, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), "second", "first")
         end
     end
-    check_text(show_call(server, "ask_through_parent(200000)"), "0")
+    # Each request is a test of its own, so none of them comes near the limit of the time of a test. The number makes each text a new one.
+    for part in 1:4
+        check_text(show_call(server, combine_texts(["ask_through_parent(", make_number_text(50000 + part), ")"])), "0")
+    end
     ccall((:kill, LIBC), Int32, (Int32, Int32), Int32(process), Int32(9))
     wait_for_process(process)
     end_test_server(server)

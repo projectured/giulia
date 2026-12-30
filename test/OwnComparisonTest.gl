@@ -260,12 +260,25 @@ function get_result_ending(name::String)::String
     return "::Bool"
 end
 
-function check_forms_of_own_method(name::String)::Bool
+# An edit adds the own method.
+function check_forms_after_added_method(name::String)::Bool
     server = make_test_server()
     table = make_own_table(name)
     base = make_own_base(name)
     other = show_outcomes(list_form_names(table, list_reaching_kinds(name)), "", "")
     check_text(check_form_program(server, table, base, NO_PROBLEMS), "")
+    check_text(check_form_program(server, table, combine_texts([base, make_other_method(name)]), other), "")
+    check_kept_results(server, table, other)
+    end_test_server(server)
+    return true
+end
+
+# An edit changes the own method, and the next one changes it back.
+function check_forms_after_changed_method(name::String)::Bool
+    server = make_test_server()
+    table = make_own_table(name)
+    base = make_own_base(name)
+    other = show_outcomes(list_form_names(table, list_reaching_kinds(name)), "", "")
     check_text(check_form_program(server, table, combine_texts([base, make_other_method(name)]), other), "")
     check_text(check_form_program(server, table, combine_texts([base, make_own_method(name, "Label", "name", "")]), NO_PROBLEMS), "")
     check_text(check_form_program(server, table, combine_texts([base, make_other_method(name)]), other), "")
@@ -298,19 +311,34 @@ function check_errors_in_own_method(name::String, ending::String)::Bool
     return true
 end
 
-function test_forms_of_own_equality()
+function test_forms_after_added_equality()
     declares(outside_effect)
-    return check_forms_of_own_method("==")
+    return check_forms_after_added_method("==")
 end
 
-function test_forms_of_own_isequal()
+function test_forms_after_changed_equality()
     declares(outside_effect)
-    return check_forms_of_own_method("isequal")
+    return check_forms_after_changed_method("==")
 end
 
-function test_forms_of_own_hash()
+function test_forms_after_added_isequal()
     declares(outside_effect)
-    return check_forms_of_own_method("hash")
+    return check_forms_after_added_method("isequal")
+end
+
+function test_forms_after_changed_isequal()
+    declares(outside_effect)
+    return check_forms_after_changed_method("isequal")
+end
+
+function test_forms_after_added_hash()
+    declares(outside_effect)
+    return check_forms_after_added_method("hash")
+end
+
+function test_forms_after_changed_hash()
+    declares(outside_effect)
+    return check_forms_after_changed_method("hash")
 end
 
 function test_errors_in_own_equality()
@@ -366,6 +394,15 @@ function check_forms_with_type_parameter(name::String)::Bool
             check_parts(text, ["write_box_hash(Any, Any): "])
         end
     end
+    end_test_server(server)
+    return true
+end
+
+# The same method without a written result type, and then no such method.
+function check_forms_without_result_type(name::String)::Bool
+    server = make_test_server()
+    table = make_own_table(name)
+    base = make_own_base(name)
     # The value in a `Box` can be a `Box`, so an own `==` that compares it can call itself. A call of `isequal` or `hash` has a written result type.
     answer = change_branch(server, "main", "set", ["--whole", "--all"], combine_texts(["# group main.gl\n", base, make_own_method(name, "Box{T}", "value", " where {T}"), write_forms(table)])).text
     has_circle = has_text_part(show_errors(answer), "calls itself and has no written result type")
@@ -386,14 +423,29 @@ function test_forms_of_equality_with_type_parameter()
     return check_forms_with_type_parameter("==")
 end
 
+function test_forms_of_equality_without_result_type()
+    declares(outside_effect)
+    return check_forms_without_result_type("==")
+end
+
 function test_forms_of_isequal_with_type_parameter()
     declares(outside_effect)
     return check_forms_with_type_parameter("isequal")
 end
 
+function test_forms_of_isequal_without_result_type()
+    declares(outside_effect)
+    return check_forms_without_result_type("isequal")
+end
+
 function test_forms_of_hash_with_type_parameter()
     declares(outside_effect)
     return check_forms_with_type_parameter("hash")
+end
+
+function test_forms_of_hash_without_result_type()
+    declares(outside_effect)
+    return check_forms_without_result_type("hash")
 end
 
 # The functions as values that reach an own method for two values of open types. `a <= b` asks for `a < b` and for `a == b`.
