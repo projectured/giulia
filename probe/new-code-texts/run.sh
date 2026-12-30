@@ -12,7 +12,7 @@ program=$($giulia branch "$branch" library | grep -o '"program": [0-9]*' | grep 
 definitions() { sed '1,/^$/d' "$1"; }
 { definitions "$here/Things.gl"; cat "$folder/finished.gl"; definitions "$here/Program.gl"; } > "$folder/all.gl"
 $giulia set "$branch" --from "$program" < "$folder/all.gl" > "$folder/set.out" || { cut -c1-2000 "$folder/set.out"; exit 1; }
-$giulia merge giulia-compiler "$branch" --only run_code parse_code parse_written_code showerror --with-used > "$folder/merge.out" || { cut -c1-2000 "$folder/merge.out"; exit 1; }
+$giulia merge giulia-compiler "$branch" --only run_code parse_code parse_written_code convert_julia_code showerror --with-used > "$folder/merge.out" || { cut -c1-2000 "$folder/merge.out"; exit 1; }
 $giulia build "$branch" "run_random(Vector{String})" "$folder/program"
 "$folder/program" new < "$folder/texts" > "$folder/new.out"
 "$folder/program" written < "$folder/texts" > "$folder/written.out"

@@ -1,5 +1,5 @@
-# The program of `run.sh`: with the argument `new` it runs each text of its input as new code, with `written` it does the same with the tree of `parse_written_code`, which has the forms of the
-# parser of Julia, and with `finished` it calls the finished functions.
+# The program of `run.sh`: with the argument `new` it runs each text of its input as new code, with `written` it reads the text as one of Julia, whose code `convert_julia_code` gives, and with
+# `finished` it calls the finished functions.
 
 function print_value(value::Any)
     print("= ", repr(value), "\x04")
@@ -38,7 +38,7 @@ function run_random(arguments::Vector{String})
         end
         try
             if arguments[1] == "written"
-                print_value(run_code(parse_written_code(text), names))
+                print_value(run_code(convert_julia_code(parse_written_code(text)), names))
             else
                 print_value(run_code(parse_code(text), names))
             end

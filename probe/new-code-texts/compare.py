@@ -1,6 +1,6 @@
 """compare.py <folder> [the most texts of a group]: compares what new code, finished code and stock Julia give for each text, and prints the texts with a difference in groups.
 
-The new code of a text comes from two trees: that of `parse_code` and that of `parse_written_code`. Both must give the same."""
+The new code of a text comes in two ways: from `parse_code`, and from `convert_julia_code` with the tree of `parse_written_code`. Both must give the same."""
 import sys
 folder = sys.argv[1]
 def read(name):

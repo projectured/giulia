@@ -149,7 +149,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
   ignore the list.
 - `split(text, ',')` splits at a character, `split(text, ", ")` at a text, and `split(text)` at spaces. The parts have the type `SubString{String}`. The functions for texts accept such a part too, as in `lowercase(part)`; only `parse` and `tryparse` need `String(part)`.
   `strip`, `replace` and `findfirst` work as in Julia.
-- `parse_code(text)` returns the code in a text as a value of the type `Code`, with the fields `head` and `args` of an `Expr`. For more than one statement or definition, the head is `:toplevel`. Add it to a branch with `store/giulia merge giulia-parser agent-a --only parse_code --with-used`
+- `parse_code(text)` returns the code in a text as a value of the type `Code`, with the fields `head` and `args`. For more than one statement or definition, the head is `:toplevel`. Add it to a branch with `store/giulia merge giulia-parser agent-a --only parse_code --with-used`
 - `parse_written_code(text)` returns the code as a person wrote it, for an editor: `total += 1` has the head `:+=`, and `parse_code` gives `total = total + 1`. The value always has the head `:toplevel`. It has the
   comments of the text, and a statement that is not in the language is a part `Code(:error, Any[text, line, message])`, so the function throws no error. Add it with `--only parse_written_code` ([the parser for a program](../package/parser/parser.md)).
 - `run_code(code, (; rate = 0.06))` runs the code of `parse_code` in the program, with some values of the program. Add both with
