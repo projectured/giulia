@@ -38,6 +38,8 @@ mutable struct NewCode
     counted_names::Int                       # how many names and how many answers of the program `text_size` has
     counted_answers::Int
     text_size::Int                           # the bytes of these texts
+    branch::String                           # the branch with the edits of this process, or "" before the first one
+    version::Int                             # the last program that an edit of this process made, or 0
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the open store
@@ -50,9 +52,13 @@ function open_new_code()
         close_own_store!(own)
         error(combine_texts(["new code can not run: ", reason]))
     end
-    statement = prepare_statement(own.database, "SELECT hash FROM compilers WHERE number = ?")
+    statement = prepare_statement(own.database, "SELECT hash, settings FROM compilers WHERE number = ?")
     bind_number!(statement, 1, own.compiler)
-    hash = take_text!(statement)
+    hash = ""
+    if next_row!(statement)
+        hash = read_text_column(statement, 1)
+        own.settings = read_text_column(statement, 2)
+    end
     ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
     end_reading_own_store!(own)
     if hash != COMPILER_HASH
@@ -61,7 +67,7 @@ function open_new_code()
     end
     open_llvm()
     new_code = NewCode(own, make_bound_program(make_program()), make_code_machine(find_processor()), make_number_map(), make_text_table(), make_number_map(), make_text_table(),
-                       make_text_table(), Int[], Int[], false, 0, 0, 0)
+                       make_text_table(), Int[], Int[], false, 0, 0, 0, "", 0)
     return new_code
 end
 
@@ -91,19 +97,35 @@ end
 # Start with a program of which the memory has nothing yet. Each question reads what it needs. The process keeps its machine code and the numbers of its own slots.
 function read_program_again!(new_code::NewCode)
     own = new_code.own
+    set_new_program!(new_code, open_stored_program(make_own_connection(own, own.database), own.program))
+end
+
+# What the compiler of this process must know about a connection to the store of the program. The settings are those of the server that built the program, and not those of this process.
+function make_own_connection(own::OwnStore, database::Int)
     store = make_store()
-    store.database = own.database
+    store.database = database
     store.statements = make_zeros(QUERY_COUNT)
     store.compiler = own.compiler
     store.machine = own.machine
+    store.folder = combine_texts([own.folder, "/"])
+    store.settings = own.settings
+    store.part_numbers = [WHOLE_COMPILER]
+    store.no_marks = [UInt8(0)]
+    set_value!(store.part_versions, WHOLE_COMPILER, compute_stored_hash(COMPILER_HASH))
+    return store
+end
+
+# A program of the store in the memory of the compiler, with nothing loaded yet.
+function open_stored_program(store::Store, number::Int)
     program = make_program()
     link = program.store
     link.store = store
-    set_program_number!(link, own.program)
+    program.part_names = store.part_numbers
+    set_program_number!(link, number)
     link.collect_count = read_collect_count(store)
     link.last_text = read_last_text_number(store)
-    set_check_number!(link, find_check(store, own.program))
-    set_new_program!(new_code, program)
+    set_check_number!(link, find_check(store, number))
+    return program
 end
 
 # Forget what the compiler knows about the program. An exception or a stop can leave a query in the middle of its rows, and such a query takes no new values.
@@ -351,7 +373,7 @@ function read_own_code!(new_code::NewCode, kind::Int, slot::Int)
         return UInt8[]
     end
     number = read_code_file_number(store)
-    if !open_code_path!(store, number, combine_texts([new_code.own.folder, "/", make_code_path(number)]))
+    if !open_code_file!(store, number)
         return UInt8[]
     end
     file = find_code_file(store, number)

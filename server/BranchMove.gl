@@ -129,11 +129,12 @@ function is_move_open(bound::BoundProgram, state::BranchState, known::Int)
 end
 
 function take_move_lock!(store::Store, branch::Int)
-    if !make_folder(MOVE_LOCKS)
+    locks = combine_texts([store.folder, MOVE_LOCKS])
+    if !make_folder(locks)
         check_call(-1, "make the folder of the moves")
     end
     move = store.move
-    move.lock = check_call(open_file(combine_texts([MOVE_LOCKS, "/", make_number_text(branch)]), OPEN_READ_WRITE | OPEN_CREATE), "open the lock of a branch")
+    move.lock = check_call(open_file(combine_texts([locks, "/", make_number_text(branch)]), OPEN_READ_WRITE | OPEN_CREATE), "open the lock of a branch")
     move.branch = branch
     lock_file(move.lock, LOCK_ALONE)
     take_newest_state!(store)

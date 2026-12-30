@@ -21,6 +21,7 @@ mutable struct OwnStore
     program::Int                             # the program of the build
     compiler::Int                            # the number of the compiler that made the answers of this program
     machine::Int                             # the number of the text that says what makes its machine code
+    settings::String                         # the settings of this compiler in the server that built the program
     last_slot::Int                           # the largest number of a slot at the first read of the build, or 0. The program gives larger numbers to its own new slots.
 end
 
@@ -43,7 +44,7 @@ end
 
 # The facts at the end of the file that runs. The folder is "" when the file has none, as the file of the command `giulia`.
 function read_own_facts()
-    own = OwnStore("", 0, 0, 0, 0, 0, 0)
+    own = OwnStore("", 0, 0, 0, 0, 0, "", 0)
     file = open_file(OWN_FILE, OPEN_READ)
     if file < 0
         return own

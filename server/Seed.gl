@@ -70,7 +70,7 @@ function compute_compiler_hash(source::SeedSource)
         push!(texts, line)
         push!(texts, "\n")
     end
-    push!(texts, get_environment("GIULIA_SETTINGS"))
+    push!(texts, get_environment(SETTINGS_VARIABLE))
     return compute_text_sha256(combine_texts(texts))
 end
 

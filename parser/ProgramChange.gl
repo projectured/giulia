@@ -165,32 +165,14 @@ function add_known_code!(changer::ProgramChanger, name::String, address::Int, ju
     return place
 end
 
-# A program of the store in the memory of the compiler, with nothing loaded yet.
-function open_version_program(new_code::NewCode, number::Int)
-    own = new_code.own
-    store = make_store()
-    store.database = own.database
-    store.statements = make_zeros(QUERY_COUNT)
-    store.compiler = own.compiler
-    store.machine = own.machine
-    program = make_program()
-    link = program.store
-    link.store = store
-    program.part_names = store.part_numbers
-    set_program_number!(link, number)
-    link.collect_count = read_collect_count(store)
-    link.last_text = read_last_text_number(store)
-    set_check_number!(link, find_check(store, number))
-    return make_bound_program(program)
-end
-
 function get_version_program!(open::OpenVersions, number::Int)
     for index in 1:length(open.numbers)
         if open.numbers[index] == number
             return open.bounds[index]
         end
     end
-    bound = open_version_program(open.new_code, number)
+    own = open.new_code.own
+    bound = make_bound_program(open_stored_program(make_own_connection(own, own.database), number))
     push!(open.numbers, number)
     push!(open.bounds, bound)
     return bound
@@ -593,7 +575,7 @@ function load_version_code!(changer::ProgramChanger, program::Program, key::Int,
     if place != 0
         return place
     end
-    block = read_key_code!(program.store.store, changer.new_code.own.folder, key)
+    block = read_key_code!(program.store.store, key)
     if length(block) == 0
         error(combine_texts(["the store has no machine code for the slot ", make_number_text(number)]))
     end
@@ -601,13 +583,13 @@ function load_version_code!(changer::ProgramChanger, program::Program, key::Int,
 end
 
 # The block of a text for LLVM from the code file of the store, or no bytes when the store does not have it.
-function read_key_code!(store::Store, folder::String, key::Int)
+function read_key_code!(store::Store, key::Int)
     place = find_code_place(store, key, store.machine)
     if place < 0
         return UInt8[]
     end
     number = read_code_file_number(store)
-    if !open_code_path!(store, number, combine_texts([folder, "/", make_code_path(number)]))
+    if !open_code_file!(store, number)
         return UInt8[]
     end
     file = find_code_file(store, number)
