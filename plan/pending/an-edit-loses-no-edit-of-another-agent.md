@@ -150,18 +150,21 @@ The number of the steps is fixed. Steps 1 to 3 are the repair and one land. Step
 - [x] **Step 1: the test of the loss.** [MergedEditTest.jl](../../test/MergedEditTest.jl) has the cases 1 and 2 of section 1.2, for `set`, `rename`, `move`, `delete` and an edit that another agent made too. The random comparison `agent-texts` has three
   agents that take the number of their last answer, and a model that knows no numbers: each edit of another agent stays, or a conflict names it. It is a kind of its own, because `merges` runs in the server in Julia and names the program of each text.
   *Done:* on `main` c53c246b5, the first two test sets fail in all six cases, and 4 of 4 rounds of the comparison (seeds 1000 to 1003) have a difference.
-- [ ] **Step 2: the program of the agent.** Sections 4.1 and 4.2, for `set`, `rename`, `move`, `delete` and `bind`. An edit by the code of an instance does not get it ([section 4.4](#44-what-this-does-not-change)). *Done when* step 1 finds no
-  loss, and these questions have an answer:
+- [ ] **Step 2: the program of the agent.** Sections 4.1 and 4.2, for `set`, `rename`, `move`, `delete` and `bind`, in `store_edit!` and `store_own_program!` of [EditAnswer.gl](../../server/EditAnswer.gl). An edit by the code of an instance does not
+  get it ([section 4.4](#44-what-this-does-not-change)). *Done when* step 1 finds no loss, and these questions have an answer:
+  - **The loss:** the rounds of `agent-texts` that failed on `main` (seeds 1000 to 1003) have no difference now, with 222 merged edits and 77 conflicts.
   - What does the second program cost? The row "from an edit of an older program to its results" of the measures says it. When it gets more than 2 % worse, the plan stops, and the owner decides.
-  - How many bytes does it add to the store? The step measures 200 merged edits, before and after, in a small program and in one with 10,000 functions. The guide for the operation has about 2 MB for 200 small edits
-    that need no merge, in a program of 5,300 lines. When the large program needs megabytes for each edit, this is a finding of its own.
-  - Does a branch with the setting `git` still make one commit for each move? The program of the agent is no move, so it must not come into git.
-  - Does a merge of two branches still find the same start, also after a `collect`?
-- [ ] **Step 3: the documents.** The rule P3 in [the guide for an agent](../../documentation/guide/agent-guide.md), in [the command reference](../../documentation/guide/command-reference.md) and in the help of each command with `--from`.
-  The guide also says that code in an instance reads a definition with `get_text` in the same request in which it changes it. Decision 45 gets the new part. *Done when* no document says "the last answer" any more.
+  - **The bytes in the store,** for 200 pairs of an edit and a merged edit: 3.5 kB for each pair in place of 3.4 kB in a program of 40 functions, and 6.1 kB in place of 5.6 kB in one of 10,000 functions. The merged program takes each text and each
+    record of the program of the agent, so only one row of a program, one change and about 7 states come to each merged edit.
+  - **The setting `git`** still makes one commit for each move: only the program that the branch gets is a move. 16 agents that edit one branch at the same time give 16 commits (`GitBranchTest`).
+  - **A merge of two branches** finds the same start, also after a `collect`. `program-merges` now makes edits in older programs too, and its slow search through the whole history finds the same programs as the server.
+- [x] **Step 3: the documents.** The rule P3 is in [the guide for an agent](../../documentation/guide/agent-guide.md), in [the command reference](../../documentation/guide/command-reference.md#an-edit-names-the-program-that-it-was-made-from) and in the
+  help of `set`, to which the help of the other commands with `--from` points. The guide also says that code in an instance reads a definition with `get_text` in the same request in which it changes it.
+  [Decision 45](../../documentation/design/architecture-decisions.md#45-each-edit-names-the-program-that-it-was-made-from) has the new part, and [program.md](../../documentation/package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) has the
+  picture with both programs. *Done:* no document says "the last answer" any more.
 - [ ] **Step 4: a number in place of a branch.** Section 4.3. *Done when* the comparison `queries` gives the same for a number as for a branch with this program.
 
-**The server in Julia** serves only the tests. The comparisons of the two servers compare the numbers of the programs. So step 2 either brings the program of the agent into it, or the comparisons leave the numbers out. Step 2 decides this by what is smaller.
+**The server in Julia** serves only the tests. The comparisons of the two servers compare the numbers of the programs. So step 2 either brings the program of the agent into it, or the comparisons leave the numbers out. **Decided:** the server in Julia stores it too. This is about ten lines, and `servers` then compares each program of an agent in both stores.
 
 **Other work at the same code.** Both sessions answered on 2026-12-30:
 
@@ -171,8 +174,12 @@ The number of the steps is fixed. Steps 1 to 3 are the repair and one land. Step
   1. Store the program of the agent.
   2. Let the program in the memory take its stored parts, with `keep_written_parts!`. This comes after `merge_edit!`, which compares the program with its stored parts.
   3. Write the merged program with both origins, and with the program of the agent as its source.
+
 **An edit that changes nothing in the branch,** because another agent made the same one, stores no program. Its answer gives the number of `--from`, and not the one of the branch: with the number of the branch, the next edit has the loss again.
 The text of the agent is newer than this program, so her next edit of the same definition is a conflict. This is one more read, and no loss.
+
+**A `collect` that ends while an edit waits** for the tests of another one changes the numbers in the store. The program of the agent in the memory then does not fit to it, and can not be stored. The edit takes effect as today, and the answer also gives
+the number of `--from`. The first version of step 2 refused such an edit, and `BranchRuleTest` found this.
 
 ## 6. Not in this plan
 

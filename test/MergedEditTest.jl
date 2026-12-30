@@ -81,4 +81,48 @@ get_answer_number(answer) = match(r"^\{\"program\": (\d+)", answer)[1]
             @test code == 0 && contains(shown, "(position + 7) % 100") && contains(shown, "position + 3")
         end
     end
+
+    @testset "the answer names the program of the agent and the one of the branch" begin
+        with_program_of_alice() do number, send
+            @test number == "2" && first(send("set", "main", "--from", number; input = WRAP_OF_BOB)) == 0
+            code, answer = send("set", "main", "--from", "2"; input = ADVANCE_OF_ALICE)
+            @test code == 0 && startswith(answer, "{\"program\": 4, \"merged\": {\"program\": 5, \"with\": 3}, \"changes\": [{\"slot\": \"advance(Int)\"")
+            # Another agent made the same edit, so the store gets no program.
+            code, answer = send("set", "main", "--from", "2"; input = WRAP_OF_BOB)
+            @test code == 0 && startswith(answer, "{\"program\": 2, \"merged\": {\"program\": 5, \"with\": 5}, \"changes\": []")
+            @test startswith(last(send("show", "main")), "# program 5,")
+            # An edit of the newest program is no merge.
+            code, answer = send("set", "main", "--from", "5"; input = "const LIMIT = 2")
+            @test code == 0 && startswith(answer, "{\"program\": 6, \"changes\": [")
+        end
+    end
+
+    @testset "a collect deletes the program of the agent, and the edit is refused" begin
+        with_program_of_alice() do number, send
+            @test first(send("set", "main", "--from", number; input = WRAP_OF_BOB)) == 0
+            _, answer = send("set", "main", "--from", number; input = ADVANCE_OF_ALICE)
+            @test first(send("collect")) == 0
+            own_number = get_answer_number(answer)
+            @test send("set", "main", "--from", own_number; input = WRAP_OF_ALICE) ==
+                  (1, "{\"error\": \"the history of the branch main has no program $own_number; read the program again\"}\n")
+            @test contains(last(send("show", "main")), "return position % 50")
+        end
+    end
+
+    @testset "a new definition has one short number, and code in an instance gets no program of its own" begin
+        mktempdir() do folder
+            with_new_server(folder; seed = 1) do send
+                find_new_numbers(program) = filter(part -> part[2] == Giulia.PART_SHORT_NUMBER, read_new_parts(folder, program))
+                @test first(send("set", "main"; input = WRAP_AND_ADVANCE)) == 0
+                @test first(send("start", "main", "work")) == 0
+                @test first(send("set", "main", "--from", "2", "notes.gl"; input = "const FIRST = 1\nconst SECOND = 2")) == 0
+                _, answer = send("set", "main", "--from", "2", "notes.gl"; input = "const THIRD = 3")
+                numbers = parse.(Int, match(r"\"program\": (\d+), \"merged\": \{\"program\": (\d+)", answer).captures)
+                @test length(find_new_numbers(numbers[1])) == 1 && find_new_numbers(numbers[1]) == find_new_numbers(numbers[2])
+                # The instance has the program 2, and the code of its request edits the program of the branch.
+                code, answer = send("evaluate", "work", "set_text!(program, \"const LIMIT = 5\")")
+                @test code == 0 && contains(answer, "\"edit\": {\"program\": $(numbers[2] + 1), \"changes\": [")
+            end
+        end
+    end
 end
