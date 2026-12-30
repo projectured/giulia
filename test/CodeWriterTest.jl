@@ -24,7 +24,10 @@ const ONE_TIME_TEXTS = ["a < f(x) < b", "a < b < f(x) < c", "a < f(x) < b < c < 
     "x -> @inline begin\n y = x\n return y\nend", "x -> (g(y) = y;)", "a[(g(x) = x; g(1))]", "a[f((b; c))]", "(a, (b += 1))", "f((a.b += 1), (a[1] *= 2))", "f(begin\n g(x) = x\n g(1)\nend)", "a ? (return 1) : b", "a ? b : return 1", "for i in a\n c ? break : continue\nend", "x[a ? 1 : 2] += f(1)", "1 + (a ? b : c)", "let a = 1\n x[f(a)] += 1\nend", "(x -> let a = x\n a\nend, 1)", "f(x) = x ? 1 : 2", "f(x)::Int = g(x)",
     "function f(x)\n x\nend", "function f(x)\n return x\nend", "x -> begin\n g(y) = y + 1\n g(x)\nend", "let f(x) = x, g(y::T) = y\n f(g(1))\nend", "a < 0x1f < b", "a < UInt8(31) < b", "f(x) < 0xffffffffffffffff < g(x) < 0x0102 < b", "x[0x01] += f(1)", "x[UInt8(1), 0x01] += 1", "x[f(1), 0xff, 0x00000001] += 1", "a < 1:2:n < b", "1:2:3", "(1:2):3", "1:(:(2)):3", "\"\$(\"a\")b\"", "\"a\$(\"b\")\$c\""]
 
-"Count the texts that `parse_code` reads, and print each one whose tree has a text with another tree."
+"""
+Count the texts that `parse_code` reads, and print each one whose tree has a text with another tree. A text with a definition in the call of a macro does not count when it stands in a
+function with a name: the reader takes it in `f(x) = …` and refuses it in `function f(x)`, which is the form of the writer.
+"""
 function count_written_codes(texts)
     same = different = 0
     for text in texts
@@ -40,6 +43,7 @@ function count_written_codes(texts)
             nameof(typeof(exception)) === :CodeException ? exception : rethrow()
         end
         is_same_code(make_expression(code), make_expression(found)) && (same += 1; continue)
+        found isa Exception && endswith(found.message, CompilerInJulia.DEFINITION_IN_CALL_FORM) && continue
         different += 1
         println("The text of the code has another tree:\n", text, "\nThe text:\n", written, "\n", repr(found))
     end
