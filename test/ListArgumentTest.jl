@@ -544,9 +544,20 @@ const LIST_METHODS = """
         end
         return numbers
     end
+    function stop_always()
+        error("always")
+    end
+    function stop_rest(first, rest...)
+        error(string("stopped at ", first))
+    end
+    function call_for_text(action::F, parts::Vector{Any})::String where {F<:Function}
+        return action(parts...)
+    end
     """
 
 const LIST_CALLS = [
+    "stop_always(Any[]...)", "stop_always(Any[1]...)", "stop_rest([1, 2]...)", "stop_rest(Any[]...)", "call_for_text(stop_always, Any[])", "call_for_text(stop_always, Any[1])", "call_for_text(stop_rest, Any[1])",
+    "call_for_text(stop_rest, Any[])", "call_for_text(hide(stop_always), Any[])", "call_for_text(() -> error(\"a closure\"), Any[])", "call_for_text(string, Any[1, 'a'])",
     "pair([1, 2]...)", "pair([1]...)", "pair(Int[]...)", "pair(1, [2]...)", "pair([1]..., [\"a\"]...)", "pair([1, 2, 3]...)", "pair([\"a\"]...)", "pair(\"ab\"...)", "pair(hide((1, 2))...)",
     "pair(hide([1.5])...)", "pair(hide(7)...)", "pair(hide(\"é\")...)", "pass_pair()", "pass_pair(1)", "pass_pair(1, 'a')", "pass_pair(1, 2, 3)",
     "pass()", "pass(1)", "pass(1, 2)", "pass(1, 2, 3)", "pass(1, 2, 3, 4)", "pass(1, 2, 3, \"a\")", "pass(1, 'a')", "pass('a')", "pass(\"a\", \"b\")", "pass(\"a\")", "pass(\"a\", \"b\", \"c\")",

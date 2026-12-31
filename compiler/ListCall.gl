@@ -1238,7 +1238,7 @@ function compute_spread_result_type(program::Program, slot::Int)
         return make_call_error([answer.error_messages[1]])
     elseif answer.obstacle != 0
         return ""
-    elseif answer.result_type == NAME_NOTHING && is_spread_without_end(program, tree, answer)
+    elseif answer.result_type == NAME_NOTHING && is_spread_without_end(program, slot, tree, answer)
         return NEVER_RESULT
     end
     return get_text(names, answer.result_type)
@@ -1254,19 +1254,28 @@ function has_call_without_value(program::Program, slots::Vector{Int})::Bool
     return false
 end
 
-# Whether no call in a made tree comes back. `answer` is the answer about its body, which gives no value.
-function is_spread_without_end(program::Program, tree::Node, answer::FunctionAnswer)
+# Whether no call in the made tree of a slot `spread f(Tuple{A,B})` comes back. `answer` is the answer about its body, which gives no value.
+function is_spread_without_end(program::Program, slot::Int, tree::Node, answer::FunctionAnswer)
     if length(tree.children[3].children) == 0
         return false                         # `push!(list, ()...)` adds nothing
     end
     statement = tree.children[3].children[1]
     if is_throw(statement)
         return true
-    elseif statement.kind != NODE_RETURN || statement.name != NAME_NOTHING
+    elseif has_result(tree.children[3]) && (statement.kind != NODE_RETURN || statement.name != NAME_NOTHING)
         # The methods have a result, and no call gives one.
-        return has_result(tree.children[3]) && (get_text(program.names, tree.name) == CERTAIN_SPREAD_NAME || !has_call_without_value(program, answer.called_slots))
+        return get_text(program.names, tree.name) == CERTAIN_SPREAD_NAME || !has_call_without_value(program, answer.called_slots)
+    elseif statement.kind != NODE_RETURN
+        # No method has a result in its text, as `function stop_always() error("no") end`. A function of the language such as `push!` can come back without a call of a method.
+        name = find_function_name(program, get_spread_call(program.names, slot))
+        return (name == NAME_DECLARE || !is_language_name(name)) && !has_call_without_value(program, answer.called_slots) && has_endless_call(program, answer.called_slots)
     end
-    for slot in answer.called_slots
+    return has_endless_call(program, answer.called_slots)
+end
+
+# Whether one of the slots that a made tree calls never comes back.
+function has_endless_call(program::Program, slots::Vector{Int})::Bool
+    for slot in slots
         if ask(program, ASK_RESULT_TYPE, slot) == NEVER_RESULT
             return true
         end
