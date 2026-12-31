@@ -217,7 +217,7 @@ function take_version!(bound::BoundProgram, source_bound::BoundProgram, thing::I
     end
     add_struct_fields!(things, bound, source_bound)
     # The program of the memory is also the one from which the merge starts, so only the other one changed something.
-    merge = SmallMerge("", "", source_bound.program.store.program, source_bound, make_merge_bases(store, [[known]]), false, Int[], things, 0, make_number_map(), make_used_things())
+    merge = SmallMerge("", "", source_bound.program.store.program, source_bound, make_merge_bases(store, [[known]]), false, Int[], things, 0, make_number_map(), make_used_things(), make_known_uses())
     add_double_methods!(merge, bound, Int[], false)
     add_owners!(merge, bound)
     merged = compare_things(bound, source_bound, merge.bases, things.numbers, merge.taken)

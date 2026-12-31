@@ -14,6 +14,18 @@ struct SmallMerge
     named_count::Int
     taken::NumberMap                         # the things that get the version of the source, also when the target changed them
     reached_definitions::UsedThings          # what `keep_reached_definitions!` found
+    source_uses::KnownUses
+end
+
+# What the definitions of the source use, each list from the first question about its definition. The source does not change while the merge reads it. A merge needs the uses of one definition for what
+# is missing, for what comes with the missing things and for the report, and a definition can use much code.
+struct KnownUses
+    places::NumberMap                        # the place in `lists` of the list of a definition
+    lists::Vector{Vector{Int}}
+end
+
+function make_known_uses()
+    return KnownUses(make_number_map(), Vector{Int}[])
 end
 
 # Whether a program has a thing with a number in the store.
@@ -276,11 +288,23 @@ function has_same_definition(source_bound::BoundProgram, source::Int, bound::Bou
     return true
 end
 
-# The things that a definition of a program uses, by their numbers in the store. A thing that the text of the request defined has no number yet. Only the target
+# What `list_used_things` gives for a definition of the source of a merge.
+function list_source_uses!(merge::SmallMerge, index::Int)
+    known = merge.source_uses
+    place = find_value(known.places, index)
+    if place == 0
+        push!(known.lists, list_used_things(merge.source_bound, index))
+        place = length(known.lists)
+        set_value!(known.places, index, place)
+    end
+    return known.lists[place]
+end
+
+# The numbers in the store of some things that a definition of a program uses. A thing that the text of the request defined has no number yet. Only the target
 # has it, so it is not in the list.
-function list_used_numbers(bound::BoundProgram, index::Int)
+function list_used_numbers(bound::BoundProgram, things::Vector{Int})
     numbers = Int[]
-    for used in list_used_things(bound, index)
+    for used in things
         number = get_stored_number!(bound, used)
         if number != 0
             push!(numbers, number)
@@ -291,18 +315,19 @@ end
 
 # Add what a merged definition of the target uses and the target does not have, and what both programs have in two versions. The definition can be one of the
 # source, one of the target, or a mix of both. Only for the one of the source does the source know which methods it calls.
-function add_needs!(missing_things::UsedThings, other_things::UsedThings, bound::BoundProgram, source_bound::BoundProgram, number::Int)
+function add_needs!(missing_things::UsedThings, other_things::UsedThings, merge::SmallMerge, bound::BoundProgram, number::Int)
+    source_bound = merge.source_bound
     source = find_stored_thing!(source_bound, number)
     target = find_stored_thing!(bound, number)
-    user_bound = bound
-    user = target
+    numbers = Int[]
     if has_same_definition(source_bound, source, bound, target)
-        user_bound = source_bound
-        user = source
+        numbers = list_used_numbers(source_bound, list_source_uses!(merge, source))
+    else
+        numbers = list_used_numbers(bound, list_used_things(bound, target))
     end
     name = show_slot(bound, target)
-    add_missing_things!(missing_things, bound, source_bound, user_bound, user, name)
-    for used in list_used_numbers(user_bound, user)
+    add_missing_things!(missing_things, bound, source_bound, numbers, name)
+    for used in numbers
         from = find_stored_thing!(source_bound, used)
         into = find_same_thing!(source_bound, bound, used)
         if is_definition(source_bound, from) && is_live(load_thing!(bound, into)) && !has_same_definition(source_bound, from, bound, into)
@@ -311,9 +336,9 @@ function add_needs!(missing_things::UsedThings, other_things::UsedThings, bound:
     end
 end
 
-# Add what a definition of a program uses, when the source has it and the target does not.
-function add_missing_things!(missing_things::UsedThings, bound::BoundProgram, source_bound::BoundProgram, user_bound::BoundProgram, user::Int, name::String)
-    for used in list_used_numbers(user_bound, user)
+# Add those of the things that a definition uses that the source has and the target does not.
+function add_missing_things!(missing_things::UsedThings, bound::BoundProgram, source_bound::BoundProgram, numbers::Vector{Int}, name::String)
+    for used in numbers
         from = find_stored_thing!(source_bound, used)
         into = find_same_thing!(source_bound, bound, used)
         if is_live(load_thing!(source_bound, from)) && is_missing(source_bound, from, bound, into)
@@ -435,7 +460,7 @@ function add_reached_definitions!(missing_things::UsedThings, merge::SmallMerge,
     if length(reached.things) == 0
         return
     end
-    needed = list_needed_things(bound, source_bound, missing_things.things)
+    needed = list_needed_things(merge, bound, missing_things.things)
     for place in 1:length(reached.things)
         index = reached.things[place]
         if !has_number(needed, index) && is_missing(source_bound, index, bound, find_same_thing!(source_bound, bound, get_stored_number!(source_bound, index)))
@@ -458,7 +483,8 @@ end
 
 # The definitions of the source that must come so that some things of it are not missing: these things, what they use and the target does not have, and so
 # on. A function that is a value needs each of its methods. A field does not come, because its struct is in both programs.
-function list_needed_things(bound::BoundProgram, source_bound::BoundProgram, missing_things::Vector{Int})
+function list_needed_things(merge::SmallMerge, bound::BoundProgram, missing_things::Vector{Int})
+    source_bound = merge.source_bound
     found = make_distinct_numbers()
     for index in missing_things
         add_needed_thing!(found, source_bound, index)
@@ -466,7 +492,7 @@ function list_needed_things(bound::BoundProgram, source_bound::BoundProgram, mis
     place = 1
     while place <= length(found.numbers)
         index = found.numbers[place]
-        for used in list_used_things(source_bound, index)
+        for used in list_source_uses!(merge, index)
             if is_live(load_thing!(source_bound, used)) && !is_live(load_thing!(bound, find_same_thing!(source_bound, bound, get_stored_number!(source_bound, used))))
                 add_needed_thing!(found, source_bound, used)
             end
@@ -676,7 +702,7 @@ function make_merge_report(merge::SmallMerge, bound::BoundProgram, given::Vector
     other_things = make_used_things()
     merged_sources = Int[]
     for number in merged
-        add_needs!(missing_things, other_things, bound, source_bound, number)
+        add_needs!(missing_things, other_things, merge, bound, number)
         push!(merged_sources, find_stored_thing!(source_bound, number))
     end
     add_reached_definitions!(missing_things, merge, bound, list_reached_after_merge(merge, bound))
@@ -689,7 +715,7 @@ function make_merge_report(merge::SmallMerge, bound::BoundProgram, given::Vector
         push!(lists, list_shown_names("deleted", bound, open_edits.deleted, room))
     end
     numbers = make_json_writer()
-    write_number_field!(numbers, "with_used", count_definitions(source_bound, list_needed_things(bound, source_bound, missing_things.things)))
+    write_number_field!(numbers, "with_used", count_definitions(source_bound, list_needed_things(merge, bound, missing_things.things)))
     write_number_field!(numbers, "still_open", open_edits.count)
     return ChangeReport(lists, numbers)
 end
