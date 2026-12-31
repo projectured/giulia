@@ -3964,6 +3964,67 @@ function test_question_possible_methods_follow_the_names_of_types()
            get_answer_of(program, ASK_POSSIBLE_METHODS, "measure(AbstractVector, Any)") == "measure(Vector{#1}, #1)"
 end
 
+# The types of the arguments of the methods below. Those of `list_repeated_types` have a type parameter that stands two times, so the slot of the method keeps it.
+function list_named_types()::Vector{String}
+    return ["Any", "Item", "Label", "Form", "Holder", "Holder{Int}", "Box", "Box{Int}", "Box{Vector{Int}}", "Shelf", "Shelf{Int}", "IntBox", "Track", "Track{Int}", "Grid", "Act", "Row", "Function", "typeof(identity)",
+            "Vector", "Vector{Int}", "Vector{Any}", "Vector{Item}", "Matrix", "Matrix{Int}", "Array", "Array{Int,3}", "AbstractVector", "AbstractVector{Int}", "AbstractMatrix", "AbstractArray",
+            "Tuple", "Tuple{}", "Tuple{Int}", "Tuple{Int,Label}", "Tuple{Vararg{Int}}", "Tuple{Int,Vararg{String}}", "NamedTuple", "@NamedTuple{a::Int}", "@NamedTuple{a::Item}",
+            "Int", "UInt8", "Bool", "Signed", "Integer", "Real", "Number", "Float64", "String", "AbstractString", "Char", "Nothing", "Missing",
+            "Union{Item,Int}", "Union{Nothing,Form}", "Union{Function,Row}", "Union{Vector{Int},Tuple}", "Union{Int,Type{Int}}",
+            "Type", "DataType", "UnionAll", "Type{Int}", "Type{<:Integer}", "Type{Label}", "Type{<:Item}", "Type{Row}", "Type{Box}", "Type{Box{Int}}", "Type{<:Holder}", "Type{Vector}", "Type{Vector{Int}}",
+            "Type{<:AbstractVector}", "Type{<:Tuple}", "Type{<:Function}", "Type{Union{Item,Int}}"]
+end
+
+# `Type{<:Pair2{T,T}}` is not one of them. The full comparison lets each type fit there, also `Vector`, so it can not say whether a method for it is left out by mistake.
+function list_repeated_types()::Vector{String}
+    return ["Tuple{T,T}", "Union{T,Vector{T}}", "Pair2{T,T}", "Holder{Pair2{T,T}}", "Vector{Pair2{T,T}}", "Type{Pair2{T,T}}"]
+end
+
+# A program with one method for each of these types.
+function make_program_of_named_types()::Program
+    lines = ["abstract type Item end", "const Form = Item", "struct Label <: Form", "    size::Int", "end", "abstract type Holder{T} end", "struct Box{T} <: Holder{T}", "    value::T", "end",
+             "struct Shelf{T} <: Holder{Vector{T}}", "    values::Vector{T}", "end", "struct Pair2{T,S} <: Holder{T}", "    first::T", "    second::S", "end", "const IntBox = Box{Bool}",
+             "struct Track{T} <: AbstractVector{T}", "    values::Vector{T}", "end", "struct Grid{T} <: AbstractMatrix{T}", "    values::Vector{T}", "end", "struct Act <: Function", "    size::Int", "end",
+             "const Row = Vector{UInt8}"]
+    for type in list_named_types()
+        push!(lines, combine_texts(["function take(x::", type, ")\n    return 1\nend"]))
+    end
+    for type in list_repeated_types()
+        push!(lines, combine_texts(["function take(x::", type, ") where {T}\n    return 1\nend"]))
+    end
+    push!(lines, "function take(x::Item...)\n    return 1\nend")
+    return make_program_of_text(make_lines(lines))
+end
+
+# The search for the methods that can fit a call leaves out each method that the names of the types call apart, and nothing says that it did. So such a method must fail the full comparison too, for a
+# call with each of the types, and with an open type that has it as its limit.
+function test_question_leaves_out_only_methods_that_can_not_fit()
+    program = make_program_of_named_types()
+    names = program.names
+    name = get_number!(names, "take")
+    methods = ask_methods(program, name)
+    apart_count = 0
+    for method in methods
+        types = get_method_types(program, method)
+        if has_slot_mark(names, types) || find_repeated_place(names, types) != 0
+            continue
+        end
+        for called in [types[1], make_unknown_type(names, "T", types[1])]
+            call = get_slot!(names, name, [called])
+            chains = list_name_chains(program, list_type_limits(names, [called]), Int[])
+            for other in methods
+                if has_apart_type(program, chains, get_slot_types(names, other))
+                    apart_count = apart_count + 1
+                    if can_fit_method(program, call, other)
+                        return false
+                    end
+                end
+            end
+        end
+    end
+    return length(methods) == length(list_named_types()) + length(list_repeated_types()) + 1 && apart_count > 6000
+end
+
 # The steps of a method that can break the condition of a struct
 
 # A function, and the text of each step of it that can break the condition, in the order of its steps.

@@ -6906,8 +6906,8 @@ open type, such as `measure(value)` with `value::Any`, needs the methods of `mea
 - **Cost:** 22,243 more answers in the store of this program, and 4 % more memory in the first check. The store is 1 % smaller, because a body reads one list in place of all methods.
 - **Rejected: a table of the lists in the memory of the process.** It makes the first check as fast. But no record says which list a body used, so an edit does not know which bodies it must check again.
 - **Shown by:** "an edit makes a list of the methods that can fit a call again only when it can change the list" and "the search for the callers of a function goes through the lists of the methods that can fit a call" in
-  [QuestionTest.jl](../../test/QuestionTest.jl), "a question reads no signature of a method for another struct" and "the possible methods follow the names of types" in
-  [QuestionTest.gl](../../test/QuestionTest.gl), and the random edits of the comparisons `questions` and `properties`.
+  [QuestionTest.jl](../../test/QuestionTest.jl), "a question reads no signature of a method for another struct", "the possible methods follow the names of types" and "the search leaves
+  out only methods that can not fit", which compares about 80 types with each other, in [QuestionTest.gl](../../test/QuestionTest.gl), and the random edits of the comparisons `questions` and `properties`.
 
 ## 285. The array and the variable whose values have two types
 
