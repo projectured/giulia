@@ -369,6 +369,16 @@ function test_reader_refuses_a_new_value_for_a_variable_of_a_list_in_another_pla
     return are_refused(cases)
 end
 
+function test_reader_takes_a_default_value_that_reads_the_arguments_before_it()
+    texts = String[]
+    for default in ["[(i = i + 1; i + a) for i in 1:2]", "f(() -> a + 1)", "f(() -> (x = a; x))", "f(a -> (a = 1; a))", "[i for i in a if (x = i; x > 1)]", "f() do; b = a; return b; end", "[a for a in 1:2 if (x = a; x > 1)]",
+                    "sum(i for i in a if (x = i; x > 1))", "f(; a = 1)", "[f(a -> (a = 1)) for i in a]"]
+        push!(texts, combine_texts(["g(a, b = ", default, ") = b"]))
+        push!(texts, combine_texts(["g(a, ::Int, c; b = ", default, ") = b"]))
+    end
+    return are_read(texts)
+end
+
 function test_reader_takes_a_chain_of_comparisons_in_each_place_of_a_value()
     return are_read(["function f(x, y)\n 1 < x < 3 && return y == x == 1\n if x in y != 1; end\n while 1 <=\n x <= y; end\n return [1 < x < 2, f(x < y > 1; z = 1 < 2 < 3)]\nend",
                      "f(x) = 1 < x < 3 || !(x === 1 !== 2) || (x < 1 < 2) == (1 > x >= -1)", "f(x) = \"a\" < x < 'b' < :c < 1.5 < true != nothing", "f(x::Type) = Int <: x <: Any"])

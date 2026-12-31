@@ -2209,7 +2209,7 @@ function parse_rule!(parser::Parser, element::Node)::Node
     inner = make_inner_statement(added, NODE_ADD, [added])
     while index > 0
         loop = loops[index]
-        condition = loop.children[2]
+        condition = make_own_test(parser, loop.children[2])
         if condition.kind != NODE_NONE
             inner = make_inner_statement(condition, NODE_IF, [condition, make_inner_statement(inner, NODE_BLOCK, [inner]), make_node(NODE_BLOCK, 0, Node[])])
         end
@@ -2218,6 +2218,18 @@ function parse_rule!(parser::Parser, element::Node)::Node
         index = index - 1
     end
     return inner
+end
+
+# The test of a list. Julia makes a function of it, so no other part of the list sees a variable that the test makes. Such a test stands in a `let` with the name `if`, which the text does
+# not have. In code for a macro, the test keeps its form.
+function make_own_test(parser::Parser, test::Node)::Node
+    names = Int[]
+    collect_names!(names, parser.names, test, SCOPE_NAMES)
+    if parser.is_in_quote || length(names) == 0
+        return test
+    end
+    block = make_inner_statement(test, NODE_BLOCK, [test])
+    return Node(NODE_LET, NAME_IF, [make_inner_statement(test, NODE_LIST, Node[]), block], test.first, test.last, test.line, 0, 0, 0)
 end
 
 # The loops of a list without brackets, which start here. As the one of Julia, the parser makes calls: `(f(x) for x in items if test(x))` is

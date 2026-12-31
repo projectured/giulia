@@ -726,6 +726,8 @@ Any[x for x in items if x !== nothing]          # the written type of the elemen
 - **Only the element can change a variable of the list, and only the last one** ([decision 350](../../design/architecture-decisions.md#350-only-the-element-changes-a-variable-of-a-list-and-only-the-last-one)).
   `[(x = x + 1; x) for x in items]` is right. The language refuses `x = 9` in the element of `[… for x in items for y in others]` and in the test behind each `if`, also in a closure and by `catch x`. Julia gives each variable its value
   again for each element. Write a new variable, as in `[(next = x + 1; next + y) for x in items for y in others]`. The values of a later loop can change a variable of an earlier one, as in Julia.
+- **A variable that a test makes is a variable of this test alone.** With the constant `limit = 100`, `[limit for x in items if (limit = x; limit > 1)]` gives `100` for each element, as in Julia. A test can change a variable of the function
+  around the list.
 - **No statement leaves the list.** A block in the list holds no `return`, and no `break` and no `continue` of a loop around the list, as in Julia. To leave a function or a loop there, write a loop with `push!`.
 - **Before the `[` stands a type or nothing.** With a type, each element changes into it, as in `T[a, b]`. Without one, the list has the exact type of the element when the compiler knows it.
 - **For an element of an open type, such as `Any`, the run finds the type of the list from its elements, as Julia does.** It is the nearest type above them all:

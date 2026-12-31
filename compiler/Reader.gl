@@ -2492,7 +2492,8 @@ end
 function check_default_block!(reader::PathReader, value::Node, assigned::Vector{Bool})
     names = Int[]
     collect_names!(names, reader.reading.names, value, ASSIGNED_NAMES)
-    if has_node_kind(value, NODE_LET) || has_node_kind(value, NODE_LOCAL)
+    whole = Node(NODE_LIST, 0, [value], value.first, value.last, value.line, 0, 0, 0)
+    if has_new_variable(whole)
         add_code_error!(reader.reading, value, "the default value of an argument makes no variable; write a function, and call it here")
     elseif length(names) > 0
         add_code_error!(reader.reading, value, combine_texts(["the default value of an argument assigns no variable, and this one assigns ", get_text(reader.reading.names, names[1]),
@@ -2500,6 +2501,16 @@ function check_default_block!(reader::PathReader, value::Node, assigned::Vector{
     else
         check_expression!(reader, value, assigned)
     end
+end
+
+# Whether a `let` or a `local` of the text stands below a node.
+function has_new_variable(node::Node)::Bool
+    for child in node.children
+        if child.kind == NODE_LOCAL || child.kind == NODE_LET && !is_own_test(child) || has_new_variable(child)
+            return true
+        end
+    end
+    return false
 end
 
 # The first name of a list that a node uses as a variable, or 0.
