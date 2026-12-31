@@ -276,7 +276,7 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     # A type that only a value holds, so the file does not have the list of its constructors.
     "typeof(Any[point][1])(3, 4)", "typeof(mixed[1])(2.0)", "typeof(Any[deep.value][1])(Point{Float64}(1.0, 2.0)).value.x", "begin\n    kind = Any[Hidden][1]\n    kind{Int}(3).value\nend",
     # A `return` ends the code, and its value is the value of the code.
-    "return count", "begin\n    count > 5 && return \"early\"\n    name\nend", "count > 5 && return 1", "if flag\n    return name\nelse\n    return count\nend", "try\n    return throw_text()\ncatch\n    return name\nend", "x = 1\nx > count && return x\nx = \"a\"\nx", "begin\n    for i in list\n        i > 1 && return i * 2\n    end\n    name\nend",
+    "return count", "begin\n    count > 5 && return \"early\"\n    name\nend", "count > 5 && return 1", "if flag\n    return name\nelse\n    return count\nend", "try\n    return throw_text()\ncatch\n    return name\nend", "begin\n    x = 1\n    x > count && return x\n    y = \"a\"\n    y\nend", "begin\n    for i in list\n        i > 1 && return i * 2\n    end\n    name\nend",
     "begin\n    try\n        flag && return (count, name)\n    finally\n        println(name)\n    end\n    0\nend", "begin\n    if flag\n        return\n    end\n    count\nend", "while true\n    flag || return 1\n    return [x * 2 for x in list]\nend",
     # A value that nothing uses.
     "begin\n    count\n    count + 1\n    name\nend", "begin\n    count > 1 && count < 4\n    flag && name\n    if flag\n        count\n    else\n        name\n    end\n    for i in 1:1\n    end\nend", "begin\n    (count, name)\n    double(3)\n    rho * 2\nend",
