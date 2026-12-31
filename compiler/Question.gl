@@ -164,6 +164,8 @@ mutable struct Program
     part_names::Vector{Int}                  # the names of these functions; empty when no function writes a mark
     known_marks::Vector{String}              # for each kind of question, the marks of the last `KEPT_SETS` different sets of its computations, the newest first, or empty texts
     known_parts::Vector{Int}                 # the name of the set of functions that each of these marks says
+    type_names_text::String                  # the last list of the names for types that `ask_type_names` read, and the numbers of its names
+    type_names::Vector{Int}
     asked::Vector{Int}                       # the questions that no computation asked, but the caller of the compiler, since the caller emptied this list; only those with a mark in `order_marks`
     is_asked::Vector{UInt8}                  # for each question, 1 when it is in `asked` and the walk of a write did not look at it yet
     order_marks::Vector{UInt8}               # for each question, 0 or its mark in the order of a write, such as `MARK_ANSWERED`
@@ -178,7 +180,7 @@ function make_program()
         push!(known_marks, "")
         push!(known_parts, 0)
     end
-    return Program(make_names(), make_text_table(), Int[], Int[], Question[], UInt8[], make_worker(), Int[], Int[], Int[], Int[], 0, Int[], Int[], Int[], known_marks, known_parts, Int[], UInt8[], UInt8[], 0,
+    return Program(make_names(), make_text_table(), Int[], Int[], Question[], UInt8[], make_worker(), Int[], Int[], Int[], Int[], 0, Int[], Int[], Int[], known_marks, known_parts, "", Int[], Int[], UInt8[], UInt8[], 0,
                    make_program_store())
 end
 
