@@ -103,6 +103,10 @@ const METHOD_PROGRAM = """
     function take_numbers(items::Vector{T}) where {T<:Integer}
         return 1
     end
+    function asks_own_closure(limit)
+        f = (x::Int) -> x + limit
+        return (applicable(f, 1), applicable(f, "a"), hasmethod(f, Tuple{Int}))
+    end
     const SIGNATURE = Tuple{typeof(apply), Any, Group}
     function has_empty(type)
         return hasmethod(type, Tuple{})
@@ -143,7 +147,9 @@ const METHOD_CALLS = [
     "applicable(hide(many))", "applicable(hide(pair), 1, 2)", "applicable(hide(pair), 1, true)", "applicable(hide(pair), \"a\", \"b\")", "applicable(hide(twice), 1, 2)",
     "applicable(hide(twice), 1, \"a\")", "applicable(hide(twice), \"a\", \"b\")", "applicable(hide(nothing_here), [1, 2])", "applicable(hide(nothing_here), [\"a\"])",
     "applicable(hide(nothing_here), 1)", "applicable(hide(preset), 1)", "applicable(hide(preset), 1, 2)", "applicable(hide(preset), 1, 2, 3)", "applicable(hide(make), Target)",
-    "applicable(hide(make), 1)", "applicable(hide(x -> x), 1)", "applicable(hide(x -> x), 1, 2)", "applicable(hide((x::Int, y) -> x), 1, 2)",
+    "applicable(hide(make), 1)", "applicable(hide(x -> x), 1)", "applicable(x -> x, 1)", "applicable(x -> x, 1, 2)", "applicable(() -> 1)", "applicable((x::Int) -> x, \"a\")",
+    "applicable((first, rest...) -> rest, 1, 2, 3)", "applicable((x, y = 2) -> x, 1)", "applicable((x, y = 2) -> x, 1, 2, 3)", "hasmethod((x::Int) -> x, Tuple{Int})", "hasmethod((x::Int) -> x, Tuple{String})",
+    "applicable(==(1), 1)", "asks_own_closure(1)", "applicable(hide(x -> x), 1, 2)", "applicable(hide((x::Int, y) -> x), 1, 2)",
     "applicable(hide((x::Int, y) -> x), \"a\", 2)", "applicable(hide(() -> 1))", "applicable(hide(AtLeast(3)), 4)", "applicable(hide(AtLeast(3)), \"a\")",
     "applicable(hide((first, rest...) -> rest))", "applicable(hide((first, rest...) -> rest), 1)", "applicable(hide((first, rest...) -> rest), 1, 2, \"a\", 4)",
     "applicable(hide((first::Int, texts::String...) -> texts), 1, \"a\", \"b\")", "applicable(hide((first::Int, texts::String...) -> texts), 1, \"a\", 2)",
