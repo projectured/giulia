@@ -10,7 +10,7 @@ This guide says which command to run after a change, how the test command works,
 | --- | --- |
 | a function of `library/` | `julia --project test/runtests.jl LibraryFunctionTest`, and the comparison `library` of [comparison/](#the-comparison-with-stock-julia-by-commands) |
 | one file of `compiler/`, `server/`, `src/` or `runtime/` | the test files of this part: `julia --project test/runtests.jl <Name>Test …` |
-| the parser, the reader or the printer, for example for a new form of the language | `PrinterTest`, `ReaderProgramTest`, `RuleReaderTest` and `ReaderComparisonTest`. A new form also needs a case in `compiler/Printer.gl`, a case in `test/JuliaReader.jl`, which reads the same text with the parser of Julia, and texts in `test/LanguageText.jl`, with the same texts in `test/LanguageText.gl` |
+| the parser, the reader or the printer, for example for a new form of the language | `PrinterTest`, `ReaderProgramTest`, `RuleReaderTest`, `ReaderComparisonTest` and `RandomReaderTest`. A new form also needs a case in `compiler/Printer.gl`, a case in `test/JuliaReader.jl`, which reads the same text with the parser of Julia, and texts in `test/LanguageText.jl`, with the same texts in `test/LanguageText.gl` |
 | a test in Giulia, or a function that it reaches | `test/give-tests.sh <store> <branch>` ([The tests in Giulia](#the-tests-in-giulia)) |
 | a document | `julia --project test/runtests.jl DocumentationTest` |
 | a part of the compiler, the server or the run process, before a land | the comparison of the part, which GitHub runs when the land names it, such as `--compare proof,language`: a short [random comparison](#the-random-comparisons), or a kind of [comparison/](#the-comparison-with-stock-julia-by-commands) |
@@ -138,7 +138,7 @@ GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` 
 | `CollectTest` | what `collect` deletes and what stays, that a store that deletes gives the answers of a store that keeps all, and that a live instance takes new code after a `collect` | when the branch changes `server/Collect.gl`, or adds a table or a file to the store |
 | `ManyAgentsTest` | agents at the same time lose no edit, and get the answers that each one gets alone | when the branch changes the holders, the locks or the queue of the requests |
 | `InstanceComparisonTest` | random requests with edits, crashes and kills leave the values from before or from after each request | when the branch changes the start of an instance or its requests |
-| `ReaderComparisonTest` | the reader accepts and refuses the same texts as the parser of Julia | when the branch changes the reader |
+| `ReaderComparisonTest` | the reader accepts and refuses the same texts as the parser of Julia. `RandomReaderTest` does this for random texts, here and at GitHub | when the branch changes the reader |
 | `CheckedProgramTest` | the kept answers about a program are those of a new program, after random edits, also when definitions wait for each other | when the branch changes how a question finds its answer again |
 | `FaultsTest` | the command `run-faults.jl` finds random faults, and says which ones it missed | when the branch changes `test/run-faults.jl` or the parts that it names |
 | `ServerEditProgramTest` | the tests of the server about the answer to an edit, declarations, facts, levels, the uses of fields and computed constants | when the branch changes this part of `server/` or one of these tests |
