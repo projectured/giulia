@@ -116,10 +116,10 @@ end
 # The parts of the compiler for a report: the files of each part, and the test files that must find a fault in them. The file that finds the most faults in the least time comes first.
 const COMPILER_PARTS = [
     "the reader" => (["Text", "TextTable", "FixedNames", "Token", "Node", "FloatBits", "Note", "Parser", "JuliaNames", "Reader"],
-                     ["TestProgramTest", "NamesTest", "PrinterTest", "ReaderComparisonTest", "RuleReaderTest"]),
+                     ["TestProgramTest", "NamesTest", "PrinterTest", "ReaderComparisonTest", "RandomReaderTest", "RuleReaderTest"]),
     "the type parameters" => (["TypeParameter", "Val", "BracesType", "TypeMatch", "GeneralCheck", "Stop", "ExactMessage"], ["TestProgramTest", "BinderTest", "StopTest"]),
     "the printer" => (["Printer", "ShownText", "SavedText"], ["SaveTest", "TestProgramTest", "PrinterTest", "QueryTest"]),
-    "the macros" => (["Macro"], ["ReaderProgramTest", "ReaderComparisonTest"]),
+    "the macros" => (["Macro"], ["ReaderProgramTest", "ReaderComparisonTest", "RandomReaderTest"]),
     "the things and the edits" => (["Thing", "Binder", "Edit", "Use", "Place", "WholeText", "Field"], ["StoreTest", "WholeTextTest", "TestProgramTest", "BinderTest"]),
     "the merge and the load" => (["Merge", "Load"], ["LoadTest", "MergeTest"]),
     "the queries and the requests" => (["Query", "NeededSlots", "NumberMap", "Request"], ["TestProgramTest", "RequestTest", "QueryTest", "GeneralAnswerServerTest", "InstanceTest"]),
