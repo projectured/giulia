@@ -85,6 +85,8 @@ An `EditException` has the reason as its `message`, which is the answer of `giul
 
 - **The settings of the compiler are those of the server** that built the program, and not those of the process. The table [`compilers`](../server/store.md) has them.
 - **A record of such an edit names the whole compiler.** A server knows [which functions of the compiler](../compiler/questions.md) made an answer, and a program does not. So the next version of Giulia computes these answers again.
+- **The answers of the server hold in the program,** because both have the same compiler. So an edit computes what `giulia set` computes, and no answer only because the server made it. When a server of another
+  version made the check of a program, the edit compares each answer again.
 
 ## The tests
 
