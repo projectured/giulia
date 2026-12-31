@@ -1434,8 +1434,9 @@ end
 # its meaning stands there.
 function compute_tree(program::Program, slot::Int)
     bytes = UInt8[]
-    if is_exact_slot(program.names, slot) && has_refused_type(program.names, slot)
-        return ""                            # a call of it stops, so it has no code, which can name a slot with more types inside each other
+    if is_exact_slot(program.names, slot) && (has_refused_type(program.names, slot) || names_lost_type(program, slot))
+        # A call of the first one stops, so it has no code, which can name a slot with more types inside each other. No call can ask for the second one.
+        return ""
     elseif has_slot_start(program.names, slot, SPREAD_SLOT_START)
         tree = make_spread_tree(program, slot)
         if tree.kind == NODE_FUNCTION

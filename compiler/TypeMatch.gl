@@ -204,6 +204,52 @@ function has_refused_type(names::TextTable, slot::Int)
     return false
 end
 
+# Whether an exact slot names a type that the program does not have. An edit can take a struct or its type parameters away, while the store still has the questions about the exact codes for it.
+# Such a code has no tree, so each of these questions gets an empty answer, and no question asks for the layout of the type.
+function names_lost_type(program::Program, slot::Int)
+    for type in get_exact_types(program.names, slot)
+        if type != 0 && is_lost_type(program, type)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a type or a part of it is a struct or an abstract type that the program does not have. The type of a function counts as one that is there: the question about
+# a closure has an empty answer when its method is gone.
+function is_lost_type(program::Program, part::Int)::Bool
+    names = program.names
+    if is_type_value(names, part)
+        return false
+    end
+    type = get_part_type(names, part)
+    if is_plain_type(type) || is_language_supertype(type) || is_unknown_type(names, type) || is_function_type(names, type)
+        return false
+    elseif is_vector_type(names, type)
+        return is_lost_type(program, get_element_type(names, type))
+    elseif is_address_type(names, type)
+        return is_lost_type(program, get_address_target(names, type))
+    elseif is_type_of_type(names, type)
+        return is_lost_type(program, get_type_of_value(names, type))
+    end
+    parts = get_type_parts(names, type)
+    if is_union_type(names, type)
+        parts = get_member_types(names, type)
+    elseif holds_tuples(names, type)
+        parts = list_tuple_types(names, type)
+    end
+    for inner in parts
+        if inner != 0 && is_lost_type(program, inner)
+            return true
+        end
+    end
+    if is_union_type(names, type) || holds_tuples(names, type) || is_language_name(get_type_name(names, type))
+        return false
+    end
+    kind = ask_tree_kind(program, type)
+    return kind != NODE_STRUCT && kind != NODE_MUTABLE_STRUCT && kind != NODE_ABSTRACT_TYPE
+end
+
 # The result type of such an exact code: the error of each call of it, or `NO_FUNCTION` when an edit took the type parameters or the method away.
 function compute_refused_result_type(program::Program, slot::Int)
     names = program.names

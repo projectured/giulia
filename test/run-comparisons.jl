@@ -53,6 +53,8 @@
 #              some give a method a declaration, or a method or a function a set of restrictions: each kept answer is equal to a new one, the
 #              rule of a set agrees with the facts, the code of a method with exact types selects no method and makes no box, and each summary stays
 #              the same when the functions get other names
+#   lost-types 40 edits that take structs with type parameters away, give them back, change the number of their type parameters, or make them abstract types or
+#              constants, while the program still has the questions about the exact codes for them: each kept answer is equal to a new one
 #   binder     1,500 edits: each name keeps its thing
 #   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say
 #   loads      200 edits: the files for git give the same program again, whatever program was there before
@@ -154,6 +156,7 @@ const COMPARISONS = Dict(
     "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),
     "queues" => (; helper = "QueueComparison", short = 8, night = 200, compare = random -> compare_queues(random, 100)),
     "questions" => (; helper = "QuestionComparison", short = 16, night = 1000, compare = random -> compare_questions(random, 75)),
+    "lost-types" => (; helper = "QuestionComparison", short = 16, night = 600, least = "lost" => 20, compare = random -> compare_lost_types(random, 40)),
     "binder" => (; helper = "BinderComparison", short = 8, night = 500, compare = random -> check_random_edits(random, 1500)),
     "merges" => (; helper = "MergeComparison", short = 16, night = 800, compare = random -> compare_merges(random, 1000)),
     "loads" => (; helper = "LoadComparison", short = 200, night = 3500, compare = random -> compare_loads(random, 200)),
@@ -215,7 +218,7 @@ const OUTPUT_OF_A_ROUND = 200_000
 # its edits make, 25 to 32 MB for each one, so a round has only 75 edits, and the process needs up to 5.6 GB. A fault that needs a longer chain of edits
 # does not show here. A process of `harmless` and a round of `instances` need up to 4.6 GB. With these numbers, a runner of GitHub, which has 16 GB, has two
 # processes. The kinds with the number 4 start servers that build programs or many holders, up to 4.3 GB in a process, and a runner has three processes: with four, `builds` left 318 MB.
-const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 5.5, "questions" => 6.5, "instances" => 5.5, "builds" => 4, "git-merges" => 4, "kills" => 4, "own-edits" => 3, "program-changes" => 3)
+const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 5.5, "questions" => 6.5, "lost-types" => 4, "instances" => 5.5, "builds" => 4, "git-merges" => 4, "kills" => 4, "own-edits" => 3, "program-changes" => 3)
 find_process_count(kind::String) = find_process_count(get(MEMORY_OF_KINDS, kind, 1) * MEMORY_OF_A_PROCESS)
 
 "Do a round, and say what it counted. A round that throws has a fault."

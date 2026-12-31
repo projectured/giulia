@@ -4078,3 +4078,61 @@ function test_question_struct_without_its_condition_has_no_step_that_breaks_it()
     edit_method!(program, "maintains(List)", make_break_condition())
     return describe_break_steps(program, ["set_count!"]) == make_assigned_step()
 end
+
+# A method with an exact code for a struct with type parameters. The type of its value is a struct of the language in this text, and of the program in the texts of `list_lost_type_texts`.
+function make_filter_text()::String
+    return make_lines(["struct Filter{F, I}", "    flt::F", "    itr::I", "end",
+                       "function Base.Filter(test::F, items::I)::Filter{F,I} where {F, I}", "    return Filter{F,I}(test, items)", "end",
+                       make_generator_method(),
+                       "function body()", "    return (x for x in [1, 2, 3] if x > 1)", "end"])
+end
+
+function make_generator_method()::String
+    return make_lines(["function Base.Generator(variable::Symbol, items::I)::Generator{I,typeof(identity)} where {I}",
+                       "    return Generator{I,typeof(identity)}(identity, items)", "end"])
+end
+
+# The method of `Generator` with an own struct. The type `Filter` is gone, has fewer type parameters, or is no struct.
+function list_lost_type_texts()::Vector{String}
+    texts = String[]
+    for filter in ["", "struct Filter\n    flt::Int\nend", "struct Filter{F}\n    flt::F\nend", "abstract type Filter{F, I} end", "const Filter = 3"]
+        push!(texts, make_lines([filter, "struct Generator{I, F}", "    f::F", "    iter::I", "end", make_generator_method()]))
+    end
+    return texts
+end
+
+# Give a program the definitions of a text in the place of those of another one, with one update.
+function change_text!(program::Program, old_text::String, text::String)
+    for definition in read_definitions(old_text, program.names).definitions
+        set_definition!(program, definition.slot, "")
+    end
+    reading = read_definitions(text, program.names)
+    for index in 1:length(reading.definitions)
+        set_definition!(program, reading.definitions[index].slot, get_read_definition_text(reading, index))
+    end
+    update_program!(program)
+end
+
+# The questions about the exact code stay in the program when its type goes away. Their answers are empty then, and the same as before when the type comes back. An abstract type can stand for a type
+# parameter, so the code for it has a tree.
+function test_question_exact_code_falls_with_a_type_of_its_name()
+    first = make_filter_text()
+    code = "Base.Generator(Symbol, Any) where {Filter{Closure {1, body()},Vector{Int}}}"
+    for text in list_lost_type_texts()
+        for between in [text, ""]
+            program = make_program_of_text(first)
+            body = get_answer_of(program, ASK_BODY, code)
+            change_text!(program, first, between)
+            change_text!(program, between, text)
+            is_empty = get_answer_of(program, ASK_TREE, code) == "" && get_answer_of(program, ASK_BODY, code) == ""
+            if body == "" || is_empty == starts_with(text, "abstract")
+                return false
+            end
+            change_text!(program, text, first)
+            if get_answer_of(program, ASK_BODY, code) != body
+                return false
+            end
+        end
+    end
+    return true
+end
