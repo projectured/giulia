@@ -7803,8 +7803,10 @@ make_item(Label, "a")
   the run at its call.
 - **The run makes such a type too,** as `Grid{typeof(value)}`. It is the type `Grid{T,<:Limit}` with the limit of each type that the braces leave out, so it is one type with the `Grid{Int}` of the text. The block `forms Grid` names the block with the calls of `Grid{T}`, and of each
   other count of types. **Not built:** `Row{typeof(value)}` for a `Row{S,T<:Vector{S}}`, because its value in Julia is `Row{Int, T} where T<:Vector{Int}`, and Giulia has no value of this form. A constructor with a keyword or with an argument such as `rest...` has a mark in the block of the calls, and the run stops with a text that names it.
+- **`type[]` is an empty list of such a type,** as in `typeof(node)[]` and `Node{T}[]`. The reader makes an index without a part from it, because it does not know what the value is. The checker makes the list when the value before the brackets has the type of a type, and the
+  run process gives the type of the list. For the compiler, the list is a `Vector`. A `value::Any` before the brackets stays an index, so a type in it ends in the `MethodError` of `getindex`. **Left out:** a list with elements, such as `type[a, b]`.
 - **Rejected: a function with one branch for each type, which the converter writes.** It is the text of the program that changes, and a new type changes this function too.
-- **Shown by:** `test/PartialTypeCallTest.jl` for the types with only their first types in braces, `test/CalledTypeTest.jl`, whose calls have the results and the exceptions of stock Julia, `test/CalledTypeServerTest.jl` for the edit of a constructor, the programs with a called type in `test/ExecutableSlotsTest.jl`, and the random calls of `compare_called_types`.
+- **Shown by:** `test/PartialTypeCallTest.jl` for the types with only their first types in braces, `test/NamedTypeTest.gl` for the empty lists, `test/CalledTypeTest.jl`, whose calls have the results and the exceptions of stock Julia, `test/CalledTypeServerTest.jl` for the edit of a constructor, the programs with a called type in `test/ExecutableSlotsTest.jl`, and the random calls of `compare_called_types`.
 
 ## 336. A read of a field gives `Any` when a tuple can be the value
 
