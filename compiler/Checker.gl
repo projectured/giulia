@@ -4370,7 +4370,7 @@ end
 # A field with an `@atomic` in its struct has one at each write, and another field has none at a read and at a write. A plain read of an atomic field is allowed, as in Julia. `place` is
 # the use of the field with its number in the struct. No check looks at an open use, whose struct only the run knows.
 function check_atomic_use!(checker::FunctionChecker, node::Node, place::Node, is_write::Bool)
-    if place.target == 0 || place.children[1].type == 0
+    if place.target == 0 || place.children[1].type == 0 || !is_write && length(place.children) == 3
         return
     end
     type = find_field_struct(checker.program, place.children[1].type)

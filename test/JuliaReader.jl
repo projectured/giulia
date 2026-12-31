@@ -186,7 +186,9 @@ function write_long_form(expression::Expr)
     head in (:(=), keys(UPDATES)...) && check(!is_marked_value(args[1]) && !is_atomic_use(args[1]))
     (head in (:->, :function) || is_short_method(expression)) && check(!has_marked_argument(args[1]))
     # Behind a mark, `x = 1` is an assignment, and no value of a call or of a tuple.
-    head in (:call, :tuple, :parameters) && check(!any(part -> (is_marked_value(part) || is_atomic_use(part)) && Meta.isexpr(part.args[3], (:(=), keys(UPDATES)...)), args))
+    # An atomic one can be a part of an operation, because a call of an operator by its name is seldom.
+    is_operation = head === :call && args[1] isa Symbol && Base.isoperator(args[1])
+    head in (:call, :tuple, :parameters) && check(!any(part -> (is_marked_value(part) || !is_operation && is_atomic_use(part)) && Meta.isexpr(last(part.args), (:(=), keys(UPDATES)...)), args))
     head === :comparison && return write_long_chain(args)
     # `let x += 1` and `local x += 1` make no variable.
     head in (:let, :local) && check(!any(part -> Meta.isexpr(part, keys(UPDATES)), Meta.isexpr(args[1], :block) ? args[1].args : args))
@@ -195,7 +197,8 @@ function write_long_form(expression::Expr)
     head === :quote && return write_long_quote(expression)
     # In a call or a tuple, `x = 1` gives a name to a value, and `x += 1` is a value.
     is_call = head in (:call, :tuple, :parameters)
-    changed = map_parts(part -> is_call && Meta.isexpr(part, keys(UPDATES)) ? Expr(:enclosed, write_long_form(part)) : write_long_form(part), expression)
+    is_value(part) = Meta.isexpr(part, keys(UPDATES)) || is_atomic_use(part) && Meta.isexpr(last(part.args), (:(=), keys(UPDATES)...))
+    changed = map_parts(part -> is_call && is_value(part) ? Expr(:enclosed, write_long_form(part)) : write_long_form(part), expression)
     haskey(UPDATES, head) || return changed
     place, value = changed.args
     check(!Meta.isexpr(place, VALUE_HEAD))
@@ -209,23 +212,34 @@ function write_long_form(expression::Expr)
     return Expr(:(=), new_place, Expr(:call, UPDATES[head], old_value, value))
 end
 
-is_atomic_use(value) = Meta.isexpr(value, :macrocall, 3) && value.args[1] === Symbol("@atomic")
+is_atomic_use(value) = (Meta.isexpr(value, :macrocall, 3) || Meta.isexpr(value, :macrocall, 4) && value.args[3] isa QuoteNode) && value.args[1] in (Symbol("@atomic"), Symbol("@atomicswap"))
+
+const READ_ORDERS = (:unordered, :monotonic, :acquire, :sequentially_consistent)
+const WRITE_ORDERS = (:unordered, :monotonic, :release, :sequentially_consistent)
+const UPDATE_ORDERS = (:monotonic, :acquire, :release, :acquire_release, :sequentially_consistent)
 
 """
-The field, its read or its write behind an `@atomic`. `Expr(:atomic_field, field)` is a field of a struct, `Expr(:atomic, place)` is a use, and `Expr(:updated, place)` is the old value of an
-update. The new value of an update is a variable or a literal.
+The field, its read or its write behind an `@atomic`. `Expr(:atomic_field, field)` is a field of a struct, `Expr(:atomic, place)` is a use, whose second part is an order other than the usual
+one, `Expr(:swapped, place)` is the place of an `@atomicswap`, and `Expr(:updated, place)` is the old value of an update. The new value of an update is a variable or a literal.
 """
 function write_atomic_form(expression)
-    use = expression.args[3]
-    (use isa Symbol || Meta.isexpr(use, :(::), 2)) && return Expr(:atomic_field, write_long_form(use))
+    use = last(expression.args)
+    is_swap = expression.args[1] === Symbol("@atomicswap")
+    has_order = length(expression.args) == 4
+    !is_swap && !has_order && (use isa Symbol || Meta.isexpr(use, :(::), 2)) && return Expr(:atomic_field, write_long_form(use))
     is_update = Meta.isexpr(use, keys(UPDATES))
+    is_write = is_update || Meta.isexpr(use, :(=))
+    check(!is_swap || Meta.isexpr(use, :(=)))
+    order = has_order ? expression.args[3].value : :sequentially_consistent
+    check(order in (is_swap || is_update ? UPDATE_ORDERS : is_write ? WRITE_ORDERS : READ_ORDERS))
+    orders = order === :sequentially_consistent ? () : (order,)
     place = is_update || Meta.isexpr(use, :(=)) ? use.args[1] : use
     check(Meta.isexpr(place, :., 2) && place.args[2] isa QuoteNode && (!is_update || use.args[2] isa Symbol && use.args[2] !== :end || is_literal(use.args[2]) || use.args[2] isa Unsigned))
     long = write_long_form(use)
-    use === place && return Expr(:atomic, long)
+    use === place && return Expr(:atomic, long, orders...)
     place, value = long.args
     is_update && (value = Expr(:call, value.args[1], Expr(:updated, value.args[2]), value.args[3]))
-    return Expr(:(=), Expr(:atomic, place), value)
+    return Expr(:(=), Expr(is_swap ? :swapped : :atomic, place, orders...), value)
 end
 
 """
@@ -816,7 +830,7 @@ function describe_statement(statement)
             check(!all(==('_'), string(name)))
             return join_parts("=", describe_variable(name), describe_value(args[2]), describe_type(type))
         end
-        place = args[1] isa Symbol && is_unused_name(args[1]) ? string(args[1]) : Meta.isexpr(args[1], :atomic) ? describe_value(args[1]) : describe_place(args[1])
+        place = args[1] isa Symbol && is_unused_name(args[1]) ? string(args[1]) : Meta.isexpr(args[1], (:atomic, :swapped)) ? describe_value(args[1]) : describe_place(args[1])
         return join_parts("=", place, describe_value(args[2]))
     elseif head === :block
         return describe_block(statement)
@@ -1126,11 +1140,12 @@ function describe_value(value)
     elseif head === :.
         check(length(args) == 2 && args[2] isa QuoteNode && args[2].value isa Symbol && is_name(args[2].value))
         return join_parts(".", describe_value(args[1]), args[2].value)
-    elseif head in (:atomic, :updated)
+    elseif head in (:atomic, :updated, :swapped)
         # The order stands behind the object. The old value of an update has none, because its read is a part of the write.
-        object, name = only(args).args
+        object, name = first(args).args
+        order = ":$(length(args) == 2 ? args[2] : :sequentially_consistent)"
         check(is_name(name.value))
-        return join_parts(".", describe_value(object), head === :atomic ? ":sequentially_consistent" : "@atomic", name.value)
+        return join_parts(".", describe_value(object), (head === :atomic ? [order] : head === :swapped ? [order, "@atomic"] : ["@atomic"])..., name.value)
     elseif head === :ref
         # Only the program says whether the name in `name[]` is a type or a variable.
         length(args) == 1 && (args[1] isa Symbol || Meta.isexpr(args[1], :curly) || is_condition_type(args[1]) || is_named_tuple_type(args[1])) && return join_parts("empty", describe_type(args[1]))

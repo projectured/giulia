@@ -488,6 +488,47 @@ const ATOMIC_FIELD_TEXT = """
         end
         return string(first, " ", second, " ", third, " ", fourth, " ", steps, " ", progress.item)
     end
+    # Each order gives the same with one thread.
+    function run_orders(text::String)
+        progress = make_progress(text)
+        @atomic :monotonic progress.count = ncodeunits(text)
+        @atomic :release progress.is_done = ncodeunits(text) > 1 ? true : false
+        @atomic :unordered progress.rate = 2.5
+        @atomic :acquire_release progress.count += 4
+        @atomic :monotonic progress.count *= 2
+        if (@atomic :monotonic progress.count) == 8
+            return "empty"
+        end
+        return string(@atomic(:acquire, progress.count) + 1, " ", @atomic(:unordered, progress.rate), " ", @atomic :sequentially_consistent progress.is_done)
+    end
+    # A swap gives the value from before. The object and the new value run first.
+    function run_swaps(text::String)
+        progress = make_progress(text)
+        other = make_progress("other")
+        steps = String[]
+        note(name, value) = (push!(steps, name); value)
+        first = @atomicswap progress.count = 7
+        second = @atomicswap note("object", progress).count = note("value", (@atomic progress.count) + 1)
+        if (@atomicswap :monotonic progress.rate = ncodeunits(text)) !== 0.5
+            push!(steps, "changed")
+        end
+        @atomicswap progress.is_done = true
+        work = @atomicswap :acquire_release progress.work = Work("new")
+        moved = progress
+        third = @atomicswap moved.count = (moved = other; count = 20; count)
+        return string(first, " ", second, " ", third, " ", progress.count, " ", other.count, " ", count, " ", progress.rate, " ", progress.is_done, " ", work === nothing ? "none" : work.name, " ",
+            (progress.work::Work).name, " ", steps, " ", note("last", (@atomicswap progress.given = text;)), " ", progress.given)
+    end
+    function run_swap_error(text::String)
+        progress = make_progress(text)
+        before = progress.count
+        try
+            @atomicswap progress.count = ncodeunits(text) + 0.5
+        catch exception
+            return string(exception isa InexactError, progress.count == before)
+        end
+        return "no error"
+    end
     # Only the run knows the struct of each item.
     function run_open(text::String)
         items = Any[make_progress(text), Counter(4, 0)]
@@ -495,6 +536,7 @@ const ATOMIC_FIELD_TEXT = """
             @atomic item.count = ncodeunits(text)
             @atomic item.count += 2
             @atomic item.count = @atomic(item.count) * 3
+            @atomic item.count = (@atomicswap item.count = 100)::Int + @atomic(:monotonic, item.count)::Int
         end
         return string(@atomic(items[1].count), " ", @atomic(items[2].count), " ", getfield(items[2], :reads))
     end
@@ -503,7 +545,7 @@ const ATOMIC_FIELD_TEXT = """
 @testset "the fields with an `@atomic`" begin
     names = [String(m.captures[1]) for m in eachmatch(r"^function (run_\w+)\(text::String\)"m, ATOMIC_FIELD_TEXT)]
     calls = [name => argument for name in names for argument in ("", "a", "abc")]
-    @test length(names) == 8
+    @test length(names) == 11
     program_module = define_in_julia(ATOMIC_FIELD_TEXT)
     for settings in ((;), (; safety_level = 2), (; copy_limit = 0))
         results = run_calls(compile_program(STORAGE_LIBRARY * "\n" * ATOMIC_FIELD_TEXT; settings...), calls)
@@ -513,7 +555,7 @@ end
 
 @testset "the errors and the text of an `@atomic`" begin
     make_text(body) = "struct Large\n first::Int\n second::Int\nend\nmutable struct Item\n @atomic count::Int\n size::Int\nend\nfunction f(item::Item, x::Int)\n $body\n return\nend"
-    form, field_form = Compiler.ATOMIC_FORM, Compiler.ATOMIC_FIELD_FORM
+    form, field_form, order_form, swap_form = Compiler.ATOMIC_FORM, Compiler.ATOMIC_FIELD_FORM, Compiler.ORDER_FORM, Compiler.SWAP_FORM
     "The messages of the reader, or those of the checker about one definition."
     function list_messages(text, slot)
         try
@@ -531,11 +573,15 @@ end
         "setfield!(item, :count, 1)" => "the field count of Item has an `@atomic` in its struct; write it as `@atomic object.count = value`",
         "setproperty!(item, :count, 1)" => "the field count of Item has an `@atomic` in its struct; write it as `@atomic object.count = value`",
         "@atomic item.count += g(x)" => "`@atomic item.count += g(x)`: $form", "@atomic item.count + 1" => "`@atomic item.count + 1`: $form", "y = @atomic x" => "`@atomic x`: $form",
-        "y = @atomic" => "`@atomic`: $form", "y = @atomic :acquire item.count" => "`@atomic :acquire item.count`: $form", "y = @atomic max(item.count, 1)" => "`@atomic max(item.count, 1)`: $form",
+        "y = @atomic" => "`@atomic`: $form", "y = @atomic :release item.count" => "`@atomic :release item.count`: $order_form",
+        "@atomic :acquire item.count = 1" => "`@atomic :acquire item.count = 1`: $order_form", "@atomic :unordered item.count += 1" => "`@atomic :unordered item.count += 1`: $order_form",
+        "y = @atomicswap :unordered item.count = 1" => "`@atomicswap :unordered item.count = 1`: $order_form", "y = @atomic :other item.count" => "`@atomic :other item.count`: $form",
+        "y = @atomicswap item.count" => "`@atomicswap item.count`: $swap_form", "@atomicswap item.count += 1" => "`@atomicswap item.count += 1`: $swap_form",
+        "y = @atomicswap item.size = 1" => "the field size of Item has no `@atomic` in its struct, so no use of it has one", "y = @atomic max(item.count, 1)" => "`@atomic max(item.count, 1)`: $form",
         "@atomic x = 1" => "`@atomic x = 1`: $form")
         @test (body, list_messages(make_text(body), "f(Item, Int)")) == (body, [message])
     end
-    for body in ("y = item.count", "y = @atomic item.count", "@atomic item.count = x", "@atomic item.count += x", "y = @atomic(item.count) + 1", "y = getfield(item, :count)")
+    for body in ("y = item.count", "y = @atomic item.count", "@atomic item.count = x", "@atomic item.count += x", "y = @atomic(item.count) + 1", "y = getfield(item, :count)", "y = @atomicswap item.count = x", "@atomic :monotonic item.count += x")
         @test (body, list_messages(make_text(body), "f(Item, Int)")) == (body, [])
     end
     for (text, message) in ("struct A\n @atomic x::Int\nend" => field_form, "mutable struct A\n @atomic x::Int = 1\nend" => field_form, "mutable struct A\n @atomic(x::Int)\nend" => field_form,
@@ -543,7 +589,10 @@ end
         @test (text, filter(!contains(message), list_messages(text, "A"))) == (text, [])
     end
     texts = ["y = @atomic(a.b)" => "y = @atomic a.b", "y = (@atomic a.b) + 1" => "y = @atomic(a.b) + 1", "@atomic a.b=c" => "@atomic a.b = c", "@atomic a.b+=2" => "@atomic a.b += 2", "@atomic a.b=@atomic(a.b)+d" => "@atomic a.b = @atomic(a.b) + d", "c && @atomic a.b = 1" => "c && @atomic a.b = 1",
-             "@atomic f(a).b.c -= d" => "@atomic f(a).b.c -= d", "y = (@atomic a.b).c" => "y = @atomic(a.b).c", "return @atomic a.b" => "return @atomic a.b", "y = [@atomic(a.b), 1]" => "y = [@atomic(a.b), 1]"]
+             "@atomic f(a).b.c -= d" => "@atomic f(a).b.c -= d", "y = (@atomic a.b).c" => "y = @atomic(a.b).c", "return @atomic a.b" => "return @atomic a.b", "y = [@atomic(a.b), 1]" => "y = [@atomic(a.b), 1]",
+             "y = @atomic :monotonic a.b" => "y = @atomic :monotonic a.b", "y = (@atomic :acquire a.b) + 1" => "y = @atomic(:acquire, a.b) + 1", "y = @atomic( :acquire,a.b )" => "y = @atomic :acquire a.b",
+             "@atomic :monotonic a.b+=2" => "@atomic :monotonic a.b += 2", "@atomic :sequentially_consistent a.b = c" => "@atomic a.b = c", "y = @atomicswap a.b=f(c)" => "y = @atomicswap a.b = f(c)",
+             "y = (@atomicswap :monotonic a.b = c) + 1" => "y = (@atomicswap :monotonic a.b = c) + 1", "@atomicswap a.b = c" => "@atomicswap a.b = c"]
     show_text(text) = format_text("function g(a, c, d)\n $text\nend")
     @test [(text, shown, show_text(text)) for (text, shown) in texts if show_text(text) != "function g(a, c, d)\n    $shown\nend\n"] == []
     struct_text = "mutable struct A{T} <: B\n    \"The count.\"\n    @atomic count::Int\n    # a comment\n    @atomic value\n    @atomic item::T                          # the item\n    size::Int\nend\n"

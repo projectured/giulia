@@ -61,7 +61,9 @@ const ASYNC_FORM = "write a task as `@async value` or as `@async begin … end`,
 const LOCK_FORM = "`@lock` is not in the language yet; write `lock(name) do`, with the statements of the `@lock` in its block"
 const SYNC_FORM = "`@sync` is not in the language yet; keep the tasks in an array, and write `wait(task)` for each one"
 const SPAWN_FORM = "write a task as `Threads.@spawn value` or as `Threads.@spawn begin … end`, with one value or one block; the pool before it is `:default`, `:interactive` or `:samepool`"
-const ATOMIC_FORM = "write `@atomic object.field`, `@atomic object.field = value` or an update such as `@atomic object.field += value`; the value of an update is a variable or a literal, and an order such as `:acquire` is not in the language yet"
+const ATOMIC_FORM = "write `@atomic object.field`, `@atomic object.field = value` or an update such as `@atomic object.field += value`; the value of an update is a variable or a literal, and an order such as `:monotonic` stands before the object"
+const SWAP_FORM = "write `@atomicswap object.field = value`; an order such as `:monotonic` stands before the object"
+const ORDER_FORM = "the order of a read is `:unordered`, `:monotonic`, `:acquire` or `:sequentially_consistent`; a write has `:release` in place of `:acquire`; an update and an `@atomicswap` take `:monotonic`, `:acquire`, `:release`, `:acquire_release` or `:sequentially_consistent`"
 const ATOMIC_FIELD_FORM = "write `@atomic name::Type` as a field of a `mutable struct`, without a default value"
 const TASK_THREAD_FORM = "write `ccall(:jl_set_task_tid, Cint, (Any, Cint), task, number)`; a program can call no other function of the inside of Julia"
 const DOLLAR_FORM = "a `\$` before a value is not in the language; for an `@async`, give the value a variable of its own before it"
@@ -684,11 +686,18 @@ function parse_marked_value!(parser::Parser)::Node
     return value
 end
 
-# The read, the write or the update of a field with `@atomic` before it. The second child of the field is its order, and that of the old value of an update is a `NODE_ATOMIC`. An update
-# reads its value before the field in Julia, and here behind it. So this value is a variable or a literal, whose place in the order changes nothing.
+# The read, the write or the update of a field with `@atomic` before it, or an `@atomicswap`. The second child of the field is its order, and that of the old value of an update is a
+# `NODE_ATOMIC`. The field of an `@atomicswap` has this node as its third child. An update reads its value before the field in Julia, and here behind it. So this value is a variable or a
+# literal, whose place in the order changes nothing.
 function parse_atomic!(parser::Parser)::Node
     start = take_token!(parser)
     name = take_token!(parser)
+    form = ATOMIC_FORM
+    is_swap = get_text(parser.names, name.name) == "atomicswap"
+    if is_swap
+        form = SWAP_FORM
+    end
+    order = make_node(NODE_NONE, 0, Node[])
     next = parser.tokens[parser.place]
     is_call = is_sign(next, NAME_LEFT_PARENTHESIS) && next.first == name.last + 1
     value = make_node(NODE_NONE, 0, Node[])
@@ -696,10 +705,14 @@ function parse_atomic!(parser::Parser)::Node
         arguments = parse_arguments!(parser)
         if length(arguments) == 1
             value = arguments[1]
+        elseif length(arguments) == 2 && arguments[1].kind == NODE_SYMBOL
+            order = arguments[1]
+            value = arguments[2]
         end
     elseif next.first == name.last + 1
         skip_statement!(parser)
     else
+        order = parse_macro_symbol!(parser, true)
         value = parse_macro_value!(parser)
     end
     if value.kind == NODE_OTHER
@@ -710,8 +723,17 @@ function parse_atomic!(parser::Parser)::Node
     if use.kind == NODE_ASSIGNMENT
         place = use.children[1]
     end
-    if place.kind != NODE_FIELD || length(place.children) != 1 || value.kind == NODE_ASSIGNMENT && is_call || has_written_type(use) || starts_with_macro(parser, use)
-        return finish_other(parser, start, ATOMIC_FORM)
+    if place.kind != NODE_FIELD || length(place.children) != 1 || value.kind == NODE_ASSIGNMENT && is_call || has_written_type(use) || starts_with_macro(parser, use) ||
+       is_swap && (use.kind != NODE_ASSIGNMENT || is_update(use))
+        return finish_other(parser, start, form)
+    elseif order.kind == NODE_NONE
+        order = make_node(NODE_SYMBOL, get_number!(parser.names, FULL_ORDER), Node[])
+    elseif !fits_order(get_text(parser.names, order.name), use.kind != NODE_ASSIGNMENT || is_swap || is_update(use), use.kind == NODE_ASSIGNMENT)
+        return finish_other(parser, start, ORDER_FORM)
+    end
+    push!(place.children, order)
+    if is_swap
+        push!(place.children, make_node(NODE_ATOMIC, 0, Node[]))
     elseif is_update(use)
         added = use.children[2].children[2]
         if !is_literal(added) && added.kind != NODE_NAME && !is_based_number(parser.text, added)
@@ -719,10 +741,28 @@ function parse_atomic!(parser::Parser)::Node
         end
         push!(use.children[2].children[1].children, make_node(NODE_ATOMIC, 0, Node[]))
     end
-    push!(place.children, make_node(NODE_SYMBOL, get_number!(parser.names, "sequentially_consistent"), Node[]))
     use.first = start.first
     value.first = start.first
     return value
+end
+
+const FULL_ORDER = "sequentially_consistent"  # the order of a use without a written one
+
+# Whether a word is the order of an atomic use, as in Julia.
+function is_order_name(text::String)
+    return text == "unordered" || text == "monotonic" || text == "acquire" || text == "release" || text == "acquire_release" || text == FULL_ORDER
+end
+
+# Whether an atomic use takes an order. An update and an `@atomicswap` read and write.
+function fits_order(order::String, is_read::Bool, is_write::Bool)
+    if order == "unordered" || order == "acquire_release"
+        return (is_read && is_write) == (order == "acquire_release")
+    elseif order == "acquire"
+        return is_read
+    elseif order == "release"
+        return is_write
+    end
+    return is_order_name(order)
 end
 
 # The value of a macro behind a space. As in Julia, it goes on to the end of its line, over each `,`, also in parentheses. A space before a sign such as the one of
@@ -2776,7 +2816,7 @@ function parse_macro_call!(parser::Parser)::Node
             return finish_other(parser, start, ASYNC_IN_INDEX)
         end
         return task
-    elseif text == "atomic"
+    elseif text == "atomic" || text == "atomicswap"
         return parse_atomic!(parser)
     elseif text == "inline" || text == "inbounds"
         return parse_marked_value!(parser)
@@ -2849,7 +2889,7 @@ function parse_task!(parser::Parser)::Node
     end
     pool = make_node(NODE_NONE, 0, Node[])
     if task_name == NAME_SPAWN
-        pool = parse_pool!(parser)
+        pool = parse_macro_symbol!(parser, false)
     end
     value = parse_macro_value!(parser)
     if value.kind == NODE_NONE
@@ -2864,15 +2904,15 @@ function parse_task!(parser::Parser)::Node
     return finish_node(parser, start, NODE_CALL, task_name, children)
 end
 
-# The symbol of a pool of threads before the value of a `@spawn`, or a `NODE_NONE`. Without one more value in the line, the symbol is the value itself.
-function parse_pool!(parser::Parser)::Node
+# The symbol before the value of a macro, or a `NODE_NONE`: the order of an `@atomic`, or the pool of threads of a `@spawn`. Without one more value in the line, the symbol is the value itself.
+function parse_macro_symbol!(parser::Parser, is_order::Bool)::Node
     place = parser.place
     first = parser.tokens[place]
     if !is_sign(first, NAME_COLON)
         return make_node(NODE_NONE, 0, Node[])
     end
     word = parser.tokens[place + 1]
-    if word.kind == TOKEN_NAME && word.first == first.last + 1 && is_pool_name(get_text(parser.names, word.name))
+    if word.kind == TOKEN_NAME && word.first == first.last + 1 && is_macro_symbol(get_text(parser.names, word.name), is_order)
         parser.place = place + 2
         next = parser.tokens[place + 2]
         # As in a list, a sign can start the value, as in `Threads.@spawn :default -count` and `Threads.@spawn :default :size`.
@@ -2882,6 +2922,13 @@ function parse_pool!(parser::Parser)::Node
         parser.place = place
     end
     return make_node(NODE_NONE, 0, Node[])
+end
+
+function is_macro_symbol(text::String, is_order::Bool)
+    if is_order
+        return is_order_name(text)
+    end
+    return is_pool_name(text)
 end
 
 # Whether a node is the symbol of a pool of threads.

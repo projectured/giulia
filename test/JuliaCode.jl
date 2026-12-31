@@ -75,16 +75,17 @@ function change_code(value::Expr)
         block = change_code(args[end])
         return Expr(:macrocall, name, change_codes(args[2:(end - 1)])..., Meta.isexpr(args[end], :block) && length(block.args) == 1 ? only(block.args) : block)
     elseif head in (:atomic, :atomic_field)
-        return Expr(:macrocall, Symbol("@atomic"), change_code(only(args)))
-    elseif head === :(=) && Meta.isexpr(args[1], :atomic)
-        place = change_code(only(args[1].args))
+        return Expr(:macrocall, Symbol("@atomic"), map(change_code ∘ QuoteNode, args[2:end])..., change_code(first(args)))
+    elseif head === :(=) && Meta.isexpr(args[1], (:atomic, :swapped))
+        place = change_code(first(args[1].args))
         use = Expr(:(=), place, args[2])
         if Meta.isexpr(args[2], :call, 3) && Meta.isexpr(args[2].args[2], :updated)
             # The object of the place is one value that runs one time.
             Meta.isexpr(place.args[1], :kept) && (place = Expr(:., last(place.args[1].args), place.args[2]))
             use = Expr(Symbol(args[2].args[1], "="), place, args[2].args[3])
         end
-        return Expr(:macrocall, Symbol("@atomic"), Expr(use.head, use.args[1], change_code(use.args[2])))
+        name = Meta.isexpr(args[1], :swapped) ? Symbol("@atomicswap") : Symbol("@atomic")
+        return Expr(:macrocall, name, map(change_code ∘ QuoteNode, args[1].args[2:end])..., Expr(use.head, use.args[1], change_code(use.args[2])))
     end
     return Expr(head, change_codes(args)...)
 end

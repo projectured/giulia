@@ -2190,7 +2190,9 @@ The number is fixed. Each part ends with green tests, the documents up to date a
 
 - [x] **Part 1: the names, with one thread.** *Built on 2026-12-30 on the branch `task-storage`; it is not on `main` yet, and its seed is not made.* `task_local_storage`, `Threads.@spawn` as a task of the one thread, `threadid`, `nthreads`, `threadpool`, `threadpooltids`, `sticky` and the two functions of [the given thread](#a-task-on-one-given-thread), `Threads.Atomic`, and `@atomic`.
   All answers are those of Julia with `--threads=1,0`. **The owner ordered it on 2026-12-30.** It waits for no other branch, and it comes in one land with one new seed.
-  *What it has of `@atomic`:* the field, the read, the write and an update such as `+=`, which are the forms of the editor. `@atomic max(object.field, value)`, `@atomicswap`, `@atomicreplace`, `@atomiconce` and the words for the order come with part 4, where a lock needs them.
+  *What it has of `@atomic`:* the field, the read, the write, an update such as `+=`, the words for the order, and `@atomicswap`. The test functions of Julia need the last two, so they came here on 2026-12-31 and not with part 4. With one thread, each order
+  gives the same machine code. An order that does not fit its use is an error of the edit. In the check, an `@atomicswap` that gives a value is four steps: the object, the new value, the read and the write. The tree of the text keeps it as one form, so part 4 can make one step of it.
+  `@atomic max(object.field, value)`, `@atomicreplace` and `@atomiconce` come with part 4, where a lock needs them.
   *An update is a form of its own in the tree.* `@atomic object.field += 1` and `@atomic object.field = @atomic(object.field) + 1` do the same with one thread, and not with two: another task can write between the read and the write of the second one. So a later part can
   make one step of the update, and no saved program must change.
   *The call for a given thread* takes `Cint` and `Int32`, because the converter writes the second name.

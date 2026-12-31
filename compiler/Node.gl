@@ -17,7 +17,7 @@ const NODE_INTEGER = 10                      # `name` is the number itself
 const NODE_BOOL = 11                         # `name` is 1 for `true`
 const NODE_NAME = 12                         # a variable, a constant, a type or `nothing`; the name of `Vector{Int}` is its whole text
 const NODE_CALL = 13                         # the arguments; `name` is a function, a struct, a type such as `Box{Int}`, or an operator
-const NODE_FIELD = 14                        # the object; `name` is the field. In `@atomic object.field`, the second child is the order of the use, the symbol `sequentially_consistent`
+const NODE_FIELD = 14                        # the object; `name` is the field. In `@atomic object.field`, the second child is the order of the use, such as the symbol `sequentially_consistent`
 const NODE_OTHER = 15                        # not in the language; `name` is the number of a message
 const NODE_MUTABLE_STRUCT = 16               # as `NODE_STRUCT`
 const NODE_CONSTANT = 17                     # its value, which is a literal, a type or a set of restrictions; for a computed constant, the children of a method without arguments; for a scoped value, a call of
@@ -113,7 +113,7 @@ const NODE_LOCAL = 74                        # `local count = 1`: its new variab
 const NODE_STEPS = 75                        # only in the checker: some statements, and then a value, in the place of a value (`BlockValue.gl`). `name` is the hidden variable that the statements
                                              # give the value to, or 0. When no path comes to the value, the type is `nothing`, and a cut node has only the statements. A node with
                                              # the name `nothing` holds a call that can come without a value, and then `nothing`
-const NODE_ATOMIC = 76                       # the `@atomic` of a field of a `mutable struct`, as the last child of its typed name; also the second child of the old value in an atomic update
+const NODE_ATOMIC = 76                       # the `@atomic` of a field of a `mutable struct`, as the last child of its typed name; also the second child of the old value in an atomic update, and the third one of the field in an `@atomicswap`
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -215,7 +215,12 @@ end
 
 # Whether a node is the use of a field behind an `@atomic`. The old value of an update is one too, and no `@atomic` of its own stands before it.
 function is_atomic_use(node::Node)
-    return node.kind == NODE_FIELD && length(node.children) == 2
+    return node.kind == NODE_FIELD && length(node.children) >= 2
+end
+
+# Whether an assignment is an `@atomicswap object.field = value`, which gives the value from before.
+function is_atomic_swap(node::Node)
+    return node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_FIELD && length(node.children[1].children) == 3
 end
 
 # Whether an assignment is an update such as `@atomic object.field += value`, whose read and write are one step. In `@atomic object.field = @atomic(object.field) + value`, they are two,

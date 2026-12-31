@@ -62,7 +62,7 @@ line and the message of the compiler. `parse_code` checks the forms of the text,
 stand two times in the tree. A `break` that ends more than one loop has their count, as `Code(:break, Any[2])`.
 
 **An update of a field with `@atomic` keeps its short form.** `@atomic item.count += 1` is `Code(:macrocall, Any[Symbol("@atomic"), Code(:+=, …)])`. Its read and its write are one step for the other tasks, and in
-`@atomic item.count = @atomic(item.count) + 1` they are two.
+`@atomic item.count = @atomic(item.count) + 1` they are two. An order stands before the use, as in Julia: `Code(:macrocall, Any[Symbol("@atomic"), Code(:quote, …), …])`. `parse_code` leaves `:sequentially_consistent` out, because it is the usual one.
 
 **Two values of the type `Code` are not equal with `==`,** as two values of another struct. `repr(code)` gives a text that a test can compare. The language has no symbol with the name of a keyword or of an operator, so write
 `Symbol("if")` in the place of `:if`.

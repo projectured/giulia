@@ -267,7 +267,7 @@ function make_field_code(maker::M, object::Node, name::Int) where {M<:CodeMaker}
     return make_code(".", Any[make_code(maker, object), make_symbol_code(maker, name)])
 end
 
-# `@atomic` before the read, the write or the update of a field, or before a field of a struct. An update has its short form, also for `parse_code`, because only this form says that its read
+# `@atomic` before the read, the write or the update of a field, or before a field of a struct, and `@atomicswap`. An update has its short form, also for `parse_code`, because only this form says that its read
 # and its write are one step.
 function make_atomic_code(maker::M, node::Node) where {M<:CodeMaker}
     if node.kind == NODE_FIELD
@@ -287,7 +287,23 @@ function make_atomic_code(maker::M, node::Node) where {M<:CodeMaker}
         end
         code = make_code(head, Any[make_field_code(maker, object, node.children[1].name), make_code(maker, value)])
     end
-    return make_code("macrocall", Any[Symbol("@atomic"), code])
+    name = "@atomic"
+    place = node
+    if node.kind == NODE_ASSIGNMENT
+        place = node.children[1]
+        if is_atomic_swap(node)
+            name = "@atomicswap"
+        end
+    end
+    if place.kind == NODE_FIELD && has_written_order(maker, place.children[2])
+        return make_code("macrocall", Any[Symbol(name), make_symbol_code(maker, place.children[2].name), code])
+    end
+    return make_code("macrocall", Any[Symbol(name), code])
+end
+
+# Whether the code of an atomic use has its order. `parse_code` gives each order but the usual one.
+function has_written_order(maker::MeaningMaker, order::Node)
+    return get_text(maker.names, order.name) != FULL_ORDER
 end
 
 # `count::Int` behind an `@atomic`, or `count` alone, whose type `Any` is not in the text.

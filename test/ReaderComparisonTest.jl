@@ -352,10 +352,13 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     @test compare_readers(["struct A\n @atomic x::Int\nend", "mutable struct A\n @atomic\nend", "mutable struct A\n @atomic f(x)\nend", "mutable struct A\n @atomic x::Int = 1\nend"]) ==
           (; accepted = 0, rejected = 4, stricter = 0, different = 0)
     uses = ["@atomic x.a = y", "@atomic x.a += y", "@atomic x.a = @atomic(x.a) + y", "@atomic f(x).a.b *= 2", "@atomic x[f(y)].a -= 0x01", "y && @atomic x.a = 1", "y || (@atomic x.a = 1)", "z = @atomic x.a", "z = (@atomic x.a).b", "z = @atomic(x.a) + 1",
-            "z = [@atomic x.a]", "f(y -> @atomic y.a)", "f(@atomic(x.a), 1)", "z = @atomic x.a = y", "(@atomic x.a) === nothing || return 1", "@atomic (x.a = 1)", "z = y ? @atomic(x.a) : 1"]
+            "z = [@atomic x.a]", "f(y -> @atomic y.a)", "f(@atomic(x.a), 1)", "z = @atomic x.a = y", "(@atomic x.a) === nothing || return 1", "@atomic (x.a = 1)", "z = y ? @atomic(x.a) : 1",
+            "@atomic :monotonic x.a = y", "@atomic :acquire_release x.a += y", "z = @atomic :acquire x.a", "z = @atomic(:unordered, x.a) + 1", "@atomic :release x.a = y ? 1 : 2", "z = @atomic :sequentially_consistent x.a",
+            "(@atomic :monotonic x.a) == 0x00 || return 1", "@atomicswap x.a = 1", "z = @atomicswap x.a = f(y)", "z = @atomicswap :acquire x.a = y", "(@atomicswap x.a = f(y)) !== 0.0 || return 1", "f((@atomicswap f(x).a.b = 1;), y)", "z = (@atomic x.a = 1) + 1"]
     @test compare_readers("function f(x, y)\n $use\n return x\nend" for use in uses) == (; accepted = length(uses), rejected = 0, stricter = 0, different = 0)
     wrong = ["@atomic x", "@atomic x.a", "@atomic", "@atomic x.a + 1", "@atomic max(x.a, 1)", "@atomic :acquire x.a", "@atomic x[1]", "@atomic x.a += f(y)", "@atomic x = 1", "@atomic x.a, y", "(@atomic x.a) = 1", "(@atomic x.a) += 1",
-             "(@atomic x.a), y = 1, 2", "@inbounds @atomic x.a", "@atomic @inbounds x.a", "f(@atomic x.a = 1)", "@atomicswap x.a = 1", "@atomic x.a::Int"]
+             "(@atomic x.a), y = 1, 2", "@inbounds @atomic x.a", "@atomic @inbounds x.a", "f(@atomic x.a = 1)", "@atomic x.a::Int", "z = @atomic :release x.a", "@atomic :acquire x.a = 1", "@atomic :unordered x.a += 1", "z = @atomic :not_atomic x.a", "z = @atomic :other x.a",
+             "@atomicswap x.a", "@atomicswap x.a += 1", "@atomicswap x = 1", "@atomicswap", "z = @atomicswap :unordered x.a = 1", "z = @atomic :acquire", "z = @atomic(:acquire, x.a, 1)"]
     @test compare_readers("function f(x, y)\n $use\n return x\nend" for use in wrong) == (; accepted = 0, rejected = length(wrong), stricter = 0, different = 0)
     # A small round. The kind `reader` of `comparison/compare.jl` does the large rounds, with new seeds.
     result = compare_random_texts(MersenneTwister(11), 200)

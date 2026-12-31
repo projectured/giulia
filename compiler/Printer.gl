@@ -136,13 +136,31 @@ function find_note(printer::Printer, node::Node, kind::Int)
     return ""
 end
 
-# The mark before a node, or "": the one of its note, or the `@atomic` of a field, of its read and of its write.
+# The mark before a node, or "": the one of its note, or the `@atomic` of a field, of its read and of its write, with its order.
 function find_mark(printer::Printer, node::Node)
     mark = find_note(printer, node, NOTE_MARK)
-    if mark == "" && (is_atomic(node) || node.kind == NODE_MARK)
-        return "@atomic"
+    if mark == "" && node.kind == NODE_MARK
+        return get_atomic_mark(printer, node.children[1], " ")
+    elseif mark == "" && is_atomic(node)
+        return get_atomic_mark(printer, node, " ")
     end
     return mark
+end
+
+# The macro of an atomic use, with `sign` and its order behind it. The order of a use without one is not written.
+function get_atomic_mark(printer::Printer, node::Node, sign::String)
+    mark = "@atomic"
+    place = node
+    if node.kind == NODE_ASSIGNMENT
+        place = node.children[1]
+        if is_atomic_swap(node)
+            mark = "@atomicswap"
+        end
+    end
+    if place.kind != NODE_FIELD || get_text(printer.names, place.children[2].name) == FULL_ORDER
+        return mark
+    end
+    return combine_texts([mark, sign, ":", get_text(printer.names, place.children[2].name)])
 end
 
 # Whether the definition has a note of a kind.
@@ -1265,7 +1283,13 @@ end
 
 function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int)
     # The reader takes `(@inbounds name = value)`, and not `@inbounds(name = value)`, because Julia reads a name with a value in the parentheses of a call.
-    if is_enclosed && node.kind == NODE_MARK && node.children[1].kind != NODE_ASSIGNMENT
+    if is_enclosed && node.kind == NODE_MARK && is_atomic(node.children[1]) && find_mark(printer, node) != "@atomic" && node.children[1].kind != NODE_ASSIGNMENT
+        # `@atomic(:monotonic, object.field)`
+        print!(printer, get_atomic_mark(printer, node.children[1], "("))
+        print!(printer, ", ")
+        print_parts!(printer, node.children[1], false, rest + 1)
+        print!(printer, ")")
+    elseif is_enclosed && node.kind == NODE_MARK && node.children[1].kind != NODE_ASSIGNMENT
         print!(printer, find_mark(printer, node))
         print_parts!(printer, node.children[1], true, rest)
     elseif is_enclosed

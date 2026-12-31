@@ -420,6 +420,7 @@ const TASK_PROGRAM = """
         size = @atomic tally.count
         @atomic tally.count += size              # one step
         @atomic tally.count = @atomic(tally.count) + 2
+        size = (@atomicswap :monotonic tally.count = size + 1) + @atomic(:acquire, tally.count)
         isempty(items) || @atomic tally.last = items[1]
         task = (Threads.@spawn yield()).queue
         ccall(:jl_set_task_tid, Cint, (Any, Cint), task, size - 1)
@@ -673,7 +674,7 @@ const PIECES = [
     "@async y -> y -1", "@async f(x) || -1", "f(@async while x f(y) end)", "f(@async if x f(y) end)", "f(@async function (y) f(y) end)", "f(@async try f(x) catch end)", "@async try f(x) catch end", "@async while x\n f(x)\nend", "@async f(x) where T", "@async x ::Int",
     "@atomic x.y", "@atomic x.y = 1", "@atomic x.y += 1", " @atomic x.y -= x", "@atomic x.y += f(x)", "@atomic(x.y)", "@atomic(x.y) + 1", "@atomic(x.y += 1)", "@atomic x.y + 1",
     "@atomic x", "@atomic x[1].y *= 0x1f", "@atomic x[1] = 1", "@atomic f(x).y = z = 1", "x.y && @atomic x.y = 1", "@atomic y::Int", "@atomic ", " @atomic", "@atomic x.y ? 1 : 2",
-    "@atomic @inbounds x.y", "@inbounds @atomic x.y", "@atomic x.y, 1", "@atomic :monotonic x.y", "@atomic x.y += 1; x", "@atomic y::Int = 1", "@atomicswap x.y = 1", "@atomic x.y = @atomic(x.y) + 1",
+    "@atomic @inbounds x.y", "@inbounds @atomic x.y", "@atomic x.y, 1", "@atomic :monotonic x.y", "@atomic(:acquire, x.y) + 1", "@atomic x.y += 1; x", "@atomic y::Int = 1", "@atomicswap x.y = 1", "@atomic :release x.y = 1", "@atomicswap :acquire x.y = f(x)", "@atomic x.y = @atomic(x.y) + 1",
     "Threads.@spawn f(x)", "@spawn f(x)", "Threads.@spawn :default f(x)", "Threads.@spawn :default", "Threads.@spawn :default -x", "Threads.@spawn :default - x", "Threads.@spawn :default [x]",
     "Threads.@spawn :other f(x)", "Threads.@spawn(:default, f(x))", "Threads.@spawn(f(x)).y", "Threads.@spawn", "Threads.@spawn begin f(x) end", "Threads.@spawn :default begin\n f(x)\nend",
     "Threads .@spawn x", "Base.@spawn x", "Threads.@threads x",

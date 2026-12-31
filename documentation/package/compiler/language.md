@@ -2021,14 +2021,17 @@ end
 
 - **The mark stands at the field and at each write of it.** A plain write of an atomic field is an error, and so is an `@atomic` at a use of another field. A plain read of an atomic field is allowed, as in Julia.
 - **An update is one step,** and `@atomic progress.count = @atomic(progress.count) + 1` is two: another task can write the field between its read and its write.
-- **`@atomic object.field`** goes to the end of its line. In a longer value it needs parentheses, as in `@atomic(progress.count) + 1`.
+- **`@atomicswap object.field = value`** writes the field and gives the value from before, as one step: `before = @atomicswap progress.work = nothing`.
+- **An order** stands before the object, as in `@atomic :monotonic progress.count += 1`. A read takes `:unordered`, `:monotonic`, `:acquire` and `:sequentially_consistent`, and a write has `:release` in place of `:acquire`. An update and an `@atomicswap` take
+  `:monotonic`, `:acquire`, `:release`, `:acquire_release` and `:sequentially_consistent`. The last one is the order of a use without one. A program has one thread, so each order gives the same result.
+- **`@atomic object.field`** goes to the end of its line. In a longer value it needs parentheses, as in `@atomic(progress.count) + 1` and `@atomic(:acquire, progress.count) + 1`. A write in a longer value has them around it: `(@atomicswap progress.count = 0) + 1`.
 - **The value of an update** is a variable or a literal. A call there could let another task run between the read and the write, so give its result a variable first.
 - **The field holds one number or one address,** because the processor writes at most 8 bytes in one step. So its type is no tuple and no struct that can not change.
 - **Only a `mutable struct`** has atomic fields. The default constructor takes their values as those of the other fields.
 - **An own method of `getproperty` or `setproperty!`** does not see a use with `@atomic`, because the one of Julia with an order is another method.
 
-**Differences from Julia.** A use whose object has an open type is not checked: the run reads and writes the field with and without an `@atomic`. So is `setfield!` with a name or a number that only the run knows. An order such as `:acquire` is refused, and so are
-`@atomic object.field + value`, `@atomic max(object.field, value)`, `@atomicswap`, `@atomicreplace` and `@atomiconce`.
+**Differences from Julia.** A use whose object has an open type is not checked: the run reads and writes the field with and without an `@atomic`. So is `setfield!` with a name or a number that only the run knows. An order that does not fit its use is an error of the edit, and an
+exception of the run in Julia. These forms are refused: `@atomic object.field + value`, `@atomic max(object.field, value)`, `@atomicreplace` and `@atomiconce`.
 
 ### The clock
 
@@ -3146,7 +3149,9 @@ end
 | ``write a task as `Threads.@spawn value` or as `Threads.@spawn begin … end`, …`` | a `Threads.@spawn` without a value, with two values, or with a pool that is no symbol of the text |
 | ``write `ccall(:jl_set_task_tid, Cint, (Any, Cint), task, number)`; …`` | the call with other types or with another number of values |
 | `` `@lock` is not in the language yet; …`` | `@lock owned value`; the message has the form `lock(name) do` |
-| ``write `@atomic object.field`, …`` | an `@atomic` before another value, with an order, or with an update whose value is a call |
+| ``write `@atomic object.field`, …`` | an `@atomic` before another value, or with an update whose value is a call |
+| ``write `@atomicswap object.field = value`; …`` | an `@atomicswap` before a read, an update or a variable |
+| ``the order of a read is `:unordered`, …`` | `@atomic :release item.count`, whose order fits only a write |
 | ``write `@atomic name::Type` as a field of a `mutable struct`, …`` | an atomic field in a `struct`, or one with a default value |
 | ``the field count of Item has an `@atomic` in its struct; …`` | `item.count = 1`, without the mark |
 | ``the field size of Item has no `@atomic` in its struct, …`` | `@atomic item.size` |

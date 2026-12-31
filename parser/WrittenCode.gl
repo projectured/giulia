@@ -853,6 +853,11 @@ function make_joined_code(maker::WrittenMaker, node::Node)
     return make_code("string", values)
 end
 
+# Whether the text has the order of an atomic use. The node of an order that is not in the text has no place.
+function has_written_order(maker::WrittenMaker, order::Node)
+    return order.first != 0
+end
+
 # `@spawn`, or `Threads.@spawn`.
 function make_spawn_name(maker::WrittenMaker, node::Node)::Any
     if get_byte(get_code_text(maker), node.first) == 64
