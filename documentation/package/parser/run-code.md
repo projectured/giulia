@@ -125,6 +125,7 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
 4. A function that the file does not have waits for its first call. Then the program takes its machine code from the store, or compiles it.
    This also holds for a method that [the build left out](../runtime/executable.md#the-methods-in-the-file), because no value of the finished program could reach it. New code can make such a value, for example a range in a
    program without ranges, and a finished `string(value)` then selects the `show` of a range.
+   The constructors of a type that only a value holds, as in `typeof(value)(3)`, wait in the same way: the run asks for the list of them at the first call.
 
 - **The settings of the compiler,** such as `copy limit`, are those of the server that built the program. The environment of the process does not change them.
 - **The compiler stays open in the process,** from the first new code to the end. It forgets the program that it read when the texts of its names and answers have more than 30 MB, which stands for about 50 MB of memory. The machine code stays.
