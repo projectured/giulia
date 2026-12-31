@@ -542,8 +542,25 @@ function keep_last_calls!(node::Node)
     end
 end
 
+# `run_code` puts the value of a code into the first element of its first variable, which the code itself can not name (`parser/RunCode.gl`). A call there can give no value, as at the end of a
+# path. Often only the run knows this, and then the function ran already, so the code must not stop.
+function keep_code_calls!(node::Node, variable::Int)
+    for child in node.children
+        if child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_INDEX && child.children[1].children[1].name == variable && is_last_call(child.children[2])
+            call = child.children[2]
+            child.children[2] = make_place_node(call, NODE_STEPS, NAME_NOTHING, [call])
+        elseif length(child.children) > 0
+            keep_code_calls!(child, variable)
+        end
+    end
+end
+
 # Check the types of a request. The result type of the checker is the type of its value, or `nothing`.
 function check_request(program::Program, request::RequestReading)
+    arguments = request.tree.children[1].children
+    if request.has_boxed_arguments && length(arguments) > 0
+        keep_code_calls!(request.tree.children[3], arguments[1].name)
+    end
     return check_tree(program, request.tree.name, request.tree, true, false)
 end
 

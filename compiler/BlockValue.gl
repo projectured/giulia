@@ -528,5 +528,16 @@ function write_steps!(writer::LlvmWriter, node::Node)::String
         end
     end
     writer.node = node.number
-    return write_value!(writer, node.children[length(node.children)])
+    value = node.children[length(node.children)]
+    if node.name == NAME_NOTHING && can_miss_value(writer.checker.program, value)
+        return write_value_or_nothing!(writer, value)
+    end
+    return write_value!(writer, value)
+end
+
+# The value of a call at the end of a path, or `nothing` when the function that the run found gives no value.
+function write_value_or_nothing!(writer::LlvmWriter, call::Node)::String
+    value = write_passed_value!(writer, call)
+    is_missing = add_value!(writer, ["icmp eq ptr ", value, ", null"])
+    return add_value!(writer, ["select i1 ", is_missing, ", ptr ", write_converted!(writer, "", NAME_NOTHING_TYPE, NAME_ANY), ", ptr ", value])
 end
