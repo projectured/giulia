@@ -697,6 +697,51 @@ const CIRCLE_ORDERS = """
     @test contains(result.text, "the call order(Any) fits order(Union{Nothing,Int}, Vararg{#1}) and order(Any, Vararg{Vector}) with the types of its values, and none of them accepts fewer types")
 end
 
+# A type with a type parameter in its braces decides as each other type, when no other argument names the type parameter. The methods of `step` are those of a loop over a rule with a test: the
+# library has two, and a program has one of its own that takes each number of states.
+const PARAMETER_ORDERS = """
+    struct Turned{I}
+        items::I
+    end
+    struct Rule{F,I}
+        test::F
+        items::I
+    end
+    function step(rule::Rule{F,I}) where {F, I}
+        return 1
+    end
+    function step(rule::Rule{F,I}, state::S) where {F, I, S}
+        return 2
+    end
+    function step(rule::Rule{F,Turned{T}}, state...) where {F, T<:Union{Box,Ring}}
+        return 3
+    end
+    function limit(items::Vector{T}) where {T}
+        return 1
+    end
+    function limit(items::Vector{T}, rest::Any...) where {T<:Shape}
+        return 2
+    end
+    function limit(items::A, first::Int) where {T, A<:AbstractVector{T}}
+        return 3
+    end
+    # The two arguments share a type parameter, and Julia finds no winner for a `Vector{Int}` and an `Int`.
+    function share(items::Vector{T}, item::T) where {T}
+        return 1
+    end
+    function share(items::Vector{Int}, rest::Any...)
+        return 2
+    end
+    """
+
+@testset "a type parameter that one argument names is no reason for two methods without a winner" begin
+    rules = ["Rule(1, Turned(Box(1)))", "Rule(1, Turned(Ring(1)))", "Rule(1, Turned(2))", "Rule(1, Box(1))", "hide(Rule(1, Turned(Box(1))))", "hide(Rule(1, Turned(2)))"]
+    calls = [["step($rule)" for rule in rules]; ["step($rule, 1)" for rule in rules]; ["step($rule, (1, 2)...)" for rule in rules[1:2]];
+             ["limit($items)" for items in ("[1]", "[Box(1)]", "hide([1])", "hide([Box(1)])", "Shape[Box(1)]")]; "limit([1], 1)"; "limit([Box(1)], \"a\")"; "limit([Box(1)], 1, 2)";
+             "share([\"a\"], \"b\")"; "share([1])"; "share([1], \"a\")"; "share([1], 1, 2)"]
+    @test find_call_differences(PARAMETER_ORDERS, calls) == []
+end
+
 # For a list with one element, the first method is possible for the names of the types, and it does not fit: `Box` and `Int` give `T` two types.
 const EMPTY_LISTS = """
     function drain(first::Union{T,Nothing}, second::T, rest::Tuple{Int,Int}...) where {T}

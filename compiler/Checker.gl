@@ -4234,7 +4234,7 @@ function add_missing_operator!(checker::FunctionChecker, node::Node, types::Vect
     elseif node.name == NAME_PAIR
         other = "; `a => b` needs a method of the program, such as `function Base.:(=>)(first::A, second::B) where {A, B}`, which the library has"
     elseif node.name == NAME_COLON
-        other = "; `first:last` as a value needs a method of the program, such as `function Base.:(:)(first::Int, last::Int)`, which the library has for numbers of the type Int and for characters"
+        other = "; `first:last` as a value needs a method of the program, such as `function Base.:(:)(first::Int, last::Int)`, which the library has for whole numbers and for characters"
     elseif node.name == NAME_EACHINDEX
         other = "; `eachindex(items)` as a value needs a method of the program, such as `function Base.eachindex(items::A) where {A<:AbstractVector}`, which the library has"
     elseif node.name == NAME_ENUMERATE

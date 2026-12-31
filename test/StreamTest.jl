@@ -1,6 +1,6 @@
 # The files that stay open: the functions of `library/stream.gl` compared with stock Julia, and the cases where stock Julia depends on its buffer or is wrong.
 
-load_helpers("StreamComparison")
+load_helpers("StreamComparison", "LibraryCalls")
 
 @testset "random actions on open files give what those of Julia give" begin
     result = compare_streams(MersenneTwister(1), 40, 60)
@@ -274,6 +274,36 @@ const TEMPORARY_TEXT = """
         return join(results, "|")
     end
     """
+
+const TRUNCATE_LIBRARY = join((CALL_LIBRARY, read_groups("path.gl", "file.gl", "task.gl", "stream.gl", "write.gl")), "\n")
+const TRUNCATE_TEXT = """
+    function describe_buffer(io)
+        return string(position(io), " ", eof(io), " ", bytesavailable(io))
+    end
+    function name_exception(action)
+        try
+            action()
+        catch exception
+            return sprint(showerror, exception)
+        end
+        return "no exception"
+    end
+    """
+
+# The place in the buffer is before the new end, at it, behind it, and behind the old end.
+@testset "`truncate` of a buffer gives the bytes and the place that it gives in stock Julia" begin
+    bodies = ["""io = IOBuffer()
+        write(io, "abcdef")
+        seek(io, $place)
+        same = truncate(io, $size) === io
+        described = describe_buffer(io)
+        write(io, "XY")
+        return string(same, described, take!(io))""" for place in (0, 3, 6) for size in (0, 2, 3, 6, 8)]
+    append!(bodies, ["io = IOBuffer()\n write(io, \"abc\")\n truncate(io, 0)\n write(io, \"é\", 'b')\n print(io, 12)\n return string(position(io), String(take!(io)))",
+                     "io = IOBuffer()\n truncate(io, 2)\n return string(describe_buffer(io), take!(io))",
+                     "return name_exception(() -> truncate(IOBuffer(), -1))", "return name_exception(() -> truncate(IOBuffer(\"abc\"), 1))"])
+    @test compare_bodies(TRUNCATE_LIBRARY, TRUNCATE_TEXT, bodies) == []
+end
 
 @testset "a new file that nobody needs later" begin
     program = compile_program(join((STREAM_LIBRARY, ACTION_TEXT, TEMPORARY_TEXT), "\n"))
