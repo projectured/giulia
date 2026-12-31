@@ -235,7 +235,7 @@ end
 
 # Give the nodes their numbers, and each definition its notes.
 function read_notes!(reading::Reading, comments::Vector{Token})
-    reader = NoteReader(reading.text, comments, 1, Note[], false)
+    reader = NoteReader(reading.text, comments, 1, Note[], false, false)
     reading.comment = take_text_comment!(reader, reading.definitions[1].tree)
     for definition in reading.definitions
         number_nodes!(definition.tree, 1)
@@ -3315,12 +3315,12 @@ end
 function get_argument_count(name::Int)
     if is_number_type(name) || name == NAME_VAL || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_STRING || name == NAME_LENGTH || name == NAME_POP ||
        name == NAME_POPFIRST || name == NAME_COPY || name == NAME_NCODEUNITS ||
-       name == NAME_TYPEOF || name == NAME_FIELDNAMES || name == NAME_FIELDCOUNT || name == NAME_PROPERTYNAMES || name == NAME_ERROR || name == NAME_STOP_AT_MISSING_FORM || name == NAME_THROW || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_OBJECTID || tests_type(name) || asks_type(name) || lists_types_of_type(name) || name == NAME_SQRT ||
+       name == NAME_TYPEOF || name == NAME_FIELDNAMES || name == NAME_FIELDCOUNT || name == NAME_PROPERTYNAMES || name == NAME_STOP_AT_MISSING_FORM || name == NAME_THROW || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_OBJECTID || tests_type(name) || asks_type(name) || lists_types_of_type(name) || name == NAME_SQRT ||
        name == NAME_REPR
         return 1
     elseif name == NAME_SETFIELD || name == NAME_SETPROPERTY
         return 3
-    elseif name >= FIRST_FUNCTION && name < NAME_NEW && name != NAME_ROUND && name != NAME_HASH && name != NAME_ITERATE && name != NAME_LASTINDEX && name != NAME_PROMOTE_TYPE || is_parse_name(name)
+    elseif name >= FIRST_FUNCTION && name < NAME_NEW && name != NAME_ERROR && name != NAME_ROUND && name != NAME_HASH && name != NAME_ITERATE && name != NAME_LASTINDEX && name != NAME_PROMOTE_TYPE || is_parse_name(name)
         return 2
     end
     return 0

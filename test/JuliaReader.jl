@@ -22,9 +22,9 @@ join_parts(parts...) = string("(", join(parts, ' '), ")")
 is_line(value) = value isa LineNumberNode
 get_parts(block) = filter(!is_line, block.args)
 
-# The names of the types of C, and the types that they mean in the language.
+# The names of the types of C and `UInt`, and the types that they mean in the language.
 const C_TYPES = Dict(name => (type = getfield(Base, name); type === Int ? "Int" : string(type))
-                     for name in (:Cint, :Cuint, :Cshort, :Cushort, :Clong, :Culong, :Clonglong, :Culonglong, :Cchar, :Cuchar, :Csize_t, :Cssize_t, :Cfloat, :Cdouble))
+                     for name in (:Cint, :Cuint, :Cshort, :Cushort, :Clong, :Culong, :Clonglong, :Culonglong, :Cchar, :Cuchar, :Csize_t, :Cssize_t, :Cfloat, :Cdouble, :UInt))
 
 "The definitions of a text, or `nothing` when the text holds anything else."
 function describe_definitions(text::String; has_values = false, has_run_braces = false)
@@ -710,13 +710,13 @@ function describe_type(type)
         check(type.args[2] isa Int && 0 <= type.args[2] <= 100)
         return string("Tuple{", join(fill(describe_type(type.args[3]), type.args[2]), ","), "}")
     end
-    check(length(type.args) > 1)
     if type.args[1] === :Union
-        # A union has one form: without another union in it, each type one time, and in the order of the language.
-        members = unique!(mapreduce(split_union, vcat, map(describe_type, type.args[2:end])))
-        sort!(members; by = member -> (member != "Nothing", member))
+        # A union has one form: without another union in it, each type one time, and in the order of the language. The union without a type is `Union{}`.
+        members = unique!(mapreduce(split_union, vcat, map(describe_type, type.args[2:end]); init = String[]))
+        sort!(members; by = member -> (member != "Missing", member != "Nothing", member))
         return "Any" in members ? "Any" : length(members) == 1 ? only(members) : string("Union{", join(members, ","), "}")
     end
+    check(length(type.args) > 1)
     if type.args[1] === :Ptr
         check(length(type.args) == 2)
         # `Cvoid` is another name of `Nothing`, and the language takes it only behind an address.
@@ -745,6 +745,12 @@ end
 # the caller says it.
 const HAS_RUN_BRACES = Ref(false)
 
+"Whether only the run can know a type in braces: it holds a value, or the type of a name that can be a variable."
+function can_be_run_type(type)
+    description = find_description(describe_type, type)
+    return description === nothing || occursin("Typeof {", description)
+end
+
 "A type in braces that stands as a value or before the values of a call."
 function describe_value_type(type)
     (HAS_RUN_BRACES[] && Meta.isexpr(type, :curly)) || return describe_type(type)
@@ -766,8 +772,9 @@ catch exception
     nothing
 end
 
-"The types in the text of a union, or the one type of another text."
+"The types in the text of a union, or the one type of another text. `Union{}` has none."
 function split_union(text)
+    text == "Union{}" && return String[]
     startswith(text, "Union{") || return [text]
     members, depth, first = String[], 0, 7
     for index in 7:lastindex(text)
@@ -1114,6 +1121,7 @@ function describe_value(value)
     value in (:Vector, :Tuple, :Type, :Val, :Union) && return describe_name(value)
     (value in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, value)) && return string(get_sign_function(value))
     # Julia refuses a read of `_` after its parser.
+    value === :(:) && return ":"                                 # all places of an index, as in `matrix[:, 1]`
     value isa Symbol && return (check(!is_unused_name(value)); get(C_TYPES, value, describe_variable(value)))
     check(value isa Expr)
     (; head, args) = value
@@ -1200,7 +1208,7 @@ function describe_value(value)
         family = args[1].args[1]
         # `ScopedValue{T}(value)` is the call with a value that has a type.
         family === :ScopedValue && return describe_typed_scoped_value(args)
-        if family === :Vector
+        if family === :Vector && !(HAS_RUN_BRACES[] && can_be_run_type(args[1]))
             check(length(args) == 3 && args[2] === :undef && !Meta.isexpr(args[3], :kw) && !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
             return join_parts(describe_type(args[1]), describe_value(args[3]))
         end

@@ -141,8 +141,8 @@ const PATTERN_TEXT_PROGRAM = """
     end
     """
 
-compile_patterns(; settings...) = compile_program(string(PATTERN_LIBRARY, TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_PROGRAM); settings...)
-compile_pattern_texts(; settings...) = compile_program(string(PATTERN_LIBRARY, TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_TEXT_PROGRAM); settings...)
+compile_patterns(; settings...) = compile_program(string(PATTERN_LIBRARY, TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_PROGRAM); starts = RUN_FUNCTIONS, settings...)
+compile_pattern_texts(; settings...) = compile_program(string(PATTERN_LIBRARY, TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_TEXT_PROGRAM); starts = RUN_FUNCTIONS, settings...)
 const STOCK_PATTERNS = define_in_julia(string(TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_PROGRAM))
 const EXACT_PATTERNS = define_in_julia(string(TEXT_FUNCTIONS, MAKE_EXACT_EXPRESSION, PATTERN_PROGRAM))
 const EXACT_PATTERN_TEXTS = define_in_julia(string(TEXT_FUNCTIONS, MAKE_EXACT_EXPRESSION, PATTERN_TEXT_PROGRAM))
