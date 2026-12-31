@@ -1568,6 +1568,8 @@ end
 # - A type parameter without a limit that stands in one argument counts as `Any` in a method where no part repeats. So `f(::Int, ::Int...)` wins against `f(::A, ::B) where {A, B}`.
 # - A type that names type parameters counts like each other type when no other argument names them, also not through the limit of another one (`stands_alone`). So
 #   `f(::Vector{T}, ::Any...) where {T<:Item}` wins against `f(::Vector{T}) where {T}`.
+# - A type below a union decides nothing, also when the union is the limit of a type parameter (`stands_for_union`). So `f(::Int...)` and `f(::T) where {T<:Union{Int,String}}` have no order.
+# - A union with a type parameter that takes each value, such as `Union{Nothing,T}`, is not the same as `Any`. So `f(::Any, ::Int...)` and `f(::Union{Nothing,T}, ::Any) where {T}` have no order.
 # - A method with type parameters and a part that repeats loses against one with `Any` at each place when it takes each value there too (`takes_each_value_at_places`), and wins when it does not.
 # - The type in the braces of a constructor is the place before the first value. So `Table{K,V}(::Pair...)` wins against `Table{K,V}(::Any)`, and has no order with `Table{Int,V}(::Any)`.
 #
@@ -1617,7 +1619,11 @@ function is_preferred(program::Program, signature::MethodSignature, other::Metho
             if !is_covered(program, single, other_single)
                 return false
             end
-            is_below = is_below || !is_covered(program, other_single, single) && !is_union_type(names, other_type)
+            is_same = is_covered(program, other_single, single)
+            if is_same && type == NAME_ANY && is_union_type(names, other_type)
+                return false
+            end
+            is_below = is_below || !is_same && !stands_for_union(names, other, other_type)
         elseif is_subtype(program, type, other_type)
             is_below = is_below || !is_subtype(program, other_type, type) && !is_union_type(names, other_type)
         elseif is_preferred_union(program, type, other_type)
@@ -1660,6 +1666,16 @@ function shares_parameter(names::TextTable, signature::MethodSignature)
         end
     end
     return false
+end
+
+# Whether a type is a union, or a type parameter of a signature whose limit is one, as the `T` of `f(::T) where {T<:Union{Int,String}}`.
+function stands_for_union(names::TextTable, signature::MethodSignature, type::Int)::Bool
+    for parameter in signature.parameters
+        if parameter.name == type
+            return stands_for_union(names, signature, parameter.children[1].name)
+        end
+    end
+    return is_union_type(names, type)
 end
 
 # Whether no other value of a signature has a type parameter that the type of the value `place` names. A part that repeats gives a type to more than one value.

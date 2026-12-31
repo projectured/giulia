@@ -897,6 +897,26 @@ function make_list_head(random, name, _)
     end
 end
 
+"The types and the limits of methods where a type parameter with a limit stands beside a list of values. Most limits are unions, because a type below a union decides nothing in Julia."
+const LIMITED_TYPES = ["T", "T", "T", "T", "S", "Union{Nothing,T}", "Vector{T}", "Box{T}", "Union{T,Vector{T}}", "Int", "Any"]
+const UNION_LIMITS = ["<:Union{Int,String}", "<:Union{Int,String}", "<:Union{Item,Int}", "<:Union{Label,Image}", "<:Union{Nothing,Item}", "<:Union{Holder,Nothing}", "<:Union{Box,Int}", "<:Integer", "<:Item", ""]
+const LIST_VALUES = ["Int", "Int", "Int", "String", "Label", "Item", "Image", "Nothing", "Box", "Box{Int}", "Integer", "Any", "Union{Int,String}", "Union{Label,Image}", "Vector{Int}"]
+
+"The head of a random method that takes a list of values, such as `f(::Int...)`, or that has type parameters with a limit, such as `f(::T) where {T<:Union{Int,String}}`. Some have both."
+function make_limited_head(random, name, _)
+    while true
+        takes_list, has_parameters = rand(random, [(true, false), (true, false), (false, true), (false, true), (true, true), (false, false)])
+        types = [rand(random, has_parameters ? LIMITED_TYPES : LIST_VALUES) for _ in 1:rand(random, 1:2)]
+        takes_list && rand(random, Bool) && push!(types, rand(random, LIST_VALUES))
+        names = filter(name -> occursin(Regex("\\b$name\\b"), join(types, " ")), ["T", "S"])
+        parameters = [string(name, rand(random, UNION_LIMITS)) for name in names]
+        length(names) == 2 && rand(random, 1:4) == 1 && (parameters[2] = "S<:T")
+        head = string(name, "(", join(("::" * type for type in types), ", "), takes_list ? "...)" : ")", isempty(parameters) ? "" : string(" where {", join(parameters, ","), "}"))
+        reading = Compiler.read_definitions(string("function ", name_arguments(head), "\nend\n"), Compiler.make_program().names)
+        isempty(reading.error_messages) && return head
+    end
+end
+
 """
 The pairs of random methods where the compiler has a winner, and stock Julia has no winner or the other one. The second value is the count of the pairs with a winner. A pair that takes no
 call together is not there.

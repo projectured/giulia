@@ -1449,6 +1449,42 @@ function test_checker_finds_no_winner_or_no_method_for_exact_types()
                         "there is no g(Box); g exists as g(Round)")]) == ""
 end
 
+# Two methods of `g` in both orders, and a function `h` that calls `g` with some arguments.
+function list_texts_of_two_methods(first::String, second::String, head::String, call::String)::Vector{String}
+    first_text = combine_texts(["function ", first, "\n return 1\nend\n"])
+    second_text = combine_texts(["function ", second, "\n return 2\nend\n"])
+    last = combine_texts(["function ", head, "\n return ", call, "\nend"])
+    return [combine_texts([first_text, second_text, last]), combine_texts([second_text, first_text, last])]
+end
+
+# A method for a list of values has no order with one whose type at a place is a union, as in Julia. This is also so when the union is the limit of a type parameter, or when it takes each value because of a
+# type parameter. A call with exact types is an error, and one with a value of an open type gets a warning.
+function test_checker_finds_no_winner_between_a_list_and_a_union_with_a_type_parameter()
+    for texts in [list_texts_of_two_methods("g(x::Int...)", "g(x::T) where {T<:Union{Int,String}}", "h()", "g(1)"),
+                  list_texts_of_two_methods("g(x::Int...)", "g(x::S) where {T<:Union{Int,String}, S<:T}", "h()", "g(1)"),
+                  list_texts_of_two_methods("g(x::Any, y::Int...)", "g(x::Union{Nothing,T}, y::Any) where {T}", "h()", "g(1, 2)")]
+        for text in texts
+            errors = get_slot_check(check_text(text), "h()").errors
+            if length(errors) != 1 || !has_text_part(errors[1].message, "and none of them accepts fewer types")
+                return false
+            end
+        end
+    end
+    for text in list_texts_of_two_methods("g(x::Int...)", "g(x::T) where {T<:Union{Int,String}}", "h(value::Any)", "g(value)")
+        checked = get_slot_check(check_text(text), "h(Any)")
+        if length(checked.errors) != 0 || length(checked.warnings) != 1 || !has_text_part(checked.warnings[1].message, "and none of them accepts fewer types")
+            return false
+        end
+    end
+    # A limit that is no union decides.
+    for text in list_texts_of_two_methods("g(x::Int...)", "g(x::T) where {T<:Real}", "h()", "g(1)")
+        if length(get_slot_check(check_text(text), "h()").errors) != 0
+            return false
+        end
+    end
+    return true
+end
+
 # A value of an open type
 
 function make_open_call_text()::String
