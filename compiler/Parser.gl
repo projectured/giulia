@@ -884,6 +884,9 @@ function make_local_function(text::String, node::Node)::Node
     end
     if !is_named_call(target) || target.name >= FIRST_SIGN && target.name <= LAST_SIGN || has_module_name(target.name)
         return node
+    elseif is_semicolon_list(text, target)
+        # The parser makes a call from `[a; b]` and from `items[a;]`, and no text there names a function.
+        return node
     end
     arguments = Node(NODE_LIST, 0, target.children, target.first, target.last, target.line, 0, 0, 0)
     children = [arguments, result_type, make_value_block(text, node.children[2])]

@@ -461,13 +461,15 @@ function test_collect_while_merge_runs_tests()
         accept_change(server, "agent", "set", String[], combine_texts(["const C", make_number_text(index), " = 1"]))
     end
     accept_change(server, "agent", "set", String[], make_round(2))
-    # The result of the last edit holds for the program of the merge too, so the merge changes one more definition that the test reads.
-    accept_change(server, "main", "set", String[], "function get_one()\n    return 3 - 2\nend")
+    # No kept result holds for the program of the merge: `test_wait()` reads `ROUND` of the one branch and `has_file` of the other.
+    accept_change(server, "main", "set", String[], "function has_file(path::String)\n    return Int32(0) == ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0))\nend")
     delete_file(get_go_file(server))
     merge = start_program(make_command(server, ["merge", "agent", "main"]))
     close_file(merge.input)
     wait_for_candidate(server)
     ask_good(server, ["collect"], "")
+    # The merge still waits in its test, so the `collect` ran beside it.
+    check_text(make_number_text(count_candidates(server)), "1")
     end_waiting(server)
     check_parts(finish_edit(merge), ["\"tests\": {\"passed\": 2,"])
     check_newest_files(server, repository, "saved")

@@ -127,11 +127,14 @@ function find_branch_problems(send, program; options...)
     answer === nothing && return problems
     push!(problems, "the program has $(count_giulia_tests(program)) tests, and the answer is $answer")
     wrong_tests = collect(Iterators.take(eachmatch(r"\{\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"", answer), 5))
-    # The runner shows only the start of a long line, so each outcome has a line of its own.
+    # The runner shows only the start of a long line, so each outcome has a line of its own, and the reason has as many lines as it needs.
     foreach(found -> push!(problems, "$(found[1]): $(found[2])"), wrong_tests)
-    foreach(found -> push!(problems, "why $(found[1]) does not pass: $(explain_test(send, program.branch, found[1]))"), wrong_tests)
+    foreach(found -> push!(problems, "why $(found[1]) does not pass:\n$(break_lines(explain_test(send, program.branch, found[1])))"), wrong_tests)
     return problems
 end
+
+"A text with a new line behind each 180 characters of a longer line."
+break_lines(text) = join((join(part) for line in split(text, '\n') for part in Iterators.partition(line, 180)), "\n")
 
 "The problems of a program of tests in a new store."
 find_test_problems(program) = mktempdir() do folder

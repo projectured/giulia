@@ -1222,6 +1222,17 @@ function test_reader_takes_a_joined_list()
                      make_refused_return("promote_type()", "`promote_type` needs a type")])
 end
 
+# A joined list is no place for a value, as in Julia. A local function can have the name of the function that joins.
+function test_reader_gives_no_value_to_a_joined_list()
+    place = "only a variable, a field or an element can get a value"
+    return are_refused([make_refused_body("a[b;] = c", 2, place), make_refused_body("a[b; c] = 1", 2, place), make_refused_body("[a; b] = c", 2, place), make_refused_body("[a; b]::Int = c", 2, place),
+                        make_refused_body("a[b;] += 1", 2, place), make_refused_return("(a[b;] = 1; a)", place),
+                        make_refused_body("a[b;] .= 1", 2, "this is not in the language"), make_refused_body("(a[b;], c) = b", 2, "each part of a tuple goes to"), make_refused_body("[a; b], c = b", 2, "each part of a tuple goes to"),
+                        make_refused_body("for a[b;] in c\nend", 2, "write a loop as"), make_refused_body("[a; b](c) = 1", 2, place), make_refused_body("f(; a[b;] = 1)", 2, "this is not in the language"),
+                        make_refused_return("[a; b] -> 1", "write each argument as"), make_refused_body("local [a; b] = 1", 2, "write a new variable as")]) &&
+        are_read(wrap_each_in_function(["vcat(a, b) = a\nreturn vcat(a, b)", "[a; b][1] = c\na[b;].x = c\nreturn a"]))
+end
+
 function test_reader_takes_numbers_and_operators()
     return are_read(wrap_each_in_function([
         "return -a",
