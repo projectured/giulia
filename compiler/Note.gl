@@ -182,7 +182,7 @@ end
 # The notes of the forms, the numbers, the texts and the characters that are not written in the usual way. A name has none of them, and it is the most frequent node.
 function read_spellings!(reader::NoteReader, node::Node)
     kind = node.kind
-    if kind == NODE_NAME
+    if kind == NODE_NAME || is_count_tuple(node)
         return
     elseif kind == NODE_INTEGER
         if node.first == 0 || !has_usual_digits(reader.text, node.first, node.last)
@@ -275,6 +275,8 @@ function get_form(reader::NoteReader, node::Node)
     kind = node.kind
     if reader.is_in_macro_code && (kind == NODE_FUNCTION && is_written_function(node) || kind == NODE_CLOSURE && !is_loop_closure(node))
         return get_function_form(reader, node)
+    elseif is_matrix_text(reader.text, node)
+        return ";;"
     elseif is_semicolon_list(reader.text, node)
         return ";"
     elseif kind == NODE_CALL && length(node.children) == 2
@@ -289,9 +291,29 @@ function get_form(reader::NoteReader, node::Node)
     return ""
 end
 
+# Whether the text of a call is a list in brackets with a `;`, a new line or a space between its parts. As `[a, b]`, it is only a value.
+function is_joined_text(text::String, node::Node)
+    return is_semicolon_list(text, node) || is_matrix_text(text, node)
+end
+
 # Whether the text of a call is `[a; b]` or `T[a; b]`. The text of `vcat(a, b)` ends with a `)`.
 function is_semicolon_list(text::String, node::Node)
     return (node.kind == NODE_CALL || node.kind == NODE_LIST_CALL) && (node.name == NAME_JOIN_LISTS || node.name == NAME_JOIN_TYPED_LISTS) && get_byte(text, node.last) == 93
+end
+
+# Whether the text of a call is `[a b; c d]`, `[a b]` or one of them with a type before the `[`. The tuple of the values then has the place of the brackets.
+function is_matrix_text(text::String, node::Node)
+    count = length(node.children)
+    if node.kind != NODE_CALL || count < 2 || get_byte(text, node.last) != 93
+        return false
+    end
+    values = node.children[count]
+    return is_count_tuple(node.children[count - 1]) && (values.kind == NODE_TUPLE || values.kind == NODE_SPLAT_TUPLE) && values.last == node.last
+end
+
+# Whether a tuple has the counts of the values in the rows of `[a b; c d]`. It is not in the text, and it has the place of the `[` alone.
+function is_count_tuple(node::Node)
+    return node.kind == NODE_TUPLE && node.first == node.last && node.first > 0
 end
 
 # Whether the parser made a closure from the value of a loop such as `f(x) for x in items`. The value is then its whole text.

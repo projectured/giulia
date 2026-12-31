@@ -1396,6 +1396,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         else
             print_tested_value!(printer, test, rest)
         end
+    elseif is_row(node)
+        print_row!(printer, node.children, rest)
     elseif node.kind == NODE_LIST && node.name == NAME_FOR
         # The loop of a list behind a `,`.
         print_loop_head!(printer, node.children[1], rest)
@@ -1433,7 +1435,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_name!(printer, NAME_INVOKE)
         print_call_values!(printer, parts, 1, rest)
     elseif node.kind == NODE_LIST_CALL && node.name != 0 && find_note(printer, node, NOTE_FORM) == ";"
-        print_joined_list!(printer, node, list_given_values(node), rest)
+        print_joined_list!(printer, list_given_values(node), node.name == NAME_JOIN_TYPED_LISTS, rest)
     elseif node.kind == NODE_LIST_CALL && node.name != 0
         if is_method_operator(node.name)
             # `+(pair...)` and `(+)(pair...)` are the same call, and this is its text.
@@ -1543,7 +1545,9 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         print_name!(printer, node.name)
         print_call_values!(printer, node.children, 1, rest)
     elseif find_note(printer, node, NOTE_FORM) == ";"
-        print_joined_list!(printer, node, node.children, rest)
+        print_joined_list!(printer, node.children, node.name == NAME_JOIN_TYPED_LISTS, rest)
+    elseif find_note(printer, node, NOTE_FORM) == ";;"
+        print_joined_list!(printer, list_matrix_rows(node), length(node.children) == 3, rest)
     elseif node.name == NAME_MINUS && length(node.children) == 1
         # `-1` is a number, and `-(1)` is the minus before a number.
         value = node.children[1]
@@ -1581,10 +1585,55 @@ function print_call!(printer::Printer, node::Node, rest::Int)
     end
 end
 
-# Print the call of `vcat` or of `typed_vcat` in the form `[a; b]` or `T[a; b]`. A new line can start behind each `;`.
-function print_joined_list!(printer::Printer, node::Node, parts::Vector{Node}, rest::Int)
+# The type before the `[` of `T[a b; c d]`, if it has one, and each row as a `NODE_LIST` with the name `NAME_SEMICOLON`.
+function list_matrix_rows(node::Node)
+    parts = Node[]
+    count = length(node.children)
+    if count == 3
+        push!(parts, node.children[1])
+    end
+    values = node.children[count].children
+    sizes = Int[]
+    for part in node.children[count - 1].children
+        push!(sizes, part.name)
+    end
+    if length(sizes) == 0
+        push!(sizes, length(values))
+    end
+    place = 0
+    for size in sizes
+        items = Node[]
+        for index in 1:size
+            push!(items, values[place + index])
+        end
+        place = place + size
+        push!(parts, Node(NODE_LIST, NAME_SEMICOLON, items, items[1].first, items[size].last, items[1].line, 0, 0, 0))
+    end
+    return parts
+end
+
+function is_row(node::Node)
+    return node.kind == NODE_LIST && node.name == NAME_SEMICOLON
+end
+
+# Print the values of a row with a space between them. A new line there starts another row.
+function print_row!(printer::Printer, values::Vector{Node}, rest::Int)
+    for index in 1:length(values)
+        size = rest
+        if index > 1
+            print!(printer, " ")
+        end
+        if index < length(values)
+            size = 1
+        end
+        print_value!(printer, values[index], ends_with_async(printer, values[index]) || is_operator_value(values[index]), size)
+    end
+end
+
+# Print a list in the form `[a; b]` or `[a b; c d]`, or one of them with a type before the `[`, which is then the first part. A new line can start behind each `;`.
+function print_joined_list!(printer::Printer, parts::Vector{Node}, has_type::Bool, rest::Int)
     first = 1
-    if node.name == NAME_JOIN_TYPED_LISTS
+    if has_type
         first = 2
         print_value!(printer, parts[1], !can_have_suffix(parts[1]), measure_list_start!(printer, parts, 2, rest))
     end
@@ -1599,6 +1648,8 @@ function print_joined_list!(printer::Printer, node::Node, parts::Vector{Node}, r
                 print_next_value!(printer, parts[index], is_enclosed, 1, " ", column)
             end
             print!(printer, ";")
+        elseif index == first && is_row(parts[index])
+            print_first_value!(printer, parts[index], is_enclosed, rest + 1, "", column)
         elseif index == first
             print_first_value!(printer, parts[index], is_enclosed, rest + 2, "", column)
             print!(printer, ";")

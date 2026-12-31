@@ -2144,8 +2144,8 @@ function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int, is_beh
             parser.parentheses = 1
             take_token!(parser)
             skip_new_lines!(parser)
-        elseif length(values) == 1 && end_name == NAME_RIGHT_BRACKET && !parser.has_fault && ends_joined_part(parser, is_line_end)
-            values[1] = parse_joined_parts!(parser, values[1])
+        elseif length(values) == 1 && end_name == NAME_RIGHT_BRACKET && !parser.has_fault && (ends_joined_part(parser, is_line_end) || starts_row_value(parser))
+            values[1] = parse_joined_parts!(parser, values[1], is_line_end)
             is_list = is_sign(get_token(parser), end_name)
         else
             is_list = is_sign(get_token(parser), end_name)
@@ -2169,10 +2169,36 @@ function ends_joined_part(parser::Parser, is_line_end::Bool)
     return is_sign(token, NAME_SEMICOLON) || is_line_end && !is_sign(token, NAME_RIGHT_BRACKET) && !is_sign(token, NAME_COMMA)
 end
 
-# The parts of `[a; b]` as a `NODE_LIST`, from the end of the first one up to the `]`. As in Julia, a new line divides two parts like a `;`, and a `;` can stand behind the last part.
-function parse_joined_parts!(parser::Parser, first::Node)::Node
+# Whether one more value of a row of `[a b; c d]` starts here, in the line of the value before it. In brackets, a space ends a value.
+function starts_row_value(parser::Parser)
+    return !is_adjacent(parser) && has_other_value(parser, true) && !is_keyword(get_token(parser), NAME_FOR)
+end
+
+# A row of `[a b; c d]` as a `NODE_LIST`, from the end of its first value on. A row with one value is this value.
+function parse_row!(parser::Parser, first::Node)::Node
+    values = [first]
+    while !parser.has_fault && starts_row_value(parser)
+        start = get_token(parser)
+        value = finish_part!(parser, start, parse_expression!(parser, false))
+        push!(values, refuse_enclosed_assignment(parser, value))
+    end
+    if length(values) == 1
+        return first
+    end
+    return make_inner_statement(first, NODE_LIST, values)
+end
+
+# The parts of `[a; b]` or the rows of `[a b; c d]` as a `NODE_LIST`, from the end of the first value up to the `]`. As in Julia, a new line divides two parts like a `;`, and a `;` can stand
+# behind the last part.
+function parse_joined_parts!(parser::Parser, first::Node, has_first_line::Bool)::Node
     parts = [first]
     is_open = true
+    if !has_first_line
+        parts[1] = parse_row!(parser, first)
+        is_line_end = get_token(parser).kind == TOKEN_NEW_LINE
+        skip_new_lines!(parser)
+        is_open = !parser.has_fault && ends_joined_part(parser, is_line_end)
+    end
     while is_open
         if is_sign(get_token(parser), NAME_SEMICOLON)
             take_token!(parser)
@@ -2181,10 +2207,10 @@ function parse_joined_parts!(parser::Parser, first::Node)::Node
         start = get_token(parser)
         is_open = !is_sign(start, NAME_RIGHT_BRACKET) && !is_sign(start, NAME_SEMICOLON)
         if is_open
-            part = finish_part!(parser, start, parse_expression!(parser, false))
+            part = refuse_enclosed_assignment(parser, finish_part!(parser, start, parse_expression!(parser, false)))
+            push!(parts, parse_row!(parser, part))
             is_line_end = get_token(parser).kind == TOKEN_NEW_LINE
             skip_new_lines!(parser)
-            push!(parts, refuse_enclosed_assignment(parser, part))
             is_open = !parser.has_fault && ends_joined_part(parser, is_line_end)
         end
     end
@@ -2196,13 +2222,80 @@ function has_joined_parts(values::Vector{Node})
     return length(values) == 1 && values[1].kind == NODE_LIST
 end
 
+const ROW_END_FORM = "a matrix with one row needs no `;` behind the row"
+const ROW_LIST_FORM = "`...` can stand in `[a b]` only when the matrix has one row; join the rows with `[first; second]`"
+
+# The call of a function of the library that the parser makes from the parts in brackets. The type before the `[` is the only node of `types`, or it has none.
+function finish_joined_parts(parser::Parser, start::Token, types::Vector{Node}, parts::Vector{Node})::Node
+    if has_kind(parts, NODE_LIST)
+        return finish_matrix(parser, start, types, parts)
+    elseif length(types) > 0
+        return finish_joined_list(parser, start, NAME_JOIN_TYPED_LISTS, join_nodes(types, parts))
+    end
+    return finish_joined_list(parser, start, NAME_JOIN_LISTS, parts)
+end
+
+# `[a b; c d]` is `join_rows((2, 2), (a, b, c, d))`, `[a b]` is `join_rows((), (a, b))`, and with a type before the `[` they are calls of `join_typed_rows`. The tuple of the values has the place of
+# the brackets, and that of the counts has the place of the `[` alone.
+function finish_matrix(parser::Parser, start::Token, types::Vector{Node}, rows::Vector{Node})::Node
+    counts = Node[]
+    values = Node[]
+    for row in rows
+        size = 1
+        if row.kind == NODE_LIST
+            size = length(row.children)
+            for value in row.children
+                push!(values, value)
+            end
+        else
+            push!(values, row)
+        end
+        push!(counts, Node(NODE_INTEGER, size, Node[], 0, 0, start.line, 0, 0, 0))
+    end
+    for index in eachindex(values)
+        if values[index].kind == NODE_ASSIGNMENT
+            values[index] = make_assignment_fault(parser, values[index])
+        end
+    end
+    if length(rows) == 1
+        counts = Node[]
+        if has_last_semicolon(parser)
+            return finish_other(parser, start, ROW_END_FORM)
+        end
+    elseif has_kind(values, NODE_SPLAT)
+        return finish_other(parser, start, ROW_LIST_FORM)
+    end
+    name = "join_rows"
+    bracket = start.first
+    if length(types) > 0
+        name = "join_typed_rows"
+        bracket = types[1].last + 1
+    end
+    list = finish_tuple(parser, start, values)
+    list.first = bracket
+    arguments = join_nodes(types, [Node(NODE_TUPLE, 0, counts, bracket, bracket, start.line, 0, 0, 0), list])
+    return finish_node(parser, start, NODE_CALL, get_number!(parser.names, name), arguments)
+end
+
+# Whether a `;` is the last sign before the `]` that the parser took. New lines can stand between them.
+function has_last_semicolon(parser::Parser)
+    place = parser.place - 2
+    while place > 1 && parser.tokens[place].kind == TOKEN_NEW_LINE
+        place = place - 1
+    end
+    return place > 0 && is_sign(parser.tokens[place], NAME_SEMICOLON)
+end
+
+# In a call, an assignment is a keyword.
+function make_assignment_fault(parser::Parser, part::Node)::Node
+    return Node(NODE_OTHER, get_number!(parser.names, ASSIGNMENT_FORM), Node[], part.first, part.last, part.line, 0, 0, 0)
+end
+
 # The call of a function of the library that the parser makes from `[a; b]` or from `T[a; b]`, as Julia does.
 function finish_joined_list(parser::Parser, start::Token, name::Int, parts::Vector{Node})::Node
     for index in eachindex(parts)
-        part = parts[index]
-        if part.kind == NODE_ASSIGNMENT
-            # In a call, it is a keyword.
-            parts[index] = Node(NODE_OTHER, get_number!(parser.names, ASSIGNMENT_FORM), Node[], part.first, part.last, part.line, 0, 0, 0)
+        if parts[index].kind == NODE_ASSIGNMENT
+            parts[index] = make_assignment_fault(parser, parts[index])
         end
     end
     kind = NODE_CALL
@@ -2483,7 +2576,7 @@ function parse_index!(parser::Parser, start::Token, object::Node)::Node
     elseif is_list && length(values) == 1 && is_list_loop(values[1]) && (object.kind == NODE_NAME || object.kind == NODE_PARAMETERS)
         return finish_list_rule(parser, start, object, values[1])
     elseif is_list && has_joined_parts(values)
-        return finish_joined_list(parser, start, NAME_JOIN_TYPED_LISTS, join_nodes([object], values[1].children))
+        return finish_joined_parts(parser, start, [object], values[1].children)
     elseif is_list && length(values) == 1 && is_list_loop(values[1])
         return finish_other(parser, start, "only a type can stand before the `[` of a list from a rule, as in `Int[x + 1 for x in items]`")
     elseif is_list
@@ -2878,7 +2971,7 @@ function parse_sign_value!(parser::Parser)::Node
         elseif is_list_loop(values[1])
             return finish_list_rule(parser, start, make_node(NODE_NONE, 0, Node[]), values[1])
         elseif has_joined_parts(values)
-            return finish_joined_list(parser, start, NAME_JOIN_LISTS, values[1].children)
+            return finish_joined_parts(parser, start, Node[], values[1].children)
         end
         return finish_node(parser, start, NODE_ARRAY, 0, values)
     elseif start.name == NAME_LEFT_BRACE
