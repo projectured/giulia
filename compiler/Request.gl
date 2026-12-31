@@ -414,7 +414,7 @@ function mark_used_variables!(states::Vector{Int}, node::Node, variables::Vector
         return
     end
     is_short = node.kind == NODE_KEYWORD && length(node.children) == 0
-    if node.kind == NODE_NAME || node.kind == NODE_TYPED_NAME || node.kind == NODE_FOR || node.kind == NODE_TRY || node.kind == NODE_CALL || is_short
+    if node.kind == NODE_NAME || node.kind == NODE_TYPED_NAME || node.kind == NODE_FOR || node.kind == NODE_TRY || is_named_call(node) || is_short
         place = find_number_place(variables, node.name)
         if place != 0 && states[place] == 0
             states[place] = 1

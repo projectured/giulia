@@ -37,6 +37,9 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     "begin\n    total = 0\n    for i in 1:3, j in 1:3\n        i * j == 4 && break\n        total += i * j\n    end\n    total\nend",
     # A given value with a name of the language, and a list of functions that is used as a module.
     "print(count)", "sleep(count) + 1", "length + 1", "begin\n    print(name)\n    length\nend", "(; length)", "((x; size) -> x + size)(1; size = length)", "((x; size = length) -> x + size)(1)", "((x, y = count; size = y + count) -> x + size)(1)", "((x; count = 2, size = count) -> x + size)(1) + count", "\"\$length\"", "sum_with(sleep, 3)", "sum_with(x -> sleep(x) + length, 3)",
+    # The given function is called with a list of keywords or of values.
+    "add(count; more...)", "add(list...)", "add(list...; more...)", "apply_all((x; options...) -> add(x; options...), list)",
+    "apply_all(action -> action(count; more...), Any[(x; options...) -> add(x; options...), add])",
     "tools.double(rho)", "tools.greet(name)", "begin\n    length = 7\n    length + 1\nend",
     "0x1f + byte", "1 < 0x02 < count", "begin\n    total = 0\n    for i in 1:2:9\n        total += i\n    end\n    total\nend", "\"\$(\"a\")b\$count\"",
     # A task: its value, its one statement, or its block.
