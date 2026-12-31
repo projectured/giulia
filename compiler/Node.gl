@@ -688,14 +688,14 @@ function asks_type(name::Int)
     return name >= NAME_NAMEOF && name <= NAME_ISBITSTYPE
 end
 
-# Whether a name is a function of the language that gives an array of types: `subtypes`, `list_argument_types` or `uniontypes`.
+# Whether a name is a function of the language that gives an array of types: `subtypes`, `list_argument_types`, `uniontypes` or `%type_parameters`.
 function lists_types(name::Int)
-    return name >= NAME_SUBTYPES && name <= NAME_UNIONTYPES
+    return name >= NAME_SUBTYPES && name <= NAME_UNIONTYPES || name == NAME_TYPE_PARAMETERS
 end
 
-# Whether a name is a function that gives an array of the types that belong to one type: `subtypes` or `uniontypes`.
+# Whether a name is a function that gives an array of the types that belong to one type: `subtypes`, `uniontypes` or `%type_parameters`.
 function lists_types_of_type(name::Int)
-    return name == NAME_SUBTYPES || name == NAME_UNIONTYPES
+    return name == NAME_SUBTYPES || name == NAME_UNIONTYPES || name == NAME_TYPE_PARAMETERS
 end
 
 # Whether a call of `rem` is `x % T` with a type of whole numbers in the text, which gives the low bits of `x` as a number of this type.

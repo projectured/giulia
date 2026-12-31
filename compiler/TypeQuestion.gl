@@ -277,7 +277,7 @@ function find_other_supertype(program::Program, type::Int)
     return ""
 end
 
-# The type of `subtypes(T)`, of `uniontypes(T)` or of `list_argument_types(f, place)`.
+# The type of `subtypes(T)`, of `uniontypes(T)`, of `list_argument_types(f, place)` or of `%type_parameters(T)`.
 function find_type_list_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     asked = node.children[1]
@@ -733,21 +733,52 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------ the lists of types
 
-# `subtypes(T)`, `uniontypes(T)` or `list_argument_types(f, place)`. The run process makes the array. The slot 0 asks for the members of a union, which the description of the type has.
+# Change `T.parameters` of a type into the tuple `(%type_parameters(T)...,)`, where Julia has a `Core.SimpleVector` with the same elements. Return whether it did. `type` is that of `T`.
+function make_parameters_tuple!(checker::FunctionChecker, node::Node, type::Int)
+    if type != NAME_DATA_TYPE && type != NAME_TYPE_TYPE || get_text(checker.program.names, node.name) != "parameters"
+        return false
+    end
+    list = make_inner_node(node, NODE_CALL, NAME_TYPE_PARAMETERS, node.children)
+    node.kind = NODE_SPLAT_TUPLE
+    node.name = 0
+    node.children = [make_inner_node(node, NODE_SPLAT, 0, [list])]
+    return true
+end
+
+# Change `typeof(name).parameters` into a tuple with the value in the braces of the `Val` with this name. Return whether it did. `typeof` of a `Val` alone is not in the language.
+function make_val_parameters!(checker::FunctionChecker, node::Node)
+    object = node.children[1]
+    if object.kind != NODE_CALL || object.name != NAME_TYPEOF || length(object.children) != 1 || object.children[1].kind != NODE_NAME ||
+       get_text(checker.program.names, node.name) != "parameters" || find_value_type!(checker, object.children[1]) != NAME_VAL
+        return false
+    end
+    value = make_inner_node(node, NODE_CALL, NAME_PART, [object.children[1], make_inner_node(node, NODE_INTEGER, 1, Node[])])
+    node.kind = NODE_TUPLE
+    node.name = 0
+    node.children = [value]
+    return true
+end
+
+# `subtypes(T)`, `uniontypes(T)`, `list_argument_types(f, place)` or `%type_parameters(T)`. The run process makes the array. The slot 0 asks for the members of a union, which the description of the
+# type has, and the number of `Val` below 0 for the type parameters, which can be a symbol, a number or a `Bool`.
 function write_type_list!(writer::LlvmWriter, node::Node)::String
     program = writer.checker.program
     names = program.names
     asked = node.children[1]
     slot = 0
+    list = "0"
     value = "null"
     element = "0"
     if node.name == NAME_LIST_ARGUMENT_TYPES
         write_value!(writer, asked)
         called = combine_texts([get_text(names, get_named_function(names, asked.type)), "(", make_number_text(node.children[2].name), ")"])
         slot = make_selection_slot(names, ARGUMENTS_SLOT_START, get_number!(names, called))
-    elseif node.name == NAME_UNIONTYPES
+    elseif node.name == NAME_UNIONTYPES || node.name == NAME_TYPE_PARAMETERS
         value = write_side!(writer, asked)
         element = get_type_number!(writer, NAME_TYPE_TYPE)
+        if node.name == NAME_TYPE_PARAMETERS
+            list = combine_texts(["-", get_type_number!(writer, NAME_VAL)])
+        end
     else
         type = get_question_type(program, asked)
         if type == 0
@@ -761,7 +792,6 @@ function write_type_list!(writer::LlvmWriter, node::Node)::String
     end
     note_node!(writer, node)
     note_each_type!(writer.checker)
-    list = "0"
     if slot != 0
         list = combine_texts(["\$", make_number_text(add_slot!(writer.checker, slot))])
     end
