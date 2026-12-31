@@ -465,6 +465,7 @@ sizes .* 2 .+ 1                      # one loop, which makes one list
 - **`a .+ b` alone on a line is an error,** because nothing uses its value. `f.(items)` can stand there. It makes the list all the same, so a `for` is faster.
 - **`items .= value` writes into a list that exists,** and gives this list. `items[2:3] .= 0` writes two elements of `items`, and `matrix[1:2, :] .= values` a part of a matrix. `items .+= 1` is `items .= items .+ 1`. For a call with a dot behind the `.=`,
   one loop computes each element and writes it at once, without a new list, as in Julia. A value with one element gives it for each place, and a value with another shape throws a `DimensionMismatch`.
+  `lists[1] .= 0` writes into the list that is the first element of `lists`, and `items[items .> 2] .= 0` writes each element whose flag is `true`. When the element is no list, the call throws, as in Julia.
 - **Not in the language:** `@.`, `a .&& b` and `a .|| b`, a chain of comparisons such as `1 .< a .< 3`, `.+` as a value, a `...` or a `do` in a call with a dot, and own methods of `Base.broadcasted` and
   `Base.BroadcastStyle`.
 - **The methods are in the library,** so a program with this form needs the group `library/dotted.gl`. The store keeps the form that you wrote.
@@ -867,6 +868,7 @@ end
 - **The variables of a `let`** are `name = value`, `name`, `name::Type`, `name::Type = value`, `(name, other) = value` and a local function `name(x) = value`. Each one sees the ones before it. In `let count = count + 1`, the value names the older `count`,
   and in `let rate = rate(order)` it calls the function `rate`.
 - **A name that the block of a `let` assigns** is the variable of the function when the function has one with this name, also when it gets its first value behind the `let`. Else it is a variable of the `let`.
+- **The first value of a `let` is computed around it,** as in Julia. So in `let width = (count = 3)`, the name `count` is a variable of the function, and it keeps its value behind the `let`. What another value of the `let` assigns belongs to the `let`.
 - **A `let`, a loop, each part of a `try`, a closure and a function are the blocks of a `local`.** A `begin`, an `(a; b)`, an `if` and a `?` are not, so a `local` in them makes a variable of the block around them.
 - **A `local` stands before each use of its name in its block, and one time.** So a `local` behind an assignment of the same name, two of them with one name, and one with the name of an argument or of a variable of the `let` are errors. Julia takes some of them, and
   the variable then has two meanings in one block.

@@ -2032,7 +2032,7 @@ const SCOPE_NAMES = 1                        # those that a part of a scope assi
 const LOCAL_NAMES = 2                        # of these, only those that a `local` makes
 
 # Add the names of a part of a function that `wanted` asks for, such as `ASSIGNED_NAMES`, with the names of its local functions. The variables of a closure, of a `let` and of a list from a rule
-# are their own.
+# are their own. The first value of a `let` is computed around it, so its variables belong to the part.
 function collect_names!(found::Vector{Int}, names::TextTable, node::Node, wanted::Int)
     kind = node.kind
     if length(node.children) == 0
@@ -2062,6 +2062,9 @@ function collect_names!(found::Vector{Int}, names::TextTable, node::Node, wanted
                 collect_names!(found, names, variable.children[2], wanted)
             end
         end
+        return
+    elseif kind == NODE_LET && has_first_value(node)
+        collect_names!(found, names, get_new_variables(node)[1].children[2], wanted)
         return
     elseif kind == NODE_CLOSURE || kind == NODE_LET || defines_thing(node)
         return
@@ -2453,15 +2456,20 @@ end
 function check_let!(reader::PathReader, node::Node, assigned::Vector{Bool}, gives_value::Bool)::Bool
     count = length(reader.variables)
     inner = copy(assigned)
-    for variable in get_new_variables(node)
-        if variable.kind == NODE_ASSIGNMENT
-            add_scope_variables!(reader, inner, variable.children[2], count)
-        end
-    end
-    own_count = length(reader.variables)
-    for variable in get_new_variables(node)
+    variables = get_new_variables(node)
+    own_count = count
+    for (place, variable) in enumerate(variables)
         if variable.kind == NODE_ASSIGNMENT
             check_whole_value!(reader, variable.children[2], inner)
+        end
+        if place == 1
+            # The first value is computed around the `let`. What the other ones assign belongs to it.
+            for other in 2:length(variables)
+                if variables[other].kind == NODE_ASSIGNMENT
+                    add_scope_variables!(reader, inner, variables[other].children[2], count)
+                end
+            end
+            own_count = length(reader.variables)
         end
         for name in list_new_names(reader.reading.names, variable)
             add_path_variable!(reader, inner, name, false)
@@ -2807,6 +2815,28 @@ function check_rule_part!(reader::PathReader, call::Node, index::Int, assigned::
     reader.is_in_list = is_in_list
 end
 
+const ARGUMENT_NAME_START = "argument "
+
+# The name of an argument in a made tree. An argument without a name, or with a name such as `_`, gets the name `argument 1`, with its place, which no text can have.
+function get_argument_name(names::TextTable, argument::Node, place::Int)
+    if argument.name != 0 && !is_unused_name(names, argument.name)
+        return argument.name
+    end
+    return get_number!(names, combine_texts([ARGUMENT_NAME_START, make_number_text(place)]))
+end
+
+# How a message names an argument of a method or of a closure: `the argument size`, `the keyword size`, or `the argument 2` with its place for one without a name, such as `(a, b) = (1, 2)`.
+function describe_argument(names::TextTable, argument::Node, place::Int)
+    typed = get_argument(argument)
+    name = get_text(names, typed.name == 0 ? get_argument_name(names, typed, place) : typed.name)
+    if argument.kind == NODE_KEYWORD
+        return combine_texts(["the keyword ", name])
+    elseif starts_with(name, ARGUMENT_NAME_START)
+        return combine_texts(["the ", name])
+    end
+    return combine_texts(["the argument ", name])
+end
+
 # Check the default value of an argument of a closure, which sees the arguments before it. The name of another argument is a variable around the closure in Julia, and the
 # code of the closure has no place for this variable beside its argument.
 function check_default_value!(reader::PathReader, arguments::Vector{Node}, index::Int, assigned::Vector{Bool})
@@ -2831,7 +2861,7 @@ function check_default_value!(reader::PathReader, arguments::Vector{Node}, index
     name = find_listed_name(value, hidden)
     if name != 0
         text = get_text(reading.names, name)
-        add_code_error!(reading, value, combine_texts(["the default value of the argument ", get_text(reading.names, get_argument(arguments[index]).name), " names ", text,
+        add_code_error!(reading, value, combine_texts(["the default value of ", describe_argument(reading.names, arguments[index], index), " names ", text,
             ", which is no argument before it; Julia takes the variable around the closure here, so give the argument ", text, " another name"]))
     end
 end

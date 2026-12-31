@@ -447,7 +447,7 @@ function scan_closures(names::TextTable, tree::Node)
     for argument in tree.children[1].children
         typed = get_argument(argument)
         if length(typed.children) == 2
-            scan_node!(scan, typed.children[2])
+            scan_default_value!(scan, typed.children[2])
         end
         add_scan_variable!(scan, typed.name, 0)
     end
@@ -519,16 +519,27 @@ function open_scan_scope!(scan::ClosureScan, block::Node)
     end
 end
 
+# The default value of an argument is a scope of its own. A choice such as `size > 1 ? size : 2` assigns a variable there.
+function scan_default_value!(scan::ClosureScan, value::Node)
+    count = length(scan.visible)
+    open_scan_scope!(scan, make_node(NODE_BLOCK, 0, [value]))
+    scan_node!(scan, value)
+    close_scan_scope!(scan, count)
+end
+
 function close_scan_scope!(scan::ClosureScan, visible_count::Int)
     while length(scan.visible) > visible_count
         pop!(scan.visible)
     end
 end
 
-# The names that a part of the code assigns outside the scopes in it. The values of a `for` and the test of a `while` belong to the scope around the loop.
+# The names that a part of the code assigns outside the scopes in it. The values of a `for`, the test of a `while` and the first value of a `let` belong to the scope around them.
 function collect_scope_names!(found::Vector{Int}, names::TextTable, node::Node)
     if node.kind == NODE_FOR || node.kind == NODE_WHILE
         collect_scope_names!(found, names, get_loop_values(node))
+        return
+    elseif node.kind == NODE_LET && has_first_value(node)
+        collect_scope_names!(found, names, get_new_variables(node)[1].children[2])
         return
     elseif node.kind == NODE_TRY || node.kind == NODE_LET || is_let_block(node)
         return
@@ -618,7 +629,12 @@ function scan_node!(scan::ClosureScan, node::Node)
         end
         return
     elseif node.kind == NODE_LET
-        scan_node!(scan, make_let_block(scan.names, node))
+        block = make_let_block(scan.names, node)
+        if !is_let_block(block)
+            # The block around the `let` is no scope, so its hidden variable is not among the names of the scope around it.
+            open_scan_scope!(scan, block)
+        end
+        scan_node!(scan, block)
         return
     elseif node.kind == NODE_LOCAL && node.name == 0
         block = make_local_block(scan.names, node)
@@ -723,7 +739,7 @@ function scan_closure!(scan::ClosureScan, node::Node)
         typed = get_argument(argument)
         if has_default_value(typed)
             # A default value sees the arguments before it.
-            scan_node!(scan, typed.children[2])
+            scan_default_value!(scan, typed.children[2])
         end
         add_scan_variable!(scan, typed.name, 0)
     end

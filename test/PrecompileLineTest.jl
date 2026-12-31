@@ -80,6 +80,39 @@ end
     @test filter(startswith(r"show_type|make_reader"), codes) == sort!(["$name(Any) where {$type}" for name in ("show_type", "make_reader") for type in types])
 end
 
+# The code of a line makes a closure with a type of its own, so the caller can not take the type of the closure from the general code.
+@testset "a closure from the exact code of a line" begin
+    definitions = """
+        struct Holder{F}
+            read::F
+        end
+        function make_simple(value::T) where {T}
+            return () -> T
+        end
+        function make_holder(value::T) where {T}
+            return Holder(() -> T)
+        end
+        function make_pair(value::T) where {T}
+            return (() -> T, 1)
+        end
+        function make_choice(value::T) where {T}
+            return value === 1 ? (() -> T) : (() -> (T, 1))
+        end
+        function make_nested(value::T) where {T}
+            return () -> make_simple(hide(value))
+        end
+        function make_named(value::T; text = "a") where {T}
+            return () -> (T, text)
+        end
+        """
+    makers = ["make_simple", "make_holder", "make_pair", "make_choice", "make_nested", "make_named"]
+    lines = ["precompile($maker, (Int,))\n" for maker in makers]
+    calls = ["string($call)" for value in ("1", "2", "\"a\"") for call in ("make_simple(hide($value))()", "make_holder(hide($value)).read()", "make_pair(hide($value))[1]()", "make_choice(hide($value))()", "make_nested(hide($value))()()", "make_named(hide($value))()", "make_named(hide($value); text = \"b\")()")]
+    differences, codes = compare_calls_with_lines(LINE_PROGRAM * definitions, lines, calls)
+    @test differences == []
+    @test filter(startswith("make_"), codes) == sort!(["make_named(Any; text::Any) where {Int}"; ["$maker(Any) where {Int}" for maker in makers]])
+end
+
 # The run selects a code of a line without the types in a tuple, so it knows only `Tuple` for the `T` of a value `(1, 2)`. A code for `Tuple` would show another type than Julia where the method uses `T` itself.
 @testset "a line for a tuple" begin
     types = ["Tuple{Int,Int}", "@NamedTuple{a::Int}"]

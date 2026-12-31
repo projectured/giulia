@@ -6470,6 +6470,8 @@ get_half(box) = return let half = div(box.width, 2); half end
 - **An assignment in a call, a tuple, an array or an index needs a `;`,** as in `f((a = 1;))`. Both languages read this form in the same way. **Rejected: `f((a = 1))`.** One pair of parentheses less makes it a keyword, and a reader does not see it.
 - **A `let` and a `local` make new variables, and the check gives each one a place of its own.** `let count = count + 1` reads the older `count` first. A `local` stands before each use of its name in its block, so one name has one meaning in a block.
   **Rejected: each order that Julia takes.** Julia looks at the whole block for a `local`, so a use before it reads a variable without a value.
+- **The first value of a `let` belongs to the scope around it, as in Julia.** `let width = (count = 3)` gives the function a variable `count`. A block that is no scope computes the value first, and the block of the `let` stands behind it. **Rejected: each value belongs to
+  the `let`.** Then `@isdefined(count)` behind the `let` says silently that the function has no such variable.
 - **A block behind `->` or `=` with lines of its own is the block of the closure,** and it needs a `return` for its value ([decision 242](#242-one-expression-gives-its-value-and-a-block-of-lines-gives-a-value-only-with-return)).
 - **Shown by:** [BlockValueTest.jl](../../test/BlockValueTest.jl), which runs the forms in Giulia and in stock Julia, the tests of the blocks in [ReaderTest.gl](../../test/ReaderTest.gl), [PrinterTest.gl](../../test/PrinterTest.gl) and [RequestTest.gl](../../test/RequestTest.gl), and
   the random comparisons `reader`, `printer` and `language`.

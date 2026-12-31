@@ -82,7 +82,7 @@ Base.Filter(Any, Any) iyarogdu69
 Base.Flatten(Any) vhxm70694n
 Base.Generator(Any, Any) c4mblkjwi0
 Base.Generator(Symbol, Any) ftzb7pxft7
-Base._assign_dotted!(Union{AbstractMatrix,AbstractVector}, Any) ryxh41ptd6
+Base._assign_dotted!(Any, Any) j6iidd7nmm
 Base._find_dotted_range(Any, Any) ab0lp5ua74
 Base._find_dotted_range(Any, Any, Any) h8d5z2ee6d
 Base._find_dotted_range(Typeof {*}, 7205, Number) vj2sm3pn10
@@ -143,8 +143,10 @@ Base.broadcastable(Union{AbstractMatrix,AbstractVector}) xh0t8u9jeg
 Base.broadcastable(Union{Char,Number}) y6s0f85iln
 Base.broadcastable(Union{Missing,Nothing,AbstractString,Function,IO,Symbol,Type,Val,8572,9900,7083}) cno0nv3gfw
 Base.broadcastable(Union{NamedTuple,7139}) p3cm6664bg
+Base.dotview(AbstractArray, Union{AbstractArray,Typeof {:}}) d369v4vwh8
 Base.dotview(AbstractMatrix, Any, Any) a6jeet0nbu
-Base.dotview(AbstractVector, Any) h6r1dizgh9
+Base.dotview(AbstractMatrix, Number, Number) rx4cv5uxal
+Base.dotview(Any, Any) iduaz4teul
 Base.parse(Type{Bool}, AbstractChar) cix97l3luf
 Base.parse(Type{Bool}, AbstractString) cejwkmhshj
 Base.parse(Type{Float32}, AbstractString) e4mes58xu7
@@ -275,6 +277,7 @@ getindex(9929, Int, Union{AbstractVector{Int},Typeof {:}}) crshgafhfv
 getindex(9929, Union{AbstractVector{Int},Typeof {:}}) qcy6fbmnsv
 getindex(9929, Union{AbstractVector{Int},Typeof {:}}, Int) uisvip4sps
 getindex(9929, Union{AbstractVector{Int},Typeof {:}}, Union{AbstractVector{Int},Typeof {:}}) pm7h9ol4qn
+getindex(AbstractArray, AbstractArray{Bool}) tujr6jpklb
 getindex(AbstractMatrix, 21026{2}) d1z89pm9fz
 getindex(AbstractMatrix, 21028{2}) ptg9jxpfe0
 getindex(AbstractMatrix, AbstractVector{21026{2}}) ey9y2wribg
@@ -510,6 +513,7 @@ setindex!(8896, Any, Int) flikxcnvsi
 setindex!(9920, Any, Int, Int) v8lfpsnmdz
 setindex!(9929, Any, Int, Int) rkrz6xsfvd
 setindex!(AbstractArray, AbstractArray, Union{AbstractVector{Int},Typeof {:}}) jwnm7excet
+setindex!(AbstractArray, Any, AbstractArray{Bool}) b382xk7oks
 setindex!(AbstractArray, Any, Union{AbstractVector{Int},Typeof {:}}) ntg0xf9l3h
 setindex!(AbstractMatrix, AbstractArray, Int, Union{AbstractVector{Int},Typeof {:}}) olitnhu1s1
 setindex!(AbstractMatrix, AbstractArray, Union{AbstractVector{Int},Typeof {:}}, Int) pntgxk5qi2
@@ -532,6 +536,7 @@ show(IO, 20983) vnwlqqrkgc
 show(IO, 21026) e9f0b7sox7
 show(IO, 21028{1}) z6i48vtpzz
 show(IO, 21028{2}) kxmudu8xyw
+show(IO, 21057) pm5hebajon
 show(IO, 7027) mjx4udqnne
 show(IO, 7077) ween9xd30z
 show(IO, 7083) tfz0mnxwj1
@@ -3182,6 +3187,7 @@ zip(Any, Any, Any) in7jtsh2i4
 8896 o107sp9s03
 8897 nx99984iwu
 8897(7205{Int}, 7205{Int}) l8uirg1wa5
+8897(AbstractArray, AbstractArray{Bool}) nfrf1w8t6h
 8897(AbstractArray, Typeof {:}) pdrsw8azdx
 8897(AbstractMatrix, 21028{2}) dha779y8sx
 8897(AbstractMatrix, AbstractVector{Int}) qcwl0s3rhj
@@ -4758,3 +4764,10 @@ zip(Any, Any, Any) in7jtsh2i4
 21055(AbstractChar, Int) wxcnizb02j
 21056 iqga2zbugc
 21056(String, Int, Bool) jm7zowfmfc
+21057 ralxjfvjnu
+21058 icw93qoitg
+21058(AbstractArray, AbstractArray{Bool}) rsrfjva8i8
+21059 usu8nbsf90
+21060 g8t6hngc1h
+21060(AbstractArray) jo61vl4qju
+21060(Union{Missing,Nothing,AbstractString,Char,Function,IO,Number,Symbol,8572,7083}) pzjb1zkb9m

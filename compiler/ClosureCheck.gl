@@ -317,11 +317,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     for index in 1:length(arguments)
         typed = get_argument(arguments[index])
         if has_default_value(typed)
-            user = "the argument "
-            if arguments[index].kind == NODE_KEYWORD
-                user = "the keyword "
-            end
-            check_fits!(inner, typed.children[2], inner.variable_types[index], combine_texts([user, get_text(names, typed.name)]))
+            check_fits!(inner, typed.children[2], inner.variable_types[index], describe_argument(names, arguments[index], index))
         end
     end
     for index in 1:length(arguments)
