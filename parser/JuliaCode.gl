@@ -48,6 +48,12 @@ function change_julia_code(names::TextTable, value::Any)::Any
         return change_comparison(parts)
     elseif count > 2 && head == "call"
         return change_operation(parts)
+    elseif count == 2 && head == "macrocall" && parts[1] == Symbol("@async")
+        # A task has the value of its last statement too.
+        last_part = return_last_value(names, parts[2])
+        if !has_code_head(last_part, "return")
+            parts[2] = last_part
+        end
     end
     return Code(value.head, parts)
 end

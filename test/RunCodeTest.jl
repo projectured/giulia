@@ -268,6 +268,9 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     "print(count)", "sleep(count) + 1", "length + 1", "begin\n    print(name)\n    length\nend", "(; length)", "((x; size) -> x + size)(1; size = length)", "((x; size = length) -> x + size)(1)", "((x, y = count; size = y + count) -> x + size)(1)", "((x; count = 2, size = count) -> x + size)(1) + count", "\"\$length\"", "sum_with(sleep, 3)", "sum_with(x -> sleep(x) + length, 3)",
     "tools.double(rho)", "tools.greet(name)", "begin\n    length = 7\n    length + 1\nend",
     "0x1f + byte", "1 < 0x02 < count", "begin\n    total = 0\n    for i in 1:2:9\n        total += i\n    end\n    total\nend", "\"\$(\"a\")b\$count\"",
+    # A task: its value, its one statement, or its block.
+    "fetch(@async(mixed[1]::Int))", "fetch(@async(double(count)::Int))", "fetch(@async(fetch(@async(1 + 2))::Int))", "fetch(@async(flag ? count : 5))", "fetch(@async(2 < count < 10))", "fetch(@async(x -> x + count))(3)", "fetch(@async(flag && count > 1))",
+    "fetch(@async begin\n    x = mixed[1]::Int\n    return x::Int\nend)", "fetch(@async (x = 3; x * count))", "wait(@async begin\n    flag && println(count)\nend)", "wait(@async for i in 1:2\n    println(i)\nend)", "fetch(@async if flag\n    return 1\nelse\n    return 2\nend)",
     # A given type is a function, and so is a given function with another name.
     "make(3, 4)", "make(count, 4).y", "T(3.0) + 1", "point isa make", "say(name)", "[make(x, x) for x in 1:2]", "begin\n    make = 3\n    make + 1\nend",
     # A type that only a value holds, so the file does not have the list of its constructors.
@@ -293,7 +296,7 @@ const JULIA_TEXTS = ["1 < count < 4", "count + 1 + count", "count * 2 * rho + 1"
     "if count > 5\n    1\nelseif count > 2\n    name\nelse\n    3\nend", "sum_with(3) do x\n    x * rho\nend", "0x1f + byte", "1 < next_number(numbers) < 3", "let f(x) = x * 2, y = count\n    f(y)\nend", "flag ? count : name",
     "sum_with(3) do x\n    y = x * rho\n    y + 1\nend", "apply_all(x -> begin\n    y = x + 1\n    y * y\nend, [1, 2])", "begin\n    f = x -> (y = 2x; double(y))\n    f(2)\nend", "apply_all(x -> if x > 1\n    y = x * 2\n    y + 1\nelse\n    0\nend, [1, 2])",
     "let f(x) = begin\n        y = x\n        y * 2\n    end\n    f(count)\nend", "apply_all(x -> try\n    error(\"no\")\ncatch\n    x\nend, [1, 2])", "sum_with(x -> let y = x\n    y * 2\nend, 3)",
-    "let\n    function f(x)\n        y = 2x\n        double(y)\n    end\n    f(2)\nend"]
+    "let\n    function f(x)\n        y = 2x\n        double(y)\n    end\n    f(2)\nend", "fetch(@async begin\n    x = count\n    x + 1\nend)", "fetch(@async (x = 3; x * count))", "fetch(@async let y = 2\n    y * count\nend)"]
 
 "Texts that throw an exception, and what the program says about it."
 const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTable` not defined", "foo + 1" => "! UndefVarError UndefVarError: `foo` not defined", "foo(count)" => "! UndefVarError UndefVarError: `foo` not defined",

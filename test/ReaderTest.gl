@@ -1033,9 +1033,10 @@ end
 
 function test_reader_refuses_a_bad_type_of_a_function()
     form = "`typeof` of a variable is a type only in the braces of `new`"
+    array_form = "write `Vector{T}(undef, count)` for an array with `count` elements"
     return are_refused([
-        make_refused_return("a::typeof(a)", form), make_refused_return("Vector{Vector{typeof(a)}}(undef, 1)", form), make_refused_return("Union{Int,typeof(b)}[]", form),
-        make_refused_return("Vector{typeof(a)}(undef, 1)", "only `new` takes `typeof` of a variable in its braces"), make_refused_return("a::typeof(1)", "a type is"),
+        make_refused_return("a::typeof(a)", form), make_refused_return("Union{Int,typeof(b)}[]", form), make_refused_return("Vector{Vector{typeof(a)}}(undef, 1)", array_form),
+        make_refused_return("Vector{typeof(a)}(undef, 1)", array_form), make_refused_return("a::typeof(1)", "a type is"),
         make_refused_return("a::typeof(f, f)", "a type is"), make_refused_return("a::typeof(Box{Int})", "a type is"), make_refused_return("a::f(1)", "a type is"),
         RefusedText("function f(a::typeof(1))\n return a\nend", 1, "a type is"), RefusedText("function f(a::T, b::typeof(T)) where {T}\n return a\nend", 1, "T is a type parameter, and `typeof(T)` as a type names a function"),
         RefusedText("function (a::typeof(g))(b)\n return b\nend", 1, "a method of the call of a value needs a struct or an abstract type of the program"),
