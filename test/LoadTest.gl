@@ -142,12 +142,11 @@ end
 
 # Write the file `hash` of a folder again, after a test changed a file in it.
 function write_load_hash(folder::String)
-    files = read_folder(folder, "", FolderFiles(String[], String[]))
     others = FolderFiles(String[], String[])
-    for place in 1:length(files.names)
-        if files.names[place] != HASH_FILE
-            push!(others.names, files.names[place])
-            push!(others.texts, files.texts[place])
+    for file in list_save_files(folder)
+        if file.path != HASH_FILE && is_program_file(file.path)
+            push!(others.names, file.path)
+            push!(others.texts, file.text)
         end
     end
     write_file(combine_texts([folder, "/", HASH_FILE]), combine_texts([compute_files_hash(others), "\n"]))

@@ -1,4 +1,4 @@
-# A program that edits itself with `edit_program`: its versions are those of `giulia set`, its branch has a name that the caller can choose, and no edit of another agent goes away.
+# A program that edits itself with `edit_program`: its versions are those of `giulia set`, its edits go into the branch of its file or into one that the caller names, and no edit of another agent goes away.
 
 load_helpers("ProgramEditUse")
 
@@ -23,12 +23,13 @@ list_branch_names(send) = [found[1] for found in eachmatch(r"\"branch\": \"([^\"
                 @test edit!(processes[1], "function get_step(").kind == "refused"
                 @test list_branch_names(send) == ["main", "prepared-tests", "server"]                    # a refused edit leaves no branch
                 made = [edit!(processes[index], get_step(index)) for index in 1:2]
-                @test [(edit.kind, edit.text) for edit in made] == [("version", "editor-1"), ("version", "editor-2")]
+                @test [(edit.kind, edit.text) for edit in made] == [("version", "server"), ("version", "editor-1")]       # the file came from the branch `server`, and only one process finds its program there
                 @test contains(edit!(processes[3], "# branch editor-1\n" * get_step(3)).text, "the branch editor-1 exists")
+                @test contains(edit!(processes[3], "# branch server\n" * get_step(3)).text, "the branch server has other edits than the file of this program")
                 @test edit!(processes[3], "# branch gradient\n" * get_step(3)).text == "gradient"
                 @test contains(edit!(processes[3], "# branch other\n" * get_step(4)).text, "the edits of this program are in the branch gradient, and not in other")
                 @test edit!(processes[3], get_step(4)).text == "gradient"
-                @test list_branch_names(send) == ["editor-1", "editor-2", "gradient", "main", "prepared-tests", "server"]
+                @test list_branch_names(send) == ["editor-1", "gradient", "main", "prepared-tests", "server"]
 
                 # Another agent changes the same definition. The conflict has the number that takes its edits into the version of the program.
                 @test first(send("set", "gradient"; input = get_step(5) * "\n\nfunction use_step()\n    return get_step() + 1\nend")) == 0

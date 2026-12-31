@@ -364,6 +364,72 @@ function test_save_folder_that_can_not_be_written()
     return true
 end
 
+# Make a link to a file or to a folder.
+function make_link(target::String, path::String)
+    declares(outside_effect)
+    if run_program(["ln", "-s", target, path], UInt8[]).code != 0
+        error(combine_texts(["there is no link ", path]))
+    end
+end
+
+# A save reads and writes only in its own folder, which can be a link itself. When a file of a program is a link or a pipe there, or a folder that the save must write into is a link, no file changes.
+function test_save_stays_in_its_folder()
+    declares(outside_effect)
+    server = make_save_server()
+    folder, place = make_save_folder(server, "out"), make_save_folder(server, "place")
+    other, text = combine_texts([place, "/other"]), "a text of a person\n"
+    make_folder(place)
+    make_folder(other)
+    write_file(combine_texts([other, "/state.gl"]), text)
+    make_folder(folder)
+    model, reason = combine_texts([folder, "/model"]), " is a link, and a save writes only into its own folder\"}\n"
+    make_link(other, model)
+    check_text(save_main(server, folder), combine_texts(["{\"error\": \"the folder <folder> can not have the files: model", reason]))
+    check_text(read_file(combine_texts([other, "/state.gl"])), text)
+    check_text(list_save_paths(folder), "model/state.gl")
+    delete_file(model)
+    hash = combine_texts([folder, "/hash"])
+    write_file(combine_texts([other, "/hash"]), UNFINISHED_HASH)
+    make_link(combine_texts([other, "/hash"]), hash)
+    check_text(save_main(server, folder), combine_texts(["{\"error\": \"the folder <folder> can not have the files: hash", reason]))
+    check_text(read_file(combine_texts([other, "/hash"])), UNFINISHED_HASH)
+    delete_file(hash)
+    # Nobody writes into the pipe, so a save that reads it waits without an end.
+    for name in ["hash", "motion.gl", "model/other.gl"]
+        path = combine_texts([folder, "/", name])
+        make_folder(model)
+        if run_program(["mkfifo", path], UInt8[]).code != 0
+            error("there is no pipe")
+        end
+        check_text(save_main(server, folder), combine_texts(["{\"error\": \"the folder <folder> can not have the files: ", name, " is no plain file\"}\n"]))
+        delete_file(path)
+    end
+    make_link(combine_texts([other, "/state.gl"]), combine_texts([folder, "/other.gl"]))
+    check_text(save_main(server, folder), combine_texts(["{\"error\": \"the folder <folder> can not have the files: other.gl", reason]))
+    check_text(list_save_paths(folder), "other.gl")
+    delete_file(combine_texts([folder, "/other.gl"]))
+    delete_folder(model)
+    delete_folder(folder)
+    # The folder of the save is a link.
+    make_folder(combine_texts([place, "/own"]))
+    make_link(combine_texts([place, "/own"]), folder)
+    check_text(save_main(server, folder), "{\"program\": 3, \"written\": [\"hash\", \"model/state.gl\", \"motion.gl\", \"numbers\"], \"deleted\": []}\n")
+    check_text(list_save_paths(combine_texts([place, "/own"])), "hash model/state.gl motion.gl numbers")
+    # A file that is a link with the text of the last save.
+    motion, copy = combine_texts([folder, "/motion.gl"]), combine_texts([other, "/motion.gl"])
+    text = read_file(motion)
+    write_file(copy, text)
+    delete_file(motion)
+    make_link(copy, motion)
+    saved_hash = read_file(hash)
+    change_save(server, "set", ["motion.gl"], "const LIMIT = 200")
+    check_text(save_main(server, folder), combine_texts(["{\"error\": \"the folder <folder> can not have the files: motion.gl", reason]))
+    check_text(read_file(copy), text)
+    check_text(read_file(hash), saved_hash)
+    end_test_server(server)
+    return true
+end
+
 # The command finds the folder of the agent: a relative folder is one in the working folder of the program `giulia`.
 function test_save_folder_of_agent()
     declares(outside_effect)
