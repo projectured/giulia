@@ -102,7 +102,8 @@
 #              the server: git has one commit for each move, in their order, with the files of the program and its text, and the setting `tests` lets each of these moves
 #              pass
 #   reports    3 faults in the compiler: the report names the changed function, or one that calls it
-#   harmless   a change without an effect in a quarter of the functions of the compiler: the report of a broken test names none of them
+#   harmless   a change without an effect in a quarter of the functions of the compiler whose text starts with `function`: the report of a broken test names none of them.
+#              The seed says which quarter, so four rounds in a row are all the rounds that this kind has
 #   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
 #   executable-tasks 8 programs with tasks and 30 lists of calls for files as executables: each file writes what stock Julia gives
 #   builds     15 edits: a build with the kept code gives the answer and the bytes of a build after all code went away, and after an edit that breaks the
@@ -182,7 +183,7 @@ const COMPARISONS = Dict(
     "exchange" => (; helper = "ExchangeComparison", short = 32, night = 500, compare = random -> compare_exchanges(random, 60)),
     "git-moves" => (; helper = "GitBranchComparison", short = 16, night = 700, compare = random -> compare_followed_moves(random, 40)),
     "reports" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_random_reports(random, 3)),
-    "harmless" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_harmless_change(random)),
+    "harmless" => (; helper = "CompilerFaults", short = 4, night = 100, takes_seed = true, compare = seed -> check_harmless_change(seed)),
     "executables" => (; helper = "ExecutableComparison", short = 8, night = 300, compare = random -> compare_executables(random, 20)),
     "executable-tasks" => (; helper = "ExecutableTaskComparison", short = 8, night = 300, compare = random -> compare_executable_parts(random, 8, 15)),
     "builds" => (; helper = "ExecutableComparison", short = 20, night = 1000, least = "built" => 10, compare = random -> compare_kept_builds(random, 15)),
@@ -221,10 +222,10 @@ find_process_count(kind::String) = find_process_count(get(MEMORY_OF_KINDS, kind,
 const MEMORY_LIMIT = 7000
 const MEMORY_LIMITS_OF_KINDS = Dict("harmless" => 8000)
 
-"Do a round, and say what it counted. A round that throws has a fault."
-function run_round(compare, seed)
+"Do a round, and say what it counted. A round that throws has a fault. A kind with `takes_seed` gets the seed, and each other one gets random numbers from it."
+function run_round(comparison, seed)
     counts = try
-        compare(MersenneTwister(seed))
+        comparison.compare(get(comparison, :takes_seed, false) ? seed : MersenneTwister(seed))
     catch exception
         foreach(println, shorten_frames(sprint(showerror, exception, catch_backtrace())))
         (; faults = 1)
@@ -298,7 +299,7 @@ if IS_PROCESS
 end
 
 if IS_PROCESS
-    foreach(seed -> run_round(COMPARISONS[ARGS[2]].compare, parse(Int, seed)), ARGS[3:end])
+    foreach(seed -> run_round(COMPARISONS[ARGS[2]], parse(Int, seed)), ARGS[3:end])
 elseif ARGS == ["jobs"]
     println(show_night_jobs())
 else
