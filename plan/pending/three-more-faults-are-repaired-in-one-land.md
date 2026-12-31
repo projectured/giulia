@@ -18,6 +18,7 @@
 | 271 | `NamedTuple{(:a, :b)}((1, 2))` whose result nobody uses stopped the compiler | the reader makes `_ = Tuple(items)` of a statement such as `Tuple(items)` or `NamedTuple{names}(values)` whose value nobody uses |
 | 354 | `f(value::Vector{<:Vector{<:Item}})` took a value that stock Julia refuses, and the other way: 412 of 882 random calls | a limit in two braces fits only the same limit |
 | 252 | the result of a call could not be used when each method that fits always throws | such a call has the result type "never" and can stand in the place of a value |
+| 429 | the server in Julia, which is the model of the tests, named another error for a blocked test than the server in Giulia, when a call with an open type can reach two methods with an error. The answer of the server in Giulia was right. `main` had the fault too. | the server in Julia asks the compiler for the possible methods of such a call. `CheckedProgramTest.jl` has the test, in 8 forms. |
 
 **The repair of 271 changes a text.** `show` and `save` write the statement as the tree has it, and the meaning is the same in Julia:
 

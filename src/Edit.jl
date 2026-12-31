@@ -107,7 +107,15 @@ end
 "Sort slots by the names that a person sees, because the long numbers of things have no order that means something."
 sort_by_names!(checked::CheckedProgram, slots::Vector{String}) = permute!(slots, sortperm(show_names(checked, slots)))
 
-find_obstacles(checked::CheckedProgram) = find_obstacles(checked.checks, slots -> sort_by_names!(checked, slots))
+find_obstacles(checked::CheckedProgram) = find_obstacles(checked.checks, slots -> sort_by_names!(checked, slots), selection -> list_possible_slots(checked, selection))
+
+"The slots that the call of a slot such as `select f(Any)` can call. The slot has no code when one of the methods has an error, and then its check names none of them."
+list_possible_slots(checked::CheckedProgram, selection::String) = @lock COMPILER_LOCK begin
+    (; program) = use_questions!(checked)
+    call = Compiler.get_inner_slot(program.names, Compiler.get_number!(program.names, selection))
+    Compiler.find_answer!(program, Compiler.get_question!(program, Compiler.ASK_POSSIBLE_SLOTS, call))
+    return String.(split(Compiler.ask(program, Compiler.ASK_POSSIBLE_SLOTS, call), '\n'; keepempty = false))
+end
 
 replace_texts(_, value) = value
 # `Typeof {length}` has no long number, because the function belongs to the language.
