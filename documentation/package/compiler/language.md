@@ -165,7 +165,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 | `new{T}(value)` | the call that makes the object in an inner method of a struct with type parameters |
 | `new{typeof(a), T}(a, b)` | the same with the type of a variable. For a variable of an open type, such as `a::Any`, the run finds the type, and the value has an open type such as `Pair2` for the checker. |
 | `function Box{T}(size::Int) where {T}` … `end` | a method of a type in braces. `Box{Int}(3)` can call it, and `Box(3)` can not. `new(value)` means `new{T}(value)` there. |
-| `const Cell = Box{Any}` | a name for a type. `Bin{String}` is `Slot{Int,String}` for `const Bin = Slot{Int}`. A call such as `Numbers(undef, 3)` needs the type itself, and not a name for `Vector{Int}` |
+| `const Cell = Box{Any}` | a name for a type. `Bin{String}` is `Slot{Int,String}` for `const Bin = Slot{Int}`. A method `Box{Name}(size::Int)` with `const Name = Int` is the constructor of `Box{Int}`. A call such as `Numbers(undef, 3)` needs the type itself, and not a name for `Vector{Int}` |
 | `f(::Type{Label})`, `f(::Type{<:Item})`, `f(::Type{T}) where {T}` | an argument that takes a type as its value ([below](#a-type-that-selects-a-method)) |
 | `f(::Val{:dark})`, `f(::Val{3})`, `f(::Val{true})`, `f(::Val{K}) where {K}` | an argument that takes a `Val` with this value in its braces ([below](#a-value-that-selects-a-method)) |
 | `f(::typeof(double))` | an argument that takes only the function `double` ([below](#a-function-that-selects-a-method)) |

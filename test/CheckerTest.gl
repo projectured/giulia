@@ -998,6 +998,33 @@ function test_checker_refuses_two_methods_whose_types_have_two_texts()
     return find_first_wrong_error_text(definitions, cases) == "" && length(errors) == 2 && errors[1].slot != errors[2].slot
 end
 
+# The braces behind the name of a constructor can have a name for a type.
+
+function make_constructors_with_names_for_types(constructors::String)::String
+    return combine_texts(["const Size = Int\nconst Count = Size\nstruct Box{T}\n size::Int\n", constructors, "end\nfunction g()\n return Box{Int}(1)\nend\nfunction h()\n return Box{Count}(1)\nend\n"])
+end
+
+function test_checker_finds_a_constructor_with_a_name_for_a_type_in_its_braces()
+    for part in ["Size", "Count", "Int"]
+        text = make_constructors_with_names_for_types(combine_texts([" function Box{", part, "}(size::Int)\n  return new{", part, "}(size + 1)\n end\n"]))
+        expected = [combine_texts(["Box{", part, "}(Int)"])]
+        if length(find_slot_errors(check_text(text))) != 0 || find_wrong_called_slots(text, "g()", expected) != "" || find_wrong_called_slots(text, "h()", expected) != ""
+            return false
+        end
+    end
+    return true
+end
+
+function test_checker_refuses_two_constructors_of_one_type_with_two_texts_in_the_braces()
+    first = " function Box{Int}(size::Int)\n  return new{Int}(1)\n end\n"
+    second = " function Box{Size}(size::Int)\n  return new{Size}(2)\n end\n"
+    message = "Box{Size}(Int): Box{Size}(Int) and Box{Int}(Int) accept the same calls, and Julia has one method for them; take one of them away"
+    other = " function Box{Size}(size::String)\n  return new{Size}(2)\n end\n"
+    return describe_errors_without_lines(make_constructors_with_names_for_types(combine_texts([first, second]))) == message &&
+           describe_errors_without_lines(make_constructors_with_names_for_types(combine_texts([second, first]))) == message &&
+           describe_errors_without_lines(make_constructors_with_names_for_types(combine_texts([first, other]))) == ""
+end
+
 function test_checker_takes_two_methods_with_a_name_for_a_type_and_other_types()
     return find_first_wrong_error_text(combine_texts([make_item_types(), "const Size = Int\n"]), [
         ErrorTextCase("function f(a::Size) return 1 end\nfunction f(a::Real) return 2 end\nfunction f(a::String) return 3 end", ""),

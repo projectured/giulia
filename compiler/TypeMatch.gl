@@ -550,7 +550,7 @@ function ask_signature(program::Program, method::Int)::MethodSignature
     end
     name = find_method_name(program, method)
     if text == ""
-        return MethodSignature(add_called_type(names, get_method_types(program, method), name), Node[])
+        return MethodSignature(add_called_type(names, get_method_types(program, method), put_name_meaning(program, name)), Node[])
     end
     node = read_tree!(TextReader(text, 1), names)
     nodes = node.children[1].children
@@ -565,6 +565,14 @@ function ask_signature(program::Program, method::Int)::MethodSignature
         types = add_called_type(names, types, nodes[length(nodes)].name)
     end
     return MethodSignature(types, node.children[2].children)
+end
+
+# The name of the function of a method with the meaning of each name for a type in its braces: `Box{Int}` for `Box{Name}` and `const Name = Int`.
+function put_name_meaning(program::Program, name::Int)::Int
+    if name == 0 || !has_braces(program.names, name)
+        return name
+    end
+    return put_type_meaning(program, name, ask_type_names(program))
 end
 
 # The number of the arguments that a signature has, without the type in braces at its end.
@@ -2101,11 +2109,13 @@ function is_covered(program::Program, signature::MethodSignature, other::MethodS
     return fits_each_call(program, make_general_call(program, signature), other, 1)
 end
 
-# Whether another text can give the types of a method: a name for a type, a union with a member below another one, or a limit in braces, which can be that of the struct.
+# Whether another text can give the types of a method, or the type in braces that its name is: a name for a type, a union with a member below another one, or a limit in braces,
+# which can be that of the struct.
 function has_other_type_text(program::Program, method::Int)::Bool
     names = program.names
     types = get_slot_types(names, method)
-    if find_part(get_text(names, method), "<:", 1) != 0 || !has_same_numbers(types, get_method_types(program, method))
+    name = find_method_name(program, method)
+    if find_part(get_text(names, method), "<:", 1) != 0 || !has_same_numbers(types, get_method_types(program, method)) || put_name_meaning(program, name) != name
         return true
     end
     for type in types
