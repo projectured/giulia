@@ -7852,7 +7852,7 @@ promote_type(S, T)     # the type of the items of `[x, y]`
 - **Rejected: a node of its own in the tree.** Each step of the compiler then needs a case for it, and a macro still sees no expression of Julia.
 - **Rejected: more methods in the library, one for each pair of types.** A method can not name the type for an `Int` and a `Float64`, so numbers of two types stay without a list.
 - **Price:** in the code for a macro, `[a; b]` is a call of `vcat`, where Julia has the expression `:vcat`.
-- **Shown by:** [JoinedListTest.jl](../../test/JoinedListTest.jl) with random parts of known and of open types beside stock Julia, the pairs of types in [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl), and 10,644 forms of the text in
+- **Shown by:** [JoinedListTest.jl](../../test/JoinedListTest.jl) with random parts of known and of open types beside stock Julia, [JoinedValueTest.jl](../../test/JoinedValueTest.jl) with the types before the brackets and the places in a program, the pairs of types in [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl), and 10,644 forms of the text in
   [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl).
 
 ## 354. A computed first value of a scoped value is the value of a constant
