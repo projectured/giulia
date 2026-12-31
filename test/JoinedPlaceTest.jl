@@ -65,5 +65,6 @@ const JOINED_USES = """
     for is_direct in (false, true)
         program = compile_program(JOINED_LIBRARY * JOINED_PROGRAM * JOINED_USES; is_direct)
         @test find_differences(program, write_for_julia(JOINED_PROGRAM * JOINED_USES), calls) == []
+        free_program!(program.questions)
     end
 end
