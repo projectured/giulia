@@ -356,8 +356,20 @@ error in Julia too: "Tuple field type cannot be Union{}". So the result type is 
 - *A constructor with a name for a type in its own braces (fault 561), repaired in the fourth join on 2026-12-31; `main` has it too:* with `const Name = Int`, no call found `Box{Name}(size::Int)`, and beside a method of `Box{Int}` there was no error. It is the constructor of `Box{Int}` now, and two such methods are an error (0716ddf11).
 - *A closure in a later value of the head of a `let` (faults 537, 542, 543 and 563), repaired in the fourth join on 2026-12-31:* in `let size = 1, width = V`, a closure in `V` shared a variable with the block, and gave a wrong value with no message. A `let` with more than one variable is read as nested `let`s now, as in Julia.
   `LetValueTest` compares 11 forms with 10 kinds of values, and 120 random programs, with stock Julia (1745f4aa3).
-- *A constant as a name for `Type{Dot}` (fault 564), repaired in the fourth join on 2026-12-31:* with `const Inner = Type{Dot}`, `g(x::Inner) = 1` and `g(x) = 2`, a call whose type only the run knows gave 2, and Julia gives 1. `main` refuses the constant, so it gives no wrong value. The constant is accepted as in Julia now, also for a union
-  with `Type{Dot}` and for `Val{:dark}`, and a call that selects in the run reads the meaning of the name (686ae60df).
+- *A call in the run did not see a name for `Type{Dot}` (fault 564), repaired in the fourth join on 2026-12-31 (686ae60df); `main` refuses the constant, so it gives no wrong value:* with `const Kind = Type{Dot}`, `g(kind::Kind) = 1` and `g(kind) = 2`, the call `g(hide(Dot))` gave 2, and Julia gives 1. The constant had an error, and it blocked no method that uses the name.
+  The constant is accepted now, and `can_name_selecting_type` reads the meaning of the names in a slot. The name has the error of the type itself at each place where the type can not stand.
+- *`const Change = typeof(double)` is no name for a type yet (fault 567), open:*
+
+  ```julia
+  double(x) = 2 * x
+  const Change = typeof(double)
+  apply(change::Change) = 1        # there is no type Change
+  apply(change) = 2
+  apply(double)                    # Julia: 1; Giulia: 2, with the error above at the method
+  ```
+
+  The written type `change::typeof(double)` is right. The reader makes a computed constant of the value of `Change`, because it can not tell this from `const Change = typeof(SIZE)`, which is the type of the value of another constant and works as a value now. So the text
+  alone does not decide it: the constant is a name for a type when `double` is a function, and an edit of `double` can change that.
 - *A gap that `main` has too:* an open call of `view`, `deleteat!`, `checkbounds`, `splice!` or `permute!` with places in a list of another whole type, such as `UInt8[1]`, throws a `MethodError`, and Julia has a method. The call with known types is an error of the edit. It belongs to the plan of fault 510.
 - *A risk:* `CloneTest` used 94 % of its limit on 2026-12-28, and 94 to 95 % on 2026-12-30 on other branches. Its number after the merge with `main` comes first of all. When the lands before this one use the rest, the test does not pass, and only the owner changes the limit.
 - *The place:* after `six-gaps` and `simple-spellings`, because the executable of ProjecturEd needs those first.
