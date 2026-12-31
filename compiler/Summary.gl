@@ -2956,6 +2956,9 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         if lists_types_of_type(name) && node.type != 0 && get_question_type(program, node.children[1]) == 0
             add_open_step!(facts, STEP_OPEN_USE, name, node.number)
         end
+        if name == NAME_TYPE_PARAMETERS && node.children[1].type != NAME_DATA_TYPE
+            add_throw!(facts, checker, NAME_FIELD_ERROR, node)       # a `UnionAll` or a `Union` has no field `parameters`
+        end
         add_make!(facts, checker, node.type, node)
         return add_new_value!(facts, 0, node)
     elseif finds_fields(name)

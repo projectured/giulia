@@ -4104,7 +4104,6 @@ static bool can_hold_value(char **table, int64_t place_type, const char *value) 
     if (description->kind == DESCRIPTION_REPEATED) return !is_named_tuple(table, value) && has_repeated_parts(table, description, value);
     const JuliaPart *place_part = find_julia_part(description);
     if (is_named_tuple(table, value)) return place_part->kind == VALUE_NAMED_TUPLE && has_written_parts(table, place_part, value);
-    if (is_signature_description(description)) stop_field(table, "the question whether a tuple is a %s is not in the language yet; compare the types in it", name_type(table, place_type));
     TuplePart part = {.tuple = (const Tuple *)value};
     if (place_part->kind != VALUE_TUPLE || place_part->count != part.tuple->count) return false;
     while (find_next_part(table, &part))

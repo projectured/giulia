@@ -4424,9 +4424,14 @@ function can_compare_identity(checker::FunctionChecker, type::Int)::Bool
 end
 
 function find_field_type!(checker::FunctionChecker, node::Node)
+    if make_val_parameters!(checker, node)
+        return find_tuple_type!(checker, node)
+    end
     object = node.children[1]
     type = get_checked_type(checker, object, find_value_type!(checker, object))
-    if has_own_property(checker, NAME_GETPROPERTY, type)
+    if make_parameters_tuple!(checker, node, type)
+        return find_splat_tuple_type!(checker, node)
+    elseif has_own_property(checker, NAME_GETPROPERTY, type)
         change_to_property_call!(node, NAME_GETPROPERTY)
         return find_property_type!(checker, node, type, 0)
     elseif selects_property(checker, NAME_GETPROPERTY, type)
