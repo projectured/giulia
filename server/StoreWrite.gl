@@ -514,7 +514,7 @@ function list_reached_slots!(program::Program, number::Int, has_own_property::Bo
     elseif question.kind == ASK_FUNCTION
         text = get_answer_text!(program, question.answer)
         if text != ""
-            answer = read_function_answer(program, text)
+            answer = read_function_calls(program, text)
             slots = answer.called_slots
             # A function as a value has no caller that names its codes: only the slot of its type leads to them.
             add_numbers!(slots, answer.value_slots)
@@ -826,7 +826,7 @@ function has_fault(program::Program, question::Question)
     if question.kind == ASK_LAYOUT
         return text != "" && !is_layout_valid(read_layout(program, text))
     end
-    return text != "" && !is_function_valid(read_function_answer(program, text))
+    return text != "" && !is_valid_answer(text)
 end
 
 # Whether the answer about a function has a warning: a call that can stop the run.
