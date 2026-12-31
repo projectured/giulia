@@ -819,7 +819,12 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
     if has_keyword_part(names, call) || find_repeated_place(names, get_slot_types(names, call)) != 0
         return compute_called_list_code(program, slot, call, is_traced)
     elseif calls_type(program, call)
-        return compute_tested_code(program, slot, make_selection_slot(names, LANGUAGE_SLOT_START, call), is_traced)
+        made = make_selection_slot(names, LANGUAGE_SLOT_START, call)
+        if is_call_error(ask(program, ASK_RESULT_TYPE, made))
+            # Each constructor for this count of values needs a keyword. The checker refuses such a call by the name, so the made function has no code. The selection throws the exception of Julia.
+            made = make_selection_slot(names, SELECT_SLOT_START, call)
+        end
+        return compute_tested_code(program, slot, made, is_traced)
     elseif calls_made_type(program, call)
         return compute_made_type_call(program, slot, call, is_traced)
     end

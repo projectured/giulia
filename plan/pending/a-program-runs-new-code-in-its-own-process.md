@@ -560,8 +560,9 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     | `Base.current_task()` | this name with its module. `current_task()` works. |
     | `(x; count = count) -> x + count` | a default value with the name of its own argument. Giulia says that the argument needs another name. |
     | `[]` | a list without a type of its elements. This is a gap: `Any[]` works. |
-    | `T(3, 4)` with `T = Point{Int}` | a call of a type that only the run knows. This is a gap: `Point{Int}(3, 4)` works. |
+    | `x::T`, `Union{T,Nothing}[1]`, `T[point]` and `Family{Int}(3, 4)` with a given type | a given type in the text of a type. `T(3, 4)` with `T = Point{Int}` works since the merge of `types-and-invoke` (2026-12-31). |
     | `var"x y"(1)` | a name of this form as the function of a call |
+    | `y = x > 3 ? x : return 0` | a `return` in the middle of a value. A `return` as a statement of the code, such as `x > 3 && return x`, ends the code and gives its value (2026-12-31). |
     | `f = ((count, x),) -> x`, then `count = "a"` | the names of an argument that is taken apart do not hide a given value, so its variable keeps its type in this text. |
     | `list[end] += 1` as the last statement, in a program without the library | the method of `lastindex` for the list. The value of the update needs the place outside of the brackets. `list[end]` works without it. |
     | `exp(1.0)`, `tan(1.0)`, `factorial(5)` | the library has none of these functions. New code calls only the functions that the program has. |
@@ -574,6 +575,9 @@ conditions as the other branches?" The conditions:
 4. A program without new code does not grow: it has the same bytes, or a reason for each byte.
 5. The coordinator reads the last commit before the land.
 
+In the night of 2026-12-31, the owner said: "I approve all landings and repairs during the night." And: "Typical losses which are acceptable but a bit higher can go in." So in this night, a measure can be up to 5 % worse when the
+record names the reason. The other conditions stay. The seven records of this land are the values of the exact run on 48fd36f09. The land has five more lines in `compiler/SelectionCode.gl`, which came after this run, so the next exact run on `main` checks them. The branches `types-and-invoke` and `open-field-names` stand in this branch, and the three land together.
+
 If one of them does not hold, the land goes back to the owner with the numbers. Step 4 and the land of step 6 in the editor need a word of their own.
 
 **Changes by hand at the next merge of `main`.** The trial merge stands on the local branch `new-code-merge-trial`, and the merge of a newer `main` goes into it.
@@ -583,10 +587,11 @@ If one of them does not hold, the land goes back to the owner with the numbers. 
   `grep -o '^const QUERY_[A-Z_]* = [0-9]*' server/Store.gl | grep -v 'QUERY_COUNT ' | awk '{print $4}' | sort | uniq -d`.
 - [x] *The lists of the files.* `parser/compiler-groups`, `test/server-groups` and `test/program-groups` name each file of `server/groups` in the same order. The merge of 2026-12-30 added `server/Version.gl` and `server/VersionAnswer.gl` to the first one. Compare the
   lists after each merge: git shows no conflict for a file that only `parser/compiler-groups` misses.
-- [ ] *The old numbers of the functions.* Delete `build/slots` and build the server again before the exact run.
+- [x] *The old numbers of the functions.* Delete `build/slots` and build the server again before the exact run (2026-12-31).
 - [x] *A full stack in new code* costs a program without new code 32 bytes in `throw_full_stack`. They go into an empty place, so its run process has 449,240 bytes as before (2026-12-30).
 - [ ] *Measure again:* the new bytes of the run process (section 4.5), and the number of definitions in [parser.md](../../documentation/package/parser/parser.md).
-- [ ] *Run by name* the seven `Server…ProgramTest` files with the near files, and check that a second build with copied parts has the same bytes as a build without copies.
+- [x] *Run by name* the seven `Server…ProgramTest` files with the near files. They pass (2026-12-31).
+- [ ] *Check* that a second build with copied parts has the same bytes as a build without copies.
 
 **The order from here (2026-12-29).** Step 6 for the formulas comes directly after the land of steps 1 to 3, and step 4 after it. The reason is a count of the test sets of the editor. 2,505 of 2,883 sets pass in Giulia, and 109 of the
 others need new code in a program. The sort comes from the texts of the tests, and none of these sets ran.
@@ -670,6 +675,10 @@ Six sets outside of the 109 have a test that does the same. The session of the c
 - [ ] **Later: the tests of new code are tests in Giulia.** `RunCodeTest.jl` and `NewValueTest.jl` are in Julia. The server of a test in Giulia has no branch `giulia-compiler` and no hash of its compiler, and a test can use 1 second of processor time,
   where the merge and the build of a program with the compiler need about 25 seconds. The way: a prepared store that has the branch and the machine code of such a program, for all tests of new code. The texts of both files can then move without a
   change. This step waits for a word.
+- [ ] **Later: `compare_readers` stands one time.** The test has it in `test/LanguageComparison.jl`, and the comparison has it in `comparison/ReaderComparison.jl`. A change of the first one did not reach
+  the second one, and only the comparison `reader` showed it. One of the two must use the other. A choice of the assistant: only the step that asks the compiler stays apart.
+- [ ] **Later: the message about code that never runs names the text of the person.** A `try` whose two blocks end with `return`, or an `error` in place of one, never continues. A last value behind it, such as
+  `"behind"`, is refused, which is right. But the message names `given_values[1] = nothing`, a statement that the program wrote. It must name `"behind"`, as the message behind a plain `return` does.
 
 Steps 5 and 6 can go in any order.
 

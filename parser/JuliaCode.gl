@@ -23,6 +23,10 @@ function change_julia_code(names::TextTable, value::Any)::Any
         return change_julia_code(names, value.args[length(value.args)])
     end
     head = string(value.head)
+    if head == "error" && length(value.args) == 3
+        # `parse_written_code` gives a statement that is not in the language with its line and its message.
+        throw(CodeException(value.args[2]::Int, value.args[3]::String))
+    end
     if length(value.args) == 2 && (head == "->" || head == "function" && has_code_head(value.args[1], "tuple"))
         return Code(Symbol("->"), Any[change_closure_arguments(names, value.args[1]), add_last_return(names, change_julia_code(names, value.args[2]))])
     end
@@ -48,6 +52,12 @@ function change_julia_code(names::TextTable, value::Any)::Any
         return change_comparison(parts)
     elseif count > 2 && head == "call"
         return change_operation(parts)
+    elseif count == 2 && head == "macrocall" && parts[1] == Symbol("@async")
+        # A task has the value of its last statement too.
+        last_part = return_last_value(names, parts[2])
+        if !has_code_head(last_part, "return")
+            parts[2] = last_part
+        end
     end
     return Code(value.head, parts)
 end

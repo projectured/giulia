@@ -51,13 +51,13 @@ function count_written_codes(texts)
 end
 
 """
-A tree without the `return` before each last value of a function. In Julia, a block of lines gives its last value without a `return`, so `convert_julia_code` puts one there, and `parse_code` of the same text has none.
+A tree without the `return` before each last value of a function and of a task. In Julia, a block of lines gives its last value without a `return`, so `convert_julia_code` puts one there, and `parse_code` of the same text has none.
 """
 drop_last_returns(value) = value
 
 function drop_last_returns(code::Expr)
     args = map(drop_last_returns, code.args)
-    code.head in (:->, :function, :macro) && length(args) == 2 && (args[2] = drop_last_return(args[2]))
+    (code.head in (:->, :function, :macro) || code.head === :macrocall && args[1] === Symbol("@async")) && length(args) == 2 && (args[2] = drop_last_return(args[2]))
     return Expr(code.head, args...)
 end
 
@@ -134,6 +134,8 @@ end
                              "map(a) do x\n f(x)\nend" => "map(a) do x\n return f(x)\nend", "function (x)\n x\nend" => "x -> x", "function f(x)\n x\nend" => "f(x) = x", "f(x) = begin\n g(x)\n x\nend" => "function f(x)\n g(x)\n return x\nend",
                              "x -> if x\n a\nelseif b\n c\nelse\n f(d)\nend" => "x -> if x\n return a\nelseif b\n return c\nelse\n return f(d)\nend", "x -> let y = x\n y\nend" => "x -> let y = x\n return y\nend",
                              "x -> try\n f(x)\ncatch\n 0\nend" => "x -> try\n return f(x)\ncatch\n return 0\nend", "x -> println(x)" => "x -> println(x)", "x -> for y in x\n f(y)\nend" => "x -> for y in x\n f(y)\nend",
+                             "@async begin\n y = x\n f(y)\nend" => "@async begin\n y = x\n return f(y)\nend", "@async f(x)" => "@async f(x)", "@async (y = x; y)" => "@async begin\n y = x\n return y\nend",
+                             "@async if x\n a\nelse\n b\nend" => "@async if x\n return a\nelse\n return b\nend", "@async for y in x\n f(y)\nend" => "@async for y in x\n f(y)\nend", "@async begin\n println(x)\nend" => "@async begin\n println(x)\nend",
                              "x -> x && return 1" => "x -> x && return 1", "x -> return x" => "x -> x", "let f(x) = (y = x; y)\n f(1)\nend" => "let f(x) = begin\n y = x\n return y\nend\n f(1)\nend",
                              "(a = a + 1,)" => "(; a = a + 1)", "((a += 1),)" => "((a += 1),)", "f(x, y) = g(x)" => "f(x, y) = g(x)", "(x, y) -> g(x)" => "(x, y) -> g(x)")
             @test (text, make_expression(convert_in_julia(read_julia_tree(text)))) == (text, make_expression(parse_code_in_julia(code)))

@@ -22,6 +22,8 @@ This document says what `run_code` does, how a program gets it, and how it works
 
 - **The code means what it means in the program itself.**
 - **The value of the code:** a block and a `let` have the value of their last statement, an `if` that of its branch, an assignment that of its right side, and a loop has `nothing`. A call that gives no value, such as `println(1)`, has the value `nothing` too.
+  A `return` ends the code, and its value is the value of the code: `x > 3 && return x`. It must be a statement. For a `return` in the middle of a value, such as `y = x > 3 ? x : return 0`, `run_code` throws a `CodeException`, and also for a
+  statement directly behind a `return`, because it can never run.
 - **A given value wins over a name of the program and of the language.** With `pi = 3`, the code `pi * 2` gives 6. This is a rule of `run_code` only: in the text
   of a program, `println` always means the function of the language. A program can use it to catch what new code prints:
 
@@ -31,8 +33,9 @@ This document says what `run_code` does, how a program gets it, and how it works
   ```
 
   Finished code that the new code calls still prints as before. Each other name means what it means in the program: its functions, its structs and its constants. A program can give more values than the code names.
-- **A given function or type stands in the code by its name.** With `T = Point{Int}`, the code `T(3, 4)` means `Point{Int}(3, 4)`, and with `say = greet`, the code `say(name)` means `greet(name)`. So the compiler knows what the call gives,
-  and it finds a call that fits no method before the code runs. When the code gives such a name a value of its own, as in `T = 3` or `T -> T + 1`, the name is a variable of the code.
+- **A given type and a given function are functions of the code.** With `kind = Point{Int}`, the code `kind(3, 4)` makes a point, and `point isa kind` is a question about it.
+- **A given type stands in the code by its text.** So it can also stand in the text of a type, as in `x::kind`, `Union{kind,Nothing}` or `kind[point]`, and the compiler finds a call that fits no method, such as `kind(1)`, before the code runs.
+  When the code gives such a name a value of its own, as in `kind = 3`, the name is a variable of the code.
 - **The code is one of `parse_code`,** or the program makes a `Code` of the same form. For another form, such as a tree of `parse_written_code`, call
   [`convert_julia_code`](parser.md#from-the-form-of-julia-to-the-code-of-the-language) first: `run_code(convert_julia_code(tree), names)`.
 - **The compiler checks all of the code before a part of it runs.** So an error in the last line leaves nothing half done.
@@ -121,7 +124,7 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
    ```
 
 2. The compiler reads this text as the code of a request, as `giulia evaluate` does. So there is one way into the compiler, and new code means what finished code means.
-   A given function of the program and a given type have a name there, so the text gets this name in their place. Each other given value that the code names is a variable of the request, with the type that the value has now.
+   A given type has a text there, so this text stands in the place of its name. Each other given value that the code names is a variable of the request, with the type that the value has now.
    A closure has its own type too, so the compiler knows what a call of it gives.
    The list `given_values` holds itself in its first place and then these values, so the machine code gets all its variables from this one list.
 3. The program keeps the machine code under the text, the names and the types. The same code with other numbers compiles nothing.
@@ -153,7 +156,7 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
 - When only the run finds the called function, as in `cell.compute(3)`, and it gives no value, the code throws a `MissingFormError`
   ([decision 131](../../design/architecture-decisions.md#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)).
 - A keyword of a closure can not have the name of a given value that is also a name of the language, such as `length`: `run_code` throws a `CodeException`.
-- A given type stays a variable when its own name has another value in the code, as in `Point = 3; T(Point, 4)` with `T = Point{Int}`. The call then throws a `MissingFormError`.
+- A given type stays a variable when a name in its text has another value in the code, as in `Point = 3; T(Point, 4)` with `T = Point{Int}`. The call works, but `x::T` then throws a `CodeException`.
 - The code can call a function of [the library](../library/library.md) only when the store of the program has it.
 - Without a hook, only Ctrl-C stops new code that does not end.
 

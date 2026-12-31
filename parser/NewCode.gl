@@ -35,8 +35,8 @@ mutable struct NewCode
     known_codes::TextTable                   # the new codes with the types of their values that the process has already
     known_addresses::Vector{Int}
     known_sizes::Vector{Int}                 # the size of the result of each one
-    finished_places::NumberMap               # the place in `finished_codes` of each given function and type, by `find_finished_code!`
-    finished_codes::Vector{Any}              # the code that names it, or `nothing`
+    type_places::NumberMap                   # the place in `type_codes` of each given type, by its number
+    type_codes::Vector{Any}                  # the code that names it, or `nothing`
     is_reading::Bool                         # whether a read of the store is open
     counted_names::Int                       # how many names and how many answers of the program `text_size` has
     counted_answers::Int

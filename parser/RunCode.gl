@@ -62,6 +62,7 @@ end
 
 function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
     refuse_new_definitions(given_code)
+    refuse_wrong_returns(given_code, true)
     new_code = get_new_code()
     if new_code.is_reading
         error("a hook can not run new code while the compiler works on other new code")
@@ -76,7 +77,7 @@ function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{A
             push!(given, values[index])
         end
     end
-    code = name_finished_values!(new_code, given_code, used_names, given)
+    code = name_given_types!(new_code, given_code, used_names, given)
     variable = find_free_name(write_code_text(code))
     language_names = Symbol[]
     new_names = Any[]
@@ -91,7 +92,14 @@ function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{A
     if length(language_names) > 0
         code = rename_given_names(code, language_names, new_names)
     end
-    write_kept_value!(writer, variable, code)
+    if has_own_return(code)
+        # Each path of a text ends without a value, or none does. The condition is always true, and it gives the last `return` a path also when each path of the code ends before.
+        add_code_text!(writer, combine_texts(["if ", variable, "[1] === nothing"]))
+        write_kept_body!(writer, variable, "", code)
+        add_code_text!(writer, "end\nreturn")
+    else
+        write_kept_value!(writer, variable, code)
+    end
     text = make_text(writer.bytes)
     types = list_given_types(given)
     key = make_known_key(used_names, types, text)
@@ -309,25 +317,26 @@ function throw_code_fault(message::String)
     throw(CodeException(1, message))
 end
 
-# --------------------------------------------------------------------------------------------------------- the functions and the types among the given values
+# ------------------------------------------------------------------------------------------------------------------------ the types among the given values
 
-# The code with the name of each given function and type that the program has, and without these values in the two lists. So `T(3, 4)` with `T = Point{Int}` means `Point{Int}(3, 4)`, and the
-# compiler knows what the call gives. `given` has one value more, the list itself. A value stays a variable when the code gives its name another value, as in `T = 3`, or when a name in the
-# type means something else in the code.
-function name_finished_values!(new_code::NewCode, code::Any, names::Vector{Symbol}, given::Vector{Any})::Any
+# The code with the text of each given type in the place of its name, and without these values in the two lists. So `x::T` with `T = Point{Int}` means `x::Point{Int}`, and the compiler knows
+# what `T(3, 4)` gives. `given` has one value more, the list itself. A type stays a variable when the code gives its name another value, as in `T = 3`, or when a name in the type means something
+# else in the code.
+function name_given_types!(new_code::NewCode, code::Any, names::Vector{Symbol}, given::Vector{Any})::Any
     found = Any[]
     for index in 1:length(names)
-        if binds_name(code, names[index])
-            push!(found, nothing)
+        value = given[index + 1]
+        if value isa Type && !binds_name(code, names[index])
+            push!(found, find_type_code!(new_code, value))
         else
-            push!(found, find_finished_code!(new_code, given[index + 1]))
+            push!(found, nothing)
         end
     end
-    finished_names = Symbol[]
+    type_names = Symbol[]
     codes = Any[]
     for index in 1:length(names)
         if found[index] !== nothing && !has_hidden_name(found[index], code, index, names, found)
-            push!(finished_names, names[index])
+            push!(type_names, names[index])
             push!(codes, found[index])
         end
     end
@@ -336,7 +345,7 @@ function name_finished_values!(new_code::NewCode, code::Any, names::Vector{Symbo
     end
     kept = 0
     for index in 1:length(names)
-        if !has_symbol(finished_names, names[index])
+        if !has_symbol(type_names, names[index])
             kept = kept + 1
             names[kept] = names[index]
             given[kept + 1] = given[index + 1]
@@ -346,7 +355,7 @@ function name_finished_values!(new_code::NewCode, code::Any, names::Vector{Symbo
         pop!(names)
         pop!(given)
     end
-    return rename_given_names(code, finished_names, codes)
+    return rename_given_names(code, type_names, codes)
 end
 
 function has_symbol(symbols::Vector{Symbol}, name::Symbol)
@@ -358,7 +367,7 @@ function has_symbol(symbols::Vector{Symbol}, name::Symbol)
     return false
 end
 
-# Whether a name in the code of a function or of a type means something else in the new code: the code gives it a value, or it is another given value.
+# Whether a name in the code of a type means something else in the new code: the code gives it a value, or it is another given value.
 function has_hidden_name(part::Any, code::Any, place::Int, names::Vector{Symbol}, found::Vector{Any})::Bool
     if part isa Code
         for inner in part.args
@@ -417,45 +426,28 @@ function sets_name(target::Any, name::Symbol)::Bool
     return false
 end
 
-# The code that names a function or a type of the program, or `nothing` for another value. A closure has no name, and an operator stays a variable, because `f(1, 2, 3)` is no form of `+`.
-function find_finished_code!(new_code::NewCode, value::Any)::Any
-    is_type = value isa Type
-    if !is_type && !(value isa Function)
-        return nothing
+# The code that names a type of the program, or `nothing` when the type has no name in the language, such as the type of a closure.
+function find_type_code!(new_code::NewCode, type::Any)::Any
+    number = with(GIVEN_VALUES => Any[type]) do
+        return ccall((:get_described_type, RUNTIME), Int, (Int,), 1)
     end
-    number = read_finished_number(value, is_type)
-    # `typeof(double)` as a value has the number of the type of `double`.
-    key = 2 * number + Int(is_type)
-    place = find_value(new_code.finished_places, key)
+    place = find_value(new_code.type_places, number)
     if place == 0
-        push!(new_code.finished_codes, read_finished_code!(new_code, number, is_type))
-        place = length(new_code.finished_codes)
-        set_value!(new_code.finished_places, key, place)
+        push!(new_code.type_codes, read_type_code!(new_code, number))
+        place = length(new_code.type_codes)
+        set_value!(new_code.type_places, number, place)
     end
-    return new_code.finished_codes[place]
+    return new_code.type_codes[place]
 end
 
-# The number of the type that a value is, or that of the type of a function.
-function read_finished_number(value::Any, is_type::Bool)::Int
-    return with(GIVEN_VALUES => Any[value]) do
-        if is_type
-            return ccall((:get_described_type, RUNTIME), Int, (Int,), 1)
-        end
-        return ccall((:get_given_type, RUNTIME), Int, (Int,), 1)
-    end
-end
-
-function read_finished_code!(new_code::NewCode, number::Int, is_type::Bool)::Any
+function read_type_code!(new_code::NewCode, number::Int)::Any
     text = ""
     start_reading_program!(new_code)
     is_done = false
     try
         type = find_process_type!(new_code, number)
-        names = new_code.bound.program.names
-        if type != 0 && is_type
-            text = show_function_types(get_text(names, type))
-        elseif type != 0 && is_named_function_type(names, type)
-            text = get_text(names, get_named_function(names, type))
+        if type != 0
+            text = show_function_types(get_text(new_code.bound.program.names, type))
         end
         is_done = true
     finally
@@ -464,14 +456,13 @@ function read_finished_code!(new_code::NewCode, number::Int, is_type::Bool)::Any
         end
         end_reading_program!(new_code)
     end
-    if text == "" || ncodeunits(text) > GIVEN_TYPE_LIMIT || is_operator_name(text)
+    if text == "" || ncodeunits(text) > GIVEN_TYPE_LIMIT
         return nothing
     end
     try
         return parse_code(text)
     catch exception
         if exception isa CodeException
-            # The type of a closure has no name in the language.
             return nothing
         end
         rethrow()
@@ -603,7 +594,7 @@ function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
                 write_kept_value!(writer, variable, code.args[index])
                 add_code_text!(writer, combine_texts(["\n", variable, "[1] = nothing\n"]))
             else
-                write_code_form!(writer, code.args[index])
+                write_kept_return!(writer, variable, code.args[index])
                 add_code_text!(writer, "\n")
             end
         end
@@ -621,7 +612,7 @@ function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
     elseif is_kept_chain(writer, code)
         write_kept_place!(writer, variable)
         write_code_value!(writer, code)
-    elseif (head == "&&" || head == "||") && count == 2 && !is_path_end(code.args[2])
+    elseif (head == "&&" || head == "||") && count == 2 && (!is_path_end(code.args[2]) || has_code_head(code.args[2], "return"))
         # The right side can have a value of each type, or none, as in `is_good || error("no")`.
         add_code_text!(writer, "if ")
         write_code_value!(writer, code.args[1])
@@ -638,7 +629,7 @@ function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
             write_kept_body!(writer, variable, "", code.args[3])
         end
         if count == 4
-            write_code_body!(writer, "finally", code.args[4])
+            write_code_body!(writer, "finally", keep_returned_values(code.args[4], variable))
         end
         add_code_text!(writer, "end")
     elseif head == "=" && count == 2
@@ -677,10 +668,105 @@ function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
         write_kept_place!(writer, variable)
         write_code_value!(writer, get_signature_call(code.args[1]).args[1])
     elseif head == "for" || head == "while" || head == "local" || head == "&&" || head == "||" || is_path_end(code)
-        write_code_form!(writer, code)
+        write_kept_return!(writer, variable, code)
     else
         write_kept_place!(writer, variable)
         write_code_value!(writer, code)
+    end
+    return
+end
+
+# Write a statement whose value nothing uses. A `return` in it ends the code, so its value is the value of the code.
+function write_kept_return!(writer::CodeWriter, variable::String, statement::Any)
+    write_code_lines!(writer, keep_returned_parts(Any[statement], variable))
+    return
+end
+
+# The statements with two lines for each `return value` that ends the code: `given_values[1] = value` and `return`.
+function keep_returned_parts(statements::Vector{Any}, variable::String)::Vector{Any}
+    parts = Any[]
+    for statement in statements
+        if has_code_head(statement, "return")
+            push!(parts, Code(Symbol("="), Any[Code(:ref, Any[Symbol(variable), 1]), (statement::Code).args[1]]))
+            push!(parts, Code(Symbol("return"), Any[nothing]))
+        else
+            push!(parts, keep_returned_values(statement, variable))
+        end
+    end
+    return parts
+end
+
+function keep_returned_values(code::Any, variable::String)::Any
+    if !(code isa Code && has_own_return(code))
+        return code
+    end
+    head = string(code.head)
+    count = length(code.args)
+    if head == "block" || head == "toplevel"
+        return Code(code.head, keep_returned_parts(code.args, variable))
+    elseif head == "&&" && count == 2
+        return Code(Symbol("if"), Any[code.args[1], make_kept_block(code.args[2], variable)])
+    elseif head == "||" && count == 2
+        return Code(Symbol("if"), Any[code.args[1], Code(:block, Any[]), make_kept_block(code.args[2], variable)])
+    end
+    parts = Any[]
+    for index in 1:count
+        part = code.args[index]
+        if head == "if" && index > 1
+            part = make_kept_block(part, variable)
+        else
+            part = keep_returned_values(part, variable)
+        end
+        push!(parts, part)
+    end
+    return Code(code.head, parts)
+end
+
+# The part of a condition as a block.
+function make_kept_block(code::Any, variable::String)::Any
+    if has_code_head(code, "block")
+        return keep_returned_values(code, variable)
+    end
+    return Code(:block, keep_returned_parts(Any[code], variable))
+end
+
+# Whether the code has a `return` that ends the code itself, and not a function or a task in it.
+function has_own_return(code::Any)::Bool
+    if !(code isa Code) || has_own_end(code)
+        return false
+    elseif code.head == Symbol("return")
+        return true
+    end
+    for part in code.args
+        if has_own_return(part)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a `return` in the code ends only this part: a closure, a function or a task. A `quote` does not run its code.
+function has_own_end(code::Code)::Bool
+    head = string(code.head)
+    return head == "->" || head == "function" || head == "quote" || head == "macrocall" && length(code.args) > 0 && code.args[1] == Symbol("@async")
+end
+
+# Refuse a `return` in the middle of a value, such as `y = x > 3 ? x : return 0`, because its value has no line of its own. The text for the compiler has a line behind each `return`, so a statement
+# that never runs has its message here.
+function refuse_wrong_returns(code::Any, is_statement::Bool)
+    if !(code isa Code) || has_own_end(code)
+        return
+    end
+    head = string(code.head)
+    if head == "return" && !is_statement
+        refuse_code("`run_code` can not run a `return` in the middle of a value; write it as a statement, such as `x > 3 && return x`")
+    end
+    for index in 1:length(code.args)
+        if index > 1 && (head == "block" || head == "toplevel") && is_path_end(code.args[index - 1])
+            refuse_code(combine_texts(["`", write_code_text(code.args[index]), "`: ", NEVER_RUNS]))
+        end
+        is_part = head == "block" || head == "toplevel" || head == "try" || index > 1 && (head == "if" || head == "for" || head == "while" || head == "let" || head == "&&" || head == "||")
+        refuse_wrong_returns(code.args[index], is_statement && is_part)
     end
     return
 end

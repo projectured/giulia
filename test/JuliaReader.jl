@@ -27,8 +27,9 @@ const C_TYPES = Dict(name => (type = getfield(Base, name); type === Int ? "Int" 
                      for name in (:Cint, :Cuint, :Cshort, :Cushort, :Clong, :Culong, :Clonglong, :Culonglong, :Cchar, :Cuchar, :Csize_t, :Cssize_t, :Cfloat, :Cdouble))
 
 "The definitions of a text, or `nothing` when the text holds anything else."
-function describe_definitions(text::String; has_values = false)
+function describe_definitions(text::String; has_values = false, has_run_braces = false)
     HAS_VALUES[] = has_values
+    HAS_RUN_BRACES[] = has_run_braces
     try
         definitions = map(write_long_forms ∘ remove_method_marks ∘ remove_description, collect_definitions(Meta.parseall(mark_local_functions(text))))
         return map(definition -> number_kept_values(replace(describe_definition(definition; has_values), LOCAL_MARK => "")), mapreduce(split_struct, vcat, definitions; init = []))
@@ -729,6 +730,31 @@ function describe_type_part(part)
     return Meta.isexpr(part, :(<:), 1) ? "<:" * describe_type(only(part.args)) : describe_type(part)
 end
 
+# Whether the braces of a type that stands as a value can hold each value, as in `kind{f(x)}`. Only the run makes such a type. The tree of Julia does not show whether a name is a variable, so
+# the caller says it.
+const HAS_RUN_BRACES = Ref(false)
+
+"A type in braces that stands as a value or before the values of a call."
+function describe_value_type(type)
+    (HAS_RUN_BRACES[] && Meta.isexpr(type, :curly)) || return describe_type(type)
+    description = find_description(describe_type, type)
+    return description === nothing ? string(describe_name(type.args[1]), "{", join(map(describe_run_part, type.args[2:end]), ","), "}") : description
+end
+
+function describe_run_part(part)
+    Meta.isexpr(part, :curly) && return describe_value_type(part)
+    description = find_description(describe_type_part, part)
+    return description === nothing ? describe_value(part) : description
+end
+
+"The description of a type, or `nothing` for another value."
+find_description(describe, type) = try
+    describe(type)
+catch exception
+    exception isa NotInLanguageException || rethrow()
+    nothing
+end
+
 "The types in the text of a union, or the one type of another text."
 function split_union(text)
     startswith(text, "Union{") || return [text]
@@ -1092,7 +1118,7 @@ function describe_value(value)
     elseif is_macro_call(value)
         return describe_macro_call(value)
     elseif head === :curly || is_named_tuple_type(value)
-        return describe_type(value)
+        return describe_value_type(value)
     elseif is_condition_type(value)
         return "Base.Condition"
     elseif head === :.
@@ -1163,7 +1189,7 @@ function describe_value(value)
         value_count = sum(argument -> Meta.isexpr(argument, :parameters) ? length(argument.args) : 1, args[2:end]; init = 0)
         check(!(family in (:Union, :Tuple, :NTuple, :Type)) && (family !== :Ptr || value_count == 1) && (family !== :Val || length(args) == 1))
         check(family in (:Ptr, :Val) || !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
-        return describe_call(describe_type(args[1]), args[2:end]; has_keywords = family !== :new)
+        return describe_call(describe_value_type(args[1]), args[2:end]; has_keywords = family !== :new)
     elseif !(args[1] isa Symbol) || args[1] === :end                     # `end` is a value in an index
         check(!is_named_tuple_type(args[1]))
         return describe_call("call", args; has_keywords = true)
@@ -1180,7 +1206,7 @@ function describe_value(value)
         check(length(args) == 3)
         # A type that only the run knows is a value, as in `x isa typeof(y)`.
         is_written = args[3] isa Symbol || Meta.isexpr(args[3], :curly) || is_condition_type(args[3]) || is_named_tuple_type(args[3])
-        return join_parts("isa", describe_value(args[2]), is_written ? describe_type(args[3]) : describe_value(args[3]))
+        return join_parts("isa", describe_value(args[2]), is_written ? describe_value_type(args[3]) : describe_value(args[3]))
     end
     args[1] === :Tuple && return describe_tuple_call(args)
     any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args) && return describe_call(get(C_TYPES, args[1], args[1]), args[2:end]; has_keywords = !(args[1] in OPERATORS))
@@ -1450,6 +1476,8 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_LET && return join_parts("let", parts...)
     kind == Compiler.NODE_LOCAL && return join_parts("local", parts...)
     kind == Compiler.NODE_C_CALL && return join_parts("ccall", name, parts...)
+    # `kind{Int}` with a variable `kind`, or a type with a variable or a call in its braces.
+    is_run_type(node) && return string(parts[1], "{", join(map(describe_run_part, children[2:end], parts[2:end]), ","), "}")
     # The tree has `Val{name}` with a variable as `typeof(Val(name))`, and `typeof(x)` of a variable as a call. The parser of Julia does not know the variables, so
     # its tree has the written type, and `JuliaReader` reads `typeof(x)` in a list of types as the type of a function.
     kind == Compiler.NODE_PARAMETERS &&
@@ -1458,7 +1486,7 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_BRACES && return join_parts("braces", parts...)
     kind == Compiler.NODE_CLOSURE && return join_parts("closure", name == "" ? "-" : name, parts[1], parts[2], describe_closure_block(names, children[3]))
     # `new{typeof(a), T}(a, b)` with a variable `a`.
-    kind == Compiler.NODE_VALUE_CALL && children[1].kind == Compiler.NODE_PARAMETERS && names.texts[children[1].name] == "new" &&
+    kind == Compiler.NODE_VALUE_CALL && children[1].kind == Compiler.NODE_PARAMETERS && children[1].name != 0 && names.texts[children[1].name] == "new" &&
         return join_parts("new{" * join(map(describe_listed_type, children[1].children, [describe_node(names, part) for part in children[1].children]), ",") * "}", parts[2:end]...)
     # A call of a variable is a call as each other one in the tree of Julia.
     if kind == Compiler.NODE_LIST_CALL && children[1].kind == Compiler.NODE_SPLAT_TUPLE
@@ -1468,7 +1496,8 @@ function describe_node(names, node; has_value = false)
     end
     # The call `÷(pair...)` keeps its sign in the tree, and the function of the sign is `div`.
     kind == Compiler.NODE_LIST_CALL && name != "" && return join_parts(string(JuliaReader.get_sign_function(Symbol(name))), parts...)
-    kind in (Compiler.NODE_VALUE_CALL, Compiler.NODE_LIST_CALL) && return children[1].kind == Compiler.NODE_NAME ? join_parts(parts...) : join_parts("call", parts...)
+    kind in (Compiler.NODE_VALUE_CALL, Compiler.NODE_LIST_CALL) &&
+        return children[1].kind == Compiler.NODE_NAME || is_run_type(children[1]) ? join_parts(parts...) : join_parts("call", parts...)
     kind == Compiler.NODE_TYPED_VALUE && return join_parts("::", parts...)
     kind in (Compiler.NODE_NAMED_TUPLE, Compiler.NODE_SPLAT_NAMED_TUPLE) && return join_parts("named", parts...)
     kind in (Compiler.NODE_TUPLE, Compiler.NODE_SPLAT_TUPLE) && return join_parts(name == "" ? "tuple" : name, parts...)
@@ -1481,6 +1510,11 @@ end
 
 "A type in a list of types from its node and its description: `Typeof {x}` for `(typeof x)`."
 describe_listed_type(node, text) = node.kind == Compiler.NODE_CALL ? replace(text, r"^\(typeof (.*)\)$" => s"Typeof {\1}") : text
+
+"Whether a node is a type in braces that only the run makes. It has no name, and its first child stands before the braces."
+is_run_type(node) = node.kind == Compiler.NODE_PARAMETERS && node.name == 0
+has_run_type(node) = is_run_type(node) || any(has_run_type, node.children)
+describe_run_part(node, text) = length(node.children) == 1 && only(node.children).kind == Compiler.NODE_NAME ? describe_listed_type(node, text) : text
 
 "The block of a closure, where one statement stands as `describe_closure_block` of `JuliaReader` gives it."
 function describe_closure_block(names, block)

@@ -285,6 +285,18 @@ function find_wrong_defined_result_types(text::String, expected::Vector{SlotType
     return compare_result_types(text, expected, false)
 end
 
+# The first of these slots without a definition, such as `type Tree`, that the check of the text does not have or that gives a value, or "".
+function find_missing_made_slot(text::String, slots::Vector{String})::String
+    checks = check_text(text).checks
+    for slot in slots
+        place = find_slot_check(checks, slot)
+        if place == 0 || !checks[place].is_made || get_result_type_or_none(checks[place]) != "none"
+            return slot
+        end
+    end
+    return ""
+end
+
 function get_slot_result_type(text::String, slot::String)::String
     return get_result_type_or_none(get_slot_check(check_text(text), slot))
 end
