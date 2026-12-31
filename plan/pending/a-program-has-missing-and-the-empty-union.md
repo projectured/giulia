@@ -145,15 +145,22 @@ proposal is to leave it out until a program needs it.
     - `[Union{}, Int]` is a `Vector{Type}` now, as in Julia.
     - 33 near files pass, with 6,927 checks. The kinds of random comparisons, the seed and the exact measures wait for the land of `simple-spellings`.
 
+- [ ] **Step 5, after the lands of the joined branches: `Union{}` as the type of a result.** The owner decided it on 2026-12-31: "refuse it for now, accept it later as Julia does". *Done when* these forms give the answers of Julia 1.14:
+  - `stop_now(text::String)::Union{} = throw(ArgumentError(text))` is correct, and a call of it throws the `ArgumentError`. `Base.return_types` gives `Union{}` for it, so the code after a call never runs.
+  - `wrong()::Union{} = 1` is correct for Julia too, and its call throws an `ArgumentError`: "cannot convert a value to Union{} for assignment".
+  - A field, an argument, a keyword and a part of a tuple with this type stay errors, as in Julia.
+  - Until then, the error of the edit is "`Union{}`: the result of take has the type `Union{}`, and no value has this type". It names the function and the cause. It does not say that a function that never returns is correct without the declaration. This step removes the error.
+
 ## 7. What the question for the land names
 
-**The owner decided three things:**
+**The owner decided four things:**
 
 - On 2026-12-26 at 09:12 local time: `missing` is only a mark, and an operation on it stops the program (M2). The words: "yes, missing is only a mark".
 - On 2026-12-27 at 11:00 local time: this step, on a branch. The words: "3: yes".
 - On 2026-12-30 at 13:20 local time: the rule M7. The words: "Yes, I agree with way A". Way A is the rule as it is on the branch: a test with `===` and the only value of a type tells the type of the variable. The question showed program 2 below, which `main` accepts and the branch refuses. The words do not cover the land.
+- On 2026-12-31, in the window of the coordinator: the result type `Union{}` of E3. The words: "refuse it for now, accept it later as Julia does". So this land refuses it, and step 5 accepts it. The words do not cover the land.
 
-**One rule has no word of the owner yet:** the result type `Union{}` of E3. M6 is the same as Julia 1.14, checked on 2026-12-31, so it is no question of its own. The question for the land names both. M6 and M7 also hold for programs without `missing`, so the examples use `Nothing` and an own struct. Each example ran on 2026-12-29 with `main` 04f3f14b3, with the
+M6 has no word of the owner. It is the same as Julia 1.14, checked on 2026-12-31, so it is no question of its own, and the question for the land names it. M6 and M7 also hold for programs without `missing`, so the examples use `Nothing` and an own struct. Each example ran on 2026-12-29 with `main` 04f3f14b3, with the
 branch after its merge, and with stock Julia 1.14.
 
 **M6: a second method takes the call that gives a type parameter no type.**
@@ -252,7 +259,7 @@ end
 - *Not done yet:* the seed, `CloneTest`, `SeedTest`, the exact measures and the second load of the whole editor. They come one time, after the merge with `simple-spellings`.
 
 **The result type `Union{}`.** Julia accepts `function stop_here()::Union{}` for a function that never returns, and the branch refuses it. `main` refuses it too, because it does not have the type. An argument, a keyword or a field with this type is an
-error in Julia too: "Tuple field type cannot be Union{}". So the result type is the one difference of E3 from Julia 1.14, checked on 2026-12-31. It is an open question for the user: refuse it for now, or accept it as Julia does.
+error in Julia too: "Tuple field type cannot be Union{}". So the result type is the one difference of E3 from Julia 1.14, checked on 2026-12-31. The owner decided on 2026-12-31 to refuse it for now and to accept it later (step 5).
 
 **How ProjecturEd needs the branch** (the runs of the converter up to 2026-12-28, which has replacements for both forms):
 
@@ -283,7 +290,7 @@ error in Julia too: "Tuple field type cannot be Union{}". So the result type is 
 - *A risk:* `CloneTest` used 94 % of its limit on 2026-12-28, and 94 to 95 % on 2026-12-30 on other branches. Its number after the merge with `main` comes first of all. When the lands before this one use the rest, the test does not pass, and only the owner changes the limit.
 - *The place:* after `six-gaps` and `simple-spellings`, because the executable of ProjecturEd needs those first.
 
-The proposal is yes to M6 and to the refused result type `Union{}`. The land needs a word of the owner of its own.
+The land needs a word of the owner of its own.
 
 **The next merge with `main`** comes after the lands of `memory-joined` and `ten-repairs`, so the branch needs only one seed. The local branch `union-merge-trial` has a trial of 2026-12-30 with `main` ed4a9c97b, where all conflicts but the numbers of the library are solved. The rule of `main` for a list from a rule
 keeps `Missing` beside the nearest type there, as `Nothing`, and eight test files of `main` use the name `Absent` in place of `Missing`.
