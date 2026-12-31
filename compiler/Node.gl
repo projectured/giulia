@@ -537,6 +537,11 @@ function is_value_operator(name::Int)
     return name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_PIPE
 end
 
+# Whether a node is a call of an operator with a dot. As `a + b`, `a .+ b` is only a value and no statement, and `f.(x)` can be a statement as `f(x)`.
+function is_dotted_value(node::Node)
+    return node.kind == NODE_DOTTED_CALL && is_value_operator(get_sign_function(node.children[1].name))
+end
+
 # Whether a node is a call whose `name` says what it calls, such as `f(1)` and `Box{T}(1)`. A call with the elements of a list, such as `Box{T}(values...)`, is one too.
 function is_named_call(node::Node)
     return node.name != 0 && (node.kind == NODE_CALL || node.kind == NODE_LIST_CALL)

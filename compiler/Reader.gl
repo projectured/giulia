@@ -2023,7 +2023,7 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
     elseif node.kind == NODE_VALUE_CALL
         check_value_call!(reader, node, assigned)
         drop_made_tuple!(reader.reading, node)
-    elseif !reader.reading.is_in_code && (is_semicolon_list(reader.reading.text, node) || node.kind == NODE_DOTTED_CALL && is_value_operator(get_sign_function(node.children[1].name)))
+    elseif !reader.reading.is_in_code && (is_semicolon_list(reader.reading.text, node) || is_dotted_value(node))
         # As `[a, b]` and `a + b`, `[a; b]` and `a .+ b` are only values.
         add_code_error!(reader.reading, node, UNUSED_VALUE)
     elseif node.kind == NODE_LIST_CALL
