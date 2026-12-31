@@ -92,6 +92,15 @@ function continue_loop₈₈₂₅(rule::R, state::S) where {R<:Union{Filter,Gen
     return iterate(rule, state)
 end
 
+# The items of the rule from the last one to the first one.
+function reverse_iterator(rule::Generator{I,F})::Generator where {I, F}
+    return Generator(rule.f, reverse_iterator(rule.iter))
+end
+
+function reverse_iterator(rule::Filter{F,I})::Filter where {F, I}
+    return Filter(rule.flt, reverse_iterator(rule.itr))
+end
+
 # ------------------------------------------------------------------------------------------------------------------------------ the items
 #
 # The functions for each collection whose items a loop computes, such as a rule or `take(items, 3)`.

@@ -10,7 +10,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 
 | Group | Function | For |
 | --- | --- | --- |
-| [library/text.gl](../../../library/library/text.gl) | `isempty`, `nextind`, `prevind`, `thisind`, `isascii` | [a text or a part of a text](#a-part-of-a-text) |
+| [library/text.gl](../../../library/library/text.gl) | `isempty`, `nextind`, `prevind`, `thisind`, `isascii` | [a text or a part of a text](#a-part-of-a-text). The place is a whole number of each type. |
 | | `startswith`, `endswith`, `occursin` | a text or a part of a text, with one of them or with a `Char` |
 | | `first * second` | two of a text, a part of a text and a `Char`: a new text, as `string(first, second)` |
 | | `cmp` | two texts or parts of texts; the bytes decide the order |
@@ -94,8 +94,10 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/list.gl](../../../library/library/list.gl) | `size`, `length`, `firstindex`, `lastindex`, the loop with `iterate`, `collect`, `copy`, `==`, `isequal`, `hash` | [each list](#the-functions-for-each-list): a `Vector`, and an own type below `AbstractVector` |
 | | `copymutable` | each list, for which it gives an array with the same items |
 | | `firstindex`, `lastindex`, `collect` | a text or a part of a text |
+| | `nextind`, `prevind` | each list or a matrix, and a place, which the list does not need to have |
 | | `lastindex` | a tuple |
-| [library/range.gl](../../../library/library/range.gl) | `first:last`, `first:step:last`, `UnitRange`, `StepRange`, `OneTo`, `step` | [the ranges](#the-ranges), with items of the type `Int` or `Char`, and `first:last` also of the types `Int32` and `UInt8` |
+| [library/range.gl](../../../library/library/range.gl) | `first:last`, `first:step:last`, `UnitRange`, `StepRange`, `OneTo`, `step` | [the ranges](#the-ranges), with items of the type `Int` or `Char`, and `first:last` and `UnitRange` also of each other type of whole numbers |
+| | `convert(UnitRange{T}, range)` | a range with the step 1 and items of a type of whole numbers |
 | [library/floatrange.gl](../../../library/library/floatrange.gl) | `first:last`, `first:step:last`, `StepRangeLen` | [a first value or a step of the type `Float64`](#the-ranges-of-float64), and the other values a `Float64` or an `Int` |
 | | `range` | the start, the stop, the step and the length, each an `Int` or a `Float64` |
 | [library/range.gl](../../../library/library/range.gl) | `eachindex(items)` | each list and each tuple, and a text or a part of a text |
@@ -127,6 +129,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/flags.gl](../../../library/library/flags.gl) | `falses`, `trues` | a count. They give a [`BitVector`](#a-list-of-true-and-false), which `push!`, `fill!`, `copy` and `flags[place] = flag` take too. |
 | [library/iterator.gl](../../../library/library/iterator.gl) | `take`, `drop`, `flatten`, `countfrom`, `partition` | [a collection with a loop](#loops-over-another-collection), for `partition` a list. Julia has them in the module `Base.Iterators`. |
 | | `enumerate` | [a collection with a loop](#loops-over-another-collection). The loop `for (place, item) in enumerate(items)` needs no library. |
+| | `reverse_iterator`, `ReverseIterator` | [a list, a text, a tuple, a range, an `enumerate`, a `zip` or a rule](#a-loop-from-the-last-item), and a value of a program with an own `iterate`. Julia has them as `Iterators.reverse` and `Iterators.Reverse`. |
 | | `map` | [a function and two or three collections](#a-function-for-each-item) |
 | | `union`, `intersect` | [two lists](#the-sets), or a list and a set; `union` also one list, and three or more lists |
 | | `isempty` | a tuple, a number and a character |
@@ -219,7 +222,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `flush` | each `IO`, also an own type of the program, but no `IOContext` ([below](#the-writes-of-other-values)) |
 | | `position`, `seek`, `seekstart`, `seekend`, `skip`, `mark`, `reset`, `unmark`, `ismarked`, `filesize`, `truncate` | its position and its size |
 | | `mktemp` | nothing or a folder: the name of [a new file](#a-new-file-that-nobody-needs-later) and its stream; also with a function first |
-| | `eof`, `peek`, each `read`, `readline`, `readlines`, `eachline`, `readuntil`, `position`, `seek`, `seekstart`, `seekend`, `skip`, `isreadable`, `iswritable`, `bytesavailable` | an `IOBuffer` ([below](#the-reads-of-a-buffer)) |
+| | `eof`, `peek`, each `read`, `readline`, `readlines`, `eachline`, `readuntil`, `position`, `seek`, `seekstart`, `seekend`, `skip`, `truncate`, `isreadable`, `iswritable`, `bytesavailable` | an `IOBuffer` ([below](#the-reads-of-a-buffer)) |
 | [library/write.gl](../../../library/library/write.gl) | `write(stream, 'c')`, `write(stream, first, second, others...)` | a character, and several values in one call, for each `IO`: a file, a process, `stdout`, `stderr`, `devnull`, an `IOBuffer`, an `IOContext` and an own type |
 | | `write(stream, number)`, `write(stream, :name)`, `write(stream, numbers)` | a number, a `Bool`, a symbol, and a `Vector` of numbers ([below](#the-writes-of-other-values)) |
 | [library/standard.gl](../../../library/library/standard.gl) | `stdout`, `stderr`, `devnull` with `write`, `print`, `println`, `show`, `flush` | the output of the process |
@@ -467,6 +470,22 @@ names = map(((place, name),) -> string(place, ". ", name), enumerate(["a", "b"])
 - **What differs from Julia:** `eltype(enumerate((1, "a")))` throws, as `eltype` of each tuple does. `collect(enumerate(5))` is an array with one item, which has no dimension in Julia. For another collection than an array, `collect` gives
   the nearest type above the items, and Julia takes the type of the collection.
 
+## A loop from the last item
+
+`reverse_iterator(items)` gives a value whose loop goes from the last item to the first one, without a new list. A program writes it in the place of `Iterators.reverse(items)`:
+
+```julia
+for (place, name) in reverse_iterator(enumerate(["a", "b"]))      # (2, "b"), then (1, "a")
+    println(place, " ", name)
+end
+```
+
+- **The value is a `ReverseIterator` with the field `itr`,** which holds the collection. `reverse_iterator` of this value gives the collection back. A range gives a range, a `zip` gives a `zip`, and a rule gives a rule, as in Julia.
+- **A program can have its own loop** with a method `Base.iterate(items::ReverseIterator{Tree}, state)` for its type `Tree`. `ReverseIterator(tree)` makes the value.
+- **`Filter(test, items)`** is the value of `Iterators.filter(test, items)`, with the fields `flt` and `itr`. It is also the value of a [rule with an `if`](#the-rules-without-brackets). It can be the value of a field and of a function, and each loop
+  computes the items again.
+- **A `zip` with collections of different lengths** throws an `ArgumentError`, as in Julia. A dictionary, a set, a `take` and a `drop` have no last item, so a loop over them is an error. Julia has a loop for a matrix and for a `flatten`, which are missing here.
+
 ## A value without a place
 
 `number[]` gives the number itself, and `items[]` gives the item of a list with one item. A list with another count throws a `BoundsError`.
@@ -632,11 +651,14 @@ end
 - **`items[[1, 3, 3]]` makes a new array** with the items at these places, which can stand there two times and in each order. It first looks at all places, and a place outside of the list throws a `BoundsError` with the list of the places, as in Julia.
 - **`text[end:-1:1]` and `(1, "a", 2.5)[2:end]`** read each place of the range. The tuple with these parts has the type `Tuple`, because only the run knows how many parts it has.
 - **A loop over `first:last` with two values of the type `Int` makes no range,** and so does a loop over `eachindex` of an array. A loop over a range in a variable calls `iterate`.
-- **`first:last` with two values of the type `Int32` or `UInt8`** is a `UnitRange{Int32}` or a `UnitRange{UInt8}`, so `c in UInt8('A'):UInt8('Z')` tests a byte. Its length and its places are of the type `Int`, as in Julia. `sort`, `unique`, `reverse`, `view` and a part of it give an array with the same items, where Julia gives a range.
+- **`first:last` takes each type of whole numbers,** also `Bool`: `c in UInt8('A'):UInt8('Z')` tests a byte, and `UInt32(2):UInt32(5)` is a `UnitRange{UInt32}`. Two numbers of different types first get the type that their sum has, so `UInt32(2):5` is a
+  `UnitRange{Int}`. A number that does not fit into this type throws an `InexactError`, as in `-1:UInt64(1)`.
+- **The length of such a range and its places are of the type `Int`.** Julia gives the length of a range of `UInt64` as a `UInt64`. `sort`, `unique`, `reverse` and `view` give an array with the same items, where Julia gives a range.
+- **`items[range]` and `text[range]`** take a range of each of these types but `Bool`, as in `bytes[UInt32(2):UInt32(5)]`.
 - **`eachindex(text)`** gives the places where the characters of the text start, for a loop, `collect`, `length`, `first` and `last`.
 - **`range`** takes the start, the stop, the step and the length: `range(3; length = 4)`, `range(3, 10; step = 2)`, `range(3; step = 2, length = 4)` and `range(; stop = 8, length = 3)`. Its result has the type of Julia. The type of the
   call is a `Union` of the possible ranges, because the keywords decide it. `range(1, 10; length = 4)` has items of the type `Float64`, as in Julia, also for whole numbers.
-- **What is missing:** ranges of other numbers, such as `Int8(1):Int8(3)`, a step for `Int32` and `UInt8`, `range` for other types than `Int` and `Float64`,
+- **What is missing:** a step for other types than `Int` and `Char`, `range` for other types than `Int` and `Float64`,
   `items[range] = others`, an array or an own list as the index of a tuple or of a text, an array of the type `Bool` as an index, and `view`. When only the run knows the types, such an index ends the run, and no `catch` takes this end.
 
 ## The ranges of `Float64`
@@ -1123,7 +1145,8 @@ end
 - **A read and a write use one place,** as in Julia. After a `write`, a read finds nothing until a `seekstart(io)`. After a `seek`, a write takes the places of the bytes that are there.
 - **A place outside of the buffer** is the nearest one in it, for `seek` and for `skip`.
 - **`bytesavailable(io)`** is the count of the bytes that a read can still take.
-- **What is missing:** `mark`, `reset`, `truncate`, `close` and `copy` of a buffer.
+- **`truncate(io, size)`** gives the buffer this size. New bytes are 0. The position stays, or it is the new end of the buffer. A buffer without writes throws an `ArgumentError`.
+- **What is missing:** `mark`, `reset`, `close` and `copy` of a buffer.
 
 ### The writes of other values
 
@@ -1495,6 +1518,7 @@ Twenty-two tests run the same calls in Giulia and in stock Julia, with [LibraryC
 [JoinedTextTest.jl](../../../test/JoinedTextTest.jl) for the text that `error` and `Symbol` make from many values,
 [JoinedListTest.jl](../../../test/JoinedListTest.jl) for `[a; b]`, [ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [MatrixLibraryTest.jl](../../../test/MatrixLibraryTest.jl) for the matrices, [MatrixPlaceTest.jl](../../../test/MatrixPlaceTest.jl) for the reads and the writes of many places of a matrix, [MatrixRandomTest.jl](../../../test/MatrixRandomTest.jl) for 2,000 random reads and writes of matrices,
 [IteratorFunctionTest.jl](../../../test/IteratorFunctionTest.jl) for the loops over another collection,
+[ReverseLoopTest.jl](../../../test/ReverseLoopTest.jl) for the loops from the last item and the value of a filter, [NumberRangeTest.jl](../../../test/NumberRangeTest.jl) for the ranges of each type of whole numbers and for the places of a list,
 [AddedItemsTest.jl](../../../test/AddedItemsTest.jl) and [PrependedItemsTest.jl](../../../test/PrependedItemsTest.jl) for the items of each collection that `append!` and `prepend!` add,
 [SeveralAddedItemsTest.jl](../../../test/SeveralAddedItemsTest.jl) for several collections and items in one call of `append!`, `prepend!` and `pushfirst!`,
 [DeepCopyTest.jl](../../../test/DeepCopyTest.jl) and [DeepCopyStructTest.jl](../../../test/DeepCopyStructTest.jl) for copies, [EncodingFunctionTest.jl](../../../test/EncodingFunctionTest.jl) for bytes and texts in another form,
