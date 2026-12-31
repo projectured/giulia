@@ -46,6 +46,8 @@ const SHORT_FORM_DEFINITIONS = """
     """
 
 const FORM_UPDATES = ["+", "+", "-", "*", "&", "|", "<<", ">>", ">>>", "÷", "%"]
+# The functions that two of the signs call by another name.
+const SIGN_NAMES = Dict("÷" => "div", "%" => "rem")
 const FORM_COMPARISONS = ["<", "<=", ">", ">=", "==", "!=", "≤", "≥", "≠", "===", "!=="]
 
 "What the text at a place of a program can use: the variables that a statement can change, those that it can only read, and whether a loop is around it."
@@ -57,6 +59,7 @@ end
 
 mutable struct FormWriter
     const random::MersenneTwister
+    const updates::Vector{String}            # the signs of the updates; one of them can have a value that only the run knows
     step::Int                                # the last number for the log
     loop_count::Int                          # the variables of the loops of this program, so each one has its own name
     local_count::Int                         # the variables of each `let` and of each `local`
@@ -197,7 +200,7 @@ function write_form_block(writer, place, depth, heads, count = rand(writer.rando
         end
         kind = rand(writer.random, 1:12)
         if kind <= 5
-            sign = rand(writer.random, FORM_UPDATES)
+            sign = rand(writer.random, writer.updates)
             value = write_form_number(writer, place, 2)
             # No division by 0, and no shift by a large number.
             value = sign in ("÷", "%") ? "$value | 1" : sign in ("<<", ">>", ">>>") ? "$value & 7" : value
@@ -268,9 +271,12 @@ function write_form_block_statement!(lines, writer, place, depth, heads)
     return place
 end
 
-"The definitions with the short forms, and the run `name`, which gives the log and the last values."
-function make_short_forms(random, name)
-    writer = FormWriter(random, 0, 0, 0, 0)
+"""
+The definitions with the short forms, and the run `name`, which gives the log and the last values. No update has a sign of `closed_names`: the program has an own method of it that gives no value,
+and an update of a place whose type only the run knows could reach this method.
+"""
+function make_short_forms(random, name, closed_names)
+    writer = FormWriter(random, filter(sign -> !(get(SIGN_NAMES, sign, sign) in closed_names), FORM_UPDATES), 0, 0, 0, 0)
     block = write_form_block(writer, FormPlace(["x", "y"], ["z"], false), 2, 3, rand(random, 3:8))
     return SHORT_FORM_DEFINITIONS * """
 
