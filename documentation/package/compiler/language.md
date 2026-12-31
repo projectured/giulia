@@ -494,7 +494,7 @@ end
 | a type | `value isa Label`, `typeof(value)`, and the value `nothing` with the test `value === nothing` |
 | a question about the type of a value | `ismutable(value)`, `isbits(value)` ([below](#the-two-questions-about-the-type-of-a-value)) |
 | a question about a type | `nameof(T)`, `nameof(f)`, `supertype(T)`, `get_type_without_braces(T)`, `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`, `ismutabletype(T)`, `isbitstype(T)`, `subtypes(T)`, `list_argument_types(f, place)` ([below](#the-questions-about-a-type)) |
-| the question for a method | `hasmethod(f, Tuple{T...})` with the name of a function or of a struct with an inner method, and with written types, of which `typeof(f)` of a function is one, or `typeof(x)` of a variable ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)) |
+| the question for a method | `hasmethod(f, Tuple{T...})`, `hasmethod(f, Tuple{T...}, names)`, `applicable(f, values...)` and `which(f, Tuple{T...})` ([below](#the-questions-about-the-methods-of-a-function)) |
 | a call of the method of some types | `invoke(f, Tuple{T...}, values...)` with the function and the types of a `hasmethod`, and with keywords after a `;` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)) |
 | a field | `value.field` |
 | a field by its name | `getfield(value, name)` and `getfield(value, 1)`, `setfield!(value, name, other)`, `isdefined(value, name)`, `hasfield(T, name)`, `fieldtype(T, name)`, `fieldnames(T)`, `fieldcount(T)` ([below](#the-functions-that-find-a-field-by-its-name)) |
@@ -2413,6 +2413,48 @@ end
   - `subtypes(T)` and `list_argument_types(f, place)` with a type in the list that is no value of the language: a type with a limit in its braces, or a type parameter of a method;
   - `list_argument_types(f, place)` with a `UnionAll` or a `Union` in the list, such as `NamedTuple`, `Box` or `Union{Label,Sheet}`, because it is no `DataType`.
 
+## The questions about the methods of a function
+
+These functions ask what a call would select, and run no method
+([decision 361](../../design/architecture-decisions.md#361-a-question-about-the-methods-of-a-function-takes-each-function-that-is-a-value)):
+
+```julia
+function draw(value::Int; color = :red)
+    return 1
+end
+function draw(value::String)
+    return 2
+end
+
+function can_draw(action, value)
+    return applicable(action, value)
+end
+can_draw(draw, 1)                                   # true
+can_draw(draw, nothing)                             # false
+can_draw(Label, "a")                                # true, for `struct Label name::String end`
+
+hasmethod(draw, Tuple{Int}, (:color,))              # true
+which(draw, Tuple{Int}).sig                         # Tuple{typeof(draw), Int64}
+```
+
+| Question | What it gives |
+| --- | --- |
+| `applicable(f, values...)` | whether one method of `f` takes these values and wins |
+| `hasmethod(f, Tuple{T...})` | the same for types in place of values |
+| `hasmethod(f, Tuple{T...}, names)` | the same, and whether this method takes the keywords with these names, as in `(:color, :width)` |
+| `which(f, Tuple{T...})` | the method that wins, as a `Method`. Its field `sig` is the type of its signature: a tuple type with the type of the function and the types of the arguments. Without such a method, it throws an `ErrorException`. |
+
+- **The function can be each value:** a function of the program or of the library, a closure, a struct that is a function, and a type, whose constructors answer. A value that is no function, such as `1`, has no methods. Only
+  `which` needs the name of a function in the text.
+- **A type in the `Tuple` can be one that only the run knows:** `typeof(value)`, a type parameter, or a variable, as in `hasmethod(f, Tuple{type, Int})`. `Type{type}` asks for the type itself as the argument, as in
+  `hasmethod(make, Tuple{Type{type}})` for a method `make(::Type{Label})`.
+- **The answers are those of Julia,** also for a type parameter, an argument with a default value, a method with `values...` and two methods without a winner.
+- **The default constructor of a struct takes each value,** because it changes the value into the type of the field. So `applicable(Label, 1)` is `true`, and `Label(1)` throws a `MethodError`, as in Julia.
+- **For a question with written types about the name of a function,** the answer is a constant of the code. In each other case, the run gives the answer. A new method changes it, and a test that asked the question runs again.
+- **`Tuple{typeof(make),Type{Label}}` is a type that stands only as a value.** It is the signature of a method `make(::Type{Label})`. `==`, `===` and `<:` compare it as Julia does, and no value has it as its type.
+- **What the language does not know ends the run,** and no `catch` takes this end: whether a function of the language, such as `sqrt`, takes a value for which the program has no method, and whether a closure takes a value for an argument with a
+  tuple type or a `Type{…}`.
+
 ## The functions that find a field by its name
 
 A name of a field is a symbol. These functions take one, as in Julia ([decision 54](../../design/architecture-decisions.md#54-a-field-as-a-value-is-its-name)):
@@ -3206,7 +3248,9 @@ end
 | ``the parts of a tuple can not change; …`` | `pair[1] = 5` |
 | ``no space stands between an operator and the values of its call, …`` | `- (a, b)`, which Julia does not read either |
 | ``write a call of C as `ccall((:name, LIBRARY), …)`, …`` | another form of `ccall` |
-| ``write `hasmethod(f, Tuple{T...})` with the name of a function …`` | another form of `hasmethod` |
+| ``write `hasmethod(f, Tuple{T...})` with a function, and with types …`` | another form of `hasmethod`, such as one with `Tuple{<:Item}` |
+| ``write `applicable(f, values...)` with a function and its values, and without a keyword`` | `applicable()`, or a keyword in an `applicable` |
+| ``write `which(f, Tuple{T...})` with the name of a function …`` | another form of `which`, such as one with a function in a variable |
 | ``write `invoke(f, Tuple{T...}, values...)` with the name of a function …`` | another form of `invoke` |
 | ``the `Tuple` of `invoke` has 2 types, and the call has another number of values: 1`` | an `invoke` with more or fewer values than types |
 | ``the `invoke` needs Box here, shape gives Circle`` | a value of an `invoke` whose type never fits the written type |
@@ -3221,7 +3265,7 @@ end
 | ``write the value before `...` in parentheses, …`` | `f(a == b...)`, where Julia reads `a == (b...)` |
 | ``an index with the elements of a list, such as `items[places...]`, …`` | `items[places...]` |
 | … ``with a list whose count only the run knows is not in the language yet`` | `string(items...)`, and `f(items...)` where a method of `f` has a type parameter |
-| ``the call of `new` with a list is not in the language yet; give it each value`` | `new(values...)`, `hasmethod(values...)`, `invoke(values...)`, `enumerate(values...)`, `zip(values...)` and an operator that is no function, as `===(values...)` |
+| ``the call of `new` with a list is not in the language yet; give it each value`` | `new(values...)`, `hasmethod(values...)`, `invoke(values...)`, `applicable(values...)`, `enumerate(values...)`, `zip(values...)` and an operator that is no function, as `===(values...)` |
 | ``a list fits rate(Any, Vararg{Int}) and rate(Int, Vararg{Any}), …`` | the end of a run of `rate(items...)` for `[1, 2]` |
 | ``write the arguments with a default value after the others`` | an argument without a default value after one with a default value, as in `f(a::Int = 1, b::Int)` and `f(a::Int = 1, ::Int)` |
 | ``write a keyword of a call as `name = value` `` | a typed name or another form after the `;` of a call, as in `f(a; b::Int = 1)` |
@@ -3401,7 +3445,7 @@ Each of them has a plan:
   A method that calls itself with three or more larger types, such as `Box(x)`, `Bag(x)` and `Cup(x)`, has thousands of codes, and an edit with it takes half a minute or more. Write `value::Any` in place of `value::T` there: the
   method then has one code.
 - For some pairs of methods where neither accepts fewer types, Julia finds a winner, such as for some pairs of two unions, for `Type{<:Item}` beside `DataType` or `UnionAll`, and for `Union{DataType,Type{<:Item}}` beside `Type{<:Union{Item,String}}`. A known call is then an error that names both methods and the method to write. An open call ends the run, and no `catch` takes this end.
-- `hasmethod` and `invoke` take no type in braces as the function.
+- `invoke` takes no type in braces as the function.
 - `list_argument_types` takes no function [that is no value](#closures-and-functions-as-values).
 - Some values that Julia changes in a place do not change here: those that are no number, no `Bool` and no `Char`, and for which neither the program nor [the library](../library/library.md#the-methods-of-convert) has a method of `convert`. When only the
   run knows that the value is a tuple, `(1,)` for a field `Tuple{Float64}` ends the run, and no `catch` takes this end. A tuple with a part that needs a method of `convert`, such as `(a = [1],)` for a field
@@ -3426,7 +3470,7 @@ Each of them has a plan:
 - `==(x)` and `isequal(x)` without a second value, `!test` of a function, `f ∘ g` and `x |> f` need the methods of the group `library/function.gl`. Julia has them in `Base`. `!test` is an `OppositeFunction` there, whose result is a `Bool`. Julia gives a `ComposedFunction` with `!`, which can also give another value, such as `missing`. The method with the struct `Fix2` of Julia gives a `MethodError` for a call without a value, such as `==(1)()`. Julia 1.14
   throws an `ArgumentError` there.
 - A struct whose loop has a first method of `iterate` and no second one is an error of the edit. Julia ends the run only after the first pass.
-- `hasmethod` and `invoke` take no function of the language: `hasmethod(length, Tuple{Stack})` and `invoke(length, Tuple{Stack}, stack)` are refused.
+- `invoke` takes no function of the language: `invoke(length, Tuple{Stack}, stack)` is refused.
 - A method with keywords has no conditions, and it is no test, also when it has no argument before the `;`.
 - A default value that does not fit the type of its argument is an error, also when another method of the function takes it. Julia
   then calls the other method.
@@ -3492,7 +3536,7 @@ Each of them has a plan:
   `OutOfMemoryError`.
 - `hasmethod` ends the run for two methods without a winner where Julia can have one. For other pairs, it gives `false` as in Julia. With written types, the compiler refuses each question
   that two methods fit without a winner.
-- `hasmethod` of a struct with the default constructor is refused. Julia gives `true` for each type that the default constructor converts.
+- A `which` of a type, such as `which(Label, Tuple{Int})`, and of a function in a variable is refused. The run ends when the method has a type parameter at two places, as `same(first::T, second::T) where {T}`, has a `Val{:dark}`, or is one of the language itself.
 - A `hasmethod` or an `invoke` with `typeof` of a value of an open type takes no union and no `Type{<:Item}` at another place.
 - An `invoke` with `Type{Label}` in its `Tuple{…}` throws a `TypeError` for another value, and the exception names `Type` without the braces.
 - `invoke` of a struct with the default constructor is refused.

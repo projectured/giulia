@@ -1197,11 +1197,13 @@ function describe_value(value)
     args[1] === :ccall && return describe_c_call(args)
     args == [:NamedTuple] && return "(named)"
     args[1] === :hasmethod && return describe_question(args)
+    args[1] === :applicable && check(length(args) > 1 && !any(argument -> Meta.isexpr(argument, (:kw, :parameters, :...)), args))
     args[1] === :with && return describe_with(args)
     args[1] === :disable_sigint && check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
     args[1] === :invoke && return describe_invoke(args)
     args[1] === :rand && return describe_random(args)
     any(argument -> Meta.isexpr(argument, :...), args) && return describe_list_call(args)
+    args[1] === :which && length(args) != 2 && return describe_signature_question(args)
     if args[1] === :isa
         check(length(args) == 3)
         # A type that only the run knows is a value, as in `x isa typeof(y)`.
@@ -1351,10 +1353,28 @@ function describe_named_parts(args)
     return [name === nothing ? join_parts("kw", describe_call_value(value)) : join_parts("kw", describe_name(name), describe_value(value)) for (name, value) in parts]
 end
 
-"`hasmethod(f, Tuple{T...})` with the name of a function, and with written types or `typeof(x)` of a variable."
+"`hasmethod(f, Tuple{T...})` with a function, and with types that the text or the run gives. The names of keywords can stand behind the types."
 function describe_question(args)
-    check(length(args) == 3)
-    return join_parts("hasmethod", describe_variable(args[2]), describe_question_types(args))
+    check(3 <= length(args) <= 4 && !any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
+    return join_parts("hasmethod", describe_value(args[2]), describe_asked_types(args[3]), map(describe_value, args[4:end])...)
+end
+
+"`which(f, Tuple{T...})` with the name of a function."
+function describe_signature_question(args)
+    check(length(args) == 3 && args[2] isa Symbol)
+    return join_parts("which", describe_variable(args[2]), describe_asked_types(args[3]))
+end
+
+"The types of a question. The tree of Julia does not show whether a name is a variable, so each part can be a type or a value that gives one."
+function describe_asked_types(tuple)
+    check(Meta.isexpr(tuple, :curly) && tuple.args[1] === :Tuple)
+    return join_parts("curly", "Tuple", map(describe_asked_type, tuple.args[2:end])...)
+end
+
+function describe_asked_type(type)
+    description = find_description(describe_type, type)
+    description === nothing || return description
+    return Meta.isexpr(type, :curly, 2) && type.args[1] === :Type ? string("Type{", describe_value(type.args[2]), "}") : describe_value(type)
 end
 
 "`invoke(f, Tuple{T...}, values...)`: the call `f(values...)`, and the types."
@@ -1458,6 +1478,10 @@ function describe_node(names, node; has_value = false)
         return join_parts("text", written...)
     end
     kind == Compiler.NODE_NAME && return name
+    if kind == Compiler.NODE_CALL && node.name in (Compiler.NAME_HASMETHOD, Compiler.NAME_WHICH) && length(children) > 1 && is_run_type(children[2])
+        # The types of a question that the run process answers.
+        parts[2] = join_parts("curly", "Tuple", (describe_asked_type(names, type) for type in children[2].children[2:end])...)
+    end
     kind in (Compiler.NODE_CALL, Compiler.NODE_PAIR) && return join_parts(name, parts...)
     kind == Compiler.NODE_INVOKE && return join_parts("invoke", parts...)
     kind == Compiler.NODE_FIELD && return join_parts(".", parts..., name)
@@ -1515,6 +1539,12 @@ describe_listed_type(node, text) = node.kind == Compiler.NODE_CALL ? replace(tex
 is_run_type(node) = node.kind == Compiler.NODE_PARAMETERS && node.name == 0
 has_run_type(node) = is_run_type(node) || any(has_run_type, node.children)
 describe_run_part(node, text) = length(node.children) == 1 && only(node.children).kind == Compiler.NODE_NAME ? describe_listed_type(node, text) : text
+
+"A type in a question that the run process answers. `Type{type}` with a variable keeps its braces."
+function describe_asked_type(names, node)
+    node.kind == Compiler.NODE_PARAMETERS && node.name == Compiler.NAME_TYPE_TYPE && return string("Type{", describe_node(names, only(node.children)), "}")
+    return describe_run_part(node, describe_node(names, node))
+end
 
 "The block of a closure, where one statement stands as `describe_closure_block` of `JuliaReader` gives it."
 function describe_closure_block(names, block)

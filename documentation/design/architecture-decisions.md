@@ -7710,3 +7710,22 @@ the result still holds. For this test, the first edit needed 52 s, and each late
 - **Rejected: a lower limit for the names of one run.** Giulia then stops programs that run today, and some seconds for each request stay.
 - **Rejected: only the guide names the reasons.** An agent then sees a test in `ran` at each request, and nothing in the answer says why.
 - **Shown by:** "a result stays when its run makes types whose names have 256 KB, and with longer names the test runs again" in [GeneralAnswerServerTest.jl](../../test/GeneralAnswerServerTest.jl), in both servers, with names of 261,969 and 278,338 bytes.
+
+## 361. A question about the methods of a function takes each function that is a value
+
+**Built** on the branch `questions-about-methods`. The plan is
+[the-library-gets-the-functions-that-it-lacks.md](../../plan/pending/the-library-gets-the-functions-that-it-lacks.md). The form and the way to the answer are **a proposal** of the assistant.
+
+A program such as an editor asks whether a function in a variable takes a value, before it calls the function: `applicable(action, document)`. [Decision 111](#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)
+answers only a `hasmethod` with the name of a function in the text.
+
+- **The forms are those of Julia:** `applicable(f, values...)`, `hasmethod(f, Tuple{T...})`, `hasmethod(f, Tuple{T...}, names)` and `which(f, Tuple{T...}).sig`.
+- **Each function has one block of its own,** `asks typeof(f)`, with an entry for each count of values that a method takes. An entry names the slot `has f(Any)`, which decision 111 has already. So a call, a `hasmethod` and an `applicable` have
+  one rule and one table for the winner.
+- **A program without such a question pays nothing.** The blocks of all functions come in only with the slot `calls of questions`, which the code of a question about an unknown function names.
+- **`which` gives a `Method` with one field, `sig`.** The type of a signature is a tuple type. `Tuple{typeof(make),Type{Label}}` is a new kind of type, which stands only as a value.
+- **Rejected: the run process answers from the selection of a call.** The block of a call compiles the code of each method, and a question calls none of them.
+- **Rejected: `false` where the language does not know the answer,** as for `applicable(sqrt, "a")`. A wrong answer in silence is worse than a run that ends with a message.
+- **Rejected: a `Method` with the fields `name`, `file`, `line` and `module` now.** No program that Giulia converts reads them from a `which`. They can come later and change no text.
+- **Cost:** `which` is a name of the language, so a program can add methods to it only as `Base.which`. `which(name)` for the path of a program is a method of this function.
+- **Shown by:** [MethodQuestionTest.jl](../../test/MethodQuestionTest.jl): each question beside stock Julia, random methods, an edit of the methods in a server, and an executable.
