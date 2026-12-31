@@ -180,6 +180,9 @@ function follow_uses!(reached::ReachedParts)
                     add_reached_thing!(reached, used)
                 end
             end
+            if code != 0
+                add_named_methods!(reached, index, ask_tree(bound.program, code))
+            end
             add_own_methods!(reached, index)
         else
             code = codes.numbers[code_place]
@@ -369,6 +372,30 @@ function add_own_methods!(reached::ReachedParts, index::Int)
     end
 end
 
+# Add the methods of each function whose name stands in the tree of a definition without a call, as in `hasmethod(weigh, Tuple{Own})`. The code calls none of them, but without one of them the answer is another one.
+function add_named_methods!(reached::ReachedParts, index::Int, tree::Node)
+    bound = reached.bound
+    names = make_distinct_numbers()
+    add_plain_names!(names, tree)
+    for used in load_thing!(bound, get_defining_thing(bound, index)).uses
+        other = load_thing!(bound, used)
+        if other.kind == NODE_FUNCTION_NAME && find_value(names.is_listed, other.number) != 0
+            for method in load_members!(bound, used)
+                add_reached_thing!(reached, method)
+            end
+        end
+    end
+end
+
+function add_plain_names!(names::DistinctNumbers, node::Node)
+    if node.kind == NODE_NAME
+        add_number!(names, node.name)
+    end
+    for child in node.children
+        add_plain_names!(names, child)
+    end
+end
+
 # Add the methods that a code of a definition can call and that its check does not name. A function that it has as a value comes with each of its methods. When the code has an error or
 # calls a function with one, the checker does not know each call, so it comes with the methods of each function that the text of the definition names. Return whether the code has such
 # hidden calls.
@@ -414,7 +441,7 @@ function add_unnamed_uses!(reached::ReachedParts)
         end
     end
     for name in 1:LAST_SIGN
-        if takes_methods(name)
+        if has_base_methods(name)
             for method in load_members!(bound, get_thing!(bound, name))
                 add_open_thing!(reached, method)
             end

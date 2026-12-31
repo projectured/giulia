@@ -495,10 +495,10 @@ function add_loop_parts!(checker::FunctionChecker, loop::Node, type::Int)
 end
 
 # The parts of an argument of a closure, such as `((a, b)::Tuple{Int,Int}, c) -> a + b`, are variables that an assignment gives their values at the start of the
-# code: `a, b = argument 1`. The tree of the code of the closure has the same statement.
-function make_part_statement(names::TextTable, argument::Node, place::Int)
+# code: `a, b = argument 1`. The tree of the code of the closure has the same statements. A tuple in the tuple has a statement of its own (`list_part_steps`).
+function make_part_statements(names::TextTable, argument::Node, place::Int)
     value = make_node(NODE_NAME, get_argument_name(names, argument, place), Node[])
-    return make_node(NODE_ASSIGNMENT, 0, [argument.children[3], value])
+    return list_part_steps(names, make_node(NODE_ASSIGNMENT, 0, [argument.children[3], value]))
 end
 
 # -------------------------------------------------------------------------------------------------------- the types that only the run knows

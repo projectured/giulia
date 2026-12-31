@@ -496,7 +496,7 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("==((a, b))", "==((a, b))"),
         PrintedText("[==(a), <(b)]", "[==(a), <(b)]"),
         PrintedText("(==(a), 1)", "(==(a), 1)"),
-        PrintedText("x -> ==(x)", "x -> ==(x)"),
+        PrintedText("x -> ==(x)", "x -> ==(x)"), PrintedText("x -> !in(x)", "x -> !in(x)"), PrintedText("x -> in( x )(1) in [-in(x)(2)]", "x -> in(x)(1) in [-in(x)(2)]"),
         PrintedText("==(x -> x)", "==(x -> x)"),
         PrintedText("==(a) || b", "==(a) || b"),
         PrintedText("\"\$(==(a))\"", "\"\$(==(a))\""),
@@ -542,6 +542,8 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("\"\\x41\n\$a\"", "\"\\x41\n\$a\""),
         PrintedText("\"\$a\\x41\n\"", "\"\$(a)\\x41\n\""),
         PrintedText("'\\u00e9'", "'\\u00e9'"),
+        PrintedText("\"\\e[7m\$a\\a\\b\\f\\v\\'\"", "\"\\e[7m\$a\\a\\b\\f\\v\\'\""),
+        PrintedText("['\\e', '\\'']", "['\\e', '\\'']"),
         PrintedText("\"\"\"a \"b\" c\"\"\"", "\"\"\"a \"b\" c\"\"\""),
         # The new line after the last quotes is no part of the text.
         PrintedText("f(\"\"\"a\"\"\"\n, b)", "f(\"\"\"a\"\"\", b)"),
@@ -687,7 +689,9 @@ function test_printer_keeps_the_short_form_of_a_method()
         FormPair("Base.:(==)(x::Box, y::Box)::Bool = x === y", "function Base.:(==)(x::Box, y::Box)::Bool\n return x === y\nend"),
         FormPair("(box::Box)(x) = x", "function (box::Box)(x)\n return x\nend"),
         FormPair("@noinline area(box) = 1", "@noinline function area(box)\n return 1\nend"),
-        FormPair("set!(box) = (box.width = 1)", "function set!(box)\n box.width = 1\nend"),
+        FormPair("set!(box) = (box.width = 1)", "function set!(box)\n return box.width = 1\nend"),
+        FormPair("add!(box) = (box.width += 1)", "function add!(box)\n return box.width += 1\nend"),
+        FormPair("get(x) = (y::Int = x)", "function get(x)\n return y::Int = x\nend"),
         FormPair("add!(list) = push!(list, 1)", "function add!(list)\n push!(list, 1)\nend"),
         FormPair("add!(list) = is_open(list) && push!(list, 1)", "function add!(list)\n is_open(list) && push!(list, 1)\nend"),
         FormPair("get_end(x) = (x, the_end)", "function get_end(x)\n return (x, the_end)\nend"),
@@ -779,15 +783,16 @@ end
 
 function test_printer_keeps_a_symbol_of_a_sign_or_a_keyword()
     pairs = FormPair[]
-    for name in ["+", "-", "*", "/", "÷", "%", "^", "<", ">", "<=", ">=", "!=", "!==", "<:", "&&", "||", "&", "|", "<<", ">>>", "∘", "|>", "!", "in", "isa", "where", "end", "if", "function"]
+    for name in ["+", "-", "*", "/", "÷", "%", "^", "<", ">", "<=", ">=", "!=", "!==", "<:", "&&", "||", "&", "|", "<<", ">>>", "∘", "|>", "!", "in", "isa", "where", "end", "if", "function",
+                 ".", "...", "->", "+=", "&=", "//", "~", "-->", "..", "\\"]
         text = wrap_statement(combine_texts(["x = f(:", name, ", Val{:", name, "}())"]))
         push!(pairs, FormPair(text, text))
     end
-    for name in ["==", "==="]
+    for name in ["==", "===", "=", "::", ":", "=>", ":="]
         text = wrap_statement(combine_texts(["x = f(:(", name, "), Val{:(", name, ")}())"]))
         push!(pairs, FormPair(text, text))
     end
-    push!(pairs, FormPair(wrap_statement("x = [:+, :in]"), wrap_statement("x = [:(+), :( in )]")))
+    push!(pairs, FormPair(wrap_statement("x = [:+, :in, :., :(=)]"), wrap_statement("x = [:(+), :( in ), :(.), :( = )]")))
     return find_wrong_pair(pairs) == ""
 end
 
@@ -987,6 +992,7 @@ function test_printer_writes_a_short_method_in_one_form()
     return print_text("area( box ,other::Int )=# why\n  (box.width) ;@noinline Base.:+(x::Box,y::Box)=x,y # two") ==
            "# why\narea(box, other::Int) = box.width\n\n@noinline Base.:(+)(x::Box, y::Box) = (x, y) # two\n" &&
            print_text("set!(x) = x.count = 1; get_end(x) = (the_end)") == "set!(x) = (x.count = 1)\n\nget_end(x) = the_end\n" &&
+           print_text("function set!(x)\n x.count = 1\nend") == "function set!(x)\n    x.count = 1\nend\n" &&
            print_text("# why\n\n# more\narea(box) = return 1 # one") == "# why\n\n# more\narea(box) = 1                                # one\n"
 end
 
@@ -1197,6 +1203,28 @@ end
 
 function test_printer_keeps_each_form_of_a_tuple_with_names()
     return print_text(make_named_tuple_program()) == make_named_tuple_program()
+end
+
+# A pattern and the text of a change come back as they were written, also in the code of a text.
+function test_printer_keeps_each_form_of_a_pattern()
+    literals = ["r\"\"", "r\"[a-z]+\"", "r\"a\"i", "r\"\\\"\\\\\"imsx", "r\"\$a \$(b) \\\$\"m", "r\" # é😀 \"", "s\"\\1 \\g<name>\"", "s\"\\\\\\\"\"", "(r\"a\").pattern", "\"\$(r\"a\\\"b\"i) c\"", "f(r\"a\" => s\"b\"; c = r\"d\"i)"]
+    for literal in literals
+        text = wrap_statement(combine_texts(["x = ", literal]))
+        if print_text(text) != combine_texts([text, "\n"])
+            return false
+        end
+    end
+    return true
+end
+
+function test_printer_keeps_where_as_a_name()
+    text = "struct Place\n    where::Int\nend\n\nfunction move(place::T, where::Int)::Int where {T}\n    where = where + place.where\n    place.where = -where\n    where > 0 && return where\n    return draw(where; where)\nend\n"
+    return print_text(text) == text
+end
+
+function test_printer_keeps_names_in_names()
+    text = "function f(xs)\n    for (i, (b, (c, _))) in xs, ((d,), e) in b\n        k, (l, m) = xs\n        (l, m), k = xs\n    end\n    a = map(((i, (b, c)),) -> b + i, xs)\n    return [b for (i, (b, c)) in a if c > i]\nend\n"
+    return print_text(text) == text
 end
 
 function test_printer_keeps_each_form_of_a_command()

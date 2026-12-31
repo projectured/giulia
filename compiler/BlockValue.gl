@@ -7,6 +7,8 @@
 #     price = begin base = cost(item); base - 1 end    # price = STEPS[base = cost(item), base - 1]
 #     while (line = read_line!(source)) !== nothing    # while STEPS[line = KEPT(read_line!(source)), KEPT] !== nothing
 #
+# A list from a rule with a `,` between two loops also gets such steps (`make_shape_steps`).
+#
 # `V` is a hidden variable. Its name has a space in it, so no text can use it. So the rules for a value of more than one path are those of a variable: each path knows what its test says, a path that ends
 # with a `return` or an exception gives no type, and two types that no variable can have are an error. The statements run in the function itself, so a `return` leaves the function, and a `break` its loop.
 #
@@ -32,6 +34,15 @@ function change_block_values!(names::TextTable, node::Node, count::Int)::Int
                 count = count + 1
                 child = make_steps(names, child, count)
                 node.children[index] = child
+            elseif child.kind == NODE_LIST_RULE && child.name != 0
+                child = make_shape_steps(names, child)
+                count = count + 1
+                node.children[index] = child
+            elseif child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_TUPLE && has_inner_tuple(child.children[1])
+                child = make_place_node(child, NODE_BLOCK, 0, list_part_steps(names, child))
+                node.children[index] = child
+            elseif child.kind == NODE_FOR && child.name == 0 && has_inner_tuple(child.children[3])
+                open_loop_names!(names, child)
             elseif child.kind == NODE_RETURN && node.kind == NODE_BLOCK && child.name == 0 && length(child.children) == 1 && has_paths(child.children[1]) && child.children[1].kind != NODE_TRY
                 child = make_plain_statement(names, child.children[1])
                 give_path_values!(names, child, 0)
@@ -103,17 +114,61 @@ function add_variable_steps!(steps::Vector{Node}, names::TextTable, variable::No
     end
 end
 
-# Whether a part of a node has one of some names, as a variable or as a function that it calls.
-function has_one_name(node::Node, names::Vector{Int})::Bool
-    if node.kind != NODE_FIELD && !is_literal(node) && has_number(names, node.name)
-        return true
-    end
-    for child in node.children
-        if has_one_name(child, names)
-            return true
+# -------------------------------------------------------------------------------------------------------------------- a tuple in a tuple of places
+
+# A tuple in the names of a loop, of an assignment or of an argument of a closure. Its part gets a hidden name, and a statement of its own takes the part apart:
+#
+#     for (index, (name, value)) in items … end    # for (index, W) in items; LOCAL name; LOCAL value; name, value = W; … end
+#
+# `W` is a hidden variable. As in Julia, it is taken apart behind the last part of the tuple around it.
+
+# Change a loop with such a tuple. Its names are new ones in each pass, and hide the variables around the loop.
+function open_loop_names!(names::TextTable, loop::Node)
+    steps = Node[]
+    for place in loop.children[3].children
+        if place.kind == NODE_TUPLE
+            for name in list_part_names(names, place)
+                push!(steps, make_place_node(place, NODE_LOCAL, name, Node[]))
+            end
         end
     end
-    return false
+    loop.children[3] = open_inner_tuples!(steps, names, loop.children[3], false)
+    block = loop.children[2]
+    for statement in block.children
+        push!(steps, statement)
+    end
+    block.children = steps
+end
+
+# The statements for an assignment to a tuple, which can have another tuple in it. When the values stand in the text, each place gets its value from left to right, as in Julia.
+function list_part_steps(names::TextTable, assignment::Node)
+    steps = Node[]
+    places = assignment.children[1]
+    if has_inner_tuple(places)
+        places = open_inner_tuples!(steps, names, places, assignment.children[2].kind == NODE_TUPLE)
+    end
+    all_steps = [make_place_node(assignment, NODE_ASSIGNMENT, 0, [places, assignment.children[2]])]
+    for step in steps
+        push!(all_steps, step)
+    end
+    return all_steps
+end
+
+# The tuple with a hidden name in the place of each tuple in it, or of each place when `hides_all` is true. Add the statements that give the hidden parts to their places.
+function open_inner_tuples!(steps::Vector{Node}, names::TextTable, tuple::Node, hides_all::Bool)::Node
+    parts = Node[]
+    for place in tuple.children
+        if place.kind == NODE_TUPLE || hides_all
+            hidden = get_number!(names, combine_texts([HIDDEN_NAME_START, "of node ", make_number_text(place.number)]))
+            push!(parts, make_place_node(place, NODE_NAME, hidden, Node[]))
+            for step in list_part_steps(names, make_place_node(place, NODE_ASSIGNMENT, 0, [place, make_place_node(place, NODE_NAME, hidden, Node[])]))
+                push!(steps, step)
+            end
+        else
+            push!(parts, place)
+        end
+    end
+    return make_place_node(tuple, NODE_TUPLE, tuple.name, parts)
 end
 
 # --------------------------------------------------------------------------------------------------------------------- the value of a path
@@ -230,6 +285,134 @@ function make_assignment_steps(names::TextTable, node::Node, number::Int)
         again = make_place_node(value, NODE_KEPT, name, Node[])
     end
     return make_place_node(node, NODE_STEPS, 0, [node, again])
+end
+
+# --------------------------------------------------------------------------------------------------------- a list from a rule with two loops
+
+# The steps for a list from a rule with a `,` between its first loops:
+#
+#     [f(r, c) for r in rows, c in 1:count]
+#
+#     STEPS[A = rows, B = count, S = Base._find_rule_shape(A, 1:B), Base._shape_rule_items([f(r, c) for c in 1:B for r in A], S)]
+#
+# `A`, `B` and `S` are hidden variables. As in Julia, the values of all these loops come one time, before the first element, and the first variable moves fastest. The two functions are in the
+# library (`library/matrix.gl`). The shape has the count of the rows and that of the columns, or it is `nothing` when a value finds its count only with a loop, and then the result is a list.
+# With a test or a later `for`, the result is always a list. `enumerate(items)` has the shape of `items`, and for `zip(items, others)`, which
+# is no value, a third function gives the places of its items.
+function make_shape_steps(names::TextTable, node::Node)
+    steps = Node[]
+    shape_values = Node[]
+    loops = list_joined_loops(node)
+    last = length(loops)
+    elements = loops[last].children[2].children
+    # Behind a test or another `for`, the items have no shape.
+    has_shape = elements[1].kind == NODE_ADD
+    for index in 1:last
+        loop = loops[index]
+        values = keep_loop_values!(steps, names, node, loop.children[1])
+        loop.children[1] = values
+        shape_value = make_place_node(values, values.kind, values.name, copy(values.children))
+        if is_joined_call(values) && values.name == NAME_ENUMERATE
+            shape_value = make_place_node(values.children[1], values.children[1].kind, values.children[1].name, Node[])
+        elseif is_joined_call(values)
+            shape_value.name = NAME_FIND_ZIP_PLACES
+        end
+        push!(shape_values, shape_value)
+        loop.children[2].children = elements
+        elements = [loop]
+    end
+    list = make_place_node(node, NODE_LIST_RULE, 0, [node.children[1], loops[last]])
+    if has_shape
+        shape = keep_rule_value!(steps, names, node, make_place_node(node, NODE_CALL, NAME_FIND_RULE_SHAPE, shape_values))
+        list = make_place_node(node, NODE_CALL, NAME_SHAPE_RULE_ITEMS, [list, shape])
+    end
+    push!(steps, list)
+    return make_place_node(node, NODE_STEPS, 0, steps)
+end
+
+# The values of a loop with their parts in hidden variables. A range, an `enumerate` and a `zip` stay in the loop, which makes no object for them.
+function keep_loop_values!(steps::Vector{Node}, names::TextTable, rule::Node, values::Node)
+    if values.kind != NODE_CALL || values.name != NAME_COLON && !is_joined_call(values)
+        return keep_rule_value!(steps, names, rule, values)
+    end
+    parts = Node[]
+    for part in values.children
+        push!(parts, keep_rule_value!(steps, names, rule, part))
+    end
+    return make_place_node(values, NODE_CALL, values.name, parts)
+end
+
+# Add a statement that keeps a value in a hidden variable, and return the name of this variable. A literal needs none.
+function keep_rule_value!(steps::Vector{Node}, names::TextTable, rule::Node, value::Node)
+    if is_literal(value)
+        return value
+    end
+    name = get_number!(names, combine_texts([HIDDEN_NAME_START, "of rule ", make_number_text(rule.number), " ", make_number_text(length(steps) + 1)]))
+    push!(steps, make_place_node(value, NODE_ASSIGNMENT, 0, [make_place_node(value, NODE_NAME, name, Node[]), value]))
+    return make_place_node(value, NODE_NAME, name, Node[])
+end
+
+# --------------------------------------------------------------------------------------------------------------------- a method without a value
+
+# Whether the values that a method returns go away: an own `show`, `print` or `showerror` without a written result type gives no value. So a call has its result before the check of the method,
+# and the methods of `show` for a tree of objects can call each other. In Julia, no caller reads the value.
+function drops_results(tree::Node)
+    return tree.kind == NODE_FUNCTION && is_shown_name(tree.name) && tree.children[2].kind == NODE_NONE
+end
+
+# Let each `return` in a node compute its value and give none. A `return` in a closure is that of the closure.
+function drop_results!(names::TextTable, node::Node)
+    for index in 1:length(node.children)
+        child = node.children[index]
+        if child.kind == NODE_RETURN && node.kind == NODE_BLOCK && !returns_nothing(child)
+            child = make_place_node(child, NODE_BLOCK, 0, [make_dropped_value(names, child.children[1]), make_place_node(child, NODE_RETURN, 0, Node[])])
+            node.children[index] = child
+        end
+        if child.kind != NODE_CLOSURE && child.kind != NODE_QUOTE
+            drop_results!(names, child)
+        end
+    end
+end
+
+# A statement that computes a value, which goes away: `a || b` is a guard, each path of an `if` and of a block ends with such a statement, and `a + b` is `_ = a + b`.
+function make_dropped_value(names::TextTable, node::Node)::Node
+    if node.kind == NODE_LET
+        drop_last_value!(names, node.children[2])
+    elseif node.kind == NODE_BLOCK
+        drop_last_value!(names, node)
+    elseif has_paths(node)
+        for child in node.children
+            if child.kind == NODE_BLOCK
+                drop_last_value!(names, child)
+            end
+        end
+    elseif node.kind == NODE_CALL && (node.name == NAME_OR || node.name == NAME_AND) && length(node.children) == 2
+        statement = make_place_node(node.children[2], NODE_BLOCK, 0, [make_dropped_value(names, node.children[2])])
+        nothing_done = make_place_node(node.children[2], NODE_BLOCK, 0, Node[])
+        if node.name == NAME_OR
+            return make_place_node(node, NODE_IF, node.name, [node.children[1], nothing_done, statement])
+        end
+        return make_place_node(node, NODE_IF, node.name, [node.children[1], statement, nothing_done])
+    elseif is_literal(node) || node.kind == NODE_NAME && node.name == NAME_NOTHING
+        return make_place_node(node, NODE_BLOCK, 0, Node[])
+    elseif !is_plain_statement(node)
+        return make_place_node(node, NODE_ASSIGNMENT, 0, [make_place_node(node, NODE_NAME, get_number!(names, "_"), Node[]), node])
+    end
+    return node
+end
+
+function drop_last_value!(names::TextTable, block::Node)
+    count = length(block.children)
+    if count > 0
+        block.children[count] = make_dropped_value(names, block.children[count])
+    end
+end
+
+# Whether a node that can stand for a value is a statement as it is.
+function is_plain_statement(node::Node)
+    return is_jump(node) || node.kind == NODE_CALL && !is_value_operator(node.name) || node.kind == NODE_VALUE_CALL || node.kind == NODE_LIST_CALL || node.kind == NODE_C_CALL ||
+           node.kind == NODE_INVOKE || node.kind == NODE_ASSIGNMENT || node.kind == NODE_FOR || node.kind == NODE_WHILE || node.kind == NODE_LOCAL || node.kind == NODE_IF ||
+           node.kind == NODE_CLOSURE && node.name != 0
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the check

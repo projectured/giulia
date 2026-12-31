@@ -116,12 +116,12 @@ function is_closed_form(value::Any)
     if head == "call"
         return length(value.args) > 0 && !is_infix_call(value) && !is_operator_code(value.args[1])
     elseif head == "macrocall"
-        return length(value.args) == 2 && (value.args[1] == Symbol("@cmd") || value.args[1] == Symbol("@NamedTuple"))
+        return length(value.args) == 2 && (value.args[1] == Symbol("@cmd") || value.args[1] == Symbol("@NamedTuple")) || is_pattern_code(value)
     elseif head == "quote"
         return length(value.args) == 1 && !(value.args[1] isa Code)
     end
     return head == "tuple" || head == "vect" || head == "ref" || head == "." || head == "curly" || head == "string" || head == "comprehension" || head == "typed_comprehension" || head == "generator" ||
-           head == "flatten" || head == "\$"
+           head == "flatten" || head == "\$" || is_matrix_head(head)
 end
 
 # Write a value of an expression. An update such as `count += 1` keeps its sign, because the language takes no other assignment without a `;` as an argument.
@@ -403,6 +403,48 @@ function write_code_dotted_call!(writer::CodeWriter, code::Code)
     return
 end
 
+# Whether a head is that of `[a b]` or of `[a b; c d]`, or the one with a type before the `[`.
+function is_matrix_head(head::String)
+    return head == "hcat" || head == "vcat" || head == "typed_hcat" || head == "typed_vcat"
+end
+
+function write_code_matrix!(writer::CodeWriter, code::Code)
+    head = string(code.head)
+    first = 1
+    if starts_with(head, "typed_")
+        write_code_value!(writer, code.args[1])
+        first = 2
+    end
+    add_code_text!(writer, "[")
+    if head == "hcat" || head == "typed_hcat"
+        write_code_row!(writer, code.args, first)
+    else
+        for index in first:length(code.args)
+            part = code.args[index]
+            if index > first
+                add_code_text!(writer, "; ")
+            end
+            if has_code_head(part, "row")
+                write_code_row!(writer, (part::Code).args, 1)
+            else
+                write_code_argument!(writer, part)
+            end
+        end
+    end
+    add_code_text!(writer, "]")
+    return
+end
+
+function write_code_row!(writer::CodeWriter, values::Vector{Any}, first::Int)
+    for index in first:length(values)
+        if index > first
+            add_code_text!(writer, " ")
+        end
+        write_code_argument!(writer, values[index])
+    end
+    return
+end
+
 function write_code_field!(writer::CodeWriter, code::Code)
     name = code.args[2]
     if !(name isa Code && name.head == Symbol("quote") && length(name.args) == 1)
@@ -463,6 +505,9 @@ function write_code_macro_call!(writer::CodeWriter, code::Code)
     text = string(name)
     if text == "@cmd" && length(code.args) == 2 && code.args[2] isa String
         write_code_command!(writer, code.args[2]::String)
+        return
+    elseif is_pattern_code(code)
+        write_code_pattern!(writer, code)
         return
     elseif ncodeunits(text) < 2 || get_byte(text, 1) != 64 || !is_written_name(writer, get_text_part(text, 2, ncodeunits(text)))
         refuse_code(combine_texts(["`", text, "` is no name of a macro"]))
@@ -555,6 +600,56 @@ function write_code_command!(writer::CodeWriter, text::String)
     return
 end
 
+# Whether code is a pattern such as `r"[a-z]+"i`, or the text of a change such as `s"\1"`.
+function is_pattern_code(code::Code)::Bool
+    count = length(code.args)
+    if code.head != :macrocall || count < 2 || !(code.args[2] isa String)
+        return false
+    end
+    return code.args[1] == Symbol("@r_str") && (count == 2 || count == 3 && code.args[3] isa String) || code.args[1] == Symbol("@s_str") && count == 2
+end
+
+# A pattern as its literal. Each `\` before a `"` or before the end has another one before it, and each `"` has one.
+function write_code_pattern!(writer::CodeWriter, code::Code)
+    text = code.args[2]::String
+    add_code_text!(writer, get_text_part(string(code.args[1]), 2, 2))
+    add_code_text!(writer, "\"")
+    count = 0
+    for index in 1:ncodeunits(text)
+        byte = get_byte(text, index)
+        if byte == 0 || byte == 10 || byte == 13
+            refuse_code("a pattern is a text in one line")
+        elseif byte == 34
+            append_backslashes!(writer, count + 1)
+        end
+        if byte == 92
+            count = count + 1
+        else
+            count = 0
+        end
+        append_byte!(writer.bytes, byte)
+    end
+    append_backslashes!(writer, count)
+    add_code_text!(writer, "\"")
+    if length(code.args) == 3
+        flags = code.args[3]::String
+        for index in 1:ncodeunits(flags)
+            if !is_small_letter(get_byte(flags, index))
+                refuse_code("the flags of a pattern are letters")
+            end
+        end
+        add_code_text!(writer, flags)
+    end
+    return
+end
+
+function append_backslashes!(writer::CodeWriter, count::Int)
+    for _ in 1:count
+        append_byte!(writer.bytes, 92)
+    end
+    return
+end
+
 # A closure as a `function` with the statements of its block. A `begin` behind the `->` is not possible between brackets, where it is the first index of an array.
 function write_code_closure!(writer::CodeWriter, code::Code)
     if !has_code_head(code.args[1], "tuple")
@@ -571,35 +666,51 @@ end
 # The loops of a list and its element: `f(x) for x in items if test`.
 function write_code_rule!(writer::CodeWriter, value::Any)
     code = value
-    loops = Any[]
+    loops = Code[]
     while code isa Code && code.head == :flatten && length(code.args) == 1
         inner = code.args[1]
-        if !(inner isa Code && inner.head == :generator && length(inner.args) == 2)
+        if !(inner isa Code && inner.head == :generator && length(inner.args) > 1)
             refuse_code_head(code)
         end
-        push!(loops, inner.args[2])
+        push!(loops, inner)
         code = inner.args[1]
     end
-    if !(code isa Code && code.head == :generator && length(code.args) == 2)
+    if !(code isa Code && code.head == :generator && length(code.args) > 1)
         refuse_code("the rule of a list has no `for`")
     end
-    push!(loops, code.args[2])
+    push!(loops, code)
     write_code_value!(writer, code.args[1])
     for loop in loops
-        test = nothing
-        place = loop
-        if place isa Code && place.head == :filter && length(place.args) == 2
-            test = place.args[1]
-            place = place.args[2]
-        end
-        add_code_text!(writer, " for ")
-        write_code_loop_place!(writer, place)
-        if test !== nothing
-            add_code_text!(writer, " if ")
-            write_code_value!(writer, test)
-        end
+        write_code_rule_loop!(writer, loop)
     end
     return
+end
+
+# The places of one `for` of a list, which have a `,` between them, and the test behind them.
+function write_code_rule_loop!(writer::CodeWriter, loop::Code)
+    test = nothing
+    places = loop.args
+    if length(places) == 2 && is_code_filter(places[2])
+        places = (places[2]::Code).args
+        test = places[1]
+    end
+    for index in 2:length(places)
+        if index == 2
+            add_code_text!(writer, " for ")
+        else
+            add_code_text!(writer, ", ")
+        end
+        write_code_loop_place!(writer, places[index])
+    end
+    if test !== nothing
+        add_code_text!(writer, " if ")
+        write_code_value!(writer, test)
+    end
+    return
+end
+
+function is_code_filter(place::Any)::Bool
+    return place isa Code && place.head == :filter && length(place.args) > 1
 end
 
 # `item in items`.
@@ -1204,6 +1315,8 @@ function write_code_form!(writer::CodeWriter, value::Any)
         add_code_text!(writer, "[")
         write_code_values!(writer, code.args, 1)
         add_code_text!(writer, "]")
+    elseif is_matrix_head(head)
+        write_code_matrix!(writer, code)
     elseif head == "string"
         write_code_joined_text!(writer, code)
     elseif head == "quote" && count == 1

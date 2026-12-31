@@ -54,10 +54,8 @@ function change_julia_code(names::TextTable, value::Any)::Any
         return change_comparison(parts)
     elseif count > 2 && head == "call"
         return change_operation(parts)
-    elseif head == "vcat"
-        return Code(:call, join_values(Any[Symbol("vcat")], parts))
-    elseif head == "typed_vcat"
-        return Code(:call, join_values(Any[Symbol("typed_vcat")], parts))
+    elseif head == "vcat" || head == "typed_vcat"
+        return change_joined_list(head, parts)
     elseif count == 2 && head == "macrocall" && parts[1] == Symbol("@async")
         # A task has the value of its last statement too.
         last_part = return_last_value(names, parts[2])
@@ -66,6 +64,23 @@ function change_julia_code(names::TextTable, value::Any)::Any
         end
     end
     return Code(value.head, parts)
+end
+
+# `[a; b]` is the call `vcat(a, b)`. With a row, it is a matrix, and one row alone needs no `;`.
+function change_joined_list(head::String, parts::Vector{Any})::Code
+    count = length(parts)
+    has_row = false
+    for part in parts
+        has_row = has_row || has_code_head(part, "row")
+    end
+    if !has_row
+        return Code(:call, join_values(Any[Symbol(head)], parts))
+    elseif head == "vcat" && count == 1
+        return Code(:hcat, (parts[1]::Code).args)
+    elseif head == "typed_vcat" && count == 2
+        return Code(:typed_hcat, join_values(Any[parts[1]], (parts[2]::Code).args))
+    end
+    return Code(Symbol(head), parts)
 end
 
 # The parts of a code without comments. The statements of a line such as `a; b` are a `:toplevel` of their own.

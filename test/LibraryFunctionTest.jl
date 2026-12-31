@@ -35,6 +35,63 @@ function test_own_list()
     return steps[end] == 8 && steps[end - 1] == 6 && lastindex(steps) == 4 && [1, 2, 3][end] == 3 && text == "2 4 6 8 "
 end
 """
+"A program with an own method of `vcat`, which its brackets call before it has the library."
+const JOINED_TRAIL = """
+struct Trail
+    steps::Vector{Int}
+end
+
+function Base.vcat(trail::Trail, step::Int)
+    steps = copy(trail.steps)
+    push!(steps, step)
+    return Trail(steps)
+end
+
+function join_trail(trail::Trail, step::Int)
+    return [trail; step]
+end
+"""
+"The store keeps the brackets of a joined list and of a matrix, whose functions have their methods in the library, and a `parse` that selects its method in the run."
+const JOINED_LISTS = """
+
+function join_steps(steps::Vector{Int}, step::Int)
+    lists = (steps, steps)
+    return [steps; step; lists...]
+end
+
+function make_table(steps::Vector{Int})
+    table = [row * column for row in steps, column in 1:2]
+    return [table; 7 8]
+end
+
+function sum_table(table::Matrix{Int})
+    total = 0
+    for place in CartesianIndices(table)
+        total = total + table[place]
+    end
+    return total
+end
+
+function read_kind(::Type{T}, text::String) where {T}
+    return tryparse(T, text)
+end
+
+function test_matrix_forms()
+    return make_table([1, 2]) == [1 2; 2 4; 7 8] && sum_table([1 2; 3 4]) == 10 && read_kind(Int8, "300") === nothing && read_kind(UInt8, "30") == 30
+end
+
+function test_joined_lists()
+    return join_steps([1, 2], 3) == [1, 2, 3, 1, 2, 1, 2] && Any["a"; [1, 2]] == ["a", 1, 2] && reduce(vcat, [[1], [2, 3]]) == vcat(1, [2, 3])
+end
+"""
+make_trail_test(steps) = "function test_joined_trail()\n    return join_trail(Trail([1, 2]), 3).steps == $steps\nend\n"
+"Another meaning of the own method, which now calls the methods of the library."
+const TURNED_TRAIL = """
+function Base.vcat(trail::Trail, step::Int)
+    return Trail([step; trail.steps])
+end
+"""
+
 "The print of an open value reaches each `show` whose value the program can make, and all that these methods call."
 const PRINTED_RANGES = """
     function print_places()::Int
@@ -490,6 +547,7 @@ const KEEPER_SOURCE = """
                     @test git(folder, "status", "--porcelain") == ""
 
                     ask("set", "main"; input = OWN_PROGRAM)
+                    @test contains(ask("set", "main"; input = JOINED_TRAIL), "\"errors\": []")
                     constructor = "function Set(text::String)\n return Set{Char}(text)\nend\n\nfunction test_letters()\n return length(Set(\"abca\")) == 3\nend\n"
                     @test contains(ask("set", "main"; input = constructor), "a function can not have the name Set, because Julia uses it")
                     answer = ask("merge", "library", "main")
@@ -510,6 +568,12 @@ const KEEPER_SOURCE = """
                     end
                     @test contains(ask("set", "main"; input = OPEN_WRITES), "\"tests\": {\"passed\": 8, \"problems\": [], \"blocked\": []")
                     @test contains(ask("set", "main"; input = OWN_COLLECTIONS), "\"tests\": {\"passed\": 10, \"problems\": [], \"blocked\": []")
+                    @test contains(ask("set", "main"; input = JOINED_LISTS), "\"tests\": {\"passed\": 12, \"problems\": [], \"blocked\": []")
+                    # The merge joined the methods of `vcat` of both programs in one function. A change of one method reaches the brackets that call it.
+                    @test contains(ask("set", "main"; input = make_trail_test("[1, 2, 3]")), "\"tests\": {\"passed\": 13, \"problems\": [], \"blocked\": []")
+                    @test contains(ask("set", "main"; input = TURNED_TRAIL * make_trail_test("[3, 1, 2]")), "\"tests\": {\"passed\": 13, \"problems\": [], \"blocked\": []")
+                    @test contains(ask("show", "main", "join_steps"), "return [steps; step; lists...]")
+                    @test contains(ask("show", "main", "make_table"), "    table = [row * column for row in steps, column in 1:2]\n    return [table; 7 8]\n")
 
                     # A range of whole numbers brings no function of the ranges with items of the type `Float64` into the file.
                     answer = ask("set", "main"; input = PRINTED_RANGES * "\n" * OPEN_COUNTS)

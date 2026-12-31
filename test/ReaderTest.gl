@@ -92,7 +92,7 @@ function test_reader_refuses_a_bad_text_above_a_definition()
     return are_refused([
         RefusedText("\"a \$b\"\nf(x) = x", 1, form), RefusedText("\"\"\"a \$b\"\"\"\nf(x) = x", 1, "holds no value"), RefusedText("\"\\q\"\nf(x) = x", 1, "a text has the form"),
         RefusedText("f(x) = x\n\"a\"\nmaintains(A, a -> a.x > 1)", 2, form), RefusedText("\"a\"\n\"b\"\nf(x) = x", 1, "the top level holds only"), RefusedText("\"a\"\nf(1)", 2, "the top level holds only"),
-        RefusedText("\"a\"\nf(x) = [x x]", 2, "this is not in the language"), RefusedText("struct A\n \"a\"\nend", 2, form), RefusedText("struct A\"a\"\n x::Int\nend", 1, "write a struct as")])
+        RefusedText("\"a\"\nf(x) = [x;; x]", 2, "this is not in the language"), RefusedText("struct A\n \"a\"\nend", 2, form), RefusedText("struct A\"a\"\n x::Int\nend", 1, "write a struct as")])
 end
 
 function test_reader_takes_a_text_above_a_definition()
@@ -548,6 +548,14 @@ function test_reader_takes_only_a_method_of_enumerate_for_each_value()
         make_refused_signature("Base.enumerate(items...)", part)])
 end
 
+# The same is true for `zip(items, others)`, whose methods can have different counts of arguments.
+function test_reader_takes_only_a_method_of_zip_for_each_value()
+    part = "a method of `Base.zip` takes each value at each place"
+    return are_read([make_signature_text("Base.zip(items::I, others::J) where {I, J}"), make_signature_text("Base.zip(items, others, more::Any)"), make_signature_text("Base.zip(items)")]) && are_refused([
+        make_refused_signature("Base.zip(row::Row, others)", part), make_refused_signature("Base.zip(items::I, others::J) where {I, J<:AbstractVector}", part),
+        make_refused_signature("Base.zip(items, others::Vector{T}) where {T}", part), make_refused_signature("Base.zip(items...)", part)])
+end
+
 # The language writes only into an `IO`, so a `write` with a path first has no meaning in the language.
 function test_reader_takes_a_method_of_write_with_a_path_first()
     return are_read([make_signature_text("Base.write(path::String, text::String)"), make_signature_text("Base.write(path::String, bytes::Vector{UInt8})"),
@@ -729,6 +737,26 @@ function test_reader_refuses_a_name_with_another_letter()
            is_read(wrap_in_function("if a == 1÷2\n return 1\nend\nreturn a÷2"))
 end
 
+# The word is an operator only behind a value. A new line before it ends the value, but not in parentheses.
+function test_reader_takes_where_as_a_name()
+    lines = ["where = 3", "where::Int = 1", "local where = 1", "a = xs.where + 1", "xs.where = 2", "where.count = 1", "where[1] = 2", "where = 1\nwhere += a", "a = xs\nwhere in xs && return where", "a = -where * where / 2",
+             "a = !where && where", "a = where ? where : 1", "a = [where, 1]", "a = f(1, where; where, b = where)", "a = f(; where = 3)", "a = (where = 1, b = 2)", "a = :where", "a = \"x\$where \$(where)\"",
+             "for where in xs\n a = where\nend", "a = map(where -> where + 1, xs)", "a = map(xs) do where\n return where\nend", "(where, a) = xs", "try\n a = 1\ncatch where\n a = where\nend"]
+    texts = [combine_texts(["function f(a, xs)\n", line, "\nreturn a\nend"]) for line in lines]
+    definitions = ["struct Place\n where::Int\n next::Int\nend", "function where(where::T, b) where {T}\n return where\nend", "f(where) = where", "f(a::T,\n where::S) where {T,\n S} = where"]
+    return are_read(texts) && are_read(definitions) &&
+           are_refused([make_refused_return("a where T", "the `where` of a type takes only a type parameter that stands one time"), make_refused_return("(a\n where {T})", "the `where` of a type takes only a type parameter that stands one time")])
+end
+
+function test_reader_takes_names_in_names()
+    lines = ["for (i, (b, c)) in xs\n a = b\nend", "for (i, (b, (c, _))) in xs, ((d,), e) in b\n a = d\nend", "a = [b for (i, (b, c)) in xs if c > i]", "a = sum(b * i for (i, (b, c)) in xs; init = 0)",
+             "a = map(((i, (b, c)),) -> b + i, xs)", "a = map(xs) do (i, (b, c))\n return b\nend", "i, (b, c) = xs", "(b, c), i = xs", "a = (i, (b, c)) = xs", "local (i, (b, c)) = xs", "let (i, (b, c)) = xs\n a = b\nend"]
+    names_alone = "a tuple in the places before a `=` needs a name in each place"
+    return are_read([combine_texts(["function f(a, xs)\n", line, "\nreturn a\nend"]) for line in lines]) &&
+           are_refused([make_refused_body("$line\nreturn xs", 2, names_alone) for line in ["i, (b, xs.c) = xs", "i, (b, xs[1]) = xs", "xs[1], (b, c) = xs"]]) &&
+           are_unread(["function f(xs)\nfor (i, $part) in xs\nend\nreturn xs\nend" for part in ["()", "(b, 1)", "(b, c.d)", "[b, c]", "(b; c)"]])
+end
+
 function test_reader_refuses_a_name_that_no_thing_can_have()
     for name in ["ccall", "cglobal", "var\"a b\""]
         texts = [
@@ -770,6 +798,13 @@ function test_reader_refuses_a_function_of_the_language_as_a_function_name()
 end
 
 # A statement is in the table of the language
+
+# Only the checker knows whether an index calls a method `getindex` of the program.
+function test_reader_takes_an_index_as_a_statement()
+    return are_read_in_places(["VALUE", "a && VALUE", "a || VALUE", "a && a && VALUE", "@inbounds VALUE", "x = if a\n VALUE\nelse\n a && VALUE\nend", "x = begin a && VALUE end", "f(x -> VALUE)", "f(x -> a && VALUE)", "for i in a\n VALUE\nend", "(VALUE; f(a))"],
+                              ["a[]", "a[1]", "a.b[]", "a[1][2]", "a[1, 2]", "a[end]", "B[]"]) &&
+           are_refused([make_refused_body("[a]\nreturn 1", 2, "nothing uses this value"), make_refused_body("[]\nreturn 1", 2, "nothing uses this value"), make_refused_body("a && [a]\nreturn 1", 2, "nothing uses this value"), make_refused_body("a[1] + 1\nreturn 1", 2, "nothing uses this value")])
+end
 
 function test_reader_refuses_a_bad_statement()
     return are_refused([
@@ -827,6 +862,8 @@ function test_reader_takes_a_block_in_each_place_of_a_value()
            are_read_in_places(["x = [VALUE, 2]", "a[VALUE] = 1"], short) && are_read_in_places(["x = [VALUE, 2]", "a[VALUE] = 1"], blocks) && are_read_in_places(["x = [VALUE, 2]", "a[VALUE] = 1"], lets) &&
            are_read_in_places(["x = Int[(VALUE) for i in a if (VALUE) == 1]"], ["a ? 1 : 2", "a ? (c = 1) : 2", "c = a; b", "if a\n 1\nelseif b\n c = 2\n c\nelse\n error(a)\nend", "try f(a) catch; 0 end"]) &&
            are_read_in_places(["f(x -> VALUE)", "g(x) = VALUE"], short) &&
+           are_read_in_places(["f(x -> VALUE)", "f(x -> (VALUE))", "g(x) = VALUE", "g(x) = (VALUE)", "a && return VALUE", "a && return (VALUE)"], ["c = 1", "c::Int = 1", "(c, d) = f(a)", "c = d = 1", "a.size = 1", "a[1] += 1", "a.size = d = 1"]) &&
+           are_read_in_places(["a && return VALUE", "f(x -> return VALUE)"], ["c, d = f(a)"]) &&
            are_read_in_places(["x = VALUE"], ["1 + (c = 1)", "-(c = 1)", "b == (c = 1)", "(c = f(a)) === nothing || (c = 2)", "f(a; b = (c = 1))", "(b = (c = 1),)", "[(c = i) for i in a]", "\"\$(c = 1)\"", "\"\$((c = 1))\"", "f(a)[1:(c = 1)]", "(c = 1)::Int"])
 end
 
@@ -854,7 +891,7 @@ function test_reader_takes_a_block_behind_an_arrow_with_a_return()
         end
     end
     push!(cases, RefusedText("f(a) = let b = a; b end", 1, "nothing uses this value; write `return` before it"))
-    push!(cases, RefusedText("f(a) = @inbounds begin\n    a[1]\nend", 2, "nothing uses this value; write `return` before it"))
+    push!(cases, RefusedText("f(a) = @inbounds begin\n    a[1] + 1\nend", 2, "nothing uses this value; write `return` before it"))
     return are_refused(cases) && are_read(["f(a) = let b = a\n    return b\nend", "f(a) = @inbounds begin\n    return a[1]\nend", "f(a) = let b = a\n    g(b)\nend"])
 end
 
@@ -908,7 +945,7 @@ function test_reader_refuses_a_bad_block_value()
     return are_refused([
         make_refused_return("a ? 1: 2", form), make_refused_return("a ?1 : 2", form), make_refused_return("a?1:2", form), make_refused_return("a ? 1", "the `:` of a `?` is missing"),
         make_refused_body("return a ? 1 :", 3, "a value is missing"), make_refused_return("f(a, [b = 1])", value), make_refused_return("[b = 1]", value), make_refused_return("a[b = 1]", value), make_refused_return("(c = d = 1,)", value),
-        make_refused_return("f((b = 1))", value), make_refused_return("f(a, (b = 1))", value), make_refused_return("f((a.b = 1), 2)", value), make_refused_return("((b = 1), 2)", value), make_refused_return("((b = 1),)", value),
+        make_refused_return("f((b = 1))", value), make_refused_return("f(a, (b = 1))", value), make_refused_return("f((a.b = 1), 2)", value), make_refused_return("((b = 1), 2)", value), make_refused_return("(b = 1), 2", value), make_refused_return("2, (b = 1)", value), make_refused_return("f(() -> return (b = 1), 2)", value), make_refused_return("((b = 1),)", value),
         make_refused_return("[(b = 1), 2]", value), make_refused_return("Int[(b = 1)]", value), make_refused_return("a[(b = 1)]", value), make_refused_return("f((g(x) = x))", value), make_refused_return("+((b = 1), 2)", value),
         make_refused_return("a ? return 1 : 2", "the `:` of a `?` is missing"),
         make_refused_body("return begin\n return 1\nend", 2, path), make_refused_return("a ? (return 1) : (return 2)", path), make_refused_body("x = if a\n error(a)\nelse\n return 2\nend\nreturn x", 2, path),
@@ -927,7 +964,7 @@ end
 function test_reader_refuses_a_bad_operator()
     return are_refused([
         make_refused_return("a // 2", "the operators are"), make_refused_return("a \\ 2", "the operators are"),
-        make_refused_return("in(a)", "two values"), make_refused_return("a'", "the operators are"),
+        make_refused_return("in(a, a, a)", "two values"), make_refused_return("in()", "two values"), make_refused_return("a'", "the operators are"),
         make_refused_return("+a", "two values"), make_refused_return("==(a, a, a)", "two values"), make_refused_return("==()", "two values"),
         make_refused_return("*(a)", "two values"),
         make_refused_return("1 < a .< 3", "not in the language"), make_refused_return("1 .< a < 3", "not in the language"), make_refused_return("1 < a >: Int", "not in the language"),
@@ -957,7 +994,8 @@ function test_reader_refuses_a_call_of_the_language_with_a_wrong_count_of_values
         make_refused_return("Ptr{UInt8}()", "`Ptr{UInt8}` needs 1 value"), make_refused_return("Ptr{UInt8}(a, a)", "`Ptr{UInt8}` needs 1 value"),
         make_refused_return("Ptr{UInt8}(a; b = 1)", "`Ptr{UInt8}` takes no keyword"),
         make_refused_return("objectid()", "`objectid` needs 1 value"), make_refused_return("objectid(a, b)", "`objectid` needs 1 value"),
-        make_refused_return("eachindex()", "`eachindex` needs a value"), make_refused_return("enumerate()", "`enumerate` needs a value"), make_refused_return("ismutable()", "`ismutable` needs 1 value"), make_refused_return("isbits(a, b)", "`isbits` needs 1 value"),
+        make_refused_return("eachindex()", "`eachindex` needs a value"), make_refused_return("enumerate()", "`enumerate` needs a value"), make_refused_return("zip()", "`zip` needs a value"),
+        make_refused_return("ismutable()", "`ismutable` needs 1 value"), make_refused_return("isbits(a, b)", "`isbits` needs 1 value"),
         make_refused_body("GC.gc(true, true)\nreturn 1", 2, "`GC.gc` needs 0 or 1 values")])
 end
 
@@ -1016,17 +1054,17 @@ function test_reader_refuses_a_bad_form_of_a_value()
         make_refused_return("f{}(a)", ""), make_refused_return("true(1)", "write `*`"), make_refused_return("2true", "write `*`"),
         make_refused_return("0true", "write `*`"),
         make_refused_return("1.5false", "write `*`"), make_refused_return("(5)(a)", "write `*`"),
-        make_refused_return("[a b]", ""), make_refused_return("[x for x]", ""),
+        make_refused_return("[a;; b]", ""), make_refused_return("[x for x]", ""),
         make_refused_return("a[begin]", "`1` for `begin`"),
         make_refused_return("a[1, b = 2]", ""),
         make_refused_return("Vector{Int}(a)", ""), make_refused_return("Cvoid", "a type is"),
         make_refused_return(":true", "a symbol has the form"), make_refused_return(":==", "a value is missing before `:=`"), make_refused_return(":(end)", "a value is missing before `end`"),
-        make_refused_return(":≤", "a symbol has the form"), make_refused_return(":(≤)", "a symbol has the form"), make_refused_return(":->", "a symbol has the form"),
+        make_refused_return(":≤", "a symbol has the form"), make_refused_return(":(≤)", "a symbol has the form"), make_refused_return(":1", "a symbol has the form"),
         make_refused_return("-:+a", "write `*`"), make_refused_return("getfield(a, :end)", "the name of a field is no keyword"), make_refused_return("getfield(a, :(===))", "the name of a field is no keyword"),
         make_refused_return("≤(a, 1)", "stand only between two values"), make_refused_return("f(≥, a)", "stand only between two values"), make_refused_return("≠", "stand only between two values"),
         make_refused_body("return a ≤", 3, "a value is missing before `end`"), make_refused_return("a ≤= 1", ""),
-        make_refused_return(":(=)", "a symbol has the form"),
-        make_refused_return(":(.=)", "a symbol has the form"), make_refused_return(":(::)", "a symbol has the form")])
+        make_refused_return(":(.=)", "a symbol has the form"), make_refused_return(":(||=)", "a symbol has the form"), make_refused_return(":(?)", "a symbol has the form"),
+        make_refused_return("getfield(a, :(=))", "the name of a field is no keyword")])
 end
 
 # In the braces of an array, `undef` stands only as the first value, with a count of elements behind it.
@@ -1034,6 +1072,13 @@ function test_reader_refuses_a_bad_form_of_an_array_with_undef()
     form = "write `Vector{T}(undef, count)`"
     return are_refused([
         make_refused_return("Vector{Int}(undef)", form), make_refused_return("Vector{Int}(a, undef)", form), make_refused_return("Vector{Int}(undef, a, a)", form)])
+end
+
+# The run process has no call of the type of an array, so a type that only the run knows can not stand in the braces of a new array.
+function test_reader_refuses_a_new_array_with_a_type_of_the_run()
+    form = "a value in the braces of a new array is not in the language yet"
+    return are_refused([
+        make_refused_return("Vector{typeof(a)}(undef, 1)", form), make_refused_return("Vector{Vector{typeof(a)}}(undef, 1)", form), make_refused_return("Vector{a}(undef, 1)", form)])
 end
 
 # A letter with a number is a byte or a character that a text can hold, and a text in three quotes holds no value.
@@ -1097,8 +1142,26 @@ function test_reader_refuses_a_bad_hasmethod()
     form = "write `hasmethod(f, Tuple{T...})`"
     return are_refused([
         make_refused_return("hasmethod(f)", form), make_refused_return("hasmethod(f, Int)", form),
-        make_refused_return("hasmethod(a, Tuple{Int})", "a function as a value"), make_refused_return("hasmethod(f, Tuple{typeof(1)})", form),
-        make_refused_return("hasmethod(f, Tuple{typeof(a.b)})", form), make_refused_return("hasmethod(f, Tuple{1})", "a type is")])
+        make_refused_return("hasmethod(a, Tuple{<:Int})", form), make_refused_return("hasmethod(f, Tuple{Int}, (:size,), 1)", form),
+        make_refused_return("hasmethod(f, Tuple{Int}; size = 1)", form), make_refused_return("hasmethod(f, Tuple{1})", "a type is")])
+end
+
+function test_reader_refuses_a_bad_question_about_values_or_a_signature()
+    values = "write `applicable(f, values...)`"
+    signature = "write `which(f, Tuple{T...})`"
+    return are_refused([
+        make_refused_return("applicable()", values), make_refused_return("applicable(f; size = 1)", "`applicable` takes no keyword"), make_refused_return("which(f, Int)", signature),
+        make_refused_return("which(a, Tuple{Int})", signature), make_refused_return("which(f, Tuple{Int}, 1)", signature), make_refused_return("which(f, Tuple{<:Int})", signature)])
+end
+
+# The function of a question and its types can be values that only the run knows.
+function test_reader_takes_a_question_about_a_function_value()
+    return find_wrong_form([
+        ExpectedText("hasmethod(a, Tuple{Int})", "hasmethod(a, Tuple{Int})"), ExpectedText("hasmethod(f, Tuple{typeof(a.b)})", "hasmethod(f, Tuple{typeof(a.b)})"),
+        ExpectedText("hasmethod( +, Tuple{ Int,a } )", "hasmethod(+, Tuple{Int, a})"), ExpectedText("hasmethod(f, Tuple{Type{a}})", "hasmethod(f, Tuple{Type{a}})"),
+        ExpectedText("hasmethod(a, Tuple{}, (:size,))", "hasmethod(a, Tuple{}, (:size,))"), ExpectedText("applicable(a, 1, f(2))", "applicable(a, 1, f(2))"),
+        ExpectedText("which(f, Tuple{typeof(a),Int}).sig", "which(f, Tuple{typeof(a), Int}).sig")],
+        "function g(a)\n return ", "\nend", "function g(a)\n    return ", "\nend\n") == ""
 end
 
 # The type of a function stands at each place of a type, and it is one name there.
@@ -1118,9 +1181,10 @@ function test_reader_gives_the_slot_of_a_method_that_selects_by_a_function()
 end
 
 function test_reader_refuses_a_bad_type_of_a_function()
-    form = "`typeof` of a variable is a type only in the braces of `new`"
+    form = "`typeof` of a variable is a type only in the braces of a call"
     return are_refused([
         make_refused_return("a::typeof(a)", form), make_refused_return("Union{Int,typeof(b)}[]", form), make_refused_return("a::typeof(1)", "a type is"),
+        make_refused_return("Array{typeof(a),1}(undef, 1)", "of the types of the language, only `Vector` takes `typeof` of a variable in its braces"),
         make_refused_return("a::typeof(f, f)", "a type is"), make_refused_return("a::typeof(Box{Int})", "a type is"), make_refused_return("a::f(1)", "a type is"),
         RefusedText("function f(a::typeof(1))\n return a\nend", 1, "a type is"), RefusedText("function f(a::T, b::typeof(T)) where {T}\n return a\nend", 1, "T is a type parameter, and `typeof(T)` as a type names a function"),
         RefusedText("function (a::typeof(g))(b)\n return b\nend", 1, "a method of the call of a value needs a struct or an abstract type of the program"),
@@ -1156,7 +1220,7 @@ function test_reader_takes_a_joined_list()
     assignment = "write an assignment that gives its value here as"
     return are_read(wrap_each_in_function(["return [a; b]", "return Int[a; b; a]", "return Vector{Int}[a;]", "return [a\n b\n]", "return [a; b...]", "return [[a; b]; [a, b]]", "return f([a; b]; c = [b; a])",
                                            "x = [f(a) do y\n return y\n end; b]\nreturn x[a; b]"])) &&
-        are_refused([make_refused_return("[a;; b]", form), make_refused_return("[a b; b a]", form), make_refused_return("[a, b; a]", form), make_refused_return("[a; b, a]", form), make_refused_return("[a; x for x in b]", form),
+        are_refused([make_refused_return("[a;; b]", form), make_refused_return("[a, b; a]", form), make_refused_return("[a; b, a]", form), make_refused_return("[a; x for x in b]", form),
                      make_refused_return("[;]", "a value is missing before `;`"), make_refused_return("[a; b = 1]", assignment), make_refused_return("Int[b = 1; a]", assignment),
                      make_refused_return("promote_type()", "`promote_type` needs a type")])
 end
@@ -1177,6 +1241,26 @@ function test_reader_takes_a_call_with_a_dot()
                      make_refused_body("(a, b) .= 1", 2, place), make_refused_body("a + b .= 1", 2, place), make_refused_body("1 .+= a", 2, place), make_refused_body("a .&&= b", 2, "this is not in the language"),
                      RefusedText("Base.broadcasted(f, x::Box) = x", 1, "`broadcasted` of Julia takes no method of a program here"),
                      RefusedText("Base.BroadcastStyle(::Type{Box}) = 1", 1, "`BroadcastStyle` of Julia takes no method of a program here")])
+end
+
+# `[a b; c d]` is a matrix. A space divides two values of a row, and a `;` or a new line divides two rows. A sign directly before a value starts this value, as in `[a -1]`.
+function test_reader_takes_the_rows_of_a_matrix()
+    form = "this is not in the language"
+    rows = "`...` can stand in `[a b]` only when the matrix has one row"
+    assignment = "write an assignment that gives its value here as"
+    return are_read(wrap_each_in_function(["return [a b]", "return [a b; b a]", "return [a b\n b a\n]", "return Int[a b; b a]", "return Vector{Int}[a b]", "return [a; b a]", "return [a... b -1]", "return [a -1; a - 1 b]",
+                                           "return f([a b]; c = [[a b] [b; a]])", "return a[a[end 1]]", "return [f(a) do y\n return y\n end b]"])) &&
+        are_refused([make_refused_return("[a b;]", "a matrix with one row needs no `;` behind the row"), make_refused_return("[a b;; b a]", form), make_refused_return("[a b, a]", form), make_refused_return("[a, b a]", form),
+                     make_refused_return("[a b for x in b]", form), make_refused_return("[a b...; b a]", rows), make_refused_return("[a b = 1]", assignment), make_refused_return("[a\"b\"]", form),
+                     make_refused_return("a[1 end]", "`end` is a place only in an index"), make_refused_return("a[end; 1]", "`end` is a place only in an index")])
+end
+
+# A `,` between the first two loops of a list makes a matrix.
+function test_reader_takes_a_list_with_two_loops()
+    return are_read(wrap_each_in_function(["return [x + y for x in a, y in b]", "return Int[x for x in a, (y, _) in b if x > y]", "return [x for x in a, y in b for z in x:y]", "return [z for x in a, y in b, z in a if x > z]"])) &&
+        are_refused([make_refused_return("[x for x in a, y in b, z in a]", "makes an array with three dimensions"), make_refused_return("[x for x in a for y in b, z in a]", "can stand only behind the first `for`"),
+                     make_refused_return("sum(x for x in a, y in b)", "a `,` between two loops needs a list in brackets"), make_refused_return("[x for x in a, y in x]", "the values behind a `,` come before the first element"),
+                     make_refused_return("[x for x in a, x in b]", "two loops with a `,` between them have the same variable")])
 end
 
 function test_reader_takes_numbers_and_operators()
@@ -1203,7 +1287,6 @@ function test_reader_refuses_an_operator_as_a_value_at_another_place()
         make_refused_body("x = f(; +)\nreturn 1", 2, "write a keyword of a call as"),
         make_refused_body("x = (; +)\nreturn 1", 2, name), make_refused_body("(+, x) = (1, 2)\nreturn 1", 2, name),
         make_refused_body("x = (-, a) -> a\nreturn 1", 2, name),
-        make_refused_body("x = hasmethod(+, Tuple{Int})\nreturn 1", 2, "a function as a value"),
         RefusedText("function g(+)\n return 1\nend", 1, name), RefusedText("const ADD = +", 1, "write a constant as"),
         RefusedText("const SAME = ===", 1, "write a constant as")])
 end
@@ -1392,7 +1475,7 @@ function test_reader_prints_each_type_in_one_form()
         ExpectedText("Type{Union{Int,Nothing}}", "Type{Union{Nothing,Int}}"), ExpectedText("Box{Cint, Val{ :a }}", "Box{Int32,Val{:a}}"),
         ExpectedText("Vector{Val{0_1}}", "Vector{Val{1}}"), ExpectedText("Val{Symbol(\"dark\")}", "Val{:dark}"), ExpectedText("Val{ Symbol( \"a+b\" ) }", "Val{Symbol(\"a+b\")}"),
         ExpectedText("Val{Symbol(\"end\")}", "Val{:end}"), ExpectedText("Val{Symbol(\"==\")}", "Val{:(==)}"), ExpectedText("Val{:+}", "Val{:+}"),
-        ExpectedText("Val{Symbol(\"true\")}", "Val{Symbol(\"true\")}"), ExpectedText("Val{Symbol(\"->\")}", "Val{Symbol(\"->\")}"), ExpectedText("Union{Box{Int},Box{Int, <:Any}}", "Box{Int}")],
+        ExpectedText("Val{Symbol(\"true\")}", "Val{Symbol(\"true\")}"), ExpectedText("Val{Symbol(\"->\")}", "Val{:->}"), ExpectedText("Union{Box{Int},Box{Int, <:Any}}", "Box{Int}")],
         "function f(x::", ")\n return x\nend", "function f(x::", ")\n    return x\nend\n") == ""
 end
 
@@ -1415,8 +1498,38 @@ function test_reader_refuses_a_bad_form_of_type_parameters()
         RefusedText("function f(x::S) where {S<:T, T}\n return x\nend", 1, "the limit of S can name only the type parameters before it, and not T"),
         RefusedText("function f(x::T) where {T<:Vector{T}}\n return x\nend", 1,
                     "the limit of T can name only the type parameters before it, and not T"),
-        RefusedText("function f(x::Vector{T} where {T})\n return x\nend", 1, "a type has no `where` of its own"),
-        RefusedText("const Boxes = Vector{Box{T}} where {T}", 1, "a type has no `where` of its own")])
+        RefusedText("const Boxes = Vector{Box{T}} where {T}", 1, "the `where` of a type takes only"),
+        RefusedText("const Boxes = Pair{T,T} where {T}", 1, "the `where` of a type takes only"),
+        RefusedText("const Boxes = Tuple{T,Vector{T}} where {T}", 1, "the `where` of a type takes only"),
+        RefusedText("const Boxes = Tuple{Vararg{T}} where {T}", 1, "the `where` of a type takes only"),
+        RefusedText("const Boxes = Tuple{Vector{Box{T}}} where {T}", 1, "the `where` of a type takes only"),
+        RefusedText("const Boxes = Pair{S,T} where {T, S<:Vector{T}}", 1, "the `where` of a type takes only"),
+        RefusedText("const Boxes = Vector{Int} where {T}", 1, "the `where` of a type takes only"),
+        RefusedText("const Boxes = Union{Int,T} where {T}", 1, "the `where` of a type takes only"),
+        RefusedText("const Boxes = Int where {T}", 1, "the `where` of a type takes only")])
+end
+
+# A type with a `where` gets the limits of its type parameters into its braces.
+function test_reader_opens_the_type_parameters_of_a_type()
+    return find_wrong_form([
+        ExpectedText("Vector{T} where {T<:Item}", "Vector{<:Item}"), ExpectedText("Vector{T} where T", "Vector"), ExpectedText("Pair{Int,T} where {T}", "Pair{Int}"),
+        ExpectedText("Pair{T,S} where {T<:Item, S}", "Pair{<:Item}"), ExpectedText("Pair{T,S} where {S<:Item} where {T}", "Pair{<:Any,<:Item}"),
+        ExpectedText("Tuple{T,Int} where {T<:Item}", "Tuple{Item,Int}"), ExpectedText("Tuple{Vector{T},S} where {T<:Item, S}", "Tuple{Vector{<:Item},Any}")],
+        "function f(x::", ")\n return x\nend", "function f(x::", ")\n    return x\nend\n") == ""
+end
+
+# As in Julia, the `where` belongs to the type of `x::Type`, to each side of a comparison, and to the whole value with the operators before it and with its factors.
+function test_reader_gives_the_where_of_a_type_the_place_of_julia()
+    return find_wrong_form([
+        ExpectedText("x::Vector{T} where {T<:Item}", "x::Vector{<:Item}"), ExpectedText("g(x)::Vector{T} where {T}", "g(x)::Vector"),
+        ExpectedText("x == Vector{T} where {T<:Item}", "x == Vector{<:Item}"), ExpectedText("g(Vector{T} where {T<:Item}, x)", "g(Vector{<:Item}, x)"),
+        ExpectedText("(Vector{T} where T)", "Vector")],
+        "function f(x)\n return ", "\nend", "function f(x)\n    return ", "\nend\n") == "" &&
+        are_refused([
+            RefusedText("function f(x)\n return -Vector{T} where {T}\nend", 2, "only a method has a `where`"),
+            RefusedText("function f(x)\n return 2Vector{T} where {T}\nend", 2, "only a method has a `where`"),
+            RefusedText("function f(x)\n return x^Vector{T} where {T}\nend", 2, "only a method has a `where`"),
+            RefusedText("function f(x)\n return Vector{T} where {T} -> 1\nend", 2, "the `where` of a type takes only")])
 end
 
 function test_reader_refuses_a_union_with_a_type_parameter_as_a_limit()
@@ -1594,7 +1707,7 @@ function test_reader_refuses_a_bad_place_of_a_value_that_is_taken_apart()
     part = "each part of a tuple goes to"
     dots = "write a list in a tuple with a `,`"
     cases = [
-        ExpectedText("(x, y), z = f(a)", part), ExpectedText("x, 1 = f(a)", part), ExpectedText("() = f(a)", "only a variable, a field or an element"),
+        ExpectedText("(x, 1), z = f(a)", "a tuple in the places before a `=` needs a name in each place"), ExpectedText("x, 1 = f(a)", part), ExpectedText("() = f(a)", "only a variable, a field or an element"),
         ExpectedText("x, rest... = f(a)", "`...` before the `=` is not in the language yet"), ExpectedText("(; x, y) = f(a)", "only a variable, a field or an element"),
         ExpectedText("x = (f(a)...)", dots), ExpectedText("x = f(a)...", dots),
         ExpectedText("Cint, x = f(a)", "`Cint` is a type of the language, so it can not be a variable"),
@@ -1623,7 +1736,7 @@ end
 
 function test_reader_refuses_a_bad_head_of_a_loop_with_a_tuple()
     cases = RefusedText[]
-    for head in ["(x, y.z)", "(x, 1)", "()", "(x, (y, z))", "(x::Int, y)"]
+    for head in ["(x, y.z)", "(x, 1)", "()", "(x, (y, 1))", "(x::Int, y)"]
         push!(cases, make_refused_body(combine_texts(["for ", head, " in f(a)\nend\nreturn 1"]), 2, "write a loop as"))
     end
     return are_refused(cases)
@@ -1633,7 +1746,7 @@ function test_reader_refuses_a_bad_tuple_as_an_argument()
     write = "write each argument as"
     named = "two arguments with the name x"
     return are_refused([
-        make_refused_return("((x, 1),) -> x", write), make_refused_return("((x, (y, z)),) -> x", write),
+        make_refused_return("((x, 1),) -> x", write), make_refused_return("((x, (y, 1)),) -> x", write),
         make_refused_return("((x::Int, y),) -> x", write), make_refused_return("(() , y) -> y", write),
         make_refused_return("((x, x),) -> x", named), make_refused_return("((x, y), x) -> x", named),
         RefusedText("function f((x, y))\n return x\nend", 1, write)])
@@ -2224,7 +2337,7 @@ function test_reader_refuses_a_precompile_with_a_value_as_a_type()
     return are_refused([
         RefusedText("precompile(peek, (1,))", 1, "`1`: "), RefusedText("precompile(peek, (Int, x + 1))", 1, "`x + 1`: "), RefusedText("precompile(peek, (typeof(Cell{Int}),))", 1, "`typeof(Cell{Int})`: "),
         RefusedText("precompile(peek, (start(),))", 1, "`start()`: "), RefusedText("precompile(peek, (typeof(),))", 1, "`typeof()`: "), RefusedText("precompile(peek, (length(peek),))", 1, "`length(peek)`: "),
-        RefusedText("precompile(peek, (Cell{T} where {T},))", 1, "")])
+        RefusedText("precompile(peek, (Cell{Box{T}} where {T},))", 1, "")])
 end
 
 # The language has the code of such a function, so no program needs a line for it.
@@ -2325,6 +2438,26 @@ end
 
 function test_reader_takes_a_space_or_a_type_after_a_bracket()
     return are_read(["function f(x)\n if ==(x, 1) g(x)\n end\n return +(x, 1)::Int\nend", "const (LIMIT) = 1"])
+end
+
+# A `\` stands for itself in a pattern, and a `$` has no value behind it. The names in it are no names of the program.
+function test_reader_takes_a_pattern_as_a_value()
+    return are_read(["const WORD = r\"\\w+\"", "f(a) = match(r\"[a-z]+\"i, a)", "f(a) = replace(a, r\"(b)\" => s\"\\1\", r\"\\\"\\\\\"m => \"\")", "f(a) = r\"\$(\".pattern", "f(r, s) = r + s",
+                     "f(a) = \"\$(r\"a\"i)\"", "f(a) = [r\"a\", r\"b\"][1]", "f(a::Regex = r\"\") = a"])
+end
+
+function test_reader_refuses_a_pattern_that_it_can_not_keep()
+    return are_refused([
+        make_refused_return("r\"\"\"a\"\"\"", PATTERN_FORM),
+        make_refused_return("s\"\"\"a\"\"\"", PATTERN_FORM),
+        make_refused_return("r\"a\nb\"", PATTERN_FORM),
+        make_refused_return("r\"a\"I", PATTERN_FLAGS_FORM),
+        make_refused_return("r\"a\"i2", PATTERN_FLAGS_FORM),
+        make_refused_return("s\"a\"i", CHANGE_FLAGS_FORM),
+        make_refused_return("raw\"a\"", NOT_IN_LANGUAGE),
+        make_refused_return("Base.r\"a\"", NOT_IN_LANGUAGE),
+        make_refused_return("r_str(\"a\", \"\")", "write a pattern as `r\"[a-z]+\"i`"),
+        make_refused_return("s_str(\"a\")", "write the text of a change as `s\"\\1\"`")])
 end
 
 # A definition keeps its comments

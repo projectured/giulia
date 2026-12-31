@@ -50,6 +50,8 @@ compiler/OwnProperty.gl
 compiler/OpenProperty.gl
 compiler/TypeQuestion.gl
 compiler/TypeCall.gl
+compiler/MethodQuestion.gl
+compiler/Signature.gl
 compiler/Stop.gl
 compiler/CFunction.gl
 compiler/CMemory.gl
@@ -58,6 +60,7 @@ compiler/PlacedValue.gl
 compiler/BlockValue.gl
 compiler/DottedCall.gl
 compiler/Command.gl
+compiler/PatternLiteral.gl
 compiler/Description.gl
 compiler/SelectionCode.gl
 compiler/MadeType.gl

@@ -119,7 +119,7 @@ end
 function is_wrong_type(program::Program, type::Int)
     names = program.names
     if is_plain_or_address(names, type) || is_union_type(names, type) || is_array_type(names, type) || get_type_name(names, type) == NAME_ABSTRACT_ARRAY ||
-       is_open_tuple_type(names, type)
+       is_open_tuple_type(names, type) || is_type_of_type(names, type) || is_signature_type(names, type)
         return false
     end
     return !is_layout_valid(ask_layout(program, type))
@@ -179,7 +179,7 @@ function compute_description(program::Program, slot::Int)
     elseif is_open_tuple_type(names, type)
         kind = DESCRIPTION_REPEATED
         llvm_type = "{}"
-    elseif is_abstract_type(program, type) || is_wrong_type(program, type)
+    elseif is_type_of_type(names, type) || is_signature_type(names, type) || is_abstract_type(program, type) || is_wrong_type(program, type)
         kind = DESCRIPTION_ABSTRACT
         llvm_type = "{}"
     elseif is_plain_or_address(names, type)
@@ -246,6 +246,8 @@ function compute_description(program::Program, slot::Int)
         if length(calls) > 0 || is_function_type(names, type)
             calls_place = 8 * (start + length(julia))
             add_calls!(names, calls, slots, julia)
+            push!(slots, get_question_block(names, type))
+            push!(julia, combine_texts(["\$", make_number_text(length(slots) - 1)]))
         end
     end
     if has_described_braces(program, type)
@@ -288,6 +290,8 @@ end
 function list_described_supertypes(program::Program, type::Int)
     if type == NAME_TYPE_TYPE
         return Int[]                    # the list of `Type` has the types whose values are types
+    elseif is_type_of_type(program.names, type)
+        return [NAME_TYPE_TYPE]         # as in Julia, `Type{Label}` is not below `DataType`
     end
     has_open_part = type != NAME_ANY && !is_union_type(program.names, type) && leaves_part_open(program, type)
     supertypes = Int[]
@@ -331,7 +335,7 @@ function has_described_braces(program::Program, type::Int)
     names = program.names
     if get_type_name(names, type) == NAME_VECTOR
         return !is_vector_type(names, type)
-    elseif get_type_name(names, type) == NAME_ABSTRACT_ARRAY || get_type_name(names, type) == NAME_ARRAY
+    elseif get_type_name(names, type) == NAME_ABSTRACT_ARRAY || get_type_name(names, type) == NAME_ARRAY || is_type_of_type(names, type)
         return true
     end
     return is_own_type(names, type) && !is_union_type(names, type) && !is_function_type(names, type) && takes_type_parts(program, get_type_name(names, type))
@@ -453,7 +457,7 @@ function count_entry_values(names::TextTable, call::Int)
 end
 
 # Add the list of calls of a type to the words at the end of its description, and the slot of each entry to `slots`. The count of a call is that of its values
-# without the called one.
+# without the called one. The caller adds the slot of the block that answers the questions about these calls (`MethodQuestion.gl`).
 function add_calls!(names::TextTable, calls::Vector{Int}, slots::Vector{Int}, words::Vector{String})
     push!(words, make_number_text(length(calls)))
     for call in calls
@@ -471,29 +475,38 @@ function list_call_counts(program::Program, name::Int, first::Vector{Int})
         for count in 1:2
             operation = find_open_operation(name, count)
             if operation != 0 || name == NAME_HASH || count == 2 && is_fixed_operator(name)
-                push!(counts, count)
+                add_call_count!(counts, count)
             end
         end
     end
     # The methods of `write`, `show`, `print` and `showerror` that the language has.
     for method in list_language_methods(program.names, name)
-        count = length(get_slot_types(program.names, method))
-        if !has_number(counts, count)
-            push!(counts, count)
-        end
+        add_call_count!(counts, length(get_slot_types(program.names, method)))
     end
     for method in ask_methods(program, name)
         # The type of the called value does not say whether a method such as `(box::Box{T})(other::T)` takes the values, so its count is always there.
         types = find_widest_types(program, method)
         if length(types) >= length(first) && fits_types(program, first, copy_first_types(types, length(first)))
             for count in count_required_arguments(program.names, ask_tree(program, method)):count_fixed_arguments(program.names, types)
-                if !has_number(counts, count)
-                    push!(counts, count)
-                end
+                add_call_count!(counts, count)
             end
         end
     end
     return counts
+end
+
+# Add a count to a list in the order of the counts, one time. The list does not depend on the order of the methods, which follows their names, and in a store these are random numbers.
+function add_call_count!(counts::Vector{Int}, count::Int)
+    if has_number(counts, count)
+        return
+    end
+    push!(counts, count)
+    place = length(counts)
+    while place > 1 && counts[place - 1] > count
+        counts[place] = counts[place - 1]
+        place = place - 1
+    end
+    counts[place] = count
 end
 
 # The words of the part of a description for the print and for `objectid`, each a constant of LLVM without its type: the kind of a value, the
@@ -511,6 +524,14 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int})
     end
     if kind == VALUE_ARRAY
         push!(part, add_type_slot!(names, slots, get_element_type(names, type)))
+    elseif is_signature_type(names, type)
+        # No tuple has this type, so its parts have no place.
+        parts = list_tuple_types(names, type)
+        push!(part, make_number_text(length(parts)))
+        for inner in parts
+            push!(part, "0")
+            push!(part, add_type_slot!(names, slots, inner))
+        end
     elseif kind == VALUE_STRUCT || kind == VALUE_PRIMITIVE || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE
         layout = ask_layout(program, type)
         count = count_shown_fields(type, count_closure_fields(names, layout))
@@ -628,8 +649,8 @@ function compute_object_seed(program::Program, type::Int)
         return "\$0"
     elseif is_fixed_in_julia(type)
         return "1"
-    elseif is_vector_type(program.names, type) || is_union_type(program.names, type) || is_abstract_type(program, type) ||
-           ask_layout(program, type).is_mutable
+    elseif is_vector_type(program.names, type) || is_union_type(program.names, type) || is_type_of_type(program.names, type) || is_signature_type(program.names, type) ||
+           is_abstract_type(program, type) || ask_layout(program, type).is_mutable
         return "0"
     end
     return "\$0"
@@ -656,7 +677,7 @@ function get_value_kind(program::Program, type::Int)
         return VALUE_POINTER
     elseif is_vector_type(program.names, type)
         return VALUE_ARRAY
-    elseif is_open_type(program, type) || is_wrong_type(program, type)
+    elseif is_type_of_type(program.names, type) || is_open_type(program, type) || is_wrong_type(program, type)
         return VALUE_OPEN
     elseif is_function_type(program.names, type)
         return VALUE_FUNCTION
@@ -752,6 +773,8 @@ function get_call_head(program::Program, slot::Int)
     name = get_number!(names, head)
     if is_plain_type(name) || is_vector_type(names, name) || has_braces(names, name) && find_byte(head, UNKNOWN_TYPE_START) == 0
         return get_julia_type_name(program, name)        # `Int64()` and `Box{Int64}(::String)`
+    elseif is_open_parse_name(name)
+        return get_text_part(head, ncodeunits("Base.") + 1, ncodeunits(head))
     end
     return head
 end
@@ -969,14 +992,20 @@ function is_bits_type(checker::FunctionChecker, type::Int)::Bool
     return true
 end
 
-# Whether a value of a type is a pointer or has one inside.
-function has_pointer(program::Program, type::Int)
-    if is_pointer_type(program, type)
+# Whether a value of a type is a pointer or has one inside. The type can name a closure of the method that the checker checks, and only the checker knows the
+# variables of this closure.
+function has_pointer(checker::FunctionChecker, type::Int)::Bool
+    if is_pointer_type(checker.program, type)
         return true
+    elseif is_plain_or_address(checker.program.names, type)
+        return false
     end
-    places = String[]
-    add_places!(program, places, type, "", "")
-    return length(places) > 0
+    for field_type in get_layout!(checker, type).field_types
+        if has_pointer(checker, field_type)
+            return true
+        end
+    end
+    return false
 end
 
 # Add the place and the size of each part of the fields of a struct that can not change, where a part is a number, a `Bool` or an address of C.

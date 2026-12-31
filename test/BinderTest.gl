@@ -156,6 +156,31 @@ function test_binder_refuses_a_definition_whose_text_gives_another_tree()
     return true
 end
 
+# The brackets of a joined list call functions of the language, whose names have no number. So the text that the store keeps gives the same tree when a program or the library has the methods.
+function test_binder_keeps_the_brackets_of_a_joined_list()
+    bound = make_bound_program(make_program())
+    text = "function f(a::Vector{Int}, b::Int)\n    lists = (a, a)\n    return ([a; b], Int[a; b], [a; lists...], [a;], vcat(a, b), reduce(vcat, lists))\nend"
+    methods = "function Base.vcat(first::A, others...) where {A}\n    return first\nend\n\nfunction Base.typed_vcat(::Type{T}, first::A, others...) where {T, A}\n    return T[]\nend"
+    reduced = "function reduce(join, lists::A) where {A}\n    return join(lists...)\nend"
+    if edit_text!(bound, combine_texts([methods, "\n\n", reduced, "\n\n", text]), false) != ""
+        return false
+    end
+    kept = load_thing!(bound, load_thing!(bound, find_things(bound, "f")[1]).members[1])
+    return find_part(kept.content, "return ([a; b], Int[a; b], [a; lists...], [a;], vcat(a, b), ", 1) > 0
+end
+
+function test_binder_keeps_the_brackets_of_a_matrix()
+    bound = make_bound_program(make_program())
+    text = "function f(a::Int, b::Int)\n    return ([a b; b a], Int[a b], [x + y for x in 1:a, y in 1:b])\nend"
+    methods = "function Base._join_rows(counts::C, values::P) where {C<:Tuple, P<:Tuple}\n    return 1\nend\n\nfunction Base._join_typed_rows(::Type{T}, counts::C, values::P) where {T, C<:Tuple, P<:Tuple}\n    return 2\nend"
+    shapes = "function Base._find_rule_shape(rows::A, columns::B) where {A, B}\n    return 3\nend\n\nfunction Base._shape_rule_items(items::Vector{T}, size::Int) where {T}\n    return items\nend"
+    if edit_text!(bound, combine_texts([methods, "\n\n", shapes, "\n\n", text]), false) != ""
+        return false
+    end
+    kept = load_thing!(bound, load_thing!(bound, find_things(bound, "f")[1]).members[1])
+    return find_part(kept.content, "return ([a b; b a], Int[a b], [x + y for x in 1:a, y in 1:b])", 1) > 0
+end
+
 function make_text_of_two_functions(number::String)
     return combine_texts(["# group main.gl\n\nfunction g(x::Int)\n    return x\nend\n\nfunction f(x::Int)\n    return g(x) + ", number, "\nend"])
 end

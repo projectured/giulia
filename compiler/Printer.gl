@@ -726,7 +726,7 @@ function print_short_function!(printer::Printer, node::Node, rest::Int)
     print_function_name!(printer, node)
     print_signature_rest!(printer, node, 2)
     statement = node.children[3].children[1]
-    if statement.kind == NODE_RETURN && find_note(printer, statement, NOTE_MARK) == ""
+    if statement.kind == NODE_RETURN && !gives_assignment(statement) && find_note(printer, statement, NOTE_MARK) == ""
         print_assigned_value!(printer, statement.children[1], rest)
     else
         print!(printer, " = ")
@@ -910,7 +910,7 @@ function print_function_name!(printer::Printer, node::Node)
         print!(printer, combine_texts([get_method_name(printer.names, name), "{", join_texts(texts, ","), "}"]))
     elseif node.kind == NODE_FUNCTION && find_made_type(printer.names, node) != 0
         print_name!(printer, find_made_type(printer.names, node))
-    elseif node.kind == NODE_FUNCTION && takes_methods(node.name)
+    elseif node.kind == NODE_FUNCTION && has_base_methods(node.name)
         print!(printer, get_method_name(printer.names, node.name))
     elseif node.name != 0
         print_name!(printer, node.name)
@@ -1168,14 +1168,22 @@ function print_list_rule!(printer::Printer, node::Node, rest::Int)
     value = get_added_element(node.children[2]).children[1]
     print_first_value!(printer, value, ends_with_async(printer, value), 0, "", column)
     part = node.children[2]
+    count = 1
     while part.kind != NODE_ADD
         inner = part.children[2].children[1]
         size = 0
         if inner.kind == NODE_ADD
             size = rest + 1
+        elseif count < node.name
+            size = 1
+        end
+        if count > 1 && count <= node.name
+            print!(printer, ",")
+            part = Node(NODE_LIST, NAME_FOR, [part], part.first, part.last, part.line, 0, 0, 0)
         end
         print_next_value!(printer, part, false, size, " ", column)
         part = inner
+        count = count + 1
     end
     print!(printer, "]")
 end
@@ -1367,6 +1375,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_joined_text!(printer, node)
     elseif node.kind == NODE_COMMAND
         print_command!(printer, node)
+    elseif node.kind == NODE_PATTERN
+        print!(printer, get_text(printer.names, node.name))
     elseif node.kind == NODE_RESTRICTIONS
         print!(printer, "restrictions(")
         print_list!(printer, node.children, 1, rest + 1)
@@ -1412,6 +1422,11 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         else
             print_tested_value!(printer, test, rest)
         end
+    elseif is_row(node)
+        print_row!(printer, node.children, rest)
+    elseif node.kind == NODE_LIST && node.name == NAME_FOR
+        # The loop of a list behind a `,`.
+        print_loop_head!(printer, node.children[1], rest)
     elseif node.kind == NODE_LIST || node.kind == NODE_TUPLE || node.kind == NODE_SPLAT_TUPLE
         print_type_list!(printer, node.children, rest)
     elseif node.kind == NODE_SPLAT
@@ -1448,7 +1463,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_name!(printer, NAME_INVOKE)
         print_call_values!(printer, parts, 1, rest)
     elseif node.kind == NODE_LIST_CALL && node.name != 0 && find_note(printer, node, NOTE_FORM) == ";"
-        print_joined_list!(printer, node, list_given_values(node), rest)
+        print_joined_list!(printer, list_given_values(node), node.name == NAME_JOIN_TYPED_LISTS, rest)
     elseif node.kind == NODE_LIST_CALL && node.name != 0
         if is_method_operator(node.name)
             # `+(pair...)` and `(+)(pair...)` are the same call, and this is its text.
@@ -1559,7 +1574,9 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         print_name!(printer, node.name)
         print_call_values!(printer, node.children, 1, rest)
     elseif find_note(printer, node, NOTE_FORM) == ";"
-        print_joined_list!(printer, node, node.children, rest)
+        print_joined_list!(printer, node.children, node.name == NAME_JOIN_TYPED_LISTS, rest)
+    elseif find_note(printer, node, NOTE_FORM) == ";;"
+        print_joined_list!(printer, list_matrix_rows(node), length(node.children) == 3, rest)
     elseif node.name == NAME_ASSIGN
         print_dotted_assignment!(printer, node, rest)
     elseif node.name == NAME_MINUS && length(node.children) == 1
@@ -1609,10 +1626,55 @@ function print_dot!(printer::Printer, node::Node)
     end
 end
 
-# Print the call of `vcat` or of `typed_vcat` in the form `[a; b]` or `T[a; b]`. A new line can start behind each `;`.
-function print_joined_list!(printer::Printer, node::Node, parts::Vector{Node}, rest::Int)
+# The type before the `[` of `T[a b; c d]`, if it has one, and each row as a `NODE_LIST` with the name `NAME_SEMICOLON`.
+function list_matrix_rows(node::Node)
+    parts = Node[]
+    count = length(node.children)
+    if count == 3
+        push!(parts, node.children[1])
+    end
+    values = node.children[count].children
+    sizes = Int[]
+    for part in node.children[count - 1].children
+        push!(sizes, part.name)
+    end
+    if length(sizes) == 0
+        push!(sizes, length(values))
+    end
+    place = 0
+    for size in sizes
+        items = Node[]
+        for index in 1:size
+            push!(items, values[place + index])
+        end
+        place = place + size
+        push!(parts, Node(NODE_LIST, NAME_SEMICOLON, items, items[1].first, items[size].last, items[1].line, 0, 0, 0))
+    end
+    return parts
+end
+
+function is_row(node::Node)
+    return node.kind == NODE_LIST && node.name == NAME_SEMICOLON
+end
+
+# Print the values of a row with a space between them. A new line there starts another row.
+function print_row!(printer::Printer, values::Vector{Node}, rest::Int)
+    for index in 1:length(values)
+        size = rest
+        if index > 1
+            print!(printer, " ")
+        end
+        if index < length(values)
+            size = 1
+        end
+        print_value!(printer, values[index], ends_with_async(printer, values[index]) || is_operator_value(values[index]), size)
+    end
+end
+
+# Print a list in the form `[a; b]` or `[a b; c d]`, or one of them with a type before the `[`, which is then the first part. A new line can start behind each `;`.
+function print_joined_list!(printer::Printer, parts::Vector{Node}, has_type::Bool, rest::Int)
     first = 1
-    if node.name == NAME_JOIN_TYPED_LISTS
+    if has_type
         first = 2
         print_value!(printer, parts[1], !can_have_suffix(parts[1]), measure_list_start!(printer, parts, 2, rest))
     end
@@ -1627,6 +1689,8 @@ function print_joined_list!(printer::Printer, node::Node, parts::Vector{Node}, r
                 print_next_value!(printer, parts[index], is_enclosed, 1, " ", column)
             end
             print!(printer, ";")
+        elseif index == first && is_row(parts[index])
+            print_first_value!(printer, parts[index], is_enclosed, rest + 1, "", column)
         elseif index == first
             print_first_value!(printer, parts[index], is_enclosed, rest + 2, "", column)
             print!(printer, ";")
@@ -1816,17 +1880,22 @@ end
 function print_short_body!(printer::Printer, statement::Node, rest::Int)
     if statement.kind == NODE_RETURN && find_note(printer, statement, NOTE_MARK) != ""
         print_simple_statement!(printer, statement, rest)
+    elseif gives_assignment(statement)
+        print_enclosed_statement!(printer, statement.children[1], rest)
     elseif statement.kind == NODE_RETURN
         print_value!(printer, statement.children[1], false, rest)
     elseif is_guard(statement)
         print_mark!(printer, statement)
         print_guard!(printer, statement, rest)
-    elseif statement.kind == NODE_ASSIGNMENT
-        print_enclosed_statement!(printer, statement, rest)
     else
         print_mark!(printer, statement)
         print_value!(printer, statement, false, rest)
     end
+end
+
+# Whether a statement returns the value of an assignment.
+function gives_assignment(statement::Node)
+    return statement.kind == NODE_RETURN && length(statement.children) == 1 && statement.children[1].kind == NODE_ASSIGNMENT
 end
 
 # Whether the text of a method is `name(x) = value`, because it was written so. Julia has no such form for a method with a result type and type parameters.
@@ -2304,9 +2373,9 @@ function is_operation(node::Node)
     return get_function_sign(node.name) == node.name || length(node.children) == 2 && node.children[2].kind != NODE_KEYWORD
 end
 
-# Whether a node is the call of a comparison with one value, such as `==(x)`.
+# Whether a node is the call of a comparison or of `in` with one value, such as `==(x)` and `in(items)`.
 function is_test_call(node::Node)
-    return node.kind == NODE_CALL && length(node.children) == 1 && is_comparison_name(node.name)
+    return node.kind == NODE_CALL && length(node.children) == 1 && (is_comparison_name(node.name) || node.name == NAME_IN)
 end
 
 # Whether the text of a value starts with the sign of a comparison, as `==(x)` and `==(x).f`. Directly behind another sign, the two would be one sign.
@@ -2314,7 +2383,7 @@ function starts_with_comparison(node::Node)::Bool
     if node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_VALUE_CALL || node.kind == NODE_LIST_CALL && node.name == 0 || node.kind == NODE_TYPED_VALUE
         return starts_with_comparison(node.children[1])
     end
-    return is_test_call(node)
+    return is_test_call(node) && node.name != NAME_IN
 end
 
 # Whether the text of a value starts with a `:`. Directly behind the `:` of a range, the two would be one sign.

@@ -30,6 +30,7 @@ parse_written_code("total += 1")      # Code(:toplevel, Any[Code(:+=, Any[:total
 | a number, a text without `$`, a character, `true` or `false` | `1.5`, `"a"`, `'a'` | the value itself |
 | a symbol | `:size` | `Code(:quote, Any[:size])` |
 | a command | `` `git log $name` `` | `Code(:macrocall, Any[Symbol("@cmd"), "git log $name"])`, with one space between two words |
+| a pattern, or the text of a change | `r"[a-z]+"i`, `s"\1"` | `Code(:macrocall, Any[Symbol("@r_str"), "[a-z]+", "i"])`, `Code(:macrocall, Any[Symbol("@s_str"), "\\1"])` |
 
 **The text** has expressions, statements and definitions. For more than one of them, the value is a `Code` with the head `:toplevel`, and each of them is a part. For one, it is the code of this one:
 
@@ -58,6 +59,7 @@ parse_code("x -> begin f(x) end")             # Code(:->, Any[Code(:tuple, Any[:
 | `f(x) = x` and `function f(x) return x end` | the head `:function` |
 | `elseif` | an `:if` in the block of the `else`; an empty block of an `else` is not there |
 | `a + b + c` | `(a + b) + c` |
+| `(<:)(a, b)` | `a <: b`, with the head `:<:` |
 | `a; b` in one line | the code of `a` and `b` in two lines: each one is a part of the one `:toplevel` |
 | `f(; size)`, `(size = 1,)`, `(; size = 1)` | a part `Code(:parameters, …)` with a `Code(:kw, Any[:size, …])` for each name |
 | `requires(x > 0, 1)` | `requires(x > 0)`, because 1 is the level of each `requires` without a number |
@@ -77,7 +79,7 @@ stand two times in the tree. A `break` that ends more than one loop has their co
 
 - It has no numbers of lines.
 - A symbol such as `:size` is `Code(:quote, Any[:size])`, as in `parse_code`.
-- The name of a macro is a symbol, such as `Symbol("@cmd")` for a command and `Symbol("@doc")` for a text above a definition. Julia has a `GlobalRef` there.
+- The name of a macro is a symbol, such as `Symbol("@cmd")` for a command, `Symbol("@r_str")` for a pattern and `Symbol("@doc")` for a text above a definition. Julia has a `GlobalRef` there.
 - The [comments](#comments) are in the tree, and also the [statements that are not in the language](#statements-that-are-not-in-the-language).
 
 So each row of the table above has its own tree here: `x -> x` is another one than `(x,) -> x` and has no `return`, an `elseif` has the head `:elseif`, `a + b + c` is one call with three values, `a < b < c` has the head `:comparison`, and a mark such

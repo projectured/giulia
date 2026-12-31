@@ -61,7 +61,7 @@ list_statements(tree) = Meta.isexpr(tree, :toplevel) ? reduce(vcat, map(list_sta
 
 """
 A part of a tree of Julia in the forms of `parse_code`. The tree has no numbers of lines, and one form where Julia has two for one meaning: a closure and a `do` block, the keywords of a closure, a function with
-a `=`, an `elseif`, `a + b + c`, `f(; size)`, a tuple with names, `where {S} where {T}`, `T<:Any`, a symbol, and a condition with its default level.
+a `=`, an `elseif`, `a + b + c`, `(<:)(a, b)`, `f(; size)`, a tuple with names, `where {S} where {T}`, `T<:Any`, a symbol, and a condition with its default level.
 """
 change_code(value) = value
 # A number such as `0x1f` is a call. One that no `Int` holds has the bits of a negative number.
@@ -86,7 +86,7 @@ function change_code(value::Expr)
         return Expr(head === :macro ? :macro : :function, change_signature(JuliaReader.remove_argument_marks(args[1])), change_code(args[2]))
     elseif head === :enclosed
         return change_code(only(args))
-    elseif head in (:vcat, :typed_vcat)
+    elseif head in (:vcat, :typed_vcat) && !any(part -> Meta.isexpr(part, :row), args)
         # `[a; b]` is the short form of `vcat(a, b)`.
         return change_code(Expr(:call, head, args...))
     elseif head === :dotted && Meta.isexpr(only(args), :call, 3) && only(args).args[1] === :(=)
@@ -126,6 +126,8 @@ end
 function change_call(args)
     if args[1] in (:+, :*) && length(args) > 3 && !any(part -> Meta.isexpr(part, :...), args)
         return foldl((left, right) -> Expr(:call, args[1], left, right), change_codes(args[2:end]))
+    elseif args[1] === :(<:) && length(args) == 3 && !any(part -> Meta.isexpr(part, :...), args)
+        return Expr(:(<:), change_codes(args[2:end])...)
     elseif args[1] in (:requires, :provides) && length(args) == 3 && args[3] == (args[1] === :requires ? 1 : 2)
         args = args[1:2]
     end

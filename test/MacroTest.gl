@@ -173,7 +173,7 @@ function test_scoped_value_has_each_first_value()
         ExpectedText("const A = ScopedValue{Any}(x -> x)", "const A = ScopedValue{Any}(x -> x)\n"), ExpectedText("const A = ScopedValue([1]) # one", "const A = ScopedValue([1])                   # one\n"),
         ExpectedText("@m const A = ScopedValue( 0 )", "@m const A = ScopedValue(0)\n"), ExpectedText("@m const A = ScopedValue{Int}(f(b))", "@m const A = ScopedValue{Int}(f(b))\n")], "", "", "", "") == "" &&
            are_read(make_quote_texts([":(const A = ScopedValue(\$a))", ":(const \$a = ScopedValue{\$b}(\$(f(a))))"])) &&
-           are_rejected(["@m const A = ScopedValue()", "@m const A = ScopedValue{Int}(; b)", "@m const A = ScopedValue{Int}(; b = 1)", "@m const A = ScopedValue(1, 2)", "@m ScopedValue(1)", "const A = ScopedValue(f(b), 1)", "const A::Int = ScopedValue(f(b))"], 1, SCOPED_VALUE_FORM)
+           are_rejected(["@m const A = ScopedValue()", "@m const A = ScopedValue{Int}(; b)", "@m const A = ScopedValue{Int}(; b = 1)", "@m const A = ScopedValue(1, 2)", "@m const A = ScopedValue(b::Int)", "const A = ScopedValue(b::Int)", "@m ScopedValue(1)", "const A = ScopedValue(f(b), 1)", "const A::Int = ScopedValue(f(b))"], 1, SCOPED_VALUE_FORM)
 end
 
 function test_macro_call_refuses_a_macro_of_julia_and_of_a_module()
@@ -264,7 +264,8 @@ end
 # Behind the head of a construct and behind a value, Julia reads a `$` as an operator.
 function test_quote_refuses_a_value_in_the_line_of_a_head()
     return are_rejected(make_quote_texts([":(if a \$b end)", ":(while a \$(b) end)", ":(for x in a \$b end)", ":(struct A \$b end)"]), 2, "a new line is missing before this `\$`") &&
-           are_unread(make_quote_texts([":(a \$b)", ":(a\$b)", ":(\$a \$b)", ":([a \$b])"])) && are_read(make_quote_texts([":(if a; \$b end)", ":(try \$b catch end)"]))
+           are_unread(make_quote_texts([":(a \$b)", ":(a\$b)", ":(\$a \$b)", ":([a\$b])"])) &&
+           are_read(make_quote_texts([":(if a; \$b end)", ":(try \$b catch end)", ":([a \$b])", ":([\$a \$b; c \$(b)])"]))
 end
 
 # Behind a signature and behind the variable of a `catch`, Julia reads a `[` in the same line as an index. Nothing else is before a list behind the braces of a `where`.

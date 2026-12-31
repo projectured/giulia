@@ -88,7 +88,7 @@ end
 
 # Places where the engine or PCRE2 had a fault, and the ends of what a pattern can have.
 @testset "chosen patterns" begin
-    calls = [("a*?", "", ["aaa", ""]), ("(?:a|)*?", "", ["aab"]), (raw"(ab|b)\w{2}", "", ["xbcd", "abcd"]), (raw".+\R", "", ["ab\r", "ab\r\n"]), (raw"(\S{0,2}){1,3}(\.|.)*+b", "", ["a"^200 * "b" * "a"^100]), ("(a|b)+c", "", ["ab"^20_000 * "c"]),
+    calls = [("a*?", "", ["aaa", ""]), ("(?:a|)*?", "", ["aab"]), (raw"(ab|b)\w{2}", "", ["xbcd", "abcd"]), (raw".+\R", "", ["ab\r", "ab\r\n"]), (raw"(abc|b\1*)", "", ["b", "ab"]), (raw"(\S{0,2}){1,3}(\.|.)*+b", "", ["a"^200 * "b" * "a"^100]), ("(a|b)+c", "", ["ab"^20_000 * "c"]),
              ("(?:a?){3}?b", "", ["aab"]), (raw"^a$", "m", ["a\na\n", "\na", "a\r\na"]), (raw"a$", "", ["a\n", "a\n\n"]), (raw"a\Z|b\z", "", ["a\n", "b\n", "b"]), (raw"(?<=a|bc)(?<!xa)\w", "", ["xab bcd"]), (raw"(a)?(b)?\2", "", ["abb", "b"]),
              ("k", "i", ["K\u212a"]), ("[^k]", "i", ["K\u212aa"]), ("ß", "i", ["ẞ"]), (raw"\bé\B", "", ["é éa"]), (raw"a b # note", "x", ["ab"]), (raw"[ab]\"\\", "", ["b\"\\"]), ("", "", ["", "aé"]), (raw"(?i)a(?-i)b", "", ["Ab AB"]), (raw"\x{1F600}|\u00e9|\101|\e", "", ["😀éA\e"]),
              ("(a{1,2}){2,3}", "", ["aaaaaaa"]), ("(?>a+)b|a", "", ["aaab", "aaa"]), ("(?<x>a)(b)(?<y>c)?", "", ["ab"])]
