@@ -1911,12 +1911,55 @@ function check_loop_body!(checker::FunctionChecker, loop::Node, type::Int)
             # The variable after the one of the loop counts the passes.
             add_variable!(checker, 0, NAME_INT)
         end
-        if loop.name == 0
+        if loop.name == 0 && !is_never_made(checker.program.names, type)
             add_loop_parts!(checker, loop, type)
+        elseif loop.name == 0
+            for part in list_part_names(checker.program.names, loop.children[3])
+                add_variable!(checker, part, 0)
+            end
         end
     end
-    check_statements!(checker, loop.children[2])
+    if is_never_made(checker.program.names, type)
+        skip_code!(checker, loop.children[2])
+    else
+        check_statements!(checker, loop.children[2])
+    end
     leave_scope!(checker, variable_count)
+end
+
+# Whether no element of a loop can exist: it has the type `Union{}`, or it is the tuple of an `enumerate` or of a `zip` with such a part. A pass of the loop ends when it reads the element.
+function is_never_made(names::TextTable, type::Int)
+    if type == 0 || type == NEVER || is_empty_union(names, type)
+        return type > 0
+    elseif is_tuple_type(names, type)
+        for part in get_part_types(names, type)
+            if is_empty_union(names, part)
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# Whether the `for` goes through elements that can not exist.
+function goes_through_no_element(checker::FunctionChecker, loop::Node)
+    return loop.target != 0 && is_never_made(checker.program.names, checker.variable_types[loop.target])
+end
+
+# Whether a loop of a list from a rule goes through elements that can not exist. The list then has no element, and Julia gives it the type of `Union{}[]`.
+function has_no_pass(checker::FunctionChecker, loop::Node)
+    node = loop
+    while node.kind == NODE_FOR || node.kind == NODE_IF
+        if node.kind == NODE_FOR && goes_through_no_element(checker, node)
+            return true
+        end
+        statements = node.children[2].children
+        if length(statements) == 0
+            return false
+        end
+        node = statements[length(statements)]
+    end
+    return false
 end
 
 # Check a block of a `try`. Return whether a path reaches its end.
@@ -2546,7 +2589,7 @@ function cut_statement!(checker::FunctionChecker, node::Node, kept::Vector{Node}
     elseif node.kind == NODE_FOR
         push!(kept, node)
         node.children[1] = cut_value!(checker, node.children[1])
-        if has_iteration(node) && !has_passes(node)
+        if has_iteration(node) && !has_passes(node) || goes_through_no_element(checker, node)
             node.children[2].children = Node[]
         end
         cut_block!(checker, node.children[2])
@@ -3695,6 +3738,8 @@ function find_list_rule_type!(checker::FunctionChecker, node::Node)
         # Each pass stops. Without a pass, the list is a `Union{}[]` in Julia, which the language does not have, so this value never comes (`write_list_rule!`).
         checker.variable_types[variable] = get_vector_type(names, NAME_ANY)
         return NEVER
+    elseif is_unseen && has_no_pass(checker, loop)
+        element = make_union_type(names, Int[])
     elseif is_unseen && length(checker.error_nodes) == count && checker.obstacle == 0 && !checker.has_unknown_types && length(checker.never_calls) == never_count
         add_check_error!(checker, node, "no pass of this list gives an element; write the type of the elements before the `[`, as in `Int[x + 1 for x in items]`")
     elseif found != 0 && !is_function_type(names, found) && !is_exact_type(program, found)

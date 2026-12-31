@@ -557,6 +557,8 @@ end
 - **As a value, it is a `Type`,** and no `DataType`, `UnionAll` or `Union`. Its type has the name `Core.TypeofBottom` in Julia, and no text of a program can name it.
 - **It fits each `::Type{<:Item}`.** Two methods for `Type{<:Item}` and `Type{<:Sheet}` have no winner for `Union{}`, so the call throws a `MethodError`. A method for `::Type{Union{}}` takes it.
 - **`Vector{Union{}}` is an array that is always empty.** `Union{}[]` makes one, and a call `f(Union{}[])` of `f(items::Vector{T}) where {T}` has the type `Union{}` for `T`.
+  A loop over it makes no pass, so a list from a rule without a written type is a `Union{}[]` too: `[(item, 1) for item in items]` for this `items`. An array with places, `Vector{Union{}}(undef, 2)`, throws an `UndefRefError` when
+  a loop reads the first one, as in Julia.
 - **No value has this type,** so it is an error as the type of a field, of an argument, of a keyword or of a result. A tuple type with such a part does not exist in Julia either. When only the run finds one, as `Tuple{T,Int}` for this `T`,
   the run ends ([decision 275](../../design/architecture-decisions.md#275-union-is-a-value-with-a-type-of-its-own)).
 

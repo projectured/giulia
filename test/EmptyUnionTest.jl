@@ -188,6 +188,57 @@ end
     @test find_call_differences(EMPTY_UNION, ["string($call)" for call in calls]) == []
 end
 
+"The forms that loop over `items`. Each one is the body of a method that takes a `Vector{T}`. The forms of the second list need the library."
+const LOOP_FORMS = [
+    "[item for item in items]", "[(item, 1) for item in items]", "[(value = item, size = 1) for item in items]", "[[item] for item in items]", "[string(item) for item in items]", "[1 for item in items]",
+    "[Box(item) for item in items]", "[item for item in items if item !== nothing]", "Int[item for item in items]", "[(a, b) for a in 1:2 for b in items]", "[(a, b) for a in items for b in 1:2]",
+    "[(a, b) for a in 1:2 if a > 1 for b in items if b > 1]", "[[(a, b) for a in items] for b in 1:2]", "[(index, item) for (index, item) in enumerate(items)]", "[(a, b) for (a, b) in zip(items, [1])]",
+    "[(a, b) for (a, b) in zip([1], items)]", "[a for (a, b) in items]"]
+const LIBRARY_FORMS = ["map(item -> item, items)", "map(item -> (item, 1), items)", "filter(item -> item !== nothing, items)"]
+const LOOP_LISTS = ["Union{}[]", "Vector{Union{}}(undef, 0)", "Vector{Union{}}(undef, 2)"]
+
+"The methods `make_<n>`, one for each form, and a call of each method with each list. A list with two places that have no value throws when a loop reads the first one."
+function make_loop_calls(forms)
+    methods = join("function make_$index(items::Vector{T}) where {T}\n    return $form\nend\n" for (index, form) in enumerate(forms))
+    return methods, ["catch_text(() -> string(typeof(make_$index($list)), make_$index($list)))" for index in eachindex(forms) for list in LOOP_LISTS]
+end
+
+@testset "a loop over a list that can have no element" begin
+    methods, calls = make_loop_calls(LOOP_FORMS)
+    loops = """
+        function add_items(items::Vector{T}) where {T}
+            found = 0
+            for item in items
+                pair = (item, 1)
+                found = found + pair[2]
+            end
+            return found
+        end
+        function find_last(items::Vector{T}) where {T}
+            found = 0
+            for (first, second) in items
+                found = first
+            end
+            return found
+        end
+        function call_each(items::Vector{T}) where {T}
+            found = 0
+            for item in items
+                found = found + length((() -> (item, found))())
+            end
+            return found
+        end
+        function copy_none(items::Vector{Union{}})
+            return [item for item in items]
+        end
+        """
+    append!(calls, ["string($name(Union{}[]))" for name in ("add_items", "find_last", "call_each", "copy_none")], ["string([item for item in Union{}[]])"])
+    @test find_call_differences(EMPTY_UNION * methods * loops, calls) == []
+    methods, calls = make_loop_calls(LIBRARY_FORMS)
+    library = join(map(read_library_group, ["pair.gl", "array.gl", "function.gl", "order.gl", "text.gl", "number.gl", "character.gl", "missing.gl"]), "\n")
+    @test find_call_differences(EMPTY_UNION * methods, calls; library) == []
+end
+
 @testset "the text has `Union{}` where no value can stand" begin
     no_value = "has the type `Union{}`, and no value has this type"
     readings = ["struct Empty\n    value::Union{}\nend\n" => "`Union{}`: the field value $no_value",
