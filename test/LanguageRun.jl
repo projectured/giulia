@@ -154,13 +154,23 @@ function find_hidden_error(program, slot)
     return exact_slots
 end
 
+load_helpers("ArenaUse")
+
 "The functions `run_1(String)`, `run_splits(String)` and so on, for the `starts` of `compile_program`."
 const RUN_FUNCTIONS = r"^run_\w*\(String\)$"
 
+"The bytes in the region of a program from which `compile_program` moves the program into a region of its own."
+const LARGE_REGION = 2^28
+
 compile_program(text::String; settings...) = compile_program(make_stored_block, text, Dict{String,Int}(); settings...)
 compile_program(program::Compiler.Program; is_direct = false, starts = nothing) = compile_program(make_stored_block, program, Dict{String,Int}(); is_direct, starts)
-compile_program(get_block::Function, text::String, slot_numbers::Dict{String,Int}; is_direct = false, starts = nothing, settings...) =
-    compile_program(get_block, ask_about(text; settings...), slot_numbers; is_direct, starts)
+function compile_program(get_block::Function, text::String, slot_numbers::Dict{String,Int}; is_direct = false, starts = nothing, settings...)
+    haskey(ENV, "GIULIA_TEST_ARENAS") && (text = put_program_in_arenas(text; settings...))
+    program = ask_about(text; settings...)
+    # The check of a program with the library leaves 1.2 GB in its region, where 16 MB are alive, and the code of its functions then needs 2 GB more.
+    Giulia.CompilerMemory.get_used_size(Giulia.CompilerMemory.get_region(program)) > LARGE_REGION && (program = move_program!(program))
+    return compile_program(get_block, program, slot_numbers; is_direct, starts)
+end
 
 """
 Compile a program that `ask_about` gave, with the function that gives the block of a text for LLVM. The slots in `slot_numbers` keep their numbers there, and the other slots of the
@@ -267,8 +277,9 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         exception = Compiler.get_exception_name(program.questions.names, kind, kind == Compiler.FAULT_THROWN ? Compiler.get_number!(program.questions.names, slots[first]) : 0, 0, "")
         !is_complete || exception in ("", "StackOverflowError", "InterruptException") || can_throw(program.questions, "$name(String)", exception) ||
             error("$name($(repr(argument))) throws $exception, and the compiler says that it can throw only $(join(find_thrown_types(program.questions, "$name(String)"), ", "))")
-        CallResult(outcome, signal == 0 ? text : "signal $signal", name_size > 0 ? whole_text[1:name_size] : find_exception_name(program, slots, kind, first, text), used_slots,
-                   Giulia.WaitingCalls(waiting_count, waiting))
+        result = CallResult(outcome, signal == 0 ? text : "signal $signal", name_size > 0 ? whole_text[1:name_size] : find_exception_name(program, slots, kind, first, text), used_slots,
+                            Giulia.WaitingCalls(waiting_count, waiting))
+        haskey(ENV, "GIULIA_TEST_ARENAS") ? hide_arenas(result) : result
     end
 end
 
@@ -402,7 +413,7 @@ function define_struct_prints(program_module::Module)
     for name in Base.invokelatest(names, program_module; all = true)
         Base.invokelatest(isdefined, program_module, name) || continue
         type = Base.invokelatest(getglobal, program_module, name)
-        type isa Union{DataType,UnionAll} && isstructtype(type) && type <: Union{Integer,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
+        type isa Union{DataType,UnionAll} && (isstructtype(type) || isprimitivetype(type)) && type <: Union{Integer,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
         has_own(printer, types = Tuple{IO,type}) = parentmodule(Base.invokelatest(which, printer, types)) === program_module
         has_own(show) || Core.eval(program_module, :(Base.show(io::IO, value::$type) = Base.show_default(io, value)))
         has_own(print) || Core.eval(program_module, :(Base.print(io::IO, value::$type) = show(io, value)))

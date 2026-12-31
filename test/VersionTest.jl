@@ -204,6 +204,16 @@ show_old(ask, branch, thing, version) = read_json_value(ask("show", branch, thin
             @test list_versions(ask("versions", "main", "wrap")) == [3 => []] && contains(ask("show", "main", "wrap(Int)", "--version", "1"), "\"text\"")
             @test edit("set", "one"; input = make_wrap("Int", "x + 5")) == ["wrap(Int) changed 1-4 function 1-4"]
         end
+        # The program that deleted a definition is older than the one that got it back. After the `collect`, it is the first program with a row of the version, and it does not have the definition.
+        with_versions() do ask, refuse, edit
+            ask("set", "main", "--whole"; input = VERSIONED_PROGRAM), ask("set", "main"; input = make_wrap("Int", "x + 2")), ask("branch", "one", "main")
+            ask("delete", "main", "wrap(Int)"), ask("branch", "two", "main"), ask("merge", "one", "main", "--only", "wrap(Int)", "--replace")
+            ask("delete-branch", "one"), ask("collect")
+            for thing in ("wrap(Int)", "wrap")
+                answer = read_json_value(ask("versions", "main", thing))[1]
+                @test (thing, [(entry["version"], entry["program"]) for entry in answer["versions"]]) == (thing, [(2, answer["program"])])
+            end
+        end
     end
 
     @testset "a load numbers what the files changed, and a merge commit takes the versions of its parents" begin

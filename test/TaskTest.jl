@@ -2112,6 +2112,7 @@ end
 @testset "the errors of a task" begin
     async_form, task_form, schedule_form, notify_form = Compiler.ASYNC_FORM, Compiler.TASK_FORM, Compiler.SCHEDULE_FORM, Compiler.NOTIFY_FORM
     disable_form = "write `disable_sigint() do … end` or `disable_sigint(f)`"
+    spawn_form, thread_form = Compiler.SPAWN_FORM, Compiler.TASK_THREAD_FORM
     for (body, message) in (
         "y = @async" => "`@async`: $async_form", "y = @async()" => "`@async()`: $async_form", "y = @async(g(), 1)" => "`@async(g(), 1)`: $async_form",
         "y = @async x -1" => "`@async x -1`: $async_form",
@@ -2120,8 +2121,13 @@ end
         # The rest of the line with its block belongs to the refused call, also behind a macro in a macro.
         "@async h(x) if true\n end" => "`@async h(x) if true`: $async_form", "@async h(x) for z in 1:x\n end" => "`@async h(x) for z in 1:x`: $async_form",
         "@async @inbounds h(x) if true\n end" => "`@inbounds h(x) if true`: $(Compiler.MARK_FORM)", "@async @foo h(x) -1 if true\n end" => "`@foo h(x) -1 if true`: $(Compiler.MACRO_SIGN_FORM)",
-        "y = Base.@async g()" => "`Base.@async g()`: $async_form", "y = @spawn g()" => "`@spawn g()`: $(Compiler.SPAWN_FORM)",
-        "y = Threads.@spawn g()" => "`@spawn g()`: $(Compiler.SPAWN_FORM)", "y = @async h(\$x)" => "`\$x`: $(Compiler.DOLLAR_FORM)",
+        "y = Base.@async g()" => "`Base.@async g()`: $async_form", "y = @spawn" => "`@spawn`: $spawn_form", "y = Threads.@spawn()" => "`@spawn()`: $spawn_form",
+        "y = @spawn :other g()" => "`@spawn :other g()`: $spawn_form", "y = @spawn(:default, g(), 1)" => "`@spawn(:default, g(), 1)`: $spawn_form", "y = @spawn z g()" => "`@spawn z g()`: $spawn_form",
+        "y = Base.@spawn g()" => "`Base.@spawn g()`: $spawn_form", "y = ccall(:jl_set_task_tid, Cint, (Any, Int), Task(g), 0)" => "`ccall(:jl_set_task_tid, Cint, (Any, Int)…`: $thread_form",
+        "y = ccall(:jl_set_task_tid, Cint, (Any, Cint), Task(g))" => "`ccall(:jl_set_task_tid, Cint, (Any, Cint…`: $thread_form",
+        "y = ccall(:jl_set_task_tid, Cint, (Any, Cint), g, 0)" => "jl_set_task_tid needs Task, g gives Typeof {g}",
+        "y = ccall(:jl_set_task_tid, Cint, (Any, Cint), Task(g), 1.5)" => "jl_set_task_tid needs the number of a thread, the value gives Float64",
+        "y = @async h(\$x)" => "`\$x`: $(Compiler.DOLLAR_FORM)",
         "y = @lock x g()" => "`@lock x g()`: `@lock` is not in the language yet; write `lock(name) do`, with the statements of the `@lock` in its block",
         "y = Task()" => "`Task()`: $task_form", "y = Task(g, 1)" => "`Task(g, 1)`: $task_form", "y = Task(h)" => "$task_form; h gives Typeof {h}",
         "y = Task(5)" => "$task_form; the value gives Int", "y = Task(z -> z)" => "$task_form; the value gives Closure {1, f(Int)}", "y = Task(Own(1))" => "$task_form; Own gives Own",

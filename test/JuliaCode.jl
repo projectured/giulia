@@ -6,7 +6,8 @@ using Base: JuliaSyntax
 
 """
 The code of a text as `parse_code` gives it, or `nothing` for a text that Julia can not read or that has a short form outside of the language. A short form such as `x += 1` has the code of
-its long form, and `x -> x` is a function with `return x`. More than one statement is a `:toplevel` with all of them, and those of one line stand beside the others.
+its long form, without the update of a field with `@atomic`, and `x -> x` is a function with `return x`. More than one statement is a `:toplevel` with all of them, and those of one line stand
+beside the others.
 """
 function read_code_in_julia(text)
     statements = list_statements(Meta.parseall(add_returns(text)))
@@ -61,7 +62,7 @@ list_statements(tree) = Meta.isexpr(tree, :toplevel) ? reduce(vcat, map(list_sta
 
 """
 A part of a tree of Julia in the forms of `parse_code`. The tree has no numbers of lines, and one form where Julia has two for one meaning: a closure and a `do` block, the keywords of a closure, a function with
-a `=`, an `elseif`, `a + b + c`, `f(; size)`, a tuple with names, `where {S} where {T}`, `T<:Any`, a symbol, and a condition with its default level.
+a `=`, an `elseif`, `a + b + c`, `(<:)(a, b)`, `f(; size)`, a tuple with names, `where {S} where {T}`, `T<:Any`, a symbol, and a condition with its default level.
 """
 change_code(value) = value
 # A number such as `0x1f` is a call. One that no `Int` holds has the bits of a negative number.
@@ -105,11 +106,25 @@ function change_code(value::Expr)
         return Expr(:kept, parse(Int, last(split(args[1]))), change_codes(args[2:end])...)
     elseif head === :curly
         return Expr(:curly, change_codes(args)...)
-    elseif head in (:struct, :abstract)
+    elseif head in (:struct, :abstract, :primitive)
         place = head === :struct ? 2 : 1
         return Expr(head, [index == place ? change_head(part) : change_code(part) for (index, part) in enumerate(args)]...)
     elseif head === :macrocall && args[1] == GlobalRef(Core, Symbol("@cmd"))
         return Expr(:macrocall, args[1].name, last(args))
+    elseif head === :macrocall && JuliaReader.is_spawn(args[1])
+        return Expr(:macrocall, Expr(:., :Threads, Expr(:quote, Symbol("@spawn"))), change_codes(args[2:end])...)
+    elseif head in (:atomic, :atomic_field)
+        return Expr(:macrocall, Symbol("@atomic"), map(change_code ∘ QuoteNode, args[2:end])..., change_code(first(args)))
+    elseif head === :(=) && Meta.isexpr(args[1], (:atomic, :swapped))
+        place = change_code(first(args[1].args))
+        use = Expr(:(=), place, args[2])
+        if Meta.isexpr(args[2], :call, 3) && Meta.isexpr(args[2].args[2], :updated)
+            # The object of the place is one value that runs one time.
+            Meta.isexpr(place.args[1], :kept) && (place = Expr(:., last(place.args[1].args), place.args[2]))
+            use = Expr(Symbol(args[2].args[1], "="), place, args[2].args[3])
+        end
+        name = Meta.isexpr(args[1], :swapped) ? Symbol("@atomicswap") : Symbol("@atomic")
+        return Expr(:macrocall, name, map(change_code ∘ QuoteNode, args[1].args[2:end])..., Expr(use.head, use.args[1], change_code(use.args[2])))
     end
     return Expr(head, change_codes(args)...)
 end
@@ -117,6 +132,8 @@ end
 function change_call(args)
     if args[1] in (:+, :*) && length(args) > 3 && !any(part -> Meta.isexpr(part, :...), args)
         return foldl((left, right) -> Expr(:call, args[1], left, right), change_codes(args[2:end]))
+    elseif args[1] === :(<:) && length(args) == 3 && !any(part -> Meta.isexpr(part, :...), args)
+        return Expr(:(<:), change_codes(args[2:end])...)
     elseif args[1] in (:requires, :provides) && length(args) == 3 && args[3] == (args[1] === :requires ? 1 : 2)
         args = args[1:2]
     end

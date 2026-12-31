@@ -8,6 +8,9 @@
 
 static jmp_buf start;
 
+// The library contains the list of the living values (`LiveValue.h`), but no call of the compiler makes a list. So nobody notes the registers here.
+NotedRegisters noted_registers;
+
 static void leave_call(void) { longjmp(start, 1); }
 
 // The reason of a fault goes to Julia, without the calls that waited.

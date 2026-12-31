@@ -31,7 +31,8 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | `giulia test <branch> --again-outside [--safety <level>] [--all]` | Run only the tests again whose [result can be old](#the-results-that-can-be-old). |
 | `giulia explain <branch> <test> [--safety <level>]` | Explain why a test does not pass, and show what it printed. |
 | `giulia explain <branch> <method> --facts` | List the facts about a method, or about the computation of a constant, each with its cause: whether it only reads its arguments, whether it has effects outside the program, whether it always ends, whether it always gives the same result, and which exceptions it can throw. For a struct with a condition, also list the steps in methods that can break the condition. |
-| `giulia profile <branch> <function> [--time <seconds>] [--all] [--safety <level>]` | Show which methods and calls take the time of a test, or of another function without arguments ([details](#the-profile-of-a-function)). |
+| `giulia profile <branch> <function> [--memory \| --live] [--time <seconds>] [--all] [--safety <level>]` | Show which methods and calls take the time of a test, or of another function without arguments; with `--memory`, which ones allocate the memory; with `--live`, which values stay alive and what holds them ([details](#the-profile-of-a-function)). |
+| `giulia profile <instance> --live [--all]` | Show which values an instance holds, and through which variable. |
 | `giulia run <branch> [<milliseconds>] [--safety <level>] [--search-threads <number>]` | Run the program until you stop the command. Print every state, everything that the program prints, and every edit that it picks up. |
 | **Run code in an instance** | |
 | `giulia start <branch> <name> [--no-backup] [--safety <level>] [--search-threads <number>]` | Start an instance: a process that runs the program of the branch and keeps variables between requests. |
@@ -270,6 +271,7 @@ No definition that a run can need is missing. So the part can have more than one
 - A function that is a value, as `measure` in `map(measure, items)`, comes with all its methods, because the code that gets the value can call each one.
 - A struct and an abstract type come with their methods, also those of the call of a value, such as `(limit::AtLeast)(value::Int)`.
 - A function that asks for `subtypes(T)` reaches the types below `T`.
+- The name of a function without a call, as `measure` in `hasmethod(measure, Tuple{T})`, reaches all its methods, because the answer can be another one when a method is not there.
 - A definition with an error, or one that calls such a definition, reaches all methods of each function that its text names. It also reaches each definition that can be the reason of the error although no text names it: each own
   method of a function of the language, because `value[2]` does not name `getindex`; each struct with a field that the part reads from a value of an open type; and each scoped value.
 
@@ -415,6 +417,16 @@ All other tests have their results:
 
 If `error` starts with `Giulia can not make the machine code of`, the function is correct, but Giulia does not support the machine code that LLVM generates for it. Write the function in another form.
 
+If a literal such as `r"[a-z"` is not a valid regular expression, `tests` has the field `wrong_patterns`, which lists every definition that contains the literal, with the reason:
+
+```
+"tests": {"passed": 2, "problems": [], "blocked": [], "wrong_patterns": [{"slot": "read_name(String)",
+ "message": "the pattern r\"[a-z\" is wrong: missing terminating ] for character class at offset 4"}], …}
+```
+
+The definition still compiles, but the program stops when it reaches the literal. `giulia build` refuses a program whose function can reach one. Each pattern is checked once, and the field exists only if a
+pattern is wrong.
+
 If a call with values of open types can match two methods and neither is more specific, the answer has the field `warnings` after `blocked_count`, in the same form as `errors`. A warning blocks nothing, but the program
 stops if it reaches the call with such values:
 
@@ -484,6 +496,8 @@ $ giulia profile main test_report
 - **Start with `methods`.** The method with the largest `own` uses the time itself. A method with a large `with_calls` but a small `own` calls it.
 - **Then look at `calls`.** It shows which expression calls the slow method. It is often better to call it less than to make it faster.
 - **The function may fail or never end.** The answer still has the samples, and the field `end`.
+- **For a program that needs too much memory, use `--memory` and `--live`.** `--memory` names the methods that create the values. `--live` lists what is still alive when the program needs the most memory, and the path to it, such as `Table.rows[…].text`.
+  If few values are alive, create fewer of them. If many are alive, remove what holds them.
 - **Nothing in the store changes** except for newly compiled code. Every run is a new process and sees no values from earlier runs. If the function writes a file, it does so in every run.
 
 [profile.md](../package/runtime/profile.md) explains every field, and the limits.

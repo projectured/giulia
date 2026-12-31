@@ -41,7 +41,6 @@ const IMPLEMENTATION_CHECKS = @NamedTuple{file::String, check::String, reason::S
 # Each check that Giulia accepts and that gives another result than in Julia. `cause` names the exception in the document of the language, or the open fault.
 const KNOWN_DIFFERENCES = @NamedTuple{file::String, check::String, cause::String}[
     (file = "core", check = "@test_throws ErrorException show(io, Sgnd(1))", cause = "a struct below `Integer` has the print of a struct, and the print of Julia stops for it (language.md, \"The print of a value\")"),
-    (file = "namedtuple", check = "@test_throws FieldError abstr_nt_22194_2()", cause = "a name that no part of a tuple has ends the run, and no `catch` takes it (language.md, \"Tuples with names\")"),
 ]
 
 # The plans that the table below names, as files of `plan/`.

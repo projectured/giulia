@@ -375,15 +375,64 @@ function is_needed_slot(bound::BoundProgram, slot::Int)
     end
     needed = program.store.needed_slots
     if needed.change_count != program.change_count
-        # Most codes with an error have a caller that names them. The search looks at each function of the program, so it starts only for another code.
-        if is_selected_in_run(bound, slot)
+        # The search looks at each function of the program. So it starts only for a code that no definition names on a short way, and whose error is not one of each call. Both answers are those of the search, so the
+        # questions before this one do not change the answer.
+        if is_named_by_definition(program, slot)
             return true
+        elseif is_call_error(find_question_text!(program, ASK_RESULT_TYPE, slot))
+            # A function that calls `spread draw(Tuple)` has the error itself when `draw` needs a keyword, and code without a tree has a stop there. So no answer names the slot.
+            return false
         end
         needed.slots = find_needed_slots!(program)
         # The search can answer questions too, but it changes no answer that it read.
         needed.change_count = program.change_count
     end
     return find_value(needed.slots, slot) != 0
+end
+
+# Whether a definition names a slot in its answer, directly or through other slots with a tree. Each step is one of `find_needed_slots!`. A function that only read the result type of a code does not count: after
+# such a read, the check of `row.items` drops the call in `name == :big ? count_down(1) : getfield(row, name)`. A program can also need a slot without such a way, for example through a value.
+function is_named_by_definition(program::Program, slot::Int)
+    slots = [slot]
+    reached = make_reached_lists(program)
+    place = 1
+    while place <= length(slots)
+        for caller in list_callers!(reached, slots[place])
+            if !has_number(slots, caller) && has_number(list_needed_made_slots(program, caller), slots[place])
+                if !is_made_slot(program.names, caller)
+                    return true
+                end
+                push!(slots, caller)
+            end
+        end
+        for reader in load_readers!(program, get_question!(program, ASK_RESULT_TYPE, slots[place]))
+            selection = program.questions[reader].name
+            if has_slot_start(program.names, selection, SELECT_SLOT_START) && !has_number(slots, selection) && leads_to_slot(program, selection, slots[place])
+                push!(slots, selection)
+            end
+        end
+        place = place + 1
+    end
+    return false
+end
+
+# Whether a call that selects its method in the run can come to a slot: the code `select f(T)` names other code without a tree, such as `methods f(T)` and `boxed f(T)`, and one of them names the slot. The blocks of
+# types do not count, because the program needs them only with a call of a type that only the run knows.
+function leads_to_slot(program::Program, selection::Int, slot::Int)
+    names = program.names
+    waiting = [selection]
+    seen = make_number_map()
+    while length(waiting) > 0
+        for called in list_needed_made_slots(program, pop!(waiting))
+            if called == slot
+                return true
+            elseif find_value(seen, called) == 0 && has_made_code(names, called) && !is_c_slot(names, called) && !can_be_type_block(names, called)
+                set_value!(seen, called, 1)
+                push!(waiting, called)
+            end
+        end
+    end
+    return false
 end
 
 function find_needed_slots!(program::Program)
@@ -422,7 +471,13 @@ function list_needed_made_slots(program::Program, slot::Int)
     names = program.names
     needed = Int[]
     if has_made_code(names, slot)
-        for called in read_code_slots(program, find_question_text!(program, ASK_CODE, slot))
+        text = find_question_text!(program, ASK_CODE, slot)
+        called_slots = read_code_slots(program, text)
+        if text == "" && has_slot_start(names, slot, SELECT_SLOT_START)
+            # A method with an error leaves the call without a code. The call still needs the codes of its other methods, and these can have errors of their own.
+            called_slots = find_possible_codes(program, get_inner_slot(names, slot))
+        end
+        for called in called_slots
             if is_made_slot(names, called)
                 push!(needed, called)
             end
@@ -657,6 +712,26 @@ struct Fault
 end
 
 function list_faults(bound::BoundProgram)
+    return select_counted_faults(bound, false)
+end
+
+# Only the definitions with an error. This list does not ask whether the program needs the other code, which can start a search over the whole program.
+function list_error_faults(bound::BoundProgram)
+    return select_counted_faults(bound, true)
+end
+
+function select_counted_faults(bound::BoundProgram, only_errors::Bool)
+    faults = Fault[]
+    for fault in list_known_faults(bound)
+        if (fault.has_errors || !only_errors) && (!fault.is_function || is_needed_slot(bound, fault.slot))
+            push!(faults, fault)
+        end
+    end
+    return faults
+end
+
+# The same definitions, and also the code that the compiler made and that no definition of now needs.
+function list_known_faults(bound::BoundProgram)
     program = bound.program
     link = program.store
     faults = Fault[]
@@ -673,9 +748,7 @@ function list_faults(bound::BoundProgram)
                 # definition that it makes the slot from, when they are not its own.
                 if !has_errors || !has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
                     has_own = has_errors && (find_made_definition(program, slot) == 0 || has_own_errors(program, slot) || has_slot_start(program.names, slot, CONSTANT_SLOT_START))
-                    if !is_function || is_needed_slot(bound, slot)
-                        push!(faults, Fault(slot, is_function, has_own))
-                    end
+                    push!(faults, Fault(slot, is_function, has_own))
                 end
             end
         end
@@ -912,8 +985,8 @@ end
 function add_made_errors!(errors::Vector{ShownError}, bound::BoundProgram, method::Int)
     found = ShownError[]
     keys = String[]
-    for fault in list_faults(bound)
-        if fault.has_errors && fault.is_function && has_own_errors(bound.program, fault.slot) && find_message_definition(bound.program, fault.slot) == method
+    for fault in list_error_faults(bound)
+        if fault.is_function && has_own_errors(bound.program, fault.slot) && find_message_definition(bound.program, fault.slot) == method
             for error in list_errors(bound, fault.slot, true)
                 push!(found, error)
                 push!(keys, make_error_key(error))

@@ -27,7 +27,7 @@ enum { TYPE_FAMILY = -1, VAL_FAMILY = -2 };
 
 // The members of a union, or one type. A tuple in the place of an open type has its types in its value, and its type number is that of `Tuple` or of `NamedTuple`. Such a number is
 // negative here, because the same number in braces is the type `Tuple` itself. When the match knows the value, the member is the address of the tuple as a negative number, and stands for
-// the type that the parts of the tuple give (`is_tuple_value`). A value that is a type has the number of `DataType`, `UnionAll` or `Union` and its own number (`is_type_value`).
+// the type that the parts of the tuple give (`is_tuple_value`). A value that is a type has the number of `DataType`, `UnionAll`, `Union` or `Core.TypeofBottom` and its own number (`is_type_value`).
 // A `Val` has its key, which is also the value in its braces (`is_part_value`).
 typedef struct {
     int64_t count;
@@ -42,7 +42,9 @@ typedef struct {
     bool has_equal[PARAMETER_LIMIT];
     TypeSet lower[PARAMETER_LIMIT];     // for each type parameter, the type that it is or has below it; without a member when nothing says it
     TypeSet equal[PARAMETER_LIMIT];     // the type that it is, because it stands in braces, when `has_equal` says so
-    bool takes_each[PARAMETER_LIMIT];   // that the call has `Val` itself for `Val{K}`, or `DataType` for `Type{T}`. It fits only when no other place says something about the type parameter.
+    bool takes_each[PARAMETER_LIMIT];   // that the call has `Val` itself for `Val{K}`, `DataType` for `Type{T}`, or `Box` for `Box{T}`. It fits only when no other place names the type parameter.
+    bool in_braces;                     // the match is inside the braces of a type, where `Box` is not below `Box{T}`
+    bool has_inner[PARAMETER_LIMIT];    // that a type inside braces is below the type parameter
     int64_t value_counts[PARAMETER_LIMIT];      // how many places of the group of the match have the type parameter itself as their type: `count_group_uses` of the compiler
     int64_t largest_counts[PARAMETER_LIMIT];    // the largest of these counts of the groups that the match left
     int64_t upper_count, upper_places[CHOICE_LIMIT];    // the type parameters that must be below a type, because they stand in a union in braces
@@ -65,7 +67,7 @@ _Noreturn static RARE void stop_match(char **table, const char *reason) {
     stop(table, FAULT_NOT_YET, 0, 0);
 }
 
-// The type of a value: `DataType`, `UnionAll` or `Union` for a value that is a type, and `Val` for each `Val`.
+// The type of a value: `DataType`, `UnionAll`, `Union` or `Core.TypeofBottom` for a value that is a type, and `Val` for each `Val`.
 static int64_t get_stored_type(int64_t type) { return is_type_value(type) ? (type & ~TYPE_VALUE_MARK) >> 32 : is_part_value(type) ? selected_val_type : type; }
 
 // Whether a member is the address of a tuple. Each number of a type is smaller than an address.
@@ -89,7 +91,7 @@ static void add_member(TypeMatch *match, TypeSet *set, int64_t type) {
     set->types[set->count++] = type;
 }
 
-// Adds a type, a value in braces, or each member of a union. `Any` and `Type` are one type here.
+// Adds a type, a value in braces, or each member of a union. `Any`, `Type` and `Union{}` are one type here.
 static void add_type(TypeMatch *match, TypeSet *set, int64_t type) {
     if (is_part_value(type)) {
         add_member(match, set, type);
@@ -97,7 +99,7 @@ static void add_type(TypeMatch *match, TypeSet *set, int64_t type) {
     }
     const TypeDescription *description = read_type(match->table, type, match->reads);
     const int64_t *members = description->places + description->place_count;
-    if (!has_members(description)) {
+    if (!is_union_description(description) || is_empty_union(description)) {
         add_member(match, set, type);
         return;
     }
@@ -261,13 +263,14 @@ static bool find_type_parts(TypeMatch *match, int64_t type, int64_t family, bool
     if (description->kind == DESCRIPTION_REPEATED) return false;
     const BracesPart *braces = find_braces_part(description);
     if (description->kind == DESCRIPTION_ARRAY || (braces && braces->family == FAMILY_VECTOR)) {
-        // `AbstractArray{Int,1}` is above `Vector{Int}`, and no description lists it.
-        found->count = family == FAMILY_ABSTRACT_ARRAY ? 2 : 1;
+        // `AbstractArray{Int,1}` is above `Vector{Int}`, and no description lists it. `Array{Int,1}` is the type itself.
+        bool is_array = family > 0 && is_array_struct(read_member(match, family));
+        found->count = is_array || family == FAMILY_ABSTRACT_ARRAY ? 2 : 1;
         found->parts[0].is_limit = braces ? braces->parts[0].is_limit : 0;
         found->parts[0].type = braces ? braces->parts[0].type : find_julia_part(description)->count;
         found->parts[1].is_limit = 0;
         found->parts[1].type = PART_VALUE_NUMBER_START + 1;
-        return family == FAMILY_VECTOR || (takes_above && family == FAMILY_ABSTRACT_ARRAY);
+        return family == FAMILY_VECTOR || is_array || (takes_above && family == FAMILY_ABSTRACT_ARRAY);
     }
     if (description->kind != DESCRIPTION_UNION && takes_above && !(braces && braces->family == family)) {
         const int64_t *above = description->places + description->place_count;
@@ -322,6 +325,7 @@ static bool is_value_set(const TypeSet *set) { return set->count && is_part_valu
 // The type of a type parameter is the union of the types that stand below it. The 3 of `Tag{3}` can stand there too, for `Tag{<:T}`.
 static void add_lower_type(TypeMatch *match, int64_t place, const TypeSet *type) {
     TypeSet *lower = &match->lower[place];
+    if (match->in_braces) match->has_inner[place] = true;
     if (lower->count && (is_value_set(lower) || is_value_set(type)) && lower->types[0] != type->types[0])
         stop_match(match->table, "a type parameter above a value in the braces of a type and above another type or value");
     if (lower->count == 0 || is_set_below(match, lower, type)) {
@@ -383,6 +387,15 @@ static bool fit_limit(TypeMatch *match, TypeChoices *choices, const TypeSet *typ
     return true;
 }
 
+// The same for a type inside braces with `in_braces`.
+static bool fit_inner_limit(TypeMatch *match, TypeChoices *choices, const TypeSet *type, const int64_t *form, bool in_braces) {
+    bool is_inside = match->in_braces;
+    match->in_braces = is_inside || in_braces;
+    bool fits = fit_limit(match, choices, type, form);
+    match->in_braces = is_inside;
+    return fits;
+}
+
 // Whether a tuple surely is not below the limit of a type parameter. Then it does not fit, and the match needs no comparison of the types in the tuple with the other types of the type parameter.
 static bool misses_limit(TypeMatch *match, TypeChoices *choices, const TypeSet *tuple, const int64_t *limit) {
     int64_t counts[PARAMETER_LIMIT];
@@ -403,18 +416,33 @@ static bool is_whole_family(TypeMatch *match, int64_t type, int64_t family) {
     return find_julia_part(read_member(match, type))->kind == VALUE_DATA_TYPE || is_type_of_types(match->table, type);
 }
 
+// Whether a form in braces takes each type below a limit: `Box` is `Box{S} where {S}`, and it is below `Box{T}` for a type parameter `T` with one place. Only the type in a question such as
+// `hasmethod(f, Tuple{Box})` and a written type of an `invoke` leave a type parameter open, because the type of a value does this only inside braces. `limit` is NULL for each value of a family.
+static bool fit_each_type(TypeMatch *match, const TypeSet *limit, const int64_t *form) {
+    if (match->in_braces || *form != TYPE_FORM_PARAMETER || match->has_equal[form[1]]) return false;
+    const int64_t *accepted = match->parameters[form[1]] + 1;
+    if (*accepted != TYPE_FORM_KNOWN && !limit) return false;
+    if (*accepted != TYPE_FORM_KNOWN) stop_match(match->table, "a question whether a method whose type parameter has a limit such as `T<:Vector{S}` takes a type such as `Box`");
+    if (!is_any_type(match->table, accepted[1])) {
+        TypeSet other = make_type_set(match, accepted[1]);
+        if (!limit || !is_set_below(match, limit, &other)) return false;
+    }
+    match->has_equal[form[1]] = match->takes_each[form[1]] = true;
+    return true;
+}
+
 // Whether the form in the braces of `Val{K}` or of `Type{T}` takes each value.
 static bool fit_whole_family(TypeMatch *match, const int64_t *form) {
     if (*form == TYPE_FORM_LIMIT && form[1] == TYPE_FORM_PARAMETER) stop_match(match->table, "a question whether a method with `Type{<:T}` takes a type such as `DataType`");
     if (*form == TYPE_FORM_LIMIT) return form[1] == TYPE_FORM_KNOWN && is_any_type(match->table, form[2]);
-    if (*form != TYPE_FORM_PARAMETER || match->has_equal[form[1]]) return false;
-    match->has_equal[form[1]] = match->takes_each[form[1]] = true;
-    return true;
+    return fit_each_type(match, NULL, form);
 }
 
 // Whether each value of a type can have the type of a form, and keep what this says about the type parameters.
 static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type, const int64_t *form) {
     check_type_stack(match->table);
+    // `Union{}` in the braces of a type is below each type, and as in Julia it gives a type parameter no type: `Vector{Union{}}` fits `Vector{<:T}`.
+    if (type->count == 1 && type->types[0] > 0 && !(type->types[0] & TYPE_VALUE_MARK) && is_empty_union(read_type(match->table, type->types[0], match->reads))) return true;
     if (*form == TYPE_FORM_PARAMETER) {
         TypeSet held = *type;
         if (held.count) held.types[0] = get_stored_type(held.types[0]);
@@ -452,8 +480,8 @@ static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type
     for (int64_t index = 0; index < count; index++, form = skip_form(form)) {
         TypeSet inner = make_type_set(match, parts.parts[index].type);
         if (*form == TYPE_FORM_LIMIT) {
-            if (!fit_limit(match, choices, &inner, form + 1)) return false;
-        } else if (parts.parts[index].is_limit || !equal_type(match, choices, &inner, form)) {
+            if (!fit_inner_limit(match, choices, &inner, form + 1, true)) return false;
+        } else if (parts.parts[index].is_limit ? !fit_each_type(match, &inner, form) : !equal_type(match, choices, &inner, form)) {
             return false;
         }
     }
@@ -597,7 +625,7 @@ static bool close_parameter(TypeMatch *match, TypeChoices *choices, int64_t plac
     if (match->takes_each[place]) {
         for (int64_t index = 0; index < match->upper_count; index++)
             if (match->upper_places[index] == place) return false;
-        return lower->count == 0 && parameter[1] == TYPE_FORM_KNOWN && is_any_type(match->table, parameter[2]);
+        return lower->count == 0;
     }
     if (!match->has_equal[place]) *type = *lower;
     else if (lower->count && !is_lower_below(match, lower, type)) return false;
@@ -605,7 +633,7 @@ static bool close_parameter(TypeMatch *match, TypeChoices *choices, int64_t plac
     if ((match->value_counts[place] > 1 || match->largest_counts[place] > 1) && !parameter[0] && !is_exact(match, type)) return false;
     for (int64_t index = 0; index < match->upper_count; index++)
         if (match->upper_places[index] == place && !is_set_below(match, type, &match->uppers[index])) return false;
-    return fit_limit(match, choices, type, parameter + 1);
+    return fit_inner_limit(match, choices, type, parameter + 1, match->has_equal[place] || match->has_inner[place]);
 }
 
 // The word after a method in a block with forms. `method` is the word after the entry of the method.

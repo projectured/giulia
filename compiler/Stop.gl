@@ -268,6 +268,8 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
         add_arguments!(parts, node, 4)
     elseif kind == NODE_CALL && (node.name == NAME_AND || node.name == NAME_OR || node.name == NAME_ISA && !tests_open_type(node))
         push!(parts, node.children[1])
+    elseif kind == NODE_CALL && gives_low_bits(node)
+        push!(parts, node.children[1])
     elseif kind == NODE_CALL && (node.name == NAME_REINTERPRET || node.name == NAME_ROUND && length(node.children) == 2 && node.children[1].type == NAME_DATA_TYPE)
         push!(parts, node.children[2])
     elseif kind == NODE_CALL && calls_first_value(node.name)
@@ -411,10 +413,10 @@ function names_run_type(names::TextTable, parent::Node, node::Node)
         return true                          # the `Tuple{T}` of a `hasmethod`, because a `NODE_INVOKE` with a type parameter there stops as a whole
     elseif node.kind == NODE_NAME && parent.kind == NODE_CALL
         # The other functions of the language read the type itself, as `sizeof(T)` does, and not its value.
-        return parent.name == NAME_ISA || parent.name == NAME_IDENTICAL || parent.name == NAME_NOT_IDENTICAL || parent.name == NAME_SUBTYPE || asks_type(parent.name) || parent.name == NAME_SUBTYPES ||
+        return parent.name == NAME_ISA || parent.name == NAME_IDENTICAL || parent.name == NAME_NOT_IDENTICAL || parent.name == NAME_SUBTYPE || asks_type(parent.name) || lists_types_of_type(parent.name) ||
                asks_type_fields(parent.name) && !holds_field_of(names, parent, node) || parent.name == NAME_CONVERT || parent.name > LAST_FUNCTION && !has_braces(names, parent.name)
     elseif node.kind == NODE_NAME
-        return parent.kind == NODE_RETURN || parent.kind == NODE_VALUE_CALL || parent.kind == NODE_SPLAT_TUPLE && parent.children[1] === node
+        return parent.kind == NODE_RETURN || parent.kind == NODE_VALUE_CALL || parent.kind == NODE_TYPED_ARRAY || parent.kind == NODE_SPLAT_TUPLE && parent.children[1] === node
     end
     return node.kind == NODE_CALL && (is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_struct_name(names, node.name) || is_val_in_braces(names, node.name))
 end
@@ -427,8 +429,11 @@ end
 
 # Whether a type in braces can be that of a struct.
 function is_struct_name(names::TextTable, type::Int)
-    return has_braces(names, type) && !is_union_type(names, type) && !holds_tuples(names, type) && !is_address_type(names, type) && !is_family_name(get_type_family(names, type)) &&
-           describe_unchecked_type(names, type) == ""
+    if !has_braces(names, type) || is_union_type(names, type) || holds_tuples(names, type) || is_address_type(names, type)
+        return false
+    end
+    family = get_type_family(names, type)
+    return (family == NAME_ARRAY || !is_family_name(family)) && describe_unchecked_type(names, type) == ""
 end
 
 function make_parameter_stop(names::TextTable, node::Node, parameter::Int, place::String)
@@ -542,7 +547,7 @@ function make_error_stop(checker::FunctionChecker, stopped::Node, message::Strin
     if target == 0
         return stop
     elseif call.kind == NODE_CALL && calls_first_value(call.name) && target < STOP_CONVERSION
-        # The function of a `with` runs after all the values of the pairs, and it gets no value.
+        # The function runs after all other values, and it gets no value.
         called = parts
         parts = Node[]
         call = get_first_call(call)
@@ -724,7 +729,7 @@ function find_method_stop(checker::FunctionChecker, node::Node)::Int
     elseif node.kind == NODE_CALL && calls_first_value(node.name)
         for index in 2:length(node.children)
             pair = node.children[index]
-            if has_no_conversion(program, pair.children[2].type, pair.type)
+            if is_pair(pair) && has_no_conversion(program, pair.children[2].type, pair.type)
                 return STOP_CONVERSION + index - 1
             end
         end
@@ -811,7 +816,7 @@ function find_refused_type(checker::FunctionChecker, node::Node, target::Int)
     return make_union_type(names, members)
 end
 
-# The call of the function of a `with` or of a `disable_sigint`: a call by its name, or the call of a value.
+# The call of the function of a node for which `calls_first_value` is true: a call by its name, or the call of a value.
 function get_first_call(node::Node)
     call = node.children[1]
     if call.name != 0
@@ -874,7 +879,14 @@ function has_no_method(checker::FunctionChecker, node::Node)
         # Two symbols have an order in Julia, and `fetch` gives each value that is no task itself.
         return length(types) > 0 && node.name != NAME_SYMBOL && node.name != NAME_STRING && node.name != NAME_BOOL && node.name != NAME_FETCH &&
                lacks_methods(program, types[1]) && !(node.name == NAME_ISLESS && types[1] == NAME_SYMBOL && length(types) == 2 && types[2] == NAME_SYMBOL)
-    elseif asks_type(node.name) || asks_type_fields(node.name) || node.name == NAME_SUBTYPES
+    elseif node.name == NAME_PROMOTE_TYPE
+        for type in types
+            if type != 0 && !can_be_type(program, type)
+                return true
+            end
+        end
+        return false
+    elseif asks_type(node.name) || asks_type_fields(node.name) || lists_types_of_type(node.name)
         return types[1] != 0 && !can_answer(program, node.name, types[1])
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         return false

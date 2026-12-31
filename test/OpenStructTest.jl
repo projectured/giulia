@@ -110,7 +110,7 @@ const OPEN_STRUCTS = """
     end
     """
 
-const OPEN_STRUCT_NAMES = ["Box", "AbstractBox", "AbstractPair", "Cell", "Two", "Fixed", "Vector", "NamedTuple", "Bin", "Label", "Box{Int}", "Item"]
+const OPEN_STRUCT_NAMES = ["Box", "AbstractBox", "AbstractPair", "Cell", "Two", "Fixed", "Vector", "NamedTuple", "Bin", "Label", "Box{Int}", "Item", "Type", "AbstractVector", "AbstractMatrix"]
 
 @testset "a struct type without its type parameters is a value" begin
     questions = ["pick(#)", "name(#)", "typeof(#)", "string(#)", "ask(#)", "compare_boxes(#)", "# isa DataType", "# isa UnionAll", "# isa Type", "ismutable(#)", "isbits(#)",
@@ -183,7 +183,7 @@ const CELL_KINDS = """
     calls = ["$call($kind, $value)" for kind in kinds for (call, items) in ("wrap" => values, "copy_cell" => ["MutableCell(1)", "hide(ReactiveCell{Any}(1))"], "copy_items" => ["[1, 2]", "hide(Any[1, \"a\"])"])
              for value in items]
     append!(calls, ["copy_same($cell)" for name in ("MutableCell(1)", "ReactiveCell(1)", "MutableCell{Any}(1)", "ReactiveCell{Any}(\"a\")") for cell in (name, "hide($name)")])
-    types = [filter(!=("NamedTuple"), OPEN_STRUCT_NAMES); "Two{Int,String}"; "Fixed{Vector{Box{Int}}}"; "ReactiveCell{Int}"; "Vector{Int}"; "Any"; "Int"; "Bool"; "String"; "Symbol"; "Nothing"; "DataType"; "UnionAll"; "Number";
+    types = [filter(!in(("NamedTuple", "Type", "AbstractVector", "AbstractMatrix")), OPEN_STRUCT_NAMES); "Two{Int,String}"; "Fixed{Vector{Box{Int}}}"; "ReactiveCell{Int}"; "Vector{Int}"; "Any"; "Int"; "Bool"; "String"; "Symbol"; "Nothing"; "DataType"; "UnionAll"; "Number";
              "ErrorException"; "typeof(hide)"]
     append!(calls, ["$call($type)" for name in types for type in (name, "hide($name)") for call in ("find_kind", "describe_kind")])
     tuple_types = ["Tuple{Int,Int}", "Tuple{}", "Tuple", "@NamedTuple{a::Int}", "@NamedTuple{}", "NamedTuple", "Tuple{Int,Any}", "@NamedTuple{a}", "typeof((1, \"a\"))", "typeof(hide((1, \"a\")))", "typeof(hide((a = 1,)))"]
@@ -191,7 +191,7 @@ const CELL_KINDS = """
     @test find_call_differences(OPEN_STRUCTS * CELL_KINDS, ["string($call)" for call in calls]) == []
 end
 
-# `Type` and `Val` stand for other types too, so their type is `UnionAll`. In a text they are no values yet, and only a run gets them from the braces of a value.
+# `Type` and `Val` stand for other types too, so their type is `UnionAll`. In a text `Val` is no value yet, and only a run gets it from the braces of a value.
 const HELD_TYPES = """
     function ask_held(::Fixed{K}) where {K}
         return string(hide(K), " ", K isa DataType, K isa UnionAll, K isa Type, " ", nameof(K), isabstracttype(K), isconcretetype(K), isstructtype(K), ismutabletype(K), isbitstype(K))

@@ -233,7 +233,7 @@ An edit numbers the definitions when it writes its program. Only one edit writes
 The methods come first, because the version of a function covers the versions of its methods.
 
 **"Made from" is no data of its own.** It is the version of the definition in the origins of the first program with this version (`list_former_versions` in [VersionAnswer.gl](../../../server/VersionAnswer.gl)). `collect` gives a
-program the origins of the programs that it deletes, so the list then names versions from farther back. Before `collect` deletes the rows, it writes the largest number of each definition into `last_versions`. The entry goes
+program the origins of the programs that it deletes, so the list then names versions from farther back. A program that deleted the definition keeps the row of its version, so after a `collect` the first row can be there. The first program with the version is one that has the definition too. Before `collect` deletes the rows, it writes the largest number of each definition into `last_versions`. The entry goes
 away with the last program that has the definition.
 
 `show --version` merges the definition from the first program with the version into the program of the branch, in the memory of the request. So it has the names of now, and the store gets nothing.

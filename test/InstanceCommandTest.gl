@@ -1171,6 +1171,18 @@ function has_instance_process(process::Int)::Bool
     return false
 end
 
+# True while a process below this one ends. Linux takes the command line from it first and closes its files after that, and then it is a zombie. Its socket answers until its files are closed.
+function has_ending_process(process::Int)::Bool
+    for child in list_children(process)
+        status = read_process_file(child, "stat")
+        is_ending = ncodeunits(status) > 0 && ncodeunits(read_process_file(child, "cmdline")) == 0 && !has_text_part(status, ") Z ")
+        if is_ending || has_ending_process(child)
+            return true
+        end
+    end
+    return false
+end
+
 # A start that fails leaves no instance, and it names the command that repairs the tools.
 function test_start_that_fails()
     declares(outside_effect)
@@ -1192,7 +1204,7 @@ function test_start_that_fails()
         answer = send_request(server, words, "")
         check_parts(answer.text, ["{\"error\": \"the instance a can not start, because the request that gives it the variable `program` failed: ", "there is no program"])
         # The instance answers the server, and then it ends. Until its end, `instances` says that it is busy.
-        while has_instance_process(server.process)
+        while has_instance_process(server.process) || has_ending_process(server.process)
             wait_shortly()
         end
         check_text(list_instance_names(server), "")

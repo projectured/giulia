@@ -390,72 +390,133 @@ function only₈₂₉₁(items::I) where {I<:Tuple}
     return items[1]
 end
 
-# The items of two lists, one after the other. The type of the items of the one contains the type of the items of the other.
-function vcat₈₂₉₂(items::A, others::B)::Vector{T} where {T, A<:AbstractVector{T},
-        B<:AbstractVector{T}}
-    return append!(append!(T[], items), others)
+# The type of the items that a part gives to a joined list: that of the items of a list, and the type of each other value itself. A tuple, a set and a text are one item.
+struct ItemType₂₀₉₂₄{T}
 end
 
-function vcat₈₂₉₂(items::A, others::B)::Vector{T} where {T, S<:T, A<:AbstractVector{T},
-        B<:AbstractVector{S}}
-    return append!(append!(T[], items), others)
+function find_item_type₂₀₉₂₅(part::A) where {T, A<:AbstractVector{T}}
+    return ItemType{T}()
 end
 
-function vcat₈₂₉₂(items::A, others::B)::Vector{T} where {T, S<:T, A<:AbstractVector{S},
-        B<:AbstractVector{T}}
-    return append!(append!(T[], items), others)
+function find_item_type₂₀₉₂₅(part::X) where {X}
+    return ItemType{X}()
 end
 
-# A list is also an item of the type `Any`, and these three methods take it as a list.
-function vcat₈₂₉₂(items::A, others::B)::Vector{Any} where {A<:AbstractVector{Any},
-        B<:AbstractVector}
-    return append!(append!(Any[], items), others)
+function get_item_type₂₀₉₂₆(::ItemType{T})::Type where {T}
+    return T
 end
 
-function vcat₈₂₉₂(items::A, others::B)::Vector{Any} where {A<:AbstractVector,
-        B<:AbstractVector{Any}}
-    return append!(append!(Any[], items), others)
+# The new list with the parts of a joined list. The type of the first part selects it, as `similar` of Julia does: flags give flags.
+function start_joined_list₂₀₉₂₇(::Type{T}, first::A) where {T, A}
+    return T[]
 end
 
-function vcat₈₂₉₂(items::A, others::B)::Vector{Any} where {A<:AbstractVector{Any},
-        B<:AbstractVector{Any}}
-    return append!(append!(Any[], items), others)
+function add_part!₂₀₉₂₈(joined::J, part::A)::Nothing where {J, A<:AbstractVector}
+    append!(joined, part)
+    return nothing
 end
 
-# A list and an item.
-function vcat₈₂₉₂(items::A, item::X)::Vector{T} where {T, X<:T, A<:AbstractVector{T}}
-    if item isa AbstractVector
-        error("`vcat` of a list and a list of its items has no type yet; write `push!` for the item")
-    end
-    joined = append!(T[], items)
-    push!(joined, item)
+function add_part!₂₀₉₂₈(joined::J, part::X)::Nothing where {J, X}
+    push!(joined, part)
+    return nothing
+end
+
+# `T[first; second]`: the items of lists and other values, one after the other, in a new list with the given type of the items.
+function Base.typed_vcat(::Type{T}, first::A) where {T, A}
+    joined = start_joined_list(T, first)
+    add_part!(joined, first)
     return joined
 end
 
-function vcat₈₂₉₂(item::X, items::A)::Vector{T} where {T, X<:T, A<:AbstractVector{T}}
-    if item isa AbstractVector
-        error("`vcat` of a list of items and a list has no type yet; write `pushfirst!` for the item")
+function Base.typed_vcat(::Type{T}, first::A, second::B) where {T, A, B}
+    joined = start_joined_list(T, first)
+    add_part!(joined, first)
+    add_part!(joined, second)
+    return joined
+end
+
+function Base.typed_vcat(::Type{T}, first::A, second::B, third::C) where {T, A, B, C}
+    joined = start_joined_list(T, first)
+    add_part!(joined, first)
+    add_part!(joined, second)
+    add_part!(joined, third)
+    return joined
+end
+
+function Base.typed_vcat(::Type{T}, first::A, second::B, third::C, fourth::D) where {T, A, B, C, D}
+    joined = start_joined_list(T, first)
+    add_part!(joined, first)
+    add_part!(joined, second)
+    add_part!(joined, third)
+    add_part!(joined, fourth)
+    return joined
+end
+
+function Base.typed_vcat(::Type{T}, first::A, second::B, third::C, fourth::D, parts...) where {T, A,
+        B, C, D}
+    return join_typed_parts(T, (first, second, third, fourth, parts...))
+end
+
+# `[first; second]`: the same with the type that the items of all parts have in `[a, b]`. For at most four parts, the compiler knows this type when it knows those of the parts.
+function Base.vcat()::Vector{Any}
+    return Any[]
+end
+
+function Base.vcat(first::A) where {A}
+    return join_one(find_item_type(first), first)
+end
+
+function join_one₂₀₉₃₀(::ItemType{Q}, first::A) where {Q, A}
+    return typed_vcat(Q, first)
+end
+
+function Base.vcat(first::A, second::B) where {A, B}
+    return join_two(find_item_type(first), find_item_type(second), first, second)
+end
+
+function join_two₂₀₉₃₁(::ItemType{Q}, ::ItemType{R}, first::A, second::B) where {Q, R, A, B}
+    return typed_vcat(promote_type(Q, R), first, second)
+end
+
+function Base.vcat(first::A, second::B, third::C) where {A, B, C}
+    return join_three(find_item_type(first), find_item_type(second), find_item_type(third), first,
+                      second, third)
+end
+
+function join_three₂₀₉₃₂(::ItemType{Q}, ::ItemType{R}, ::ItemType{S}, first::A, second::B,
+                         third::C) where {Q, R, S, A, B, C}
+    return typed_vcat(promote_type(Q, R, S), first, second, third)
+end
+
+function Base.vcat(first::A, second::B, third::C, fourth::D) where {A, B, C, D}
+    return join_four(find_item_type(first), find_item_type(second), find_item_type(third),
+                     find_item_type(fourth), first, second, third, fourth)
+end
+
+function join_four₂₀₉₃₃(::ItemType{Q}, ::ItemType{R}, ::ItemType{S}, ::ItemType{T}, first::A,
+                        second::B, third::C, fourth::D) where {Q, R, S, T, A, B, C, D}
+    return typed_vcat(promote_type(Q, R, S, T), first, second, third, fourth)
+end
+
+function Base.vcat(first::A, second::B, third::C, fourth::D, parts...) where {A, B, C, D}
+    return join_list_parts((first, second, third, fourth, parts...))
+end
+
+# The same for the parts in a tuple of any length. Only the run knows the type of the result.
+function join_list_parts₂₀₉₃₄(parts::P)::AbstractVector where {P<:Tuple}
+    type::Type = get_item_type(find_item_type(parts[1]))
+    for part in parts
+        type = promote_type(type, get_item_type(find_item_type(part)))
     end
-    return append!(T[item], items)
+    return join_typed_parts(type, parts)
 end
 
-# More than two values with other types. The result is open: a program can have an own method of `vcat`, and a method that calls it needs a written result type.
-function vcat₈₂₉₂(first::A, second::B, third::C)::Any where {A, B, C}
-    return vcat(vcat(first, second), third)
-end
-
-function vcat₈₂₉₂(first::A, second::B, third::C, fourth::D)::Any where {A, B, C, D}
-    return vcat(vcat(first, second, third), fourth)
-end
-
-function vcat₈₂₉₂(first::A, second::B, third::C)::Vector{T} where {T, A<:AbstractVector{T},
-        B<:AbstractVector{T}, C<:AbstractVector{T}}
-    return vcat(vcat(first, second), third)
-end
-
-function vcat₈₂₉₂(first::A, second::B, third::C, fourth::D)::Vector{T} where {T,
-        A<:AbstractVector{T}, B<:AbstractVector{T}, C<:AbstractVector{T}, D<:AbstractVector{T}}
-    return vcat(vcat(first, second), vcat(third, fourth))
+function join_typed_parts₂₀₉₃₅(::Type{T}, parts::P) where {T, P<:Tuple}
+    joined = start_joined_list(T, parts[1])
+    for part in parts
+        add_part!(joined, part)
+    end
+    return joined
 end
 
 # The items of two or three other collections, one after the other.

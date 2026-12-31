@@ -89,7 +89,7 @@ function find_defined_name(tokens::Vector{Token}, index::Int, names::TextTable)
     end
     word = get_text(names, tokens[index].name)
     place = index + 1
-    if word == "abstract" && has_token_text(tokens[place], names, "type")
+    if (word == "abstract" || word == "primitive") && has_token_text(tokens[place], names, "type")
         place = place + 1
     elseif word != "function" && word != "struct" && word != "const"
         return 0

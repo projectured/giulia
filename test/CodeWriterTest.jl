@@ -55,9 +55,11 @@ A tree without the `return` before each last value of a function and of a task. 
 """
 drop_last_returns(value) = value
 
+const TASK_NAMES = (Symbol("@async"), Symbol("@spawn"), Expr(:., :Threads, Expr(:quote, Symbol("@spawn"))))
+
 function drop_last_returns(code::Expr)
     args = map(drop_last_returns, code.args)
-    (code.head in (:->, :function, :macro) || code.head === :macrocall && args[1] === Symbol("@async")) && length(args) == 2 && (args[2] = drop_last_return(args[2]))
+    (code.head in (:->, :function, :macro) && length(args) == 2 || code.head === :macrocall && args[1] in TASK_NAMES) && (args[end] = drop_last_return(args[end]))
     return Expr(code.head, args...)
 end
 

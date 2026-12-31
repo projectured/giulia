@@ -148,9 +148,11 @@ struct TestChange
 end
 
 # The result of each test of a request that can run, the tests that can not run with the definition that has the error, the tests with another outcome than
-# before, and what the run needed. When the server could not make some machine code, `faults` says why, and `unmade` has the blocked tests that need this code.
+# before, and what the run needed. When the server could not make some machine code, `faults` says why, and `unmade` has the blocked tests that need this code. `patterns` has the checks of
+# the patterns that did not pass (`PatternCheck.gl`).
 struct TestReport
     results::Vector{TestResult}
+    patterns::Vector{TestResult}
     blocked::Vector{Int}
     error_slots::Vector{Int}
     faults::Vector{String}
@@ -161,7 +163,7 @@ struct TestReport
 end
 
 function make_test_report()
-    return TestReport(TestResult[], Int[], Int[], String[], Int[], TestChange[], Int[], Int[])
+    return TestReport(TestResult[], TestResult[], Int[], Int[], String[], Int[], TestChange[], Int[], Int[])
 end
 
 # The slots of the tests of a program.
@@ -229,6 +231,16 @@ function plan_tests(bound::BoundProgram, request::TestRequest)
             end
         end
     end
+    if length(request.tests) == 0 && !request.is_old_only
+        for check in list_pattern_checks(bound, obstacles)
+            result = find_kept_result(program, known, check, false)
+            if result.outcome < 0
+                push!(waiting, check)
+            elseif result.outcome != OUTCOME_PASSED
+                push!(report.patterns, result)
+            end
+        end
+    end
     return TestPlan(report, waiting, find_reached_slots(program, ASK_CODE, waiting), kept_outcomes)
 end
 
@@ -236,6 +248,12 @@ end
 function run_planned_tests!(program::Program, plan::TestPlan, is_again::Bool)
     report = plan.report
     for result in run_waiting_tests!(program, plan.waiting, plan.reached, report, is_again, read_late_limit())
+        if is_pattern_check(program.names, result.test)
+            if result.outcome != OUTCOME_PASSED
+                push!(report.patterns, result)
+            end
+            continue
+        end
         push!(report.results, result)
         before = find_value(plan.kept_outcomes, result.test) - 1
         if before >= 0 && before != result.outcome
@@ -284,7 +302,9 @@ function run_waiting_tests!(program::Program, waiting::Vector{Int}, reached::Vec
             push!(report.error_slots, result.used[1])
             push!(report.unmade, result.test)
         else
-            push!(report.ran, result.test)
+            if !is_pattern_check(program.names, result.test)
+                push!(report.ran, result.test)
+            end
             push!(results, result)
         end
     end
@@ -332,15 +352,16 @@ function find_reached_slots(program::Program, kind::Int, slots::Vector{Int}, blo
 end
 
 # The blocks with the constructors of types that a walk over the slots of a run found, such as `calls Label` (`compiler/TypeCall.gl`), and the blocks such as `forms Box` that only these blocks name.
-# They come into the list of the walk when it has a call of a value that can be a type.
+# They come into the list of the walk when it has a call of a value that can be a type. The blocks such as `asks typeof(f)` come in when it has a question about a value (`compiler/MethodQuestion.gl`).
 struct TypeBlocks
     named::Vector{Int}                       # those of the types that a code has as values
     described::Vector{Int}                   # those of the types whose descriptions are in the list
     forms::Vector{Int}
+    questions::Vector{Int}                   # those that only the description of a type or another one of these blocks names
 end
 
 function make_type_blocks()
-    return TypeBlocks(Int[], Int[], Int[])
+    return TypeBlocks(Int[], Int[], Int[], Int[])
 end
 
 # Add some slots, the slots that these call, and so on, to the end of a list. `reached` holds the slots of the list. The list has the slots that each of
@@ -369,6 +390,8 @@ function keep_type_block!(blocks::TypeBlocks, names::TextTable, caller::Int, nam
         return false
     elseif has_slot_start(names, named, FORMS_SLOT_START) && is_type_call_block(names, caller)
         push!(blocks.forms, named)
+    elseif is_question_block(names, named) && (is_type_slot(names, caller) || is_type_call_block(names, caller) || has_slot_start(names, caller, FORMS_SLOT_START))
+        push!(blocks.questions, named)
     elseif !is_type_call_block(names, named)
         return false
     elseif is_type_slot(names, caller)
@@ -380,11 +403,14 @@ function keep_type_block!(blocks::TypeBlocks, names::TextTable, caller::Int, nam
 end
 
 function has_waiting_blocks(blocks::TypeBlocks)
-    return length(blocks.named) > 0 || length(blocks.described) > 0 || length(blocks.forms) > 0
+    return length(blocks.named) > 0 || length(blocks.described) > 0 || length(blocks.forms) > 0 || length(blocks.questions) > 0
 end
 
-# Add the kept blocks to a walk that has a call which can reach them.
+# Add the kept blocks to a walk that has a call or a question which can reach them.
 function release_type_blocks!(blocks::TypeBlocks, names::TextTable, reached::NumberMap, list::Vector{Int})
+    if find_value(reached, get_number!(names, QUESTION_SLOT)) != 0
+        add_new_slots!(blocks.questions, reached, list)
+    end
     if find_value(reached, get_number!(names, TYPE_CALL_SLOT)) == 0
         return
     end
@@ -1205,8 +1231,7 @@ end
 # The result of each test of a branch, at a safety level. The answer is good when each test passed. Its entries have at most `limit` characters together.
 function answer_tests(store::Store, holder::Holder, branch::String, level::Int, limit::Int)
     number = get_branch_program(store, branch)
-    answer = find_test_answer(open_held_program(holder, store, number), make_test_request(number, true, level, limit))
-    return make_answer(answer.is_good, answer.value)
+    return answer_test_request(holder, branch, open_held_program(holder, store, number), make_test_request(number, true, level, limit))
 end
 
 # Run the tests of a branch that some references name, or all its tests without a reference, also those with a kept result. The answer is good when each of
@@ -1221,14 +1246,23 @@ function answer_tests_again(store::Store, holder::Holder, branch::String, refere
             push!(tests, test)
         end
     end
-    answer = find_test_answer(bound, TestRequest(number, true, level, true, false, tests, limit, make_no_candidate(), LostUse[]))
-    return make_answer(answer.is_good, answer.value)
+    return answer_test_request(holder, branch, bound, TestRequest(number, true, level, true, false, tests, limit, make_no_candidate(), LostUse[]))
 end
 
 # Run the tests of a branch again whose kept result can be old, and no other test. The answer is good under the same conditions.
 function answer_old_tests_again(store::Store, holder::Holder, branch::String, level::Int, limit::Int)
     number = get_branch_program(store, branch)
-    answer = find_test_answer(open_held_program(holder, store, number), TestRequest(number, true, level, true, true, Int[], limit, make_no_candidate(), LostUse[]))
+    return answer_test_request(holder, branch, open_held_program(holder, store, number), TestRequest(number, true, level, true, true, Int[], limit, make_no_candidate(), LostUse[]))
+end
+
+# The answer to a `test` request. The answers of the compiler that its plan needs stay in the next holder of the branch, so the next request for the same tests computes none of them again.
+function answer_test_request(holder::Holder, branch::String, bound::BoundProgram, request::TestRequest)
+    count = length(bound.program.questions)
+    plans = keep_test_plan!(bound, request)
+    if length(plans) > 0 && length(bound.program.questions) - count >= KEPT_ANSWER_COUNT
+        keep_planned_answers!(holder, branch, bound, request.program)
+    end
+    answer = run_test_plan(bound, request, plans)
     return make_answer(answer.is_good, answer.value)
 end
 
@@ -1254,7 +1288,7 @@ function find_meant_test(store::Store, bound::BoundProgram, branch::String, refe
     return tests[1]
 end
 
-# The results of the tests as an object, and whether the answer is good: each test passed, and none has another outcome than its kept result. `lists` has what
+# The results of the tests as an object, and whether the answer is good: each test passed, none has another outcome than its kept result, and no pattern is wrong. `lists` has what
 # `compare_candidate` gives for a candidate. It is empty for each other program, and after a fault in the run.
 struct TestAnswer
     is_good::Bool
@@ -1264,12 +1298,17 @@ end
 
 const COMPARED_LIST_COUNT = 5                # the lists that `compare_candidate` gives
 
-# The results of the tests that a request asks for. A copy of this process runs them, so a fault in the run ends only the copy, and the answer says why. The
-# program is in the store already. The uses of the request get the count of their tests.
+# The results of the tests that a request asks for.
 function find_test_answer(bound::BoundProgram, request::TestRequest)
-    plans = keep_test_plan!(bound, request)
+    return run_test_plan(bound, request, keep_test_plan!(bound, request))
+end
+
+# The results of the tests of a plan of `keep_test_plan!`. A copy of this process runs them, so a fault in the run ends only the copy, and the answer says why. The
+# program is in the store already. The uses of the request get the count of their tests.
+function run_test_plan(bound::BoundProgram, request::TestRequest, plans::Vector{TestPlan})
     output = make_memory_file()
     fault = make_memory_file()
+    prepare_copies()
     process = copy_process()
     if process == 0
         replace_file(2, fault)
@@ -1288,7 +1327,7 @@ function find_test_answer(bound::BoundProgram, request::TestRequest)
         end
         report = run_planned_tests!(bound.program, plans[1], request.is_again)
         bytes = UInt8[]
-        if length(report.blocked) == 0 && count_passed(report) == length(report.results) && length(report.changes) == 0
+        if length(report.blocked) == 0 && length(report.patterns) == 0 && count_passed(report) == length(report.results) && length(report.changes) == 0
             append_byte!(bytes, 1)
         else
             append_byte!(bytes, 0)
@@ -1342,12 +1381,12 @@ function find_test_answer(bound::BoundProgram, request::TestRequest)
     return TestAnswer(is_good, writer, lists)
 end
 
-# Make the plan of all tests before the copy that runs them. The answers of the compiler that the tests need then stay in the memory of this request, which the next
-# holder of the branch gets, so the next edit answers only what it changed. Return no plan when the copy must make it: for named tests, for another safety level, which
+# Make the plan of the tests before the copy that runs them. The answers of the compiler that the tests need then stay in the memory of this request, which the next
+# holder of the branch gets, so the next edit answers only what it changed. Return no plan when the copy must make it: for another safety level, which
 # only the copy takes, and for a memory that can not read the store. After a fault, the memory can be half changed. So the copy opens the program again, and its answer
 # has the fault.
 function keep_test_plan!(bound::BoundProgram, request::TestRequest)
-    if length(request.tests) > 0 || get_request_level(request.level) != get_request_level(PROCESS_LEVEL) || !is_program_current(bound)
+    if get_request_level(request.level) != get_request_level(PROCESS_LEVEL) || !is_program_current(bound)
         return TestPlan[]
     end
     try
@@ -1416,8 +1455,9 @@ function list_old_tests(report::TestReport)
 end
 
 function write_test_report!(writer::JsonWriter, bound::BoundProgram, request::TestRequest, report::TestReport)
-    problems = list_problems(bound, report, AnswerRoom(request.limit, 4))
-    shown = share_room([list_test_changes(bound, report.changes), problems, list_blocked_tests(bound, report), list_unkept_tests(bound, report)], request.limit)
+    problems = list_problems(bound, report, AnswerRoom(request.limit, 5))
+    shown = share_room([list_test_changes(bound, report.changes), problems, list_blocked_tests(bound, report), list_unkept_tests(bound, report), list_wrong_patterns(bound, report.patterns)],
+                       request.limit)
     open_object!(writer)
     if length(report.faults) > 0
         write_text_field!(writer, "error", describe_fault(show_names(bound, report.faults[1])))
@@ -1433,8 +1473,9 @@ function write_test_report!(writer::JsonWriter, bound::BoundProgram, request::Te
     write_shown_list!(writer, shown[2])
     write_shown_list!(writer, shown[3])
     write_shown_list_if_any!(writer, shown[4])
+    write_shown_list_if_any!(writer, shown[5])
     if request.has_lists
-        room = request.limit - shown[1].size - shown[2].size - shown[3].size - shown[4].size
+        room = request.limit - shown[1].size - shown[2].size - shown[3].size - shown[4].size - shown[5].size
         room = write_names_or_count!(writer, "compiled", show_sorted_names(bound, report.compiled), room)
         write_names_or_count!(writer, "ran", show_sorted_names(bound, report.ran), room)
     else

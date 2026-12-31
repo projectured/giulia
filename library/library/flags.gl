@@ -49,3 +49,15 @@ function fill!₈₂₈₉(flags::BitVector, flag::S)::BitVector where {S}
     fill!(flags.items, flag)
     return flags
 end
+
+# Flags and other lists of flags give flags, as in Julia.
+function start_joined_list₂₀₉₂₇(::Type{Bool}, first::BitVector)::BitVector
+    return falses(0)
+end
+
+function add_part!₂₀₉₂₈(joined::BitVector, part::A)::Nothing where {A<:AbstractVector}
+    for flag in part
+        push!(joined, flag)
+    end
+    return nothing
+end

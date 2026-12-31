@@ -6,7 +6,7 @@ function find_defined_name(expression)
     Meta.isexpr(expression, :macrocall) && expression.args[1] === GlobalRef(Core, Symbol("@doc")) && return find_defined_name(expression.args[end])
     Meta.isexpr(expression, :macrocall) && expression.args[1] === Symbol("@testset") && return expression.args[3] isa String ? expression.args[3] : nothing
     Meta.isexpr(expression, (:module, :struct)) && return find_defined_name(expression.args[2])
-    Meta.isexpr(expression, (:const, :(=), :function, :call, :where, :abstract, :curly, :(<:))) && return find_defined_name(expression.args[1])
+    Meta.isexpr(expression, (:const, :(=), :function, :call, :where, :(::), :abstract, :curly, :(<:))) && return find_defined_name(expression.args[1])
     return expression isa Symbol ? string(expression) : nothing
 end
 

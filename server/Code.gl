@@ -658,6 +658,7 @@ function make_blocks(program::Program, works::Vector{CodeWork}, processor::Proce
         count = length(works)
     end
     makers = BlockMaker[]
+    prepare_copies()
     for index in 1:count
         push!(makers, start_block_maker(works, order, list, processor))
     end
@@ -770,21 +771,28 @@ function start_block_maker(works::Vector{CodeWork}, order::Vector{Int}, list::In
     return BlockMaker(process, output, fault)
 end
 
-# Compile the next work of the list until none is left. Write the place of each work, and then the size and the bytes of its block.
+# Compile the next work of the list until none is left. The garbage of each block goes away with its arena. A copy
+# searches late, so without the arena it would keep the garbage of all its blocks.
 function write_blocks(output::Int, works::Vector{CodeWork}, order::Vector{Int}, list::Int, processor::Processor)
     machine = make_code_machine(processor)
     place = take_file_place!(list, 1) + 1
     while place <= length(order)
-        start = UInt8[]
-        append_word!(start, order[place])
-        write_bytes(output, start)
-        block = compile_block(works[order[place]].text, machine)
-        bytes = UInt8[]
-        append_word!(bytes, length(block))
-        append_bytes!(bytes, block)
-        write_bytes(output, bytes)
+        number = order[place]
+        run_in_arena(() -> write_block(output, number, works[number].text, machine))
         place = take_file_place!(list, 1) + 1
     end
+end
+
+# Write the place of a work, and then the size and the bytes of its block.
+function write_block(output::Int, number::Int, text::String, machine::CodeMachine)
+    start = UInt8[]
+    append_word!(start, number)
+    write_bytes(output, start)
+    block = compile_block(text, machine)
+    bytes = UInt8[]
+    append_word!(bytes, length(block))
+    append_bytes!(bytes, block)
+    write_bytes(output, bytes)
 end
 
 # Read the blocks of the output of a copy that are whole. Return the place of the work whose block is not, or 0.

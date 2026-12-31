@@ -30,6 +30,13 @@ function change_julia_code(names::TextTable, value::Any)::Any
     if length(value.args) == 2 && (head == "->" || head == "function" && has_code_head(value.args[1], "tuple"))
         return Code(Symbol("->"), Any[change_closure_arguments(names, value.args[1]), add_last_return(names, change_julia_code(names, value.args[2]))])
     end
+    if has_atomic_update(value)
+        # The update of an atomic field is one step, so it keeps its short form.
+        update = value.args[length(value.args)]::Code
+        uses = copy(value.args)
+        uses[length(uses)] = Code(update.head, change_julia_codes(names, update.args))
+        return Code(value.head, uses)
+    end
     parts = change_julia_codes(names, value.args)
     count = length(parts)
     if head == "tuple" && has_only_assignments(value)
@@ -52,11 +59,11 @@ function change_julia_code(names::TextTable, value::Any)::Any
         return change_comparison(parts)
     elseif count > 2 && head == "call"
         return change_operation(parts)
-    elseif count == 2 && head == "macrocall" && parts[1] == Symbol("@async")
+    elseif count > 1 && head == "macrocall" && is_task_name(parts[1])
         # A task has the value of its last statement too.
-        last_part = return_last_value(names, parts[2])
+        last_part = return_last_value(names, parts[count])
         if !has_code_head(last_part, "return")
-            parts[2] = last_part
+            parts[count] = last_part
         end
     end
     return Code(value.head, parts)
@@ -90,6 +97,19 @@ function is_julia_mark(code::Code)::Bool
     end
     name = string(code.args[1])
     return name == "@inline" || name == "@inbounds" || name == "@simd" || name == "@nospecialize"
+end
+
+# Whether code is an update such as `@atomic a.b += c`.
+function has_atomic_update(code::Code)::Bool
+    if code.head != :macrocall || length(code.args) < 2 || !is_atomic_name(code.args[1])
+        return false
+    end
+    use = code.args[length(code.args)]
+    return use isa Code && has_julia_update(string(use.head))
+end
+
+function is_task_name(name::Any)::Bool
+    return name == Symbol("@async") || is_spawn_name(name)
 end
 
 function has_julia_update(head::String)::Bool
@@ -199,7 +219,7 @@ function is_only_statement(names::TextTable, value::Any)::Bool
         name = find_number(names, string(value.args[1]))
         return name == NAME_REQUIRES || name == NAME_PROVIDES || name != 0 && gives_no_value(make_node(NODE_CALL, name, Node[]))
     end
-    for other in ["return", "break", "continue", "for", "while", "local", "function", "struct", "abstract", "const", "macro"]
+    for other in ["return", "break", "continue", "for", "while", "local", "function", "struct", "abstract", "primitive", "const", "macro"]
         if head == other
             return true
         end

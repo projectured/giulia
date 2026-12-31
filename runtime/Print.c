@@ -133,7 +133,7 @@ static bool is_undefined(Printer *printer, int64_t type, const char *value) {
     const JuliaPart *part = get_part(printer, type);
     switch ((enum ValueKind)part->kind) {
     case VALUE_TEXT: case VALUE_SYMBOL: case VALUE_ARRAY: case VALUE_MUTABLE_STRUCT: case VALUE_DATA_TYPE: case VALUE_OPEN: case VALUE_OPEN_TUPLE: case VALUE_VAL: return !read_address(value);
-    case VALUE_STRUCT: case VALUE_FUNCTION: case VALUE_TUPLE: case VALUE_NAMED_TUPLE:
+    case VALUE_STRUCT: case VALUE_PRIMITIVE: case VALUE_FUNCTION: case VALUE_TUPLE: case VALUE_NAMED_TUPLE:
         for (int64_t field = 0; field < part->count; field++)
             if (is_undefined(printer, get_field_type(part, field), value + get_field_offset(part, field))) return true;
         return false;
@@ -223,7 +223,7 @@ static bool is_same(Printer *printer, int64_t type, const char *value, const cha
         return read_address(value) == read_address(other);
     if (part->kind == VALUE_NOTHING) return true;
     if (part->kind == VALUE_BOOL) return (*value & 1) == (*other & 1);
-    if (part->kind != VALUE_STRUCT && part->kind != VALUE_FUNCTION) return memcmp(value, other, get_description(printer, type)->size) == 0;
+    if (!is_fixed_struct_kind(part->kind) && part->kind != VALUE_FUNCTION) return memcmp(value, other, get_description(printer, type)->size) == 0;
     for (int64_t field = 0; field < part->count; field++) {
         int64_t offset = get_field_offset(part, field);
         if (!is_same(printer, get_field_type(part, field), value + offset, other + offset)) return false;
@@ -306,6 +306,46 @@ static void show_struct(Printer *printer, int64_t type, const char *bytes, const
         printer->shown_count--;
     }
     put(printer, ")");
+}
+
+// The places of a row or of a column that a print shows: of more than four, the first two and the last two.
+static bool is_cut_out(int64_t place, int64_t count) { return count > 4 && place > 1 && place < count - 2; }
+
+// `[1 2; 3 4]`, `[1; 2;;]` for one column, and `Matrix{Int64}(undef, 0, 2)` for a matrix without elements.
+static void show_matrix(Printer *printer, int64_t type, const char *bytes, int64_t typeinfo) {
+    const JuliaPart *part = get_part(printer, type);
+    int64_t items_type = get_field_type(part, 0), element = get_part(printer, items_type)->count, size = get_description(printer, items_type)->size;
+    const Array *items = (const Array *)read_address(bytes + get_field_offset(part, 0));
+    int64_t height = get_array_size(part, bytes)[0], width = get_array_size(part, bytes)[1];
+    if (show_circular(printer, items_type, (const char *)items)) return;
+    if (items->count == 0) {
+        put_name(printer, type);
+        put_format(printer, "(undef, %*" PRId64, (uint64_t)height, 0);
+        put_format(printer, ", %*" PRId64 ")", (uint64_t)width, 0);
+        return;
+    }
+    if (typeinfo != type && !is_implicit_type(printer->table, element, NULL)) put_name(printer, element);
+    put(printer, "[");
+    push_shown(printer, items_type, (const char *)items);
+    for (int64_t row = 0; row < height; row++) {
+        if (is_cut_out(row, height)) {
+            if (row == 2) put(printer, "… ; ");
+            continue;
+        }
+        for (int64_t column = 0; column < width; column++) {
+            if (is_cut_out(column, width)) {
+                if (column == 2) put(printer, " … ");
+                continue;
+            }
+            if (column > 0 && !(width > 4 && column == width - 2)) put(printer, " ");
+            const char *place = items->elements + (column * height + row) * size;
+            if (is_undefined(printer, element, place)) put(printer, "#undef");
+            else show(printer, element, place, element);
+        }
+        if (row < height - 1) put(printer, "; ");
+    }
+    printer->shown_count--;
+    put(printer, width == 1 ? ";;]" : "]");
 }
 
 // The type that is known of the part where a walk is, or 0. The tuple is in a place with the type `typeinfo`: in a `Vector{Tuple{Vararg{Bool}}}`, each part is a
@@ -861,7 +901,7 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         double number;
         memcpy(&number, value, sizeof number);
         char bytes[40];
-        put_bytes(printer, bytes, write_float_text(bytes, number, false, true, 'e'));
+        put_bytes(printer, bytes, write_float_text(bytes, number, false, true, 'e', false));
         break;
     }
     case VALUE_FLOAT32: {
@@ -869,7 +909,7 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         float number;
         memcpy(&number, value, sizeof number);
         char bytes[40];
-        put_bytes(printer, bytes, write_float_text(bytes, number, true, !is_known_type(printer, type, typeinfo), 'f'));
+        put_bytes(printer, bytes, write_float_text(bytes, number, true, !is_known_type(printer, type, typeinfo), 'f', false));
         break;
     }
     case VALUE_POINTER:
@@ -891,7 +931,11 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         put(printer, "()");
         break;
     case VALUE_ARRAY: show_array(printer, type, (const Array *)read_address(value), typeinfo); break;
-    case VALUE_STRUCT: show_struct(printer, type, value, value); break;
+    case VALUE_STRUCT: case VALUE_PRIMITIVE:
+        if (get_description(printer, type)->kind == DESCRIPTION_MISSING) put(printer, "missing");
+        else if (count_dimensions(get_description(printer, type)) == 2) show_matrix(printer, type, value, typeinfo);
+        else show_struct(printer, type, value, value);
+        break;
     case VALUE_MUTABLE_STRUCT: show_struct(printer, type, read_address(value), read_address(value)); break;
     case VALUE_FUNCTION: put_name(printer, type); break;
     case VALUE_TUPLE:

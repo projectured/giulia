@@ -978,22 +978,22 @@ end
 # A struct can name a type with an error, because its field needs only the name of the type. The limit and the type above of such a type can be no type of the program.
 @testset "a struct has a field of a type with type parameters whose limit or whose type above is wrong, in both servers" begin
     refused = "the type Val{:dark} is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
-    missing_type = "there is no type Missing"
+    absent_type = "there is no type Absent"
     # The name of each type gets the number of its form behind it.
-    forms = ["abstract type Shape{T<:Missing} end" => missing_type,
+    forms = ["abstract type Shape{T<:Absent} end" => absent_type,
              "abstract type Shape{T<:find_size} end" => "find_size is no type",
              "abstract type Shape{T<:Val{:dark}} end" => refused,
              "abstract type Shape{S,T<:Vector{Val{:dark}}} end" => refused,
-             "abstract type Shape{T<:Union{Missing,Int}} end" => missing_type,
-             "abstract type Shape{T<:Shape{Missing}} end" => missing_type,
-             "struct Shape{T<:Missing}\n    value::T\nend" => missing_type,
+             "abstract type Shape{T<:Union{Absent,Int}} end" => absent_type,
+             "abstract type Shape{T<:Shape{Absent}} end" => absent_type,
+             "struct Shape{T<:Absent}\n    value::T\nend" => absent_type,
              "struct Shape{T<:Val{:dark}}\n    value::T\nend" => refused,
              "mutable struct Shape{S,T<:Val{:dark}}\n    first::S\n    values::Vector{T}\nend" => refused,
-             "struct Shape{T<:Missing} <: Parent{T}\n    value::T\nend" => missing_type,
+             "struct Shape{T<:Absent} <: Parent{T}\n    value::T\nend" => absent_type,
              "mutable struct Shape{T<:Val{:dark}} <: Parent{T}\n    value::T\nend" => refused,
-             "abstract type Shape <: Parent{Missing} end" => missing_type,
+             "abstract type Shape <: Parent{Absent} end" => absent_type,
              "abstract type Shape{T} <: Parent{Val{:dark}} end" => refused,
-             "abstract type Shape <: AbstractVector{Missing} end" => missing_type,
+             "abstract type Shape <: AbstractVector{Absent} end" => absent_type,
              "abstract type Shape <: NumberParent{String} end" => "T of NumberParent takes only a type below Number, and not String"]
     program = "abstract type Parent{T} end\nabstract type NumberParent{T<:Number} end\nfunction find_size()\n    return 1\nend\nfunction hide(value)::Any\n    return value\nend\n" *
               join("$(replace(shape, "Shape" => "Shape$index"))\nstruct Item$index\n    shape::Shape$index\nend\nfunction test_item_$index()\n    return !(hide(1) isa Item$index)\nend\n"
@@ -1264,6 +1264,78 @@ end
     end
 end
 
+# The result type of these calls is `Any` without a question about the codes of the methods, so the check itself must ask for the codes of the own methods.
+@testset "an error behind an own `iterate`, `getproperty` or `propertynames` of an open value is there after the edit, in both servers" begin
+    write_count(result) = """
+        function count_items(items::Vector{Int}, start::Int)
+            return length(items) + start
+        end
+        function count_items(node::Node{I}, start::Int)$result where {I}
+            return count_items(node.items, start + 1)
+        end
+        """
+    types = """
+        struct Node{I}
+            items::I
+        end
+        struct Box{I}
+            items::I
+        end
+        function find_first(value)
+            for part in value
+                return part
+            end
+            return 0
+        end
+        """
+    iterate_box = "function Base.iterate(box::Box{I}, state::Int = 1) where {I}\n    return state > 1 ? nothing : (count_items(box.items, 0), 2)\nend\n"
+    get_part = "function Base.getproperty(box::Box{I}, name::Symbol) where {I}\n    return count_items(getfield(box, :items), 0)\nend\n"
+    list_names = "function Base.propertynames(box::Box{I}) where {I}\n    return (:items, count_items(box.items, 0))\nend\n"
+    forms = [("iterate(value)[1]", iterate_box), ("find_first(value)", iterate_box), ("value.count", get_part), ("value.items", get_part),
+             ("getproperty(value, name)", get_part), ("propertynames(value)[2]", list_names)]
+    for (use, method) in forms
+        start = types * "function use_it(value, name::Symbol)\n    return $use\nend\nfunction test_go()\n    return use_it(Box{Node{Vector{Int}}}(Node{Vector{Int}}([1, 2, 3])), :count) == 4\nend\n"
+        @testset "$use, $(is_later ? "with the method in a later edit" : "in one edit")" for is_later in (false, true)
+            with_both_servers() do ask
+                is_later && ask("set", "--all"; input = start * write_count(""))
+                answer = ask("set", "--all"; input = is_later ? method : start * write_count("") * method)
+                @test contains(answer, "calls itself and has no written result type")
+                @test contains(ask("test", "--all"), "\"blocked\": [{\"test\": \"test_go()\"")
+                # With the type, the program is right.
+                @test contains(ask("set", "--all"; input = write_count("::Int")), "\"errors\": []")
+                @test contains(ask("test", "--all"), "\"passed\": 1")
+            end
+        end
+    end
+    # The server asks one time for the general code of the method, and the two names still give two values.
+    @testset "two names of a type whose method compares the name" begin
+        method = """
+            function Base.getproperty(box::Box{I}, name::Symbol) where {I}
+                if name === :count
+                    return count_items(getfield(box, :items), 0)
+                end
+                return getfield(box, name)
+            end
+            function get_count(value)
+                return value.count
+            end
+            function get_items(value)
+                return value.items
+            end
+            function test_go()
+                box = Box{Node{Vector{Int}}}(Node{Vector{Int}}([1, 2, 3]))
+                return get_items(box).items == [1, 2, 3] && get_count(box) == 4
+            end
+            """
+        with_both_servers() do ask
+            @test contains(ask("set", "--all"; input = types * write_count("") * method), "calls itself and has no written result type")
+            @test contains(ask("test", "--all"), "\"blocked\": [{\"test\": \"test_go()\"")
+            @test contains(ask("set", "--all"; input = write_count("::Int")), "\"errors\": []")
+            @test contains(ask("test", "--all"), "\"passed\": 1")
+        end
+    end
+end
+
 # The store still has the code of the method from before the edit, and no call can select it.
 @testset "an edit of a method that the program uses as a value leaves no error of its old code" begin
     write_program(type) = """
@@ -1408,7 +1480,7 @@ end
         # The error of a struct, and one of a function with a later name.
         ("Case", """
             struct Case
-                size::Missing
+                size::Absent
             end
             function make_case()::Int
                 return length(Case[])
@@ -1473,6 +1545,35 @@ end
         answer = last(send("set", "main"; input = "struct Row\n    items::Vector{Int}\nend\n"))
         @test contains(answer, "Row has no type parameters") && !contains(answer, found)
         @test contains(last(send("test", "main")), "\"blocked\": [{\"test\": \"test_open()\", \"error_in\": \"get_item(Row{<:AbstractString}, Int)\"}]")
+    end
+end
+
+# A method with an error leaves the open call without a code, and the general code of its other method keeps its error. An edit that takes the last call of another code with an error away starts the
+# search for the codes that the program needs.
+@testset "the error of a general code stays beside a method with an error, in both servers" begin
+    types = "struct Row{T}\n    items::Vector{T}\nend\nstruct Point\n    items::Int\nend\n"
+    make_pair(name) = """
+        function $name(value::T) where {T}
+            keeps(ends)
+            while value == value
+            end
+            return true
+        end
+        function use_$name(value)
+            return $name(value.items)
+        end
+        """
+    lists_error(answer, name) = contains(answer, "{\"slot\": \"$name(Any)\", \"line\": 3, \"message\": \"for a call that selects in the run: ")
+    with_both_servers() do ask
+        answer = ask("set"; input = types * make_pair("compare_first") * make_pair("compare_last"))
+        @test lists_error(answer, "compare_first") && lists_error(answer, "compare_last")
+        answer = ask("set"; input = "function compare_last(row::Row)\n    return find_nothing(row)\nend\n")
+        @test contains(answer, "there is no function or struct find_nothing") && lists_error(answer, "compare_first") && lists_error(answer, "compare_last")
+        answer = ask("delete", "use_compare_first(Any)")
+        @test contains(answer, "there is no function or struct find_nothing") && !lists_error(answer, "compare_first") && lists_error(answer, "compare_last")
+        answer = ask("delete", "compare_last(Row)")
+        @test !contains(answer, "find_nothing") && lists_error(answer, "compare_last")
+        @test contains(ask("delete", "use_compare_last(Any)"), "\"errors\": []")
     end
 end
 

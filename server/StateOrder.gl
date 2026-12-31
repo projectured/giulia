@@ -10,6 +10,7 @@ mutable struct StateOrder
     marks_of_types::Vector{Int}              # `list_type_marks`
     reached::NumberMap                       # those of these marks that the program has, and the blocks that wait no more
     marked::Vector{MarkedQuestion}
+    used_properties::NumberMap               # the open uses of properties whose codes the walk has: the slots `select f(T)`, and the calls without the name of the property
 end
 
 # A question whose answer names a mark, by the place of the mark in `list_type_marks`.
@@ -24,7 +25,7 @@ const NEW_NAME = 36028797018963968           # 2^55, more than each number of a 
 # last run does not ask. When no record names such a question, it gets no place, and it keeps its mark: the memory of a holder keeps the answer, and a record of a later write can name the question.
 function order_states!(program::Program, has_parent::Bool)::StateOrder
     mix_new_answers!(program)
-    order = StateOrder(has_parent, program.order_marks, 0, 0, Int[], make_type_blocks(), list_type_marks(program.names), make_number_map(), MarkedQuestion[])
+    order = StateOrder(has_parent, program.order_marks, 0, 0, Int[], make_type_blocks(), list_type_marks(program.names), make_number_map(), MarkedQuestion[], make_number_map())
     for family in list_called_families(program)
         answer_made_slot!(program, make_selection_slot(program.names, FORMS_SLOT_START, family))
     end

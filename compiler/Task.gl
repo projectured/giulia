@@ -1,5 +1,8 @@
 # The tasks of a program, which share one thread. One task runs until it waits or ends, and then the next one of the line runs.
 #
+# `Threads.@spawn value` does the same as `@async value`, and the field `sticky` of its task is `false`. A pool before the value changes nothing, because the program has one thread.
+# `ccall(:jl_set_task_tid, Cint, (Any, Cint), task, number)` gives a task to one thread. The first thread has the number 0 there. The answer is 1 for it, and 0 for each other number.
+#
 # `@async value` is `schedule(Task(() -> value))`: its only child is the closure `() -> value`. `runtime/Task.c` has the line, the stacks and the switch, and
 # the code calls it for each function here. `wait(task)` and `yield()` give `nothing`. `wait(condition)` gives the value of the `notify`, and `fetch(task)`
 # the value of the function of the task, or no value when this function gives none. Both have the type `Any`, as in Julia.
@@ -19,7 +22,13 @@ const NOTIFY_FORM = "write `notify(condition)` or `notify(condition, value)`, wi
 
 # Whether a name is that of a function of the tasks or of the clock which takes no method of a program. `Task` and `Base.Condition` are types.
 function is_task_name(name::Int)
-    return name >= NAME_SCHEDULE && name <= NAME_ASYNC || name >= NAME_SLEEP && name <= NAME_ERRORMONITOR || name == NAME_TASK || name == NAME_CONDITION
+    return name >= NAME_SCHEDULE && name <= NAME_ASYNC || name >= NAME_SLEEP && name <= NAME_ERRORMONITOR || name == NAME_TASK || name == NAME_CONDITION || name == NAME_SPAWN ||
+           name == NAME_SET_TASK_THREAD
+end
+
+# Whether a name is that of a form that makes a task and puts it into the line.
+function starts_task(name::Int)
+    return name == NAME_ASYNC || name == NAME_SPAWN
 end
 
 # Whether a function of the language has an effect outside of the program: a C function without the pure declaration, a call of the system that does not only
@@ -96,7 +105,14 @@ function find_task_call_type!(checker::FunctionChecker, node::Node)::Int
         return NAME_NOTHING_TYPE
     elseif node.name == NAME_ERRORMONITOR
         check_found_type!(checker, node.children[1], types[1], NAME_TASK, "errormonitor")
-    elseif node.name == NAME_TASK || node.name == NAME_ASYNC
+    elseif node.name == NAME_SET_TASK_THREAD
+        check_found_type!(checker, node.children[1], types[1], NAME_TASK, "jl_set_task_tid")
+        if types[2] != 0 && !is_integer_type(types[2])
+            add_check_error!(checker, node, combine_texts(["jl_set_task_tid needs the number of a thread, ", describe_value(checker, node.children[2]), " gives ",
+                get_text(checker.program.names, types[2])]))
+        end
+        return NAME_INT32
+    elseif node.name == NAME_TASK || starts_task(node.name)
         check_task_function!(checker, node.children[1], types[1])
     elseif node.name == NAME_SCHEDULE
         check_found_type!(checker, node.children[1], types[1], NAME_TASK, "schedule")
@@ -266,7 +282,7 @@ function add_task_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         return value
     elseif name == NAME_SCHEDULE || name == NAME_NOTIFY
         return add_wake_steps!(facts, checker, node, values)
-    elseif name == NAME_TASK || name == NAME_ASYNC || name == NAME_CONDITION
+    elseif name == NAME_TASK || starts_task(name) || name == NAME_CONDITION
         return add_new_task_steps!(facts, checker, node, values)
     end
     return 0
@@ -315,7 +331,7 @@ function add_new_task_steps!(facts::LocalFacts, checker::FunctionChecker, node::
     for scoped in list_scoped_values(checker.program, true)
         add_step!(facts, STEP_HOLD, task, add_scoped_value!(facts, scoped, node), node)
     end
-    if node.name == NAME_ASYNC
+    if starts_task(node.name)
         keep_in_task!(facts, task, node)
     end
     return task
@@ -402,12 +418,20 @@ function write_task_call!(writer::LlvmWriter, node::Node)::String
         return values[1]
     elseif node.name == NAME_CURRENT_TASK
         return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_GET_CURRENT_TASK), "(ptr %table, ", write_task_types!(writer), ")"])
-    elseif node.name == NAME_TASK || node.name == NAME_ASYNC
+    elseif node.name == NAME_SET_TASK_THREAD
+        note_node!(writer, node)
+        number = write_number_conversion!(writer, values[2], node.children[2].type, NAME_INT32)
+        is_first = add_value!(writer, ["icmp eq i32 ", number, ", 0"])
+        return add_value!(writer, ["zext i1 ", is_first, " to i32"])
+    elseif node.name == NAME_TASK || starts_task(node.name)
         action = write_converted!(writer, values[1], node.children[1].type, NAME_ANY)
         note_node!(writer, node)
         types = write_task_types!(writer)
         task = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_TASK), "(ptr %table, ptr ", action, ", ", types, ")"])
-        if node.name == NAME_ASYNC
+        if node.name == NAME_SPAWN
+            add_line!(writer, ["store ", get_plain_llvm_type(NAME_BOOL), " 0, ptr ", write_task_field_address!(writer, task, "sticky"), FIELD_KIND])
+        end
+        if starts_task(node.name)
             write_schedule!(writer, task, write_empty_value!(writer, NAME_NOTHING_TYPE), "false")
         end
         return task

@@ -10,7 +10,8 @@
 # has the table also has the values of the constants.
 #
 # The definition has the form of a method without arguments: its children are an empty list, the written type or a `NODE_NONE`, and a block that returns the
-# value. So a node has the same number in the definition and in the method.
+# value. So a node has the same number in the definition and in the method. A scoped value whose first value is no literal has this form too, and the name `ScopedValue` in the empty
+# list (`ScopedValue.gl`).
 #
 # The method declares `no_outside_effect` and `same_result`, so nothing can say when it runs. It puts its value into memory that the run process then makes
 # read-only, so no write can change the value.
@@ -42,6 +43,29 @@ function get_constant_value(tree::Node)::Node
     return statements[length(statements)].children[1]
 end
 
+# The value as the text of the definition has it. That of a scoped value is a call, as `ScopedValue{Shape}(make_shape())`, whose type stands at the first value.
+function get_written_value(tree::Node)::Node
+    requires(is_computed_constant(tree))
+    value = get_constant_value(tree)
+    if !is_scoped_value(tree)
+        return value
+    end
+    call = tree.children[1]
+    if tree.children[2].kind != NODE_NONE
+        value = Node(NODE_TYPED_VALUE, 0, [value, tree.children[2]], call.first, call.last, call.line, 0, 0, 0)
+    end
+    return Node(NODE_CALL, NAME_SCOPED_VALUE, [value], call.first, call.last, call.line, 0, 0, 0)
+end
+
+# The type behind the name, as in `const LIMIT::Int = 5`, or a `NODE_NONE`.
+function get_constant_type(tree::Node)::Node
+    requires(is_computed_constant(tree))
+    if is_scoped_value(tree)
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    return tree.children[2]
+end
+
 function get_value_slot(names::TextTable, name::Int)
     return get_number!(names, combine_texts([CONSTANT_SLOT_START, get_text(names, name), "()"]))
 end
@@ -59,6 +83,15 @@ end
 function get_constant_name(program::Program, slot::Int)
     requires(has_slot_start(program.names, slot, CONSTANT_SLOT_START))
     return find_function_name(program, get_inner_slot(program.names, slot))
+end
+
+# The definition of the constant of a slot such as `value WHITE()`, or 0 for the constant of a literal, which has none.
+function find_constant_definition(program::Program, slot::Int)::Int
+    name = get_constant_name(program, slot)
+    if is_literal_constant(get_text(program.names, name))
+        return 0
+    end
+    return name
 end
 
 # The slot with the code of a definition: that of the value for a computed constant, and the slot itself for each other definition. The slot of a method
@@ -99,6 +132,9 @@ end
 
 # The method that gives the value of a computed constant, or a `NODE_NONE` when the program has no such constant.
 function make_value_tree(program::Program, slot::Int)
+    if is_literal_constant(get_text(program.names, get_constant_name(program, slot)))
+        return make_literal_tree(program.names, get_constant_name(program, slot))
+    end
     tree = ask_tree(program, get_constant_name(program, slot))
     if !is_computed_constant(tree)
         return make_node(NODE_NONE, 0, Node[])

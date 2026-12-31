@@ -22,7 +22,7 @@
 #              compiler says about a method holds in the run of stock Julia
 #   tests      the programs of the tests in Giulia, which `test/program-groups` names: stock Julia runs their tests, and each one ends as the test in Giulia says
 #   library    each character, and in each round 1,250 calls of each function of the folder `library` and 10 random programs that call them: Giulia, stock Julia with
-#              the same code, and the functions of stock Julia give the same results
+#              the same code, and the functions of stock Julia give the same results; and 25 random bodies that give collections and texts of many types to such functions
 #   types      chosen programs, and in each round 4,000 random changes of a program: for each one that the compiler accepts, stock Julia finds the same types
 #   code       chosen programs with large structs and with structs without data, and in each round 20 random programs: each function gives the values of stock Julia, in
 #              an executable and in an instance
@@ -54,7 +54,7 @@ const COMPARISONS = (
     printer = (; file = "PrinterComparison", compare_chosen = () -> compare_chosen_prints(), rounds = 2, land = (5, 6), compare = random -> compare_random_prints(random, 60)),
     language = (; file = "LanguageComparison", compare_chosen = () -> compare_chosen_programs(), rounds = 2, land = (1, 3), compare = random -> compare_language_programs(random, 20)),
     tests = (; file = "TestsComparison", compare_chosen = () -> compare_program_tests(), rounds = 0, land = (0, 0), compare = nothing),
-    library = (; file = "LibraryComparison", compare_chosen = () -> compare_chosen_calls(), rounds = 1, land = (6, 6), compare = random -> compare_library(random, 1250, 10)),
+    library = (; file = "LibraryComparison", compare_chosen = () -> compare_chosen_calls(), rounds = 1, land = (6, 6), compare = random -> compare_library_round(random, 1250, 10, 25)),
     types = (; file = "TypesComparison", compare_chosen = () -> compare_chosen_types(), rounds = 4, land = (38, 38), compare = random -> compare_random_types(random, 4000)),
     code = (; file = "CodeComparison", compare_chosen = () -> compare_chosen_code(), rounds = 2, land = (14, 14), compare = random -> compare_random_code(random, 20)),
     compiler = (; file = "CompilerComparison", compare_chosen = () -> compare_chosen_compilers(), rounds = 1, land = (7, 8), compare = random -> compare_compilers(random, 20)),

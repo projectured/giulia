@@ -493,7 +493,7 @@ static int64_t draw_bytes(struct TestFolder *folder, Array *array) {
 // The files are a part of what a call did, so a report compares those of its two runs. Two files are equal when they have the same kind, rights and bytes. The times
 // depend on how often the run read its clock, which no report compares either.
 
-static char compared_path[PATH_MAX];    // of the place that the comparison looks at, or that differs
+static LARGE_TABLE(compared_path) char compared_path[PATH_MAX];    // of the place that the comparison looks at, or that differs
 
 // Opens the place in the files of one run, and follows no link there. The result is -1 when the run has nothing there, or when nobody can open it.
 static int open_compared(const struct TestFolder *folder, int flags) {

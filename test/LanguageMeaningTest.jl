@@ -75,6 +75,12 @@ function is_known_refusal(call, types, text)
     return "WeakRef" in types && call in ("a == b", "a != b", "isequal(a, b)", "hash(a, b)") || call == "push!(a, b)" && occursin(r"change.* a value of", text) || call == "iterate(a, b)" && types[1] == "Char"
 end
 
+"""
+Whether a call takes the low bits of a number or of a character, as `rem(300, Int8)`. The second value is the type of the result, and the types of the two values do not say which one it is, so
+`has_language_meaning` gives no. `LowBitsTest` compares the results with stock Julia.
+"""
+takes_low_bits(call, types) = call == "rem(a, b)" && types[2] == "DataType" && types[1] in ("Int", "Int8", "UInt8", "UInt64", "Bool", "Char")
+
 @testset "the run process computes a call for which the language computes something, and no other one" begin
     calls = [(name, call, count) for (name, call, count) in list_meaning_calls() if count < 3]
     errors = find_check_errors(ask_about(join("function check_$index(a::Any, b::Any)\n" * write_meaning_body(call) for (index, (_, call, _)) in enumerate(calls))))
@@ -115,7 +121,7 @@ end
     different = map(zip(runs, results)) do ((index, a, b), result)
         name, call, count = calls[index]
         types = MEANING_TYPES[[a, b][1:count]]
-        return has_meaning(names, name, types) != refuses_values(result) || is_known_refusal(call, types, result.text) ? nothing : (call, types, result.text)
+        return (has_meaning(names, name, types) || takes_low_bits(call, types)) != refuses_values(result) || is_known_refusal(call, types, result.text) ? nothing : (call, types, result.text)
     end
     @test length(runs) > 10_000
     @test filter(!isnothing, different) == []

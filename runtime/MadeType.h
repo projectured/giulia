@@ -188,7 +188,7 @@ static bool write_program_key(const TypeDescription *description, TypeKey *key) 
     const BracesPart *braces = find_braces_part(description);
     const int64_t *above = description->places + description->place_count;
     if (description->kind == DESCRIPTION_UNION) {
-        if (!has_members(description)) return false;
+        if (!is_union_description(description)) return false;
         add_word(key, KEY_UNION);
         for (int64_t index = 1; index <= above[0]; index++) add_word(key, above[index]);
         sort_words(key->words + 1, key->count - 1);
@@ -335,10 +335,10 @@ static bool add_form_part(char **table, FormTypes *parts, const int64_t **form, 
 
 static bool is_any_type(char **table, int64_t type);
 
-// Whether a type is `Type`, which has the description of a union without members, as `Any` has.
+// Whether a type is `Type`, which has the description of a union, as `Any` has.
 static bool is_type_of_types(char **table, int64_t type) {
     const TypeDescription *description = (const TypeDescription *)table[type];
-    return description->kind == DESCRIPTION_UNION && !has_members(description) && !is_any_type(table, type);
+    return description->kind == DESCRIPTION_UNION && !is_union_description(description) && !is_any_type(table, type);
 }
 
 // Whether a type stands for others: `NamedTuple`, `Type`, `Val`, and a type that leaves a type parameter open, such as `Box`.
@@ -359,10 +359,11 @@ static bool is_type_of_many(char **table, int64_t type) {
     return false;
 }
 
-// The place of the type of a type as a value in each list of `DataType`, `UnionAll` and `Union`, as `get_type_of_type` of `compiler/BracesType.gl` says: a union has the
-// type `Union`, and a type that stands for others has the type `UnionAll`.
+// The place of the type of a type as a value in each list of `DataType`, `UnionAll`, `Union` and `Core.TypeofBottom`, as `get_type_of_type` of `compiler/BracesType.gl` says: a
+// union has the type `Union`, `Union{}` has the type `Core.TypeofBottom`, and a type that stands for others has the type `UnionAll`.
 static int64_t get_type_place(char **table, int64_t type) {
-    return has_members((const TypeDescription *)table[type]) ? 2 : is_type_of_many(table, type);
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    return is_empty_union(description) ? 3 : is_union_description(description) ? 2 : is_type_of_many(table, type);
 }
 
 // Why a type needs another text in a program.
@@ -373,7 +374,7 @@ static const char SHORTENED_UNION_END[] = ", where Julia leaves out a type that 
 static int64_t find_shortened_union(char **table, int64_t type) {
     check_type_stack(table);
     const TypeDescription *description = (const TypeDescription *)table[type];
-    if (has_members(description)) {
+    if (is_union_description(description)) {
         const int64_t *members = description->places + description->place_count + 1;
         for (int64_t index = 0; index < members[-1]; index++)
             for (int64_t other = 0; other < members[-1]; other++)
@@ -402,12 +403,10 @@ static void check_type_value(char **table, int64_t type) {
 }
 
 static bool is_any_type(char **table, int64_t type) {
-    if (is_made_type(type)) return false;
-    const TypeDescription *description = (const TypeDescription *)table[type];
-    return description->kind == DESCRIPTION_UNION && description->places[description->place_count + 1] == 0;
+    return !is_made_type(type) && is_any_description((const TypeDescription *)table[type]);
 }
 
-// Adds a type to the members of a union, each member one time. Returns `false` for `Any`, because a union with it is `Any`.
+// Adds a type to the members of a union, each member one time. `Union{}` adds none. Returns `false` for `Any`, because a union with it is `Any`.
 static bool add_union_member(char **table, FormTypes *members, int64_t type) {
     const int64_t *above = NULL;
     FormTypes made = {0};
@@ -416,7 +415,7 @@ static bool add_union_member(char **table, FormTypes *members, int64_t type) {
     } else {
         const TypeDescription *description = (const TypeDescription *)table[type];
         if (is_any_type(table, type)) return false;
-        if (has_members(description)) above = description->places + description->place_count;
+        if (is_union_description(description)) above = description->places + description->place_count;
     }
     for (int64_t index = 0; index < made.count; index++) add_union_member(table, members, made.items[index].type);
     for (int64_t index = 1; above && index <= above[0]; index++) add_union_member(table, members, above[index]);
@@ -438,9 +437,17 @@ static int64_t find_union(char **table, FormTypes *members) {
     return find_or_add_type(table, &(MadeType){.kind = VALUE_OPEN, .above = *members}, &is_new);
 }
 
+// Whether the name before the braces of a type is `Array`.
+static bool is_array_family_number(char **table, int64_t family) { return family > FAMILY_VECTOR && is_array_struct((const TypeDescription *)table[family]); }
+
 // A type with braces. A new one gets the types above it and those of its fields, which can name the type itself.
 static FormType find_braces_type(char **table, int64_t family, int64_t forms_slot, FormTypes *parts, bool is_open) {
     bool leaves_open = false, is_new;
+    if (is_array_family_number(table, family) && !parts->items[1].is_open && parts->items[1].type == PART_VALUE_NUMBER_START + 1) {
+        // `Array{Int,1}` is `Vector{Int}`.
+        family = FAMILY_VECTOR;
+        parts->count = 1;
+    }
     for (int64_t index = 0; index < parts->count; index++) leaves_open |= parts->items[index].is_open;
     if (family == FAMILY_ABSTRACT_ARRAY) {
         MadeType type = {.kind = VALUE_OPEN, .family = family, .parts = *parts};
@@ -455,10 +462,10 @@ static FormType find_braces_type(char **table, int64_t family, int64_t forms_slo
     const int64_t *word = (const int64_t *)table[forms_slot];
     int64_t kind = *word++, constructors = *word++;
     const int64_t *calls = word;
-    word += 1 + 2 * calls[0];
+    word += 2 + 2 * calls[0];           // the slot of the questions about the calls stands behind them
     // The limits stand behind the number of the type parameters.
     MadeType made = {.kind = leaves_open ? VALUE_OPEN : kind, .family = family, .forms_slot = forms_slot, .constructors = constructors, .calls = calls, .limits = word + 1, .parts = *parts};
-    if (leaves_open && kind != VALUE_OPEN) made.open_struct = kind == VALUE_STRUCT ? OPEN_STRUCT : OPEN_MUTABLE_STRUCT;
+    if (leaves_open && kind != VALUE_OPEN) made.open_struct = kind == VALUE_STRUCT ? OPEN_STRUCT : kind == VALUE_PRIMITIVE ? OPEN_PRIMITIVE : OPEN_MUTABLE_STRUCT;
     int64_t type = find_or_add_type(table, &made, &is_new);
     if (!is_new) return (FormType){is_open, type};
     // The list of the made types can move while the parts get their numbers, so they go to the type at the end.
@@ -564,6 +571,7 @@ static FormType read_form(char **table, const int64_t **form, const FormType *ty
         if (tuple.is_open_tuple) ++*form;
         FormType part = read_type_form(table, form, types);
         is_open |= part.is_open;
+        if (!is_made_type(part.type) && is_empty_union((const TypeDescription *)table[part.type])) stop_match(table, "a type of a tuple with a part `Union{}`, which Julia refuses with an `ErrorException`,");
         add_form_type(&tuple.fields, false, part.type);
     }
     if (tuple.is_open_tuple) {
@@ -743,8 +751,9 @@ static void append_compiler_name(TypeKey *bytes, const char *text, const char *e
     }
 }
 
-// Whether a member stands before another one in a union of the compiler: `Nothing` is the first member, and the others have the order of their texts.
+// Whether a member stands before another one in a union of the compiler: `Missing` is the first member and `Nothing` the next one, and the others have the order of their texts.
 static bool is_member_before(const Text *name, const Text *other_name) {
+    if (has_text(name, "Missing") || has_text(other_name, "Missing")) return !has_text(other_name, "Missing");
     if (has_text(name, "Nothing") || has_text(other_name, "Nothing")) return !has_text(other_name, "Nothing");
     TypeKey text = {0}, other = {0};
     append_compiler_name(&text, name->bytes, name->bytes + name->count);
@@ -882,13 +891,15 @@ static Text *write_made_name(char **table, const MadeType *type) {
         while (type->kind == VALUE_OPEN && !has_members && count > 0 && parts->items[count - 1].is_open &&
                (has_text(names[parts->items[count - 1].type], "Any") || (limits && limits->parts[count - 1].type == parts->items[count - 1].type))) count--;
         const char *family = has_members ? "Union" : "Vector";
-        if (type->family == FAMILY_ABSTRACT_ARRAY) {
-            // `AbstractArray{Int64, 1}` is `AbstractVector{Int64}`, and `AbstractArray{<:Any, 2}` is `AbstractMatrix`.
+        bool is_array = is_array_family_number(table, type->family);
+        if (type->family == FAMILY_ABSTRACT_ARRAY || is_array) {
+            // `AbstractArray{Int64, 1}` is `AbstractVector{Int64}`, `AbstractArray{<:Any, 2}` is `AbstractMatrix`, and `Array{Int64, 2}` is `Matrix{Int64}`.
             int64_t dimensions = parts->items[1].is_open ? 0 : parts->items[1].type - PART_VALUE_NUMBER_START;
-            family = dimensions == 1 ? "AbstractVector" : dimensions == 2 ? "AbstractMatrix" : "AbstractArray";
+            if (is_array) family = dimensions == 2 ? "Matrix" : "Array";
+            else family = dimensions == 1 ? "AbstractVector" : dimensions == 2 ? "AbstractMatrix" : "AbstractArray";
             if (dimensions == 1 || dimensions == 2) count = !(parts->items[0].is_open && has_text(names[parts->items[0].type], "Any"));
         }
-        if (type->family > FAMILY_VECTOR) append_type_name(&bytes, names, type->family);
+        if (type->family > FAMILY_VECTOR && !is_array) append_type_name(&bytes, names, type->family);
         else append_name(&bytes, family, strlen(family));
         if (count > 0) {
             append_name(&bytes, "{", 1);
@@ -918,7 +929,7 @@ static bool names_placed_closure(char **table, const MadeType *type) {
 
 // How `===` compares two values of a new type whose fields have their descriptions.
 static enum Identity find_made_identity(char **table, const MadeType *type) {
-    if (type->kind != VALUE_STRUCT && !is_inline_tuple_kind(type->kind)) return IDENTITY_ADDRESS;
+    if (!is_fixed_struct_kind(type->kind) && !is_inline_tuple_kind(type->kind)) return IDENTITY_ADDRESS;
     for (int64_t index = 0; index < type->fields.count; index++) {
         int64_t field = type->fields.items[index].type;
         if (lies_in_place(get_value_kind(table, field)) && find_identity((const TypeDescription *)table[field])[0] == IDENTITY_FIELDS) return IDENTITY_FIELDS;
@@ -963,7 +974,7 @@ static void write_description_words(char **table, int64_t number, const MadeType
     for (int64_t index = 0; index < parts.count; index++) add_word(words, parts.words[index]);
     add_word(words, type->kind);
     add_word(words, number);
-    add_word(words, type->kind == VALUE_STRUCT ? (has_closure ? type->family : number) : is_inline_tuple_kind(type->kind) ? type->seed : 0);
+    add_word(words, is_fixed_struct_kind(type->kind) ? (has_closure ? type->family : number) : is_inline_tuple_kind(type->kind) ? type->seed : 0);
     if (type->kind == VALUE_ARRAY) {
         add_word(words, type->fields.items[0].type);
     } else if (type->kind == VALUE_OPEN) {
@@ -988,7 +999,7 @@ static void write_description_words(char **table, int64_t number, const MadeType
     }
     if (type->kind != VALUE_OPEN && type->calls && type->calls[0] > 0) {
         words->words[2] = 8 * words->count;
-        for (int64_t index = 0; index <= 2 * type->calls[0]; index++) add_word(words, type->calls[index]);
+        for (int64_t index = 0; index <= 2 * type->calls[0] + 1; index++) add_word(words, type->calls[index]);
     }
     if (type->parts.count > 0) {
         words->words[2] |= 8 * words->count << 32;
@@ -1000,6 +1011,7 @@ static void write_description_words(char **table, int64_t number, const MadeType
         }
     }
     if (has_closure) words->words[2] |= (int64_t)PLACED_CLOSURE_MARK << 32;
+    if (is_array_family_number(table, type->family)) words->words[2] |= (int64_t)ARRAY_MARK << 32;
 }
 
 static void write_made_description(char **table, int64_t type) {
@@ -1026,11 +1038,11 @@ static void check_program_type(char **table, MadeType *type, int64_t number) {
     const int64_t *known = (const int64_t *)table[number];
     // The first word also has the number of the slot with the calls of the type itself, and a made type has the one for all types with its name.
     int64_t kind = ((const TypeDescription *)known)->kind;
-    int64_t calls_place = (words.words[2] & 0xffffffff) / 8, calls_end = calls_place ? calls_place + 2 * type->calls[0] : 0;
+    int64_t calls_place = (words.words[2] & 0xffffffff) / 8, calls_end = calls_place ? calls_place + 2 * type->calls[0] + 1 : 0;
     char reason[500];
     for (int64_t index = 0; index < words.count; index++) {
         // The compiler names the call for the type itself, and a made type has the one for all types with its name.
-        bool is_call_slot = index > calls_place && index <= calls_end && (index - calls_place) % 2 == 0;
+        bool is_call_slot = index > calls_place && index <= calls_end && ((index - calls_place) % 2 == 0 || index == calls_end);
         if ((index == 0 ? (int32_t)words.words[0] == kind : words.words[index] == known[index]) || is_call_slot) continue;
         snprintf(reason, sizeof reason, "the type %s, whose word %lld is %lld and not the %lld of the compiler,", run->names[number]->bytes, (long long)index,
                  (long long)words.words[index], (long long)known[index]);
@@ -1310,9 +1322,14 @@ static bool has_no_address(char **table, int64_t type, const HolderType *holders
     return true;
 }
 
-// Whether a new element or a field without a value is `nothing`, as `holds_nothing_first` of `compiler/Checker.gl` says. `filler` is the value `nothing`.
-static bool starts_with_filler(char **table, int64_t type, const char *filler) {
-    return ((const TypeDescription *)table[type])->kind == DESCRIPTION_UNION && has_no_address(table, type, NULL) && is_type_below(table, get_type(filler), type, NULL);
+// The value `missing` or `nothing` that a new element and a field without a value have, as `find_first_value_type` of `compiler/Checker.gl` says, or NULL.
+static char *find_first_value(char **table, int64_t type, char *nothing) {
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    if (description->kind != DESCRIPTION_UNION || !has_no_address(table, type, NULL)) return NULL;
+    const int64_t *members = description->places + description->place_count;
+    for (int64_t index = 1; index <= members[0]; index++)
+        if (((const TypeDescription *)table[members[index]])->kind == DESCRIPTION_MISSING) return make_object(table, members[index], 0);
+    return is_type_below(table, get_type(nothing), type, NULL) ? nothing : NULL;
 }
 
 // A value of a list needs a method of `convert`. The code changes this value in the list and calls the function again.
@@ -1342,18 +1359,19 @@ static char *make_struct(char **table, int64_t type, char *const *values, int64_
     memset(object, 0, description->size);
     for (int64_t index = 0; index < part->count; index++) {
         const int64_t *field = find_listed_field(part, names, index);
+        char *first_value = index < count ? NULL : find_first_value(table, field[1], values[count]);
         if (index < count) write_open_value(table, field[1], object + field[0], converted[index]);
-        else if (starts_with_filler(table, field[1], values[count])) *(char **)(object + field[0]) = values[count];
+        else if (first_value) *(char **)(object + field[0]) = first_value;
     }
     return object;
 }
 
-// An array of a type with some elements that have no value yet, or are `filler`.
-static Array *make_array(char **table, int64_t type, int64_t count, const char *filler) {
+// An array of a type with some elements that have no value yet, or are `missing` or `nothing`.
+static Array *make_array(char **table, int64_t type, int64_t count, char *nothing) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     int64_t element = find_julia_part(description)->count;
     mark_type(table, type);
-    return make_undefined_array(table, type, count, description->size, starts_with_filler(table, element, filler) ? filler : NULL);
+    return make_undefined_array(table, type, count, description->size, find_first_value(table, element, nothing));
 }
 
 // The type of a value. A tuple in the place of an open type has the types of its parts, so its type is the one with these parts. A new type has no description yet.

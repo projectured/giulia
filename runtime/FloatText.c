@@ -2,6 +2,7 @@
 // as `base/ryu/shortest.jl` and `base/ryu/utils.jl` of Julia 1.14 have it (Boost licence), with the rules of Julia for the place of the point
 // and for the exponent. The tables of the powers of five come from exact whole numbers at the first use.
 
+#include "DigitText.h"
 #include "Runtime.h"
 #include <math.h>
 #include <pthread.h>
@@ -13,7 +14,7 @@ enum { DOUBLE_INVERSE_COUNT = 1 - LEAST_POWER_OF_FIVE, DOUBLE_POWER_COUNT = 326,
 enum { DOUBLE_POWER_BITS = 121, DOUBLE_INVERSE_BITS = 122, SINGLE_POWER_BITS = 61, SINGLE_INVERSE_BITS = 59 };
 
 // `floor(2^k / 5^i) + 1` with `k = pow5bits(i) - 1 + inverse bits`, and `floor(5^i / 2^k)` with `k = pow5bits(i) - power bits`.
-static uint128 double_inverses[DOUBLE_INVERSE_COUNT], double_powers[DOUBLE_POWER_COUNT];
+static LARGE_TABLE(double_inverses) uint128 double_inverses[DOUBLE_INVERSE_COUNT], double_powers[DOUBLE_POWER_COUNT];
 static uint64_t single_inverses[SINGLE_INVERSE_COUNT], single_powers[SINGLE_POWER_COUNT];
 static pthread_once_t tables_once = PTHREAD_ONCE_INIT;
 
@@ -134,8 +135,15 @@ static bool is_multiple_of_power_of_five(uint64_t x, int64_t p) {
 
 static bool is_multiple_of_power_of_two(uint64_t x, int64_t p) { return (x & (((uint64_t)1 << p) - 1)) == 0; }
 
+// What the search for the shortest digits leaves beside them: their exponent of ten, and what a text with fewer digits must know about the digits that went away. `round_up`
+// says that they rounded the result up, and `is_exact` that all of them are zero.
+typedef struct {
+    int64_t exponent10;
+    bool round_up, is_exact;
+} DigitSearch;
+
 // `reduce_shortest` of Julia for a `Float64`: the digits and the exponent of ten of the shortest decimal that reads back as `f`.
-static uint64_t reduce_double(double f, int64_t *exponent10) {
+static uint64_t reduce_double(double f, DigitSearch *search) {
     uint64_t uf;
     memcpy(&uf, &f, sizeof uf);
     uint64_t m = uf & 0xfffffffffffff, mf = ((uint64_t)1 << 52) | m;
@@ -147,7 +155,7 @@ static uint64_t reduce_double(double f, int64_t *exponent10) {
             b /= 10;
             e10++;
         }
-        *exponent10 = e10;
+        search->exponent10 = e10;
         return b;
     }
     if (e == 0) {
@@ -166,8 +174,7 @@ static uint64_t reduce_double(double f, int64_t *exponent10) {
         b = multiply_and_shift_double(v, double_inverses[q], i);
         c = multiply_and_shift_double(w, double_inverses[q], i);
         if (q <= 21) {
-            // Julia computes this test in 64 bits after it takes the lowest 32 bits of `v`.
-            if ((uint64_t)(uint32_t)v - 5 * (v / 5) == 0) b_allzero = is_multiple_of_power_of_five(v, q);
+            if (v % 5 == 0) b_allzero = is_multiple_of_power_of_five(v, q);
             else if (mf_iseven) a_allzero = is_multiple_of_power_of_five(u, q);
             else c -= is_multiple_of_power_of_five(w, q);
         }
@@ -227,12 +234,14 @@ static uint64_t reduce_double(double f, int64_t *exponent10) {
         }
         roundup = b == a || roundup;
     }
-    *exponent10 = e10;
+    search->exponent10 = e10;
+    search->round_up = roundup;
+    search->is_exact = b_allzero && b_lastdigit == 0;
     return b + roundup;
 }
 
 // `reduce_shortest` of Julia for a `Float32`, which computes with 32 bits.
-static uint32_t reduce_single(float f, int64_t *exponent10) {
+static uint32_t reduce_single(float f, DigitSearch *search) {
     uint32_t uf;
     memcpy(&uf, &f, sizeof uf);
     uint32_t m = uf & 0x7fffff, mf = ((uint32_t)1 << 23) | m;
@@ -244,7 +253,7 @@ static uint32_t reduce_single(float f, int64_t *exponent10) {
             b /= 10;
             e10++;
         }
-        *exponent10 = e10;
+        search->exponent10 = e10;
         return b;
     }
     if (e == 0) {
@@ -331,8 +340,35 @@ static uint32_t reduce_single(float f, int64_t *exponent10) {
         }
         roundup = b == a || roundup;
     }
-    *exponent10 = e10;
+    search->exponent10 = e10;
+    search->round_up = roundup;
+    search->is_exact = b_allzero && b_lastdigit == 0;
     return b + roundup;
+}
+
+// The digits of a float, and their exponent of ten.
+typedef struct {
+    uint64_t digits;
+    int64_t exponent10;
+} FloatDigits;
+
+// The rest of `reduce_shortest` of Julia for a text with `:compact`: at most six of the shortest digits, rounded. The search comes by value, so that a text in full holds it
+// in registers.
+enum { LARGEST_SHORT_DIGITS = 999999 };
+static RARE FloatDigits shorten_digits(uint64_t digits, DigitSearch search) {
+    if (digits - search.round_up <= LARGEST_SHORT_DIGITS) return (FloatDigits){digits, search.exponent10};
+    digits -= search.round_up;
+    bool round_up = false, is_exact = search.is_exact;
+    while (digits > LARGEST_SHORT_DIGITS) {
+        uint64_t digit = digits % 10;
+        digits /= 10;
+        round_up = is_exact && digits % 2 == 0 ? digit > 5 : digit >= 5;
+        is_exact &= digit == 0;
+        search.exponent10++;
+    }
+    digits += round_up;
+    for (; digits % 10 == 0; digits /= 10) search.exponent10++;
+    return (FloatDigits){digits, search.exponent10};
 }
 
 // `mod(x, y)` of Julia for two floats: the rest has the sign of `y`.
@@ -351,8 +387,8 @@ static size_t write_text(char *bytes, size_t place, const char *text) {
 
 // Write the text of a float, as `writeshortest` of Julia with `hash` and without a precision, and return its size. With `is_single`, `value`
 // is a `Float32`. `is_typed` adds `f0` or `32` to a `Float32`, as `show` does where the type is not known. `exponent_mark` is `e`, or `f`
-// for `show` of a `Float32`. The text has at most 32 bytes.
-size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark) {
+// for `show` of a `Float32`. `is_short` keeps at most six digits. The text has at most 32 bytes.
+size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark, bool is_short) {
     size_t place = 0;
     const char *type_end = is_typed && is_single ? "f0" : "";
     if (value == 0) {
@@ -366,11 +402,18 @@ size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed
         return write_text(bytes, write_text(bytes, place, "Inf"), is_typed && is_single ? "32" : "");
     }
     pthread_once(&tables_once, make_tables);
-    int64_t nexp;
-    uint64_t output = is_single ? reduce_single((float)value, &nexp) : reduce_double(value, &nexp);
+    DigitSearch search = {.is_exact = true};
+    uint64_t output = is_single ? reduce_single((float)value, &search) : reduce_double(value, &search);
+    int64_t nexp = search.exponent10;
+    if (is_short) {
+        FloatDigits short_digits = shorten_digits(output, search);
+        output = short_digits.digits;
+        nexp = short_digits.exponent10;
+    }
     if (signbit(value)) bytes[place++] = '-';
-    int64_t olength = 1;
-    for (uint64_t rest = output; rest >= 10; rest /= 10) olength++;
+    // The digits stand behind the longest start, `-0.000`, until their place is known.
+    char *digits = bytes + 8;
+    int64_t olength = write_digits(digits, output);
     int64_t pt = nexp + olength;
     bool is_exponent_form = true;
     // `10^(pt - olength)` of Julia is a whole number, which a `Float64` holds exactly.
@@ -385,11 +428,7 @@ size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed
     } else {
         place++;
     }
-    uint64_t rest = output;
-    for (int64_t index = olength - 1; index >= 0; index--) {
-        bytes[place + index] = (char)('0' + rest % 10);
-        rest /= 10;
-    }
+    memmove(bytes + place, digits, olength);
     if (!is_exponent_form) {
         if (pt <= 0) {
             place += olength;

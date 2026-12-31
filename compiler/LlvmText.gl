@@ -107,6 +107,7 @@ mutable struct LlvmWriter
     kept_names::Vector{Int}                  # the name of each `NODE_KEPT` with a value
     kept_values::Vector{String}              # and this value
     early_names::Vector{Int}                 # the names of the ones whose value stands before the list of their index
+    arena_state::Int                         # whether the program can open an arena: 0 before the first question, 1 for no and 2 for yes
 end
 
 function make_writes_check()
@@ -136,7 +137,7 @@ end
 function make_llvm_writer(checker::FunctionChecker, is_traced::Bool, layout::RequestLayout)
     return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], String[], false, false, false, Int[], false, Int[], "", "",
                       make_writes_check(), "", "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], UInt8[], 0, UInt8[], 0, false, Int[], "", "", "", "", "", "", "", Int[], String[],
-                      String[], Int[], String[], Int[], String[], Int[])
+                      String[], Int[], String[], Int[], String[], Int[], 0)
 end
 
 function write_function_code!(writer::LlvmWriter)
@@ -1104,8 +1105,14 @@ function write_load_variable!(writer::LlvmWriter, variable::Int)::String
 end
 
 function write_store_variable!(writer::LlvmWriter, variable::Int, value::String)
-    type = get_llvm_type!(writer.checker, writer.checker.variable_types[variable])
-    add_line!(writer, ["store ", get_volatile(writer, variable), type, " ", value, ", ptr ", write_variable_address!(writer, variable)])
+    checker = writer.checker
+    type = get_llvm_type!(checker, checker.variable_types[variable])
+    address = write_variable_address!(writer, variable)
+    stored = value
+    if is_shared(checker, variable)
+        stored = write_kept!(writer, address, value, checker.variable_types[variable])
+    end
+    add_line!(writer, ["store ", get_volatile(writer, variable), type, " ", stored, ", ptr ", address])
 end
 
 # The address of the value of a variable: in the memory of the function, or for a shared variable in its box.
@@ -1618,7 +1625,7 @@ function write_place!(writer::LlvmWriter, place::Node, array::String, value::Str
     # Julia changes the value into the type of the elements before it looks at the index.
     placed = write_changed!(writer, place, source, value, place.type)
     address = write_element_address!(writer, place, owner, number)
-    add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address, ELEMENT_KIND])
+    add_line!(writer, ["store ", get_value_type(writer, place), " ", write_kept!(writer, owner, placed, place.type), ", ptr ", address, ELEMENT_KIND])
     note_write!(writer, place.children[1].type, owner, number)
 end
 
@@ -1633,7 +1640,7 @@ function write_field_store!(writer::LlvmWriter, node::Node, place::Node, object:
         placed = write_changed!(writer, node, source, value, place.type)
         write_field_touch!(writer, place, object, 0)
         address = write_place_address!(writer, object, get_filled_type(program, place), fixed_place.place)
-        add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address, FIELD_KIND])
+        add_line!(writer, ["store ", get_value_type(writer, place), " ", write_kept!(writer, object, placed, place.type), ", ptr ", address, FIELD_KIND])
         note_open_write!(writer, object, make_number_text(fixed_place.place))
         return placed
     elseif struct_type == 0
@@ -1652,7 +1659,7 @@ function write_field_store!(writer::LlvmWriter, node::Node, place::Node, object:
     address = write_field_address!(writer, place, object, struct_type)
     placed = write_changed!(writer, node, source, value, place.type)
     write_field_touch!(writer, place, object, 0)
-    add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address, FIELD_KIND])
+    add_line!(writer, ["store ", get_value_type(writer, place), " ", write_kept!(writer, object, placed, place.type), ", ptr ", address, FIELD_KIND])
     note_write!(writer, struct_type, object, make_number_text(place.target))
     return placed
 end
@@ -2058,7 +2065,7 @@ function write_exception_types!(writer::LlvmWriter, name::String, others::Vector
     for type in (NAME_EXCEPTION + 1):LAST_EXCEPTION_TYPE
         push!(numbers, get_type_number!(writer, type))
     end
-    types = [NAME_STRING, NAME_NOTHING_TYPE, NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION, NAME_TUPLE]
+    types = [NAME_STRING, NAME_NOTHING_TYPE, NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION, NAME_TYPE_OF_BOTTOM, NAME_TUPLE]
     for type in FIRST_TYPE:LAST_NUMBER_TYPE
         push!(types, type)
     end
@@ -2898,8 +2905,9 @@ function write_undefined_array!(writer::LlvmWriter, node::Node)
     end
     element_type = get_element_type(checker.program.names, node.type)
     filler = "null"
-    if holds_nothing_first(checker, element_type)
-        filler = write_empty_value!(writer, NAME_NOTHING_TYPE)
+    first_type = find_first_value_type(checker, element_type)
+    if first_type != 0
+        filler = write_empty_value!(writer, first_type)
     end
     note_node!(writer, node)
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_UNDEFINED_ARRAY), "(ptr %table, i64 ", get_type_number!(writer, node.type), ", i64 ", count,
@@ -2993,11 +3001,16 @@ function write_invoke!(writer::LlvmWriter, node::Node)
     end
     note_node!(writer, node)
     written_types = list_question_types(node)
+    value_types = list_invoked_types(checker.program, call)
     for index in 1:length(written_types)
         member = node.children[2].children[index]
         if member.kind == NODE_NAME && is_val_in_braces(checker.program.names, member.name)
             write_val_error_test!(writer, INVOKE_WORD, values[index], call.children[index].type, member)
-        elseif !is_subtype(checker.program, call.children[index].type, written_types[index])
+        elseif is_subtype(checker.program, value_types[index], written_types[index])
+            continue
+        elseif member.kind == NODE_NAME && is_type_of_type(checker.program.names, member.name)
+            write_type_value_error_test!(writer, node, INVOKE_WORD, values[index], call.children[index].type, member.name)
+        else
             write_type_error_test!(writer, INVOKE_WORD, values[index], call.children[index].type, written_types[index])
         end
     end
@@ -3032,6 +3045,27 @@ function write_val_error_test!(writer::LlvmWriter, word::String, value::String, 
     end
     is_good = add_value!(writer, ["icmp eq i64 ", key, ", ", write_val_in_braces!(writer, member)])
     write_type_error_branch!(writer, word, is_good, value, found, NAME_VAL)
+end
+
+# The same for the written `Type{Label}` or `Type{<:Item}`: the value must be a type, and then this one, or one below `Item`. The exception names `Type`, because the language has no
+# value for the other two.
+function write_type_value_error_test!(writer::LlvmWriter, node::Node, word::String, value::String, found::Int, written::Int)
+    names = writer.checker.program.names
+    if !is_subtype(writer.checker.program, found, NAME_TYPE_TYPE)
+        write_type_error_test!(writer, word, value, found, NAME_TYPE_TYPE)
+    end
+    address = value
+    if !is_type_of_types(found)
+        address = write_converted!(writer, value, found, NAME_DATA_TYPE)
+    end
+    part = get_type_of_value(names, written)
+    question = TYPE_QUESTION_SAME
+    if is_limit(names, part)
+        question = TYPE_QUESTION_BELOW
+        part = get_limit_type(names, part)
+    end
+    answer = write_type_answer!(writer, node, question, address, write_type_value!(writer, part))
+    write_type_error_branch!(writer, word, add_value!(writer, ["icmp ne i64 ", answer, ", 0"]), value, found, NAME_TYPE_TYPE)
 end
 
 function write_type_error_branch!(writer::LlvmWriter, word::String, is_good::String, value::String, found::Int, shown::Int)
@@ -3177,7 +3211,7 @@ end
 # Whether an expression is a call that can give no value. A function gives none when it has the result type `Any` and passes on the value of a call that gave
 # none. A null address then stands for the value, so only a value of an open type can be missing. A task whose function gives no value has no result, and the
 # object of an open use of the field `result` can be a task.
-function can_miss_value(program::Program, node::Node)
+function can_miss_value(program::Program, node::Node)::Bool
     if node.type != NAME_ANY
         return false
     elseif node.kind == NODE_FIELD
@@ -3185,7 +3219,7 @@ function can_miss_value(program::Program, node::Node)
         return struct_type == NAME_TASK || struct_type == 0 && get_text(program.names, node.name) == "result"
     end
     return calls_method(node) || node.kind == NODE_CALL && node.name == NAME_FETCH || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE ||
-           node.kind == NODE_CALL && calls_first_value(node.name)
+           node.kind == NODE_CALL && (calls_first_value(node.name) || node.name == NAME_PLACE_BESIDE && can_miss_value(program, node.children[2]))
 end
 
 # Stop the run when a use needs the value of a call that gives none.
@@ -3240,11 +3274,12 @@ function write_struct!(writer::LlvmWriter, node::Node, arguments::Vector{String}
     return value
 end
 
-# What `new` writes into a field without a value, with its type of LLVM: the address 0 and the number 0, and `nothing` where a new array has it too.
+# What `new` writes into a field without a value, with its type of LLVM: the address 0 and the number 0, and `nothing` or `missing` where a new array has it too.
 function write_empty_field!(writer::LlvmWriter, type::Int)
     value = "zeroinitializer"
-    if holds_nothing_first(writer.checker, type)
-        value = write_empty_value!(writer, NAME_NOTHING_TYPE)
+    first_type = find_first_value_type(writer.checker, type)
+    if first_type != 0
+        value = write_empty_value!(writer, first_type)
     end
     return combine_texts([get_llvm_type!(writer.checker, type), " ", value])
 end
@@ -3295,7 +3330,7 @@ function get_called_types(checker::FunctionChecker, slot::Int)
     elseif is_closure_slot(names, slot)
         called = [find_function_name(checker.program, slot)]
         for type in types
-            push!(called, type)
+            push!(called, get_variable_type(names, type))
         end
         return called
     end

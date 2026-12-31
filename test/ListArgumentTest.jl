@@ -365,7 +365,7 @@ const SPREAD_ERRORS = [
     "return draw((1,)...; j = 1)" => "draw(Any) has no keyword j",
     "return same((1, \"a\")...)" => "there is no same(Int, String); same exists as same(#1, #1)",
     "return Point((1,)...)" => "Point has 2 fields, it gets 1 values",
-    "error((\"a\", 1)...)" => "`error` needs 1 values",
+    "throw((\"a\", 1)...)" => "`throw` needs 1 values",
     "return (+)((1,)...)" => "`+` needs two values",
     "return (+)([1, 2]...)" => "the call of `+` with a list whose count only the run knows is not in the language yet",
     "return +([1, 2]...)" => "the call of `+` with a list whose count only the run knows is not in the language yet",
@@ -617,6 +617,19 @@ const UNION_ORDERS = """
     function wide(items::Union{Int,String,Nothing}...)
         return 2
     end
+    # A type parameter without a limit counts as `Any` in a method where no part repeats.
+    function free(first::A, second::B) where {A, B}
+        return 1
+    end
+    function free(first::Int, rest::Int...)
+        return 2
+    end
+    function half(first::A, second::Int) where {A}
+        return 1
+    end
+    function half(items::Int...)
+        return 2
+    end
     # `Box` is below a member of the union, and `Score` has the name `AbstractVector` above it. Julia has no winner.
     function draw(first, rest::Box...)
         return 1
@@ -631,7 +644,7 @@ const UNION_ORDERS = """
         return 2
     end
     """
-const UNION_ORDER_NAMES = ["name", "grow", "meet", "pair", "wide"]
+const UNION_ORDER_NAMES = ["name", "grow", "meet", "pair", "wide", "free", "half"]
 const NO_ORDER_NAMES = ["draw", "list"]
 const UNION_ORDER_VALUES = ["1", "1, 2", "1, 2, 3", "\"a\"", "\"a\", \"b\"", "1, \"b\"", "\"a\", 2", "nothing", "nothing, 1", "1, nothing", "1, nothing, 2", "Box(1)", "Box(1), Box(2)", "Box(1), Ring(2)",
                             "nothing, Box(1)", "1, Score(1)", "'a', 1", "'a', \"b\""]
@@ -659,7 +672,7 @@ make_open_callers(names) = join("""
     differences = find_call_differences(methods, make_calls(NO_ORDER_NAMES))
     @test filter(((_, expected, result),) -> expected[2] != "MethodError" || !is_no_winner(result.text), differences) == []
     # The compiler knows each type, and the call has a winner.
-    exact = ["name(1)", "name(\"a\")", "name(\"a\", \"b\")", "name(\"a\", 2)", "grow(1)", "grow(1, 2)", "meet(1, nothing)", "meet(nothing, 1, 2)", "pair(1, 2)", "pair(1, 2, 3)", "wide(1)", "wide(1, \"b\")"]
+    exact = ["name(1)", "name(\"a\")", "name(\"a\", \"b\")", "name(\"a\", 2)", "grow(1)", "grow(1, 2)", "meet(1, nothing)", "meet(nothing, 1, 2)", "pair(1, 2)", "pair(1, 2, 3)", "wide(1)", "wide(1, \"b\")", "free(1, 2)", "free(1, \"b\")", "half(1, 2)", "half(\"a\", 2)"]
     @test find_call_differences(UNION_ORDERS, exact) == []
 end
 
@@ -682,6 +695,51 @@ const CIRCLE_ORDERS = """
     @test length(errors) == 1 && contains(errors[1], "the call order(Nothing) fits ")
     result = only(run_calls(compile_program(VALUES_START * CIRCLE_ORDERS * make_runs(["order(hide(nothing))"])), ["run_1" => ""]))
     @test contains(result.text, "the call order(Any) fits order(Union{Nothing,Int}, Vararg{#1}) and order(Any, Vararg{Vector}) with the types of its values, and none of them accepts fewer types")
+end
+
+# A type with a type parameter in its braces decides as each other type, when no other argument names the type parameter. The methods of `step` are those of a loop over a rule with a test: the
+# library has two, and a program has one of its own that takes each number of states.
+const PARAMETER_ORDERS = """
+    struct Turned{I}
+        items::I
+    end
+    struct Rule{F,I}
+        test::F
+        items::I
+    end
+    function step(rule::Rule{F,I}) where {F, I}
+        return 1
+    end
+    function step(rule::Rule{F,I}, state::S) where {F, I, S}
+        return 2
+    end
+    function step(rule::Rule{F,Turned{T}}, state...) where {F, T<:Union{Box,Ring}}
+        return 3
+    end
+    function limit(items::Vector{T}) where {T}
+        return 1
+    end
+    function limit(items::Vector{T}, rest::Any...) where {T<:Shape}
+        return 2
+    end
+    function limit(items::A, first::Int) where {T, A<:AbstractVector{T}}
+        return 3
+    end
+    # The two arguments share a type parameter, and Julia finds no winner for a `Vector{Int}` and an `Int`.
+    function share(items::Vector{T}, item::T) where {T}
+        return 1
+    end
+    function share(items::Vector{Int}, rest::Any...)
+        return 2
+    end
+    """
+
+@testset "a type parameter that one argument names is no reason for two methods without a winner" begin
+    rules = ["Rule(1, Turned(Box(1)))", "Rule(1, Turned(Ring(1)))", "Rule(1, Turned(2))", "Rule(1, Box(1))", "hide(Rule(1, Turned(Box(1))))", "hide(Rule(1, Turned(2)))"]
+    calls = [["step($rule)" for rule in rules]; ["step($rule, 1)" for rule in rules]; ["step($rule, (1, 2)...)" for rule in rules[1:2]];
+             ["limit($items)" for items in ("[1]", "[Box(1)]", "hide([1])", "hide([Box(1)])", "Shape[Box(1)]")]; "limit([1], 1)"; "limit([Box(1)], \"a\")"; "limit([Box(1)], 1, 2)";
+             "share([\"a\"], \"b\")"; "share([1])"; "share([1], \"a\")"; "share([1], 1, 2)"]
+    @test find_call_differences(PARAMETER_ORDERS, calls) == []
 end
 
 # For a list with one element, the first method is possible for the names of the types, and it does not fit: `Box` and `Int` give `T` two types.

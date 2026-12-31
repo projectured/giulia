@@ -11,7 +11,7 @@ load_compiler_definitions(file, names...) =
 
 load_definitions(joinpath(ROOT_FOLDER, "compiler", "Text.gl"); into = @__MODULE__, change = Giulia.add_condition_checks)
 load_compiler_definitions("Token", "is_digit", "find_open_quote")
-load_definitions(joinpath(ROOT_FOLDER, "compiler", "FixedNames.gl"), ["FIRST_TYPE", "LAST_FUNCTION", "NAME_ASSIGN", "NAME_QUESTION", "NAME_AND", "NAME_OR"]; into = @__MODULE__)
+load_definitions(joinpath(ROOT_FOLDER, "compiler", "FixedNames.gl"), ["FIRST_TYPE", "LAST_FUNCTION", "NAME_ASSIGN", "NAME_QUESTION", "NAME_AND", "NAME_OR", "NAME_IF", "NAME_HASMETHOD", "NAME_WHICH", "NAME_TYPE_TYPE"]; into = @__MODULE__)
 load_compiler_definitions("Node", "TextReader", "read_integer")
 load_compiler_definitions("Field", "append_field!", "append_number_field!", "skip_field!", "read_field!", "read_number_field!")
 load_compiler_definitions("Printer")
@@ -54,7 +54,7 @@ has_noinline(node) = node.kind == NODE_FUNCTION && last(node.children).kind == N
 
 # The reader puts the values of a call with a list into one tuple, and its keywords into another one. These functions of the compiler give each value and each keyword of the text.
 const NAME_DOTS = NAMES.numbers["..."]
-for (file, names...) in (("Node", "is_guard", "is_conditional", "is_enclosed_assignment", "takes_value", "get_guarded_statement"), ("ClosureCheck", "join_nodes"), ("Stop", "copy_nodes"), ("Printer", "open_keywords"), ("Reader", "is_list_of_names", "has_list", "list_given_values"))
+for (file, names...) in (("Node", "is_guard", "is_conditional", "is_enclosed_assignment", "takes_value", "get_guarded_statement", "is_own_test"), ("ClosureCheck", "join_nodes"), ("Stop", "copy_nodes"), ("Printer", "open_keywords", "get_written_test"), ("Reader", "is_list_of_names", "has_list", "list_given_values"))
     load_definitions(joinpath(ROOT_FOLDER, "compiler", "$file.gl"), collect(String, names); into = @__MODULE__, change = Giulia.add_condition_checks)
 end
 
@@ -93,6 +93,7 @@ const TextTable = NameTable
 make_node(kind, name, children) = Node(kind, name isa String ? get_name_number(name) : name, children)
 load_definitions(joinpath(ROOT_FOLDER, "compiler", "Parser.gl"), ["get_letter_size"]; into = @__MODULE__, change = Giulia.add_condition_checks)
 load_definitions(joinpath(ROOT_FOLDER, "compiler", "Query.gl"), ["find_part"]; into = @__MODULE__, change = Giulia.add_condition_checks)
+load_compiler_definitions("PatternLiteral", "find_pattern_end", "read_pattern_text", "get_pattern_flags")
 load_compiler_definitions("Command", "CommandReading", "read_command_words", "read_command_escape!", "read_command_letter!", "end_command_text!", "end_command_word!")
 
 "The definitions of a text, each one with its tree and its notes, or the errors of the text. `comment` is the one of the whole text."

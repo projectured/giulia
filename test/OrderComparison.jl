@@ -500,8 +500,10 @@ function compare_with_julia(program::OrderedProgram, tests, name)
         return (outcome in ("stack full", "time over") ? "no end" : outcome) == expected ? :equal : :other
     end
     outcome == "stopped" && (startswith(reason, "the run used ") || contains(reason, "not in the language yet") || is_no_winner(reason) || is_missing_operation(program.program_module, reason)) && return :unknown
-    # Stock Julia does this write, and the language must end the run there.
-    startswith(name, "test_run_constant_write_") && return outcome == "stopped" && startswith(reason, "the run changed the value of the constant ") ? :equal : :other
+    # Stock Julia does this write, and the language must end the run there. An edit can give the function another body, without the write.
+    if startswith(name, "test_run_constant_write_") && any(contains("KEPT_COUNTS[1] = "), program.definitions)
+        return outcome == "stopped" && startswith(reason, "the run changed the value of the constant ") ? :equal : :other
+    end
     # A code for exact types can have an error that the method does not have for each type. The run then ends there with the text of this error, and stock Julia with an exception.
     outcome == "stopped" && exception in ("", "MethodError") && contains(reason, r"^the result of .* gives ") && return :unknown
     (outcome in ("time over", "stack full") || expected == "stack full") && return :unknown
@@ -519,12 +521,15 @@ function read_kept_records(folder)
     return records
 end
 
-"The question whose answer is the key of a name in the record of a test."
+const RECORD_NAMES = Compiler.make_names()
+const NAME_QUESTIONS = Dict{String,Tuple{String,Int}}()
+
+"The question whose answer is the key of a name in the record of a test. For a selection by the types in a tuple, it is another one than the name says."
 function find_name_question(name)
-    for (start, kind) in (Compiler.SELECTED_NAME_START => Compiler.ASK_SELECTION, Compiler.FOUND_NAME_START => Compiler.ASK_FIELD, Compiler.SHOWN_NAME_START => Compiler.ASK_NAME)
-        startswith(name, start) && return chopprefix(name, start), kind
+    return get!(NAME_QUESTIONS, name) do
+        number = Compiler.get_number!(RECORD_NAMES, name)
+        return Compiler.get_text(RECORD_NAMES, Compiler.get_key_name(RECORD_NAMES, number)), Compiler.get_key_kind(RECORD_NAMES, number)
     end
-    return name, Compiler.ASK_CODE
 end
 
 """

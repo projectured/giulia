@@ -255,8 +255,11 @@ function list_methods(program::Program, name::Int)
     return methods
 end
 
-# Whether a method of a struct calls `new`.
+# Whether a method of a struct calls `new`. The struct of an `Array` counts as one with such a method, also in a program without it: in Julia, no method takes the values of its fields.
 function has_inner_method(program::Program, name::Int)
+    if get_type_name(program.names, name) == NAME_ARRAY
+        return true
+    end
     for method in ask_methods(program, name)
         if has_call_of_new(ask(program, ASK_TREE, method))
             return true
@@ -287,7 +290,7 @@ function has_call_of_new(text::String)
     return false
 end
 
-# The slot of the default constructor of a struct, or 0 when the name is no struct or when the struct has an inner method. The values of `Box(3)` give the type
+# The slot of the default constructor of a struct, or 0 when the name is no struct or when the struct has an inner method. A `primitive type` has none, as in Julia. The values of `Box(3)` give the type
 # in the braces of a struct with type parameters.
 function find_default_constructor(program::Program, name::Int)
     if is_function_type(program.names, name) || is_tuple_type(program.names, name) || ask(program, ASK_LAYOUT, name) == ""
@@ -297,8 +300,11 @@ function find_default_constructor(program::Program, name::Int)
     elseif !has_layout(program, name) || has_inner_method(program, name) || has_braces(program.names, name) && has_inner_method(program, get_type_family(program.names, name))
         return 0
     end
-    slot = get_slot!(program.names, name, ask_stored_layout(program, name).field_types)
-    return make_selection_slot(program.names, NEW_SLOT_START, slot)
+    layout = ask_stored_layout(program, name)
+    if is_primitive_layout(program.names, layout)
+        return 0
+    end
+    return make_selection_slot(program.names, NEW_SLOT_START, get_slot!(program.names, name, layout.field_types))
 end
 
 # The slot of a method as a person sees it. The default constructor `new Row(String, Int)` is `Row(String, Int)`, and the method of default values
@@ -356,14 +362,14 @@ function count_new_values(names::TextTable, node::Node, count::Int)::Int
 end
 
 # The tree of the default constructor in a slot `new Row(String, Int)`, or of the second one in `new Row(Any, Any)`. The arguments have the names of the fields. A
-# kept program can still ask about the slot after an edit took the struct away, or gave a type parameter a limit that the type in the braces does not fit. The slot
-# then has no tree.
+# kept program can still ask about the slot after an edit took the struct away, gave it another count of type parameters, or gave a type parameter a limit that the type in the braces does
+# not fit. The slot then has no tree.
 function make_constructor_tree(program::Program, slot::Int)
     names = program.names
     call = get_inner_slot(names, slot)
     name = find_function_name(program, call)
     if is_general_code(names, slot) || is_braces_constructor(names, slot)
-        return make_general_constructor_tree(program, name)
+        return make_general_constructor_tree(program, slot, name)
     elseif !has_layout(program, name) || describe_parts_fault(program, name) != ""
         return make_node(NODE_NONE, 0, Node[])
     end
@@ -390,10 +396,10 @@ end
 
 # The tree of `new Box(Any) where {*}`: the general code of the default constructor of a struct with type parameters, as that of `Box(value::T) where {T}` with the body
 # `return new{T}(value)`. The tree of `new Box{#1}(Any) where {*}` is that of `Box{T}(value) where {T}` with this body.
-function make_general_constructor_tree(program::Program, name::Int)
+function make_general_constructor_tree(program::Program, slot::Int, name::Int)
     names = program.names
     definition = ask_tree(program, get_type_name(names, name))
-    if !is_struct(definition) || !has_type_parameters(definition)
+    if !has_field_lines(definition) || !has_type_parameters(definition) || !fits_general_constructor(program, slot, definition)
         return make_node(NODE_NONE, 0, Node[])
     end
     parameters = get_type_parameters(definition)
@@ -410,6 +416,16 @@ function make_general_constructor_tree(program::Program, name::Int)
         end
     end
     return make_constructor(name, arguments, make_braces_type(names, NAME_NEW, list_unknown_types(names, parameters)), values)
+end
+
+# Whether the slot of a general constructor is that of the struct as `definition` has it: with the same count of type parameters and of fields.
+function fits_general_constructor(program::Program, slot::Int, definition::Node)
+    names = program.names
+    call = get_general_slot(names, get_inner_slot(names, slot))
+    if is_braces_constructor(names, slot)
+        return call == find_general_method(program, get_type_family(names, find_function_name(program, call)))
+    end
+    return length(get_exact_types(names, slot)) == length(get_type_parameters(definition)) && length(get_slot_types(names, call)) == length(list_field_types(definition))
 end
 
 # ------------------------------------------------------------------------------------------------------------- the methods of default values
@@ -489,14 +505,25 @@ function list_call_methods(program::Program, name::Int, count::Int)
     return add_made_methods(program, name, count, ask_methods(program, name))
 end
 
-# The methods of `list_call_methods` for a call with some types. For a function for properties, those that can take no value of the first type are not among them.
+# The methods of `list_call_methods` for a call with some types. For a function for properties, those that can take no value of the first type are not among them. For a `map` over a tuple
+# with names, those that leave it to the language are not among them.
 function list_reachable_methods(program::Program, name::Int, types::Vector{Int})
     if length(types) > 0 && is_property_function(name)
         # The search for the callers of a method looks among the readers of this question (`list_name_questions!`).
         ask(program, ASK_METHODS, name)
         return add_made_methods(program, name, length(types), list_property_methods(program, name, types[1]))
     end
-    return list_call_methods(program, name, length(types))
+    methods = list_call_methods(program, name, length(types))
+    if !has_mapped_tuple(program, name, types)
+        return methods
+    end
+    kept = Int[]
+    for method in methods
+        if !leaves_named_tuple(program, method)
+            push!(kept, method)
+        end
+    end
+    return kept
 end
 
 # The methods that a call with `count` values can call, when `own_methods` are those of the program.
@@ -775,7 +802,7 @@ function is_selection_slot(names::TextTable, slot::Int)
     return starts_with(text, SELECT_SLOT_START) || starts_with(text, METHODS_SLOT_START) || starts_with(text, OPEN_SLOT_START) ||
         starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, CALLED_SLOT_START) || starts_with(text, REFUSED_SLOT_START) ||
         starts_with(text, PROPERTIES_SLOT_START) || starts_with(text, FIELD_SLOT_START) || starts_with(text, FORMS_SLOT_START) || starts_with(text, ENDED_SLOT_START) || is_type_list_slot(names, slot) || text == CALL_NAMES_SLOT ||
-        starts_with(text, CALLS_SLOT_START)
+        starts_with(text, CALLS_SLOT_START) || starts_with(text, ASKS_SLOT_START) || starts_with(text, SIGNATURE_SLOT_START)
 end
 
 # Whether the entry of a slot is a list of types, such as `below Item`. The record of a test has a row for each list that its run read, as for a description.
@@ -1117,7 +1144,7 @@ function compute_possible_slots(program::Program, call::Int)
 end
 
 # Add these slots. `isequal(a, b)` calls `a == b`. The tree of `==`, `isequal` and `hash` calls the same function for the elements of an array or of a tuple. No question asks for the
-# body of the tree of `==`, so the calls are named here.
+# body of the tree of `==`, so the calls are named here. The tree of another comparison only calls other functions, as `a != b` calls `a == b`, so its own function has no other method for the call.
 function add_possible_slots!(slots::Vector{Int}, program::Program, call::Int)
     names = program.names
     if is_property_call(program, call)
@@ -1149,7 +1176,7 @@ function add_possible_slots!(slots::Vector{Int}, program::Program, call::Int)
     if tree != 0
         add_number!(slots, tree)
         element_call = get_inner_slot(names, tree)
-        if element_call != call
+        if element_call != call && has_number([OPERATION_EQUAL, OPERATION_IS_EQUAL, OPERATION_HASH], find_call_operation(program, call))
             add_possible_slots!(slots, program, element_call)
         end
     end
@@ -1421,7 +1448,7 @@ function compute_select_result_type(program::Program, slot::Int)
         return get_text(names, NAME_ANY)
     end
     methods = find_possible_methods(program, call)
-    if length(methods) > 0 && find_function_name(program, call) == NAME_ITERATE && get_selecting_types(names, call)[1] == NAME_ANY
+    if length(methods) > 0 && takes_any_items(program, call)
         # The elements have the type `Any` with each answer of the methods. So a method that goes through the values inside its own value needs no written result type.
         return get_text(names, find_open_iterate_result(program, methods))
     end
@@ -1483,6 +1510,11 @@ function compute_select_result_type(program::Program, slot::Int)
         return get_text(names, NAME_NOTHING)
     end
     return get_text(names, joined)
+end
+
+# Whether a call is `iterate(items)` or `iterate(items, state)` for an `items` of the type `Any`. Its result type asks no code of a method.
+function takes_any_items(program::Program, call::Int)
+    return find_function_name(program, call) == NAME_ITERATE && get_selecting_types(program.names, call)[1] == NAME_ANY
 end
 
 # The type of `iterate(items)` for an `items` of the type `Any`: `Any`, or `NAME_NOTHING` when one of the methods has no result in its text and can come back.
