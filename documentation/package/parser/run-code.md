@@ -163,5 +163,5 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
 - Without a hook, only Ctrl-C stops new code that does not end.
 
 [RunCodeTest.jl](../../../test/RunCodeTest.jl) compares the values with those of stock Julia.
-[RunCodeProgramTest.jl](../../../test/RunCodeProgramTest.jl) checks the exceptions, an edit and a `collect` of the store beside the program, and the refusal of another compiler.
+[RunCodeProgramTest.jl](../../../test/RunCodeProgramTest.jl) checks the exceptions and the refusal of another compiler, and [RunCodeStoreTest.jl](../../../test/RunCodeStoreTest.jl) checks an edit and a `collect` of the store beside the program.
 [NewValueTest.jl](../../../test/NewValueTest.jl) gives values whose types only new code makes to finished code, which shows, compares and hashes them.

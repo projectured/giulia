@@ -1,4 +1,4 @@
-# `run_code` and the program around it: an error leaves the program in work, the program stops new code by its hook, and an edit and a `collect` of the store do not hurt a program that runs.
+# `run_code` and the program around it: an error leaves the program in work, the program stops new code by its hook, and it can not have the compiler of another version. `RunCodeStoreTest` has the program beside a store that changes.
 
 load_helpers("RunCodePrograms")
 
@@ -44,12 +44,6 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
         end
         @testset "the program calls the hook while new code runs, and an exception of the hook stops the code" begin
             @test ask("hook") == "! InterruptException InterruptException: 4\nend\n! InterruptException InterruptException: 4\n10 true\n"
-        end
-        @testset "the compiler can forget the program, and the store can change" begin
-            @test ask("forget") == "forgotten\n" && ask("hide(deep).value.value.value.x + LIMIT") == "41.5\n" && ask("closure(4)") == "5\n"
-            @test first(send("set", "main"; input = "const LIMIT = 50")) == 0
-            @test first(send("collect")) == 0
-            @test ask("LIMIT + 3") == "43\n" && ask("sum_with(x -> double(x), 4)") == "20.0\n"
         end
         @testset "a program with the compiler of another version can not have new code" begin
             @test first(send("set", "main"; input = "const COMPILER_HASH = \"another version\"")) == 0

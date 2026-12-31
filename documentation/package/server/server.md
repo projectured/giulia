@@ -443,7 +443,8 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [GitBranchTest.jl](../../../test/GitBranchTest.jl) | a git branch that follows: the commits of 16 agents, another writer, faults of git, and kills of git and of the server |
 | [CollectBesideRunTest.jl](../../../test/CollectBesideRunTest.jl) | `build`, `test`, `profile` and `explain` give the right answer when a `collect` ends in the middle of them, and the store keeps no wrong result |
 | [RunCodeTest.jl](../../../test/RunCodeTest.jl) | a program takes the compiler from the branch `giulia-compiler` and runs new code: the values are those of stock Julia |
-| [RunCodeProgramTest.jl](../../../test/RunCodeProgramTest.jl) | in such a program, an error leaves the program in work, an edit and a `collect` of the store do not hurt it, and `build` refuses the compiler of another version |
+| [RunCodeProgramTest.jl](../../../test/RunCodeProgramTest.jl) | in such a program, an error leaves the program in work, and `build` refuses the compiler of another version |
+| [RunCodeStoreTest.jl](../../../test/RunCodeStoreTest.jl) | an edit and a `collect` of the store do not hurt such a program |
 | [NewValueTest.jl](../../../test/NewValueTest.jl) | finished code shows, compares and hashes a value whose type only new code makes, as stock Julia does, and no such value ends the program |
 | [OwnStoreTest.jl](../../../test/OwnStoreTest.jl) | a program finds the store that built it, also after an edit, a new build and a `collect`, and it gives the reason when there is no store or another one |
 | [BranchRuleTest.jl](../../../test/BranchRuleTest.jl) | the setting `tests`: each command that moves a branch with an edit that passes and one that is refused, what the program before decides, and other requests, a `collect` and the end of the server during the tests |
