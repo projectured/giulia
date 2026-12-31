@@ -1159,6 +1159,10 @@ function describe_value(value)
     elseif head === :vect
         isempty(args) && return join_parts("empty", "Any")
         return join_parts("array", map(describe_call_value, args)...)
+    elseif head in (:vcat, :typed_vcat)
+        # `[a; b]` is a call of a function of the library in the tree of Giulia. `[;]` has no part, and `[a b; c d]` has rows.
+        check(length(args) > (head === :typed_vcat) && !any(part -> Meta.isexpr(part, (:row, :parameters, :(=), :kw)), args))
+        return describe_value(Expr(:call, head, args...))
     elseif head === :comprehension
         return join_parts("rule", "-", describe_rule(only(args)))
     elseif head === :typed_comprehension

@@ -462,7 +462,7 @@ function check_request_paths!(reading::Reading, tree::Node)
     count = length(block.children)
     for index in 1:count
         statement = block.children[index]
-        if index == count && (is_request_value(statement) || gives_path_value(statement))
+        if index == count && (is_request_value(statement) || is_semicolon_list(reading.text, statement) || gives_path_value(statement))
             check_expression!(reader, statement, assigned)
         elseif !check_statement!(reader, statement, assigned)
             if index < count

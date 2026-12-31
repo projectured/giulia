@@ -215,6 +215,28 @@ const QUESTION_METHODS = """
         throw(refuse_get_type_without_braces(value))
     end
 
+    function promote_type(value::Any)::Type
+        if value isa Type
+            return value
+        end
+        throw(refuse_promote_type(value))
+    end
+
+    function promote_type(value::Any, other::Any)::Type
+        if value isa Type && other isa Type
+            return promote_type(value, other)
+        end
+        throw(refuse_promote_type(value, other))
+    end
+
+    function promote_type(value::Any, other::Any, third::Any)::Type
+        return promote_type(promote_type(value, other), third)
+    end
+
+    function promote_type(value::Any, other::Any, third::Any, fourth::Any)::Type
+        return promote_type(promote_type(promote_type(value, other), third), fourth)
+    end
+
     function isabstracttype(value::Any)::Bool
         return value isa Type && isabstracttype(value)
     end

@@ -1421,6 +1421,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         end
         print_name!(printer, NAME_INVOKE)
         print_call_values!(printer, parts, 1, rest)
+    elseif node.kind == NODE_LIST_CALL && node.name != 0 && find_note(printer, node, NOTE_FORM) == ";"
+        print_joined_list!(printer, node, list_given_values(node), rest)
     elseif node.kind == NODE_LIST_CALL && node.name != 0
         if is_method_operator(node.name)
             # `+(pair...)` and `(+)(pair...)` are the same call, and this is its text.
@@ -1529,6 +1531,8 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         # `|>(f) do x … end` in code for a macro: between two values, no function is a `do` block.
         print_name!(printer, node.name)
         print_call_values!(printer, node.children, 1, rest)
+    elseif find_note(printer, node, NOTE_FORM) == ";"
+        print_joined_list!(printer, node, node.children, rest)
     elseif node.name == NAME_MINUS && length(node.children) == 1
         # `-1` is a number, and `-(1)` is the minus before a number.
         value = node.children[1]
@@ -1564,6 +1568,34 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         print_name!(printer, node.name)
         print_call_values!(printer, node.children, 1, rest)
     end
+end
+
+# Print the call of `vcat` or of `typed_vcat` in the form `[a; b]` or `T[a; b]`. A new line can start behind each `;`.
+function print_joined_list!(printer::Printer, node::Node, parts::Vector{Node}, rest::Int)
+    first = 1
+    if node.name == NAME_JOIN_TYPED_LISTS
+        first = 2
+        print_value!(printer, parts[1], !can_have_suffix(parts[1]), measure_list_start!(printer, parts, 2, rest))
+    end
+    print!(printer, "[")
+    column = get_next_column(printer)
+    for index in first:length(parts)
+        is_enclosed = ends_with_async(printer, parts[index])
+        if index < length(parts)
+            if index == first
+                print_first_value!(printer, parts[index], is_enclosed, 1, "", column)
+            else
+                print_next_value!(printer, parts[index], is_enclosed, 1, " ", column)
+            end
+            print!(printer, ";")
+        elseif index == first
+            print_first_value!(printer, parts[index], is_enclosed, rest + 2, "", column)
+            print!(printer, ";")
+        else
+            print_next_value!(printer, parts[index], is_enclosed, rest + 1, " ", column)
+        end
+    end
+    print!(printer, "]")
 end
 
 # Print the closure that a task runs as `@async value`, or as `@async begin … end` with its block in lines of its own.
