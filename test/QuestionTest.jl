@@ -265,6 +265,20 @@ end
     @test get_list("measure(Any)") == ["measure(Circle)", "measure(Label)", "measure(Square)"]
 end
 
+@testset "the name of a type has the tree of a type call after an edit deleted its last own method" begin
+    program = Compiler.make_program()
+    edit_program!(program, "function Base.Vector()\n    return Any[]\nend\nfunction Base.Vector(size::Bool)\n    return Any[size]\nend\n")
+    slots = ["Vector()", "Vector(Bool)"]
+    get_trees() = [get_answer(program, Compiler.ASK_TREE, "language $slot") for slot in slots]
+    trees = get_trees()
+    @test all(!isempty, trees)
+    foreach(slot -> Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), ""), slots)
+    Compiler.update_program!(program)
+    @test get_trees() == trees
+    types = [Compiler.get_text(program.names, name) for name in Compiler.FIRST_TYPE:Compiler.FIRST_VALUE - 1]
+    @test all(type -> !isempty(get_answer(program, Compiler.ASK_TREE, "language $type(Bool)")), filter(type -> Base.isidentifier(type), types))
+end
+
 @testset "a method for a tuple refuses no call with a value of an open type" begin
     program = Compiler.make_program()
     callers = ["measure_any(Any)", "measure_other(Any)"]

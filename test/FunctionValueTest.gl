@@ -105,7 +105,7 @@ function test_function_value_as_a_value()
 end
 
 function test_function_value_as_a_text()
-    return string(string, " ", repr(typeof), " ", typeof(println), " ", (time, 1)) == "string typeof typeof(println) (time, 1)"
+    return string(string, " ", repr(typeof), " ", typeof(repr), " ", (time, 1)) == "string typeof typeof(repr) (time, 1)"
 end
 
 function test_function_value_that_throws()
