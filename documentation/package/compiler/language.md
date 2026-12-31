@@ -1999,8 +1999,10 @@ end
 - **Of two methods that fit, the one wins that wins in Julia,** as `f(a::Int, b::Int)` before `f(a::Int, b...)`, and `f(::Box...)` before `f(::Any)`. Julia compares the types from the
   first place on. When both methods have a part that repeats, a type that is a member of a union there does not win against the union. So `f(::Union{Int,String}...)` wins against `f(::Any, ::String...)` for `f("a")`. Against a method with
   `Any` at each place, `f(::Vector{T}...) where {T}` and `f(::T, ::T...) where {T}` win, and `f(::T...) where {T}` loses. In a method where no part repeats, a type parameter without a limit that stands in
-  one argument counts as `Any`, so `f(::Int, ::Int...)` wins against `f(::A, ::B) where {A, B}`. The type in the braces of a constructor is the place before the first value, so `Table{K,V}(::Pair...) where {K,V}`
-  wins against `Table{K,V}(::Any) where {K,V}`. When Julia needs another rule for a type parameter or for a union to find its winner, the call is an error that names both methods.
+  one argument counts as `Any`, so `f(::Int, ::Int...)` wins against `f(::A, ::B) where {A, B}`. A type that names a type parameter counts like each other type, when no other argument names
+  this type parameter: `f(::Vector{T}, ::Any...) where {T<:Item}` wins against `f(::Vector{T}) where {T}`. The type in the braces of a constructor is the place before the first value, so
+  `Table{K,V}(::Pair...) where {K,V}` wins against `Table{K,V}(::Any) where {K,V}`. When Julia needs another rule for a type parameter or for a union to find its winner, the call is an error that names both
+  methods.
 - **A union wins against a type that is above one of its members,** as in Julia, when the types at the other places do not say the opposite. So `f(::List, ::Union{Nothing,List})` wins against `f(::Doc, ::Doc)` and against `f(::Doc...)`
   for two lists, with `List <: Doc`.
 - **A method wins only when it wins against each other method that fits,** as in Julia. Three methods with a part that repeats can have no winner although one of them loses against none.

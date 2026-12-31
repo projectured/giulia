@@ -874,6 +874,27 @@ function make_union_head(random, name, count)
 end
 
 """
+The head of a random method of `make_random_method` with 0 to 3 arguments, whose last one often takes each number of values. The language refuses some heads, such as `f(::T, ::T, ::Vector{T}...)`, so the
+function draws another one then.
+"""
+function make_list_head(random, name, _)
+    while true
+        count = rand(random, 0:3)
+        head = make_random_method(random, name, max(count, 1))
+        types = list_argument_types(head)[1:count]
+        repeats = count > 0 && rand(random, 1:3) > 1
+        repeats && rand(random, 1:3) > 1 && (types[end] = rand(random, ["Any", "Any", "Int", "Item", "Label"]))
+        limits = match(r" where \{(T.*?)??,?(S.*)?\}$", head)
+        parameters = isnothing(limits) ? String[] : [String(limit) for limit in limits.captures if !isnothing(limit)]
+        is_named(parameter, texts) = any(text -> occursin(Regex("\\b$(first(parameter))\\b"), text), texts)
+        filter!(parameter -> is_named(parameter, [types; [other[2:end] for other in parameters if is_named(other, types)]]), parameters)
+        head = string(name, "(", join(("::" * type for type in types), ", "), repeats ? "...)" : ")", isempty(parameters) ? "" : string(" where {", join(parameters, ","), "}"))
+        reading = Compiler.read_definitions(string("function ", name_arguments(head), "\nend\n"), Compiler.make_program().names)
+        isempty(reading.error_messages) && return head
+    end
+end
+
+"""
 The pairs of random methods where the compiler has a winner, and stock Julia has no winner or the other one. The second value is the count of the pairs with a winner. A pair that takes no
 call together is not there.
 """
