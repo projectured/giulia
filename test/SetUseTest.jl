@@ -256,5 +256,5 @@ const GET_KEY_CALLS = ["getkey(Dict(\"a\" => 1), \"a\", nothing)", "getkey(Dict(
 # One program for all of them, because each program with the library costs much.
 @testset "the union of lists, a key that a set gets when it does not have it, the key of a dictionary, and a key that a collection can not take" begin
     bodies = [["result = $call\nreturn string(result, typeof(result))" for call in UNION_CALLS]; KEPT_KEY_CALLS; write_body.(GET_KEY_CALLS); WRONG_KEY_BODIES]
-    @test compare_bodies(CALL_LIBRARY * read_groups("iterator.gl"), "", bodies; julia_head = "using Base: IdSet\n") == []
+    @test compare_bodies(CALL_LIBRARY * read_groups("iterator.gl", "joinedset.gl"), "", bodies; julia_head = "using Base: IdSet\n") == []
 end
