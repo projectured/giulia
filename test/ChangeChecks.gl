@@ -251,7 +251,7 @@ end
 # A type as a value takes the counts of values that its constructors of now take. No code of the file names `Square` as a value.
 function check_call_of_type()
     first = get_first_version()
-    cells = [Cell(Circle), Cell(Square(1))]
+    cells = [Cell(Circle), Cell(make_shapes()[2])]
     check_text(run_text("cells[1].compute(5).radius", cells, 0), "5")
     check_text(run_text("typeof(cells[2].compute)(5).side", cells, 0), "5")
     check_text(run_text("cells[1].compute(2, 3).radius", cells, 0), "no method")

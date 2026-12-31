@@ -841,7 +841,8 @@ struct SharedCodes
 end
 
 # A value can go from a function of one version to that of another one. So each table has each type of the process, and an entry for each call of a value that a description names
-# (`find_missing_call!`). A jump goes to the table of now, which has the function or a jump to the last version with it.
+# (`find_missing_call!`). A jump goes to the table of now, which has the function or a jump to the last version with it. A type as a value has the constructors of the version of the caller, and none
+# in a version without the type, so each table gets its own list of them at the first call.
 function list_shared_codes!(new_code::NewCode, table::CodeTable, slots::Vector{Int}, numbers::Vector{Int}, codes::Vector{Int})
     process = new_code.process
     names = new_code.open.bound.program.names
@@ -859,7 +860,10 @@ function list_shared_codes!(new_code::NewCode, table::CodeTable, slots::Vector{I
                     if is_type_slot(names, slots[index])
                         push!(shared.numbers, number)
                         push!(shared.codes, codes[index])
-                    elseif has_slot_start(names, slots[index], CALLED_SLOT_START)
+                    elseif is_type_call_block(names, slots[index])
+                        push!(shared.numbers, number)
+                        push!(shared.codes, WAITING_CODE)
+                    elseif is_value_entry(new_code, slots[index])
                         push!(shared.numbers, number)
                         push!(shared.codes, find_missing_call!(new_code, other, slots[index], number, target))
                     end
@@ -896,6 +900,22 @@ function find_missing_call!(new_code::NewCode, table::CodeTable, slot::Int, numb
     end
     use_version!(new_code, place)
     return code
+end
+
+# Whether a slot is the entry for the call of a function as a value, of a closure or of an object, such as `called f(Any)`, and not of a type, such as `called Label(Any)`. The block `calls Label` names each
+# entry of the type, so the store or this process has its name, also when the version does not have `Label`.
+function is_value_entry(new_code::NewCode, slot::Int)
+    program = new_code.open.bound.program
+    names = program.names
+    if !has_slot_start(names, slot, CALLED_SLOT_START)
+        return false
+    end
+    call = get_inner_slot(names, slot)
+    if is_closure_slot(names, call) || count_called_values(names, call) > 0
+        return true
+    end
+    block = get_type_call_block(names, find_function_name(program, call))
+    return find_stored_slot_number!(new_code, block) == 0 && find_number(new_code.own_slots, get_text(names, block)) == 0
 end
 
 # The type of the value that a slot such as `called f(Any)` calls.
@@ -997,7 +1017,7 @@ const REQUEST_NAME_START = "new code "
 # Bind the names of a new code in the version that the compiler works on, and return the name of its question. The bound program has the fault, or "".
 function bind_new_code!(new_code::NewCode, variables::Vector{String}, types::Vector{String}, text::String)::Int
     bound = new_code.open.bound
-    state = InstanceState(0, 0, new_code.versions[new_code.open.place].program, 0, 0, false, 0, 0, "", "", "", variables, types, KeptType[])
+    state = InstanceState(0, 0, new_code.versions[new_code.open.place].program, 0, 0, false, 0, 0, "", "", "", variables, types, KeptType[], Int[])
     bound.fault = ""
     code = bind_request_code!(bound, state, text)
     if bound.fault != ""
