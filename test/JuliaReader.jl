@@ -1103,7 +1103,7 @@ function describe_value(value)
         length(args) == 1 && (args[1] isa Symbol || Meta.isexpr(args[1], :curly) || is_condition_type(args[1]) || is_named_tuple_type(args[1])) && return join_parts("empty", describe_type(args[1]))
         return join_parts("index", describe_value(args[1]), map(describe_call_value, args[2:end])...)
     elseif head === :vect
-        check(!isempty(args))
+        isempty(args) && return join_parts("empty", "Any")
         return join_parts("array", map(describe_call_value, args)...)
     elseif head === :comprehension
         return join_parts("rule", "-", describe_rule(only(args)))

@@ -705,6 +705,16 @@ function test_printer_keeps_a_product_without_a_sign()
     return find_wrong_pair(pairs) == ""
 end
 
+# `[]` has the tree of `Any[]`, and each of the two forms stays as it is.
+function test_printer_keeps_an_empty_array_without_a_type()
+    pairs = FormPair[]
+    for text in [FormPair("[]", "Any[]"), FormPair("f([], 1)", "f(Any[], 1)"), FormPair("[[], [1]]", "[Any[], [1]]"), FormPair("[][1]", "Any[][1]"), FormPair("y -> []", "y -> Any[]"),
+                 FormPair("f(y; z = [])", "f(y; z = Any[])"), FormPair("[] == Any[]", "Any[] == Any[]"), FormPair("[z for z in []]", "[z for z in Any[]]")]
+        push!(pairs, FormPair(wrap_statement(combine_texts(["x = ", text.short])), wrap_statement(combine_texts(["x = ", text.long]))))
+    end
+    return find_wrong_pair(pairs) == "" && print_text(wrap_statement("x = [ ]")) == combine_texts([wrap_statement("x = []"), "\n"])
+end
+
 function test_printer_keeps_a_comparison_with_a_letter_as_its_sign()
     pairs = FormPair[]
     texts = [FormPair("1 ≤ y", "1 <= y"), FormPair("y ≥ 1", "y >= 1"), FormPair("y ≠ 1", "y != 1"), FormPair("1 ≤ y < 3", "1 <= y && y < 3"), FormPair("1 < y ≤ 3 ≠ 2", "1 < y && y <= 3 && 3 != 2"),

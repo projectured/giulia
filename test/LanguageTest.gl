@@ -1085,6 +1085,17 @@ function test_symbol_make_symbol()
     ]) == ""
 end
 
+# `[]` is an array of `Any`, and each run of it makes a new one.
+function test_language_run_empty_arrays()
+    items = []
+    push!(items, 1)
+    push!(items, "a")
+    push!(items, [])
+    makers = [() -> [], () -> Any[]]
+    first = makers[1]()
+    return typeof(items) === Vector{Any} && length(items) == 3 && items[2] == "a" && items[3] == Int[] && first == makers[2]() && first !== makers[1]() && typeof([[], [1]]) === Vector{Vector{Any}}
+end
+
 function test_language_values_are_the_same_after_each_throw()
     return run_throws("") == "good"
 end

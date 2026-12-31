@@ -1325,7 +1325,9 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_list!(printer, node.children, 1, rest + 1)
         print!(printer, "]")
     elseif node.kind == NODE_EMPTY_ARRAY
-        print_name!(printer, node.children[1].name)
+        if find_note(printer, node, NOTE_FORM) == ""
+            print_name!(printer, node.children[1].name)
+        end
         print!(printer, "[]")
     elseif node.kind == NODE_SPLAT_TUPLE && node.name == NAME_NAMED_TUPLE
         print_computed_names!(printer, node, rest)

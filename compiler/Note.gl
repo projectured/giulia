@@ -12,7 +12,8 @@ const NOTE_FORM = 6                          # the short form of a construct, by
                                              # one or without a name that starts with this word, `return` for `x -> return value`, and `->` for each other `x -> value`;
                                              # `<` for a chain of comparisons such as `low <= x < high`, at its `&&`; `≤`, `≥` or `≠`
                                              # for a comparison with this sign; a space for a product without a sign, such as `2x`; at a loop, `=` for `for i = 1:3`,
-                                             # and a `,` before it when the head of the loop around it has this loop too, as in `for i in 1:3, j in 1:3`
+                                             # and a `,` before it when the head of the loop around it has this loop too, as in `for i in 1:3, j in 1:3`;
+                                             # `[]` for an empty array of `Any` without the type of its elements
 const NOTE_DESCRIPTION = 7                   # the text above a definition or a field, such as `"The area of a box."`, as it is written, with its quotes
 const NOTE_MARK = 8                          # the words of Julia that stand before the code and that the compiler only keeps: `@inline`, `@inbounds`, `@simd` or `@simd ivdep`,
                                              # the last two also with `@inbounds` before them; `Base.@propagate_inbounds` before a method; `@nospecialize` at an argument
@@ -204,7 +205,7 @@ function read_spellings!(reader::NoteReader, node::Node)
         return
     elseif kind == NODE_BREAK
         return                               # its count is not in the text
-    elseif kind == NODE_CALL || kind == NODE_ASSIGNMENT || kind == NODE_FOR || kind == NODE_FUNCTION || kind == NODE_CLOSURE
+    elseif kind == NODE_CALL || kind == NODE_ASSIGNMENT || kind == NODE_FOR || kind == NODE_FUNCTION || kind == NODE_CLOSURE || kind == NODE_EMPTY_ARRAY
         form = get_form(reader, node)
         if form != ""
             push!(reader.notes, Note(node.number, NOTE_FORM, form))
@@ -243,6 +244,8 @@ function get_form(reader::NoteReader, node::Node)
         return "="
     elseif kind == NODE_FOR
         return get_loop_form(reader, node)
+    elseif kind == NODE_EMPTY_ARRAY && node.children[1].first > 0 && get_byte(reader.text, node.children[1].first) == 91
+        return "[]"
     end
     return ""
 end

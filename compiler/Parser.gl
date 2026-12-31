@@ -2636,7 +2636,8 @@ function parse_sign_value!(parser::Parser)::Node
         if !parse_list!(parser, values, NAME_RIGHT_BRACKET, false)
             return finish_other(parser, start, get_list_fault(parser, values))
         elseif length(values) == 0
-            return finish_other(parser, start, "write the type of the elements before `[]`, as `Int[]`")
+            # The tree is that of `Any[]`, and a note keeps the form.
+            return finish_node(parser, start, NODE_EMPTY_ARRAY, 0, [Node(NODE_NAME, NAME_ANY, Node[], start.first, start.last, start.line, 0, 0, 0)])
         elseif is_list_loop(values[1])
             return finish_node(parser, start, NODE_LIST_RULE, 0, [make_node(NODE_NONE, 0, Node[]), values[1]])
         end
