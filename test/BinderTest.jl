@@ -820,6 +820,19 @@ end
     # A test has rules of its own. The check of the body of a method without an argument reads whether its name is that of a test, and so does
     # the answer about the method, because a test declares that it has no effect outside of the program.
     @test count_answers("call_type", "test_type") == 2
+    # The block of methods for a call of a type with an open value reads whether Julia has more constructors for the name, and not the name.
+    checked = start_program("struct Pack{T}\n item::T\nend\nfunction pack_open(item)\n return Pack{Int}(item)\nend")
+    slot = "methods $(only(Giulia.find_things(checked, "Pack"))){Int}(Any)"
+    function read_block(checked)
+        (; program) = Giulia.use_questions!(checked)
+        name = Compiler.get_number!(program.names, slot)
+        Compiler.find_answer!(program, Compiler.get_question!(program, Compiler.ASK_CODE, name))
+        return Compiler.ask(program, Compiler.ASK_CODE, name)
+    end
+    block = read_block(checked)
+    @test isempty(find_name_readers(checked))
+    @test read_block(first(change(checked, "rename", "Pack", "Parcel"))) == block
+    @test read_block(first(change(checked, "rename", "Pack", "Set"))) != block
 end
 
 @testset "the parts of a method with conditions" begin
