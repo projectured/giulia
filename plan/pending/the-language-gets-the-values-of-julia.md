@@ -3228,7 +3228,7 @@ new type too, without a rule of its own. Only these parts know the difference:
 
 **The fourth join, `joined-language-4`.** It stands on `joined-language-3` and lands after it, with one save of the library and one seed. On 2026-12-31 at 07:30 the join takes what is green, and after that only repairs. The other parts wait for the next join.
 
-| part | commit | session | state on 2026-12-31, 06:23 |
+| part | commit | session | state on 2026-12-31, 06:28 |
 | --- | --- | --- | --- |
 | the third join | 353fb1390 (`joined-language-3-next`) | Giulia compatibility | merged with the first land of `main` (7102753d2); its last parts and its last seed still come |
 | `joined-lists-in-a-store`: a store keeps `[a; b]` | | Giulia text and number | not green yet; its first commit 13d349adb has a fault and is not in this join |
@@ -3239,11 +3239,12 @@ new type too, without a rule of its own. Only these parts know the difference:
 | `version-number` | 9fd593912 | Giulia compatibility | merged and saved in the library here; green |
 | `zip-values`: `zip` as a value, `Iterators.product`, the literals `r"…"` and `s"…"`, `Dict` with pairs of different types | ede98e4ad | Giulia bootstrap | not green yet; its comparisons run |
 | `iterators-for-the-parser`: ranges of each type of whole numbers, `reverse_iterator`, `truncate` of a buffer | d65910049, and the change of 5470f88cb | Giulia update struct | merged and saved in the library here; its tests run |
-| `questions-on-joined-4`, faults 460 and 462 | 50195a0a4 | Giulia operation functions | not green yet |
+| `questions-on-joined-4`: faults 460, 462 and 467, `which(f, Tuple{T...})`, `Base.which(name)` | ec0d4cd28 | Giulia operation functions | not green yet; the save here must delete the function `which₈₉₀₉` |
 | `read-a-character`: `read(io, Char)`, `peek(io, Char)` | f30a4d960 | Giulia text and number | merged and saved in the library here; green |
 | `random-number-of-a-type`: `rand(T)` | eb72f7bde | Giulia text and number | merged; `rand(random, T)`, `rand(T, n)` and the matrix forms go into the next join |
 | `comparisons-of-the-night`: the comparisons `patterns` and `orders` (fault 457) | db435dd8e | Giulia CI | merged; only tests and one document |
 | `a-question-needs-its-methods`: fault 465 | 1d933aa6c | Giulia CI | merged; green on its branch |
-| fault 459 | | Giulia CI | not green yet |
+| `open-orders-call-other-functions`: fault 459 | f5c2dfdea | Giulia CI | merged; green on its branch |
+| `errors-behind-a-broken-method`: fault 470 | 3837c5400 | Giulia CI | merged; green on its branch |
 | `<:` as a value in the writer of a code, and the written code of `(<:)(a, b)` | 9f2ae6d95 | Giulia values | green, and the third join has it as bbb08e9b8; only the form `(<:)(a, b...)` waits for its tests |
 | `decided-text-reaches`: fault 419 | 1c8f56a59 | Giulia team | not in this join: the worst case of a decided small merge goes from 545–638 ms to 1,085–1,445 ms, and the user decides about this price |
