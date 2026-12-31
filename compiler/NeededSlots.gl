@@ -134,7 +134,7 @@ function list_needed_made_slots(program::Program, slot::Int)
             push!(needed, value)
         end
     end
-    for obstacle in answer.obstacles
+    for obstacle in list_obstacle_definitions(program, answer.obstacles)
         if is_exact_slot(names, obstacle)
             push!(needed, obstacle)
         end

@@ -828,7 +828,9 @@ function start_circle!(program::Program, numbers::Vector{Int})
     bodies = String[]
     others = String[]
     for number in numbers
-        if program.questions[number].kind == ASK_BODY
+        if program.questions[number].kind == ASK_BODY && has_slot_start(program.names, program.questions[number].name, SELECT_SLOT_START)
+            continue                         # a selection is no function, and the error of the circle names its methods
+        elseif program.questions[number].kind == ASK_BODY
             push!(bodies, get_text(program.names, program.questions[number].name))
         else
             push!(others, get_text(program.names, program.questions[number].name))

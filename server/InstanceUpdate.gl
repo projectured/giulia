@@ -371,7 +371,7 @@ function find_closure_fault(bound::BoundProgram, type::String)
     if text == "" || length(read_function_answer(program, text).obstacles) == 0
         return ""
     end
-    return describe_blocked_request(program.names, read_function_answer(program, text).obstacles)
+    return describe_blocked_request(program.names, list_obstacle_definitions(program, read_function_answer(program, text).obstacles))
 end
 
 # Whether the number of a closure belongs to another closure of its method in a newer program. The type of a closure has only its number in the text of

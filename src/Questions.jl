@@ -164,7 +164,7 @@ function make_check(questions::Questions, slot::String)
     number = Compiler.get_number!(program.names, slot)
     answer = read_answer(questions, slot)
     errors = make_code_errors(program, Compiler.find_lines(program, number, answer.error_nodes), answer.error_messages)
-    obstacles = program.names.texts[answer.obstacles]
+    obstacles = program.names.texts[Compiler.list_obstacle_definitions(program, answer.obstacles)]
     if !(definition isa FunctionDefinition)
         kind, code_slot = find_answer_kind(questions, slot)
         return StructCheck(errors, obstacles, kind == Compiler.ASK_FUNCTION ? code_slot : nothing)
@@ -408,7 +408,7 @@ function list_made_obstacles(questions::Questions, slot::String)
     (; program) = questions
     definitions = Compiler.list_answered_obstacles(program, Compiler.get_number!(program.names, slot))
     (isempty(definitions) || isempty(get_answer_text(questions, slot)) || Compiler.is_function_valid(read_answer(questions, slot))) && return String[]
-    return program.names.texts[definitions]
+    return program.names.texts[Compiler.list_obstacle_definitions(program, definitions)]
 end
 
 """

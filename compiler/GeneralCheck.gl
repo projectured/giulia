@@ -150,7 +150,7 @@ function write_blocked_code(program::Program, slot::Int)
         return ""
     end
     answer = read_function_answer(program, text)
-    if is_function_valid(answer) || length(answer.error_nodes) == 0 && has_only_exact_slots(program.names, answer.obstacles)
+    if is_function_valid(answer) || length(answer.error_nodes) == 0 && has_only_exact_slots(program.names, list_obstacle_definitions(program, answer.obstacles))
         return ""
     elseif length(answer.error_nodes) == 0
         text = ask(program, ASK_BODY, slot)

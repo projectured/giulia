@@ -8361,6 +8361,9 @@ the call pick(Shape) fits pick(Union{Ball,Box}) and pick(Union{Ball,Cube}) and p
 - **A run** names each method that fits and that no other one beats, with the same marks when the block of the methods has numbers. A process that has the names sorts them itself. Its text has room for about 3,800
   bytes of names. Methods that do not fit into it are a count.
 - **`blocked_by`** in the answer of `show` is a list with each definition that has an error of its own and stops this one. It is empty when nothing stops the definition.
+- **What blocks a call with open values** stands one time in the store: in the answer about the selection. The answer about a caller names the selection, and a reader puts the list in its place
+  (`list_obstacle_definitions`). With the list in each caller, a new method with an error computed and stored all methods of the function again for each caller. A function in a circle still names the
+  methods of the circle, because the selection has no answer while it waits for them.
 - **Rejected: the compiler asks for the names and sorts them.** Each new name would then compute the answer again, also for the callers.
 - **Rejected: a list of texts beside each message.** An error is a node and a text everywhere, in both servers and in the store, and a message can have two lists, one in the other.
 - **Shown by:** "the text of a stop does not depend on the order of the methods" in [LanguageTest.jl](../../test/LanguageTest.jl), and [same-answers.jl](../../probe/same-answers.jl).

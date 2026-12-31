@@ -614,8 +614,11 @@ struct DefinitionErrors
 end
 
 # The errors of a function, or those of another definition. A computed constant has those of its method. A definition that an edit took away has none, and a walk can still come to it: the
-# store keeps the answers about the slots that the compiler made for it, such as `call(Any) where {Closure {1, value TABLE()}}`.
+# store keeps the answers about the slots that the compiler made for it, such as `call(Any) where {Closure {1, value TABLE()}}`. The slot of a selection has no error, and what blocks it.
 function ask_errors(bound::BoundProgram, slot::Int, is_function::Bool)
+    if has_slot_start(bound.program.names, slot, SELECT_SLOT_START)
+        return DefinitionErrors(Int[], String[], list_selection_obstacles(bound.program, slot))
+    end
     if !is_function
         code_slot = find_code_slot(bound.program, slot)
         if code_slot == slot
@@ -1164,7 +1167,7 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_n
     end
     close_list!(writer)
     blocking = Int[]
-    for obstacle in obstacles
+    for obstacle in list_obstacle_definitions(bound.program, obstacles)
         add_number!(blocking, get_shown_slot(bound.program.names, obstacle))
     end
     write_texts_field!(writer, "blocked_by", show_sorted_names(bound, blocking))

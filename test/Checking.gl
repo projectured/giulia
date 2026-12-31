@@ -141,7 +141,7 @@ function check_definition(program::Program, definition::Definition)::SlotCheck
         push!(called_slots, get_text(program.names, name))
     end
     return SlotCheck(slot, true, false, get_name_or_none(program, answer.result_type), called_slots,
-                     make_line_messages(program, definition.slot, answer.error_nodes, answer.error_messages), list_sorted_names(program, answer.obstacles),
+                     make_line_messages(program, definition.slot, answer.error_nodes, answer.error_messages), list_sorted_names(program, list_obstacle_definitions(program, answer.obstacles)),
                      make_line_messages(program, definition.slot, answer.warning_nodes, answer.warning_messages))
 end
 
@@ -186,7 +186,7 @@ function check_made_slot(program::Program, slot::String)::SlotCheck
         end
     end
     blocked_by = String[]
-    definitions = list_blocking_methods(program, number)
+    definitions = list_obstacle_definitions(program, list_blocking_methods(program, number))
     if length(errors) == 0 && length(definitions) > 0
         answer = get_answer_of(program, ASK_FUNCTION, slot)
         if answer != "" && !is_function_valid(read_function_answer(program, answer))

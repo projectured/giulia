@@ -5897,6 +5897,26 @@ function test_checker_keeps_the_methods_of_a_circle_in_one_answer()
     return list_count == 1 && size < 200 * 300
 end
 
+# Many functions can call one function with many methods, so the answer about the selection has the list of the methods with an error, and no answer about a caller has it. Each caller still
+# names all of them, and the general code of the call.
+function test_checker_keeps_what_blocks_the_callers_of_a_function_in_one_answer()
+    parts = ["function area(value::T) where {T}\n return value + missing_name\nend\n"]
+    for index in 1:200
+        number = make_number_text(index)
+        push!(parts, combine_texts(["struct Part", number, "\n size::Int\nend\nfunction area(part::Part", number, ")\n return 1 + \"a\"\nend\nfunction call", number, "(value)\n return area(value)\nend\n"]))
+    end
+    checked = check_text(combine_texts(parts))
+    expected = get_slot_check(checked, "call1(Any)").blocked_by
+    for index in 1:200
+        slot = combine_texts(["call", make_number_text(index), "(Any)"])
+        blocked_by = get_slot_check(checked, slot).blocked_by
+        if length(blocked_by) != 201 || join_texts(blocked_by, ", ") != join_texts(expected, ", ") || ncodeunits(get_answer_of(checked.program, ASK_FUNCTION, slot)) > 300
+            return false
+        end
+    end
+    return has_text(expected, "area(Part1)") && has_text(expected, "area(Part200)") && has_text(expected, "area(Any)")
+end
+
 # The calls of a function and the kind of a type stand behind the lists of what blocks them, and some readers read only this part.
 function test_checker_reads_what_stands_behind_the_obstacles_of_an_answer()
     program = make_program_of_text(combine_texts(["function first_bad()\n return 1 + \"a\"\nend\nfunction second_bad()\n return 2 + \"a\"\nend\nfunction pick()\n return 3\nend\n",

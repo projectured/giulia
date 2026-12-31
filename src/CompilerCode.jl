@@ -87,7 +87,7 @@ function compute_signature(compiler::Module, program, definition)
     get_name(number) = program.names.texts[number]
     if answer.result_type == 0
         errors = [string("line ", line, ": ", message) for (line, message) in zip(compiler.find_lines(program, definition.slot, answer.error_nodes), answer.error_messages)]
-        obstacles = [string("it needs ", get_name(obstacle)) for obstacle in answer.obstacles]
+        obstacles = [string("it needs ", get_name(obstacle)) for obstacle in compiler.list_obstacle_definitions(program, answer.obstacles)]
         error("the compiler does not accept its function $(get_name(definition.slot)): ", join([errors; obstacles], "; "))
     end
     arguments = definition.tree.children[1].children

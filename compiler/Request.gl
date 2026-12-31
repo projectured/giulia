@@ -147,7 +147,7 @@ function compute_request(program::Program, name::Int)
         end
         if length(checker.obstacles) > 0 && length(checker.error_nodes) == 0
             add_error!(reading, find_request_line(request.tree, checker.obstacle_node),
-                       describe_blocked_request(program.names, checker.obstacles))
+                       describe_blocked_request(program.names, list_obstacle_definitions(program, checker.obstacles)))
         end
         if length(reading.error_lines) == 0
             answer.arguments = request.arguments

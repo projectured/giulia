@@ -1081,7 +1081,7 @@ function compute_called_operation_code(program::Program, slot::Int, call::Int, i
         methods = copy(find_possible_methods(program, call))
         # The tree of `a != b` and the code of `isequal(a, b)` call `==`, whose method can hide the type too.
         for obstacle in list_select_obstacles(program, call, select)
-            blocking = list_blocking_methods(program, obstacle)
+            blocking = list_obstacle_definitions(program, list_blocking_methods(program, obstacle))
             if program.worker.needed != 0
                 return ""
             elseif length(blocking) == 0 && obstacle != select

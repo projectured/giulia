@@ -18,7 +18,7 @@ const EMPTY_PROGRAM = CheckedProgram(Program(Dict{String,Definition}()), Dict(),
 
 """
 Check a program and compute its keys. `previous` is a program that is checked already, such as the one before an edit. Its
-answers hold again when all that they read is the same. When the compiler had this program before, only the slots with another answer are visited.
+answers hold again when all that they read is the same. When the compiler had this program before, only the slots with another answer are visited, and those that another definition blocks.
 """
 make_checked_program(program::Program, previous::CheckedProgram = EMPTY_PROGRAM) = @lock COMPILER_LOCK begin
     questions = previous === EMPTY_PROGRAM ? Questions() : previous.questions
@@ -28,6 +28,8 @@ make_checked_program(program::Program, previous::CheckedProgram = EMPTY_PROGRAM)
     checked = slots === nothing ? CheckedProgram(program, Dict(), Dict(), Dict(), Set(), questions) :
               CheckedProgram(program, map(copy, (previous.checks, previous.keys, previous.records, previous.made_callers))..., questions)
     if slots !== nothing
+        # The methods that block a call with open values are in the answer about the selection. The answer about the caller stays the same when they change.
+        append!(slots, (slot for (slot, check) in previous.checks if !isempty(check.blocked_by)))
         made_slots = get_made_slots(previous.checks, previous.made_callers)
         foreach(table -> foreach(slot -> delete!(table, slot), Iterators.flatten((slots, made_slots))), (checked.checks, checked.keys, checked.records, checked.made_callers))
     end
@@ -37,7 +39,7 @@ make_checked_program(program::Program, previous::CheckedProgram = EMPTY_PROGRAM)
         kind, answer_slot = find_answer_kind(questions, slot)
         kind == Compiler.ASK_FUNCTION && (kind = Compiler.ASK_CODE)
         record = checked.records[slot] = CompilerMemory.get_identity(get_question(questions, kind, answer_slot).reads)
-        if get(previous.records, slot, nothing) == record && haskey(previous.keys, slot) &&
+        if get(previous.records, slot, nothing) == record && haskey(previous.keys, slot) && isempty(previous.checks[slot].blocked_by) &&
            previous.program.definitions[slot].text == definition.text
             checked.checks[slot] = previous.checks[slot]
             checked.keys[slot] = previous.keys[slot]
