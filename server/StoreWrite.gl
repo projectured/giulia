@@ -505,11 +505,11 @@ function list_reached_slots!(program::Program, number::Int, has_own_property::Bo
     return Int[]
 end
 
-# The codes that a call with values of open types can run, and that its result type does not ask. It asks each method that can fit, but it stops at the first one without a result. It
-# does not ask the change of a value for a place in an array, because this change says nothing about the result of `push!`.
+# The codes that a call with values of open types can run, and that its result type does not ask. It asks each method that can fit, but it stops at the first one without a result, and it asks
+# none for `iterate` of an `Any`. It does not ask the change of a value for a place in an array, because this change says nothing about the result of `push!`.
 function list_unasked_codes(program::Program, call::Int, result::String)
     codes = Int[]
-    if result == "" || is_call_error(result)
+    if result == "" || is_call_error(result) || takes_any_items(program, call)
         codes = find_possible_codes(program, call)
     end
     change = find_open_change(program, call)

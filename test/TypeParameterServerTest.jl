@@ -1260,6 +1260,51 @@ end
     end
 end
 
+# The result type of these calls is `Any` without a question about the codes of the methods, so the check itself must ask for the codes of the own methods.
+@testset "an error behind an own `iterate`, `getproperty` or `propertynames` of an open value is there after the edit, in both servers" begin
+    write_count(result) = """
+        function count_items(items::Vector{Int}, start::Int)
+            return length(items) + start
+        end
+        function count_items(node::Node{I}, start::Int)$result where {I}
+            return count_items(node.items, start + 1)
+        end
+        """
+    types = """
+        struct Node{I}
+            items::I
+        end
+        struct Box{I}
+            items::I
+        end
+        function find_first(value)
+            for part in value
+                return part
+            end
+            return 0
+        end
+        """
+    iterate_box = "function Base.iterate(box::Box{I}, state::Int = 1) where {I}\n    return state > 1 ? nothing : (count_items(box.items, 0), 2)\nend\n"
+    get_part = "function Base.getproperty(box::Box{I}, name::Symbol) where {I}\n    return count_items(getfield(box, :items), 0)\nend\n"
+    list_names = "function Base.propertynames(box::Box{I}) where {I}\n    return (:items, count_items(box.items, 0))\nend\n"
+    forms = [("iterate(value)[1]", iterate_box), ("find_first(value)", iterate_box), ("value.count", get_part), ("value.items", get_part),
+             ("getproperty(value, name)", get_part), ("propertynames(value)[2]", list_names)]
+    for (use, method) in forms
+        start = types * "function use_it(value, name::Symbol)\n    return $use\nend\nfunction test_go()\n    return use_it(Box{Node{Vector{Int}}}(Node{Vector{Int}}([1, 2, 3])), :count) == 4\nend\n"
+        @testset "$use, $(is_later ? "with the method in a later edit" : "in one edit")" for is_later in (false, true)
+            with_both_servers() do ask
+                is_later && ask("set", "--all"; input = start * write_count(""))
+                answer = ask("set", "--all"; input = is_later ? method : start * write_count("") * method)
+                @test contains(answer, "calls itself and has no written result type")
+                @test contains(ask("test", "--all"), "\"blocked\": [{\"test\": \"test_go()\"")
+                # With the type, the program is right.
+                @test contains(ask("set", "--all"; input = write_count("::Int")), "\"errors\": []")
+                @test contains(ask("test", "--all"), "\"passed\": 1")
+            end
+        end
+    end
+end
+
 # The store still has the code of the method from before the edit, and no call can select it.
 @testset "an edit of a method that the program uses as a value leaves no error of its old code" begin
     write_program(type) = """
