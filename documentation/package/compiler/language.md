@@ -1290,8 +1290,8 @@ Stacktrace:
 ## A number from a text
 
 `parse(T, text)` gives the number in a text, and `tryparse(T, text)` gives the same number, or `nothing` when `parse` throws
-([decision 176](../../design/architecture-decisions.md#176-the-run-process-reads-a-number-from-a-text-as-julia-does)). `T` is a written type: one of the eight types of whole numbers,
-`Float64`, `Float32` or `Bool`. Both read the text as Julia does:
+([decision 176](../../design/architecture-decisions.md#176-the-run-process-reads-a-number-from-a-text-as-julia-does)). `T` is one of the eight types of whole numbers,
+`Float64`, `Float32` or `Bool`, or [a type with a method of its own](#a-number-from-a-text-of-an-open-type). Both read the text as Julia does:
 
 | Text | `parse(Int, text)` |
 | --- | --- |
@@ -1321,6 +1321,29 @@ Stacktrace:
 - **The facts.** Both have no effect, change no value, and give the same result for the same text. `parse` can throw an `ArgumentError`, and for a whole number an `OverflowError`.
   `tryparse` throws nothing, but it makes a value, because its number needs a box beside `nothing`.
 - **Without a `catch`,** the reason of the run is the message of the exception, such as `invalid base 10 digit 'x' in "3x"`.
+
+### A number from a text of an open type
+
+When the compiler does not know the type or does not know that the value is a text, the run selects a method of `Base.parse` or `Base.tryparse`, as in Julia. The library has these methods in the group `library/number.gl`:
+
+```julia
+read_number(value) = tryparse(UInt64, value)     # a text, or a `MethodError` for another value such as `nothing`
+
+function read_kind(::Type{T}, text) where {T}    # each type that has a method
+    return tryparse(T, text)
+end
+```
+
+- **`parse(Int, 'a')`** with a character gives its digit, so `parse(Int, '7')` is 7. Another character throws an `ArgumentError`. `tryparse` takes no character.
+- **A program writes the method for its own type:**
+
+  ```julia
+  function Base.parse(::Type{Level}, text::AbstractString)::Level
+      return Level(parse(Int, text))
+  end
+  ```
+
+  `parse(Level, "3")` then calls it. A call with known types that no method takes is an error before the run.
 
 ## The own methods of an operation
 
@@ -3128,7 +3151,7 @@ end
 | ``a `requires` keeps `no_outside_effect` of `condition`, and `println` has an effect outside of the program`` | a print in a condition |
 | `` `print` gives no value, and another path or the type of the result needs one`` | `return print(…)` in a function that gives a value |
 | `` `IOBuffer` takes a text or an array of bytes and no keyword `` | a keyword or two values in `IOBuffer(…)` |
-| `` `parse` needs a type of numbers first, such as `parse(Int, x)` `` | another type, such as `Char`, a variable or a value as the first value of `parse` or `tryparse` |
+| `` `parse` needs a type of numbers first, such as `parse(Int, x)` `` | another type, such as `Char`, a variable or a value as the first value of `parse` or `tryparse` in a program without the group `library/number.gl` |
 | ``a character has the form `'a'`, with one letter, with one of …`` | another form of character, such as `''`, `'ab'`, `'\0'`, `'\e'` or `'\ud800'` |
 | ``write an index as `values[index]`, …`` | another form of index, such as `values[1:2]` and `values[begin]` |
 | ``write `Vector{T}(undef, count)` for an array with `count` elements, …`` | another form of a new array, and `undef` in another place |
@@ -3663,9 +3686,8 @@ Each of them has a plan:
   [code for a macro](#macros).
 - `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, `"$where"`, and a comment in `$(…)` are refused, and
   Julia reads them. A program writes `"$(a)é"`.
-- A program can write no method of `string`, `repr`, `println`, `parse` or `tryparse`. In Julia, a method of `print` is the way to all of them.
-- `parse` and `tryparse` take no `base`, and their type is written, not a variable. They take no text that can be `nothing`, such as `found[1]` of a match: write `parse(Int, String(found[1]))`. In Julia, `parse(Int, found[1])` throws a
-  `MethodError` when the group has no match.
+- A program can write no method of `string`, `repr` or `println`. In Julia, a method of `print` is the way to all of them.
+- `parse` and `tryparse` take no `base`.
 - `x = println(a)` is refused, where Julia gives `nothing`.
 - `print(a, b)` and `println(a, b)` without an output write all texts in one piece. So when an own `show` throws, nothing of the call goes out, and when it prints a line itself, this line comes before the
   whole text. Julia writes one value after the other. A `print(io, a, b)` does this too.

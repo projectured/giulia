@@ -149,7 +149,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - With the library, matrices work as in Julia: `zeros(2, 3)`, `Matrix{Int}(undef, 2, 3)`, `matrix[row, column]`, `matrix[:, column]`, `matrix[1, :] = values`, `size(matrix)`, `axes(matrix, 1)`, `reduce(hcat, columns)` and `for place in CartesianIndices(matrix)`.
 - Build texts with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`. `*` joins texts and characters, as in Julia. `ncodeunits(text)` is the number of bytes, and `length(text)` the number of characters.
   `String(name)` for a symbol comes from the library.
-- To read a number from a text, use `parse(Int, text)`, which throws an exception if the text is wrong, or `tryparse(Int, text)`, which returns `nothing`. Both also accept the other number types, but no `base`.
+- To read a number from a text, use `parse(Int, text)`, which throws an exception if the text is wrong, or `tryparse(Int, text)`, which returns `nothing`. Both also accept the other number types, but no `base`. Define `function Base.parse(::Type{Level}, text::AbstractString)::Level` to read your own type.
 - The library has `Date`, `DateTime` and eight periods with the names of the package `Dates`, without the module: `Date(2026, 1, 31) + Month(1)`. A kept test that calls `now()` must declare `outside_effect`.
 - `print` and `println` write every value as Julia does, including arrays, tuples and structs. To change how your struct is printed, define `function Base.show(io::IO, item::Item)` … `end`. A call to them must be a statement of its own. `println(stderr, text)` writes to the error output.
   The answer of `set` does not show what a test prints. `explain` shows it for a test that does not pass, and `evaluate` for every call.
@@ -165,7 +165,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - `run_code(code, (; rate = 0.06))` runs the code of `parse_code` in the program, with some values of the program. Add both with
   `store/giulia merge giulia-compiler agent-a --only run_code parse_code showerror --with-used` ([new code in a program](../package/parser/run-code.md)).
 - For a regular expression, write `Regex("[a-z]+", "i")`, because there is no `r"…"` yet. `match(pattern, text)`, `eachmatch(pattern, text)`, `occursin(pattern, text)`, and `replace`, `split`, `findall`, `startswith` and the others with a pattern work as in Julia. In the place of `s"\1"`, write `SubstitutionString("\\1")`. A group such as `found[1]` can be `nothing`, so write `String(found[1])` where a
-  function needs a text, as in `parse(Int, String(found[1]))` ([regular expressions](../package/library/library.md#regular-expressions)).
+  function needs a text, as in `push!(names, String(found[1]))` ([regular expressions](../package/library/library.md#regular-expressions)).
 - Files work as in Julia, with the library: `read(path, String)`, `readlines(path)`, `write(path, text)`, `readdir(path)`, `isfile(path)`, `isdir(path)`, `mkpath(path)`, `cp`, `mv` and `rm`, and
   `joinpath`, `dirname`, `basename` and `splitext` for paths. `open(path, "w") do file` … `end` keeps a file open for `println(file, text)`, and `open(path)` for `readline(file)` and `eof(file)`. There is no `cd`.
 - Programs and the environment work as in Julia, with the library: ``run(`make $target`)``, ``read(`git log`, String)``, `open`, `pipeline`, `success` and `ENV["HOME"]`. No shell reads a command, so a value in it needs no quotes. A test that uses them needs

@@ -610,6 +610,14 @@ function is_parse_name(name::Int)
     return name == NAME_PARSE || name == NAME_TRYPARSE
 end
 
+# The function whose methods take a type or a value that the compiler does not know, for `parse` or `tryparse`.
+function get_open_parse_name(name::Int)
+    if name == NAME_PARSE
+        return NAME_OPEN_PARSE
+    end
+    return NAME_OPEN_TRYPARSE
+end
+
 # Whether a name is a function of the language that tests the type of its value: `ismutable` or `isbits`.
 function tests_type(name::Int)
     return name == NAME_ISMUTABLE || name == NAME_ISBITS
