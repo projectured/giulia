@@ -76,6 +76,8 @@ The client finds the socket of the server beside its own file. It sends the argu
 - The first byte of an answer is `0` for a good request and `1` for another one. The exit code of the client is then 0 or 1.
 - The first byte `r` says that this process must run a program. The client then is the program that runs.
 - Without an answer, the client prints `the server gave no answer` and ends with the exit code 100.
+- The path of a socket has at most 107 bytes. `giulia start` checks this with the same function (`check_store_path`), before it makes a file in the store, so no server runs that the client
+  can not reach.
 
 [command-reference.md](../../guide/command-reference.md) lists the commands with their answers.
 
