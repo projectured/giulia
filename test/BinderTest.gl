@@ -53,7 +53,7 @@ function find_wrong_middle_key(source::NumberSource)::String
         if get_next_number!(source, 10) < 8 || high != ""
             key = make_middle_key(low, high)
         else
-            key = make_counted_key(make_key_start(low, get_next_number!(source, 1296)), get_next_number!(source, 35) + 1)
+            key = make_counted_key(make_key_start(low, get_next_number!(source, CHANCE_COUNT)), get_next_number!(source, 35) + 1)
         end
         if !(is_text_before(low, key) && (high == "" || is_text_before(key, high)) && is_key_form(key))
             return combine_texts([key, " is not between ", low, " and ", high])
@@ -114,6 +114,44 @@ end
 
 function test_binder_start_of_keys_is_behind_the_last_key()
     return is_text_before("zzzz", make_key_start("zzzz", 0)) && is_text_before("zzzzz7", make_key_start("zzzzz7", 0))
+end
+
+# Two agents add things to one program at the same time. With one start for both, the things of their texts would mix, so 20,000 numbers of the draw have 20,000 starts.
+function test_binder_edits_of_one_program_have_different_starts()
+    before = make_key_start("0001007", 0)
+    for index in 1:19999
+        start = make_key_start("0001007", div(index * CHANCE_COUNT, 20000))
+        if !is_text_before(before, start) || !is_text_before(make_counted_key(before, START_COUNT), make_counted_key(start, 1))
+            return false
+        end
+        before = start
+    end
+    return ncodeunits(before) == START_SIZE + CHANCE_SIZE && append_key_digits!(UInt8[], CHANCE_COUNT - 1, CHANCE_SIZE) && !append_key_digits!(UInt8[], CHANCE_COUNT, CHANCE_SIZE)
+end
+
+# A store can have keys whose start has two digits by chance. After a merge, the things of such an edit do not mix with those of another edit of the same program, also when the starts have
+# the same first digits, and the next edit comes behind both.
+function test_binder_short_and_long_starts_stay_apart_in_a_merge()
+    short = "000207"
+    chance = 0
+    while chance < CHANCE_COUNT
+        start = make_key_start("0001ab003", chance)
+        first = make_counted_key(start, 1)
+        last = make_counted_key(start, 35)
+        is_behind = is_text_before(make_counted_key(short, 35), first)
+        if !is_behind && !is_text_before(last, make_counted_key(short, 1))
+            return false
+        end
+        end_key = last
+        if !is_behind
+            end_key = make_counted_key(short, 35)
+        end
+        if !is_text_before(end_key, make_counted_key(make_key_start(end_key, 0), 1))
+            return false
+        end
+        chance = chance + 35
+    end
+    return true
 end
 
 # The text of a definition

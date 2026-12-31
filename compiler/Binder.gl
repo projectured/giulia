@@ -491,9 +491,8 @@ end
 # Put a new thing at the end of a group. The new things of one text have the order of the text.
 function add_to_group!(edit::TextEdit, index::Int, group::Int)
     bound = edit.bound
-    chance_count = KEY_BASE * KEY_BASE
     if group != edit.group
-        set_place!(bound, index, group, make_counted_key(make_key_start(find_last_key(bound, group), draw_chance!(bound, chance_count)), 1))
+        set_place!(bound, index, group, make_counted_key(make_key_start(find_last_key(bound, group), draw_chance!(bound, CHANCE_COUNT)), 1))
         return
     end
     last = ""
@@ -501,7 +500,7 @@ function add_to_group!(edit::TextEdit, index::Int, group::Int)
         last = find_last_key(bound, group)
     end
     while length(edit.key_starts) * START_COUNT < edit.last_place
-        last = make_key_start(last, draw_chance!(bound, chance_count))
+        last = make_key_start(last, draw_chance!(bound, CHANCE_COUNT))
         push!(edit.key_starts, last)
     end
     start = edit.key_starts[div(edit.place - 1, START_COUNT) + 1]
