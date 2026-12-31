@@ -3180,3 +3180,48 @@ executable.
 | the state of a loop over `eachsplit(text, ",")` | a tuple | an own struct, because an open call can not choose a method by the types in a tuple |
 | a read of a view whose list became shorter | reads the old memory | throws a `BoundsError` |
 | `collect(take(items, 2))` and `length` of it | a list, and a number | a missing method |
+
+### A type as a number of bits: `primitive type`
+
+The missing `primitive type` stopped 184 of the 567 definitions of the package JuliaSyntax 1.0.2, whose `Kind` is one, and for 164 of them it was the only cause. The package JSON has such a type too. The coordinator of the sessions gave this step on 2026-12-31, after the order of the owner that the
+conversion of ProjecturEd comes first. The branch is `primitive-type`, and its land needs a question of its own. The design below is one of the assistant
+([decision 357](../../documentation/design/architecture-decisions.md#357-a-primitive-type-is-a-struct-with-hidden-bits)).
+
+```julia
+primitive type Kind 16 end
+
+function Kind(number::Integer)
+    return reinterpret(Kind, convert(UInt16, number))
+end
+```
+
+**What a program writes:** `primitive type Name N end` and `primitive type Name <: Supertype N end`, with 8, 16, 32 or 64 bits, also with type parameters. `reinterpret` changes a number into such a value, such a value into a number, and one such value
+into another one, when both have the same size. As in Julia, the type has no constructor of its own, no `new` and no field, and `==`, `===`, `hash`, a field, an array, a union, a type parameter and the print `Kind(0x0005)` need no code of the program.
+
+**The way:** a value of the type is a struct that can not change and has one hidden field, the number with its bits. LLVM sees `{ i16 }`, which has the size and the place of an `i16`. So each part of the compiler that takes a struct takes the
+new type too, without a rule of its own. Only these parts know the difference:
+
+- **The tree** is that of a struct, with the number of the bits in the place of the fields. So there is no new kind of node.
+- **The layout** makes the hidden field. Its name has blanks, so no program can name it. The names of the fields that a run gets have a mark for it, as for the hidden text of an `InexactError`.
+- **A default constructor** does not exist.
+- **`reinterpret`** takes the number out of the struct or puts it in.
+- **The run process** has a kind of value of its own, `VALUE_PRIMITIVE`, because `isstructtype` of a type that only the run knows must give `false`.
+
+**Rejected:** a type like `UInt16` inside the compiler. 73 calls ask whether a type is a plain one. Each of them means a type of the language with a fixed number, and an own type of a program has none.
+
+**Left out:** other sizes, such as 24 and 128 bits. The language has no number with them, so `reinterpret` could make no value. The error names the four sizes.
+
+- [x] The parser, the printer and the code values.
+- [x] The compiler and the run process. The refusals have a test in [CheckerTest.gl](../../test/CheckerTest.gl).
+- [x] The library and the server. `sort`, `minimum`, `Dict`, `Set`, `unique`, `in`, `Ref`, `fill`, `copy` and `isprimitivetype` take the new types and give the results of stock Julia without a change.
+- [x] The two functions that the constructor of `Kind` in JuliaSyntax calls: `typemax` and `typemin` of each type of a number, `Bool` and `Char`, and `bitcast` in the library. `reinterpret` takes a `Char` for them, and a type parameter as its type.
+  `typemax(Char)` has each bit set, as in Julia. JuliaSyntax uses it as the mark of the end of a text.
+- [ ] The documents, and the comparison with stock Julia.
+
+**What the work showed:**
+
+- **The count of JuliaSyntax 1.0.2:** the converter gives 502 of its 568 definitions a text with the first commits of this step, and 328 of 567 before it. The session with the conversion of the editor made both counts.
+- **A `maintains` of a primitive type is refused.** A constructor checks the condition of a struct, and `reinterpret` is no constructor. An open struct with type parameters gets its parameters before this check, so a primitive type stays out of that step too.
+- **`reinterpret(Place{T}, number)` is an error in a call that selects its method in the run,** as each other use of `T` there that makes a value.
+- **JuliaSyntax also writes forms that are not part of this step.** `Base.string(x::Kind)` is refused, because `string` takes
+  no method of a program. `reinterpret.(Kind, range)` stands in its tokenizer. `sizeof` knows no type of a program, neither a struct nor a primitive type.

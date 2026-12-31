@@ -465,7 +465,7 @@ static FormType find_braces_type(char **table, int64_t family, int64_t forms_slo
     word += 1 + 2 * calls[0];
     // The limits stand behind the number of the type parameters.
     MadeType made = {.kind = leaves_open ? VALUE_OPEN : kind, .family = family, .forms_slot = forms_slot, .constructors = constructors, .calls = calls, .limits = word + 1, .parts = *parts};
-    if (leaves_open && kind != VALUE_OPEN) made.open_struct = kind == VALUE_STRUCT ? OPEN_STRUCT : OPEN_MUTABLE_STRUCT;
+    if (leaves_open && kind != VALUE_OPEN) made.open_struct = kind == VALUE_STRUCT ? OPEN_STRUCT : kind == VALUE_PRIMITIVE ? OPEN_PRIMITIVE : OPEN_MUTABLE_STRUCT;
     int64_t type = find_or_add_type(table, &made, &is_new);
     if (!is_new) return (FormType){is_open, type};
     // The list of the made types can move while the parts get their numbers, so they go to the type at the end.
@@ -918,7 +918,7 @@ static bool names_placed_closure(char **table, const MadeType *type) {
 
 // How `===` compares two values of a new type whose fields have their descriptions.
 static enum Identity find_made_identity(char **table, const MadeType *type) {
-    if (type->kind != VALUE_STRUCT && !is_inline_tuple_kind(type->kind)) return IDENTITY_ADDRESS;
+    if (!is_fixed_struct_kind(type->kind) && !is_inline_tuple_kind(type->kind)) return IDENTITY_ADDRESS;
     for (int64_t index = 0; index < type->fields.count; index++) {
         int64_t field = type->fields.items[index].type;
         if (lies_in_place(get_value_kind(table, field)) && find_identity((const TypeDescription *)table[field])[0] == IDENTITY_FIELDS) return IDENTITY_FIELDS;
@@ -963,7 +963,7 @@ static void write_description_words(char **table, int64_t number, const MadeType
     for (int64_t index = 0; index < parts.count; index++) add_word(words, parts.words[index]);
     add_word(words, type->kind);
     add_word(words, number);
-    add_word(words, type->kind == VALUE_STRUCT ? (has_closure ? type->family : number) : is_inline_tuple_kind(type->kind) ? type->seed : 0);
+    add_word(words, is_fixed_struct_kind(type->kind) ? (has_closure ? type->family : number) : is_inline_tuple_kind(type->kind) ? type->seed : 0);
     if (type->kind == VALUE_ARRAY) {
         add_word(words, type->fields.items[0].type);
     } else if (type->kind == VALUE_OPEN) {

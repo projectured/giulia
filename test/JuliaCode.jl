@@ -105,7 +105,7 @@ function change_code(value::Expr)
         return Expr(:kept, parse(Int, last(split(args[1]))), change_codes(args[2:end])...)
     elseif head === :curly
         return Expr(:curly, change_codes(args)...)
-    elseif head in (:struct, :abstract)
+    elseif head in (:struct, :abstract, :primitive)
         place = head === :struct ? 2 : 1
         return Expr(head, [index == place ? change_head(part) : change_code(part) for (index, part) in enumerate(args)]...)
     elseif head === :macrocall && args[1] == GlobalRef(Core, Symbol("@cmd"))

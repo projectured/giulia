@@ -33,6 +33,11 @@ function is_layout_valid(layout::Layout)
     return length(layout.error_nodes) == 0 && layout.obstacle == 0
 end
 
+# Whether a layout is that of a `primitive type`.
+function is_primitive_layout(names::TextTable, layout::Layout)
+    return length(layout.field_names) == 1 && get_text(names, layout.field_names[1]) == PRIMITIVE_FIELD
+end
+
 # The type of LLVM for a value.
 function get_layout_type(layout::Layout)
     if layout.is_mutable
@@ -135,6 +140,12 @@ function compute_layout(program::Program, name::Int)
         layout.has_data = false
     elseif !has_braces(names, name) && holds_itself(program, tree, name)
         add_layout_error!(layout, tree, combine_texts([get_text(program.names, name), " holds itself"]))
+    elseif is_primitive_type(tree)
+        type = get_bits_type(get_primitive_bits(tree))
+        push!(layout.field_names, get_number!(names, PRIMITIVE_FIELD))
+        push!(layout.field_types, type)
+        set_fields_type!(layout, [add_part_type!(program, layout, type)])
+        layout.filled_count = 1
     else
         types = String[]
         shared_fields = Int[]
@@ -307,7 +318,9 @@ function check_supertype!(program::Program, layout::Layout, tree::Node, name::In
     names = program.names
     family = get_type_name(names, supertype)
     other = ask_tree(program, family)
-    if is_struct(other)
+    if is_primitive_type(other)
+        add_layout_error!(layout, node, combine_texts([get_text(names, supertype), " is a primitive type, so it can not be a supertype"]))
+    elseif is_struct(other)
         add_layout_error!(layout, node, combine_texts([get_text(names, supertype), " is a struct, so it can not be a supertype"]))
     elseif is_type_name(other)
         layout.obstacle = family

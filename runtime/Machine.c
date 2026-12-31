@@ -3179,7 +3179,7 @@ static RARE bool have_same_place(char **table, int64_t type, int64_t other_type)
     if (!has_placed_closure(description) || !has_placed_closure(other)) return false;
     const JuliaPart *part = find_julia_part(description), *other_part = find_julia_part(other);
     if (part->kind != other_part->kind || part->seed != other_part->seed) return false;
-    if (part->kind == VALUE_STRUCT) return true;
+    if (is_fixed_struct_kind(part->kind)) return true;
     const ClosurePlace *place = find_closure_place(part), *other_place = find_closure_place(other_part);
     if (!place || !other_place || place->used_count != other_place->used_count) return false;
     const Text *text = (const Text *)&place->used[place->used_count], *other_text = (const Text *)&other_place->used[other_place->used_count];
@@ -3301,11 +3301,11 @@ static RARE bool is_same_part(char **table, int64_t type, const char *value, int
         return false;
     }
     // The type of a struct names only the types in its braces, and that of a closure or of a tuple names the type of each value in it.
-    for (int64_t index = 0; index < part->count && !(only_types && part->kind == VALUE_STRUCT); index++) {
+    for (int64_t index = 0; index < part->count && !(only_types && is_fixed_struct_kind(part->kind)); index++) {
         const char *field = value + part->fields[2 * index], *other_field = other + other_part->fields[2 * index];
         if (!is_same_part(table, part->fields[2 * index + 1], field, other_part->fields[2 * index + 1], other_field, only_types)) return false;
     }
-    if (part->kind == VALUE_STRUCT) return (type == other_type && !only_types) || have_same_braces(table, type, value, other_type, other);
+    if (is_fixed_struct_kind(part->kind)) return (type == other_type && !only_types) || have_same_braces(table, type, value, other_type, other);
     const ClosurePlace *place = find_closure_place(part), *other_place = find_closure_place(other_part);
     for (int64_t index = 0; place && index < place->used_count; index++)
         if (!is_same_type(table, get_used_type(place, value, index), get_used_type(other_place, other, index))) return false;
@@ -3462,7 +3462,7 @@ static RARE uint64_t compute_used_type_id(char **table, int64_t type) {
     type = llabs(type);
     if (!type || is_part_value(type) || !has_placed_closure((const TypeDescription *)table[type])) return type;
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    return part->kind == VALUE_FUNCTION || part->kind == VALUE_STRUCT ? part->seed : part->kind;
+    return part->kind == VALUE_FUNCTION || is_fixed_struct_kind(part->kind) ? part->seed : part->kind;
 }
 
 static RARE uint64_t mix_used_types(char **table, const ClosurePlace *place, const char *closure, uint64_t id) {
@@ -3496,6 +3496,7 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
         return id;
     }
     case VALUE_STRUCT:
+    case VALUE_PRIMITIVE:
     case VALUE_TUPLE:
     case VALUE_NAMED_TUPLE:
     case VALUE_FUNCTION: {
@@ -4803,6 +4804,7 @@ static uint64_t mix_content_value(char **table, int64_t type, const char *value,
         if (is_sought(table, type, value)) content.is_found = true;
         if (content.sought && has_text(get_machine(table)->names[type], "ConditionError")) return number;
         __attribute__((fallthrough));
+    case VALUE_PRIMITIVE:
     case VALUE_TUPLE:
     case VALUE_NAMED_TUPLE:
     case VALUE_FUNCTION:

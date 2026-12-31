@@ -10,9 +10,11 @@ const LET_FORM = "write a new variable of a `let` as `name = value`, `name`, `na
 const LOCAL_FORM = "write a new variable as `local name = value`, `local name`, `local name::Type` or `local name, other`"
 const LOCAL_PLACE = "a `local` is a statement, so write it in a line of its own"
 const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `<:`, `in`, `&&`, `||`, `!`, `&`, `|`, `<<`, `>>`, `>>>`, `:`, `∘`, `|>` and `=>`"
-const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro"
+const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `primitive type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro"
 const STRUCT_FORM = "write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, with one field in each line"
 const ABSTRACT_TYPE_FORM = "write an abstract type as `abstract type Name end`, `abstract type Name{T} end` or `abstract type Name <: Supertype end`"
+const PRIMITIVE_TYPE_FORM = "write a primitive type as `primitive type Name 16 end` or `primitive type Name <: Supertype 16 end`, with 8, 16, 32 or 64 bits"
+const FIELD_FORM = "write each field as `name` or as `name::Type`"
 const CONSTANT_FORM = "write a constant as `const NAME = value` or `const NAME::Type = value`"
 const FUNCTION_KEEPS_FORM = "write the restrictions of a function as `keeps(area, Algorithm, ends)`: its name first, then words of the language and names of sets"
 const KEEPS_FORM = "write the restrictions of a method as `keeps(Algorithm, ends)`, with words of the language and names of sets"
@@ -3713,8 +3715,8 @@ function parse_definition!(parser::Parser)::Node
         return parse_constant!(parser)
     elseif is_keyword(start, NAME_MACRO)
         return parse_macro!(parser)
-    elseif start.kind == TOKEN_NAME && start.name == NAME_ABSTRACT && is_block_start(parser)
-        return parse_abstract_type!(parser)
+    elseif is_type_line_start(parser)
+        return parse_type_line!(parser)
     elseif start.kind == TOKEN_NAME && start.name == NAME_MAINTAINS
         return parse_maintained_condition!(parser)
     elseif start.kind == TOKEN_NAME && start.name == NAME_PRECOMPILE
@@ -4322,6 +4324,10 @@ function parse_struct!(parser::Parser, start::Token, kind::Int)::Node
     block = parse_body!(parser, BLOCK_OF_STRUCT)
     take_end!(parser, keyword)
     for field in block.children
+        if field.kind == NODE_INTEGER
+            # A number stands only in the tree of a `primitive type`.
+            field = Node(NODE_OTHER, get_number!(parser.names, FIELD_FORM), Node[], field.first, field.last, field.line, 0, 0, 0)
+        end
         push!(children, field)
     end
     if length(parameters.children) > 0
@@ -4357,16 +4363,23 @@ function parse_supertype!(parser::Parser, children::Vector{Node})
     return true
 end
 
-# `abstract type Name end`. The children are the supertype and the type parameters.
-function parse_abstract_type!(parser::Parser)::Node
+# Whether an `abstract type` or a `primitive type` starts here.
+function is_type_line_start(parser::Parser)
+    token = parser.tokens[parser.place]
+    return token.kind == TOKEN_NAME && (token.name == NAME_ABSTRACT || token.name == NAME_PRIMITIVE) && is_block_start(parser)
+end
+
+# `abstract type Name end` or `primitive type Name 16 end`. The children are the supertype, the bits of a primitive type, and the type parameters.
+function parse_type_line!(parser::Parser)::Node
     start = take_token!(parser)
+    is_primitive = start.name == NAME_PRIMITIVE
     place = parser.place
     take_token!(parser)
     skip_new_lines!(parser)
     name = take_token!(parser)
     children = Node[]
     parameters = parse_head_parameters!(parser)
-    if name.kind == TOKEN_NAME && parse_supertype!(parser, children)
+    if name.kind == TOKEN_NAME && parse_supertype!(parser, children) && (!is_primitive || parse_primitive_bits!(parser, children))
         if length(parameters.children) > 0
             push!(children, parameters)
         end
@@ -4375,6 +4388,9 @@ function parse_abstract_type!(parser::Parser)::Node
         end
         if is_keyword(get_token(parser), NAME_END)
             take_token!(parser)
+            if is_primitive
+                return finish_node(parser, start, NODE_STRUCT, name.name, children)
+            end
             return finish_node(parser, start, NODE_ABSTRACT_TYPE, name.name, children)
         end
     end
@@ -4382,7 +4398,23 @@ function parse_abstract_type!(parser::Parser)::Node
         parser.place = place - 1
         skip_block!(parser)
     end
+    if is_primitive
+        return finish_other(parser, start, PRIMITIVE_TYPE_FORM)
+    end
     return finish_other(parser, start, ABSTRACT_TYPE_FORM)
+end
+
+# Read the number of the bits of a `primitive type`. Return whether a number of the language has this size.
+function parse_primitive_bits!(parser::Parser, children::Vector{Node})
+    skip_new_lines!(parser)
+    start = get_token(parser)
+    if start.kind != TOKEN_INTEGER
+        return false
+    end
+    take_token!(parser)
+    bits = make_integer(parser, start)
+    push!(children, bits)
+    return bits.kind == NODE_INTEGER && (bits.name == 8 || bits.name == 16 || bits.name == 32 || bits.name == 64)
 end
 
 # The only value in a call of `ScopedValue`, without the type of `ScopedValue{Type}(value)`, or a `NODE_NONE` when the call has not one value or a keyword.

@@ -402,7 +402,7 @@ function define_struct_prints(program_module::Module)
     for name in Base.invokelatest(names, program_module; all = true)
         Base.invokelatest(isdefined, program_module, name) || continue
         type = Base.invokelatest(getglobal, program_module, name)
-        type isa Union{DataType,UnionAll} && isstructtype(type) && type <: Union{Integer,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
+        type isa Union{DataType,UnionAll} && (isstructtype(type) || isprimitivetype(type)) && type <: Union{Integer,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
         has_own(printer, types = Tuple{IO,type}) = parentmodule(Base.invokelatest(which, printer, types)) === program_module
         has_own(show) || Core.eval(program_module, :(Base.show(io::IO, value::$type) = Base.show_default(io, value)))
         has_own(print) || Core.eval(program_module, :(Base.print(io::IO, value::$type) = show(io, value)))

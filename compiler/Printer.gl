@@ -344,7 +344,7 @@ function print_construct!(printer::Printer, node::Node)
 end
 
 function print_unmarked_construct!(printer::Printer, node::Node)
-    if is_struct(node)
+    if has_field_lines(node)
         if node.kind == NODE_MUTABLE_STRUCT
             print!(printer, "mutable ")
         end
@@ -512,6 +512,10 @@ function print_unmarked_statement!(printer::Printer, node::Node, rest::Int)
         print!(printer, "abstract type ")
         print_type_head!(printer, node)
         print!(printer, " end")
+    elseif is_primitive_type(node)
+        print!(printer, "primitive type ")
+        print_type_head!(printer, node)
+        print!(printer, combine_texts([" ", make_number_text(get_primitive_bits(node)), " end"]))
     elseif node.kind == NODE_CONSTANT
         print!(printer, "const ")
         print_name!(printer, node.name)

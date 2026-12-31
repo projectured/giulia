@@ -73,7 +73,7 @@ const CALLED_SYMBOL = r"^`:[^\w\s(]+\(|^`:(baremodule|begin|break|const|continue
 # The tree of Julia does not show the parentheses around a definition such as `(area(box) = 1)`, which the language does not have.
 const ENCLOSED_DEFINITION = r"^`\(.*the top level holds only"s
 # Some of these definitions get another message, because their first word is no value.
-const ENCLOSED_DEFINITION_TEXT = r"\((\s|#[^\n]*\n)*(const|mutable\s+struct|abstract\s+type)\b"
+const ENCLOSED_DEFINITION_TEXT = r"\((\s|#[^\n]*\n)*(const|mutable\s+struct|(abstract|primitive)\s+type)\b"
 
 "Whether each message is about a quoted operator at the end of a condition, with a call behind it in the same line."
 function ends_with_quoted_operator(text, messages)

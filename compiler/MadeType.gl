@@ -28,6 +28,8 @@ function compute_forms_block(program::Program, slot::Int)
     kind = VALUE_STRUCT
     if tree.kind == NODE_MUTABLE_STRUCT
         kind = VALUE_MUTABLE_STRUCT
+    elseif is_primitive_type(tree)
+        kind = VALUE_PRIMITIVE
     elseif tree.kind == NODE_ABSTRACT_TYPE
         kind = VALUE_OPEN
     end
@@ -58,7 +60,7 @@ function compute_forms_block(program::Program, slot::Int)
     field_types = Int[]
     order = Int[]
     if kind != VALUE_OPEN
-        field_types = list_field_types(tree)
+        field_types = list_memory_types(tree)
         order = list_memory_order(ask_stored_layout(program, type))
     end
     push!(words, make_number_text(length(field_types)))
@@ -86,6 +88,9 @@ function make_made_field_names(program::Program, slot::Int)
         if field.kind == NODE_TYPED_NAME
             push!(texts, combine_texts([READ_FIELD_MARK, ask_shown_name(program, field.name)]))
         end
+    end
+    if is_primitive_type(ask_tree(program, type))
+        push!(texts, HIDDEN_FIELD_MARK)
     end
     for name in [NAME_GETPROPERTY, NAME_SETPROPERTY]
         if can_have_property_method(program, name, type)

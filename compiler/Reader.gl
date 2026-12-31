@@ -300,7 +300,7 @@ function continue_after_fault!(parser::Parser, place::Int)
         token = parser.tokens[parser.place]
         is_start = is_sign(token, NAME_AT) ||
                    token.kind == TOKEN_KEYWORD && (token.name == NAME_FUNCTION || token.name == NAME_STRUCT || token.name == NAME_CONST || token.name == NAME_MACRO) ||
-                   token.kind == TOKEN_NAME && (token.name == NAME_MUTABLE || token.name == NAME_ABSTRACT || token.name == NAME_MAINTAINS ||
+                   token.kind == TOKEN_NAME && (token.name == NAME_MUTABLE || token.name == NAME_ABSTRACT || token.name == NAME_PRIMITIVE || token.name == NAME_MAINTAINS ||
                                                token.name == NAME_PRECOMPILE)
         if is_start && parser.tokens[parser.place - 1].kind == TOKEN_NEW_LINE && parser.tokens[parser.place - 1].last + 1 == token.first
             return
@@ -551,7 +551,7 @@ function check_definition_parts!(reading::Reading, node::Node)
     elseif is_type_definition(node)
         check_supertype!(reading, node)
     end
-    if is_struct(node)
+    if has_field_lines(node)
         check_struct_fields!(reading, node)
     elseif node.kind == NODE_FUNCTION || is_computed_constant(node)
         check_function_definition!(reading, node)

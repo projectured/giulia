@@ -474,10 +474,12 @@ function count_shown_fields(type::Int, count::Int)
     return count
 end
 
-# Why a program can not use a field of a type of the language, or "". The field `f` of a `MethodError` is the called function in Julia, and here the text of the
+# Why a program can not use a field of a type of the language or the bits of a `primitive type`, or "". The field `f` of a `MethodError` is the called function in Julia, and here the text of the
 # reason. A `TypeError` of an `invoke` has the types of all its values and all the values in Julia, and here the type and the value of the first place that does not fit.
 function describe_missing_field(type::Int, field::String)
-    if type == NAME_METHOD_ERROR && (field == "f" || field == "world")
+    if field == PRIMITIVE_FIELD
+        return "is not for a program: `reinterpret` reads the bits"
+    elseif type == NAME_METHOD_ERROR && (field == "f" || field == "world")
         return "is not in the language yet, because the exception does not hold the called function"
     elseif type == NAME_TYPE_ERROR && (field == "expected" || field == "got")
         return "is not in the language yet, because it is a tuple for an `invoke`: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
@@ -501,9 +503,24 @@ function describe_missing_field(type::Int, field::String)
     return ""
 end
 
-# Whether a field of a type of the language has no field of Julia with its name: the text that `showerror` writes for two exceptions.
+# The one field in the layout of a `primitive type`: its bits, as a number without a sign. The name has blanks, so no text of a program can name the field.
+const PRIMITIVE_FIELD = "bits of the type"
+
+# The type of the number with the bits of a `primitive type`.
+function get_bits_type(bits::Int)
+    if bits == 8
+        return NAME_UINT8
+    elseif bits == 16
+        return NAME_UINT16
+    elseif bits == 32
+        return NAME_UINT32
+    end
+    return NAME_UINT64
+end
+
+# Whether a field in a layout has no field of Julia with its name: the bits of a `primitive type`, and the text that `showerror` writes for two exceptions.
 function is_hidden_field(type::Int, field::String)
-    return (type == NAME_INEXACT_ERROR || type == NAME_METHOD_ERROR) && field == "text" || type == NAME_VAL
+    return field == PRIMITIVE_FIELD || (type == NAME_INEXACT_ERROR || type == NAME_METHOD_ERROR) && field == "text" || type == NAME_VAL
 end
 
 # Why a program can not call an exception type as a constructor, or "".

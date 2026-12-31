@@ -7867,6 +7867,22 @@ join_all(title, texts::String...) = (title, texts)
 - **Rejected: a code for each count.** The compiler does not know the counts of the calls that the run selects.
 - **Shown by:** [ListClosureTest.jl](../../test/ListClosureTest.jl), whose calls have the results and the exceptions of stock Julia, and the random calls of [KeywordListComparison.jl](../../test/KeywordListComparison.jl).
 
+## 357. A primitive type is a struct with hidden bits
+
+**Built in [Parser.gl](../../compiler/Parser.gl), [Layout.gl](../../compiler/Layout.gl), [Checker.gl](../../compiler/Checker.gl) and [Runtime.h](../../runtime/Runtime.h).** This is a choice of the assistant. The owner said on 2026-12-31 that the
+conversion of ProjecturEd comes first, and its package JuliaSyntax has such a type.
+
+`primitive type Kind 16 end` is a type of Julia whose value is only a number of bits. A value of it is a struct that can not change with one hidden field: the number without a sign that has these bits.
+
+- **Why:** a struct with one `UInt16` has the size and the place of a `UInt16`. Each part of the compiler and of the run process that takes a struct takes the new type too: `===`, `hash`, arrays, unions, boxes, type parameters and
+  the print, which gives `Kind(0x0005)` as Julia does.
+- **What a program sees is the type of Julia.** The field has a name with blanks, so no text can name it, and `fieldnames`, `fieldcount`, `getfield` and `hasfield` find no field. There is no default constructor and no `new`. `isstructtype` is
+  `false`. For a type that only the run knows, the description of the type has a kind of its own, `VALUE_PRIMITIVE`.
+- **`reinterpret` is the only way in and out,** as in Julia. It takes and gives numbers and primitive types of one size.
+- **Rejected: a plain type such as `UInt16`.** The compiler knows a plain type by a fixed number, and the type of a program has none.
+- **Left out: other sizes than 8, 16, 32 and 64 bits.** The language has no number with them, so no program could make a value.
+- **Shown by:** [PrimitiveTypeTest.gl](../../test/PrimitiveTypeTest.gl), which stock Julia runs too.
+
 ## 358. The low bits of a number, the members of a union, and `map` with names that only the run knows
 
 **Built** on 2026-12-31 for the conversion of ProjecturEd and of the package JuliaSyntax ([Checker.gl](../../compiler/Checker.gl), [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [TypeQuestion.gl](../../compiler/TypeQuestion.gl),

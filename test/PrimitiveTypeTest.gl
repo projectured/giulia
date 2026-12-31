@@ -1,0 +1,226 @@
+# Tests of `primitive type`, a type that a program defines as a number of bits. Stock Julia runs the same tests (`compare_language_tests` of the folder `comparison`).
+
+abstract type BitSign end
+
+primitive type BitKind <: BitSign 16 end
+
+primitive type BitFlag 8 end
+
+primitive type OtherBitFlag 8 end
+
+primitive type BitColor 32 end
+
+primitive type BitWeight 64 end
+
+primitive type BitPlace{T} 64 end
+
+function BitKind(number::Int)
+    return reinterpret(BitKind, UInt16(number))
+end
+
+function Base.isless(a::BitKind, b::BitKind)
+    return reinterpret(UInt16, a) < reinterpret(UInt16, b)
+end
+
+struct BitWord
+    kind::BitKind
+    flag::BitFlag
+    count::Int
+end
+
+mutable struct BitCell
+    kind::BitKind
+    other::Union{Nothing,BitKind}
+end
+
+struct BitHolder{T}
+    value::T
+end
+
+function read_kind_bits(kind::BitKind)
+    return Int(reinterpret(UInt16, kind))
+end
+
+function find_bit_kind(kinds::Vector{BitKind}, number::Int)
+    for kind in kinds
+        if read_kind_bits(kind) == number
+            return kind
+        end
+    end
+    return nothing
+end
+
+function name_bit_value(value::BitKind)
+    return "kind"
+end
+
+function name_bit_value(value::BitSign)
+    return "sign"
+end
+
+function name_bit_value(value)
+    return "other"
+end
+
+function make_bit_place(::Type{T}, number::UInt64) where {T}
+    return reinterpret(BitPlace{T}, number)
+end
+
+function change_bits(::Type{T}, value::S)::T where {T, S}
+    return reinterpret(T, value)
+end
+
+# Two values with one number of each type, as values whose types only the run knows.
+function make_bit_values()
+    return Any[BitKind(5), reinterpret(BitFlag, 0x05), reinterpret(OtherBitFlag, 0x05), reinterpret(BitColor, UInt32(5)), reinterpret(BitWeight, UInt64(5)), UInt16(5)]
+end
+
+function test_primitive_type_keeps_the_bits_of_a_number()
+    return reinterpret(UInt16, BitKind(700)) === UInt16(700) && reinterpret(UInt8, reinterpret(BitFlag, Int8(-1))) === 0xff && reinterpret(Int32, reinterpret(BitColor, Int32(-7))) === Int32(-7) &&
+           reinterpret(Int, reinterpret(BitWeight, -8)) === -8
+end
+
+function test_primitive_type_keeps_the_bits_of_a_float()
+    return reinterpret(Float32, reinterpret(BitColor, 1.5f0)) === 1.5f0 && reinterpret(Float64, reinterpret(BitWeight, 1.5)) === 1.5 &&
+           reinterpret(UInt64, reinterpret(BitWeight, 1.5)) === 0x3ff8000000000000
+end
+
+function test_primitive_type_keeps_the_bits_of_a_character()
+    return reinterpret(UInt32, 'a') === 0x61000000 && reinterpret(Char, 0xc3a90000) === 'é' && reinterpret(Char, reinterpret(BitColor, 'é')) === 'é' && reinterpret(Char, 0xffffffff) !== 'a'
+end
+
+function test_primitive_type_in_a_type_parameter_takes_the_bits()
+    return change_bits(BitKind, 0x0005) === BitKind(5) && change_bits(UInt16, BitKind(5)) === 0x0005 && change_bits(UInt32, 'a') === 0x61000000 && change_bits(BitPlace{Int}, 5) === make_bit_place(Int, UInt64(5))
+end
+
+function test_primitive_type_changes_into_another_one()
+    return reinterpret(OtherBitFlag, reinterpret(BitFlag, 0x07)) === reinterpret(OtherBitFlag, 0x07)
+end
+
+function test_primitive_type_compares_the_type_and_the_bits()
+    return BitKind(5) === BitKind(5) && BitKind(5) == BitKind(5) && BitKind(5) !== BitKind(6) && BitKind(5) != BitKind(6) && isequal(BitKind(5), BitKind(5)) &&
+           hash(BitKind(5)) == hash(BitKind(5)) && hash(BitKind(5)) != hash(BitKind(6))
+end
+
+function test_primitive_type_compares_open_values()
+    values = make_bit_values()
+    others = make_bit_values()
+    for index in 1:length(values)
+        for place in 1:length(others)
+            if (values[index] === others[place]) != (index == place) || (values[index] == others[place]) != (index == place) || (hash(values[index]) == hash(others[place])) != (index == place)
+                return false
+            end
+        end
+    end
+    return true
+end
+
+function test_primitive_type_has_an_order_of_the_program()
+    open = Any[BitKind(5), BitKind(300)]
+    return BitKind(5) < BitKind(300) && !(BitKind(5) > BitKind(300)) && BitKind(5) <= BitKind(5) && open[1] < open[2] && !isless(open[2], open[1])
+end
+
+function test_primitive_type_prints_its_bits()
+    return string(BitKind(5)) == "BitKind(0x0005)" && string(reinterpret(BitFlag, 0x05)) == "BitFlag(0x05)" && string(reinterpret(BitColor, UInt32(5))) == "BitColor(0x00000005)" &&
+           string(reinterpret(BitWeight, UInt64(5))) == "BitWeight(0x0000000000000005)" && repr(BitKind(5)) == "BitKind(0x0005)"
+end
+
+function test_primitive_type_prints_its_bits_in_other_values()
+    return string([BitKind(5), BitKind(6)]) == "BitKind[BitKind(0x0005), BitKind(0x0006)]" && string((BitKind(5), 1)) == "(BitKind(0x0005), 1)" && string(Any[BitKind(5)]) == "Any[BitKind(0x0005)]" &&
+           string(BitWord(BitKind(5), reinterpret(BitFlag, 0x01), 3)) == "BitWord(BitKind(0x0005), BitFlag(0x01), 3)"
+end
+
+function test_primitive_type_prints_as_an_open_value()
+    shown = ""
+    for value in make_bit_values()
+        shown = string(shown, value, " ")
+    end
+    return shown == "BitKind(0x0005) BitFlag(0x05) OtherBitFlag(0x05) BitColor(0x00000005) BitWeight(0x0000000000000005) 5 "
+end
+
+function test_primitive_type_selects_a_method()
+    shown = name_bit_value(BitKind(5))
+    for value in make_bit_values()
+        shown = string(shown, " ", name_bit_value(value), " ", value isa BitKind, " ", value isa BitSign)
+    end
+    return shown == "kind kind true true other false false other false false other false false other false false other false false"
+end
+
+function test_primitive_type_lies_in_an_array()
+    kinds = [BitKind(5), BitKind(6)]
+    push!(kinds, BitKind(700))
+    kinds[2] = BitKind(8)
+    return length(kinds) == 3 && read_kind_bits(kinds[1]) == 5 && read_kind_bits(kinds[2]) == 8 && read_kind_bits(kinds[3]) == 700
+end
+
+function test_primitive_type_lies_in_a_struct()
+    word = BitWord(BitKind(5), reinterpret(BitFlag, 0x07), 3)
+    return word === BitWord(BitKind(5), reinterpret(BitFlag, 0x07), 3) && word !== BitWord(BitKind(5), reinterpret(BitFlag, 0x08), 3) && word.kind === BitKind(5)
+end
+
+function test_primitive_type_lies_in_a_struct_that_can_change()
+    cell = BitCell(BitKind(5), nothing)
+    is_empty = cell.other === nothing
+    cell.other = BitKind(9)
+    cell.kind = BitKind(6)
+    return is_empty && cell.other === BitKind(9) && cell.kind === BitKind(6)
+end
+
+function test_primitive_type_is_a_part_of_a_union()
+    found = find_bit_kind([BitKind(1), BitKind(5)], 5)
+    get_found = () -> found
+    return found === BitKind(5) && get_found() === found && find_bit_kind([BitKind(1)], 5) === nothing && (; kind = found).kind === BitKind(5)
+end
+
+function test_primitive_type_stands_in_braces()
+    holder = BitHolder(BitKind(5))
+    return holder isa BitHolder{BitKind} && holder.value === BitKind(5) && Vector{BitKind}(undef, 2) isa Vector{BitKind}
+end
+
+function test_primitive_type_is_no_struct()
+    return isbitstype(BitKind) && !isstructtype(BitKind) && isconcretetype(BitKind) && !isabstracttype(BitKind) && !ismutabletype(BitKind) && fieldcount(BitKind) == 0 && fieldnames(BitKind) == () &&
+           supertype(BitKind) == BitSign && supertype(BitFlag) == Any && BitKind <: BitSign && isbits(BitKind(5)) && !ismutable(BitKind(5)) && nameof(BitKind) === :BitKind
+end
+
+function test_primitive_type_in_a_variable_is_no_struct()
+    shown = ""
+    for type in Any[BitKind, BitWord, BitCell, Int]
+        if type isa DataType
+            shown = string(shown, isbitstype(type), " ", isstructtype(type), " ", isconcretetype(type), " ", ismutabletype(type), " ", fieldnames(type), "; ")
+        end
+    end
+    return shown == "true false true false (); true true true false (:kind, :flag, :count); false true true true (:kind, :other); true false true false (); "
+end
+
+function test_primitive_type_has_no_field()
+    for value in Any[BitKind(5)]
+        try
+            getfield(value, :bits)
+        catch exception
+            return exception isa FieldError && !hasfield(typeof(value), :bits)
+        end
+    end
+    return false
+end
+
+function test_primitive_type_has_no_first_field()
+    for value in Any[BitKind(5)]
+        try
+            getfield(value, 1)
+        catch exception
+            return exception isa BoundsError
+        end
+    end
+    return false
+end
+
+function test_primitive_type_has_type_parameters()
+    place = make_bit_place(Int, UInt64(5))
+    values = Any[place, make_bit_place(Bool, UInt64(5))]
+    return reinterpret(UInt64, place) === UInt64(5) && values[1] === place && values[1] !== values[2] && values[2] isa BitPlace && !(values[2] isa BitPlace{Int}) &&
+           string(place) == "BitPlace{Int64}(0x0000000000000005)"
+end
+
+function test_primitive_type_with_type_parameters_is_no_struct()
+    return !isstructtype(BitPlace) && !isabstracttype(BitPlace) && !isstructtype(BitPlace{Int}) && isbitstype(BitPlace{Int}) && isconcretetype(BitPlace{Int})
+end

@@ -73,7 +73,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `fma` | three values of the type `Float64` |
 | [library/trigonometry.gl](../../../library/library/trigonometry.gl) | `sin`, `cos`, `atan`, `sind`, `cosd`, `tand`, `rad2deg`, `deg2rad` | [a `Float64` or an `Int`](#the-angles) |
 | | `atan(y, x)`, `hypot(x, y)` | two values of the type `Float64` or `Int` |
-| [library/type.gl](../../../library/library/type.gl) | `typemax`, `typemin` | the types `Int`, `Int32` and `Float64` |
+| [library/type.gl](../../../library/library/type.gl) | `typemax`, `typemin` | the type of a number, `Bool` or `Char`. `typemax(Char)` has each bit set, as in Julia, so it is no character. |
+| | `bitcast` | a type and a value of an exact type with the same size: the bits of the value in this type, as `reinterpret`. Julia does not export it, so write `Base.bitcast` there. |
 | | `zero` | a number, or the type of one |
 | | `one` | a number, a text, or the type of one. A text gives the empty text. |
 | | `float` | a number, or the type of one. A float stays as it is, and a whole number becomes a `Float64`. |
@@ -81,7 +82,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `eltype` | a type, or a value. A tuple and a pair are an error. A `take`, a `drop`, a `flatten` and a rule with an `if` give the type of the items that they take from another collection. |
 | | `eps`, `floatmin`, `floatmax` | the type `Float64`, for `eps` also nothing |
 | | `isvalid(Char, number)`, `isvalid(character)` | an `Int`, an `Int32`, a `UInt32` or a `UInt8`; a `Char`, which can have bytes that are none of UTF-8 |
-| | `isprimitivetype` | a type: whether Julia defines it as a number of bits, such as `Int`, `Char` and `Ptr{Int}`. A value that is no type gives `false`. |
+| | `isprimitivetype` | a type: whether Julia defines it as a number of bits, such as `Int`, `Char`, `Ptr{Int}` and a `primitive type` of the program. A value that is no type gives `false`. |
 | | `issingletontype`, `nonnothingtype` | a type: whether it has only one value, such as `Nothing` and a struct without fields; and the type without `Nothing`, such as `Int` for `Union{Nothing,Int}` |
 | | `keytype`, `valtype` | a dictionary or a list, or the type of one. The keys of a list are its places, so `keytype` gives `Int`. |
 | | `ndims` | a list, a matrix, a number or a `Char`, or the type of one |
