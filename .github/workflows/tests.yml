@@ -1,5 +1,5 @@
 # Runs all test files on clean machines, with the official Julia and only the needs that the README and the setup guide name. The testing guide
-# says when it runs, and what a red run means. A branch `queue/<number>-<name>` is a commit that lands on `main` when its run is green. A branch `queue/test-<name>` gets the same run and never lands.
+# says when it runs, and what a red run means. A branch `queue/<number>-<name>` is a commit that lands on `main` when its run is green. A branch `queue/test-<name>` gets the same jobs and never lands.
 name: tests
 
 on:
@@ -118,6 +118,7 @@ jobs:
           retention-days: 1
 
   # The next three groups have the jobs with the tests (share-work.jl). A job that does not pass ends the other jobs of its group, and `land.sh` ends the whole run.
+  # A branch `queue/test-<name>` is there to find its faults, so all jobs of a group go on to their end.
   # The comparisons with stock Julia by commands do not use the build, so they do not wait for it.
   early:
     needs: documents
@@ -126,7 +127,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
-      fail-fast: true
+      fail-fast: ${{ !startsWith(github.ref, 'refs/heads/queue/test-') }}
       matrix:
         work: ${{ fromJSON(needs.documents.outputs.early) }}
     env: &work
@@ -180,7 +181,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
-      fail-fast: true
+      fail-fast: ${{ !startsWith(github.ref, 'refs/heads/queue/test-') }}
       matrix:
         work: ${{ fromJSON(needs.documents.outputs.first) }}
     env: *work
@@ -212,7 +213,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
-      fail-fast: true
+      fail-fast: ${{ !startsWith(github.ref, 'refs/heads/queue/test-') }}
       matrix:
         work: ${{ fromJSON(needs.documents.outputs.second) }}
     env: *work
