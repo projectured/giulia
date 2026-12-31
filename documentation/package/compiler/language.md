@@ -616,7 +616,7 @@ end
 | a question about the type of a value | `ismutable(value)`, `isbits(value)` ([below](#the-two-questions-about-the-type-of-a-value)) |
 | a question about a type | `nameof(T)`, `nameof(f)`, `supertype(T)`, `get_type_without_braces(T)`, `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`, `ismutabletype(T)`, `isbitstype(T)`, `promote_type(S, T)`, `subtypes(T)`, `uniontypes(T)`, `list_argument_types(f, place)` ([below](#the-questions-about-a-type)) |
 | the question for a method | `hasmethod(f, Tuple{T...})`, `hasmethod(f, Tuple{T...}, names)`, `applicable(f, values...)` and `which(f, Tuple{T...})` ([below](#the-questions-about-the-methods-of-a-function)) |
-| a call of the method of some types | `invoke(f, Tuple{T...}, values...)` with the function and the types of a `hasmethod`, and with keywords after a `;` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)) |
+| a call of the method of some types | `invoke(f, Tuple{T...}, values...)` with the function and the types of a `hasmethod`, and with keywords after a `;` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)). Of the functions of the language it takes `invoke(hash, Tuple{Any,UInt64}, value, seed)` ([below](#a-key-isequal-and-hash)) |
 | a field | `value.field` |
 | a field by its name | `getfield(value, name)` and `getfield(value, 1)`, `setfield!(value, name, other)`, `isdefined(value, name)`, `hasfield(T, name)`, `fieldtype(T, name)`, `fieldnames(T)`, `fieldcount(T)` ([below](#the-functions-that-find-a-field-by-its-name)) |
 | a property | `getproperty(value, name)`, `setproperty!(value, name, other)`, `hasproperty(value, name)`, `propertynames(value)` ([below](#the-functions-that-find-a-property)) |
@@ -1470,6 +1470,7 @@ end
 - **An own `hash` has two arguments:** the value, and the seed with the type `UInt64`. `hash(x)` always calls `hash(x, seed)` with one fixed number, and so does Julia. With an own `hash(name::Name)`, a value has two hashes in Julia: one alone, and another one in an array.
 - **A method with a type parameter,** such as `==(a::Box{T}, b::Box{T}) where {T}`, works as each other method. For a value of an open type, the run finds the types and selects it, for `a == b`, for `isequal(a, b)`, which
   calls it, and for `hash(a)`, which asks whether the value has its own equality.
+- **`invoke(hash, Tuple{Any,UInt64}, value, seed)` is the hash of the object,** as in Julia: `hash(objectid(value), seed)`, also for a value whose type has an own `hash` or an own `==`. An own `hash` uses it when its `==` compares a field with `===`.
 - **The seed joins hashes:** `hash(point.x, hash(point.y, seed))` is the hash of two parts, and their order counts.
 - **Each method of `hash` gives a `UInt64`, and each method of `isequal` with two values a `Bool`.** The compiler knows this before the body, so a method can call the function for a field of an open type, also when this call can select the method again. An own
   `==` needs a written result type there.
@@ -2037,6 +2038,7 @@ end
 | Construct | Form |
 | --- | --- |
 | a method that takes each number of values | `cells::Cell...` or `cells...` as the last argument before the `;`. In the body, `cells` is a tuple. |
+| the same method with a name for the count | `cells::Vararg{Cell,N}` with `where {N}`. In the body, `N` is the count of the values. `cells::Vararg{Cell}` is `cells::Cell...`. No other type and no condition can name `N` yet. |
 | the same with a type parameter | `items::T...` with `where {T}`: all values have one type |
 | an array with the elements of a list | `[title, row...]` or `Cell[cell, row...]`, with a list at each place |
 | a call with the elements of a list | `count_cells(title, row...)`, `f(first..., 1, second...; width = 40)`, with a list at each place before the `;`. `+(pair...)` and `(+)(pair...)` are the same call, and `show` writes the second one. `===`, `!==`, `isa` and `<:` take no list. |

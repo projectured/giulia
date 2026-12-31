@@ -69,7 +69,7 @@ The sessions "Giulia projectured" and "Giulia converter 2" sent these rows on 20
 
 ## `applicable`, `hasmethod` and `which` of a function value
 
-Status on 2026-12-31: **written on the local branch `questions-about-methods`,** above `types-as-values-and-questions`, and not checked in a run yet. The coordinator ordered the three functions for the conversion of the editor. It needs a new seed.
+Status on 2026-12-31: **written, and its tests are green, on the local branch `questions-green-2`** (17157afa6), for the fourth join of the branches of the language. The coordinator ordered the three functions for the conversion of the editor. It needs a new seed.
 [Decision 361](../../documentation/design/architecture-decisions.md#361-a-question-about-the-methods-of-a-function-takes-each-function-that-is-a-value) says how it works.
 
 - **The problem.** `hasmethod(f, Tuple{T...})` works only when the text names `f`, and it gives only `true` or `false`. Five texts of the editor need more:
