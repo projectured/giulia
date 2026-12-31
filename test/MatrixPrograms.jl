@@ -81,16 +81,15 @@ function forget_known_parts(text)
 end
 
 """
-The bodies with another result in Giulia than in stock Julia. Each one runs in the run process. A body with a value of an open type also runs as an executable compiles it, because its calls have other code there. One program with
-all bodies needs more memory than a test file has, and each program compiles the library again.
+The bodies with another result in Giulia than in stock Julia. Each one runs in the run process. A body with a value of an open type also runs as an executable compiles it, because its calls have other code there. Each
+program compiles the library again, so all bodies of one way stand in one program.
 """
 function compare_matrix_bodies(bodies)
     differences = []
-    # A program of Julia names `size` with its module to give it a method.
-    compare_part(part, is_direct) = compare_compiled_bodies(MATRIX_LIBRARY, MATRIX_TYPES, part, is_direct, "import Base: size\n", forget_known_parts)
-    for part in Iterators.partition(bodies, cld(length(bodies), 2))
-        append!(differences, compare_part(part, false))
+    for (part, is_direct) in ((bodies, false), (filter(contains(r"\bhide\(|\bAny\b"), bodies), true))
+        # A program of Julia names `size` with its module to give it a method.
+        append!(differences, compare_compiled_bodies(MATRIX_LIBRARY, MATRIX_TYPES, part, is_direct, "import Base: size\n", forget_known_parts))
         GC.gc()
     end
-    return append!(differences, compare_part(filter(contains(r"\bhide\(|\bAny\b"), bodies), true))
+    return differences
 end

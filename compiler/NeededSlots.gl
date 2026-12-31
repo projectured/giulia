@@ -1,0 +1,203 @@
+# Which codes and trees the definitions of a program need now, of those that the compiler makes itself. The search goes forward from each definition, so it is exact: the code of the type of a
+# function names the codes for the calls of this function as a value, and no question leads back from these codes to it.
+
+# Whether a definition of now needs a slot. The server in Julia keeps the checks of the same slots (`get_made_slots`). A function that has `f` only as a value which no call can
+# reach needs no code of `f`.
+function is_needed_slot(bound::BoundProgram, slot::Int)
+    program = bound.program
+    if !is_made_slot(program.names, slot)
+        return true
+    end
+    needed = program.store.needed_slots
+    if needed.change_count != program.change_count
+        # The search looks at each function of the program. So it starts only for a code that no definition names on a short way, and whose error is not one of each call. Both answers are those of the search, so the
+        # questions before this one do not change the answer.
+        if is_named_by_definition(program, slot)
+            return true
+        elseif is_call_error(find_question_text!(program, ASK_RESULT_TYPE, slot))
+            # A function that calls `spread draw(Tuple)` has the error itself when `draw` needs a keyword, and code without a tree has a stop there. So no answer names the slot.
+            return false
+        end
+        needed.slots = find_needed_slots!(program)
+        # The search can answer questions too, but it changes no answer that it read.
+        needed.change_count = program.change_count
+    end
+    return find_value(needed.slots, slot) != 0
+end
+
+# Whether a definition names a slot in its answer, directly or through other slots with a tree. Each step is one of `find_needed_slots!`. A function that only read the result type of a code does not count: after
+# such a read, the check of `row.items` drops the call in `name == :big ? count_down(1) : getfield(row, name)`. A program can also need a slot without such a way, for example through a value.
+function is_named_by_definition(program::Program, slot::Int)
+    slots = [slot]
+    reached = make_reached_lists(program)
+    place = 1
+    while place <= length(slots)
+        for caller in list_callers!(reached, slots[place])
+            if !has_number(slots, caller) && has_number(list_needed_made_slots(program, caller), slots[place])
+                if !is_made_slot(program.names, caller)
+                    return true
+                end
+                push!(slots, caller)
+            end
+        end
+        for reader in load_readers!(program, get_question!(program, ASK_RESULT_TYPE, slots[place]))
+            selection = program.questions[reader].name
+            if has_slot_start(program.names, selection, SELECT_SLOT_START) && !has_number(slots, selection) && leads_to_slot(program, selection, slots[place])
+                push!(slots, selection)
+            end
+        end
+        place = place + 1
+    end
+    return false
+end
+
+# Whether a call that selects its method in the run can come to a slot: the code `select f(T)` names other code without a tree, such as `methods f(T)` and `boxed f(T)`, and one of them names the slot. The blocks of
+# types do not count, because the program needs them only with a call of a type that only the run knows.
+function leads_to_slot(program::Program, selection::Int, slot::Int)
+    names = program.names
+    waiting = [selection]
+    seen = make_number_map()
+    while length(waiting) > 0
+        for called in list_needed_made_slots(program, pop!(waiting))
+            if called == slot
+                return true
+            elseif find_value(seen, called) == 0 && has_made_code(names, called) && !is_c_slot(names, called) && !can_be_type_block(names, called)
+                set_value!(seen, called, 1)
+                push!(waiting, called)
+            end
+        end
+    end
+    return false
+end
+
+function find_needed_slots!(program::Program)
+    names = program.names
+    needed = make_number_map()
+    waiting = Int[]
+    for group in read_lines(program, ask(program, ASK_METHOD_GROUPS, NAME_MODULE))
+        # The methods that give the values of the constants stand here too. The compiler makes them, and the program needs each one, also when no function reads the constant.
+        for method in read_lines(program, ask(program, ASK_GROUP_METHODS, group))
+            set_value!(needed, method, 1)
+            push!(waiting, method)
+        end
+    end
+    # A program without a call of a type that only the run knows needs no constructor of a type that it only has as a value.
+    blocks = make_type_blocks()
+    while length(waiting) > 0
+        slot = pop!(waiting)
+        for called in list_needed_made_slots(program, slot)
+            if find_value(needed, called) == 0 && !keep_type_block!(blocks, names, slot, called)
+                set_value!(needed, called, 1)
+                if !is_c_slot(names, called)
+                    push!(waiting, called)
+                end
+            end
+        end
+        if length(waiting) == 0
+            release_type_blocks!(blocks, names, needed, waiting)
+        end
+    end
+    return needed
+end
+
+# The slots without a definition that a slot needs: those that its function calls, the trees of the comparisons that it has as values, and the exact code that blocks it. No
+# called slot names this code when it is behind another exact code whose method has an error.
+function list_needed_made_slots(program::Program, slot::Int)
+    names = program.names
+    needed = Int[]
+    if has_made_code(names, slot)
+        text = find_question_text!(program, ASK_CODE, slot)
+        called_slots = read_code_slots(program, text)
+        if text == "" && has_slot_start(names, slot, SELECT_SLOT_START)
+            # A method with an error leaves the call without a code. The call still needs the codes of its other methods, and these can have errors of their own.
+            called_slots = find_possible_codes(program, get_inner_slot(names, slot))
+        end
+        for called in called_slots
+            if is_made_slot(names, called)
+                push!(needed, called)
+            end
+        end
+        return needed
+    end
+    text = find_question_text!(program, ASK_FUNCTION, slot)
+    if text == ""
+        return needed
+    end
+    answer = read_function_answer(program, text)
+    for called in answer.called_slots
+        if is_made_slot(names, called)
+            push!(needed, called)
+        end
+    end
+    for value in answer.value_slots
+        if has_made_tree(names, value)
+            push!(needed, value)
+        end
+    end
+    if answer.obstacle != 0 && is_exact_slot(names, answer.obstacle)
+        push!(needed, answer.obstacle)
+    end
+    return needed
+end
+
+# The blocks with the constructors of types that a walk over the slots of a run found, such as `calls Label` (`compiler/TypeCall.gl`), and the blocks such as `forms Box` that only these blocks name.
+# They come into the list of the walk when it has a call of a value that can be a type. The blocks such as `asks typeof(f)` come in when it has a question about a value (`compiler/MethodQuestion.gl`).
+struct TypeBlocks
+    named::Vector{Int}                       # those of the types that a code has as values
+    described::Vector{Int}                   # those of the types whose descriptions are in the list
+    forms::Vector{Int}
+    questions::Vector{Int}                   # those that only the description of a type or another one of these blocks names
+end
+
+function make_type_blocks()
+    return TypeBlocks(Int[], Int[], Int[], Int[])
+end
+
+# Keep a slot that the slot `caller` names, when it is the block of a type or a block that only such a block names. Return whether it is one.
+function keep_type_block!(blocks::TypeBlocks, names::TextTable, caller::Int, named::Int)
+    if !can_be_type_block(names, named)
+        return false
+    elseif has_slot_start(names, named, FORMS_SLOT_START) && is_type_call_block(names, caller)
+        push!(blocks.forms, named)
+    elseif is_question_block(names, named) && (is_type_slot(names, caller) || is_type_call_block(names, caller) || has_slot_start(names, caller, FORMS_SLOT_START))
+        push!(blocks.questions, named)
+    elseif !is_type_call_block(names, named)
+        return false
+    elseif is_type_slot(names, caller)
+        push!(blocks.described, named)
+    else
+        push!(blocks.named, named)
+    end
+    return true
+end
+
+function has_waiting_blocks(blocks::TypeBlocks)
+    return length(blocks.named) > 0 || length(blocks.described) > 0 || length(blocks.forms) > 0 || length(blocks.questions) > 0
+end
+
+# Add the kept blocks to a walk that has a call or a question which can reach them.
+function release_type_blocks!(blocks::TypeBlocks, names::TextTable, reached::NumberMap, list::Vector{Int})
+    if find_value(reached, get_number!(names, QUESTION_SLOT)) != 0
+        add_new_slots!(blocks.questions, reached, list)
+    end
+    if find_value(reached, get_number!(names, TYPE_CALL_SLOT)) == 0
+        return
+    end
+    add_new_slots!(blocks.named, reached, list)
+    if find_value(reached, get_number!(names, EACH_TYPE_SLOT)) != 0
+        add_new_slots!(blocks.described, reached, list)
+    end
+    if find_value(reached, get_number!(names, BRACES_CALL_SLOT)) != 0
+        add_new_slots!(blocks.forms, reached, list)
+    end
+    return
+end
+
+function add_new_slots!(slots::Vector{Int}, reached::NumberMap, list::Vector{Int})
+    for slot in slots
+        if find_value(reached, slot) == 0
+            set_value!(reached, slot, 1)
+            push!(list, slot)
+        end
+    end
+end

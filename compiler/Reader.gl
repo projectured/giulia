@@ -1319,6 +1319,9 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
     has_default = false
     for index in 1:length(nodes)
         node = nodes[index]
+        if role == "argument" && has_repeated_form(reading.names, node)
+            node = read_repeated_argument(reading, node)
+        end
         is_repeated = role == "argument" && node.kind == NODE_SPLAT
         if is_repeated
             node = node.children[1]
@@ -1381,6 +1384,26 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
             repeated.name = make_repeated_part(reading.names, repeated.name)
         end
     end
+end
+
+# Whether an argument is `texts::Vararg{String}`, which is `texts::String...`.
+function has_repeated_form(names::TextTable, node::Node)
+    return node.kind == NODE_TYPED_NAME && length(node.children) == 1 && is_repeated_form(names, node.children[1])
+end
+
+const COUNTED_ARGUMENT_FORM = "the count in the type of an argument `items::Vararg{Int,N}` is a type parameter that no other type and no condition names; write each other argument as `items::Int...`, whose count is `length(items)`"
+
+function read_repeated_argument(reading::Reading, node::Node)
+    type = node.children[1]
+    parts = type.children
+    if type.kind == NODE_NAME
+        parts = [Node(NODE_NAME, NAME_ANY, Node[], type.first, type.last, type.line, 0, 0, 0)]
+    elseif length(parts) != 1
+        add_code_error!(reading, type, COUNTED_ARGUMENT_FORM)
+        parts = [Node(NODE_NAME, NAME_ANY, Node[], type.first, type.last, type.line, 0, 0, 0)]
+    end
+    typed = Node(NODE_TYPED_NAME, node.name, [parts[1]], node.first, node.last, node.line, 0, 0, 0)
+    return Node(NODE_SPLAT, 0, [typed], node.first, node.last, node.line, 0, 0, 0)
 end
 
 # An argument of a definition as a typed name: `b = 2` is `b::Any` with the default value 2, and a keyword holds its typed name.
@@ -1551,8 +1574,9 @@ function remove_count_parameters!(names::TextTable, node::Node)
     parameters = node.children[place].children
     left_parameters = Node[]
     for parameter in parameters
-        is_count = parameter.kind == NODE_TYPED_NAME && parameter.children[1].name == NAME_ANY && count_named_nodes(node, parameter.name) == 2
-        if !is_count || !write_count_as_repeated!(names, node, parameter.name)
+        is_free = parameter.kind == NODE_TYPED_NAME && parameter.children[1].name == NAME_ANY
+        is_count = is_free && count_named_nodes(node, parameter.name) == 2
+        if !(is_count && write_count_as_repeated!(names, node, parameter.name)) && !(is_free && write_counted_argument!(names, node, parameter.name))
             push!(left_parameters, parameter)
         end
     end
@@ -1589,6 +1613,67 @@ function write_count_as_repeated!(names::TextTable, node::Node, count::Int)::Boo
     end
     for child in node.children
         if write_count_as_repeated!(names, child, count)
+            return true
+        end
+    end
+    return false
+end
+
+# Write `texts::Vararg{String}` in the place of the last argument `texts::Vararg{String,N}` when no other type names the type parameter `N`, which then leaves the method. When the body uses the
+# value `N`, it starts with `N = length(texts)`. Return whether the method has such an argument.
+function write_counted_argument!(names::TextTable, node::Node, count::Int)::Bool
+    argument = find_counted_argument(names, node.children[1].children, count)
+    block = node.children[3]
+    # The type parameter itself and the argument name it, and each other place is in the body.
+    if argument.kind == NODE_NONE || count_named_nodes(node, count) != count_named_nodes(block, count) + 2 || names_in_type(block, count)
+        return false
+    end
+    if count_named_nodes(block, count) > 0
+        statements = Node[]
+        place = 1
+        while place <= length(block.children) && is_side_statement(block.children[place])
+            if count_named_nodes(block.children[place], count) > 0
+                return false
+            end
+            push!(statements, block.children[place])
+            place = place + 1
+        end
+        if argument.name == 0
+            return false
+        end
+        first = argument.first
+        last = argument.last
+        line = argument.line
+        length_call = Node(NODE_CALL, NAME_LENGTH, [Node(NODE_NAME, argument.name, Node[], first, last, line, 0, 0, 0)], first, last, line, 0, 0, 0)
+        push!(statements, Node(NODE_ASSIGNMENT, 0, [Node(NODE_NAME, count, Node[], first, last, line, 0, 0, 0), length_call], first, last, line, 0, 0, 0))
+        while place <= length(block.children)
+            push!(statements, block.children[place])
+            place = place + 1
+        end
+        block.children = statements
+    end
+    type = argument.children[1]
+    type.children = [type.children[1]]
+    return true
+end
+
+# The last argument with the type `Vararg{String,N}`, or a node without a kind.
+function find_counted_argument(names::TextTable, arguments::Vector{Node}, count::Int)::Node
+    for argument in arguments
+        if argument.kind == NODE_TYPED_NAME && length(argument.children) == 1
+            type = argument.children[1]
+            if type.kind == NODE_PARAMETERS && is_repeated_form(names, type) && length(type.children) == 2 && type.children[2].kind == NODE_NAME && type.children[2].name == count
+                return argument
+            end
+        end
+    end
+    return make_node(NODE_NONE, 0, Node[])
+end
+
+# Whether a type in braces names a type parameter: `N` in `NTuple{N,Int}`.
+function names_in_type(node::Node, name::Int)::Bool
+    for child in node.children
+        if node.kind == NODE_PARAMETERS && child.kind == NODE_NAME && child.name == name || names_in_type(child, name)
             return true
         end
     end
@@ -2005,8 +2090,12 @@ end
 function check_returned_print!(reader::PathReader, node::Node, assigned::Vector{Bool})
     call = node.children[1]
     name = get_text(reader.reading.names, call.name)
-    check_call!(reader, call, assigned)
-    if call.kind != NODE_CALL
+    if call.kind == NODE_LIST_CALL
+        check_list_call!(reader, call, assigned)
+    else
+        check_call!(reader, call, assigned)
+    end
+    if call.kind == NODE_VALUE_CALL || call.name == 0
         add_code_error!(reader.reading, call, combine_texts(["give the variable ", name, " another name, because `return ", name, "(…)` is the print of the language"]))
     elseif reader.gives_value
         add_code_error!(reader.reading, call, combine_texts(["`", name, "` gives no value, and another path or the type of the result needs one"]))
@@ -2070,6 +2159,7 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         add_code_error!(reader.reading, node, UNUSED_VALUE)
     elseif node.kind == NODE_LIST_CALL
         check_list_call!(reader, node, assigned)
+        return !is_throw(node)
     elseif node.kind == NODE_C_CALL || node.kind == NODE_MACRO_CALL || node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY && !is_untyped_list(reader.reading.text, node)
         # Only the checker knows whether an index calls a method of the program, and refuses each other one.
         check_expression!(reader, node, assigned)
@@ -2228,11 +2318,14 @@ function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
     loops = reader.loops
     outer_count = length(reader.variables)
     if node.kind == NODE_WHILE
-        # The test runs before the first pass, so what it assigns has a value in the block and behind the loop.
+        # The test runs before the first pass, so what it assigns has a value in the block and behind the loop. Behind the loop the test was wrong, but a `break` leaves a pass, for which it was right.
         reader.loops = LOOPS_OF_TEST
-        check_expression!(reader, node.children[1], assigned)
-        reader.loops = loops
         body_assigned = copy(assigned)
+        check_test!(reader, node.children[1], body_assigned, assigned)
+        reader.loops = loops
+        if has_break(node.children[2])
+            keep_common_values!(assigned, body_assigned)
+        end
     else
         reader.loops = LOOPS_OF_VALUES
         check_loop_values!(reader, node.children[1], assigned)
@@ -2404,9 +2497,9 @@ end
 
 # Check an `if`, whose blocks give a value when `gives_value` holds.
 function check_if!(reader::PathReader, node::Node, assigned::Vector{Bool}, gives_value::Bool)::Bool
-    check_expression!(reader, node.children[1], assigned)
     then_assigned = copy(assigned)
     else_assigned = copy(assigned)
+    check_test!(reader, node.children[1], then_assigned, else_assigned)
     then_continues = check_block!(reader, node.children[2], then_assigned, gives_value)
     else_continues = check_block!(reader, node.children[3], else_assigned, gives_value)
     for index in 1:length(assigned)
@@ -2871,8 +2964,49 @@ function join_keywords!(node::Node)
     node.children = values
 end
 
+# Whether a node is `a && b` or `a || b`, whose second value can stay without a run.
+function is_joined_test(node::Node)
+    return node.kind == NODE_CALL && (node.name == NAME_AND || node.name == NAME_OR) && length(node.children) == 2 && node.children[1].kind != NODE_KEYWORD && node.children[2].kind != NODE_KEYWORD
+end
+
+# Check a test. Before it, `assigned` and `others` both say which variables have a value. Behind it, `assigned` says which ones have one when the test is right, and `others` which ones have one when
+# it is wrong. So `x` has a value in the first block of `if is_open && (x = find(); x > 0)`, and in the second block of `if is_empty || (x = find(); x > 0)`.
+function check_test!(reader::PathReader, node::Node, assigned::Vector{Bool}, others::Vector{Bool})
+    if node.kind == NODE_CALL && node.name == NAME_NOT && length(node.children) == 1 && node.children[1].kind != NODE_KEYWORD
+        check_test!(reader, node.children[1], others, assigned)
+    elseif is_joined_test(node) && node.name == NAME_AND
+        check_test!(reader, node.children[1], assigned, others)
+        wrong = copy(assigned)
+        check_test!(reader, node.children[2], assigned, wrong)
+        keep_common_values!(others, wrong)
+    elseif is_joined_test(node)
+        check_test!(reader, node.children[1], assigned, others)
+        right = copy(others)
+        check_test!(reader, node.children[2], right, others)
+        keep_common_values!(assigned, right)
+    else
+        check_expression!(reader, node, assigned)
+        for index in 1:length(assigned)
+            others[index] = assigned[index]
+        end
+    end
+end
+
+# Let only those variables have a value that have one on another path too.
+function keep_common_values!(assigned::Vector{Bool}, others::Vector{Bool})
+    for index in 1:length(assigned)
+        assigned[index] = assigned[index] && others[index]
+    end
+end
+
 # The parser knows no variables. So a call of a variable gets its own kind of node here, with the variable as its first value.
 function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    if is_joined_test(node)
+        others = copy(assigned)
+        check_test!(reader, node, assigned, others)
+        keep_common_values!(assigned, others)
+        return
+    end
     if node.name != 0 && (find_variable(reader, node.name) != 0 || has_number(reader.reading.type_parameters, node.name))
         name = get_text(reader.reading.names, node.name)
         values = [Node(NODE_NAME, node.name, Node[], node.first, node.first + ncodeunits(name) - 1, node.line, 0, 0, 0)]
@@ -2939,9 +3073,6 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
             if child.name != 0
                 check_expression!(reader, child.children[1], assigned)
             end
-        elseif index == 2 && (node.name == NAME_AND || node.name == NAME_OR)
-            # The second value can stay without a run, so what it assigns has no value on each path.
-            check_expression!(reader, child, copy(assigned))
         elseif is_rule_name(node.name)
             check_rule_part!(reader, node, index, assigned)
         else
@@ -3169,9 +3300,31 @@ end
 # `NODE_INVOKE`, which holds this call as a node of its own.
 const INVOKE_FORM = "write `invoke(f, Tuple{T...}, values...)` with the name of a function and with types or `typeof(x)` of a variable"
 
+# Whether a node is `invoke(hash, Tuple{Any,UInt64}, value, seed)`. The method of Julia for each value is `hash(objectid(value), seed)`, and no method of a program can take its place, so the node
+# becomes this call. An own `hash` of a struct uses it for a field that two equal values share as one object.
+function invokes_hash_of_each_value(reader::PathReader, node::Node)
+    called = node.children[1]
+    if length(node.children) != 4 || called.kind != NODE_NAME || called.name != NAME_HASH || find_variable(reader, NAME_HASH) != 0 || !is_written_tuple(reader.reading.names, node.children[2])
+        return false
+    end
+    types = node.children[2].children
+    return length(types) == 2 && types[1].kind == NODE_NAME && types[1].name == NAME_ANY && types[2].kind == NODE_NAME && types[2].name == NAME_UINT64 &&
+           !is_keyword_or_list(node.children[3]) && !is_keyword_or_list(node.children[4])
+end
+
+function is_keyword_or_list(node::Node)
+    return node.kind == NODE_KEYWORD || node.kind == NODE_SPLAT
+end
+
 function check_invoke!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if length(node.children) < 2
         add_code_error!(reader.reading, node, INVOKE_FORM)
+    elseif invokes_hash_of_each_value(reader, node)
+        value, seed = node.children[3], node.children[4]
+        number = Node(NODE_CALL, NAME_OBJECTID, [value], value.first, value.last, value.line, 0, 0, 0)
+        node.name = NAME_HASH
+        node.children = [number, seed]
+        check_call!(reader, node, assigned)
     elseif check_question_types!(reader, node, INVOKE_FORM, assigned)
         values = Node[]
         for index in 3:length(node.children)

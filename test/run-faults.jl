@@ -122,7 +122,7 @@ const COMPILER_PARTS = [
     "the macros" => (["Macro"], ["ReaderProgramTest", "ReaderComparisonTest", "RandomReaderTest"]),
     "the things and the edits" => (["Thing", "Binder", "Edit", "Use", "Place", "WholeText", "Field"], ["StoreTest", "WholeTextTest", "TestProgramTest", "BinderTest"]),
     "the merge and the load" => (["Merge", "Load"], ["LoadTest", "MergeTest"]),
-    "the queries and the requests" => (["Query", "NumberMap", "Request"], ["TestProgramTest", "RequestTest", "QueryTest", "InstanceTest"]),
+    "the queries and the requests" => (["Query", "NeededSlots", "NumberMap", "Request"], ["TestProgramTest", "RequestTest", "QueryTest", "GeneralAnswerServerTest", "InstanceTest"]),
     "the checker" => (["Type", "Subtype", "Selection", "OpenField", "Keyword", "LanguageText", "LanguageMethod", "Condition", "Checker", "Iteration", "JoinedLoop", "CFunction", "CMemory"], ["TestProgramTest", "CheckerTest", "CheckedProgramTest", "LanguageTest", "OpenFieldTest", "IterateTest", "OwnComparisonTest"]),
     "the print of a value" => (["LanguagePrint", "LanguageError", "CharacterClass"], ["TestProgramTest", "ShowTest", "OwnPrintTest"]),
     "the names of the fields" => (["FieldName", "FieldNumber"], ["TestProgramTest", "FieldNameTest", "FieldNumberTest", "OpenNameTest", "OpenFieldTest", "NamedTupleTest"]),
@@ -140,7 +140,7 @@ const COMPILER_PARTS = [
     "the tasks" => (["Task"], ["TestProgramTest", "TaskTest"]),
     "the random numbers" => (["Random"], ["TestProgramTest", "RandomTest", "TestRunTest"]),
     "the files" => (["File"], ["TestProgramTest", "FileTest"]),
-    "the tuples" => (["Tuple", "NamedTuple", "TupleCheck", "ListCall", "LlvmTuple"], ["TestProgramTest", "ListPushTest", "TupleTest", "NamedTupleTest", "PairTest"]),
+    "the tuples" => (["Tuple", "NamedTuple", "TupleCheck", "ListCall", "LlvmTuple"], ["TestProgramTest", "ListPushTest", "LanguageListTest", "TupleTest", "NamedTupleTest", "PairTest"]),
     "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "StructCondition", "PrecompileLine", "StructStep", "Cycle", "Bound", "Description", "EmptyStore", "NoStore"], ["TestProgramTest", "CheckedProgramTest", "KeptAnswerTest", "KeptBoundTest", "QuestionTest", "MergeTest"]),
     "the machine code" => (["Layout", "SelectionCode", "MadeType", "ArrayType", "OpenOperation", "LlvmText", "StructCheck", "LlvmHelper", "LlvmOperation", "CodeText"], ["TestProgramTest", "CodeTest", "StructCheckTest", "TextLengthTest", "OpenArrayTest", "TestRunTest", "LanguageTest"])]
 

@@ -86,3 +86,14 @@ function get_slot_list(slots::SlotLists, slot::Int)
     end
     return slots.lists[place]
 end
+
+# The slots without a definition that the definitions of a program need now, directly or through each other. An edit can leave the answer about another one in the store, with
+# its errors. The memory of the program keeps the slots until an answer of the compiler changes.
+mutable struct NeededSlots
+    change_count::Int
+    slots::NumberMap
+end
+
+function make_needed_slots()
+    return NeededSlots(-1, make_number_map())
+end

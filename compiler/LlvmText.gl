@@ -1428,6 +1428,10 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
     elseif node.name == NAME_ERROR && node.kind == NODE_CALL
         write_error!(writer, node)
         return false
+    elseif node.name == NAME_ERROR && node.kind == NODE_LIST_CALL
+        write_passed_value!(writer, node)
+        add_line!(writer, ["unreachable"])
+        return false
     elseif node.name == NAME_STOP_AT_MISSING_FORM && node.kind == NODE_CALL
         write_missing_form_stop!(writer, node)
         return false

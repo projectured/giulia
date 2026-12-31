@@ -210,10 +210,11 @@ jobs:
       - *times
       - *summary
 
-  # The random comparisons start only when the test files passed, so a fault that the test files find needs no more machines.
+  # The random comparisons start only when the test files passed, so a fault that the test files find needs no more machines. A branch `queue/test-<name>` is there to find its faults, so
+  # there they start after the test files also when one of these is red. They need only the build.
   second:
     needs: [documents, build, first]
-    if: ${{ !cancelled() && (needs.first.result == 'success' || needs.first.result == 'skipped') && needs.documents.outputs.second != '' && needs.documents.outputs.second != '[]' }}
+    if: ${{ !cancelled() && (needs.first.result == 'success' || needs.first.result == 'skipped' || startsWith(github.ref, 'refs/heads/queue/test-') && needs.build.result == 'success') && needs.documents.outputs.second != '' && needs.documents.outputs.second != '[]' }}
     name: ${{ matrix.work }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30

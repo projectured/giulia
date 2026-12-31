@@ -1,4 +1,5 @@
-# The answers about a method with type parameters when a call gives it an exact code: `uses` of a call behind an error, and the facts of the code that a run selects.
+# The answers about a method with type parameters when a call gives it an exact code: `uses` of a call behind an error, the facts of the code that a run selects, and the open uses in this code
+# when the call has the function only as a value.
 
 load_helpers("NamedProgram", "NewServerUse", "ServerUse")
 
@@ -101,6 +102,58 @@ const KEYWORD_PROGRAM = replace(SELECTED_PROGRAM, "pass(value::P)" => "pass(valu
         @test list_codes("pass") == ["pass(Any)" => "unknown"] && contains(ask("explain", "pass", "--facts"), "has type parameters, and no call gives them types")
         ask("set"; input = "function use_text()\n    return pass(\"a\")\nend\nfunction fill_text!(list::List)\n    return add!(list, \"a\")\nend\n")
         @test list_codes("pass") == ["$pass where {String}" => "yes"] && list_breakers("List") == ["$add where {String}"]
+    end
+end
+
+# `get_icon_size` gives `get_size` an exact code. `choose_size` has the function only as a value.
+make_value_program(line) = """
+    struct Label
+        size::Int
+    end
+    struct Icon
+        size::Int
+    end
+    function get_size(item::P) where {P}
+        return item.size
+    end
+    function get_icon_size(icon::Icon)
+        return get_size(icon)
+    end
+    function call_with(run, item)
+        return run(item)
+    end
+    function call_exact(run::F, item::P) where {F,P}
+        return run(item)
+    end
+    function choose_size(item)
+        return $line
+    end
+    function test_label()
+        return choose_size(Label(1)) !== nothing
+    end
+    """
+
+# The lines of `choose_size`, each one with the count of the tests that read the size of a `Label` with the general code of `get_size`, or `nothing` when the program does not need this code. A value
+# that comes to an argument without a type can come to each call of an unknown function, so the program needs the code. With `call_exact`, the call of the value is exact, and in the last line no
+# call has the value.
+const VALUE_LINES = ["call_with(get_size, item)" => 1, "call_with((get_size, 1)[1], item)" => 1, "call_with(value -> get_size(value), item)" => 1, "call_with(get_size, Icon(2))" => 0,
+                     "call_exact(get_size, Icon(2))" => nothing, "(get_size, item)" => nothing]
+
+@testset "a method that a call reaches only as a value has open uses when the program needs its general code: $line" for (line, test_count) in VALUE_LINES
+    general_uses = test_count === nothing ? [] : ["get_size(Any)"]
+    with_both_servers() do ask
+        find_open_slots(answer) = [String(found[1]) for found in eachmatch(r"\{\"slot\": \"(get_size[^\"]*)\", \"lines\": \[\"return item\.size\"\]", answer)]
+        @test contains(ask("set"; input = make_value_program(line)), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 1,")
+        @test find_open_slots(ask("uses", "Label.size")) == general_uses
+        # The struct loses the field that the run reads, and the list names the place with its test.
+        answer = ask("rename", "Label.size", "height")
+        @test find_open_slots(answer) == general_uses && (test_count === nothing || contains(answer, "\"tests\": $test_count}"))
+    end
+    with_new_server(mktempdir()) do send
+        ask(command, arguments...; options...) = last(send(command, "main", arguments...; options...))
+        ask("set"; input = make_value_program(line))
+        codes = [String(found[1]) for found in eachmatch(r"\"method\": \"([^\"]*)\", \"facts\"", ask("explain", "get_size", "--facts"))]
+        @test codes == ["get_size(Any) where {$name}" for name in (test_count === nothing ? ["Icon"] : ["*", "Icon"])]
     end
 end
 
