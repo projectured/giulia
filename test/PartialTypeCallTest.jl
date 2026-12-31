@@ -69,6 +69,75 @@ const GRID_CALLS = [
     @test find_call_differences(GRIDS, ["repr(open_value($call))" for call in GRID_CALLS]) == []
 end
 
+"Structs for types with only the first types in the braces, which only the run knows."
+const RUN_STRUCTS = """
+    find_type(value)::Any = typeof(value)
+    # As a document of an editor: the constructor finds each other type.
+    struct Parts{A,B,C,D}
+        value::A
+        first::B
+        second::C
+        third::D
+    end
+    function Parts{A}(value, first, second, third) where {A}
+        return Parts{A,typeof(first),typeof(second),typeof(third)}(value, first, second, third)
+    end
+    function make_parts(value, first, second, third)
+        return Parts{find_type(value)}(value, first, second, third)
+    end
+    struct Chain{A,B,C<:Vector{B}}
+        value::A
+        items::C
+    end
+    Chain{A}(value) where {A} = Chain{A,Int,Vector{Int}}(value, [1])
+    struct Row{S,T<:Vector{S}}
+        items::T
+    end
+    Row{S}(item) where {S} = Row{S,Vector{S}}(S[item])
+    struct Listed{A,B}
+        first::A
+        rest::B
+    end
+    Listed{A}(first, rest...) where {A} = Listed{A,Any}(first, rest)
+    """
+
+const RUN_CALLS = [
+    "Grid{find_type(1)}([1, 2])", "Grid{find_type(1)}([1, 2], 'a')", "Grid{find_type(1.5)}([1.5, 2.5])", "Grid{find_type(1)}([1]; kind = 2)", "Grid{find_type(Label(\"a\"))}([Label(\"b\")])", "Grid{find_type(Label(\"a\"))}([Label(\"b\")], 2)", "Grid{find_type(1)}(1)",
+    "Grid{find_type(1)}()", "Grid{find_type(1),find_type('a')}([1], 'a')", "make(Grid{find_type(Label(\"a\"))}, Label[])", "make_of(Grid{find_type('a')}, ['a'])", "make_keyed(Grid{find_type('a')}, ['a'])",
+    "Grid{find_type(1)} === Grid{Int}", "Grid{find_type(:a)}", "Grid{find_type(:a)} === Grid{find_type(:b)}", "Grid{find_type(:a)} == Grid{find_type('b')}", "typeof(Grid{find_type(:a)})", "supertype(Grid{find_type(:a)})",
+    "Grid([1]) isa Grid{find_type(1)}", "Grid([1]) isa Grid{find_type(1.5)}", "Grid{Int} <: Grid{find_type(1)}", "Grid{find_type(:a),find_type(1)} <: Grid{find_type(:a)}", "Grid{find_type(:a),find_type(1)} <: Grid{find_type('a')}",
+    "Plain{find_type(1)}(1)", "Plain{find_type(1)}(\"a\")", "Plain{find_type(\"a\")}(\"a\")", "Plain{find_type(1)}(1, 2)", "Plain{find_type(1),find_type(2)}(1, 2)", "Bare{find_type(1)}(1, 2)", "Bare{find_type('a')}('a', 2)",
+    "Limited{find_type(Label(\"a\"))}(Label(\"a\"))", "Limited{find_type(Label(\"a\"))}(1)", "Limited{find_type(Label(\"a\")),find_type(:a)}(Label(\"a\"))",
+    "Limited{find_type(Label(\"a\")),find_type(1),find_type(2)}(Label(\"a\"), [1], 2)", "Limited{find_type(Label(\"a\"))}",
+    "make_parts(1, \"a\", 'b', nothing)", "make_parts(open_value(:a), open_value(1), 2.5, [1])", "Parts{find_type(1),find_type('a')}(1, 'a', 2, 3)", "Parts{find_type(1),find_type('a'),find_type(2),find_type(3)}(1, 'a', 2, 3)", "Parts{find_type(1),find_type('a')}",
+    "Chain{find_type(1)}(2)", "Listed{find_type(1),find_type(2)}(1, 2)", "Listed{find_type(1),find_type(2)}(1, 2, 3)", "Chain{find_type(\"a\")}(\"a\")", "Chain{find_type(1)} === Chain{Int}", "Row{Int}(1)"]
+
+@testset "a type with only its first types in braces, which only the run knows, is a function and a value" begin
+    @test find_call_differences(GRIDS * RUN_STRUCTS, ["repr(open_value($call))" for call in RUN_CALLS]) == []
+end
+
+"Calls that end the run, each with a part of its text."
+const STOPPED_RUN_CALLS = [
+    "Limited{find_type(1)}(1)" => "outside of its limit",
+    "Row{find_type(1)}(1)" => "with fewer types in its braces than it takes is not in the language yet",
+    "Limited{find_type(Label(\"a\")),find_type(1)}(Label(\"a\"); kind = 2)" => "is not in the language yet when its constructor takes a keyword",
+    "Listed{find_type(1)}(1, 2, 3)" => "is not in the language yet when its constructor takes any number of values",
+]
+
+@testset "such a type ends the run for a type outside of its limit, for a limit that names one of its types, and for a constructor with keywords or any number of values" begin
+    for (call, text) in STOPPED_RUN_CALLS
+        program, runs = make_call_program(GRIDS * RUN_STRUCTS, ["repr(open_value($call))"])
+        result = only(run_calls(compile_program(program), runs))
+        @test result.outcome == Giulia.stopped && contains(result.text, text)
+    end
+end
+
+@testset "random calls of types whose first types in braces only the run knows select the constructor as in stock Julia" begin
+    differences, counts = compare_called_types(Xoshiro(2), 24; make_struct = make_run_struct)
+    @test differences == []
+    @test counts["a call"] > 120
+end
+
 "Calls where a variable holds a list type, whose constructors are methods of the library, beside a type with its first types."
 const LIST_CALLS = ["make(Vector{Int}, [1, 2])", "make(open_value(Vector{Int}), open_value([1, 2]))", "make(Vector{Float64}, [1, 2])", "make(Vector{Any}, 1:3)", "make(Vector, [1, 2])", "make_of(Vector{Int}, [1])",
                     "make_keyed(Vector{Int}, [1])", "make(Any[Grid{Int}, Vector{Int}][2], [3])", "make(Any[Grid{Int}, Vector{Int}][1], [3])", "make(Vector{Grid{Int}}, Any[Grid{Int}([1])])", "make(Vector{Int}, [\"a\"])"]

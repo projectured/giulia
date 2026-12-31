@@ -1406,6 +1406,13 @@ function make_partial_struct(random, name)
     return [string(text, "end\n"); constructors], length(fields), called, false
 end
 
+"The same struct, and each called type has types in its braces that only the run knows."
+function make_run_struct(random, name)
+    definitions, field_count, types, is_filled = make_partial_struct(random, name)
+    hide_types(called) = replace(called, r"\{(.*)\}" => braces -> string("{", join(("hide($type)" for type in split(braces[2:end - 1], ", ")), ", "), "}"))
+    return definitions, field_count, hide_types.(types), is_filled
+end
+
 """
 The random calls of a type that only the run knows that give another value than in stock Julia. A variable or a type parameter holds the type, and the values stand in the text or in a list. The
 other value has the counts of the calls, of those where the run finds no winner, of those with a value for a field that Giulia does not change for the call by the name either, and of those whose constructor makes a type outside of a limit,

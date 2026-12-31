@@ -3,9 +3,11 @@
 # (`runtime/MadeType.h`). For the checker, a value of such a type has the open type of all values that it can be: `Vector{<:Item}` for `Vector{T}` with `T<:Item`.
 #
 # The block `forms Box` says how each type with the name `Box` looks, for a struct or an abstract type with type parameters. It is a list of numbers of 8 bytes: the kind of a
-# value of such a type, where `VALUE_OPEN` is an abstract type; the slot of the block with the calls of such a type itself (`TypeCall.gl`), or 0; the list of the calls of such a value with the slot of the questions about them, as in the description of a type; the number of the type
-# parameters, and the form of the limit of each one; the number of the types above the type, and their forms; and the number of the fields, and the form of the type of
-# each one; and the numbers of the fields in the order of the memory. In these forms, a type parameter is one of the type. Only the code that makes such a type reaches the block, so a program without general code has none.
+# value of such a type, where `VALUE_OPEN` is an abstract type; the slot of the block with the calls of such a type itself (`TypeCall.gl`); the list of the calls of such a value with the slot of
+# the questions about them, as in the description of a type; the number of the type parameters; the slot of the block with the calls of `Box{A}`, of `Box{A,B}` and so on, for each count of types
+# below this number (`write_partial_block!`); the form of the limit of each type parameter; the number of the types above the type, and their forms; the number of the fields, and the form of
+# the type of each one; and the numbers of the fields in the order of the memory. In these forms, a type parameter is one of the type. Only the code that makes such a type reaches the block, so a
+# program without general code has none.
 
 const FORMS_SLOT_START = "forms "
 
@@ -38,11 +40,7 @@ function compute_forms_block(program::Program, slot::Int)
         # The type of the called value selects the method in the run too.
         calls = list_called_calls(program, open_unknown_type(names, filled))
     end
-    constructors = "0"
-    block = find_made_type_block(program, filled)
-    if block != 0
-        constructors = combine_texts(["\$", make_number_text(add_slot!(checker, block))])
-    end
+    constructors = combine_texts(["\$", make_number_text(add_slot!(checker, get_type_call_block(names, filled)))])
     words = [make_number_text(kind), constructors, make_number_text(length(calls))]
     for call in calls
         push!(words, make_number_text(count_entry_values(names, call)))
@@ -54,6 +52,9 @@ function compute_forms_block(program::Program, slot::Int)
         push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, get_question_block(names, open_unknown_type(names, filled))))]))
     end
     push!(words, make_number_text(length(parts)))
+    for count in 1:(length(parts) - 1)
+        push!(words, write_partial_block!(checker, make_braces_type(names, type, copy_first_types(parts, count))))
+    end
     for parameter in parameters
         add_form!(checker, words, match, replace_parameters(names, parameter.children[1].name, parameters, parts), true)
     end
@@ -83,6 +84,15 @@ function compute_forms_block(program::Program, slot::Int)
         push!(slots, called)
     end
     return write_code(program, slots, combine_texts(["; how a type with the name ", get_text(names, type), " looks\n@f\$0 = constant ", write_words(words), ", align 8\n"]))
+end
+
+# The slot of the block with the calls of a type that gives only its first types, such as `Grid{#T {Any}}` for a `Grid{T,C}`, for the block `forms Grid`. It is -1 for a type that is no value,
+# because the limit of an open type parameter names one that has its type (`gives_first_types`).
+function write_partial_block!(checker::FunctionChecker, partial::Int)::String
+    if !gives_first_types(checker.program, partial)
+        return "-1"
+    end
+    return combine_texts(["\$", make_number_text(add_slot!(checker, get_type_call_block(checker.program.names, partial)))])
 end
 
 # The fields of each type that a run makes with a block `forms Box`, in the form of `make_field_names`: their names of now.
