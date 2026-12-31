@@ -496,6 +496,10 @@ function join_value_types(checker::FunctionChecker, type::Int, other::Int)
         return get_hidden_type(names)
     end
     joined = join_types(checker.program, type, other)
+    if joined == 0 && type == 0
+        # A closure can read a variable before the check knows a value of it, so no value has a type yet.
+        return 0
+    end
     is_wider = joined != 0 && joined != type && joined != other &&
                (holds_only(checker.program, joined, NAME_NAMED_TUPLE) || holds_only(checker.program, joined, NAME_TUPLE))
     if (joined == 0 || is_wider) && checker.hides_types && (names_unknown_type(names, type) || names_unknown_type(names, other))

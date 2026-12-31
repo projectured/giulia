@@ -139,9 +139,14 @@ function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int
     for name in checker.closure_uses[place].names
         value = make_node(NODE_NAME, name, Node[])
         value.number = node.number
-        if find_checked_variable(checker, name) == 0
+        variable = find_checked_variable(checker, name)
+        if variable == 0
             # The pass that finds the closures does not have the variable yet. A variable of the function never means a thing of the program, also before its first value.
             add_check_error!(checker, value, combine_texts(["a path reads ", get_text(names, name), " before it has a value"]))
+        elseif is_shared(checker, variable) && has_number(checker.waiting_variables, variable)
+            # The closure gets the box, and a read in the closure has a test of its own.
+            value.target = variable
+            value.type = get_variable_type!(checker, variable)
         else
             find_value_type!(checker, value)
         end
@@ -302,6 +307,9 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
             type = get_shared_content(names, type)
         end
         variable = add_variable!(inner, value.name, type)
+        if has_number(checker.waiting_variables, value.target)
+            push!(inner.waiting_variables, variable)
+        end
         if value.target != 0 && is_shared(checker, value.target)
             inner.box_scopes[variable] = GIVEN_BOX
             inner.late_boxes[variable] = checker.late_boxes[value.target]
@@ -315,11 +323,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     for index in 1:length(arguments)
         typed = get_argument(arguments[index])
         if has_default_value(typed)
-            user = "the argument "
-            if arguments[index].kind == NODE_KEYWORD
-                user = "the keyword "
-            end
-            check_fits!(inner, typed.children[2], inner.variable_types[index], combine_texts([user, get_text(names, typed.name)]))
+            check_fits!(inner, typed.children[2], inner.variable_types[index], describe_argument(names, arguments[index], index))
         end
     end
     for index in 1:length(arguments)

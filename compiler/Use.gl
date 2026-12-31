@@ -114,8 +114,10 @@ function add_inner_variables!(variables::Vector{Int}, names::TextTable, node::No
     elseif node.kind == NODE_LET
         for variable in get_new_variables(node)
             add_new_names!(variables, names, variable)
+            if variable.kind == NODE_ASSIGNMENT
+                add_block_names!(variables, names, variable.children[2])
+            end
         end
-        collect_value_names!(variables, names, node)
         add_block_names!(variables, names, node.children[2])
     end
     for index in 1:length(node.children)
@@ -130,15 +132,6 @@ end
 function add_new_names!(variables::Vector{Int}, names::TextTable, variable::Node)
     for name in list_new_names(names, variable)
         add_name!(variables, name)
-    end
-end
-
-# Add the names that the values of a `let` assign, as in `let size = (count = 3)`. They are variables of the `let`, as those that its block assigns.
-function collect_value_names!(variables::Vector{Int}, names::TextTable, node::Node)
-    for variable in get_new_variables(node)
-        if variable.kind == NODE_ASSIGNMENT
-            add_block_names!(variables, names, variable.children[2])
-        end
     end
 end
 
@@ -364,13 +357,17 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         collect_block_uses!(uses, names, node.children[3], collect_closure_variables(names, node, variables))
         return
     elseif node.kind == NODE_LET
+        nested = make_nested_let(node)
         inner = copy(variables)
-        collect_value_names!(inner, names, node)
-        for variable in get_new_variables(node)
+        for variable in get_new_variables(nested)
+            if variable.kind == NODE_CLOSURE
+                # A local function is a part of the block.
+                add_block_names!(inner, names, nested.children[2])
+            end
             add_new_variable_uses!(uses, names, variable, inner)
         end
-        add_block_names!(inner, names, node.children[2])
-        collect_block_uses!(uses, names, node.children[2], inner)
+        add_block_names!(inner, names, nested.children[2])
+        collect_block_uses!(uses, names, nested.children[2], inner)
         return
     elseif node.kind == NODE_LOCAL
         for variable in node.children
