@@ -557,7 +557,7 @@ A person writes a prompt in the window, and the agent changes the window. This t
 |---|---|---|---|---|
 | 1 | The person writes to the agent in the Assistant tab. | the chat of the editor | needs none | Nothing. It is on `main` of ProjecturEd. |
 | 2 | The agent sends code into the window. | the tool server and the code tool `execute_julia_code` | third for `run_code`; fourth for a given function that the code calls by its name (56c87b24c) | **Both parts, in ProjecturEd.** See below. |
-| 3 | It reads a definition and finds its callers. | `ask_program` | **the join after the fifth** | the merge, a seed, and the tests of section 6.6 |
+| 3 | It reads a definition and finds its callers. | `ask_program` | **the join after the fifth** | A seed. The merge with the fifth join and the tests of section 6.6 are done (2027-01-01). |
 | 4 | It writes a change. | `edit_program` | third; fourth and fifth make it fast | The time of an edit that very many functions use (fault 499, way C). The user decides. |
 | 5 | It sees the errors, and nothing changed. | `EditException`, with the answer of `giulia set` | third; the fourth repairs a wrong error (fault 497) | Nothing. |
 | 6 | The window runs the new version. | `change_program`, and a function of the editor that draws all again | third | The function of the editor. It has three lines and is only in my test script. |
