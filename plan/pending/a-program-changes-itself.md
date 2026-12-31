@@ -427,6 +427,18 @@ rule of [program-change.md](../../documentation/package/parser/program-change.md
   that is older than the program. The library gives 1 for both until a program can change itself with them. The number that grows belongs into the run process, and only `write_change!` raises it. The answer of
   `tls_world_age` depends on the table of the code that asks: it is the number of the last change after which the version of this table was the version of now.
 
+These points came up while step 2 was built. None of them is decided, and none of them stops the land:
+
+- **A new constructor of a type that the run made.** `box = Box(value)` with a value of an open type can give a type that no code names, such as `Box{Vector{Any}}`. The run copies the list of the constructors into the
+  description of this type, and the description keeps this copy. When a later version adds a constructor with another count of values, `Box{T}(first, second)`, then `typeof(box)(first, second)` throws a
+  `MethodError`. The call `Box{Vector{Any}}(first, second)` by the name is right. A type of the file gets the added calls from `add_type_calls`. The list of a made type is not in the memory for new code, so its
+  distance does not always fit into the description.
+- **A first call in a hook of the compiler.** A hook runs while the compiler works. When it calls a function that has no machine code yet, the program gets no clear message.
+- **An edit with hundreds of callers** needs 2 to 10 s.
+- **An edit can not delete a definition.** `edit_program` takes only the text of definitions, as `giulia set` does.
+- **A comparison takes the name of a branch.** `ask_program(["compare", …])` can not take the number of a program, but an agent knows its versions by these numbers.
+- **A text with a definition in it needs marks.** The language has no `raw"…"`, so an agent must write `\"` and `\$` in a definition that it sends as a text. A file avoids this.
+
 ## 7. Not in this plan
 
 - A change of a struct that the process has. [A live program takes a changed struct](a-live-program-takes-a-changed-struct.md) has the design for it.
