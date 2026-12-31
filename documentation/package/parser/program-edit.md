@@ -11,14 +11,14 @@ edit.branch         # "gradient"
 ```
 
 The compiler of the process checks the definitions and all their callers before it writes. Then `giulia show`, `compare` and `build` work with the new version as with each other one.
-**The process goes on with its old code.** An executable of the new version comes from `giulia build gradient`.
+**The process goes on with its old code** until it calls [`change_program(edit.version)`](program-change.md). An executable of the new version comes from `giulia build gradient`.
 
 This document says where the version goes, what happens when others edit the same branch, and when an edit is refused.
 
 ## How a program gets it
 
 ```
-giulia merge giulia-compiler main --only edit_program EditException --with-used
+giulia merge giulia-compiler main --only edit_program EditException change_program ChangeException --with-used
 ```
 
 The program needs the store that built it at the same place, as for [`run_code`](run-code.md#how-a-program-gets-it).
@@ -41,6 +41,7 @@ Another agent can edit the branch with `giulia set` at the same time. The proces
 | `merged` | the program of the branch, when it also has edits of others, or 0 |
 | `branch` | the branch, or `""` when no edit changed anything yet |
 | `taken` | the definitions that others changed and that this version has for the first time |
+| `modified` | the functions of the process that get other machine code when the program changes to this version |
 
 **When both changed the same definition, the edit is refused.** The message has both texts and the number of the program of the branch, as for `giulia set`. An edit with this number as `from` starts there:
 
@@ -52,6 +53,14 @@ edit.taken                                                           # ["get_ste
 
 `from` says in which program the caller read the text. The new version then has the edits of the others too, and `taken` names them. A text of one of them that the caller read before is old now. Without this list, the caller can write
 an old text over a new one, and an edit goes away without a word.
+
+## The hook and a stop
+
+`edit_program(text; hook)` calls `hook()` about each 10 ms until the end, as [`run_code`](run-code.md) does. So a program can draw while the compiler works. The hook only draws and looks for a stop: `run_code`,
+`edit_program` and `change_program` throw an exception in it. An exception of the hook stops the edit.
+
+**A stopped edit leaves the store and the program as they were.** When the store has the edit already, the process takes it back: a branch of the first edit goes away, and another branch gets its program from before. When another
+agent built on the edit in this moment, the branch keeps it, because the work of the other agent needs it. It then counts as an edit of others.
 
 ## When an edit is refused
 
@@ -72,6 +81,7 @@ An `EditException` has the reason as its `message`, which is the answer of `giul
 1. `edit_program` opens a second connection to the store, because it writes. The connection of [the compiler in the process](run-code.md#how-it-works) only reads.
 2. It opens the program of the version, makes the edit in memory, and checks it with the functions of the server ([ProgramEdit.gl](../../../parser/ProgramEdit.gl)).
 3. In one transaction, it makes the branch if there is none, writes the version, and moves the branch. When another agent was faster, it starts this step again.
+4. It compiles each function that has another machine code in the new version and that the process has. So the change to the version compiles nothing. The machine code stays in the process and does not go into the store.
 
 - **The settings of the compiler are those of the server** that built the program, and not those of the process. The table [`compilers`](../server/store.md) has them.
 - **A record of such an edit names the whole compiler.** A server knows [which functions of the compiler](../compiler/questions.md) made an answer, and a program does not. So the next version of Giulia computes these answers again.
@@ -80,5 +90,6 @@ An `EditException` has the reason as its `message`, which is the answer of `giul
 
 | Test | What it checks |
 | --- | --- |
-| [ProgramEditTest.jl](../../../test/ProgramEditTest.jl) | the names, the conflicts, the refused edits, and small rounds of the comparison below |
+| [ProgramEditTest.jl](../../../test/ProgramEditTest.jl) | the names, the conflicts, the refused edits, the modified functions, and small rounds of the comparison below |
+| [ChangeChecks.gl](../../../test/ChangeChecks.gl) | the hook, a stop at each moment of an edit, and a stop after another agent built on the edit |
 | `own-edits` of [run-comparisons.jl](../../../test/run-comparisons.jl) | 200 random edits give the definitions and the answers of the check that `giulia set` gives, and no edit goes away while other agents edit the same branch |

@@ -7455,6 +7455,20 @@ the result still holds. For this test, the first edit needed 52 s, and each late
 - **Rejected: a lower limit for the names of one run.** Giulia then stops programs that run today, and some seconds for each request stay.
 - **Shown by:** "a result stays when its run makes types whose names have 256 KB, and with longer names the test runs again" in [GeneralAnswerServerTest.jl](../../test/GeneralAnswerServerTest.jl), in both servers, with names of 261,969 and 278,338 bytes.
 
+## 346. A program that changes itself keeps one table, and an old closure stays in its version
+
+**Built** on a branch ([ProgramChange.gl](../../parser/ProgramChange.gl), [ProgramVersion.gl](../../parser/ProgramVersion.gl), [program-change.md](../package/parser/program-change.md)). **The owner** asked on 2026-12-30: "in a typical case only one version is enough
+on the memory of the program table because it's always possible to switch back using the store, right?" Before, the owner said "Yes" to the rule that an old closure stays completely in its old version, and "I want to keep replacing the program version simple".
+
+- **The process has one table of functions,** and it keeps its address. A change writes the entries that differ, in one moment and between two calls. A change back is a normal change.
+- **A second table comes only for a version that leaves an old closure behind,** because this closure can run at each moment. All that it calls comes from this table.
+- **A version has only its differences** from the version that it was compared with. So its memory grows with the edit: 50 edits of the complete ProjecturEd need about 9 MB.
+- **The machine code and the values of the constants stay in the process,** because the store has the text of a version and not its data.
+- **A change that does not fit is refused** and names the reason: a function that waits with other code, a struct with other fields, a scoped value of another type.
+- **Rejected: an old closure runs the new code** when its variables still fit. The rule would depend on a detail that nobody sees in the text.
+- **Rejected: the lists of all versions stay in memory.** They would need up to 54 MB for each version of the complete ProjecturEd (computed).
+- **Shown by:** [ChangeChecks.gl](../../test/ChangeChecks.gl) and the comparison `program-changes` of [run-comparisons.jl](../../test/run-comparisons.jl).
+
 ## 347. A program with the compiler has a list of what its code read
 
 **Built** on a branch ([BuildReaders.gl](../../server/BuildReaders.gl), [Collect.gl](../../server/Collect.gl)). **The owner** said on 2026-12-30 "I agree, it's way A", to the question how an edit inside of a program finds the code that it changes.
@@ -7466,7 +7480,7 @@ the result still holds. For this test, the first edit needed 52 s, and each late
 - **A build writes the rows of all its answers,** also of one whose record another build wrote. The rows that are there stay.
 - **`collect` keeps the records and the rows of the last build of each file with the compiler.** Without them, a program that runs would find no code to change at its next edit.
 - **A build without the rows says so** in the column `has_readers` of its row in `builds` (a proposal of the assistant). This is a build at another safety level than the process, which writes no record, or a build beside
-  a `collect`. The edit inside of a program, which is not built yet, refuses such a program, and its text says what the person can do: build the program again, at the safety level of the process and without a `collect` at the same time.
+  a `collect`. The edit inside of a program refuses such a program, and its text says what the person can do: build the program again, at the safety level of the process and without a `collect` at the same time.
 - **The table also says which closures a code holds** (a proposal of the assistant; step 2 of [the plan](../../plan/pending/a-program-changes-itself.md#6-the-steps) asks for such a list). A changed closure gets another number in the process, because an old closure stays in its
   old version. So each code that holds the number changes too. In the editor, 8,933 codes hold a closure of another function, and only 393 of them read a question about it, so the reads alone do not find them. There are 24,959 such rows, about 0.4 MB. A closure
   has 3 codes in the median and 40 at most. A build reads the slots of all its codes for these rows: 0.5 s for 161,179 codes, measured in Giulia.

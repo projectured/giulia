@@ -390,3 +390,82 @@ function read_table_code!(new_code::NewCode, number::Int, text::String, faults::
     end
     return make_code_name(number, fill_slot_numbers(code.text, numbers))
 end
+
+# ------------------------------------------------------------------------------------------------------------------- the commands of the comparison
+
+mutable struct ChangeState
+    board::Board
+    cells::Vector{Cell}
+    works::Vector{Task}
+end
+
+# Answer the commands of the comparison `program-changes`. Each command and each answer ends with a byte 4. A task waits all the time.
+function answer_changes()
+    gate = Gate(false)
+    @async hold_with_step(gate)
+    state = ChangeState(Board(Circle(3)), Cell[], Task[])
+    while true
+        command = read_command()
+        if command == ""
+            gate.is_open = true
+            return
+        end
+        write_text(1, combine_texts([answer_change_command(state, command), "\x04"]))
+        yield()
+    end
+end
+
+@noinline function read_command()::String
+    bytes = UInt8[]
+    byte = make_bytes(1)
+    while read_bytes!(0, byte, 1, 1) == 1 && byte[1] != 4
+        push!(bytes, byte[1])
+    end
+    return make_text(bytes)
+end
+
+@noinline function answer_change_command(state::ChangeState, command::String)::String
+    if starts_with(command, "edit\n")
+        try
+            return string(edit_program(get_text_part(command, 6, ncodeunits(command))).version)
+        catch exception
+            return describe_exception(exception)
+        end
+    end
+    words = split_words(command)
+    if words[1] == "first"
+        return string(get_first_version())
+    elseif words[1] == "change"
+        return get_refusal(parse(Int, words[2]))
+    elseif words[1] == "check"
+        return find_wrong_code()
+    elseif words[1] == "draw"
+        return draw_picture()
+    elseif words[1] == "keep"
+        return keep_closure!(state, words)
+    elseif words[1] == "call"
+        return call_cell(state.cells[parse(Int, words[2])])
+    elseif words[1] == "same"
+        return string(have_same_value(state.cells[parse(Int, words[2])], state.cells[parse(Int, words[3])]))
+    elseif words[1] == "show"
+        state.board.shape = make_shapes()[parse(Int, words[2])]::Shape
+        return ""
+    end
+    return string(fetch(schedule(state.works[parse(Int, words[2])])))
+end
+
+@noinline function keep_closure!(state::ChangeState, words::Vector{String})::String
+    title = words[3] == "-" ? "" : words[3]
+    if words[2] == "label"
+        push!(state.cells, make_label_cell(title, parse(Int, words[4])))
+    elseif words[2] == "marks"
+        push!(state.cells, make_mark_cell())
+    elseif words[2] == "board"
+        push!(state.cells, make_board_cell(state.board))
+    elseif words[2] == "outer"
+        push!(state.cells, make_outer_cell(state.cells[parse(Int, words[3])]))
+    else
+        push!(state.works, make_work(title, parse(Int, words[4])))
+    end
+    return ""
+end

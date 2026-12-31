@@ -1,0 +1,81 @@
+# The change of a program that runs to another version
+
+> **Kind:** design · **For:** user, developer · **Status:** current · **Stands on:** [program-edit.md](program-edit.md), [run-code.md](run-code.md), [executable.md](../runtime/executable.md#the-own-store-of-a-program)
+
+`change_program` gives a program that runs the code of another version, without a new start. The program keeps its data, its tasks and its open files:
+
+```julia
+edit = edit_program("function get_color(circle::Circle)\n    return RED\nend")
+change_program(edit.version)                 # the next call of get_color runs the new code
+change_program(412)                          # and back to the version of the build
+```
+
+The number is that of a program of the store: a version that this process made, one that another agent wrote into the branch, or an older one. This document says what changes, what stays, and when the program can not change.
+
+## What the program does after a change
+
+- **Each call after the change runs the new code.** A function that runs at this moment goes on with its old code until its end.
+- **A constant gets its value again** at its first use, when its computation can reach a definition that changed. When the program changes back, the constant has the object from before.
+- **The values stay.** An object that the old version made is an object of the new version too.
+- **A new struct comes with its first use.** A struct that somebody deleted and wrote again is another struct, also with the same text.
+
+## Closures
+
+**A closure whose code changed stays in its own version,** with all that it calls and with the constants of this version. A new version can keep other variables for the same closure, so the old variables and the new code do not fit.
+Each other closure goes on with the version of now. The same holds for a task that did not start yet.
+
+| Case | What a call gives |
+| --- | --- |
+| the closure and what it holds did not change | the code of the version of now |
+| the code of the closure changed | the code of its own version |
+| the closure calls a function that changed | the version of the closure decides, as in the two rows above |
+
+- **To get the new code, make the closure again.** In ProjecturEd, this is a new computation of the cells.
+- **A small function belongs to the code of its caller,** because the compiler copies it. So a closure that calls a small function changes with it.
+- **An old closure gives an exception for a value of a new struct,** when its version has no method for it.
+- **Two closures of one place with other code are not the same** (`===`).
+- **A function as a value** goes on with the version of now, and with its last version when it is deleted.
+
+## When the program can not change
+
+A `ChangeException` has the reason as its `message`. Nothing changed then.
+
+| Reason | What the caller can do |
+| --- | --- |
+| a function that waits on a stack has other code in the new version. The message names the function and the task. | try again when the function returned, for example in the next frame |
+| the program of the number does not have a function that waits. It belongs to another branch. | give the number of a version of this program |
+| a struct has other fields, or other types above it | give the new struct another name, because the process has objects of the old one |
+| a scoped value has another type | give the new constant another name, because `with` can hold a value of the old type |
+| the build has no list of what its code read | build the program again |
+| a hook of new code or of an edit runs | wait for the end of this work |
+
+A function in the main loop of a program always waits. So a program that changes itself keeps its loop small, and calls the functions that people change from there.
+
+## How it works
+
+1. **The preparation.** `edit_program` prepares its version: it finds the changed code and compiles it. For another version, the first change does this work.
+   - A version has only its differences from the version that it was compared with, so a list grows with the edit and not with the program ([ProgramVersion.gl](../../../parser/ProgramVersion.gl)).
+   - The search starts with the answers of the check that are other ones, and goes to their readers in the table [`build_readers`](../server/store.md) ([BuildReaders.gl](../../../server/BuildReaders.gl)).
+2. **The look at the stacks.** The program compares the functions that wait on each stack with the changed code. A function that has another code stops the change.
+3. **The change.** The program writes the entries that differ into its table of functions, between two calls. No other task and no hook runs in this moment ([ProgramChange.gl](../../../parser/ProgramChange.gl)).
+
+- **One table for the version of now.** The table keeps its address, so the change writes only its differences. A version that leaves an old closure behind gets a table of its own, and its functions call each other through it.
+- **The machine code stays in the process.** Two versions with the same code of a function share it, so a change back compiles nothing.
+- **What `run_code` brought** belongs to the version of its time. A change takes it out of the table, and the next use brings it again.
+- **A first call finds the version of its caller,** because the table of the caller goes to the compiler.
+
+**The cost.** In a small program, an edit needs 7 to 80 ms and a change less than 1 ms. The numbers of the complete ProjecturEd are in [the plan](../../../plan/pending/a-program-changes-itself.md#62-the-design-of-step-2).
+
+## Limits of today
+
+- A constant or a closure that only new code brought is another one in each version that the process prepared before this new code.
+- In rare cases, two old closures of one place and one version are not the same with `===`.
+- The process never loses a struct. So a struct that new code brought refuses a later version where it has other fields, also when no object of it is left.
+- A hook that calls a function for the first time while the compiler works gets no clear message, when this function still waits for its machine code.
+
+## The tests
+
+| Test | What it checks |
+| --- | --- |
+| [ChangeChecks.gl](../../../test/ChangeChecks.gl) | each rule of this document, in a program that edits itself and changes itself. [ProgramChangeTest.jl](../../../test/ProgramChangeTest.jl) builds it and runs each check in a process of its own. |
+| `program-changes` of [run-comparisons.jl](../../../test/run-comparisons.jl) | 300 random changes: the picture is that of stock Julia for the text of the version, each old closure gives the value of its version, and the table has the code of the compiler |
