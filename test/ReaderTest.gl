@@ -722,6 +722,13 @@ end
 
 # A statement is in the table of the language
 
+# Only the checker knows whether an index calls a method `getindex` of the program.
+function test_reader_takes_an_index_as_a_statement()
+    return are_read_in_places(["VALUE", "a && VALUE", "a || VALUE", "a && a && VALUE", "@inbounds VALUE", "x = if a\n VALUE\nelse\n a && VALUE\nend", "x = begin a && VALUE end", "f(x -> VALUE)", "f(x -> a && VALUE)", "for i in a\n VALUE\nend", "(VALUE; f(a))"],
+                              ["a[]", "a[1]", "a.b[]", "a[1][2]", "a[1, 2]", "a[end]", "B[]"]) &&
+           are_refused([make_refused_body("[a]\nreturn 1", 2, "nothing uses this value"), make_refused_body("a && [a]\nreturn 1", 2, "nothing uses this value"), make_refused_body("a[1] + 1\nreturn 1", 2, "nothing uses this value")])
+end
+
 function test_reader_refuses_a_bad_statement()
     return are_refused([
         make_refused_body("1 = b\nreturn 1", 2, "only a variable"),
@@ -805,7 +812,7 @@ function test_reader_takes_a_block_behind_an_arrow_with_a_return()
         end
     end
     push!(cases, RefusedText("f(a) = let b = a; b end", 1, "nothing uses this value; write `return` before it"))
-    push!(cases, RefusedText("f(a) = @inbounds begin\n    a[1]\nend", 2, "nothing uses this value; write `return` before it"))
+    push!(cases, RefusedText("f(a) = @inbounds begin\n    a[1] + 1\nend", 2, "nothing uses this value; write `return` before it"))
     return are_refused(cases) && are_read(["f(a) = let b = a\n    return b\nend", "f(a) = @inbounds begin\n    return a[1]\nend", "f(a) = let b = a\n    g(b)\nend"])
 end
 

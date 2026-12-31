@@ -2245,6 +2245,25 @@ function test_checker_names_the_return_of_a_block_without_a_value()
     return find_first_wrong_case(cases) == ""
 end
 
+# An index as a statement needs a method of the program, because nothing uses the element of an array
+function test_checker_takes_an_index_as_a_statement_when_it_calls_a_method()
+    own = combine_texts(["mutable struct Request\n count::Int\nend\nfunction Base.getindex(request::Request)::Int\n request.count += 1\n return request.count\nend\n",
+                         "function Base.getindex(request::Request, step::Int)\n request.count += step\nend\nstruct Page\n request::Request\n sizes::Vector{Int}\nend\n"])
+    unused = "nothing uses this value; write `return` before it, or give it to a variable"
+    cases = CheckCase[]
+    for body in ["page.request[]", "page.request[2]", "page.sizes[1] > 1 && page.request[]", "page.sizes[1] > 1 || page.request[2]", "for request in [page.request]\n  request[]\n end", "read = request -> begin\n  request[]\n end\n read(page.request)"]
+        push!(cases, make_valid_case(combine_texts([own, "function f(page::Page)\n ", body, "\nend"])))
+    end
+    for body in ["value[]", "value[1]", "value[1, 2]", "value isa Request && value[]"]
+        push!(cases, make_valid_case(combine_texts([own, "function f(value)\n ", body, "\nend"])))
+    end
+    for body in ["page.sizes[1]", "true && page.sizes[1]", "Int[]", "Int[1]", "\"ab\"[1]", "(1, 2)[1]"]
+        push!(cases, make_error_case(combine_texts([own, "function f(page::Page)\n ", body, "\nend"]), "f(Page)", 2, unused))
+    end
+    push!(cases, make_error_case(combine_texts([own, "function f(page::Page)\n count = page.request[2]\nend"]), "f(Page)", 2, "getindex(Request, Int) gives no value"))
+    return find_first_wrong_case(cases) == ""
+end
+
 # A call with a value of an open type gives no value when one of its methods can come back without one
 
 function make_two_shapes_text()::String

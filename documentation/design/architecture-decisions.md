@@ -6393,6 +6393,8 @@ end
 
 - **A block of lines** is the block of a `function` and of a `do`. It is also a `begin`, an `if`, a `try` or a `let` directly behind a `=` of a function or a `->`, in parentheses too, in one line too, and with a mark such as `@inbounds` before it.
 - **One expression** is each other value there, also `a ? b : c` and `(a; b)`.
+- **An index in a line of its own** is a statement when it calls a method of the program, as in `request[]`, because it is a call as `read(request)` is. An `items[1]` that calls no method stays an error, so it still names a forgotten `return`. This point
+  is a proposal of the assistant.
 - **A block that is a part of an expression is no block of the function,** so it keeps its last value:
 
 ```julia

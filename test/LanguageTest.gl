@@ -1033,6 +1033,37 @@ function test_language_run_an_assignment_as_the_value_of_a_function()
            get_swapped(1, 2) == (2, 1) && keep(4) == 4 && last == 4 && set(6) == 6 && get_count() == 7 && keep_both(8) == 8 && (last, place.text, place.count) == (8, 8, 6)
 end
 
+mutable struct CountedRead
+    count::Int
+end
+
+function Base.getindex(read::CountedRead)::Int
+    read.count += 1
+    return read.count
+end
+
+function Base.getindex(read::CountedRead, step::Int)
+    read.count += step
+end
+
+# An index that is a statement calls the method of the program.
+function test_language_run_an_index_as_a_statement()
+    read = CountedRead(0)
+    read[]
+    read[10]
+    read.count > 5 && read[]
+    read.count > 50 && read[]
+    read.count > 5 || read[]
+    for value in Any[read, read]
+        value[]
+        value.count > 13 && value[100]
+    end
+    (() -> begin
+        read[]
+    end)()
+    return read.count == 115
+end
+
 function test_language_run_signs_for_a_terminal()
     name = "a"
     text = "\e[7m$name\e[0m\a\b\f\v\'"
