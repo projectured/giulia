@@ -1118,6 +1118,12 @@ function is_shown_name(name::Int)
     return name == NAME_SHOW || name == NAME_PRINT || name == NAME_SHOWERROR
 end
 
+# Whether the values that a method returns go away: an own `show`, `print` or `showerror` without a written result type gives no value. So a call has its result before the check of the method,
+# and the methods of `show` for a tree of objects can call each other. In Julia, no caller reads the value.
+function drops_results(tree::Node)
+    return tree.kind == NODE_FUNCTION && is_shown_name(tree.name) && tree.children[2].kind == NODE_NONE
+end
+
 # Whether the methods that the language has of a function stand in a list beside those of the program, as `write(IOBuffer, String)`. A call of such a function
 # selects one of all these methods, as the call of a function of the program does. `LanguageText.gl` has their text.
 function is_listed_name(name::Int)
