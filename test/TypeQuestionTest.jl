@@ -739,7 +739,7 @@ const PROMOTED_TYPES = ["Int", "Int8", "UInt8", "Float64", "Float32", "Bool", "C
                         "Tuple{Int,Float64}", "Tuple{Int}", "Pair{Symbol,Int}", "Pair{Symbol,Float64}", "Pair{Symbol,Any}", "Pair{String,Int}", "Function", "Exception", "BoundsError", "DataType"]
 
 @testset "promote_type gives the type of the elements for the types of two or more values, as in stock Julia" begin
-    joins = [(first, second) for first in PROMOTED_TYPES for second in PROMOTED_TYPES]
+    joins = Tuple[(first, second) for first in PROMOTED_TYPES for second in PROMOTED_TYPES]
     append!(joins, [(PROMOTED_TYPES[mod1(index, end)], PROMOTED_TYPES[mod1(5index + 2, end)], PROMOTED_TYPES[mod1(7index + 3, end)]) for index in 1:200])
     append!(joins, [(PROMOTED_TYPES[mod1(3index, end)], PROMOTED_TYPES[mod1(5index + 1, end)], PROMOTED_TYPES[mod1(7index, end)], PROMOTED_TYPES[mod1(11index, end)]) for index in 1:50])
     calls = ["promote_type($(join(types, ", ")))" for types in joins]

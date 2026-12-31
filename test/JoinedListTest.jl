@@ -21,7 +21,7 @@ const JOINED_PROGRAM = TEXT_FUNCTIONS * """
     struct Steps <: AbstractVector{Int}
         count::Int
     end
-    function Base.size(steps::Steps)::Tuple{Int}
+    function size(steps::Steps)::Tuple{Int}
         return (steps.count,)
     end
     function Base.getindex(steps::Steps, place::Int)::Int
@@ -58,7 +58,9 @@ function find_joined_differences(groups; is_open, make_text)
     end
     program = JOINED_PROGRAM * join(functions)
     @test find_errors(ask_about(JOINED_LIBRARY * program)) == []
-    found = find_differences(program, ["run_$index" => "ab" for index in eachindex(groups)]; known_text = JOINED_LIBRARY, time_limit = 60.0)
+    # In stock Julia, a program gives its method to the function of `Base`.
+    for_julia = replace(program, "function size(" => "function Base.size(")
+    found = find_differences(compile_program(JOINED_LIBRARY * program), for_julia, ["run_$index" => "ab" for index in eachindex(groups)]; time_limit = 60.0)
     return [(groups[parse(Int, chopprefix(call[1], "run_"))], expected[2], result.text) for (call, expected, result) in found]
 end
 
