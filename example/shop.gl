@@ -1,0 +1,88 @@
+# group shop.gl
+# The prices of a shop in cents, with a discount, the shipping and a receipt. The scripts of this folder edit this program to show how Giulia works.
+
+struct Item
+    name::String
+    price::Int
+    count::Int
+end
+
+function get_total(items::Vector{Item})::Int
+    total = 0
+    for item in items
+        total = total + item.price * item.count
+    end
+    return total
+end
+
+# Ten percent for 100.00 or more.
+function get_discount(total::Int)::Int
+    return total >= 10000 ? div(total, 10) : 0
+end
+
+# The shipping costs 5.00, and nothing for 50.00 or more.
+function get_shipping(total::Int)::Int
+    return total >= 5000 ? 0 : 500
+end
+
+function get_price(items::Vector{Item})::Int
+    total = get_total(items)
+    return total - get_discount(total) + get_shipping(total)
+end
+
+function write_amount(cents::Int)::String
+    rest = rem(cents, 100)
+    return "$(div(cents, 100)).$(rest < 10 ? "0" : "")$rest"
+end
+
+function write_receipt(items::Vector{Item})::String
+    text = ""
+    for item in items
+        text = "$text$(item.count) x $(item.name): $(write_amount(item.price * item.count))\n"
+    end
+    return "$(text)to pay: $(write_amount(get_price(items)))"
+end
+
+function make_small_cart()
+    return [Item("pen", 200, 3), Item("book", 1000, 1)]
+end
+
+function make_large_cart()
+    return [Item("lamp", 4500, 2), Item("chair", 6000, 1)]
+end
+
+function test_total()
+    return get_total(make_small_cart()) == 1600
+end
+
+function test_total_of_empty_cart()
+    return get_total(Item[]) == 0
+end
+
+function test_discount_starts_at_100()
+    return get_discount(9999) == 0 && get_discount(10000) == 1000
+end
+
+function test_shipping_is_free_from_50()
+    return get_shipping(4999) == 500 && get_shipping(5000) == 0
+end
+
+function test_price_with_shipping()
+    return get_price(make_small_cart()) == 2100
+end
+
+function test_price_with_discount()
+    return get_price(make_large_cart()) == 13500
+end
+
+function test_amount_has_two_digits()
+    return write_amount(1205) == "12.05"
+end
+
+function test_receipt()
+    return write_receipt(make_small_cart()) == "3 x pen: 6.00\n1 x book: 10.00\nto pay: 21.00"
+end
+
+function main()
+    println(write_receipt(make_small_cart()))
+end
