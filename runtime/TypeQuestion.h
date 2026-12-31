@@ -1,4 +1,4 @@
-// What a program asks about a type that only the run knows: `nameof(T)`, `supertype(T)`, `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`,
+// What a program asks about a type that only the run knows: `nameof(T)`, `supertype(T)`, `promote_type(S, T)`, `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`,
 // `ismutabletype(T)`, `isbitstype(T)` and `value isa T`. And the arrays of types that `subtypes(T)` and `list_argument_types(f, place)` give. `Machine.c` holds this file, and `compiler/TypeQuestion.gl` has the same answers for a type that the compiler knows. The functions read the
 // description of the type. They mark each type that they read, so a kept result of a test goes when the type gets another description.
 
@@ -6,7 +6,7 @@
 enum TypeQuestion { TYPE_QUESTION_NAME = 1, TYPE_QUESTION_FUNCTION_NAME, TYPE_QUESTION_SUPERTYPE, TYPE_QUESTION_BELOW, TYPE_QUESTION_ABSTRACT, TYPE_QUESTION_CONCRETE,
                     TYPE_QUESTION_STRUCT, TYPE_QUESTION_MUTABLE, TYPE_QUESTION_VALUE, TYPE_QUESTION_BITS, TYPE_QUESTION_DATA_TYPE, TYPE_QUESTION_HOLDS,
                     TYPE_QUESTION_WITHOUT_BRACES, TYPE_QUESTION_NUMBER, TYPE_QUESTION_NEEDED, TYPE_QUESTION_OF_VALUE, TYPE_QUESTION_SELECTED, TYPE_QUESTION_SAME,
-                    TYPE_QUESTION_SAME_OF_VALUES, TYPE_QUESTION_VECTOR, TYPE_QUESTION_BRACES };
+                    TYPE_QUESTION_SAME_OF_VALUES, TYPE_QUESTION_VECTOR, TYPE_QUESTION_BRACES, TYPE_QUESTION_PROMOTED };
 
 // The list behind the places of a description: a count, and then the types above the type, the members of a union, or the types of the parts of a `Tuple` that repeats one.
 static const int64_t *get_type_list(const TypeDescription *description) { return description->places + description->place_count; }
@@ -234,7 +234,9 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
     if (question == TYPE_QUESTION_SELECTED) return (int64_t)complete_selected_types(table, (const int64_t *)asked, (const char *const *)other);
     const TypeDescription *description = (const TypeDescription *)asked;
     const JuliaPart *part = find_julia_part(description);
-    int64_t other_type = other && question != TYPE_QUESTION_HOLDS && question != TYPE_QUESTION_BRACES ? find_julia_part((const TypeDescription *)other)->type : 0;
+    // The questions whose `other` is no description read it in their own case.
+    bool has_other_type = other && question != TYPE_QUESTION_HOLDS && question != TYPE_QUESTION_BRACES && question != TYPE_QUESTION_PROMOTED;
+    int64_t other_type = has_other_type ? find_julia_part((const TypeDescription *)other)->type : 0;
     mark_type(table, part->type);
     switch ((enum TypeQuestion)question) {
     case TYPE_QUESTION_NAME: return find_type_name(table, part->type);
@@ -260,6 +262,11 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
     case TYPE_QUESTION_VECTOR: return find_vector_type(table, part->type);
     case TYPE_QUESTION_BRACES: return fill_braces(table, part->type, (const Array *)other);
     case TYPE_QUESTION_SAME: return is_same_type(table, part->type, other_type);
+    case TYPE_QUESTION_PROMOTED: {
+        // The address of the other type, and the types of `PromotedType.h`.
+        const char *const *list = (const char *const *)other;
+        return (int64_t)table[promote_types(table, part->type, find_julia_part((const TypeDescription *)list[0])->type, (const int64_t *)list[1])];
+    }
     case TYPE_QUESTION_NEEDED: return (int64_t)table[find_type_without_nothing(table, part->type)];
     default: fail("the code asks an unknown question about a type");
     }

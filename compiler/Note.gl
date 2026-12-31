@@ -204,7 +204,7 @@ function read_spellings!(reader::NoteReader, node::Node)
         return
     elseif kind == NODE_BREAK
         return                               # its count is not in the text
-    elseif kind == NODE_CALL || kind == NODE_ASSIGNMENT || kind == NODE_FOR || kind == NODE_FUNCTION || kind == NODE_CLOSURE
+    elseif kind == NODE_CALL || kind == NODE_LIST_CALL || kind == NODE_ASSIGNMENT || kind == NODE_FOR || kind == NODE_FUNCTION || kind == NODE_CLOSURE
         form = get_form(reader, node)
         if form != ""
             push!(reader.notes, Note(node.number, NOTE_FORM, form))
@@ -237,6 +237,8 @@ function get_form(reader::NoteReader, node::Node)
     kind = node.kind
     if reader.is_in_macro_code && (kind == NODE_FUNCTION && is_written_function(node) || kind == NODE_CLOSURE && !is_loop_closure(node))
         return get_function_form(reader, node)
+    elseif is_joined_text(reader, node)
+        return ";"
     elseif kind == NODE_CALL && length(node.children) == 2
         return get_operation_form(reader, node)
     elseif kind == NODE_ASSIGNMENT && is_update(node) || kind == NODE_FUNCTION && is_written_function(node) && has_short_text(reader, node) && has_short_statement(node.children[3])
@@ -245,6 +247,11 @@ function get_form(reader::NoteReader, node::Node)
         return get_loop_form(reader, node)
     end
     return ""
+end
+
+# Whether the text of a call is `[a; b]` or `T[a; b]`. The text of `vcat(a, b)` ends with a `)`.
+function is_joined_text(reader::NoteReader, node::Node)
+    return (node.kind == NODE_CALL || node.kind == NODE_LIST_CALL) && (node.name == NAME_JOIN_LISTS || node.name == NAME_JOIN_TYPED_LISTS) && get_byte(reader.text, node.last) == 93
 end
 
 # Whether the parser made a closure from the value of a loop such as `f(x) for x in items`. The value is then its whole text.

@@ -1,5 +1,5 @@
 # The questions about types: `nameof(T)`, `nameof(f)`, `supertype(T)`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`, `ismutabletype(T)`,
-# `isbitstype(T)`, `S <: T`, and `value isa T` with a type that only the run knows. Each answer is the one of Julia. Only Giulia has `get_type_without_braces(T)`, which gives
+# `isbitstype(T)`, `promote_type(S, T)`, `S <: T`, and `value isa T` with a type that only the run knows. Each answer is the one of Julia. Only Giulia has `get_type_without_braces(T)`, which gives
 # `Box` for `Box{Int}`.
 #
 # The compiler has the answer about a type that it knows: one in the text, or `typeof` of a value with an exact type. For each other type, the run process reads the
@@ -21,7 +21,9 @@
 function find_type_question_type!(checker::FunctionChecker, node::Node)
     requires(asks_type(node.name))
     program = checker.program
-    if tests_kind_of_type(node.name) && node.children[1].kind == NODE_NAME && is_union_type(program.names, node.children[1].name)
+    if node.name == NAME_PROMOTE_TYPE
+        return find_promotion_type!(checker, node)
+    elseif tests_kind_of_type(node.name) && node.children[1].kind == NODE_NAME && is_union_type(program.names, node.children[1].name)
         # A union is no value, but a type parameter can be one, as in `isconcretetype(T)`.
         if !check_subtype_side!(checker, node, node.children[1])
             return 0
@@ -89,6 +91,37 @@ function find_open_question_type!(checker::FunctionChecker, node::Node)
     return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, node.name, types)))
 end
 
+# The type of `promote_type(S, T)`, which takes one type or more. The answer is the type of the elements of `[a, b]` for values of these types (`compiler/ArrayType.gl`), so it can be a union.
+# A value that can be a type and another thing goes to a method of the language (`QUESTION_METHODS`), which has at most `PROMOTED_COUNT` values.
+const PROMOTED_COUNT = 4
+
+function find_promotion_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    is_good = true
+    is_open = false
+    for side in node.children
+        is_good = check_subtype_side!(checker, node, side) && is_good
+        is_open = is_open || is_good && needs_type_test(program, side)
+    end
+    if !is_good
+        return 0
+    elseif is_open && length(node.children) > PROMOTED_COUNT
+        add_check_error!(checker, node, "`promote_type` of a value that can be another thing than a type takes at most 4 values; write a call in a call, as in `promote_type(promote_type(a, b), c)`")
+        return 0
+    elseif is_open
+        types = Int[]
+        for side in node.children
+            push!(types, NAME_ANY)
+        end
+        return find_method_result_type!(checker, node, make_selection_slot(program.names, LANGUAGE_SLOT_START, get_slot!(program.names, node.name, types)))
+    end
+    type = get_question_type(program, node)
+    if type != 0
+        return get_type_of_type(program, type)
+    end
+    return NAME_TYPE_TYPE
+end
+
 # The answer of `get_type_without_braces`: the name of a type, and `Tuple` or `NamedTuple` for the type of a tuple.
 function find_type_without_braces(names::TextTable, type::Int)
     if is_named_tuple_type(names, type)
@@ -122,7 +155,7 @@ function check_subtype_side!(checker::FunctionChecker, node::Node, side::Node)
         return find_type!(checker, side.name, side) != 0
     end
     type = find_value_type!(checker, side)
-    if (node.name == NAME_SUBTYPE || node.name == NAME_SUBTYPES) && type != 0 && can_be_type(program, type)
+    if (node.name == NAME_SUBTYPE || node.name == NAME_SUBTYPES || node.name == NAME_PROMOTE_TYPE) && type != 0 && can_be_type(program, type)
         return true
     end
     return check_type_value!(checker, node, side, type)
@@ -295,7 +328,7 @@ end
 
 # ------------------------------------------------------------------------------------------------------- the answers of the compiler
 
-# The type that a question asks about: that in the text, or that of the value in a `typeof`. It is 0 when only the run knows it, and for a type with a type parameter: in the own
+# The type that a question asks about: that in the text, that of the value in a `typeof`, or that of a `promote_type` whose types the compiler knows. It is 0 when only the run knows it, and for a type with a type parameter: in the own
 # check of a method each exact code knows the type, and in a general code only the run does.
 function get_question_type(program::Program, asked::Node)
     if is_named_type(asked) && !names_unknown_type(program.names, asked.name)
@@ -303,8 +336,26 @@ function get_question_type(program::Program, asked::Node)
     elseif asked.kind == NODE_CALL && asked.name == NAME_TYPEOF && length(asked.children) == 1 && asked.children[1].type != 0 &&
            is_exact_type(program, asked.children[1].type)
         return asked.children[1].type
+    elseif asked.kind == NODE_CALL && asked.name == NAME_PROMOTE_TYPE
+        return find_promoted_type(program, asked)
     end
     return 0
+end
+
+# The type that a `promote_type` gives, or 0 when only the run knows one of its types. It is also 0 for two ranges and two tuples with the same names: the run stops there, as for `[a, b]`.
+function find_promoted_type(program::Program, node::Node)::Int
+    types = Int[]
+    for side in node.children
+        push!(types, get_question_type(program, side))
+    end
+    if has_number(types, 0)
+        return 0
+    end
+    element = find_element_type(program, types, false)
+    if element == NO_ELEMENT_TYPE
+        return 0
+    end
+    return element
 end
 
 # What the compiler knows about a question whose answer is a `Bool`.
@@ -323,7 +374,9 @@ end
 function needs_type_of_question(checker::FunctionChecker, node::Node)
     program = checker.program
     asked = node.children[1]
-    if node.name == NAME_NAMEOF && is_subtype(program, asked.type, NAME_FUNCTION_TYPE)
+    if node.name == NAME_PROMOTE_TYPE
+        return get_question_type(program, node) == 0
+    elseif node.name == NAME_NAMEOF && is_subtype(program, asked.type, NAME_FUNCTION_TYPE)
         return asked.type == NAME_FUNCTION_TYPE
     elseif node.name == NAME_NAMEOF || node.name == NAME_SUPERTYPE || node.name == NAME_GET_TYPE_WITHOUT_BRACES
         return get_question_type(program, asked) == 0
@@ -474,11 +527,14 @@ const TYPE_QUESTION_SAME = 18                # whether a type is the type `other
 const TYPE_QUESTION_SAME_OF_VALUES = 19      # whether two values of open types have one type
 const TYPE_QUESTION_VECTOR = 20              # the number of `Vector{T}` for the type `T`
 const TYPE_QUESTION_BRACES = 21              # the type `Box{V}` for the type `Box` and the array `other` with the values in the braces
+const TYPE_QUESTION_PROMOTED = 22            # the type of the elements for a type and another one: `other` is a list with the address of the other type, and that of `write_array_types!`
 
 function write_type_question_call!(writer::LlvmWriter, node::Node)::String
     requires(asks_type(node.name))
     if tests_kind_of_type(node.name)
         return write_type_bool!(writer, node)
+    elseif node.name == NAME_PROMOTE_TYPE
+        return write_promotion!(writer, node)
     end
     program = writer.checker.program
     asked = node.children[1]
@@ -506,6 +562,28 @@ function write_type_question_call!(writer::LlvmWriter, node::Node)::String
     end
     supertype = write_type_answer!(writer, node, TYPE_QUESTION_SUPERTYPE, value, write_type_value!(writer, NAME_ANY))
     return add_value!(writer, ["inttoptr i64 ", supertype, " to ptr"])
+end
+
+# `promote_type(S, T)`. The run process joins the types from the first one to the last one, as the compiler does.
+function write_promotion!(writer::LlvmWriter, node::Node)::String
+    type = get_question_type(writer.checker.program, node)
+    if type != 0
+        write_unread_side!(writer, node)
+        return write_type_value!(writer, type)
+    end
+    sides = String[]
+    for side in node.children
+        push!(sides, write_side!(writer, side))
+    end
+    promoted = sides[1]
+    for index in 2:length(sides)
+        list = make_memory!(writer, "[2 x ptr]")
+        add_line!(writer, ["store ptr ", sides[index], ", ptr ", list])
+        types = add_value!(writer, ["getelementptr ptr, ptr ", list, ", i64 1"])
+        add_line!(writer, ["store ptr ", write_array_types!(writer, true), ", ptr ", types])
+        promoted = add_value!(writer, ["inttoptr i64 ", write_type_answer!(writer, node, TYPE_QUESTION_PROMOTED, promoted, list), " to ptr"])
+    end
+    return write_open_type_value!(writer, node, promoted)
 end
 
 # `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`, `ismutabletype(T)` or `isbitstype(T)`.
@@ -632,6 +710,10 @@ end
 function write_unread_side!(writer::LlvmWriter, asked::Node)
     if get_question_type(writer.checker.program, asked) == 0
         write_value!(writer, asked)
+    elseif asked.kind == NODE_CALL && asked.name == NAME_PROMOTE_TYPE
+        for side in asked.children
+            write_unread_side!(writer, side)
+        end
     elseif asked.kind == NODE_CALL
         write_value!(writer, asked.children[1])
     end

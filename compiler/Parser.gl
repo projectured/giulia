@@ -2115,6 +2115,7 @@ function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int, is_beh
             value = finish_part!(parser, start, value)
         end
         push!(values, value)
+        is_line_end = get_token(parser).kind == TOKEN_NEW_LINE
         if value.kind == NODE_OTHER && is_sign(start, NAME_AT) && !parser.has_fault
             # The rest of the list can be a part of the wrong macro call. The place goes to the end of the list.
             skip_bracket!(parser)
@@ -2142,6 +2143,9 @@ function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int, is_beh
             parser.parentheses = 1
             take_token!(parser)
             skip_new_lines!(parser)
+        elseif length(values) == 1 && end_name == NAME_RIGHT_BRACKET && !parser.has_fault && ends_joined_part(parser, is_line_end)
+            values[1] = parse_joined_parts!(parser, values[1])
+            is_list = is_sign(get_token(parser), end_name)
         else
             is_list = is_sign(get_token(parser), end_name)
         end
@@ -2156,6 +2160,48 @@ function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int, is_beh
     parser.is_in_macro_line = was_in_macro_line
     parser.parentheses = parentheses
     return is_list
+end
+
+# Whether a `;` or a new line stands behind a value in `[…]`, and not only the end of the list. Such a list joins its parts. The new lines are taken already.
+function ends_joined_part(parser::Parser, is_line_end::Bool)
+    token = get_token(parser)
+    return is_sign(token, NAME_SEMICOLON) || is_line_end && !is_sign(token, NAME_RIGHT_BRACKET) && !is_sign(token, NAME_COMMA)
+end
+
+# The parts of `[a; b]` as a `NODE_LIST`, from the end of the first one up to the `]`. As in Julia, a new line divides two parts like a `;`, and a `;` can stand behind the last part.
+function parse_joined_parts!(parser::Parser, first::Node)::Node
+    parts = [first]
+    is_open = true
+    while is_open
+        if is_sign(get_token(parser), NAME_SEMICOLON)
+            take_token!(parser)
+            skip_new_lines!(parser)
+        end
+        start = get_token(parser)
+        is_open = !is_sign(start, NAME_RIGHT_BRACKET) && !is_sign(start, NAME_SEMICOLON)
+        if is_open
+            part = finish_part!(parser, start, parse_expression!(parser, false))
+            is_line_end = get_token(parser).kind == TOKEN_NEW_LINE
+            skip_new_lines!(parser)
+            push!(parts, refuse_enclosed_assignment(parser, part))
+            is_open = !parser.has_fault && ends_joined_part(parser, is_line_end)
+        end
+    end
+    return make_inner_statement(first, NODE_LIST, parts)
+end
+
+# Whether the values between brackets are the parts of `[a; b]`.
+function is_joined_list(values::Vector{Node})
+    return length(values) == 1 && values[1].kind == NODE_LIST
+end
+
+# The call of a function of the library that the parser makes from `[a; b]` or from `T[a; b]`, as Julia does.
+function finish_joined_list(parser::Parser, start::Token, name::Int, parts::Vector{Node})::Node
+    kind = NODE_CALL
+    if has_kind(parts, NODE_SPLAT)
+        kind = NODE_LIST_CALL
+    end
+    return finish_node(parser, start, kind, name, parts)
 end
 
 const SPLAT_RULE_FORM = "`...` can not stand behind the element of a list from a rule; write a second `for`, as in `[x for items in lists for x in items]`"
@@ -2323,6 +2369,8 @@ function parse_index!(parser::Parser, start::Token, object::Node)::Node
         return finish_node(parser, start, NODE_EMPTY_ARRAY, 0, [object])
     elseif is_list && length(values) == 1 && is_list_loop(values[1]) && (object.kind == NODE_NAME || object.kind == NODE_PARAMETERS)
         return finish_node(parser, start, NODE_LIST_RULE, 0, [object, values[1]])
+    elseif is_list && is_joined_list(values)
+        return finish_joined_list(parser, start, NAME_JOIN_TYPED_LISTS, join_nodes([object], values[1].children))
     elseif is_list && length(values) == 1 && is_list_loop(values[1])
         return finish_other(parser, start, "only a type can stand before the `[` of a list from a rule, as in `Int[x + 1 for x in items]`")
     elseif is_list
@@ -2715,6 +2763,8 @@ function parse_sign_value!(parser::Parser)::Node
             return finish_other(parser, start, "write the type of the elements before `[]`, as `Int[]`")
         elseif is_list_loop(values[1])
             return finish_node(parser, start, NODE_LIST_RULE, 0, [make_node(NODE_NONE, 0, Node[]), values[1]])
+        elseif is_joined_list(values)
+            return finish_joined_list(parser, start, NAME_JOIN_LISTS, values[1].children)
         end
         return finish_node(parser, start, NODE_ARRAY, 0, values)
     elseif start.name == NAME_LEFT_BRACE
