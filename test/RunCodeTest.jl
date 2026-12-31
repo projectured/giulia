@@ -267,6 +267,8 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     "print(count)", "sleep(count) + 1", "length + 1", "begin\n    print(name)\n    length\nend", "(; length)", "((x; size) -> x + size)(1; size = length)", "((x; size = length) -> x + size)(1)", "((x, y = count; size = y + count) -> x + size)(1)", "((x; count = 2, size = count) -> x + size)(1) + count", "\"\$length\"", "sum_with(sleep, 3)", "sum_with(x -> sleep(x) + length, 3)",
     "tools.double(rho)", "tools.greet(name)", "begin\n    length = 7\n    length + 1\nend",
     "0x1f + byte", "1 < 0x02 < count", "begin\n    total = 0\n    for i in 1:2:9\n        total += i\n    end\n    total\nend", "\"\$(\"a\")b\$count\"",
+    # A type that only a value holds, so the file does not have the list of its constructors.
+    "typeof(Any[point][1])(3, 4)", "typeof(mixed[1])(2.0)", "typeof(Any[deep.value][1])(Point{Float64}(1.0, 2.0)).value.x", "begin\n    kind = Any[Hidden][1]\n    kind{Int}(3).value\nend",
     # A value that nothing uses.
     "begin\n    count\n    count + 1\n    name\nend", "begin\n    count > 1 && count < 4\n    flag && name\n    if flag\n        count\n    else\n        name\n    end\n    for i in 1:1\n    end\nend", "begin\n    (count, name)\n    double(3)\n    rho * 2\nend",
     # A condition, a block and an assignment as a value, and new variables.
