@@ -58,6 +58,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `operator_precedence` | a `Symbol`: 1 to 17 for an operator between two values, from `=` to `.`, and 0 for each other name |
 | [library/version.gl](../../../library/library/version.gl) | `VersionNumber` | [the version of a program or of a package](#the-versions) from one, two or three numbers, from three numbers and the parts of a pre-release and of a build, from a tuple with these values, or from a text |
 | | `==`, `isless`, `<`, `cmp`, `hash`, `print`, `show`, `typemin`, `typemax` | a version, with the fields `major`, `minor`, `patch`, `prerelease` and `build` |
+| [library/method.gl](../../../library/library/method.gl) | `which` | a function and the types of the arguments of a call, as `which(f, Tuple{Int})`: [the method that the call selects](../compiler/language.md#the-questions-about-the-methods-of-a-function), as a `Method` |
 | [library/number.gl](../../../library/library/number.gl) | `max`, `min` | two values of any types, in the order of `isless`, or three values of the type `Int` or of the type `Float64` |
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64`; `clamp` also a `Float64` between two numbers of the type `Int`, and `mod` also one of each type |
 | | `floor`, `ceil` | `Float64` |
