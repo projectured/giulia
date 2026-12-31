@@ -3239,7 +3239,7 @@ new type too, without a rule of its own. Only these parts know the difference:
 | `zip-values`, `Iterators.product` | | Giulia bootstrap | not green yet |
 | `iterators-for-the-parser` | | Giulia update struct | not green yet |
 | `questions-on-joined-4`, faults 460 and 462 | 50195a0a4 | Giulia operation functions | not green yet |
-| `read-a-character`: `read(io, Char)` | | Giulia text and number | its tests wait |
+| `read-a-character`: `read(io, Char)`, `peek(io, Char)` | f30a4d960 | Giulia text and number | merged as text; the next save of the library here writes its methods |
 | `random-number-of-a-type`: `rand(T)` | 5c82bcb8d | Giulia text and number | its tests wait |
 | `comparisons-of-the-night`: the comparisons `patterns` and `orders` (fault 457) | db435dd8e | Giulia CI | merged; only tests and one document |
 | fault 459 | | Giulia CI | not green yet |
