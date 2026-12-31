@@ -118,6 +118,7 @@ server/WaitingCalls.gl
 server/ProgramOutput.gl
 server/AnswerList.gl
 server/TestRun.gl
+server/PatternCheck.gl
 server/ShowAnswer.gl
 server/VersionAnswer.gl
 server/EditAnswer.gl

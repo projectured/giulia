@@ -1,0 +1,121 @@
+# The report of a wrong pattern: an edit names each definition that has it, the store keeps the outcome, and `giulia build` refuses a program that can reach it.
+
+# The two functions that a program with patterns takes from the library, for texts that they know.
+const PATTERN_READER = """
+    struct Regex
+        pattern::String
+        flags::String
+    end
+
+    function Base.r_str(pattern::String, flags::String)::Regex
+        if pattern == "[a-z"
+            error("PCRE compilation error: missing terminating ] for character class at offset 4")
+        elseif pattern == "loop"
+            count = 0
+            while count >= 0
+                count = count + 1
+                if count > 1000
+                    count = 1
+                end
+            end
+        end
+        return Regex(pattern, flags)
+    end
+    """
+
+const PATTERN_USE = """
+    function read_name(text::String)
+        return text == r"[a-z]+"i.pattern
+    end
+
+    function read_part(text::String)
+        return text == r"[a-z]+"i.pattern || text == r"\\d+".pattern
+    end
+
+    function test_name()
+        return read_name("[a-z]+") && read_part("\\\\d+")
+    end
+
+    function main()
+        println(read_name("a"))
+    end
+    """
+
+const WRONG_NAME = "function read_name(text::String)\n    return text == r\"[a-z\".pattern\nend"
+const GOOD_NAME = "function read_name(text::String)\n    return text == r\"[a-z]+\".pattern\nend"
+const WRONG_NAME_REPORT = "{\"slot\": \"read_name(String)\", \"message\": \"the pattern r\\\"[a-z\\\" is wrong: missing terminating ] for character class at offset 4\"}"
+
+function start_patterns()::TestServer
+    server = make_test_server()
+    answer = change_good(server, "main", "set", String[], combine_texts([PATTERN_READER, "\n", PATTERN_USE]))
+    check_parts(answer, ["\"passed\": 1", "\"ran_count\": 1"])
+    check_no_wrong_pattern(answer)
+    return server
+end
+
+function check_no_wrong_pattern(answer::String)::Bool
+    if has_text_part(answer, "wrong_patterns")
+        error(answer)
+    end
+    return true
+end
+
+function test_edit_reports_wrong_pattern()
+    declares(outside_effect)
+    server = start_patterns()
+    list = combine_texts(["\"wrong_patterns\": [", WRONG_NAME_REPORT, "]"])
+    # The function is right for the compiler, and the pattern is no test: the count of the tests does not have it.
+    answer = set_main(server, WRONG_NAME)
+    check_parts(answer, ["\"errors\": []", list, "\"outcome\": \"stopped\"", "\"ran_count\": 1"])
+    # The outcome stays in the store, and a later edit of another function still shows the pattern.
+    check_parts(set_main(server, "function count_all()\n    return 1\nend"), [list, "\"ran_count\": 0"])
+    # A second definition with the same pattern.
+    check_parts(set_main(server, "function read_other(text::String)\n    return text == r\"[a-z\".pattern\nend"),
+                [combine_texts(["\"wrong_patterns\": [", WRONG_NAME_REPORT, ", {\"slot\": \"read_other(String)\", \"message\": \"the pattern r\\\"[a-z\\\" is wrong: "])])
+    change_main(server, "delete", ["read_other(String)"], "")
+    check_no_wrong_pattern(set_main(server, GOOD_NAME))
+    # A pattern that only another branch has is no pattern of this one.
+    ask_server(server, ["branch", "other", "main"])
+    check_parts(change_branch(server, "other", "set", String[], WRONG_NAME).text, [list])
+    check_no_wrong_pattern(ask_server(server, ["test", "main"]))
+    check_parts(ask_server(server, ["test", "other"]), [list])
+    end_test_server(server)
+    return true
+end
+
+# The function that reads the pattern does not end, so the time limit of a test ends it.
+function test_edit_reports_pattern_without_end()
+    declares(outside_effect)
+    server = start_patterns()
+    check_parts(set_main(server, "function read_name(text::String)\n    return text == r\"loop\".pattern\nend"),
+                ["\"wrong_patterns\": [{\"slot\": \"read_name(String)\", \"message\": \"the pattern r\\\"loop\\\" can not be read: time_over\"}]"])
+    end_test_server(server)
+    return true
+end
+
+function test_build_refuses_wrong_pattern()
+    declares(outside_effect)
+    server = start_patterns()
+    words = ["build", "main", "main()", combine_texts([server.folder, "/names"])]
+    set_main(server, WRONG_NAME)
+    check_refusal(send_request(server, words, ""), "main() reaches a wrong pattern\\nread_name(String): the pattern r\\\"[a-z\\\" is wrong: missing terminating ] for character class at offset 4")
+    # `main` does not reach the function with the wrong pattern now.
+    set_main(server, "function main()\n    println(read_part(\"a\"))\nend")
+    ask_good(server, words, "")
+    end_test_server(server)
+    return true
+end
+
+# A report about a run names the literal, and not the constant that the compiler makes for it.
+function test_report_names_literal()
+    declares(outside_effect)
+    server = start_patterns()
+    set_main(server, WRONG_NAME)
+    answer = ask_server(server, ["explain", "main", "test_name()"])
+    check_parts(answer, ["{\"method\": \"r\\\"[a-z\\\"\"", "\"PCRE compilation error: missing terminating ] for character class at offset 4\""])
+    if has_text_part(answer, "literal.")
+        error(answer)
+    end
+    end_test_server(server)
+    return true
+end

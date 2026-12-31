@@ -939,6 +939,8 @@ end
 - **Two literals with the same text and the same flags are one value,** so `r"a" === r"a"` is `true`. In Julia it is `false`, and `==` gives `true` in both.
 - **The literal calls `Base.r_str` or `Base.s_str`,** as a command calls `Base.cmd_gen`. The library has both. No other code can call them.
 - **The flags are the letters of `Regex(text, flags)`:** `i`, `m`, `s` and `x`. The text of a change has no flags.
+- **A wrong pattern is known at the edit.** Only the library can say that `r"[a-z"` is wrong, so a process of the tests reads each new pattern one time ([PatternCheck.gl](../../../server/PatternCheck.gl)). The answer of the edit has
+  the literal in [`wrong_patterns`](../../guide/command-reference.md#faults-and-warnings), and `giulia build` refuses the program. In Julia, the macro `@r_str` throws the same reason when it reads the file.
 - **A literal has one line.** Two forms of Julia are not in the language: a pattern between `"""` and one with a new line in it. Write `\n` for a new line.
 - **The other texts with a name before them,** such as `raw"…"` and `b"…"`, are not in the language.
 

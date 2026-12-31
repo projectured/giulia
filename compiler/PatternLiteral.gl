@@ -7,6 +7,10 @@
 # computed constant without a definition: the program computes it at the first use, one time in each process. The slot `value literal.72225b…()` has the bytes of the literal as
 # its digits, so it says the whole computation, and two equal literals are one constant.
 const LITERAL_NAME_START = "literal."
+const LITERAL_SLOT_START = "value literal."
+const PATTERN_SLOT_START = "value literal.72"          # the slot of a pattern: 72 is the `r` before its text
+const PATTERN_CHECK_START = "literal.check."           # the name of the constant that says whether the library can read a pattern
+const PATTERN_CHECK_SLOT_START = "value literal.check."
 
 const PATTERN_FORM = "write a pattern in one line between two `\"`, as `r\"[a-z]+\"i`, with `\\\"` for a `\"` in it"
 const PATTERN_FLAGS_FORM = "the flags of a pattern are letters behind the text, as in `r\"[a-z]+\"i`"
@@ -116,6 +120,9 @@ end
 function read_literal_name(name::String)::String
     bytes = UInt8[]
     first = ncodeunits(LITERAL_NAME_START) + 1
+    if starts_with(name, PATTERN_CHECK_START)
+        first = ncodeunits(PATTERN_CHECK_START) + 1
+    end
     for place in first:2:(ncodeunits(name) - 1)
         append_byte!(bytes, 16 * read_hexadecimal_digit(get_byte(name, place)) + read_hexadecimal_digit(get_byte(name, place + 1)))
     end
@@ -127,6 +134,32 @@ function read_hexadecimal_digit(byte::Int)::Int
         return byte - 87
     end
     return byte - 48
+end
+
+# The slot of the check of a pattern, from the slot of its value. The check is a constant whose value is `true`, and its computation stops with the reason when the library can
+# not read the pattern. No function uses it: the server runs it as a test, so a person sees a wrong pattern at the edit and not at its first use.
+function get_pattern_check(names::TextTable, slot::Int)::Int
+    requires(has_slot_start(names, slot, PATTERN_SLOT_START))
+    text = get_text(names, slot)
+    first = ncodeunits(CONSTANT_SLOT_START) + ncodeunits(LITERAL_NAME_START) + 1
+    return get_number!(names, combine_texts([PATTERN_CHECK_SLOT_START, get_text_part(text, first, ncodeunits(text))]))
+end
+
+function is_pattern_check(names::TextTable, slot::Int)
+    return has_slot_start(names, slot, PATTERN_CHECK_SLOT_START)
+end
+
+# The slot of the value of a pattern, from the slot of its check.
+function get_checked_pattern(names::TextTable, check::Int)::Int
+    requires(is_pattern_check(names, check))
+    text = get_text(names, check)
+    return get_number!(names, combine_texts([CONSTANT_SLOT_START, LITERAL_NAME_START, get_text_part(text, ncodeunits(PATTERN_CHECK_SLOT_START) + 1, ncodeunits(text))]))
+end
+
+# The literal of a slot such as `value literal.72225b…()`.
+function get_slot_literal(names::TextTable, slot::Int)::String
+    text = get_text(names, slot)
+    return read_literal_name(get_text_part(text, ncodeunits(CONSTANT_SLOT_START) + 1, ncodeunits(text) - ncodeunits("()")))
 end
 
 # The call that computes the value of a literal.
@@ -141,7 +174,11 @@ end
 
 # The method of the constant of a literal, as `make_value_tree` gives it for a constant with a definition.
 function make_literal_tree(names::TextTable, name::Int)::Node
-    value = make_literal_call(names, read_literal_name(get_text(names, name)))
+    text = get_text(names, name)
+    value = make_literal_call(names, read_literal_name(text))
+    if starts_with(text, PATTERN_CHECK_START)
+        value = make_node(NODE_CALL, NAME_NOT_IDENTICAL, [value, make_node(NODE_NAME, NAME_NOTHING, Node[])])
+    end
     return make_node(NODE_FUNCTION, name, make_constant_parts(names, value, make_node(NODE_NONE, 0, Node[])))
 end
 

@@ -118,6 +118,7 @@ server/WaitingCalls.gl
 server/ProgramOutput.gl
 server/AnswerList.gl
 server/TestRun.gl
+server/PatternCheck.gl
 server/ShowAnswer.gl
 server/VersionAnswer.gl
 server/EditAnswer.gl
@@ -178,6 +179,7 @@ test/LevelServerTest.gl
 test/OpenValueTest.gl
 test/TypeQuestionServerTest.gl
 test/FieldUseTest.gl
+test/PatternCheckTest.gl
 test/ComputedConstantServerTest.gl
 test/OwnComparisonTest.gl
 test/ExplanationTest.gl

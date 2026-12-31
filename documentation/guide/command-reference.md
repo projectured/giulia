@@ -415,6 +415,16 @@ All other tests have their results:
 
 If `error` starts with `Giulia can not make the machine code of`, the function is correct, but Giulia does not support the machine code that LLVM generates for it. Write the function in another form.
 
+If a literal such as `r"[a-z"` is not a valid regular expression, `tests` has the field `wrong_patterns`, which lists every definition that contains the literal, with the reason:
+
+```
+"tests": {"passed": 2, "problems": [], "blocked": [], "wrong_patterns": [{"slot": "read_name(String)",
+ "message": "the pattern r\"[a-z\" is wrong: missing terminating ] for character class at offset 4"}], …}
+```
+
+The definition still compiles, but the program stops when it reaches the literal. `giulia build` refuses a program whose function can reach one. Each pattern is checked once, and the field exists only if a
+pattern is wrong.
+
 If a call with values of open types can match two methods and neither is more specific, the answer has the field `warnings` after `blocked_count`, in the same form as `errors`. A warning blocks nothing, but the program
 stops if it reaches the call with such values:
 
