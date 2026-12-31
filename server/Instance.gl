@@ -587,13 +587,17 @@ function find_call_obstacle(program::Program, obstacles::Obstacles, type::Int)
             end
         end
     end
+    reasons = String[]
     for method in methods
         reason = find_run_obstacle(program, obstacles, method)
         if reason != ""
-            return reason
+            push!(reasons, reason)
         end
     end
-    return ""
+    if length(reasons) == 0
+        return ""
+    end
+    return make_shown_list(reasons, ", and ")
 end
 
 # The places of open types that values can have, such as the elements of a `Vector{Any}`. A closure can hold each value, so a walk ends at a place of functions.
@@ -1297,26 +1301,29 @@ function find_request_obstacle(bound::BoundProgram, reached::Vector{Int})
         return ""
     end
     obstacles = find_obstacles(bound, list_faults(bound))
+    error_slots = Int[]
     for slot in slots
         error_slot = find_value(obstacles.error_slots, slot)
         if error_slot != 0
-            return describe_request_obstacle(program, error_slot)
+            add_number!(error_slots, error_slot)
         end
+    end
+    if length(error_slots) > 0
+        return combine_texts(["the request can not run, because ", describe_error_slots(program, error_slots)])
     end
     # The list of the errors has only the codes that the program needs. The values of a request can need another exact code of a method.
     for slot in slots
         if has_made_tree(program.names, slot)
             text = find_question_text!(program, ASK_FUNCTION, slot)
             if text != "" && !is_function_valid(read_function_answer(program, text))
-                return describe_request_obstacle(program, find_error_slot(bound, slot))
+                add_numbers!(error_slots, list_error_slots(bound, slot))
             end
         end
     end
-    return ""
-end
-
-function describe_request_obstacle(program::Program, error_slot::Int)
-    return combine_texts(["the request can not run, because ", get_text(program.names, error_slot), " has an error"])
+    if length(error_slots) == 0
+        return ""
+    end
+    return combine_texts(["the request can not run, because ", describe_error_slots(program, error_slots)])
 end
 
 # The request `evaluate` for the instance: the table entries of each slot that the code reaches, the names of the types among them, and the code. The code of

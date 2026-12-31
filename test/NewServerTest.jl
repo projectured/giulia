@@ -813,12 +813,12 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         mktempdir() do folder
             with_new_server(folder) do send
                 code, answer = send("set", "main"; input = program)
-                @test code == 0 && contains(sort_selection_names(answer), warnings)
+                @test code == 0 && contains(answer, warnings)
             end
             # A new process reads the warnings from the list of the store.
             with_new_server(folder) do send
                 code, answer = send("set", "main"; input = "function other()\n    return 1\nend\n")
-                @test code == 0 && contains(sort_selection_names(answer), warnings)
+                @test code == 0 && contains(answer, warnings)
                 code, answer = send("set", "main"; input = "function combine(a::Box, b::Box)\n    return 3\nend\n")
                 @test code == 0 && !contains(answer, "warnings")
             end
@@ -1393,7 +1393,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 process = open(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) run main 10`); stderr = devnull))
                 try
                     @test startswith(readline(process), "{\"program\": ")
-                    @test sort_selection_names(readline(process)) == """{"step": 0, "fault": "stopped", "reason": "$STOPPED_SELECTION"}"""
+                    @test readline(process) == """{"step": 0, "fault": "stopped", "reason": "$STOPPED_SELECTION"}"""
                 finally
                     kill(process, Base.SIGKILL)
                     wait(process)
@@ -2297,7 +2297,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                         code, answer = send("set", "main"; input = text)
                         @test code == 0 && contains(answer, struct_error) && contains(answer, "\"blocked_count\": 6, ")
                     end
-                    @test endswith(last(send("show", "main", "use")), "\"errors\": [], \"blocked_by\": \"Row\"}\n")
+                    @test endswith(last(send("show", "main", "use")), "\"errors\": [], \"blocked_by\": [\"Row\"]}\n")
                     # `Holder` has no error, because its field can hold a `Good`. So the type with the error blocks its constructor. `Holder` has a method, so
                     # `hold` selects between the two. Without the method, `hold` changes the value in its own code, and nothing blocks it.
                     holder = "struct Loop\n    loop::Loop\nend\nstruct Good\n    size::Int\nend\nstruct Holder\n    part::Union{Good,Loop}\nend\n" *
@@ -2306,7 +2306,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                         code, answer = send("set", "main"; input = text)
                         @test code == 0 && contains(answer, "{\"slot\": \"Loop\", \"line\": 1, \"message\": \"Loop holds itself\"}") && contains(answer, "\"blocked_count\": 7, ")
                     end
-                    @test endswith(last(send("show", "main", "hold")), "\"errors\": [], \"blocked_by\": \"Loop\"}\n")
+                    @test endswith(last(send("show", "main", "hold")), "\"errors\": [], \"blocked_by\": [\"Loop\"]}\n")
                 end
             end
         end
@@ -2338,8 +2338,8 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                     @test code == 0 && contains(answer, "{\"slot\": \"measure(Box, Int)\", \"line\": 2, \"message\": \"there is no function or struct no_such_function\"}")
                     @test contains(answer, "\"blocked_count\": 1, ")
                 end
-                @test endswith(last(send("show", "main", "label")), "\"errors\": [], \"blocked_by\": \"measure(Box, Int)\"}\n")
-                @test endswith(last(send("show", "main", "measure(Shape, Int)")), "\"errors\": [], \"blocked_by\": null}\n")
+                @test endswith(last(send("show", "main", "label")), "\"errors\": [], \"blocked_by\": [\"measure(Box, Int)\"]}\n")
+                @test endswith(last(send("show", "main", "measure(Shape, Int)")), "\"errors\": [], \"blocked_by\": []}\n")
             end
         end
     end
@@ -2358,7 +2358,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                         @test code == 0 && contains(answer, "\"errors\": [{\"slot\": \"$method\", $message")
                         @test contains(answer, "\"}], \"blocked_count\": $blocked_count, ")
                     end
-                    @test endswith(last(send("show", "main", "label")), "\"errors\": [], \"blocked_by\": \"$method\"}\n")
+                    @test endswith(last(send("show", "main", "label")), "\"errors\": [], \"blocked_by\": [\"$method\"]}\n")
                     @test contains(last(send("show", "main", method)), "\"errors\": [{$message")
                 end
             end
@@ -2484,12 +2484,12 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         added, shown, new_method, two, wrong, line, missing_set, blocked, _, unused, _, used, _, renamed, without, again, deleted, last_shown = julia_answers
         @test contains(added, "{\"slot\": \"area\", \"change\": \"added\"}") && contains(shown, "\"text\": \"# The size.\\nkeeps(area, Algorithm, ends)\"")
-        @test contains(shown, "\"methods\": [\"area(Int)\"], \"errors\": [], \"blocked_by\": null")
+        @test contains(shown, "\"methods\": [\"area(Int)\"], \"errors\": [], \"blocked_by\": []")
         @test contains(new_method, "\"slot\": \"area(Float64)\", \"line\": 2, \"message\": \"`area(Float64)` keeps `reads_only` of `Algorithm`, which the function `area` keeps, and")
         @test contains(two, "\"methods\": [\"area(Float64)\", \"area(Int)\"], \"errors\": []") && contains(wrong, "`GC.gc` changes the memory of the run")
         # The line has the error, and each method waits for it.
         @test contains(line, "{\"slot\": \"area\", \"line\": 1, \"message\": \"there is no restriction and no set Absent\"}") && contains(missing_set, "no set Absent")
-        @test contains(blocked, "\"errors\": [], \"blocked_by\": \"area\"")
+        @test contains(blocked, "\"errors\": [], \"blocked_by\": [\"area\"]")
         @test !contains(unused, "keeps(") && contains(used, "keeps(area, Algorithm)") && contains(renamed, "keeps(area, Query)")
         @test contains(without, "{\"slot\": \"area\", \"change\": \"changed\"}") && contains(again, "{\"slot\": \"area\", \"change\": \"changed\"}")
         @test contains(deleted, "was deleted") && contains(last_shown, "was deleted")

@@ -39,7 +39,7 @@ function test_need_through_first_call_of_open_type()
     declares(outside_effect)
     program = combine_texts([EDITED_PROGRAM, "\nfunction Queue{T}(first::T, size::Int = 4) where {T}\n    queue = Queue{T}(size)\n    push!(queue.values, first)\n    return queue\nend\n\nfunction get_kind()\n    return Queue\nend\n"])
     call(result) = combine_texts(["function fill_braces(kind, part, value)\n    return ", result, "\nend"])
-    errors = "Queue{#1}(#1, Int) where {*}, default Queue{#1}(#1) where {*}"
+    errors = "Queue{#1}(#1, Int) where {*}, Queue{#1}(Int) where {*}, default Queue{#1}(#1) where {*}"
     edits = [ErrorEdit(call("kind"), ""), ErrorEdit(call("kind{part}(value)"), errors), ErrorEdit(call("kind"), ""), ErrorEdit("function get_other()\n    return 1\nend", ""), ErrorEdit(call("kind{part}(value)"), errors)]
     return check_text(find_wrong_edit(program, edits), "")
 end

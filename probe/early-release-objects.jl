@@ -56,7 +56,7 @@ function solve_method(program, slot)
     tree = C.get_code_tree(program, slot, C.ask_tree(program, slot))
     tree.kind == C.NODE_FUNCTION || return nothing
     checker = C.check_function(program, slot, tree)
-    isempty(checker.error_nodes) && checker.obstacle == 0 || return nothing
+    isempty(checker.error_nodes) && isempty(checker.obstacles) || return nothing
     facts = C.make_local_facts(length(tree.children[1].children), length(checker.variables))
     C.set_argument_objects!(facts, program, checker.argument_types)
     C.add_all_steps!(facts, checker)

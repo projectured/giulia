@@ -717,6 +717,12 @@ end
 
 # A text with the name of now of each thing in the place of its long number.
 function show_thing_names(program::Program, name::String)
+    return put_shown_names(program, name, false)
+end
+
+# The same for a text that can name a thing that was deleted, when `can_name_deleted` is `true`. Such a thing has no name and keeps its number, and only the question whether it is there
+# belongs to the text.
+function put_shown_names(program::Program, name::String, can_name_deleted::Bool)
     if find_byte(name, THING_MARK) == 0
         return name
     end
@@ -726,7 +732,10 @@ function show_thing_names(program::Program, name::String)
     while index <= ncodeunits(name)
         shown = ""
         if has_thing_number(name, index)
-            shown = ask_shown_name(program, get_number!(names, get_text_part(name, index, index + THING_NUMBER_SIZE - 1)))
+            number = get_number!(names, get_text_part(name, index, index + THING_NUMBER_SIZE - 1))
+            if !can_name_deleted || has_thing(program, number)
+                shown = ask_shown_name(program, number)
+            end
         end
         if shown == ""
             push!(bytes, codeunit(name, index))

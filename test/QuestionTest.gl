@@ -109,7 +109,7 @@ function describe_checked_edit(program::Program, text::String)::String
         check = check_definition(program, definition)
         if !is_valid_check(check)
             if length(check.errors) == 0
-                push!(errors, describe_slot_error(make_blocked_slot(check.slot, check.blocked_by)))
+                push!(errors, describe_slot_error(make_blocked_slot(check.slot, join_texts(check.blocked_by, ", "))))
             end
             for found in check.errors
                 push!(errors, describe_slot_error(SlotError(check.slot, found.line, found.message)))
@@ -3468,13 +3468,13 @@ function test_question_comparison_of_a_record_looks_at_the_functions_of_the_comp
     try_answer!(program, parts)
     record = [get_question!(program, ASK_BODY, get_number!(program.names, "waits(Int)")), 0, parts, program.questions[parts].answer]
     # The same functions: the comparison asks the first question of the record, which has no answer yet.
-    if compare_reads!(program, make_open_question(1), record) != record[1]
+    if compare_reads!(program, make_open_question(1, 1), record) != record[1]
         return false
     end
     # Another version of a function: the record does not fit, and the comparison asks none of its questions.
     set_input!(program, ASK_COMPILER_PART, part, "2")
     update_program!(program)
-    return compare_reads!(program, make_open_question(1), record) == READS_DIFFER
+    return compare_reads!(program, make_open_question(1, 1), record) == READS_DIFFER
 end
 
 # A question with many reads
@@ -3496,7 +3496,7 @@ function test_question_comparison_continues_at_the_read_without_an_answer()
     second_input = make_setting_question!(program, "second")
     third_input = make_setting_question!(program, "third")
     waits = get_question!(program, ASK_BODY, get_number!(program.names, "waits(Int)"))
-    open = make_open_question(waits)
+    open = make_open_question(waits, 1)
     record = [first_input, get_answer_number_of(program, first_input), waits, get_answer_number_of(program, second_input),
               third_input, get_answer_number_of(program, third_input)]
     stopped = compare_reads!(program, open, record)

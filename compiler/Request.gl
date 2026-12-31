@@ -109,13 +109,21 @@ function write_checked_request(program::Program, method::Int)
     if program.worker.needed != 0
         return ""
     end
-    answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(), Int[], Int[], Int[], String[],
-                            String[], checker.value_slots)
-    if length(checker.error_nodes) == 0 && checker.obstacle == 0
+    answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacles, checker.called_slots, make_function_code(), Int[], Int[], Int[], String[],
+                            String[], checker.value_slots, Int[])
+    if length(checker.error_nodes) == 0 && length(checker.obstacles) == 0
         answer.result_type = checker.result_type
         answer.closures = list_closure_answers(checker)
     end
     return write_function_answer(program, answer)
+end
+
+function describe_blocked_request(names::TextTable, obstacles::Vector{Int})
+    texts = String[]
+    for obstacle in obstacles
+        push!(texts, get_text(names, obstacle))
+    end
+    return combine_texts(["the request calls ", make_shown_list(texts, " and "), ", which can not run"])
 end
 
 function compute_request(program::Program, name::Int)
@@ -128,7 +136,7 @@ function compute_request(program::Program, name::Int)
     end
     if length(reading.error_lines) == 0
         checker = check_request(program, request)
-        if program.worker.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
+        if program.worker.needed == 0 && length(checker.error_nodes) == 0 && length(checker.obstacles) == 0
             add_language_errors!(checker, find_language_errors(program, list_reached_slots(checker)))
         end
         if program.worker.needed != 0
@@ -137,9 +145,9 @@ function compute_request(program::Program, name::Int)
         for index in 1:length(checker.error_nodes)
             add_error!(reading, find_request_line(request.tree, checker.error_nodes[index]), checker.error_messages[index])
         end
-        if checker.obstacle != 0 && length(checker.error_nodes) == 0
+        if length(checker.obstacles) > 0 && length(checker.error_nodes) == 0
             add_error!(reading, find_request_line(request.tree, checker.obstacle_node),
-                       combine_texts(["the request calls ", get_text(program.names, checker.obstacle), ", which can not run"]))
+                       describe_blocked_request(program.names, checker.obstacles))
         end
         if length(reading.error_lines) == 0
             answer.arguments = request.arguments
@@ -149,8 +157,8 @@ function compute_request(program::Program, name::Int)
                 add_slot!(checker, get_type_slot(program.names, checker.result_type))
             end
             writer = ModuleWriter(program, [request.tree.name], [""], Int[], UInt8[], UInt8[])
-            function_answer = FunctionAnswer(0, Int[], String[], 0, checker.called_slots, write_request_code(checker, answer.layout), Int[], Int[],
-                                             Int[], String[], String[], Int[])
+            function_answer = FunctionAnswer(0, Int[], String[], Int[], checker.called_slots, write_request_code(checker, answer.layout), Int[], Int[],
+                                             Int[], String[], String[], Int[], Int[])
             add_function!(writer, function_answer, 1, "define ", " #0 ")
             answer.code = write_code(program, writer.slots, finish_module!(writer))
             if program.worker.needed != 0

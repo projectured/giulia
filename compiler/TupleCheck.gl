@@ -674,15 +674,18 @@ function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
         if has_values && has_number(written, place)
             continue
         elseif types[place] != 0 && is_run_tuple(program, types[place]) && !is_open_type(program, types[place])
+            texts = String[]
             for possible in find_possible_methods(program, call)
                 method = get_positional_slot(names, possible)
                 method_type = get_method_types(program, method)[place]
                 needs_test = !has_number(written, place) && needs_tuple_test(program, types[place], method_type)
                 if needs_test || needs_tuple_type(program, method, place)
-                    add_check_error!(checker, node, combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ", get_text(names, types[place]),
-                        NOT_IN_RUN_YET]))
-                    return false
+                    push!(texts, get_text(names, get_shown_method(names, method)))
                 end
+            end
+            if length(texts) > 0
+                add_check_error!(checker, node, combine_texts(["the selection of ", make_shown_list(texts, " and "), " for a value of the type ", get_text(names, types[place]), NOT_IN_RUN_YET]))
+                return false
             end
         end
     end

@@ -368,10 +368,10 @@ function find_closure_fault(bound::BoundProgram, type::String)
         return find_run_obstacle(program, find_obstacles(bound, list_faults(bound)), method)
     end
     text = find_question_text!(program, ASK_BODY, method)
-    if text == "" || read_function_answer(program, text).obstacle == 0
+    if text == "" || length(read_function_answer(program, text).obstacles) == 0
         return ""
     end
-    return combine_texts(["the request calls ", get_text(program.names, read_function_answer(program, text).obstacle), ", which can not run"])
+    return describe_blocked_request(program.names, read_function_answer(program, text).obstacles)
 end
 
 # Whether the number of a closure belongs to another closure of its method in a newer program. The type of a closure has only its number in the text of

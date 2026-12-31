@@ -73,7 +73,7 @@ function compile_fault(name, text)
     (; result_type) = read_answer()
     set_function_text!(COMPILER_PROGRAM, name, text)
     answer, blocks = read_answer(), Pair{Int,Vector{UInt8}}[]
-    if isempty(answer.error_nodes) && answer.obstacle == 0 && answer.result_type == result_type
+    if isempty(answer.error_nodes) && isempty(answer.obstacles) && answer.result_type == result_type
         try
             update_parts!((index, llvm_text) -> push!(blocks, index => make_block(llvm_text)))
         catch exception

@@ -32,7 +32,7 @@ static const size_t KEPT_SIZE = 16 << 20;
 static Machine machine;                 // that of the normal runs
 static bool is_region_kept;             // an instance keeps what its requests made
 static bool has_kept_run;               // and its first run started with a free region
-static char fault_text[400];
+static char fault_text[4000];
 static LARGE_TABLE(fault) Fault fault;  // why the last run ended
 static char *printed_value;             // the text of the value of a broken condition, which `fault` points to
 static PrintValue *print_value;         // the print of a value in the reason of the end of a run, which the process gives
@@ -2805,11 +2805,16 @@ static RARE void write_selection_text(char **table, int64_t methods_slot, const 
     if (is_ambiguous) add_method_text(&method_text, " is ambiguous.");
 }
 
+// Whether the process keeps the shown names of the slot of a block beside its table. The block itself has the long numbers of the things.
+static bool has_shown_names(char **table, int64_t methods_slot) {
+    Text *const *kept = get_machine(table)->names;
+    return kept && kept[methods_slot];
+}
+
 // The names of a call and of its methods, one in each line.
 static const char *find_block_names(char **table, int64_t methods_slot) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
-    Text *const *kept = get_machine(table)->names;
-    return kept && kept[methods_slot] ? kept[methods_slot]->bytes : (const char *)methods + methods[2];
+    return has_shown_names(table, methods_slot) ? get_machine(table)->names[methods_slot]->bytes : (const char *)methods + methods[2];
 }
 
 // Whether the name of a method of a block stands before that of another one.
@@ -2846,33 +2851,63 @@ static RARE void refuse_open_map(char **table, int64_t methods_slot, bool has_ma
 // The start of the text for two methods without a winner when Julia can have one. `make_winner_stop` of the compiler has the same text.
 static const char NO_WINNER_FACT[] = "the language does not know which method Julia takes: ";
 
-// Writes the reason of a `MethodError`: no method fits the types, or two fit and none of them accepts fewer types than the other. The names are those
-// of the block, or those that the process keeps beside its table for the slot of the block, which the program shows: the block has the long
-// numbers of the things.
+// Writes the reason of a `MethodError` when no method fits the types. The names are those of `find_block_names`.
 //
 // `types` has the types of the values at the open places of the call, or it is NULL when the names of the call have each type.
-static RARE void write_selection_reason(char **table, int64_t methods_slot, const int64_t *types, int64_t count, int64_t first, int64_t second) {
-    write_selection_text(table, methods_slot, types, count, first >= 0);
-    const char *names = find_block_names(table, methods_slot);
-    int call_size, first_size, second_size;
-    const char *call = find_selection_name(names, 0, &call_size);
-    if (first < 0 && strncmp(call, "print(", 6) == 0) stop(table, write_output_reason(), 0, 0);
-    if (first < 0 && count == 2 && is_named_tuple_key(table, types[1]))
+static RARE void write_selection_reason(char **table, int64_t methods_slot, const int64_t *types, int64_t count) {
+    write_selection_text(table, methods_slot, types, count, false);
+    int call_size;
+    const char *call = find_selection_name(find_block_names(table, methods_slot), 0, &call_size);
+    if (strncmp(call, "print(", 6) == 0) stop(table, write_output_reason(), 0, 0);
+    if (count == 2 && is_named_tuple_key(table, types[1]))
         refuse_open_map(table, methods_slot, ((const int64_t *)table[methods_slot])[0] & MAP_MARK);
-    if (first < 0 && strncmp(call, "setproperty!(", 13) == 0 && (!types || find_julia_part((const TypeDescription *)table[types[1]])->kind == VALUE_SYMBOL)) {
+    if (strncmp(call, "setproperty!(", 13) == 0 && (!types || find_julia_part((const TypeDescription *)table[types[1]])->kind == VALUE_SYMBOL)) {
         // The general method of Julia takes each value, so no `catch` can get a `MethodError` here.
         snprintf(fault_text, sizeof fault_text, "no own method fits the call %.*s with the type of the new value; Julia writes the field then, which the language does not do yet; "
                  "test the new value with `isa` first", call_size, call);
         stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
     }
-    if (first < 0) {
-        snprintf(fault_text, sizeof fault_text, "no method fits the call %.*s with the types of its values", call_size, call);
-    } else {
-        const char *first_name = find_selection_name(names, first + 1, &first_size);
-        const char *second_name = find_selection_name(names, second + 1, &second_size);
-        snprintf(fault_text, sizeof fault_text, "the call %.*s fits %.*s and %.*s with the types of its values, and none of them accepts fewer types",
-                 call_size, call, first_size, first_name, second_size, second_name);
+    snprintf(fault_text, sizeof fault_text, "no method fits the call %.*s with the types of its values", call_size, call);
+}
+
+// Whether a text has the long number of a thing in the place of its name, as `has_thing_number` of the compiler finds it.
+static RARE bool has_thing_number(const char *text) {
+    for (; (text = strchr(text, '~')); text++)
+        if (text[1] >= 'a' && text[1] <= 'z' && strspn(text + 1, "0123456789abcdefghijklmnopqrstuvwxyz") >= 10) return true;
+    return false;
+}
+
+// The marks of a list whose entries get their order together with their names, as `make_shown_list` of the compiler writes them.
+#define LIST_MARK "\U0010fff0"
+#define ENTRY_MARK "\U0010fff2"
+#define LIST_END_MARK "\U0010fff3"
+
+// Writes the reason of a `MethodError` when the methods `named` fit the types and none of them wins. It names them in the order of the alphabet. When the block
+// has long numbers in the place of names, the text has the marks of a list, and the server makes the order when it writes the names. When a name does not fit into the text, the count of
+// the methods that are left stands in its place.
+static RARE void write_winner_reason(char **table, int64_t methods_slot, const int64_t *types, int64_t count, const int64_t *named, int64_t named_count) {
+    static const char end[] = " with the types of its values, and none of them accepts fewer types", separator[] = " and ";
+    const int room = sizeof fault_text - sizeof NO_WINNER_FACT - sizeof end - sizeof " and 1234567890123456789 others" - sizeof separator - 3 * sizeof LIST_MARK;
+    write_selection_text(table, methods_slot, types, count, true);
+    const char *names = find_block_names(table, methods_slot);
+    bool has_names = has_shown_names(table, methods_slot) || !has_thing_number(names);
+    int name_size;
+    const char *name = find_selection_name(names, 0, &name_size);
+    int size = snprintf(fault_text, room, "the call %.*s fits ", name_size, name);
+    if (size >= room) size = room - 1;
+    int start = size;
+    if (!has_names) size += sprintf(fault_text + size, LIST_MARK "%s", separator);
+    int64_t index = 0;
+    for (; index < named_count; index++) {
+        const char *before = !has_names ? ENTRY_MARK : index ? separator : "";
+        name = find_selection_name(names, named[index] + 1, &name_size);
+        if (size + (int)strlen(before) + name_size >= room) break;
+        size += sprintf(fault_text + size, "%s%.*s", before, name_size, name);
     }
+    if (!has_names) size += sprintf(fault_text + size, LIST_END_MARK);
+    if (index == 0) size = start + sprintf(fault_text + start, "%" PRId64 " methods", named_count);
+    else if (index < named_count) size += sprintf(fault_text + size, " and %" PRId64 " other%s", named_count - index, named_count - index == 1 ? "" : "s");
+    memcpy(fault_text + size, end, sizeof end);
 }
 
 // Throws the `MethodError` of a call that no method takes. The code of the call calls this function in place of a method, so the values of the call are its
@@ -2927,7 +2962,7 @@ static RARE void add_keyword_types(char **table, const Tuple *keywords) {
 // the block has the names of the keywords.
 _Noreturn static RARE void refuse_list(char **table, int64_t methods_slot, const Tuple *tuple, const Tuple *keywords, bool has_map_name) {
     bool has_called = ((const int64_t *)table[methods_slot])[0] & CALLED_MARK;
-    write_selection_reason(table, methods_slot, NULL, 0, -1, -1);
+    write_selection_reason(table, methods_slot, NULL, 0);
     start_method_text("no method matching ");
     TuplePart part = {.tuple = tuple};
     const char *values[tuple->count + 1];
@@ -3017,7 +3052,7 @@ static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t coun
     if (kind == REFUSED_TEXT) start_refused_text(called);
     if (kind == REFUSED_SELECTION) {
         const char *call = (const char *)table[first] + ((const int64_t *)table[first])[2];
-        write_selection_reason(table, first, NULL, 0, -1, -1);
+        write_selection_reason(table, first, NULL, 0);
         if (has_open_values(call)) start_refused_text(first);
         char *thrower = take_refused_selection(table, first, count);
         refused_call.has_pairs = count > 2 && strncmp(call, "IOContext(", 10) == 0;
@@ -3131,18 +3166,24 @@ static bool can_parts_decide(const int64_t *rows, int64_t row_size, int64_t meth
     return false;
 }
 
-// What `choose_winner` gives in the place of a method: no method fits; two fit and none of them wins; or only the types in the value of a tuple say which one wins.
+// What `choose_winner` gives in the place of a method: no method fits; two or more fit and none of them wins; or only the types in the value of a tuple say which one wins.
 enum { NO_FIT = -1, TWO_FIT = -2, PARTS_NEEDED = -3 };
 
-// The method that wins: it fits, and it accepts fewer types than each other method that fits. `rows` has the order of the methods. When two fit and none of them wins, the reason has its
-// text. The text then names the first two methods that fit
-// and that no other method that fits beats, as the compiler names them for exact types. When Julia can have a winner there, the run ends, and no `catch` takes
-// this end.
+// Puts a method behind the `count` methods of `named`, which are in the order of their names, at its place in this order.
+static RARE void add_named_method(char **table, int64_t methods_slot, int64_t *named, int64_t count, int64_t method) {
+    int64_t place = count;
+    for (; place > 0 && is_named_before(table, methods_slot, method, named[place - 1]); place--) named[place] = named[place - 1];
+    named[place] = method;
+}
+
+// The method that wins: it fits, and it accepts fewer types than each other method that fits. `rows` has the order of the methods. When two or more fit and none of them wins, the
+// reason has its text. The text then names each method that fits and that no other method that fits beats, as the compiler names them for exact types. So it does not depend on the
+// numbers of the slots. When Julia can have a winner there, the run ends, and no `catch` takes this end.
 static int64_t choose_winner(char **table, int64_t methods_slot, const int64_t *types, int64_t count, const ComparedMethod *compared, const int64_t *rows) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
     int64_t method_count = methods[0] & (LANGUAGE_MARK - 1);
     int64_t row_size = (method_count + 63) / 64;
-    int64_t first = -1, second = -1;
+    int64_t named[method_count + 1], named_count = 0;
     for (int64_t method = 0; method < method_count; method++) {
         if (!compared[method].fits) continue;
         bool wins = true, loses = false;
@@ -3152,27 +3193,21 @@ static int64_t choose_winner(char **table, int64_t methods_slot, const int64_t *
             if (has_method_bit(rows, row_size, other, method)) loses = true;
         }
         if (wins) return can_parts_decide(rows, row_size, method_count, compared, method) ? PARTS_NEEDED : method;
-        if (loses) continue;
-        // The reason names the two methods whose names come first, so it does not depend on the numbers of the slots.
-        if (first < 0 || is_named_before(table, methods_slot, method, first)) {
-            second = first;
-            first = method;
-        } else if (second < 0 || is_named_before(table, methods_slot, method, second)) {
-            second = method;
-        }
+        if (!loses) named[named_count++] = method;
     }
     if (can_parts_decide(rows, row_size, method_count, compared, -1)) return PARTS_NEEDED;
-    if (first < 0) return NO_FIT;
-    // Another method beats each of the others, but not the first one.
-    for (int64_t method = 0; second < 0 && method < method_count; method++)
-        if (method != first && compared[method].fits && !has_method_bit(rows, row_size, first, method)) second = method;
-    write_selection_reason(table, methods_slot, types, count, first, second);
+    if (named_count == 0) return NO_FIT;
+    // Another method beats each of the others, but not the first one, so the text names those that the first one does not beat.
+    int64_t first = named[0];
+    bool is_alone = named_count == 1;
+    for (int64_t method = 0; is_alone && method < method_count; method++)
+        if (method != first && compared[method].fits && !has_method_bit(rows, row_size, first, method)) named[named_count++] = method;
+    for (int64_t index = 1; index < named_count; index++) add_named_method(table, methods_slot, named, index, named[index]);
+    write_winner_reason(table, methods_slot, types, count, named, named_count);
     if (methods[0] & HIDDEN_WINNER_MARK && !lacks_winner(rows, method_count, row_size, compared)) {
-        // Two long names can fill the whole text, so the fact stands before them.
         size_t size = sizeof NO_WINNER_FACT - 1;
-        memmove(fault_text + size, fault_text, sizeof fault_text - size - 1);
+        memmove(fault_text + size, fault_text, strlen(fault_text) + 1);
         memcpy(fault_text, NO_WINNER_FACT, size);
-        fault_text[sizeof fault_text - 1] = 0;
         stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
     }
     return TWO_FIT;
@@ -3825,7 +3860,7 @@ static RARE char *take_found_method(char **table, int64_t methods_slot, const in
     count = count_places(methods, count);
     if (method.entry == 0 && marks & LANGUAGE_MARK) return NULL;
     read_type_values(table, methods, types, count, found);
-    if (method.entry == 0) write_selection_reason(table, methods_slot, found, count, -1, -1);
+    if (method.entry == 0) write_selection_reason(table, methods_slot, found, count);
     return take_refused_selection(table, methods_slot, marks & MADE_MARK ? count - 1 : count);
 }
 
@@ -4452,7 +4487,7 @@ static RARE char *take_numbered_property(char **table, int64_t list_slot, char *
         machine->property_method = NULL;
         return take_field_at(table, list[PROPERTY_FIELD], value, *(const int64_t *)name, FIELD_USE_VALUE);
     }
-    write_selection_reason(table, list[PROPERTY_METHODS], types, count, -1, -1);
+    write_selection_reason(table, list[PROPERTY_METHODS], types, count);
     machine->property_name = name;
     machine->property_method = take_refused_selection(table, list[PROPERTY_METHODS], count);
     machine->selected_types = NULL;

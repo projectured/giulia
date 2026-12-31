@@ -87,8 +87,8 @@ function check_restriction_set!(program::Program, layout::Layout, node::Node, na
             add_layout_error!(layout, restriction, describe_missing_set(program, restriction.name))
         elseif has_number(list_inner_sets(program, restriction.name), name)
             add_layout_error!(layout, restriction, combine_texts([get_text(program.names, name), " holds itself"]))
-        elseif layout.obstacle == 0 && !is_layout_valid(ask_layout(program, restriction.name))
-            layout.obstacle = restriction.name
+        elseif length(layout.obstacles) == 0 && !is_layout_valid(ask_layout(program, restriction.name))
+            push!(layout.obstacles, restriction.name)
         end
     end
 end
@@ -122,8 +122,8 @@ function check_kept_sets!(checker::FunctionChecker, statement::Node)
             continue
         elseif !is_restriction_set(ask_tree(program, restriction.name))
             add_check_error!(checker, restriction, describe_missing_set(program, restriction.name))
-        elseif checker.obstacle == 0 && !is_layout_valid(ask_layout(program, restriction.name))
-            checker.obstacle = restriction.name
+        elseif length(checker.obstacles) == 0 && !is_layout_valid(ask_layout(program, restriction.name))
+            push!(checker.obstacles, restriction.name)
         end
     end
 end
@@ -645,7 +645,7 @@ function check_expression_facts!(checker::FunctionChecker, statement::Node, expr
             value = summary.values[fact]
             step = summary.causes[fact]
             # A method with an error blocks the method of the expression, and what this method does is then not known. A general code has no error where only the run finds the method.
-            is_open = is_unknown && (checker.obstacle != 0 || is_general && is_found_by_run(program.names, facts, step))
+            is_open = is_unknown && (length(checker.obstacles) > 0 || is_general && is_found_by_run(program.names, facts, step))
             if !is_accepted_value(value) && (value == FACT_UNKNOWN) == is_unknown && !has_number(broken, step) && !is_open
                 push!(broken, step)
                 changed = ""

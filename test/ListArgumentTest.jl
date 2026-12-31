@@ -739,7 +739,7 @@ const CIRCLE_ORDERS = """
     errors = find_added_errors("function f()\n    return order(nothing)\nend\n", CIRCLE_ORDERS)
     @test length(errors) == 1 && contains(errors[1], "the call order(Nothing) fits ")
     result = only(run_calls(compile_program(VALUES_START * CIRCLE_ORDERS * make_runs(["order(hide(nothing))"])), ["run_1" => ""]))
-    @test contains(result.text, "the call order(Any) fits order(Union{Nothing,Int}, Vararg{#1}) and order(Any, Vararg{Vector}) with the types of its values, and none of them accepts fewer types")
+    @test contains(result.text, "the call order(Any) fits order(Any, Vararg{Vector}) and order(Union{Nothing,Int}, Vararg{#1}) with the types of its values, and none of them accepts fewer types")
 end
 
 # A type with a type parameter in its braces decides as each other type, when no other argument names the type parameter. The methods of `step` are those of a loop over a rule with a test: the

@@ -403,7 +403,7 @@ function add_possible_methods!(reached::ReachedParts, index::Int, code::Int)
     bound = reached.bound
     names = bound.program.names
     answer = ask_function_answer(bound, code)
-    has_hidden_calls = length(answer.error_nodes) > 0 || answer.obstacle != 0
+    has_hidden_calls = length(answer.error_nodes) > 0 || length(answer.obstacles) > 0
     for used in load_thing!(bound, get_defining_thing(bound, index)).uses
         other = load_thing!(bound, used)
         if other.kind == NODE_FUNCTION_NAME
