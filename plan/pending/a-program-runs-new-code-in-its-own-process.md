@@ -560,7 +560,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     | `Base.current_task()` | this name with its module. `current_task()` works. |
     | `(x; count = count) -> x + count` | a default value with the name of its own argument. Giulia says that the argument needs another name. |
     | `[]` | a list without a type of its elements. This is a gap: `Any[]` works. |
-    | `T(3, 4)` with `T = Point{Int}` | a call of a type that only the run knows. This is a gap: `Point{Int}(3, 4)` works. |
+    | `x::T`, `Union{T,Nothing}[1]`, `T[point]` and `Family{Int}(3, 4)` with a given type | a given type in the text of a type. `T(3, 4)` with `T = Point{Int}` works since the merge of `types-and-invoke` (2026-12-31). |
     | `var"x y"(1)` | a name of this form as the function of a call |
     | `f = ((count, x),) -> x`, then `count = "a"` | the names of an argument that is taken apart do not hide a given value, so its variable keeps its type in this text. |
     | `list[end] += 1` as the last statement, in a program without the library | the method of `lastindex` for the list. The value of the update needs the place outside of the brackets. `list[end]` works without it. |
