@@ -222,7 +222,7 @@ function describe_refused_list(names::TextTable, name::Int)
     return combine_texts(["the call of `", get_text(names, name), "` with a list is not in the language yet; give it each value"])
 end
 
-# The call `+(a, b)` or `+(pair...)` of the operator that `start` is. An operator such as `===` is no function, so it takes no list.
+# The call `+(a, b)` or `+(pair...)` of the operator that `start` is. The four operators that take no method of a program, such as `===`, take no list.
 function finish_operator_call(parser::Parser, start::Token, arguments::Vector{Node})
     if has_kind(arguments, NODE_SPLAT)
         if !is_method_operator(start.name)
@@ -1765,7 +1765,7 @@ function parse_prefix!(parser::Parser)::Node
             parse_arguments!(parser)
         end
         return finish_other(parser, start, LETTER_SIGN_FORM)
-    elseif is_method_operator(start.name) && is_value_end(next)
+    elseif is_operator_function(start.name) && is_value_end(next)
         # `+` alone is the function, as in `reduce(+, items)`.
         return finish_node(parser, start, NODE_NAME, start.name, Node[])
     elseif start.name == NAME_MINUS || start.name == NAME_PLUS

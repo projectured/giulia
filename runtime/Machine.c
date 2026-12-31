@@ -2907,7 +2907,8 @@ static bool find_list_entry(char **table, const char *called, int64_t count) {
     return true;
 }
 
-// Throws the `MethodError` of a call with keywords, whose called value takes none. `values` starts with the called one.
+// Throws the `MethodError` of a call with keywords, whose called value takes none, or of a call whose values a closure with an argument such as `rest...` does not take, where `keywords` is
+// NULL. `values` starts with the called one.
 _Noreturn static RARE void refuse_keywords(char **table, const char *const *values, int64_t count, const Tuple *keywords) {
     const char *name = get_type_name(table, (int64_t)values[0]);
     if (has_julia_keywords(name)) {
@@ -2915,7 +2916,7 @@ _Noreturn static RARE void refuse_keywords(char **table, const char *const *valu
         stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
     }
     if (write_call_reason(table, (int64_t)values[0], count - 1, false) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
-    if (method_text.bytes[method_text.size - 1] == '(') {
+    if (keywords && method_text.bytes[method_text.size - 1] == '(') {
         for (int64_t index = 1; index < count; index++) add_value_argument(table, values[index]);
         add_keyword_types(table, keywords);
     }

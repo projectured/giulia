@@ -507,9 +507,12 @@ function describe_closure(name, arguments, result_type, block)
     arguments, keywords = map(list -> map(read_default, list), split_keywords(arguments))
     others = findfirst(is_list, keywords)
     check(others === nothing || others == length(keywords))
-    check(all(argument -> argument isa Symbol || Meta.isexpr(argument, (:(::), :tuple, :kw)), arguments))
+    # An argument with `...` is the last one, also behind the default values.
+    repeated = findfirst(is_list, arguments)
+    check(repeated === nothing || repeated == length(arguments))
+    check(all(argument -> argument isa Symbol || Meta.isexpr(argument, (:(::), :tuple, :kw, :...)), arguments))
     first_default = findfirst(argument -> Meta.isexpr(argument, :kw), arguments)
-    first_default === nothing || check(all(argument -> Meta.isexpr(argument, :kw), arguments[first_default:end]))
+    first_default === nothing || check(all(argument -> Meta.isexpr(argument, (:kw, :...)), arguments[first_default:end]))
     return join_parts("closure", name, join_parts(map(describe_closure_argument, arguments)..., map(describe_keyword_argument, keywords)...), result_type === nothing ? "-" : describe_type(result_type), describe_closure_block(block))
 end
 
@@ -842,7 +845,7 @@ is_condition_type(value) = value == :(Base.Condition)
 const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>, :>>>, :∘, :|>, :in, :(=>), :(:)]
 
 "The operators that are a value of the language, as in `reduce(+, items)`."
-const VALUE_OPERATORS = filter(!in((:(===), :!==, :isa, :(:))), OPERATORS)
+const VALUE_OPERATORS = [filter(!=(:(:)), OPERATORS); :(<:)]
 
 "The operators that are another name of a function. The tree of the language has the name of the function."
 const SIGN_FUNCTIONS = Dict(:÷ => :div, :% => :rem)
@@ -1185,6 +1188,8 @@ function describe_value(value)
         return join_parts("isa", describe_value(args[2]), is_written ? describe_type(args[3]) : describe_value(args[3]))
     end
     args[1] === :Tuple && return describe_tuple_call(args)
+    # `(<:)(a, b)` is `a <: b`.
+    args[1] === :(<:) && return describe_value(Expr(:(<:), args[2:end]...))
     any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args) && return describe_call(get(C_TYPES, args[1], args[1]), args[2:end]; has_keywords = !(args[1] in OPERATORS))
     values = map(describe_value, args[2:end])
     # The language has `a + b + c` as `(a + b) + c`.

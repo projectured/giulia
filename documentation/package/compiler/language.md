@@ -1300,7 +1300,7 @@ end
   winner between this method and its own `+(::Number, ::Number)`. This rule is only for the methods of a program. A print and `hash(value)` take a `Money` beside each other type: `string(value)` works for a `Union{Nothing,Money}`.
 - **The other rules are those of each method:** default values, keywords, conditions, `declares`, the selection of the method with the fewest types, and an error for two methods
   without a winner.
-- `===`, `!==`, `isa`, `&&` and `||` are no functions, as in Julia. The functions of the language that are not in the table take no method of a program.
+- `===`, `!==`, `isa` and `<:` take no method of a program, as in Julia, and [each of them can be a value](#closures-and-functions-as-values). `&&` and `||` are no functions. The functions of the language that are not in the table take no method of a program.
 
 ### The signs of `div` and `rem`
 
@@ -1613,7 +1613,7 @@ get_name(_, name) = name
 | --- | --- |
 | a closure | `x -> value`, `(x, y::Int) -> value`, `() -> value`, `function (x)` … `end`, `x -> begin` … `end` |
 | a closure as the first value of a call | `each(items) do item` … `end` |
-| a function as a value | `width`, where no variable has this name. A function of the language with own methods is one too: `length` in `map(length, items)`, and `+` in `reduce(+, items)`. A `:` alone is the function `:`, as in `matrix[:, 1]` and `view(matrix, :, 1)`. Its type is `Colon`, and `(:)(1, 3)` is `1:3`. |
+| a function as a value | `width`, where no variable has this name. A function of the language with own methods is one too: `length` in `map(length, items)`, and `+` in `reduce(+, items)`. A `:` alone is the function `:`, as in `matrix[:, 1]` and `view(matrix, :, 1)`. Its type is `Colon`, and `(:)(1, 3)` is `1:3`. `===`, `!==`, `isa` and `<:` are values too, as in `run(isa, value, Int)`. |
 | a call of a value | `action(x)` where `action` is a variable, `cell.compute(x)`, `make(1)(2)` |
 | the type of a value | `value::Type` |
 | a local function | `name(x) = value` or `function name(x)` … `end` inside a function, as a statement |
@@ -1637,6 +1637,8 @@ get_name(_, name) = name
 - **An argument** is `name`, `name::Type` or `::Type`. Without a type it is `Any`. Only the variable of [a rule without brackets](#a-rule-without-brackets) has the type of the items.
 - **A default value** stands after a named argument, as in `(text, place = Any) -> place`, and a call can leave this argument out. The value is computed at each call that does.
   It sees the variables around the closure and the arguments before it. It names no other argument, and no closure is in it.
+- **An argument with `...`** is the last one before the `;`, as in `(first, rest...) -> length(rest)` and `join_all(title, texts::String...) = …`. The variable is a tuple with each other value of the call, and a call can give it no value. It follows
+  the rules of [a method with `...`](#a-method-with-any-number-of-values-and-the-elements-of-a-list).
 - **A keyword** stands behind a `;`, as in `(text; size = 1) -> size` and `draw(text; size::Int, options...) = …`. It has the rules of a keyword of a method, and its default value has the rules of the line above.
 - **One closure has one printed form.** It is `x -> value` when the block is one short statement without a comment. A longer block is `do` when
   the closure is the first value of a call, and else it is `function (x)` … `end`. A local function is
@@ -1687,7 +1689,7 @@ type of a closure: `Held(value -> value < limit)` holds the variables of the clo
 
 **Not in the language yet:** as a value, `getindex`,
 `setindex!` and each function of the language that takes no own method, such as `string`, for which it writes `item::Int -> string(item)`. A call of `+` as a value with three numbers ends the
-run, and Julia adds them.
+run, and Julia adds them. A call of `===`, `!==`, `isa` or `<:` as a value with another count of values than two ends the run too, and Julia throws an exception.
 
 ## A type as a function
 
@@ -1948,11 +1950,13 @@ end
 - **A list is what `(items...,)` takes:** each value that a `for` loop takes, such as a tuple, an array, a text, a [rule](#a-rule-without-brackets) or a value with an own [`iterate`](#a-loop-over-a-value-of-the-program-iterate). All values come from left to right, and then the code reads the lists.
 - **When the compiler knows the count of each list,** the call is the call with the values, with the same errors. Else the call selects its method when the program runs, and a call that no method takes throws a `MethodError`.
   A function that the program does not have is an error of the edit in both cases.
-- **A function with `...` can be a value,** and each call of the value can have another number of values.
+- **`push!(list, values...)` adds each value, one after the other,** as in Julia. An own method such as `Base.push!(book::Book, pages...)` takes the whole list. The call gives no value, unless an own method surely takes the list. Of a list that no method takes whole, Julia gives
+  the first two values to one `push!`. So a list of three values or more ends the run when its first value has an own `push!` for two values, or one whose types do not take each value.
+- **A function with `...` can be a value,** and each call of the value can have another number of values. [A closure and a local function](#closures-and-functions-as-values) can have an argument with `...` too.
 - **An array with a list takes each element as an array without one does.** `Cell[cell, row...]` changes each value into a `Cell`, or throws the `MethodError` of Julia. Without a written type, the elements give the type: `[1, row...]` is a
   `Vector{Int}` for a `row::Vector{Int}`. When a list can be empty and no other element is there, the array has the open type `Vector`, because `[row...]` is `Any[]` for an empty list, as in Julia. A run that meets elements of two
   types, which are not both numbers, ends with a message, because the common type of Julia is not in the language.
-- **Not in the language yet:** `items[places...]`, `(items...) -> value`, `new(items...)`, `items::Cell... = ()`, and `Vararg{Cell,3}`. A list whose count only the run knows can not go to a function of the language, except to `iterate`. A function or a type in a
+- **Not in the language yet:** `items[places...]`, `new(items...)`, `items::Cell... = ()`, and `Vararg{Cell,3}`. A list whose count only the run knows can not go to a function of the language, except to `iterate` and `push!`. A function or a type in a
   variable takes such a list with 12 values or fewer, as in `action(items...)`. The list can not go to a method with `where` or with an argument `::Type{Int}`. `f(a::T, b::T, items::Vector{T}...)` is refused, because a call without `items` has no `Vector{T}`.
 
 ## Keywords from a value
@@ -3309,14 +3313,13 @@ end
 | ``write `@noinline` right before the `function` of a method, in the same line`` | `@noinline` at another place: before a struct, a `function name end`, a call, a closure or a new line |
 | ``write a function as `function name(argument::Type)`, …`` | a function without a name, or a name with another module than `Base` |
 | ``write each argument as `name` or as `name::Type` `` | another value in the place of an argument |
-| ``an argument with `...` takes each other value of a call, …`` | `function f(items..., last)` |
+| ``an argument with `...` takes each other value of a call, …`` | `function f(items..., last)` and `(items..., last) -> last` |
 | ``a keyword with `...` takes each other keyword of a call, …`` | `function f(; options..., last)` |
 | ``a method can only give its other keywords to a call, …`` | another use of `options` in the body of `f(; options...)`, such as `options[1]` or a loop over it |
-| ``a function without a name and a function in a function have no argument with `...` yet; …`` | `(items...) -> length(items)` |
 | ``write the value before `...` in parentheses, …`` | `f(a == b...)`, where Julia reads `a == (b...)` |
 | ``an index with the elements of a list, such as `items[places...]`, …`` | `items[places...]` |
 | … ``with a list whose count only the run knows is not in the language yet`` | `string(items...)`, and `f(items...)` where a method of `f` has a type parameter |
-| ``the call of `new` with a list is not in the language yet; give it each value`` | `new(values...)`, `hasmethod(values...)`, `invoke(values...)`, `enumerate(values...)`, `zip(values...)` and an operator that is no function, as `===(values...)` |
+| ``the call of `new` with a list is not in the language yet; give it each value`` | `new(values...)`, `hasmethod(values...)`, `invoke(values...)`, `enumerate(values...)`, `zip(values...)` `===(values...)`, and the same for `!==`, `isa` and `<:` |
 | ``a list fits rate(Any, Vararg{Int}) and rate(Int, Vararg{Any}), …`` | the end of a run of `rate(items...)` for `[1, 2]` |
 | ``write the arguments with a default value after the others`` | an argument without a default value after one with a default value, as in `f(a::Int = 1, b::Int)` and `f(a::Int = 1, ::Int)` |
 | ``write a keyword of a call as `name = value` `` | a typed name or another form after the `;` of a call, as in `f(a; b::Int = 1)` |

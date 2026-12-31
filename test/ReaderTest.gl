@@ -1148,20 +1148,21 @@ end
 # An operator alone is a value: at the end of a line and before a `,`, a `)` or a `]`.
 function test_reader_takes_an_operator_as_a_value()
     return is_read(wrap_in_function(combine_texts(["add = +\nitems = Any[-, !]\n",
+                                                   "x = f(===, a) + f(isa, <:) + f(a; by = !==)\ny = (<:)(Int, x)\n",
                                                    "return f(<, a) + f(a, ==) + add(1, 2) + (*)(a, 2) + f(a; by = >>>)"])))
 end
 
 function test_reader_refuses_an_operator_as_a_value_at_another_place()
     name = "is an operator, so it can not be a name"
     return are_refused([
-        make_refused_body("x = f(===, a)\nreturn 1", 2, "a value is missing before `===`"),
         make_refused_body("x = f(&&, a)\nreturn 1", 2, "a value is missing before `&&`"),
         make_refused_body("x = // \nreturn 1", 2, "a value is missing before `//`"),
         make_refused_body("x = f(; +)\nreturn 1", 2, "write a keyword of a call as"),
         make_refused_body("x = (; +)\nreturn 1", 2, name), make_refused_body("(+, x) = (1, 2)\nreturn 1", 2, name),
         make_refused_body("x = (-, a) -> a\nreturn 1", 2, name),
         make_refused_body("x = hasmethod(+, Tuple{Int})\nreturn 1", 2, "a function as a value"),
-        RefusedText("function g(+)\n return 1\nend", 1, name), RefusedText("const ADD = +", 1, "write a constant as")])
+        RefusedText("function g(+)\n return 1\nend", 1, name), RefusedText("const ADD = +", 1, "write a constant as"),
+        RefusedText("const SAME = ===", 1, "write a constant as")])
 end
 
 function test_reader_takes_characters()
@@ -1274,7 +1275,7 @@ end
 # An argument is `name` or `name::Type`.
 function test_reader_refuses_a_bad_argument_of_a_closure()
     return are_refused([
-        make_refused_return("(x...) -> x", "have no argument with `...` yet"),
+        make_refused_return("(x..., y) -> x", "takes each other value of a call"),
         make_refused_return("x.y -> 1", "write each argument as"),
         make_refused_return("(x, x) -> x", "two arguments with the name x"), make_refused_return("Int64x::Dict{} -> 1", "a type is"),
         make_refused_return("(x, y = y) -> x", "names y, which is no argument before it"), make_refused_return("(x, y = z, z = 1) -> x", "names z, which is no argument before it"),

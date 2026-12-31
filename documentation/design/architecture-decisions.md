@@ -7822,6 +7822,27 @@ Before, only an own `show` could read the key, and `print(IOContext(io, :compact
 - **Shown by:** `test_reader_refuses_a_new_value_for_a_variable_of_a_list_in_another_place` and the test before it in [ReaderTest.gl](../../test/ReaderTest.gl), and beside stock Julia `run_changes` in [ListRuleTest.jl](../../test/ListRuleTest.jl) and six
   calls in [GeneratorUse.jl](../../test/GeneratorUse.jl).
 
+## 355. A closure with `...` has the entry of a function with `...`
+
+**Built** in [Closure.gl](../../compiler/Closure.gl), [ClosureCheck.gl](../../compiler/ClosureCheck.gl) and [SelectionCode.gl](../../compiler/SelectionCode.gl) by the plan
+[a-closure-takes-any-number-of-values.md](../../plan/pending/a-closure-takes-any-number-of-values.md). The points are choices of the assistant.
+
+```julia
+report = (first, rest...) -> (first, length(rest))
+report(1, 2, 3)                # (1, 2)
+join_all(title, texts::String...) = (title, texts)
+```
+
+- **The slot of the code ends with `Vararg`,** as `Closure {1, f(Int)}(Any, Vararg{Any})`, and the code gets the last values as one tuple. A method with `...` has the same form.
+- **The call of a closure that the compiler knows gives the tuple itself,** so `report(1, 2, 3)` calls the one code with `1` and `(2, 3)`. A method with `...` has a made method for each count of values, and a closure needs none.
+- **A call whose closure only the run knows finds the entry for each other count** in the description of the closure ([decision 142](#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)). This entry tests the count and the types, makes the tuple and
+  calls the code. The run process reads the mark of the entry, and not the kind of the value, so it needed no new rule.
+- **With keywords, the one entry for them stays** ([decision 287](#287-the-call-of-a-value-with-keywords-gives-them-as-one-tuple-with-names)). It takes each count from the number of the written arguments on.
+- **The code for a call that leaves out a default value gets an empty tuple** for the argument with `...`, because no value is left for it.
+- **Rejected: a struct with a method for its call, which the reader makes.** The closure would then be no `Function`, its errors would name a thing that is not in the text, and the call of a known closure would lose the types of its values.
+- **Rejected: a code for each count.** The compiler does not know the counts of the calls that the run selects.
+- **Shown by:** [ListClosureTest.jl](../../test/ListClosureTest.jl), whose calls have the results and the exceptions of stock Julia, and the random calls of [KeywordListComparison.jl](../../test/KeywordListComparison.jl).
+
 ## 358. The low bits of a number, the members of a union, and `map` with names that only the run knows
 
 **Built** on 2026-12-31 for the conversion of ProjecturEd and of the package JuliaSyntax ([Checker.gl](../../compiler/Checker.gl), [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [TypeQuestion.gl](../../compiler/TypeQuestion.gl),
@@ -7838,3 +7859,22 @@ Before, only an own `show` could read the key, and `print(IOContext(io, :compact
   an array whose elements belong to another value.
 - **Rejected: `x & 255` in the converter** in place of `x % UInt8`. It needs the type of `x` and another text for each type, and the program would lose the form that a reader of Julia knows.
 - **Shown by:** [LowBitsTest.jl](../../test/LowBitsTest.jl), [UnionMemberTest.jl](../../test/UnionMemberTest.jl), [CharacterCategoryTest.jl](../../test/CharacterCategoryTest.jl) and [NamedTupleMapTest.jl](../../test/NamedTupleMapTest.jl), each one beside stock Julia.
+
+## 359. `===`, `!==`, `isa` and `<:` are values, and take no method of a program
+
+**Built** in [Reader.gl](../../compiler/Reader.gl), [SelectionCode.gl](../../compiler/SelectionCode.gl) and [LanguageMethod.gl](../../compiler/LanguageMethod.gl) by the plan
+[a-closure-takes-any-number-of-values.md](../../plan/pending/a-closure-takes-any-number-of-values.md). The points are choices of the assistant, and they follow Julia.
+
+```julia
+run(func, args, kwargs) = func(args...; kwargs...)
+run(===, (1, 1), ())       # true
+run(isa, (1, Int), ())     # true
+```
+
+- **Why:** the library `Test` of Julia gives the operator of `@test a === b` to a function, which calls it with a list. The other operators could stand there already.
+- **Each of the four is a function with one method,** which only the language has. A definition such as `Base.:(===)(first::Card, second::Card)` stays an error, as in Julia. So the compiler knows the code of each call, and no edit of a program changes it.
+- **`isa` and `<:` as values take a type that only the run knows.** Another value in its place throws the `TypeError` of Julia.
+- **The call of such a value has two values.** Another count or a keyword is an error of the edit when the compiler knows the operator. Else the run ends: Julia throws an `ArgumentError` there, which no program needs.
+- **`&&`, `||` and `::` stay out,** because they are no functions in Julia.
+- **Rejected: the reader changes `===` as a value to a closure `(a, b) -> a === b`.** The print, the type and `===` of the value would then differ from Julia.
+- **Shown by:** [OperatorValueTest.jl](../../test/OperatorValueTest.jl), whose calls have the results and the exceptions of stock Julia.

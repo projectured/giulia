@@ -103,21 +103,18 @@ end
 
 "A local function with random keywords, which uses a variable around it."
 function make_local_function(random)
-    while true
-        text = only(make_keyword_methods(random, "draw", 1))
-        contains(text, "rest...") || return " kept = \"kept \"\n $(replace(text, "return string(" => "return string(kept, "))"
-    end
+    return " kept = \"kept \"\n $(replace(only(make_keyword_methods(random, "draw", 1)), "return string(" => "return string(kept, "))"
 end
 
 """
 The statements before a call, and the call. In four of ten calls, the function is a value, which the compiler or only the run knows: a function with a name, a struct with the same methods, or a
-local function. Only the call of a known struct takes a list whose count only the run knows.
+local function.
 """
 function make_value_call(random, call)
     choice = rand(random)
     name = match(r"^f\d+", call).match
     0.35 < choice < 0.38 && return "", replace(call, name => "$(uppercase(name))()"; count = 1)
-    (choice > 0.42 || contains(call, "Any[")) && return "", call
+    choice > 0.42 && return "", call
     choice > 0.35 && return "", replace(call, name => "hide($(uppercase(name))())"; count = 1)
     choice < 0.15 && return "", replace(call, name => "hide($name)"; count = 1)
     choice < 0.2 && return " draw = $name\n", replace(call, name => "draw"; count = 1)

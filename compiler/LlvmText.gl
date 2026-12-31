@@ -3297,7 +3297,7 @@ function get_called_types(checker::FunctionChecker, slot::Int)
     elseif is_closure_slot(names, slot)
         called = [find_function_name(checker.program, slot)]
         for type in types
-            push!(called, type)
+            push!(called, get_variable_type(names, type))
         end
         return called
     end

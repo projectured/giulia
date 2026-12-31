@@ -1634,7 +1634,7 @@ function print_do_arguments!(printer::Printer, arguments::Vector{Node})
     end
 end
 
-# Whether the closure that a call gets first is a `do` block. The line of a `do` takes no default value. In code for a macro, the note names the written form.
+# Whether the closure that a call gets first is a `do` block. The line of a `do` takes no default value and no keyword. In code for a macro, the note names the written form.
 function is_do_block(printer::Printer, node::Node)
     if node.kind != NODE_CLOSURE
         return false
@@ -1643,7 +1643,12 @@ function is_do_block(printer::Printer, node::Node)
     if form != ""
         return form == "do"
     end
-    return !is_short_closure(printer, node) && count_required_arguments(printer.names, node) == length(node.children[1].children)
+    for argument in node.children[1].children
+        if argument.kind == NODE_KEYWORD || has_default_value(argument)
+            return false
+        end
+    end
+    return !is_short_closure(printer, node)
 end
 
 # Print a closure as `x -> value`, or as `function (x) … end` with its block in lines of its own. In code for a macro, a note names the written form.
@@ -2261,7 +2266,7 @@ end
 
 # Whether a node is an operator as a value, such as the `+` of `reduce(+, items)`.
 function is_operator_value(node::Node)
-    return node.kind == NODE_NAME && is_method_operator(node.name)
+    return node.kind == NODE_NAME && is_operator_function(node.name)
 end
 
 # Whether a field, an index, a call or a type can follow a value without parentheses.
