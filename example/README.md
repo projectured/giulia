@@ -74,8 +74,10 @@ back to 900 x 600 pixels           compiled  0 of 43 functions in   25 ms
 other colors                       compiled  1 of 43 functions in   34 ms
 ```
 
-The 43 functions include those of the language that the program uses, such as the ones that print a number. If the store already has the code of some of them, the first line counts fewer than
-43. Returning to an earlier text compiles nothing, because the store still has the code. Each time covers both the edit and the build of the complete executable.
+The 43 functions include those of the language that the program uses, such as the ones that print a number. Returning to an earlier text compiles nothing, because the store still has the
+code. Each time covers both the edit and the build of the complete executable.
+
+Your numbers can differ. The times depend on the machine, and the first count depends on the store: functions that the store has already compiled for another program are not compiled again.
 
 The script needs no SDL2, but the executable does. `~/mandelbrot-edited` shows the set with the colors of the last edit.
 
