@@ -54,7 +54,7 @@ has_noinline(node) = node.kind == NODE_FUNCTION && last(node.children).kind == N
 
 # The reader puts the values of a call with a list into one tuple, and its keywords into another one. These functions of the compiler give each value and each keyword of the text.
 const NAME_DOTS = NAMES.numbers["..."]
-for (file, names...) in (("Node", "is_guard", "is_conditional", "is_enclosed_assignment", "takes_value", "get_guarded_statement"), ("ClosureCheck", "join_nodes"), ("Stop", "copy_nodes"), ("Printer", "open_keywords"), ("Reader", "is_list_of_names", "has_list", "list_given_values"))
+for (file, names...) in (("Node", "is_guard", "is_conditional", "is_enclosed_assignment", "takes_value", "get_guarded_statement", "is_own_test"), ("ClosureCheck", "join_nodes"), ("Stop", "copy_nodes"), ("Printer", "open_keywords", "get_written_test"), ("Reader", "is_list_of_names", "has_list", "list_given_values"))
     load_definitions(joinpath(ROOT_FOLDER, "compiler", "$file.gl"), collect(String, names); into = @__MODULE__, change = Giulia.add_condition_checks)
 end
 
