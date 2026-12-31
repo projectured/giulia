@@ -498,6 +498,77 @@ the processor time for its own process. The variables stayed as before the reque
   both texts.
 - **Open, for the user:** a full memory in the complete editor. An executable has no copy of itself, so such an end loses the edits that are not saved, and no message tells why. This is from a read of the code, not from a test.
 
+### 6.6 What a question can do
+
+`ask_program` takes the five commands that only read: `show`, `uses`, `list`, `compare` and `versions`. It refuses each other word before it opens the store, with this message:
+
+    a question about the program has the words of the command show, uses, list, compare or versions, and not set
+
+| Refused | Commands |
+|---|---|
+| they change a program | `set`, `rename`, `move`, `delete`, `bind`, `merge`, `load` |
+| they run or build code | `test`, `explain`, `profile`, `run`, `build`, `explain-fault` |
+| they work with instances | `start`, `evaluate`, `update`, `forget`, `copy-instance`, `exchange-instances`, `stop`, `instances` |
+| they work with branches | `branch`, `branches`, `branch-settings`, `delete-branch` |
+| they write files, or clean the store | `save`, `write-seed`, `collect` |
+
+`branches`, `instances` and `explain-fault` also change nothing. They stay refused, because an edit already gives the name of its branch, and a program has no instances.
+
+**A question changes no definition, no branch and no file of a person. But today it can write a check into the store.** A check is what the compiler found out about a program. This came up on 2026-12-31 from a read of the code, and no
+test ran for it.
+
+- **The cause:** a question opens the store with a connection that can write (`open_store` in [ProgramQuestion.gl](../../parser/ProgramQuestion.gl)). The five commands open the program with `open_program`, and this function writes in
+  two cases:
+  1. The program has no check of this compiler, for example after a `giulia set` of another version of Giulia. Then `check_again!` checks the whole program and stores the result.
+  2. A library of C, such as SDL, has another version than at the last check. Then `update_libraries!` stores a new check.
+- **What a person sees:** the window stands still during the check, because a question has no hook. In the first case, this is a check of the complete editor. Nobody measured this time.
+- **Proposed repair:** a question reads with a connection that can not write, as the compiler in the process does already (`open_database_for_reading` in [OwnStore.gl](../../server/OwnStore.gl)). On such a connection, `open_program`
+  takes the check
+  that the store has, and it does not start the two cases. SQLite then refuses each write, so no later change of a command can bring one back.
+- **Rejected: a refusal of the question in these two cases.** After an update of SDL, each question would fail until the next edit.
+
+**The tests,** which come with the merge after the fifth join:
+
+- [ ] One test for each of the 28 refused commands: the message names the command. The test takes the names from the text of `giulia help`, so a new command can not stay without a test.
+- [ ] Each of the five commands, with each option, changes nothing. A second connection reads `PRAGMA data_version` before and after the question, and this number changes with each write of another connection. The files of the folder
+  stay the same too.
+- [ ] The same in the two cases above. These tests fail before the repair.
+
+**One text is also wrong.** `ask_program(["show", "get_color(Circle)", "--version", "9"])` without such a version answers with a command that nobody can type: `giulia versions the program get_color(Circle)`. The merge repairs this text.
+
+### 6.7 The complete way of the goal
+
+A person writes a prompt in the window, and the agent changes the window. This table has each step of the way, with its state on 2026-12-31. No join is on `main` yet.
+
+| | Step | With what | Which join of Giulia has it | What is missing |
+|---|---|---|---|---|
+| 1 | The person writes to the agent in the Assistant tab. | the chat of the editor | needs none | Nothing. It is on `main` of ProjecturEd. |
+| 2 | The agent sends code into the window. | the tool server and the code tool `execute_julia_code` | third for `run_code`; fourth for a given function that the code calls by its name (56c87b24c) | **Both parts, in ProjecturEd.** See below. |
+| 3 | It reads a definition and finds its callers. | `ask_program` | **the join after the fifth** | the merge, a seed, and the tests of section 6.6 |
+| 4 | It writes a change. | `edit_program` | third; fourth and fifth make it fast | The time of an edit that very many functions use (fault 499, way C). The user decides. |
+| 5 | It sees the errors, and nothing changed. | `EditException`, with the answer of `giulia set` | third; the fourth repairs a wrong error (fault 497) | Nothing. |
+| 6 | The window runs the new version. | `change_program`, and a function of the editor that draws all again | third | The function of the editor. It has three lines and is only in my test script. |
+| 7 | It takes the change back. | `change_program` with the version before | third | Nothing. A document that the new code changed stays changed, and `Ctrl+Z` takes that back. |
+| 8 | The change is there after a restart. | `build_program` makes a new executable from inside | fourth | The editor does not call it yet. Without it, the old program starts again (decision 1). |
+| 9 | The change goes into files for git. | `giulia save <branch> <folder>` | on `main` already; since the fourth, it writes only into its own folder | It is a command and no function, so it needs a server for this store. It writes **the text of Giulia**. |
+
+**What is missing in ProjecturEd, in the order of the work:**
+
+1. **The tool server** (step 2 of [the plan of the assistant](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-assistant-works-in-the-executable-of-giulia.md)). The rules for HTTP and MCP are on the branch
+   `converter-connections`, whose last commit is of 2026-12-30.
+   The server starts there, but it takes no connection yet. The plan of the assistant names three causes for this as row 20, and says that row 20 waits for a decision of the user.
+2. **The code tool** (step 4 of that plan) is in work on `converter-run-code`. 41ddb9c10 brought its first part, code that runs in a module of the program. Open are the tool itself, the stop button, its test sets, and the recorded
+   requests. One option waits for the user: code that sees only the given names and the library. The land of the tool also waits for a word of the user.
+3. **The four functions in the program.** The converter must take `ask_program`, `edit_program`, `change_program` and `build_program` into the editor, with the function of step 6. No branch of ProjecturEd names them yet.
+4. **The store beside the executable.** The program needs the store that built it, and the folder for a person does not have it. In the trial, the folder with the store has 2.4 GB.
+
+**What no plan has yet: the way back into the Julia source.** The agent changes the text of Giulia that the converter made (decision 5). The next conversion of ProjecturEd starts from the Julia source and does not have this change.
+Until ProjecturEd is a program of Giulia,
+a person must make a change that stays in the Julia source too.
+
+**What works today without the steps 1 and 2:** a script did the steps 3 to 7 in the complete editor ([section 6.5](#65-the-results-of-the-steps-3-and-4)). In the trial folder for the user, an agent in a terminal can do the same. It
+sends its code to the window through a file, with the slow edits of 4 to 9 s.
+
 ## 7. Not in this plan
 
 - A change of a struct that the process has. [A live program takes a changed struct](a-live-program-takes-a-changed-struct.md) has the design for it.
