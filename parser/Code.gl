@@ -584,16 +584,15 @@ function has_unwritten_return(block::Node)::Bool
     return statement.kind == NODE_RETURN && length(statement.children) == 1 && statement.first == statement.children[1].first
 end
 
-# `@async` with one statement has this statement as its part, and else a block. So does `Threads.@spawn`. The function around it comes from the parser, so its `return` is no part of the code.
-function make_task_code(maker::MeaningMaker, block::Node)::Any
-    code = make_code(maker, block)
-    if has_unwritten_return(block)
-        code = make_code(maker, block.children[1].children[1])
+# The part of an `@async` or of a `Threads.@spawn`: its value, its one statement, or its `begin` block. The function around it comes from the parser, so its `return` is no part of the code.
+function make_task_code(maker::M, block::Node)::Any where {M<:CodeMaker}
+    # In `f(@async begin … end, b)`, the value is a tuple, and its first item is the `begin` block.
+    if is_word_at(get_code_text(maker), block.first, "begin") && (length(block.children) == 0 || block.children[1].first != block.first)
+        return make_body_code(maker, block)
+    elseif has_unwritten_return(block)
+        return make_code(maker, block.children[1].children[1])
     end
-    if code isa Code && code.head == :block && length(code.args) == 1
-        return code.args[1]
-    end
-    return code
+    return make_code(maker, block.children[1])
 end
 
 # The block of a closure or of a method, as the compiler has it: `x -> value` is a function with `return value`.

@@ -21,6 +21,7 @@ compiler/Checker.gl
 compiler/ClosureCheck.gl
 compiler/Val.gl
 compiler/OpenOperation.gl
+compiler/TypeCall.gl
 compiler/Stop.gl
 compiler/CMemory.gl
 compiler/ScopedValue.gl

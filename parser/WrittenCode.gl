@@ -866,18 +866,6 @@ function make_spawn_name(maker::WrittenMaker, node::Node)::Any
     return make_member_code("Threads", "@spawn")
 end
 
-# The value of an `@async` or of a `@spawn`, or its `begin` block.
-function make_task_code(maker::WrittenMaker, block::Node)::Any
-    # In `f(@async begin … end, b)`, the value is a tuple, and its first item is the `begin` block.
-    if is_word_at(get_code_text(maker), block.first, "begin") && (length(block.children) == 0 || block.children[1].first != block.first)
-        return make_body_code(maker, block)
-    end
-    if has_unwritten_return(block)
-        return make_code(maker, block.children[1].children[1])
-    end
-    return make_code(maker, block.children[1])
-end
-
 # The block of a closure or of a method in the form of Julia, whose tree has no `return` that the text does not have.
 function make_body_code(maker::WrittenMaker, block::Node)
     if !has_unwritten_return(block)

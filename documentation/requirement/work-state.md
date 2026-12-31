@@ -125,9 +125,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 
 | Faults | The repair is on | It comes with |
 | --- | --- | --- |
-| 325 | `new-code-in-a-program` | place 26 |
 | 340 | `merge-brings-reached-methods` | place 22 |
-| 384, 394 (which is also 124), 395, 406, 407 | `joined-language-2` | place 24 |
 | 265, 358 | in work by "Giulia ranges and lists" | its land |
 | 399 | `choice-in-a-default` | its land |
 | 401 | in work by "Giulia compatibility" | its land |

@@ -1201,6 +1201,12 @@ function test_printer_keeps_a_mark_at_the_start_of_a_part()
            print_text("const SIZE = @inline f(1)") == "const SIZE = @inline f(1)\n"
 end
 
+# The name of a type such as `kind{Int}` with a variable `kind` stands behind a number as each other name does.
+function test_printer_writes_a_type_in_a_variable_behind_a_number()
+    return print_text("function f(kind, e1, a)\nif 2 * kind{Int}(a) < 2 * e1{Int}(a)\nreturn 2kind{a}\nend\nreturn a\nend") ==
+           "function f(kind, e1, a)\n    if 2kind{Int}(a) < 2(e1{Int}(a))\n        return 2kind{a}\n    end\n    return a\nend\n"
+end
+
 # The closure of a `do` block is the first value of its call, also when the text has it behind the other values.
 function test_printer_moves_a_closure_with_kept_values_behind_its_call()
     return find_printer_fault("function f(a)\nreturn g(x -> begin\nb = x < 2x <= 3x\nreturn b\nend, a <= 2a <= 3a; k = 1 < a + 1 < 3)\nend") == "" &&

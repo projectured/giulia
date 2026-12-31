@@ -55,6 +55,12 @@ function change_julia_code(names::TextTable, value::Any)::Any
         return change_comparison(parts)
     elseif count > 2 && head == "call"
         return change_operation(parts)
+    elseif count > 1 && head == "macrocall" && is_task_name(parts[1])
+        # A task has the value of its last statement too.
+        last_part = return_last_value(names, parts[count])
+        if !has_code_head(last_part, "return")
+            parts[count] = last_part
+        end
     end
     return Code(value.head, parts)
 end
@@ -96,6 +102,10 @@ function has_atomic_update(code::Code)::Bool
     end
     use = code.args[length(code.args)]
     return use isa Code && has_julia_update(string(use.head))
+end
+
+function is_task_name(name::Any)::Bool
+    return name == Symbol("@async") || is_spawn_name(name)
 end
 
 function has_julia_update(head::String)::Bool
