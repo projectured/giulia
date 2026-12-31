@@ -4491,11 +4491,7 @@ static int64_t get_called_type(char **table, int64_t type, int64_t entry, const 
     }
     int64_t field_type = ((const int64_t *)entry)[1];
     if (!field_type) stop_field(table, "the type of the field %s of %s has a `where` in Julia, and it is no value in the language yet", name->bytes, name_type(table, type));
-    const TypeDescription *description = (const TypeDescription *)table[field_type];
-    const int64_t *members = description->places + description->place_count + 1;
-    if (description->kind == DESCRIPTION_UNION && members[0] != 0 && !has_members(description))
-        stop_field(table, "the field %s of %s has the type `Type`, which is no value in the language", name->bytes, name_type(table, type));
-    return (int64_t)description;
+    return (int64_t)table[field_type];
 }
 
 // The type of the field with a number in a type, or of the part of a tuple, as the address of its description. An abstract type has no field.

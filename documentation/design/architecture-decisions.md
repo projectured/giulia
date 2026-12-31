@@ -5579,7 +5579,7 @@ of `giulia merge … --only` names what a merged definition uses and the target 
   [The plan](../../plan/pending/a-merge-brings-single-definitions.md#11-what-step-3-built) has the times.
 - **Shown by:** [SmallMergeTest.jl](../../test/SmallMergeTest.jl), and the random comparison `small-merges`, whose model gives the same fields.
 
-## 215. `Type` is an abstract type above `DataType`, and no value
+## 215. `Type` is an abstract type above `DataType`, and as a value it is a `UnionAll`
 
 **Built** on 2026-12-24, before part 4 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), because an exception of the cells of the editor has the field `cell_type::Type`
 ([Type.gl](../../compiler/Type.gl), [Description.gl](../../compiler/Description.gl), [FieldName.gl](../../compiler/FieldName.gl)). **The owner** ordered the field on 2026-12-24. The points below are proposals of the assistant.
@@ -5588,8 +5588,10 @@ of `giulia merge … --only` names what a merged definition uses and the target 
 - **It stands above `DataType` as `AbstractChar` stands above `Char`.** So the selection of a method, `isa`, a union, a limit of a type parameter and the change of a value in a place need no rule of their own.
 - **It is no other name for `DataType`.** Then `f(kind::Type)` and `f(kind::DataType)` would be one method, and Julia has two. And `Type{Int}`, which selects a method by the type, needs a type above it later.
 - **A place of the type `Type` holds a box,** as each place of an open type does. The value in it is the address of the description, as in a place of the type `DataType`.
-- **`Type` is no value.** The check refuses the name as a value, as it does for `Vector`. When only the run knows
-  the struct, `fieldtype` of such a field ends the run. For this, the description of `Type` has the kind of a union with the one member `DataType`.
+- **`Type` as a value has the type `UnionAll`,** as in Julia, and so have `AbstractVector` and `AbstractMatrix`. The value is the address of the description that `isa` and the selection have already, so the check of a value alone decides this.
+  The description of `Type` has the kind of a union that names `DataType`, `UnionAll` and `Union`, with a mark that it is no union. The editor needs these values: a table gives a printer for each type of a value, with a row for `Type`, and a
+  search for a place in a layout takes the type of the place, such as `AbstractVector`.
+- **`AbstractVector` and `AbstractArray{<:Any,1}` are one type** in the language, so `===` gives `true` for them. Julia gives `false`, and `true` for `==`.
 - **The functions that find fields take a value of the type `Type`,** because each such value is a type.
 - **Rejected:** a place of the type `Type` that holds the address of the description without a box. Each function of the run process that reads an open value would need a second form for this one type.
 - **Shown by:** [TypeFieldTest.jl](../../test/TypeFieldTest.jl), which compares each place and each use with stock Julia, and the comparison `prints`, whose random structs and arrays have places of this type.
@@ -5606,6 +5608,8 @@ for a program.
   `ASK_SELECTION` for `f(DataType)` says so with one more line. So the first such method of `f` checks its callers again and runs their tests again, and each later one does not.
 - **The key of a value that is a type is the address of its description.** The code reads it from the value without a call and without a branch. Only the block of a function with a `Type{…}` asks for this key. Without this rule,
   each function that takes a `DataType` would make a row for each type. The block also has the numbers of `DataType` and `UnionAll`, so the run finds which of the two the type has as a value, and selects `f(::UnionAll)` for `NamedTuple`.
+- **The `Tuple{…}` of a `hasmethod` and an `invoke` takes `Type{Label}`, `Type{<:Item}` and `Type{T}` too.** The question has the same key as a call with the type as its value. An `invoke` tests the value first, and its `TypeError` names
+  `Type` without the braces, because the language has no value for `Type{Label}`. The editor copies a list with such an `invoke`, from the method of one cell type to the method of all cell types.
 - **Rejected:** a type `Type{Label}` with a number and a description, as `Box{Int}` has. The run would make one for each type that reaches such a call, and a run whose program can change makes no type.
 - **Rejected:** `Type{Label}` as the type of a variable, a field or an element. The editor has none, and each place would need the change from `Type{Label}` to `DataType`.
 - **Shown by:** [TypeSelectionTest.jl](../../test/TypeSelectionTest.jl), which compares calls with a type in the text, with a `DataType` and with a value of the type `Any` with stock Julia, and random methods with `Type{…}` in the
@@ -5652,7 +5656,7 @@ proposals of the assistant. [language.md](../package/compiler/language.md#a-type
 - **`fieldtype(T, name)` has the type `Type`** when only the run knows the type of the field. The run process makes the box with the right type. The field `expected` of a `TypeError` has the type `Type`, as in Julia.
 - **The description of `Type` names each of these types,** as the one of a union names its members. A mark in it says that `Type` is no union, because `Type` is not below `Union{DataType,UnionAll}`.
 - **A type parameter as a value keeps the type `DataType` in a general code.** The run ends before such a code can use a type parameter that stands for `NamedTuple`, so no value has a wrong type.
-- **Rejected:** `NamedTuple` as no value, as `Type` is. The editor has places of the type `NamedTuple`, and `fieldtype` of such a field must give it.
+- **Rejected:** `NamedTuple` as no value. The editor has places of the type `NamedTuple`, and `fieldtype` of such a field must give it.
 - **Shown by:** [TypeFieldTest.jl](../../test/TypeFieldTest.jl) and [OpenStructTest.jl](../../test/OpenStructTest.jl), which compare each use with stock Julia, and the random comparisons `prints` and `type-parameters`, whose programs have values of this type.
 
 ## 230. A request keeps its state of the store, and writes code and results beside it

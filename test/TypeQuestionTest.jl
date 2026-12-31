@@ -696,7 +696,7 @@ const NEEDS_PLACE = "`list_argument_types` needs the place of an argument as a n
 # The questions about a value that can be a type and another thing. `kind` gives a value of the type `Any`, because the `K` of a `Tag{K}` can be a type and a number.
 const OPEN_QUESTIONS = ["nameof(VALUE)", "supertype(VALUE)", "get_type_without_braces(VALUE)", "isabstracttype(VALUE)", "isconcretetype(VALUE)", "isstructtype(VALUE)", "ismutabletype(VALUE)", "isbitstype(VALUE)",
                         "fieldnames(VALUE)", "fieldcount(VALUE)", "hasfield(VALUE, :size)", "fieldtype(VALUE, :size)", "subtypes(VALUE)"]
-const OPEN_TYPES = ["Label", "Sheet", "Item", "Holder{Int}", "Box{Int}", "Box", "Tag{3}", "Tuple{Int,Item}", "Int", "String"]
+const OPEN_TYPES = ["Label", "Sheet", "Item", "Holder{Int}", "Box{Int}", "Box", "Tag{3}", "Tuple{Int,Item}", "Int", "String", "Type", "AbstractVector"]
 const OTHER_VALUES = ["3", "2.5", "true", "\"a\"", ":b", "nothing", "Label(1)", "width", "(1, 2)", "[1]"]
 const OPEN_QUESTION_PROGRAM = TYPE_QUESTION_PROGRAM * """
     struct Tag{K}
@@ -734,7 +734,7 @@ const WRONG_BODIES = [
     "return nameof(supertype(label))" => ["`supertype` needs a type, label gives Label"],
     "return nameof(label <: Item)" => ["`<:` needs a type, label gives Label"],
     "return supertype(Vector{Int})" => ["`supertype` takes no Vector{Int}, because the type above it in Julia is a `DenseVector`, which is no value in the language"],
-    "return nameof(Type)" => ["the type Type as a value" * Compiler.NOT_CHECKED_YET],
+    "return nameof(Type{Label})" => ["the type Type{Label} as a value" * Compiler.NOT_CHECKED_YET],
     "return label <: Item" => ["`<:` needs a type, label gives Label"],
     "return value isa label" => ["`isa` needs a type, label gives Label"],
     "return value isa label.size" => ["`isa` needs a type, the value gives Int"],
