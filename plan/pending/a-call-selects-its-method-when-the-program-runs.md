@@ -2147,8 +2147,9 @@ get_color(::Val{:dark}) = 0
 - **A type as a function,** as in `map(Label, texts)`, calls the constructor. Section 18 left this to this step.
 - **`get_type_without_braces(Box{Int})` gives `Box`.** It takes the place of `Base.typename(T).wrapper`, and stock Julia gets a function with this name for the comparisons. The type of `Box` as a value
   is `UnionAll`, as in Julia.
-- **`typename`, `unwrap_unionall` and `.parameters` stay out.** This answers proposal P8 of [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided). The converter lists each
-  place that has one, and the port gives it another form.
+- **`typename` and `unwrap_unionall` stay out.** This answers proposal P8 of [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided). The converter lists each
+  place that has one, and the port gives it another form. `T.parameters` was a part of this answer until the types had parameters. The branch `parameters-of-a-type` adds it: a tuple with the types and the
+  values, where Julia has a `Core.SimpleVector`. The coordinator gave the work to the session "Giulia operation functions" on 2026-12-31, because 5 functions of the editor read the field.
 
 ### The cost of an edit with type parameters
 
