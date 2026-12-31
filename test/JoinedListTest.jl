@@ -50,7 +50,7 @@ const JOINED_GROUP_COUNT = parse(Int, get(ENV, "JOINED_GROUPS", "60"))
 draw_joined_groups(random) = [[rand(random, JOINED_PARTS) for _ in 1:count] for (count, times) in ((1, 10), (2, JOINED_GROUP_COUNT), (3, JOINED_GROUP_COUNT ÷ 3), (4, JOINED_GROUP_COUNT ÷ 4), (6, 10)) for _ in 1:times]
 
 "The text of a program for stock Julia, where it gives its methods to the functions of `Base`."
-write_for_julia(program) = replace(program, r"function (size|vcat)\(" => s"function Base.\1(")
+write_for_julia(program) = replace(program, r"function size\(" => "function Base.size(")
 
 "The groups whose list is another one in stock Julia, with the results of both. `make_text` gives the text of the list for the names of its parts and for the number of the group."
 function find_joined_differences(groups; is_open, make_text)
@@ -90,7 +90,7 @@ const JOINED_USES = """
         lines::Vector{String}
         rows::Int
     end
-    function vcat(page::Page, others::Page...)
+    function Base.vcat(page::Page, others::Page...)
         lines = copy(page.lines)
         for other in others
             append!(lines, other.lines)

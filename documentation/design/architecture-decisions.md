@@ -7847,6 +7847,8 @@ promote_type(S, T)     # the type of the items of `[x, y]`
 ```
 
 - **The parser makes the call,** as Julia does. So an own method of `vcat` works for the brackets, and the check, the machine code and an instance need nothing new for the form. A note of the store keeps the text with the brackets.
+- **`vcat` and `typed_vcat` have one name in each program,** `Base.vcat` and `Base.typed_vcat`, and the library has their methods. In a store, each other function of the library has a number in its name. The brackets have no place for this number, so the text of
+  the store would mean another function than its tree. For the check and for the machine code, both are functions as each one of a program: they take an argument for a type, and a list whose count only the run knows.
 - **`promote_type` is a question about types,** as `supertype` is. Its answer is the rule of `[a, b]` ([285](#285-the-array-and-the-variable-whose-values-have-two-types)): the compiler gives it for types that it knows, and the function of the run
   that finds the type of `[a, b]` gives it for each other type. One rule stands in one place, and a test compares both answers with stock Julia for 1,800 pairs of types.
 - **A call with a `promote_type(S, T)` that the compiler knows selects a method as a type in the text does.** So `typed_vcat(promote_type(Q, R), first, second)` runs the exact code for the type of the items, and a caller of `[items; 3]` knows `Vector{Int}`.

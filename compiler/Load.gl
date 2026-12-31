@@ -214,7 +214,7 @@ end
 # The function of the language with a name, when a program can write methods of it. Otherwise 0.
 function find_language_thing!(bound::BoundProgram, name::String)
     number = find_number(bound.program.names, name)
-    if !takes_methods(number)
+    if !has_base_methods(number)
         return 0
     end
     return get_thing!(bound, number)
