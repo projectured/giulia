@@ -121,12 +121,12 @@ This process changed itself: get_number() gives 2 now.
 The program contains the Giulia compiler. Add the functions that it needs to the store once, then build it like the other examples:
 
 ```sh
-~/store/giulia merge giulia-compiler main --only edit_program ProgramEdit EditException change_program ChangeException build_program --with-used
+~/store/giulia merge giulia-compiler main --only edit_program ProgramEdit EditException change_program ChangeException build_program BuildException --with-used
 sh build.sh ~/store change-itself.gl ~/change-itself
 ~/change-itself
 ```
 
-The merge takes about 12 seconds, and the first build 4 to 8 seconds. The other examples still build in less than a second afterwards. The executable is about 6.5 MB, because the compiler is in it.
+The merge takes about 12 seconds, and the first build 4 to 8 seconds. The other examples still build in less than a second afterwards. A run takes about 0.6 seconds. The executable is about 7 MB, because the compiler is in it.
 
 A run makes three calls:
 
