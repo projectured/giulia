@@ -1,6 +1,6 @@
 # A program writes its own executable
 
-> **Kind:** plan · **Branch:** `build-from-inside`, on `joined-language-4` e35a1f05a · **State on 2026-12-31:** sections 1 to 5 are built (`build_program`); section 6 is decided and comes next. Local, not pushed
+> **Kind:** plan · **Branch:** `build-from-inside`, on `joined-language-4` e35a1f05a · **State on 2026-12-31:** built (`build_program`, and the branch of an edit). Local, not pushed
 
 The user asked on 2026-12-31: "first, add the build_program function". A program that changed itself writes the executable of its new version from the store that built it, without a server. The first
 use is an example: the first run prints 0 and changes `get_number`, and the next run prints 1.
@@ -64,13 +64,11 @@ The seed does not change here. The fourth join gets its seed one time, later.
 4. `giulia build` with the same branch, function and path gives the same bytes as the build from inside.
 5. The file from inside takes `run_code`, `edit_program` and `change_program`.
 
-## 6. One question for the user: the branches
+## 6. The branches
 
-Now each process makes a new branch at its first edit, from the program of its build: `counter-1`, then `counter-2`. Ten runs of the example leave ten branches.
+**Decided by the user on 2026-12-31:** "go on in the branch that the file came from by default". This was A of three ways. B was that the program names the branch each time, and C was a new branch for each run, as before.
 
-- **A (recommended): a program goes on in the branch that it came from.** When the branch `counter-<number>` has just the program of this file, the first edit goes into this branch. So ten runs leave one branch with ten versions,
-  and the example needs no line for it. A build from `main` still makes a branch of its own, so nobody writes into `main` by accident. When two processes of the same file edit at the same time, the second one makes `counter-2`.
-- **B: the name says it.** `edit_program(text; branch = "counter")` goes on in the branch `counter` when this branch has the program of this file. Now such a name is refused. The example must give the name.
-- **C: no change.** Each run makes a branch, and a person deletes them with `giulia delete-branch`.
+**Built** in `parser/ProgramEdit.gl` (`find_branch_of_file`), and decision 373 has the rules and which of them are proposals. The executable has the name of its branch already, so the store and the file did not change.
 
-A changes one sentence of decision 349: "`editor-1` for the file `editor`, and `editor-2` for its next process". The function `build_program` does not depend on the answer.
+- **A changes a program that a person built too.** A file from `giulia build feature` goes on in `feature`, when nobody edited `feature` after the build. Only `main` is an exception.
+- **The take-back of a stopped edit changed:** it deletes a branch only when the edit made it.

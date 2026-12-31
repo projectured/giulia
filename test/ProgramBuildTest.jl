@@ -10,6 +10,8 @@ load_helpers("ProgramEditUse")
         # No server has the store open, and the working folder is not that of the store. So the short path is that of this folder.
         run_step(step, words...) = readlines(addenv(Cmd(`$path $step counter $words`; dir = home), "GIULIA_SEARCH_EACH" => "1000000", "GIULIA_SETTINGS" => "copy limit=3"))
 
+        read_branches() = Dict(run_store_query(store, "SELECT name, program FROM branches"))
+        names = keys(read_branches())
         sizes = Int[]
         for number in 0:3
             @test run_step("next") == [string(number)]
@@ -17,7 +19,9 @@ load_helpers("ProgramEditUse")
         end
         # The part of the compiler comes from the file that runs, and only one time.
         @test allequal(sizes)
-        branch = only(only(run_store_query(store, "SELECT name FROM branches ORDER BY number DESC LIMIT 1")))
+        # Each run goes on in the branch that the file came from.
+        branch = "prepared-tests"
+        @test keys(read_branches()) == names
         bytes = read(path)
 
         @test run_step("wrong") == ["refused"] && read(path) == bytes
@@ -45,6 +49,27 @@ load_helpers("ProgramEditUse")
             @test first(send("collect"; limit = 120)) == 0
         end
         @test run_step("use") == ["42", "70"]
+
+        # An edit of a person stays in the branch, and the program goes on from its own file in a new one.
+        with_new_server(store) do send
+            @test first(send("set", branch; input = "function get_number_of_person()\n    return 7\nend")) == 0
+            @test first(send("delete-branch", "broken")) == 0
+        end
+        program = read_branches()[branch]
         @test run_step("next") == ["4"] && run_step("next") == ["5"]
+        branches = read_branches()
+        @test branches[branch] == program && setdiff(keys(branches), names) == Set(["counter-1"])
+
+        # A file from `main` gets a branch of its own.
+        run_store_query(store, "UPDATE branches SET program = $program WHERE name = 'main'")
+        with_new_server(send -> (@test first(send("build", "main", start, path; limit = 120)) == 0), store)
+        @test run_step("next") == ["70"] && run_step("next") == ["71"]
+        branches = read_branches()
+        @test branches["main"] == program && setdiff(keys(branches), names) == Set(["counter-1", "counter-2"])
+
+        # The branch of the file is gone, as after a script that builds a program in a branch for one time.
+        with_new_server(send -> (@test first(send("delete-branch", "counter-2")) == 0), store)
+        @test run_step("next") == ["72"] && run_step("next") == ["73"]
+        @test setdiff(keys(read_branches()), names) == Set(["counter-1", "counter-2"])
     end
 end
