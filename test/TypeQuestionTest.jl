@@ -715,8 +715,10 @@ const OPEN_QUESTION_PROGRAM = TYPE_QUESTION_PROGRAM * """
     end
     """ * join("function ask_$index(value)\n    return string($(replace(question, "VALUE" => "value")))\nend\n" for (index, question) in enumerate(OPEN_QUESTIONS))
 
-# `subtypes` takes only an abstract type of the program without braces. The text of a `TypeError` shows a function as its type, and the `FieldError` of Julia shows `Box{T}` for `Box`.
-has_other_text(question, value) = startswith(question, "subtypes") && value in OPEN_TYPES && value != "Item" || startswith(question, r"field(count|type)") && value == "width" || startswith(question, "fieldtype") && value == "Box"
+# `subtypes` takes only an abstract type of the program without braces, and `get_type_without_braces` no type of the language that has braces in stock Julia. The text of a `TypeError` shows a
+# function as its type, and the `FieldError` of Julia shows `Box{T}` for `Box` and `Type{T}` for `Type`.
+has_other_text(question, value) = startswith(question, "subtypes") && value in OPEN_TYPES && value != "Item" || startswith(question, r"field(count|type)") && value == "width" || startswith(question, "fieldtype") && value in ("Box", "Type") ||
+                                  startswith(question, "get_type_without_braces") && value in ("Type", "AbstractVector")
 
 @testset "a question tests in the run whether its value is a type, as in stock Julia" begin
     calls = ["ask_$index($value)" for (index, question) in enumerate(OPEN_QUESTIONS) for type in [OPEN_TYPES; OTHER_VALUES] if !has_other_text(question, type) for value in (type, "get_open($type)")]
@@ -734,7 +736,7 @@ const WRONG_BODIES = [
     "return nameof(supertype(label))" => ["`supertype` needs a type, label gives Label"],
     "return nameof(label <: Item)" => ["`<:` needs a type, label gives Label"],
     "return supertype(Vector{Int})" => ["`supertype` takes no Vector{Int}, because the type above it in Julia is a `DenseVector`, which is no value in the language"],
-    "return nameof(Type{Label})" => ["the type Type{Label} as a value" * Compiler.NOT_CHECKED_YET],
+    "return nameof(Type{Label})" => ["the type Type{Label}" * Compiler.NOT_CHECKED_YET],
     "return label <: Item" => ["`<:` needs a type, label gives Label"],
     "return value isa label" => ["`isa` needs a type, label gives Label"],
     "return value isa label.size" => ["`isa` needs a type, the value gives Int"],
