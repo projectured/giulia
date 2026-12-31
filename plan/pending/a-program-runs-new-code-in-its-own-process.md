@@ -677,6 +677,8 @@ Six sets outside of the 109 have a test that does the same. The session of the c
   change. This step waits for a word.
 - [ ] **Later: `compare_readers` stands one time.** The test has it in `test/LanguageComparison.jl`, and the comparison has it in `comparison/ReaderComparison.jl`. A change of the first one did not reach
   the second one, and only the comparison `reader` showed it. One of the two must use the other. A choice of the assistant: only the step that asks the compiler stays apart.
+- [ ] **Later: the message about code that never runs names the text of the person.** A `try` whose two blocks end with `return`, or an `error` in place of one, never continues. A last value behind it, such as
+  `"behind"`, is refused, which is right. But the message names `given_values[1] = nothing`, a statement that the program wrote. It must name `"behind"`, as the message behind a plain `return` does.
 
 Steps 5 and 6 can go in any order.
 
