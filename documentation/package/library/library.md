@@ -461,6 +461,7 @@ reduce(hcat, [[1, 2], [3, 4]])        # each list is a column
 - **`collect(x + 1 for x in matrix)` gives a matrix** with the size of the first one, as in Julia. The same holds for `collect` and `map` of an `enumerate`, a `zip` and a rule over matrices, and for `map` with a function and two or three matrices:
   `collect(enumerate(matrix))` has the rows and the columns of `matrix`. Two matrices with different sizes throw a `DimensionMismatch` with the text of Julia. A `zip` of a matrix and a list gives a list, as in Julia.
   When a rule or a `map` over such a value has no element, the type of the elements is `Any`, and Julia takes the type that its compiler finds.
+  `map` with results of the type `Bool` gives a `Matrix{Bool}`, also for the matrix of `falses(2, 3)`, where Julia gives a `BitMatrix`.
 - **A view of a column or of a row** is a `SubArray` with the places of its elements in the matrix. A view of rows and columns is a `SubMatrix`. Julia has the name `SubArray` for both, so the text of `typeof(view(…))` differs.
 - **The `BoundsError` of a `BitMatrix` and of a view** has no size in its text.
 - **What is missing:** a list of the type `Bool` as an index of a matrix, `matrix[1, 2, 1]`, `CartesianIndices`, `matrix .= value`, `reshape`, `matrix'`, `sum(matrix; dims = 1)`, `vcat` and `hcat` of matrices, and a matrix with `[1 2; 3 4]`.
