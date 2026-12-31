@@ -1114,6 +1114,7 @@ function describe_value(value)
     value in (:Vector, :Tuple, :Type, :Val, :Union) && return describe_name(value)
     (value in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, value)) && return string(get_sign_function(value))
     # Julia refuses a read of `_` after its parser.
+    value === :(:) && return ":"                                 # all places of an index, as in `matrix[:, 1]`
     value isa Symbol && return (check(!is_unused_name(value)); get(C_TYPES, value, describe_variable(value)))
     check(value isa Expr)
     (; head, args) = value
