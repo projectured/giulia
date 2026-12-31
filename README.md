@@ -183,9 +183,10 @@ store/giulia build main 'print_sample_total()' cart
 ./cart                                             # The cart costs 16.
 ```
 
-`store/giulia help` lists all commands, and `store/giulia help merge` explains one of them. To stop the server, end its process. For a second example, run
-`sh example/hanoi.sh <new folder>`: it goes through the same steps in one script, with [a program](example/hanoi.gl) that reads a number from the command line. For more details, see
-[the setup guide](documentation/guide/setup-guide.md).
+`store/giulia help` lists all commands, and `store/giulia help merge` explains one of them. To stop the server, end its process.
+
+Two scripts do these steps for a program in one file, such as [example/hello.gl](example/hello.gl): `sh example/start-store.sh <store>` starts a server, and
+`sh example/build.sh <store> <program.gl> <executable>` builds an executable. For more details, see [the setup guide](documentation/guide/setup-guide.md#a-program-for-the-command-line).
 
 ## Set up your agents
 

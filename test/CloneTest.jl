@@ -1,4 +1,4 @@
-# The start of a clone of this commit with the seed in git, and the script of the example. The clone compiles itself until the code stays the same,
+# The start of a clone of this commit with the seed in git, and the scripts of the examples. The clone compiles itself until the code stays the same,
 # `write-seed` writes the code of its store, and a new start of a store with its own server compiles nothing.
 
 load_helpers("CloneUse")
@@ -33,9 +33,33 @@ load_helpers("CloneUse")
             code, answer = send_command(store, "merge", "giulia-parser", "x", "--only", "PARSER_LIMIT")
             @test code == 0 && contains(answer, "PARSER_LIMIT")
         end == ""
-        # The script of the example makes an executable in the store of the clone, whose branch `main` is still empty.
-        output = read(`sh $(joinpath(clone, "example", "hanoi.sh")) $clone 3`, String)
-        @test endswith(output, """
+        # The scripts of the examples: one starts the store of the clone, and the other one builds each example with this store.
+        run_script(name, arguments...) = read(`sh $(joinpath(clone, "example", name)) $arguments`, String)
+        build_example(name, start...) = run_script("build.sh", store, joinpath(clone, "example", "$name.gl"), joinpath(folder, name), start...)
+        store = joinpath(clone, "store")
+        server = parse(Int, only(match(r"is ready\. To stop it: kill (\d+)\n$", run_script("start-store.sh", store))))
+        try
+            @test run_script("start-store.sh", store) == "The server of $store works already.\n"
+            # Two examples have a function `main()`, and none of them changes the branch `main`.
+            foreach(build_example, ("hello", "zero"))
+            build_example("hanoi", "solve_hanoi(Vector{String})")
+            build_example("cart", "print_sample_total()")
+            @test send_command(store, "show", "main") == (0, "# program 1\n\n")
+            # A program with an error gives no file, and leaves no branch.
+            write(joinpath(folder, "wrong.gl"), "function main()\n    println(missing_name)\nend\n")
+            branches = send_command(store, "branches")
+            wrong = `sh $(joinpath(clone, "example", "build.sh")) $store $(joinpath(folder, "wrong.gl")) $(joinpath(folder, "wrong"))`
+            @test !success(pipeline(wrong; stdout = devnull, stderr = devnull))
+            @test !ispath(joinpath(folder, "wrong"))
+            @test send_command(store, "branches") == branches
+        finally
+            run(`kill $server`)
+        end
+        # The executables need no server.
+        @test read(`$(joinpath(folder, "hello"))`, String) == "Hello, world!\n"
+        @test read(`$(joinpath(folder, "zero"))`, String) == ""
+        @test read(`$(joinpath(folder, "cart"))`, String) == "The cart costs 16.\n"
+        @test read(`$(joinpath(folder, "hanoi")) 3`, String) == """
             Move disk 1 from A to C
             Move disk 2 from A to B
             Move disk 1 from C to B
@@ -43,10 +67,6 @@ load_helpers("CloneUse")
             Move disk 1 from B to A
             Move disk 2 from B to C
             Move disk 1 from A to C
-            """)
-        # A second run would add the same functions to the program again, so it names the executable.
-        errors = joinpath(folder, "errors")
-        @test run(pipeline(ignorestatus(`sh $(joinpath(clone, "example", "hanoi.sh")) $clone 5`); stderr = errors)).exitcode == 2
-        @test contains(read(errors, String), "run it with $clone/hanoi 5")
+            """
     end
 end
