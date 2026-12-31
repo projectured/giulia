@@ -138,6 +138,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `union`, `intersect` | [two lists](#the-sets), or a list and a set; `union` also one list, and three or more lists |
 | | `isempty` | a tuple, a number and a character |
 | | `intersect` | two of [a set, a list and a tuple](#the-sets) |
+| [library/iteratorsize.gl](../../../library/library/iteratorsize.gl) | `IteratorSize`, `eltype` | the collections of the other groups that do not know their length: `eachsplit`, `eachmatch`, `skipmissing`, `eachline` and a `Channel`, and also a `Ref` and the `pairs` of a list |
 | [library/deepcopy.gl](../../../library/library/deepcopy.gl) | `deepcopy` | [a value with all that it holds](#a-copy-with-all-that-a-value-holds) |
 | | `fill` | a value and the number of the items |
 | | `zeros` | the number of the items, for `Float64`, or a type before it: `Float64`, `Int`, `Int32` or `UInt8` |
@@ -542,6 +543,7 @@ end
 - **Without a method,** a collection has a `length` and an `eltype`, as in Julia. So `collect` of a type without a method of `length` is an error, until `IteratorSize` says `SizeUnknown()`. `eltype` is then `Any`, and so is the type of the items in the array.
 - **With `EltypeUnknown()`,** the type of the array is the nearest one above the items.
 - **A `take`, a `drop`, an `enumerate`, a `zip`, a `reverse_iterator` and a rule** answer with what the collection says that they take their items from. So `collect(take(lexer, 2))` is a `Vector{Token}` too. `length(take(items, 3))` and `length(drop(items, 3))` give their count.
+- **The collections of the library** answer as in Julia: `eachsplit`, `eachmatch`, `skipmissing`, `eachline` and a `Channel` say `SizeUnknown()`. A test asks each type with a method of `Base.iterate`, so a new collection needs an entry there.
 - **What differs from Julia:** `IteratorEltype` of a tuple is `EltypeUnknown()`, because the library has no `eltype` of a tuple. A list with a rule in brackets, such as `[f(token) for token in tokens]`, asks nothing, so it needs no `length`. A collection with fewer
   items than its `length` says gives an array with these items, where Julia has places without a value. `collect(5)` and a collection with more than one dimension that is no matrix are errors.
 
@@ -1600,7 +1602,7 @@ Twenty-two tests run the same calls in Giulia and in stock Julia, with [LibraryC
 [JoinedTextTest.jl](../../../test/JoinedTextTest.jl) for the text that `error` and `Symbol` make from many values,
 [JoinedListTest.jl](../../../test/JoinedListTest.jl), [JoinedValueTest.jl](../../../test/JoinedValueTest.jl) and [JoinedPlaceTest.jl](../../../test/JoinedPlaceTest.jl) for `[a; b]`, [ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [MatrixLibraryTest.jl](../../../test/MatrixLibraryTest.jl) for the matrices, [MatrixPlaceTest.jl](../../../test/MatrixPlaceTest.jl) for the reads and the writes of many places of a matrix, [MatrixRandomTest.jl](../../../test/MatrixRandomTest.jl) for 2,000 random reads and writes of matrices,
 [IteratorFunctionTest.jl](../../../test/IteratorFunctionTest.jl) for the loops over another collection,
-[ReverseLoopTest.jl](../../../test/ReverseLoopTest.jl) for the loops from the last item and the value of a filter, [IteratorSizeTest.jl](../../../test/IteratorSizeTest.jl) for what a collection says about its items, [NumberRangeTest.jl](../../../test/NumberRangeTest.jl) for the ranges of each type of whole numbers and for the places of a list,
+[ReverseLoopTest.jl](../../../test/ReverseLoopTest.jl) for the loops from the last item and the value of a filter, [IteratorSizeTest.jl](../../../test/IteratorSizeTest.jl) for what a collection says about its items and [CollectionSizeTest.jl](../../../test/CollectionSizeTest.jl) for what each collection of the library says about them, [NumberRangeTest.jl](../../../test/NumberRangeTest.jl) for the ranges of each type of whole numbers and for the places of a list,
 [AddedItemsTest.jl](../../../test/AddedItemsTest.jl) and [PrependedItemsTest.jl](../../../test/PrependedItemsTest.jl) for the items of each collection that `append!` and `prepend!` add,
 [SeveralAddedItemsTest.jl](../../../test/SeveralAddedItemsTest.jl) for several collections and items in one call of `append!`, `prepend!` and `pushfirst!`,
 [DeepCopyTest.jl](../../../test/DeepCopyTest.jl) and [DeepCopyStructTest.jl](../../../test/DeepCopyStructTest.jl) for copies, [EncodingFunctionTest.jl](../../../test/EncodingFunctionTest.jl) for bytes and texts in another form,

@@ -807,6 +807,14 @@ function eltype₇₁₉₃(::Type{Flatten{I}})::Type where {I}
     return eltype(eltype(I))
 end
 
+function eltype₇₁₉₃(::Type{PartitionIterator{Vector{T}}})::Type where {T}
+    return SubArray{T,Vector{T},UnitRange{Int}}
+end
+
+function eltype₇₁₉₃(::Type{PartitionIterator{R}})::Type where {R<:Union{StepRange,UnitRange}}
+    return R
+end
+
 function eltype₇₁₉₃(::Type{Count})::Type
     return Int
 end
@@ -919,6 +927,19 @@ end
 
 function IteratorEltype₂₀₉₇₁(::Type{Flatten{I}})::IteratorEltype where {I}
     return IteratorEltype(I) isa HasEltype ? IteratorEltype(eltype(I)) : EltypeUnknown()
+end
+
+# The parts of a `Vector` are views of it, and those of a range are ranges. For another list, the type of the parts has no name here.
+function IteratorEltype₂₀₉₇₁(::Type{PartitionIterator{A}})::IteratorEltype where {A}
+    return EltypeUnknown()
+end
+
+function IteratorEltype₂₀₉₇₁(::Type{PartitionIterator{Vector{T}}})::IteratorEltype where {T}
+    return HasEltype()
+end
+
+function IteratorEltype₂₀₉₇₁(::Type{PartitionIterator{R}})::IteratorEltype where {R<:Union{StepRange,UnitRange}}
+    return HasEltype()
 end
 
 # ------------------------------------------------------------------------------------------------------------------------ the common items of two collections

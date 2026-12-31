@@ -1,0 +1,44 @@
+# What the collections of the other groups say about their items before a loop, as in Julia. `IteratorSize` and its values are in the group `library/iterator.gl`, which has the methods for its own
+# collections. A program with one of the other groups alone needs none of this.
+
+function IteratorSize(::Type{<:SplitIterator})
+    return SizeUnknown()
+end
+
+function IteratorSize(::Type{<:RegexMatchIterator})
+    return SizeUnknown()
+end
+
+function IteratorSize(::Type{<:SkipMissing})
+    return SizeUnknown()
+end
+
+function IteratorSize(::Type{<:EachLine})
+    return SizeUnknown()
+end
+
+function IteratorSize(::Type{Channel})
+    return SizeUnknown()
+end
+
+# A reference holds one value, and it has no dimension, as a number.
+function IteratorSize(::Type{<:Ref})
+    return HasShape{0}()
+end
+
+# The pairs of a list have the shape of the list, and those of a tuple only have a length.
+function IteratorSize(::Type{Pairs{K,V,I,A}})::IteratorSize where {K, V, I, A}
+    return IteratorSize(A)
+end
+
+function eltype(::Type{<:RegexMatchIterator})
+    return RegexMatch
+end
+
+function eltype(::Type{<:EachLine})
+    return String
+end
+
+function eltype(::Type{<:EachStringIndex})
+    return Int
+end
