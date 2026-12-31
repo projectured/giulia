@@ -1,4 +1,4 @@
-# The random numbers, compared with stock Julia for the same seed: the floats, the ranges, the elements, the arrays, and the numbers of each task.
+# The random numbers, compared with stock Julia for the same seed: the floats, the ranges, the elements, the numbers of a type, the arrays, and the numbers of each task.
 
 load_helpers("Example", "LanguageRun", "LanguageText", "ServerUse")
 
@@ -60,6 +60,34 @@ const RANDOM_TEXT = TEXT_FUNCTIONS * """
         add_number!(drawn, rand(-9223372036854775807 - 1:9223372036854775807))
         add_number!(drawn, rand(0:9223372036854775807))
         add_number!(drawn, rand(-4611686018427387904:4611686018427387905))
+        add_float!(drawn, rand())
+        return join_drawn(drawn)
+    end
+
+    function add_drawn!(drawn::Drawn, ::Type{T}, last::Int) where {T}
+        for index in 1:last
+            value = rand(T)
+            push!(drawn.texts, string(typeof(value), " ", value))
+        end
+    end
+    function draw_types(text::String)
+        Random.seed!(parse(Int, text))
+        drawn = Drawn(String[])
+        for index in 1:3
+            push!(drawn.texts, string(rand(UInt32), " ", rand(Bool), " ", rand(Int8), " ", rand(Float32), " ", rand(Int), " ", rand(Float64)))
+        end
+        add_drawn!(drawn, Bool, 9)
+        add_drawn!(drawn, Int8, 5)
+        add_drawn!(drawn, UInt8, 5)
+        add_drawn!(drawn, Int16, 5)
+        add_drawn!(drawn, UInt16, 5)
+        add_drawn!(drawn, Int32, 5)
+        add_drawn!(drawn, UInt32, 5)
+        add_drawn!(drawn, Int, 5)
+        add_drawn!(drawn, UInt64, 5)
+        add_drawn!(drawn, Float32, 5)
+        add_drawn!(drawn, Float64, 5)
+        # A number of a type takes 64 bits of the generator, also a small one.
         add_float!(drawn, rand())
         return join_drawn(drawn)
     end
@@ -151,7 +179,7 @@ const RANDOM_TEXT = TEXT_FUNCTIONS * """
 
 @testset "random numbers" begin
     seeds = [0, 1, -1, 7, 1234, 2^31, 2^32, -2^32, 2^40 + 3, typemax(Int), typemin(Int)]
-    calls = [(name, string(seed)) for name in ("draw_floats", "draw_ranges", "draw_elements", "draw_in_tasks") for seed in seeds]
+    calls = [(name, string(seed)) for name in ("draw_floats", "draw_ranges", "draw_types", "draw_elements", "draw_in_tasks") for seed in seeds]
     append!(calls, [("draw_nothing", string(kind)) for kind in 1:9])
     @test find_differences(RANDOM_TEXT, calls) == []
 end
@@ -164,7 +192,8 @@ end
     end
     @test_throws "write `Random.seed!(number)`" ask("Random.seed!()")
     @test occursin("rand needs an array, ", find_message("x = rand(text)"))
-    @test occursin("rand needs an array, ", find_message("x = rand(Bool)"))
+    @test occursin("rand needs an array, ", find_message("x = rand(String)"))
+    @test occursin("rand needs an array, ", find_message("x = rand(Bool, 3)"))
     @test occursin("a range of `rand` needs Int", find_message("x = rand(n:2.0)"))
     @test occursin("rand needs an array, ", find_message("x = rand(n, 2)"))
 end
@@ -175,6 +204,7 @@ end
     can_differ(name) = "`$name` can give another result each time"
     for (word, body, reason) in (
         ("no_outside_effect", "x = rand()", nothing), ("no_outside_effect", "Random.seed!(n)", nothing), ("ends", "x = rand(values, n)", nothing),
+        ("throws_nothing", "x = rand(UInt32)", nothing), ("makes_nothing", "x = rand(UInt32)", nothing), ("reads_only", "x = rand(UInt32)", changes("rand")),
         ("reads_only", "x = rand()", changes("rand")), ("reads_only", "Random.seed!(n)", changes("Random.seed!")), ("same_result", "x = rand(1:6)", can_differ("rand")),
         ("throws_nothing", "x = rand()", nothing), ("throws_nothing", "Random.seed!(n)", nothing), ("throws_nothing", "x = rand(1:n)", "this can throw `ArgumentError`"),
         ("throws_nothing", "x = rand(values)", "this can throw `ArgumentError`"), ("throws_nothing", "x = rand(n)", "this can throw `ArgumentError`"),
