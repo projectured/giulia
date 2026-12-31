@@ -2110,25 +2110,30 @@ function is_covered(program::Program, signature::MethodSignature, other::MethodS
 end
 
 # Whether another text can give the types of a method, or the type in braces that its name is: a name for a type, a union with a member below another one, or a limit in braces,
-# which can be that of the struct.
-function has_other_type_text(program::Program, method::Int)::Bool
+# which can be that of the struct. `tree` is the definition with the meaning of each name for a type.
+function has_other_type_text(program::Program, method::Int, tree::Node)::Bool
     names = program.names
     if find_part(get_text(names, method), "<:", 1) != 0
         return true
     end
-    type_names = ask_type_names(program)
-    for type in get_slot_types(names, method)
-        # The check of each method comes here, and most types are a plain name, so this one looks only for a constant with the name.
-        if !has_braces(names, type)
-            if has_number(type_names, type)
-                return true
-            end
-        elseif put_type_meaning(program, type, type_names) != type || describe_inner_union(program, type) != ""
+    types = get_slot_types(names, method)
+    for index in 1:length(types)
+        if !is_plain_argument(names, tree, index, types[index]) &&
+           (put_type_meaning(program, types[index], ask_type_names(program)) != types[index] || describe_inner_union(program, types[index]) != "")
             return true
         end
     end
+    if find_made_type(names, tree) == 0
+        return false
+    end
     name = find_method_name(program, method)
     return put_name_meaning(program, name) != name
+end
+
+# Whether an argument has a type without braces, and the slot of the method has the same one. The check of each method asks this first, because it needs no question.
+function is_plain_argument(names::TextTable, tree::Node, index::Int, type::Int)
+    arguments = tree.children[1].children
+    return is_plain_type(type) || index <= length(arguments) && arguments[index].kind == NODE_TYPED_NAME && arguments[index].children[1].name == type && !has_braces(names, type)
 end
 
 # Another one of the methods of the same name that accepts the same calls as a method, or 0. The two have different slots, as `f(#1<:Int, #1)` and `f(Int, Int)`, and in Julia

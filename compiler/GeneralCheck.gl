@@ -206,12 +206,12 @@ function check_name_braces!(checker::FunctionChecker, tree::Node)
             return false
         end
     end
-    if replaces_default_constructor(program, get_general_slot(names, get_positional_slot(names, checker.slot)), tree)
+    method = get_positional_slot(names, checker.slot)
+    if replaces_default_constructor(program, get_general_slot(names, method), tree)
         add_sure_error!(checker, tree, combine_texts([get_method_text(checker), " takes the same values as the default constructor of ", get_text(names, tree.name),
             "; this method makes the value with `new`"]))
         return false
     end
-    method = get_positional_slot(names, checker.slot)
     if is_value_method(tree) && find_code_definition(program, checker.slot) == method
         # The reader refuses the text of another type here, and a name for a type hides it from the reader.
         called = get_method_types(program, method)[1]
@@ -220,7 +220,7 @@ function check_name_braces!(checker::FunctionChecker, tree::Node)
             return false
         end
     end
-    if checker.has_unknown_types || has_other_type_text(program, method) && find_code_definition(program, checker.slot) == method
+    if checker.has_unknown_types || has_other_type_text(program, method, tree) && find_code_definition(program, checker.slot) == method
         check_equal_method!(checker, tree)
     end
     return true
