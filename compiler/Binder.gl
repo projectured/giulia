@@ -623,8 +623,21 @@ function keep_fields!(bound::BoundProgram, index::Int, definition::Definition, u
     return true
 end
 
+# The thing beside which a new method goes: the struct around it, or its function.
+function find_place_owner!(bound::BoundProgram, owner::Int, tree::Node)
+    struct_name = find_inside(tree).name
+    if struct_name == 0
+        return owner
+    end
+    around = find_known_thing!(bound, struct_name)
+    if around == 0
+        return owner
+    end
+    return around
+end
+
 # The method of a function with the slot of a tree. A new one goes into the group that the request names, or beside its function, and a method of the call of
-# a struct beside this struct. A function of the language has no place, so each other method of it goes to the other new things.
+# a struct, or one inside a struct, beside this struct. A function of the language has no place, so each other method of it goes to the other new things.
 function find_method!(edit::TextEdit, owner::Int, tree::Node)
     bound = edit.bound
     slot = find_slot(bound.program.names, tree)
@@ -645,7 +658,7 @@ function find_method!(edit::TextEdit, owner::Int, tree::Node)
     elseif is_language_thing(load_thing!(bound, owner))
         group = get_new_group!(edit)
     elseif !edit.is_group_named
-        group = load_thing!(bound, get_defining_thing(bound, owner)).group
+        group = load_thing!(bound, get_defining_thing(bound, find_place_owner!(bound, owner, tree))).group
     end
     add_to_group!(edit, index, group)
     return index

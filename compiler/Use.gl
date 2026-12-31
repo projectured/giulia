@@ -185,8 +185,11 @@ function add_definition_uses!(uses::Vector{Use}, names::TextTable, tree::Node, o
         if get_supertype(tree) != NAME_ANY
             add_type_uses!(uses, names, tree.children[1], parameters)
         end
-        for field in get_fields(tree)
-            if field.kind != NODE_TYPED_NAME
+        for field in get_field_block(tree).children
+            if field.kind == NODE_GLOBAL
+                add_global_uses!(uses, names, field, parameters)
+                continue
+            elseif field.kind != NODE_TYPED_NAME
                 # A text about the next field, or an inner method.
                 collect_block_uses!(uses, names, field, parameters)
                 continue
@@ -213,6 +216,9 @@ function add_definition_uses!(uses::Vector{Use}, names::TextTable, tree::Node, o
                 add_type_uses!(uses, names, part, parameters)
             end
         end
+        if find_inside(tree).name != 0
+            add_type_uses!(uses, names, find_inside(tree), parameters)
+        end
         # A default value sees only the type parameters and the arguments before it.
         arguments = copy(parameters)
         for argument in tree.children[1].children
@@ -235,6 +241,17 @@ function add_definition_uses!(uses::Vector{Use}, names::TextTable, tree::Node, o
     elseif tree.kind == NODE_CONSTANT
         # The sets in a set of restrictions, the written type of a scoped value, or the structs of the value.
         collect_block_uses!(uses, names, tree.children[1], outer)
+    end
+end
+
+# Add the functions that a `global` of a struct names, or the uses of the method behind the word.
+function add_global_uses!(uses::Vector{Use}, names::TextTable, node::Node, variables::Vector{Int})
+    for part in node.children
+        if part.kind == NODE_FUNCTION
+            collect_block_uses!(uses, names, part, variables)
+        else
+            push!(uses, make_use(part, USE_NAME))
+        end
     end
 end
 

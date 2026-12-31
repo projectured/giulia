@@ -6750,14 +6750,33 @@ end
 # The type of the value that `new(...)` or `new{T}(...)` makes in a method of a struct, or the name of another call.
 function find_new_name(checker::FunctionChecker, node::Node)
     names = checker.program.names
-    if node.name == NAME_NEW && checker.tree.kind == NODE_FUNCTION
+    struct_name = get_made_struct(checker.tree)
+    if node.name == NAME_NEW && checker.tree.kind == NODE_FUNCTION && struct_name == checker.tree.name
         return find_call_name(names, checker.tree)
     elseif node.name == NAME_NEW
-        return checker.tree.name
+        return struct_name
     elseif is_name_of_new(names, node.name)
-        return make_braces_type(names, get_type_name(names, checker.tree.name), get_type_arguments(names, node.name))
+        return make_braces_type(names, get_type_name(names, struct_name), get_type_arguments(names, node.name))
     end
     return node.name
+end
+
+# The definition of the struct whose value `new` makes in the method of a check, or a `NODE_NONE` when the method belongs to no struct.
+function ask_made_struct(checker::FunctionChecker)
+    name = get_made_struct(checker.tree)
+    if checker.is_request || name == 0
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    definition = ask_tree(checker.program, name)
+    if !has_field_lines(definition)
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    return definition
+end
+
+# Whether a method can make a value of a struct with `new`: it is a method of the struct, or one of a function that the struct names in a `global`.
+function can_make_struct(checker::FunctionChecker, definition::Node)
+    return definition.kind != NODE_NONE && (checker.tree.name == get_made_struct(checker.tree) || has_global_function(definition, checker.tree.name))
 end
 
 # Whether a struct can be without a value in each field that a call of `new` leaves empty. An empty field that holds an address has the address 0. In a struct that can
@@ -6799,15 +6818,21 @@ function find_new_type!(checker::FunctionChecker, node::Node)
     if !checker.is_request && checker.tree.name != 0 && !check_new_dimensions!(checker, node)
         return 0
     end
-    if !checker.is_request && checker.tree.name != 0 && has_field_lines(ask_tree(program, checker.tree.name)) && is_run_type(checker, find_new_name(checker, node))
+    definition = ask_made_struct(checker)
+    can_make = can_make_struct(checker, definition)
+    if can_make && is_run_type(checker, find_new_name(checker, node))
         return find_run_struct_type!(checker, node, find_new_name(checker, node))
     end
     types = Int[]
     for index in 1:length(node.children)
         push!(types, find_value_type!(checker, unplace_child!(node, index)))
     end
-    if checker.is_request || checker.tree.name == 0 || !has_field_lines(ask_tree(program, checker.tree.name))
+    if definition.kind == NODE_NONE
         add_check_error!(checker, node, "`new` makes a value only in a method of a struct")
+        return 0
+    elseif !can_make
+        called = get_text(names, checker.tree.name)
+        add_check_error!(checker, node, combine_texts(["`new` makes a value of ", get_text(names, definition.name), " in a method of ", called, " only when the struct has the line `global ", called, "`"]))
         return 0
     end
     type = find_new_name(checker, node)

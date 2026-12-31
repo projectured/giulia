@@ -38,10 +38,10 @@ function load_in_julia(program; is_interpreted = false, start_call = nothing, ge
         return expression
     end
     function load(definition)
-        is_inner_method(definition) && return load(program.definitions[definition.name])
+        is_inner_method(definition) && return load(program.definitions[get_struct_name(definition)])
         get_slot(definition) in loaded && return
         push!(loaded, get_slot(definition))
-        methods = definition isa StructDefinition ? filter(other -> is_inner_method(other) && other.name == definition.name, collect(values(program.definitions))) : []
+        methods = definition isa StructDefinition ? filter(other -> is_inner_method(other) && get_struct_name(other) == definition.name, collect(values(program.definitions))) : []
         type_names = [name for part in [definition; methods] for type in find_types(part) for name in find_type_names(type)]
         for name in [definition.name; type_names]
             type_definition = get(program.definitions, name, nothing)
@@ -51,7 +51,7 @@ function load_in_julia(program; is_interpreted = false, start_call = nothing, ge
         is_type_definition(definition) && hide_types!(type -> !has_type(type, definition), expression, definition)
         for method in methods
             block = only(filter(part -> Meta.isexpr(part, :struct), expression.args)).args[3]
-            append!(block.args, filter(part -> Meta.isexpr(part, :function), read_expression(method).args))
+            append!(block.args, map(remove_struct_name, filter(part -> Meta.isexpr(part, (:function, :(=))), read_expression(method).args)))
         end
         isempty(methods) || keep_empty_fields!(type -> has_type(type, definition) && !(definition.name in find_type_names(type)), julia_module, expression, definition, methods)
         Core.eval(julia_module, expression)
@@ -63,6 +63,26 @@ end
 
 "Whether a function is a method of a struct that calls `new`. Julia takes it only inside of the struct."
 is_inner_method(definition) = definition isa FunctionDefinition && occursin(r"\bnew[({]", definition.text)
+
+"The head `Raw.reset_size` of a method inside of the struct `Raw` that has the name of another function."
+const INNER_HEAD = r"^(function )?([\w!]+)\.(?=[\w!]+\()"m
+
+"The struct that an inner method makes: the one before its name, or the one with its name."
+function get_struct_name(definition)
+    head = match(INNER_HEAD, definition.text)
+    return head === nothing || head[2] == "Base" ? definition.name : String(head[2])
+end
+
+"An inner method without the struct before its name, as it stands inside of the struct."
+function remove_struct_name(method)
+    signature = method.args[1]
+    while !Meta.isexpr(signature, :call)
+        signature = signature.args[1]
+    end
+    name = signature.args[1]
+    Meta.isexpr(name, :., 2) && name.args[1] !== :Base && (signature.args[1] = name.args[2].value)
+    return method
+end
 
 "Whether a program can write the name of a struct into a text."
 can_print_structs(program) = any(definition -> occursin(r"\b(repr|string)\(|\$", definition.text), values(program.definitions))

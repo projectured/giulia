@@ -289,6 +289,26 @@ function test_load_method_with_new()
     return true
 end
 
+# A struct with methods of other functions goes through the files of git, and a method of it that stands in another file too.
+function test_load_method_of_other_function_with_new()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    text = "struct Raw\n    size::Int\n\n    # A new size.\n    global reset, clear\n\n    function reset(raw::Raw, size)\n        return new(size)\n    end\n\n    clear(raw::Raw) = new(0)\n\n    global make_raw(size::Int) = new(size)\nend\n"
+    ask_load(one, ["set", "main", "model/raw.gl"], text)
+    commit_load_program(one, folder, "edit")
+    other = make_test_server()
+    check_parts(read_load_text(folder, "model/raw.gl"), [text])
+    check_load_commits(one, other, folder, 1)
+    ask_load(one, ["move", "main", "clear(Raw)", "model/clear.gl"], "")
+    commit_load_program(one, folder, "edit")
+    check_parts(read_load_text(folder, "model/clear.gl"), ["Raw.clear(raw::Raw) = new(0)"])
+    check_load_commits(one, other, folder, 1)
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
 # A whole text leaves a struct out, and a method of it stays in another group.
 function test_load_method_without_its_struct()
     declares(outside_effect)

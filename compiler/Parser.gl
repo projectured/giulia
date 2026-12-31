@@ -60,6 +60,7 @@ const BRACES_OF_METHOD = "write a method of a type in braces as `function Box{T}
 const NOINLINE_FORM = "write `@noinline` right before a method, in the same line"
 const VALUE_METHOD_FORM = "write a method of the call of a value as `function (name::Type)(argument::Type)`, where the first type is a struct or an abstract type of the program"
 const METHOD_FORM = "write a method of a function of the language as `function Base.length(argument::Type)`, and a method of an operator as `function Base.:(==)(argument::Type, other::Type)`"
+const GLOBAL_FORM = "in a struct, write `global name` for a function of the program whose methods stand inside the struct, or `global` directly before such a method"
 const INDEX_FORM = "write the parts of an index with a `,` between them, as in `table[row, column]`, and an array with the type of its elements as `T[]` or as `T[a, b]`"
 const CLOSURE_FORM = "write a function inside another one as `argument -> value`, as `function (argument)` or as `function name(argument)`, with an `end` for the last two"
 const NAMELESS_RESULT = "Julia gives a function without a name no result type; write the type behind the value, as in `return value::Type`"
@@ -4480,13 +4481,14 @@ function make_function_set(parser::Parser, start::Token, node::Node)
     return finish_node(parser, start, NODE_FUNCTION_NAME, node.children[1].name, [set])
 end
 
-# A field or a method in a struct. No mark stands before a field.
+# A field, a method or a `global` in a struct. No mark but `@atomic` stands before a field.
 function parse_struct_part!(parser::Parser)::Node
+    start = get_token(parser)
     if is_method_start(parser)
         return parse_method!(parser)
-    end
-    start = get_token(parser)
-    if get_macro_word_at(parser, parser.place) == "atomic"
+    elseif is_keyword(start, NAME_GLOBAL)
+        return parse_global!(parser)
+    elseif get_macro_word_at(parser, parser.place) == "atomic"
         return parse_atomic_field!(parser)
     end
     field = parse_statement!(parser)
@@ -4494,6 +4496,34 @@ function parse_struct_part!(parser::Parser)::Node
         return finish_other(parser, start, MARK_FORM)
     end
     return field
+end
+
+# A `global` in a struct: the names of functions of the program, or one method or the line of one function behind the word.
+function parse_global!(parser::Parser)::Node
+    start = take_token!(parser)
+    if is_method_start(parser)
+        method = parse_method!(parser)
+        if method.kind == NODE_OTHER
+            return method
+        end
+        return finish_node(parser, start, NODE_GLOBAL, 0, [method])
+    end
+    functions = Node[]
+    is_open = true
+    while is_open && get_token(parser).kind == TOKEN_NAME
+        name = take_token!(parser)
+        push!(functions, finish_node(parser, name, NODE_NAME, name.name, Node[]))
+        is_open = is_sign(get_token(parser), NAME_COMMA)
+        if is_open
+            take_token!(parser)
+            skip_new_lines!(parser)
+        end
+    end
+    if is_open || !is_statement_end(get_token(parser))
+        skip_statement!(parser)
+        return finish_other(parser, start, GLOBAL_FORM)
+    end
+    return finish_node(parser, start, NODE_GLOBAL, 0, functions)
 end
 
 # A field with `@atomic` before it, as in `@atomic count::Int`.
@@ -4546,6 +4576,10 @@ function parse_described!(parser::Parser, is_struct_body::Bool)::Node
         return finish_other(parser, start, DESCRIPTION_FORM)
     end
     node.first = start.first
+    if node.kind == NODE_GLOBAL
+        # The text is about the method behind the word.
+        node.children[1].first = start.first
+    end
     return node
 end
 
@@ -4709,12 +4743,17 @@ function parse_short_method!(parser::Parser)::Node
     function_name = NAME_DECLARE
     form = VALUE_METHOD_FORM
     is_language_name = false
+    is_inside = false
     braces = make_node(NODE_NONE, 0, Node[])
     if start.kind == TOKEN_NAME
         take_token!(parser)
         function_name = start.name
         form = FUNCTION_FORM
-        if is_sign(get_token(parser), NAME_DOT)
+        if is_inside_start(parser, start)
+            form = METHOD_FORM
+            is_inside = true
+            function_name = parse_inside_name!(parser)
+        elseif is_sign(get_token(parser), NAME_DOT)
             form = METHOD_FORM
             is_language_name = get_text(parser.names, start.name) == "Base" && is_adjacent(parser)
             function_name = parse_language_name!(parser)
@@ -4726,7 +4765,7 @@ function parse_short_method!(parser::Parser)::Node
     else
         called = parse_arguments!(parser)
     end
-    is_good = is_adjacent(parser) && function_name != 0 && braces.kind != NODE_OTHER && (form != METHOD_FORM || is_language_name) &&
+    is_good = is_adjacent(parser) && function_name != 0 && braces.kind != NODE_OTHER && (form != METHOD_FORM || is_language_name || is_inside) &&
               (form != VALUE_METHOD_FORM || is_called_value(parser, called))
     children = Node[]
     if is_good
@@ -4751,8 +4790,37 @@ function parse_short_method!(parser::Parser)::Node
     elseif form == VALUE_METHOD_FORM
         children[1].children = join_nodes(called, children[1].children)
         return finish_node(parser, start, NODE_FUNCTION, NAME_DECLARE, children)
+    elseif is_inside
+        return finish_inside_method(parser, start, start, function_name, children, form)
     end
     return finish_named_method(parser, start, function_name, is_language_name, braces, children)
+end
+
+# Whether a `.` stands directly behind the name of a struct, as in the method `Raw.reset_size(raw::Raw, size) = new(size)`, which stands inside this struct in the program.
+# `Base.` starts the name of a function of the language.
+function is_inside_start(parser::Parser, struct_name::Token)
+    return struct_name.kind == TOKEN_NAME && is_sign(get_token(parser), NAME_DOT) && is_adjacent(parser) && !is_language_name(struct_name.name) &&
+           get_text(parser.names, struct_name.name) != "Base"
+end
+
+# The name behind the `.` of such a method, or 0 for another form.
+function parse_inside_name!(parser::Parser)
+    take_token!(parser)
+    token = take_token!(parser)
+    if token.kind != TOKEN_NAME
+        return 0
+    end
+    return token.name
+end
+
+# Such a method from its parts. Without a call of `new`, the name before the `.` is that of a module in Julia, and the message names `form`.
+function finish_inside_method(parser::Parser, start::Token, struct_name::Token, name::Int, parts::Vector{Node}, form::String)
+    if !calls_new(parser.names, parts[3])
+        return finish_other(parser, start, form)
+    end
+    inside = Node(NODE_INSIDE, struct_name.name, Node[], struct_name.first, struct_name.last, struct_name.line, 0, 0, 0)
+    children = join_nodes([parts[1], parts[2], parts[3], inside], get_last_nodes(parts, 4))
+    return finish_named_method(parser, start, name, false, make_node(NODE_NONE, 0, Node[]), children)
 end
 
 # A method from its parts: the arguments, the result type, the block and the type parameters. `is_language_name` says that a `Base.` stands before its name.
@@ -4801,20 +4869,25 @@ function parse_function!(parser::Parser)::Node
     next = get_token(parser)
     form = FUNCTION_FORM
     is_method = name.kind == TOKEN_NAME && is_sign(next, NAME_DOT) && is_adjacent(parser) && get_text(parser.names, name.name) == "Base"
+    is_inside = is_inside_start(parser, name)
     function_name = 0
-    if is_method
+    if is_inside
+        function_name = parse_inside_name!(parser)
+    elseif is_method
         form = METHOD_FORM
         function_name = parse_language_name!(parser)
     elseif name.kind == TOKEN_NAME
         function_name = name.name
     end
-    braces = parse_method_braces!(parser, !is_method && function_name != 0 || is_array_name(function_name))
+    braces = parse_method_braces!(parser, !is_method && !is_inside && function_name != 0 || is_array_name(function_name))
     if function_name != 0 && braces.kind != NODE_OTHER && is_sign(get_token(parser), NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
         children = parse_signature_and_block!(parser, start)
-        if length(children) > 0
+        if length(children) > 0 && is_inside
+            return finish_inside_method(parser, start, name, function_name, children, form)
+        elseif length(children) > 0
             return finish_named_method(parser, start, function_name, is_method, braces, children)
         end
-    elseif function_name != 0 && !is_method && braces.kind == NODE_NONE
+    elseif function_name != 0 && !is_method && !is_inside && braces.kind == NODE_NONE
         skip_new_lines!(parser)
         if is_keyword(get_token(parser), NAME_END)
             take_token!(parser)

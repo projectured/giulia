@@ -126,6 +126,11 @@ const NODE_ATOMIC = 76                       # the `@atomic` of a field of a `mu
 
 const NODE_PATTERN = 77                      # a pattern such as `r"[a-z]+"i`, or the text of a change such as `s"\1"`: `name` is the literal as it is written. The checker puts the read of
                                              # its constant in its place, so no code of a function has one.
+const NODE_GLOBAL = 80                       # in a struct, `global reset_size, other`: each function of the program that a method inside the struct can have, as a `NODE_NAME`. Its one child can also
+                                             # be the line of a function, or the method itself, as in `global reset_size(raw::Raw, size) = new(size)`. A struct without this method
+                                             # in its text has the line `global function reset_size end`
+const NODE_INSIDE = 81                       # `Raw` of a method `Raw.reset_size` that stands inside the struct `Raw`: the struct whose value `new` makes. Such a method has it behind its block and
+                                             # the braces of its name. `name` is 0 in the text of the struct
 
 # What the text of the program says about the name of an `@isdefined`.
 const DEFINED_IN_RUN = 0                     # the flag of a variable has the answer
@@ -486,7 +491,7 @@ function is_type_definition(node::Node)
     return is_struct(node) || node.kind == NODE_ABSTRACT_TYPE
 end
 
-# The fields of a struct as a block. It has the number of the struct, so its notes are those of the struct. A `primitive type` has none.
+# The body of a struct as a block: its fields, each `global`, and each method inside it. It has the number of the struct, so its notes are those of the struct. A `primitive type` has none.
 function get_field_block(node::Node)
     fields = Node[]
     for child in node.children
@@ -497,9 +502,58 @@ function get_field_block(node::Node)
     return Node(NODE_BLOCK, 0, fields, node.first, node.last, node.line, node.number, 0, 0)
 end
 
+# The parts of the body of a struct that are no `global`.
 function get_fields(node::Node)
-    block = get_field_block(node)
-    return block.children
+    fields = Node[]
+    for child in get_field_block(node).children
+        if child.kind != NODE_GLOBAL
+            push!(fields, child)
+        end
+    end
+    return fields
+end
+
+# Whether a struct has a `global`. Then it has no default constructor, as with a method inside it.
+function has_global(node::Node)
+    for child in node.children
+        if child.kind == NODE_GLOBAL
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a struct has a `global` with the name of a function. Then a method of this function can stand inside the struct.
+function has_global_function(node::Node, name::Int)
+    for child in node.children
+        if child.kind == NODE_GLOBAL
+            for part in child.children
+                if part.name == name
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+# The `NODE_INSIDE` of a method with another name than that of its struct, or a `NODE_NONE` for each other method.
+function find_inside(method::Node)
+    for index in 4:length(method.children)
+        if method.children[index].kind == NODE_INSIDE
+            return method.children[index]
+        end
+    end
+    return make_node(NODE_NONE, 0, Node[])
+end
+
+# The name of the struct whose value `new` makes in a method: the name of the method, or that of the struct around it.
+function get_made_struct(method::Node)
+    inside = find_inside(method)
+    if inside.kind == NODE_NONE
+        return method.name
+    end
+    return inside.name
 end
 
 # The supertype that a definition names. Without one, it is `Any`.

@@ -93,6 +93,24 @@ A method with exactly the types of the fields takes the place of the default con
 inner methods after the fields, as Julia reads them, and a method inside a struct that does not call `new` stands after the struct
 ([decision 110](../../design/architecture-decisions.md#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)).
 
+A method of another function can stand inside the struct too, when a line `global` names the function. `new` in it makes a value of this struct:
+
+```julia
+struct Raw
+    size::Int
+
+    Raw(size::Int) = new(size)
+
+    global reset_size
+
+    reset_size(raw::Raw, size) = new(size + 1)
+end
+```
+
+`reset_size` is a function of the program, and it can have methods outside of the struct. `global make(size) = new(size)` in one line is possible too. A struct with a line `global` has no default constructor, as in Julia. The text of such
+a method alone has the struct before its name: `Raw.reset_size(raw::Raw, size) = new(size + 1)`
+([decision 363](../../design/architecture-decisions.md#363-global-name-in-a-struct-makes-a-function-of-the-program-whose-methods-can-call-new)).
+
 An abstract type can have methods too, such as `function Shape(size::Int)` that gives a `Round <: Shape`. It has no default constructor and no `new`, because it has no value of its own
 ([decision 274](../../design/architecture-decisions.md#274-an-abstract-type-has-methods-and-a-constant-has-none)).
 
@@ -4028,7 +4046,9 @@ Each of them has a plan:
 - For an own type of `IO` with a method for a `String` and none for a byte, `print(io, 'a', 1.5)` calls this method. Julia writes a character and a float byte for byte, so it throws there.
 - An inner method in another group than its struct stands alone in the text of its group. The language reads this text, and Julia does not.
   Only a `move` or a merge puts an inner method there, because a new method of a struct goes into the group of the struct.
-- A method inside a struct that does not call `new` is a method of the struct as one outside of it, so the struct keeps its default constructor.
+  A method of another function that calls `new` has the struct before its name there: `Raw.reset_size(raw::Raw, size) = new(size + 1)`.
+- Inside a struct, `global` names functions only: `global limit = 3` is refused. A method of a function of the language, such as `Base.zero(::Type{Raw})`, can not call `new`.
+- A method inside a struct that does not call `new` is a method of the struct as one outside of it, so a struct without a line `global` keeps its default constructor.
   Julia gives such a struct no default constructor, so only a call that stops in Julia gives another result.
 - A program can not have a function with the name `new`, because `new` is a function of the language. Julia allows it outside of a struct.
 - A `struct` that can not change has [no empty field](#a-field-without-a-value) that is or holds an address. Julia allows it.
