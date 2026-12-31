@@ -11,7 +11,7 @@ function write_stored_names(bound::BoundProgram, shown::String)
     if find_byte(shown, THING_MARK) == 0
         return shown
     end
-    bytes = UInt8[]
+    writer = make_name_writer()
     index = 1
     while index <= ncodeunits(shown)
         name = 0
@@ -27,14 +27,14 @@ function write_stored_names(bound::BoundProgram, shown::String)
             end
         end
         if name == 0
-            push!(bytes, codeunit(shown, index))
+            add_shown_byte!(writer, codeunit(shown, index))
             index = index + 1
         else
-            append_text!(bytes, get_text(program.names, name))
+            add_shown_name!(writer, get_text(program.names, name))
             index = index + THING_NUMBER_SIZE
         end
     end
-    return make_text(bytes)
+    return make_text(writer.bytes)
 end
 
 # The name of the call of a macro that the store has, with its number, such as `@wrap_at₁₀`.

@@ -191,6 +191,51 @@ function test_field_type_with_error_blocks_tests()
         """), "{\"program\": 2, \"changes\": [{\"slot\": \"Holder\", \"change\": \"added\", \"version\": 1}, {\"slot\": \"Wrong\", \"change\": \"added\", \"version\": 1}, {\"slot\": \"copy_holder(Holder)\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": null}}, {\"slot\": \"main.gl\", \"change\": \"added\"}, {\"slot\": \"make_holder()\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": null}}, {\"slot\": \"test_holder()\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": null}}], \"errors\": [{\"slot\": \"Wrong\", \"line\": 1, \"message\": \"Wrong holds itself\"}], \"blocked_count\": 3, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [{\"test\": \"test_holder()\", \"error_in\": \"Wrong\"}], \"compiled_count\": 0, \"ran_count\": 0}}\n")
 end
 
+# Seven types without an order in the program: their long numbers are random, so without the order of the names a text has the right one in 1 of 5,040 stores.
+const PLANTS = """
+    struct Yew end
+    struct Oak end
+    struct Fir end
+    struct Elm end
+    struct Cedar end
+    struct Birch end
+    struct Ash end
+    struct PlantUnion{A,B} end
+    """
+
+# The types of a union have the order of their names in each text: in a slot, in a message, in the braces of another type, and also when the edit deleted the types. A type of the program whose
+# name ends with `Union` keeps the order of its parts, and so does a text of the program.
+function test_types_of_union_in_order_of_names()
+    declares(outside_effect)
+    server = make_test_server()
+    plants = "Union{Nothing,Ash,Birch,Cedar,Elm,Fir,Oak,Yew}"
+    boxes = "Union{Nothing,Float64,Vector{Union{Ash,Yew}},Vector{Union{Birch,Oak}}}"
+    answer = set_main(server, combine_texts([PLANTS, """
+        function count_plants(plant::Union{Yew,Oak,Nothing,Fir,Elm,Cedar,Birch,Ash})::Int
+            return plant
+        end
+        function count_boxes(boxes::Vector{Union{Vector{Union{Yew,Ash}},Vector{Union{Oak,Birch}},Float64,Nothing}})::Int
+            return boxes
+        end
+        function count_pairs(pair::PlantUnion{Yew,Ash})::Int
+            return pair
+        end
+        """]))
+    parts = String[]
+    for slot in [combine_texts(["count_plants(", plants, ")"]), combine_texts(["count_boxes(Vector{", boxes, "})"]), "count_pairs(PlantUnion{Yew,Ash})"]
+        push!(parts, combine_texts(["{\"slot\": \"", slot, "\", \"change\": \"added\""]))
+    end
+    check_text(show_errors(answer), combine_texts(["count_boxes(Vector{", boxes, "}): the result of count_boxes(Vector{", boxes, "}) is Int, boxes gives Vector{", boxes, "}\n",
+                                                   "count_pairs(PlantUnion{Yew,Ash}): the result of count_pairs(PlantUnion{Yew,Ash}) is Int, pair gives PlantUnion{Yew,Ash}\n",
+                                                   "count_plants(", plants, "): the result of count_plants(", plants, ") is Int, plant gives ", plants]))
+    check_parts(answer, parts)
+    answer = change_main(server, "set", ["--whole"], "# group main.gl\n\nconst A = 1\n")
+    check_parts(answer, [combine_texts(["{\"slot\": \"count_plants(", plants, ")\", \"change\": \"removed\""]), combine_texts(["{\"slot\": \"count_boxes(Vector{", boxes, "})\", \"change\": \"removed\""])])
+    check_parts(set_main(server, "function test_text()\n    if A == 1\n        error(\"no Union{Yew,Ash}\")\n    end\n    return true\nend\n"), ["no Union{Yew,Ash}"])
+    end_test_server(server)
+    return true
+end
+
 const HOLDER_TEST = "function is_holder(x)\n    return x isa Holder\nend\nfunction test_holder()\n    return !is_holder(1)\nend\n"
 
 # A field that is an address needs only the names of its types. No value of `Holder` can exist, and `x isa Holder` needs its description all the same.

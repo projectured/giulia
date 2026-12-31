@@ -61,10 +61,133 @@ function get_shown_name(bound::BoundProgram, index::Int)
     return get_exact_name(bound, index)
 end
 
+# ------------------------------------------------------------------------------------------------------------------------- the order of a union
+
+# A pair of braces in a text that gets names, from its start on. `first` is the place behind the `{`, and `commas` are the places of the commas between its parts.
+mutable struct ShownBraces
+    first::Int
+    is_union::Bool
+    commas::Vector{Int}
+    open_calls::Int                          # the `(` without an end, as in `Union{closure 1 of f(Int, Int),Label}`
+    has_name::Bool                           # whether a name stands in the place of a long number
+    has_mark::Bool                           # whether a long number is left
+end
+
+# A text of the compiler that gets names in the place of long numbers. The types of a union have the order of their long numbers there, which are random, so two stores with one program
+# have two orders. The text with names has the order of a print (`list_shown_members`). Only a union that gets a name changes, so the text of a program that is in the message stays. A union
+# with a long number that is left stays too: `write_stored_names` puts the last names in.
+struct NameWriter
+    bytes::Vector{UInt8}
+    braces::Vector{ShownBraces}              # those without an end, the outer ones first
+end
+
+function make_name_writer()
+    return NameWriter(UInt8[], ShownBraces[])
+end
+
+function add_shown_name!(writer::NameWriter, name::String)
+    append_text!(writer.bytes, name)
+    if length(writer.braces) > 0
+        writer.braces[length(writer.braces)].has_name = true
+    end
+end
+
+function add_shown_byte!(writer::NameWriter, byte::UInt8)
+    push!(writer.bytes, byte)
+    if byte == 123
+        push!(writer.braces, ShownBraces(length(writer.bytes) + 1, has_union_end(writer.bytes), Int[], 0, false, false))
+        return
+    elseif length(writer.braces) == 0
+        return
+    end
+    braces = writer.braces[length(writer.braces)]
+    if byte == THING_MARK
+        braces.has_mark = true
+    elseif byte == 40
+        braces.open_calls = braces.open_calls + 1
+    elseif byte == 41
+        braces.open_calls = braces.open_calls - 1
+    elseif byte == 44 && braces.open_calls == 0
+        push!(braces.commas, length(writer.bytes))
+    elseif byte == 125
+        pop!(writer.braces)
+        if braces.is_union && braces.has_name && !braces.has_mark
+            sort_shown_members!(writer.bytes, braces)
+        end
+        if length(writer.braces) > 0
+            outer = writer.braces[length(writer.braces)]
+            outer.has_name = outer.has_name || braces.has_name
+            outer.has_mark = outer.has_mark || braces.has_mark
+        end
+    end
+end
+
+# Whether a text ends with `Union{`, and not with the name of another type, such as `TextUnion{`.
+function has_union_end(bytes::Vector{UInt8})
+    start = "Union{"
+    first = length(bytes) - ncodeunits(start)
+    if first < 0
+        return false
+    end
+    for index in 1:ncodeunits(start)
+        if bytes[first + index] != codeunit(start, index)
+            return false
+        end
+    end
+    return first == 0 || !is_name_start(Int(bytes[first])) && !is_digit(Int(bytes[first])) && bytes[first] < 128
+end
+
+# Give the types of the union at the end of a text the order of a print. A comma with a space behind it is one of `get_julia_union_name`, which has this order.
+function sort_shown_members!(bytes::Vector{UInt8}, braces::ShownBraces)
+    if length(braces.commas) == 0 || bytes[braces.commas[1] + 1] == 32
+        return
+    end
+    first_texts = String[]                   # `Missing` and `Nothing`
+    members = String[]
+    order_texts = String[]
+    push!(braces.commas, length(bytes))
+    first = braces.first
+    for comma in braces.commas
+        part = UInt8[]
+        for index in first:(comma - 1)
+            push!(part, bytes[index])
+        end
+        first = comma + 1
+        member = make_text(part)
+        if member == "Missing" || member == "Nothing"
+            push!(first_texts, member)
+            continue
+        end
+        text = member
+        if has_text_at(member, 1, CLOSURE_TYPE_START) || has_text_at(member, 1, NAMED_FUNCTION_TYPE_START)
+            text = show_function_types(member)
+        end
+        push!(members, member)
+        push!(order_texts, text)
+        place = length(members)
+        while place > 1 && is_before(text, order_texts[place - 1])
+            members[place] = members[place - 1]
+            order_texts[place] = order_texts[place - 1]
+            place = place - 1
+        end
+        members[place] = member
+        order_texts[place] = text
+    end
+    sort_texts!(first_texts)
+    for member in members
+        push!(first_texts, member)
+    end
+    while length(bytes) >= braces.first
+        pop!(bytes)
+    end
+    append_text!(bytes, join_texts(first_texts, ","))
+    append_byte!(bytes, 125)
+end
+
 # Put names into a text with the long numbers of things, such as a message or a slot. Two `~` ask for the name with its number. The types of functions
 # get the text that a person reads.
 function write_names(bound::BoundProgram, text::String)::String
-    bytes = UInt8[]
+    writer = make_name_writer()
     index = 1
     while index <= ncodeunits(text)
         is_exact = peek_byte(text, index) == THING_MARK && has_thing_number(text, index + 1)
@@ -77,18 +200,18 @@ function write_names(bound::BoundProgram, text::String)::String
             thing = find_known_thing!(bound, get_number!(bound.program.names, get_text_part(text, first, first + THING_NUMBER_SIZE - 1)))
         end
         if thing == 0 || load_thing!(bound, thing).name == 0 && !is_macro_call_thing(load_thing!(bound, thing))
-            push!(bytes, codeunit(text, index))
+            add_shown_byte!(writer, codeunit(text, index))
             index = index + 1
         else
             if is_exact
-                append_text!(bytes, get_exact_name(bound, thing))
+                add_shown_name!(writer, get_exact_name(bound, thing))
             else
-                append_text!(bytes, get_shown_name(bound, thing))
+                add_shown_name!(writer, get_shown_name(bound, thing))
             end
             index = first + THING_NUMBER_SIZE
         end
     end
-    return show_function_types(make_text(bytes))
+    return show_function_types(make_text(writer.bytes))
 end
 
 # The definition of a thing with names in the place of numbers. The numbers of its nodes are those of the content. In a file of git, what the text
