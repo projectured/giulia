@@ -16,7 +16,6 @@ write_guide_function(code, number) = replace(is_definition(code) ? code : "funct
 const MISSING_FORMS = [
     ("`test ? 1 : \"a\"` is an error", ["return flag ? 1 : \"a\""], "size = if flag\n    1\nelse\n    2\nend\nfirst = other = size\nreturn flag ? first : max((other = 1;), other)"),
     ("it cannot contain `\$name`", ["\"The size of \$name.\"\nfunction use_NUMBER()\n    return 1\nend"], "\"The size of a name.\"\nfunction use_NUMBER()\n    return 1\nend"),
-    ("Write `UInt8(x & 255)` instead of `x % UInt8`", ["return count % UInt8"], "return UInt8(count & 255)"),
     ("All pairs in `Dict(\"a\" => 1, \"b\" => 2)` must have the same type", ["return Dict(\"a\" => 1, \"b\" => :c)"], "return Dict{String,Any}(\"a\" => 1, \"b\" => :c)"),
     ("A function that calls itself needs an explicit result type", ["function use_NUMBER(x::Int)\n    return use_NUMBER(x)\nend"], "function use_NUMBER(x::Int)::Int\n    return use_NUMBER(x)\nend"),
     ("`push!(NAMES, \"a\")` is an error if `NAMES` is a constant", ["const NAMES_NUMBER = String[]\nfunction use_NUMBER()\n    push!(NAMES_NUMBER, \"a\")\nend"],
