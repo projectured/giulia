@@ -136,7 +136,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `ifelse` | a `Bool` and two values of any types. A call computes both values. |
 | | `ntuple` | a function and the count of the parts |
 
-| | `map` | a function and a tuple without names. A type is no function here: write `map(item -> Int(item), items)`. |
+| | `map` | a function or a type, such as `Label`, and a tuple without names |
 | | `==(x)`, `!=(x)`, `<(x)`, `<=(x)`, `>(x)`, `>=(x)`, `isequal(x)` | a value, with which the function that it gives compares each other value |
 | | `!test`, `f ∘ g` | [functions](#a-function-from-functions) |
 | | `identity` | each value |
@@ -656,7 +656,8 @@ end
   the program that has only a method of `iterate`. The items join from the first one to the last one. `eltype` of a value of the program is `Any`, so `sum` of such a value without items throws a `MethodError`, as in Julia.
 - **A list, a set, a text or the values of a dictionary without items** give the value of Julia: `reduce(+, Int[])` is 0, `foldl(*, Float64[])` is 1.0, `&` gives `true`, `|` gives `false`, and `*` of texts and characters gives the empty text. `mapreduce` does
   this only with `identity`, `abs` and `abs2` as its function. Each other call throws the `ArgumentError` of Julia. A program can add methods to `reduce_empty` and `mapreduce_empty`, which give these values.
-- **A type is no function here:** write `foldr((step, rest) -> Path(step, rest), steps; init = nothing)` and not `foldr(Path, steps; init = nothing)`. The compiler has no call of a type that is a value yet.
+- **A type is a function here,** as in Julia: `foldr(Path, steps; init = nothing)`, `sum(Float64, items)` and `"a" |> Label`. `withenv`, `lock`, `acquire`, `timedwait` and `accept` take only a function, and Julia takes a type there too.
+  `Bool` can not stand there, because the language has no `Bool(x)`.
 - **What is missing:** `vcat` of items without a list, for which `[a, b]` is shorter; `foldr` for a set or a dictionary; and the empty text for a join of the parts of `eachsplit` when there is no part, which is a `MethodError` here.
 
 ## A function from functions
@@ -754,7 +755,7 @@ takes `[1, 2]`, and a field `names::Dict{String,Any}` takes a `Dict{String,Int}`
 - **Each other value is a copy.** A later `push!` into `[1, 2]` does not change the `Vector{Float64}` of the field.
 - **The parts of a tuple can have types that only the run knows.** `Tuple{Float64,Float64}[get_centre(box)]` takes the tuple of a function whose argument `box` has no type.
 - **A part of a list can call a method too:** a `Vector{Radius}` takes `[1, 2]` when the program has a method `convert(::Type{Radius}, value::Real)`.
-- **What is missing:** a tuple with more than three parts, a tuple with names, and `Type{T}` with a free part, such as `convert(Vector, 1:3)`.
+- **What is missing:** a method for a tuple with more than three parts and for a tuple with names, whose parts [change only without a method](../compiler/language.md#two-kinds-of-numbers), and `Type{T}` with a free part, such as `convert(Vector, 1:3)`.
 
 ## Pairs
 

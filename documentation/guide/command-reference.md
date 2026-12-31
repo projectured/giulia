@@ -63,9 +63,11 @@ For a short description of a single command, run `giulia help <command>`. It wor
 The commands `set`, `rename`, `move`, `delete`, `bind`, `merge`, `load` and `evaluate` also take [`--message <text>`](#a-git-branch-that-follows).
 
 A merge from the branch `giulia-parser` works in every store. It brings [the parser of Giulia](../package/parser/parser.md) as a function that a program can call:
-`giulia merge giulia-parser main --only parse_code --with-used`. The function `parse_written_code` comes in the same way.
+`giulia merge giulia-parser main --only parse_code --with-used`. The functions `parse_written_code` and `convert_julia_code` come in the same way.
+A merge from the branch `giulia-compiler` brings the whole compiler, so that a program can [run new code](../package/parser/run-code.md):
+`giulia merge giulia-compiler main --only run_code parse_code showerror --with-used`.
 
-The server in Julia, which only the tests and comparisons use, gives the same answers but does not support a call of a macro, the branch `giulia-parser`, `explain --facts`, `explain-fault`, `profile`, `write-seed`, `build`, `branches`,
+The server in Julia, which only the tests and comparisons use, gives the same answers but does not support a call of a macro, the branches `giulia-parser` and `giulia-compiler`, `explain --facts`, `explain-fault`, `profile`, `write-seed`, `build`, `branches`,
 `branch-settings`, `test --again`, `test --again-outside`, `merge --only`, `merge --known`, the commands for instances, or the options `--safety` and `--message`.
 
 ## Names of things

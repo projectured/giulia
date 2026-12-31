@@ -42,8 +42,9 @@ BinderTest           over the limit of 180 s  181.1 s    9.6 %
 
 ## How the test command works
 
-[TestFiles.jl](../../test/TestFiles.jl) has the list of the files, and says which 12 get the setting `copy limit=0`. They say which
-functions an edit compiles, so they hold only when no function is copied into another. The command gives the files the setting in the variable
+[TestFiles.jl](../../test/TestFiles.jl) has the list of the files, and says which 14 get the setting `copy limit=0`. 12 of them say which
+functions an edit compiles, so they hold only when no function is copied into another. `RunCodeTest` and `NewValueTest` compile most of the compiler as a program under
+test, and without copies this costs fewer instructions. The command gives the files the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer with fewer cores or with less than 2 GB of free memory for each one. In a job with a memory limit, the free memory is that of the job. A file has limits:
 [429 G instructions](#the-limit-of-a-test-file), 180 s and 3,500 MB. `CloneTest` can use 490 G instructions, because it compiles the whole server and grows with it. `KeptAnswerTest` and `KeptBoundTest` can use 5,000 MB, and `QuestionTest` and `SelfCompileTest` 4,500 MB, because they hold the program of the whole compiler, which grows with the compiler. The options `--processes`, `--limit` and `--memory` change the number of processes, the time and the memory. The memory of a process is `Pss_Anon` of
@@ -279,7 +280,7 @@ When a run is red, read its summary on the page that `gh run view <number> --web
 Many rounds of random work find rare faults, and nobody must wait for them. So GitHub does this work each night. The workflow is
 [night.yml](../../.github/workflows/night.yml). It has a job for each [random comparison](#the-random-comparisons), with the count of a
 night, a second job with other seeds for `store` and `forms`, which find the most faults in an hour, a job with three processes for 40 minutes for each kind of
-[the comparison with stock Julia by commands](#the-comparison-with-stock-julia-by-commands), one for [the faults](#the-faults), with a report for each part of the compiler, one for `CloneTest` with a frequent search for free memory, and one for [the tests of Julia](#the-tests-of-julia-in-each-night). The first seed of a night is its date
+[the comparison with stock Julia by commands](#the-comparison-with-stock-julia-by-commands), one for [the faults](#the-faults), with a report for each part of the compiler, one for `CloneTest` and `RunCodeTest` with a frequent search for free memory in the server, and one for [the tests of Julia](#the-tests-of-julia-in-each-night). The first seed of a night is its date
 and four digits, such as `202612230000`, so each night does new work.
 
 - **A timer on the machine of the owner starts the run at 02:17,** so that it ends before the lands of the morning. The timer calls
@@ -949,7 +950,7 @@ solved runs, Fisher's exact test says whether one way is less safe.
 | `GIULIA_SETTINGS` | the settings of the compiler for a test file, such as `copy limit=0` |
 | `GIULIA_TEST_SERVER` | the path of the server that a run of all files built before the test files |
 | `GIULIA_CHECK_MEMORY`, `GIULIA_SEARCH_EACH`, `GIULIA_MOVE_ALL` | the settings of the search for free memory, which `Setup.jl` sets |
-| `GIULIA_SEARCH_IN_CLONE` | with `1`, the server of a clone in `CloneTest` also gets `GIULIA_SEARCH_EACH`, as in [the run of each night](#the-run-of-each-night). Without it, the test needs 54 G instructions less |
+| `GIULIA_SEARCH_IN_SERVER` | with `1`, the servers of `CloneTest` and `RunCodeTest` also get `GIULIA_SEARCH_EACH`, as in [the run of each night](#the-run-of-each-night). Without it, `CloneTest` needs 54 G instructions less, and `RunCodeTest` 69 G |
 | `GIULIA_SEARCH_EACH_CHECKS` | a search at the checks of the code, for the test of the checks and the random comparison `memory` |
 | `GIULIA_TEST_ARENAS` | a file. Each program that a test compiles and runs gets an [arena](../package/runtime/memory.md#the-open-arenas) around nearly each of its methods, and the file gets a line with the number of these methods. The results must stay the same. A test of the names or the count of the called methods fails with it. |
 | `GIULIA_SEED` | gives the server in the language the random numbers of the server in Julia, for the comparisons |

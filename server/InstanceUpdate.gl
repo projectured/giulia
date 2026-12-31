@@ -163,7 +163,7 @@ function append_changed_types!(bytes::Vector{UInt8}, store::Store, bound::BoundP
     if use.fault != ""
         error(show_names(newest, use.fault))
     end
-    append_entries!(bytes, store, new, state, reached, use, Int[], renamed)
+    append_entries!(bytes, store, new, state, reached, use, Int[], Int[], renamed)
     return length(reached) > 0
 end
 
@@ -244,7 +244,7 @@ function list_old_constants(old::Program, new::Program, found::InstanceTypes)
     places = make_number_map()              # of each slot in the list
     reached = Int[]
     callers = Vector{Int}[]                 # the places of the slots whose code calls the slot
-    add_reached_slots!(old, ASK_CODE, found.constants, make_number_map(), reached)
+    add_reached_slots!(old, ASK_CODE, found.constants, make_number_map(), reached, make_type_blocks())
     for index in 1:length(reached)
         set_value!(places, reached[index], index)
         push!(callers, Int[])
@@ -254,7 +254,11 @@ function list_old_constants(old::Program, new::Program, found::InstanceTypes)
     for index in 1:length(reached)
         code = find_question_text!(old, ASK_CODE, reached[index])
         for called in read_code_slots(old, code)
-            push!(callers[find_value(places, called)], index)
+            # The constructors of a type that no code of the constants calls have no place in the list.
+            place = find_value(places, called)
+            if place != 0
+                push!(callers[place], index)
+            end
         end
         if has_other_code(old, reached[index], code, new)
             set_value!(is_changed, index, 1)
@@ -611,7 +615,7 @@ function append_old_types!(bytes::Vector{UInt8}, store::Store, comparison::TypeC
     if use.fault != ""
         error(show_names(comparison.old, use.fault))
     end
-    append_entries!(bytes, store, old, state, sent, use, Int[], SlotNames(Int[], String[]))
+    append_entries!(bytes, store, old, state, sent, use, Int[], Int[], SlotNames(Int[], String[]))
     append_pairs!(bytes, kinds)
     append_pairs!(bytes, pairs)
     append_word!(bytes, flags)

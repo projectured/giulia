@@ -189,7 +189,8 @@ const CONVERT_METHODS = """
     end
     """
 
-# The questions about a value that can be a type and another thing (`asks_open_value`). As in Julia, such a value has no kind of a type, and the other questions throw.
+# The questions about a value that can be a type and another thing (`asks_open_value`). As in Julia, such a value has no kind of a type, and the other questions throw. The last methods of
+# `hasfield` and `fieldtype` also take a name that can be no symbol (`has_open_name`).
 const QUESTION_METHODS = """
     function nameof(value::Any)::Symbol
         if value isa Type
@@ -234,7 +235,7 @@ const QUESTION_METHODS = """
         return value isa Type && isbitstype(value)
     end
 
-    function fieldnames(value::Any)::Any
+    function fieldnames(value::Any)::Tuple{Vararg{Union{Int,Symbol}}}
         if value isa Type
             return fieldnames(value)
         end
@@ -258,6 +259,28 @@ const QUESTION_METHODS = """
     function fieldtype(value::Any, name::Symbol)::Type
         if value isa Type
             return fieldtype(value, name)
+        end
+        throw(TypeError(:fieldtype, "", DataType, value))
+    end
+
+    function hasfield(value::Any, name::Any)::Bool
+        if name isa Symbol
+            return hasfield(value, name)
+        end
+        throw(refuse_hasfield(value, name))
+    end
+
+    function fieldtype(value::Any, name::Any)::Type
+        if name isa Symbol
+            return fieldtype(value, name)
+        elseif value isa Type
+            if name isa Int
+                if name > 0 && (value === Tuple || value === NamedTuple)
+                    return Any
+                end
+                return fieldtype(value, name)
+            end
+            throw(TypeError(:fieldtype, "", Symbol, name))
         end
         throw(TypeError(:fieldtype, "", DataType, value))
     end

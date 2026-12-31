@@ -549,22 +549,24 @@ end
         function ask_way_out(value)
             return string(invoke(name_whole, Tuple{Any}, (value::Int, 2)), invoke(name_first, Tuple{Tuple{Any,Int}}, (value::Int, 2)))
         end
+        function ask_open(value)
+            return string(invoke(name_whole, Tuple{Any}, (value, 2)), invoke(name_whole, Tuple{Tuple}, (value, 2)), invoke(name_whole, Tuple{Tuple{Any,Int}}, (value, 2)))
+        end
+        function ask_open_first(value)
+            return invoke(name_first, Tuple{Tuple{Any,Int}}, (value, 2))
+        end
         function ask_place(value)
             pair = (value, 2)::Tuple{Vararg{Int}}
             return count_all(pair)
         end
         """
-    names = ("vararg", "vararg_exact", "whole", "union", "pair", "either", "first", "same", "limit", "exact", "number", "second", "named", "nested", "way_out", "place")
-    text, runs = make_call_program(program, ["ask_$name($value)" for name in names for value in ("1", "\"a\"", "nothing", "(1, 2)")])
+    names = ("vararg", "vararg_exact", "whole", "union", "pair", "either", "first", "same", "limit", "exact", "number", "second", "named", "nested", "way_out", "open", "open_first", "place")
+    text, runs = make_call_program(program, ["ask_$name($value)" for name in names for value in ("1", "\"a\"", "nothing", "(1, 2)") if (name, value) != ("open_first", "(1, 2)")])
     @test find_errors(ask_about(text)) == []
     @test find_differences(text, runs) == []
-    # Only the run knows the type parameter here, and an `invoke` selects no general code yet.
-    for (name, written) in (("name_whole", "Any"), ("name_whole", "Tuple"), ("name_whole", "Tuple{Any,Int}"), ("name_first", "Tuple{Any,Int}"))
-        ask(value) = find_errors(ask_about(program * "function ask(value)\n    return invoke($name, Tuple{$written}, ($value, 2))\nend\n"))
-        (_, line, message) = only(ask("value"))
-        @test line == 2 && contains(message, "the `invoke` of $name(") && endswith(message, "; write a type that the compiler knows, as in `value::Int` or `(value::Int, 2)`")
-        @test ask("value::Int") == []
-    end
+    # `T` is the type of a tuple inside a tuple here.
+    result = last(only(find_differences(make_call_program(program, ["ask_open_first((1, 2))"])...)))
+    @test result.outcome == Giulia.stopped && startswith(result.text, "a type parameter as a type, when its value is a tuple in the place of an open type, is not in the language yet")
 end
 
 # The code of an index gives each value the type of the slot that the run selects from, so the tuple needs no value of its own in the tree.

@@ -889,12 +889,15 @@ function write_language_call!(writer::LlvmWriter, node::Node)
     elseif node.name == NAME_PART_TYPE
         type = write_value!(writer, node.children[1])
         index = write_value!(writer, node.children[2])
+        note_each_type!(writer.checker)
         return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_GET_PART_TYPE), "(ptr %table, ptr ", type, ", i64 ", index, ")"])
     elseif node.name == NAME_CHANGE
         return write_change!(writer, node)
     elseif node.name == NAME_NEEDED_TYPE
         found = write_type_answer!(writer, node, TYPE_QUESTION_NEEDED, write_side!(writer, node.children[1]), "null")
         return write_open_type_value!(writer, node, add_value!(writer, ["inttoptr i64 ", found, " to ptr"]))
+    elseif node.name == NAME_BRACES
+        return write_braces_call!(writer, node)
     elseif is_parse_name(node.name)
         return write_parse!(writer, node)
     elseif node.name == NAME_REINTERPRET
@@ -949,7 +952,7 @@ function write_question!(writer::LlvmWriter, node::Node)::String
     helper = HELPER_HAS_METHOD
     if selects_by_parts(program, call, methods)
         helper = HELPER_HAS_METHOD_BY_PARTS
-        write_key_values!(writer, "%question", values)
+        write_key_values!(writer, "%question", length(values), values)
     end
     return add_value!(writer, ["call i1 ", use_helper!(writer, helper), "(ptr %table, i64 ", block, ", i64 ", block, ", ptr %question, i64 ",
         make_number_text(length(types)), ")"])
@@ -966,6 +969,7 @@ function write_type_of_value!(writer::LlvmWriter, node::Node, value::String)::St
     if !is_open_type(writer.checker.program, value_type) && !is_run_tuple(writer.checker.program, value_type)
         return write_type_value!(writer, value_type)
     end
+    note_each_type!(writer.checker)
     entry = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", write_type_number_of!(writer, node, value)])
     return add_value!(writer, ["load ptr, ptr ", entry])
 end

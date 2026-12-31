@@ -203,6 +203,15 @@ function make_shown_names(bound::BoundProgram, reached::Vector{Int}, slot_number
     return names
 end
 
+# The same for slots that a program gets while it runs. The process can look for the names of fields and for the texts of calls, also when no code among these slots does.
+function make_added_names(bound::BoundProgram, slots::Vector{Int}, numbers::Vector{Int})
+    names = SlotNames(Int[], String[])
+    for index in 1:length(slots)
+        add_shown_names!(names, bound, slots[index], numbers[index], NameNeeds(true, true, false))
+    end
+    return names
+end
+
 # Add the names of one slot with a number, as the program shows them now.
 function add_shown_names!(names::SlotNames, bound::BoundProgram, slot::Int, number::Int, needs::NameNeeds)
     program = bound.program
@@ -587,12 +596,16 @@ end
 
 # Open a code file with a shared lock, which this process holds until its end or until `close_other_code_files!`. Return false when `collect` deleted the file.
 function open_code_file!(store::Store, number::Int)
+    return open_code_path!(store, number, make_code_path(number))
+end
+
+function open_code_path!(store::Store, number::Int, path::String)
     for held in store.code_numbers
         if held == number
             return true
         end
     end
-    file = open_file(make_code_path(number), OPEN_READ)
+    file = open_file(path, OPEN_READ)
     if file < 0
         return false
     end

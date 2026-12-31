@@ -321,20 +321,81 @@ end
 
 # The slots that some functions call, and the slots that these call, and so on, with the functions themselves.
 function find_reached_slots(program::Program, kind::Int, slots::Vector{Int})
+    return find_reached_slots(program, kind, slots, make_type_blocks())
+end
+
+# The same slots. `blocks` gets the blocks of types that the walk found behind `slots`.
+function find_reached_slots(program::Program, kind::Int, slots::Vector{Int}, blocks::TypeBlocks)
     list = Int[]
-    add_reached_slots!(program, kind, slots, make_number_map(), list)
+    add_reached_slots!(program, kind, slots, make_number_map(), list, blocks)
     return list
 end
 
+# The blocks with the constructors of types that a walk over the slots of a run found, such as `calls Label` (`compiler/TypeCall.gl`), and the blocks such as `forms Box` that only these blocks name.
+# They come into the list of the walk when it has a call of a value that can be a type.
+struct TypeBlocks
+    named::Vector{Int}                       # those of the types that a code has as values
+    described::Vector{Int}                   # those of the types whose descriptions are in the list
+    forms::Vector{Int}
+end
+
+function make_type_blocks()
+    return TypeBlocks(Int[], Int[], Int[])
+end
+
 # Add some slots, the slots that these call, and so on, to the end of a list. `reached` holds the slots of the list. The list has the slots that each of
-# its slots calls.
-function add_reached_slots!(program::Program, kind::Int, slots::Vector{Int}, reached::NumberMap, list::Vector{Int})
+# its slots calls, but for the blocks of the types that nothing calls, which only `blocks` has.
+function add_reached_slots!(program::Program, kind::Int, slots::Vector{Int}, reached::NumberMap, list::Vector{Int}, blocks::TypeBlocks)
     index = length(list) + 1
     add_new_slots!(slots, reached, list)
     while index <= length(list)
-        add_new_slots!(read_code_slots(program, find_question_text!(program, get_slot_kind(program, kind, list[index]), list[index])), reached, list)
+        for named in read_code_slots(program, find_question_text!(program, get_slot_kind(program, kind, list[index]), list[index]))
+            if find_value(reached, named) == 0 && !keep_type_block!(blocks, program.names, list[index], named)
+                set_value!(reached, named, 1)
+                push!(list, named)
+            end
+        end
         index = index + 1
+        if index > length(list)
+            release_type_blocks!(blocks, program.names, reached, list)
+        end
     end
+    return
+end
+
+# Keep a slot that the slot `caller` names, when it is the block of a type or a block that only such a block names. Return whether it is one.
+function keep_type_block!(blocks::TypeBlocks, names::TextTable, caller::Int, named::Int)
+    if !can_be_type_block(names, named)
+        return false
+    elseif has_slot_start(names, named, FORMS_SLOT_START) && is_type_call_block(names, caller)
+        push!(blocks.forms, named)
+    elseif !is_type_call_block(names, named)
+        return false
+    elseif is_type_slot(names, caller)
+        push!(blocks.described, named)
+    else
+        push!(blocks.named, named)
+    end
+    return true
+end
+
+function has_waiting_blocks(blocks::TypeBlocks)
+    return length(blocks.named) > 0 || length(blocks.described) > 0 || length(blocks.forms) > 0
+end
+
+# Add the kept blocks to a walk that has a call which can reach them.
+function release_type_blocks!(blocks::TypeBlocks, names::TextTable, reached::NumberMap, list::Vector{Int})
+    if find_value(reached, get_number!(names, TYPE_CALL_SLOT)) == 0
+        return
+    end
+    add_new_slots!(blocks.named, reached, list)
+    if find_value(reached, get_number!(names, EACH_TYPE_SLOT)) != 0
+        add_new_slots!(blocks.described, reached, list)
+    end
+    if find_value(reached, get_number!(names, BRACES_CALL_SLOT)) != 0
+        add_new_slots!(blocks.forms, reached, list)
+    end
+    return
 end
 
 function add_new_slots!(slots::Vector{Int}, reached::NumberMap, list::Vector{Int})

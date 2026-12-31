@@ -85,7 +85,7 @@ mutable struct BoundProgram
     double_methods::Vector{Int}              # the methods that the last merge dropped, each with the one that has the same types behind it
     emptied_structs::Vector{Int}             # the structs that go away at the end of a merge, while it reads the text of the decision
     chance::UInt64                           # the state of the random numbers
-    number_source::String                    # "" when the long numbers of new things come by chance; else the branch whose name, with that of the thing, gives them
+    number_source::String                    # "" when the long numbers of new things come by chance; else a name that gives them, with that of the thing, such as `giulia-parser`
     fault::String                            # why the last edit is refused, or ""
     error_lines::Vector{Int}                 # the errors in the text of the last edit
     error_messages::Vector{String}

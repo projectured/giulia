@@ -1,0 +1,80 @@
+# The work of the whole editor that a program does with and without the compiler in it, without a window. It opens the window of the example folder. With a count of keys it opens a file too and
+# presses the keys in it. Two runs with other counts give the instructions of a key.
+
+function run_in_editor(work, arguments::Vector{String})
+    with(OKLCH_PALETTE_AT_START => OKLCH_PALETTE(),
+         RADIX_PALETTE_AT_START => RADIX_PALETTE(),
+         SOLARIZED_PALETTE_AT_START => SOLARIZED_PALETTE(),
+         TAILWIND_PALETTE_AT_START => TAILWIND_PALETTE(),
+         _DISPLAY_DENSITY_DETECTED => Ref{Bool}(false),
+         _DISPLAY_DENSITY_PROBED => Ref{Bool}(false),
+         _EGL_AVAILABLE => Ref{Union{Nothing,Bool}}(nothing),
+         _FONT_FACES_AT_START => _FONT_FACES(),
+         _FONT_FACE_PATHS_AT_START => _FONT_FACE_PATHS(),
+         _FONT_LIBRARY_LOCK => ReentrantLock(),
+         _FRAME_PART_MEASUREMENT_NAMES_AT_START => _FRAME_PART_MEASUREMENT_NAMES(),
+         _GLX_AVAILABLE => Ref{Union{Nothing,Bool}}(nothing),
+         _IMAGE_SIZE_SOURCE_AT_START => _IMAGE_SIZE_SOURCE(),
+         _PROBED_DISPLAY_DENSITY => Ref{Float64}(1.0),
+         _PROBED_PIXELS_PER_WINDOW_UNIT => Ref{Union{Nothing,Float64}}(nothing)) do
+        work(arguments)
+        return nothing
+    end
+    return
+end
+
+function run_whole_step!(editor::Editor, step::WorkloadStep, number::Int)
+    number, inputs = find_step_inputs!(editor, step, number)
+    if inputs === nothing
+        error("a step of the measure has no target")
+    end
+    send_workload_inputs!(editor.backend, inputs)
+    return run_until_quiet!(editor, number)
+end
+
+function open_whole_file!(editor::Editor, number::Int)
+    for step in _make_file_open_steps("a.json", "one")
+        number = run_whole_step!(editor, step, number)
+    end
+    return run_whole_step!(editor, WorkloadClick(DrawnText("one")), number)
+end
+
+# A letter, and then the key that deletes it.
+function press_whole_keys!(editor::Editor, count::Int, number::Int)
+    for key in 1:count
+        if isodd(key)
+            number = run_whole_step!(editor, WorkloadTyping("x"), number)
+        else
+            number = run_whole_step!(editor, WorkloadKey(:backspace), number)
+        end
+    end
+    return number
+end
+
+function print_picture_texts(editor::Editor)
+    texts = describe_picture(editor)
+    size = 0
+    for text in texts
+        size = size + ncodeunits(text)
+    end
+    println("the picture has ", length(texts), " lines and ", size, " bytes, the hash ", hash(texts))
+    return
+end
+
+function run_whole_work(arguments::Vector{String})
+    run_in_editor(measure_whole_work, arguments)
+    return
+end
+
+function measure_whole_work(arguments::Vector{String})
+    editor = open_application_window(write_example_folder())
+    number = run_until_quiet!(editor, 0)
+    count = parse(Int, arguments[1])
+    if count > 0
+        number = open_whole_file!(editor, number)
+        press_whole_keys!(editor, count, number)
+    end
+    print_picture_texts(editor)
+    quit_backend!(editor.backend)
+    return
+end

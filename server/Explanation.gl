@@ -158,7 +158,7 @@ end
 
 function is_data_slot(names::TextTable, slot::Int)
     return is_type_slot(names, slot) || is_block_slot(names, slot) || has_slot_start(names, slot, FIELD_SLOT_START) || has_slot_start(names, slot, FORMS_SLOT_START) ||
-        has_slot_start(names, slot, ENDED_SLOT_START) || is_type_list_slot(names, slot) || get_text(names, slot) == CALL_NAMES_SLOT
+        has_slot_start(names, slot, ENDED_SLOT_START) || is_type_list_slot(names, slot) || has_slot_start(names, slot, CALLS_SLOT_START) || get_text(names, slot) == CALL_NAMES_SLOT
 end
 
 function get_slot_name(program::TracedProgram, slot::String)
@@ -269,12 +269,7 @@ function find_traced_slots(program::TracedProgram, changed::Vector{String}, test
     end
     index = 1
     while index <= length(reached_list)
-        for called in list_run_calls(bound, reached_list[index], values)
-            if find_value(reached, called) == 0
-                set_value!(reached, called, 1)
-                push!(reached_list, called)
-            end
-        end
+        add_new_slots!(list_run_calls(bound, reached_list[index], values), reached, reached_list)
         index = index + 1
     end
     for name in reached_list
@@ -282,14 +277,15 @@ function find_traced_slots(program::TracedProgram, changed::Vector{String}, test
     end
     test_name = get_slot_name(program, test)
     set_value!(found, test_name, 1)
-    direct = list_run_calls(bound, test_name, values)
+    # The slots of a selection can lead to each other in a circle: `forms Box` and `calls Box` name each other.
+    direct = Int[]
+    is_direct = make_number_map()
+    add_new_slots!(list_run_calls(bound, test_name, values), is_direct, direct)
     index = 1
     while index <= length(direct)
         set_value!(found, direct[index], 1)
         if is_selection_slot(bound.program.names, direct[index])
-            for called in list_called_slots(bound, direct[index])
-                push!(direct, called)
-            end
+            add_new_slots!(list_called_slots(bound, direct[index]), is_direct, direct)
         end
         index = index + 1
     end

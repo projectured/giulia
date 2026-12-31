@@ -1,0 +1,79 @@
+# The whole editor with the compiler in it. With `formulas` as its first argument it opens a file, presses a key, runs the measure of the formulas, and presses a key again. With `agent` it
+# runs texts as an agent writes them, from the files that the arguments name, each one two times.
+
+function run_whole_with_new_code(arguments::Vector{String})
+    if arguments[1] == "formulas"
+        run_in_editor(measure_whole_formulas, arguments)
+    elseif arguments[1] == "agent"
+        run_in_editor(measure_agent_texts, arguments)
+    else
+        run_in_editor(measure_whole_work, arguments)
+    end
+    return
+end
+
+function press_measured_key!(editor::Editor, number::Int)
+    start = read_measure_time()
+    number = press_whole_keys!(editor, 2, number)
+    println("two keys: ", round((read_measure_time() - start) / 1000000; digits = 2), " ms")
+    return number
+end
+
+function measure_whole_formulas(arguments::Vector{String})
+    editor = open_application_window(write_example_folder())
+    number = open_whole_file!(editor, run_until_quiet!(editor, 0))
+    number = press_measured_key!(editor, number)
+    words = String[]
+    for index in 2:length(arguments)
+        push!(words, arguments[index])
+    end
+    run_formula_measure(words)
+    press_measured_key!(editor, number)
+    print_picture_texts(editor)
+    quit_backend!(editor.backend)
+    return
+end
+
+function run_agent_text!(new_code::NewCode, editor::Editor, name::String, text::String, number::Int)
+    for turn in 1:2
+        start = read_measure_time()
+        calls, call_time = new_code.first_calls, new_code.first_call_time
+        try
+            run_with_evaluation_editor(() -> run_new_code!(new_code, text), editor)
+        catch exception
+            println(name, ": ", describe_new_code_fault(exception))
+        end
+        middle = read_measure_time()
+        number = run_until_quiet!(editor, number)
+        println(name, ", time ", turn, ": the code ", round((middle - start) / 1000000; digits = 2), " ms, the picture after it ", round((read_measure_time() - middle) / 1000000; digits = 2), " ms, first calls ",
+                new_code.first_calls - calls, " in ", round((new_code.first_call_time - call_time) / 1000000; digits = 2), " ms")
+        show_formula_row(name, start, new_code)
+    end
+    return number
+end
+
+function measure_agent_texts(arguments::Vector{String})
+    root = write_example_folder()
+    editor = open_application_window(root)
+    number = open_whole_file!(editor, run_until_quiet!(editor, 0))
+    with(NEW_CODE_VALUES => make_new_code_values()) do
+        start = read_measure_time()
+        new_code = open_new_code(arguments[2], read_program_number(arguments[3]), true)
+        wait_for_calls!(new_code)
+        show_formula_row("open the compiler and prepare the first calls", start, new_code)
+        get_new_code_values()[6] = joinpath(root, "a.json")
+        for index in 4:length(arguments)
+            number = run_agent_text!(new_code, editor, basename(arguments[index]), read(arguments[index], String), number)
+            for text in describe_picture(editor)
+                if occursin("agent", text)
+                    println("    in the picture: ", text)
+                end
+            end
+        end
+        print_picture_texts(editor)
+        press_measured_key!(editor, number)
+        return nothing
+    end
+    quit_backend!(editor.backend)
+    return
+end

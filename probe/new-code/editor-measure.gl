@@ -1,0 +1,21 @@
+# The work of the JSON editor that a program does with and without the compiler in it. The arguments are the count of the rounds, of the keys in a round and of the draws in a round. The
+# instructions of runs with other counts give the cost of the start, of a key and of a draw.
+
+function run_editor_work(arguments::Vector{String})
+    with(_FONT_FACES_AT_START => _FONT_FACES(), _FONT_FACE_PATHS_AT_START => _FONT_FACE_PATHS(), _FRAME_PART_MEASUREMENT_NAMES_AT_START => _FRAME_PART_MEASUREMENT_NAMES()) do
+        projection = make_example_projection()
+        for round_number in 1:parse(Int, arguments[1])
+            host = open_example(projection)
+            values = 0
+            for key in 1:parse(Int, arguments[2])
+                press_key!(host, projection)
+            end
+            for draw in 1:parse(Int, arguments[3])
+                values = draw_again!(host, projection)
+            end
+            println("round ", round_number, " ", values, " ", get_name_text(host), " ", compute_picture_mark(host.iomap.output))
+        end
+        return nothing
+    end
+    return
+end
