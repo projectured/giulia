@@ -33,6 +33,7 @@ The file is the small run process with a program behind its end:
 | the conditions | each condition and each declaration that the code checks: the kind of its fault, its first number, the sizes of its reason and of the name of the result, and the two texts. The reason has the names of the program of the build, as the server writes it. The reason of a declaration that a call of a function breaks ends before the name of this function, which the run adds. A method that declares `reads_only` or `writes` has one reason more for each argument, for a run that changed this argument. |
 | the sizes of the frames | for each block whose frame has more than one size, and for the code that calls the start function: the other sizes, each with its place ([below](#the-calls-that-waited-at-a-fault)) |
 | the code | from the next full page: the blocks in the order of their slots, and then the code that calls the start function |
+| the own store | only in a program that compiles new code: the store that built it ([below](#the-own-store-of-a-program)) |
 | the end | the place of the list, and the 8 bytes `giulia:1` |
 
 ## The build
@@ -117,6 +118,32 @@ end
 
 **`collect` deletes the kept builds.** It moves the changes of a deleted program to a program that stays, so the comparison would miss them. The next build makes all parts again.
 
+## The own store of a program
+
+A program that compiles new code reads its definitions from the store that built it. The numbers of the functions and of the types in its file hold only in this store. So the file and
+the store must prove that they fit. [OwnStore.gl](../../../server/OwnStore.gl) has the side of the program, and [OwnStoreBuild.gl](../../../server/OwnStoreBuild.gl) has the side of the build.
+
+- **In the file,** the build writes a part between the code and the end: the path of the folder of the store, its size, the number of the build, and the 8 bytes `giulia:s`. The number is a
+  hash of all bytes before the part. Only a program that calls `open_own_store` gets the part, and each other file has no byte more. The run process does not know the part: the program
+  reads the last bytes of `/proc/self/exe`, which is its own file also after another file took its path.
+- **In the store,** the table `builds` has a row with the same number, the path of the file, the program and the compiler. The table goes away together with the table `slots`, because a new
+  table `slots` gives other numbers.
+- **`collect` keeps the program of the last build of each path,** with its answers and its machine code, while the path has a file. It deletes the other rows.
+
+The program looks at the row before each new code. The look and all reads for this code are one read transaction, so a `collect` can not take the program away in the middle. The program must
+end the transaction with the code: SQLite can not clean the log of the store while a read is open.
+
+| What happened | What the program finds |
+| --- | --- |
+| edits, tests and a `collect` after the build | its program |
+| a new build at the same path, while the old process runs | its program, until the next `collect` |
+| the file moved | its program, until the next `collect` |
+| the folder of the store is not there | no store, and the reason names the folder |
+| another store is in the folder, or a server of a version with other tables made them again | no store, and the reason says to build the program again |
+
+The program remembers the largest number in the table `slots` at its first look. It gives its own new slots larger numbers, and it uses no larger number of the store. An edit can add slots to
+the store while the program runs, and without this rule one number can mean two functions.
+
 ## The methods in the file
 
 An open call such as `print(shape)` can reach each `show` of the program and of the library, but a program makes only values of some types. So the file has a method of an open call only when the program can make a value for each open place of this call. A program without a
@@ -159,6 +186,7 @@ rule adds a slot or a type:
 - **An empty place of the table has code that ends the run.** `fill_empty_places` of [Executable.c](../../../runtime/Executable.c) puts it there, and the build counts the
   methods that it leaves out in the size of the table. No program comes there when the lists are right. When a run does, a value has a source that the builder does not know, and the run ends
   with ``internal error: this file has no code for a method that the program selected. Please report it, and use `giulia run` for this program.``
+  In a program with [new code](../parser/run-code.md#how-it-works), a new value can select such a method. So the first new code gives each empty place an entry that takes the machine code from the store at the first call (`add_missing_entries`).
 - **The text does not cover a missing block of data.** The run process reads some slots as data, such as the lists of types and the blocks `forms`. When one of them is not in the file, the run can end with a signal and no text.
 - **An open `getindex` or `setindex!` keeps the text of its index.** The error of an index that is no number shows the index, such as `invalid index: Level(2, "b") of type Level`. So the code names a slot `ended T` (`find_index_end`), and the builder keeps it.
 

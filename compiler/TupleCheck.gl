@@ -314,9 +314,7 @@ end
 # The type of the elements that a `for` over the values of a node gets one after the other. The values have the type `type`. An error names the value `shown`.
 function find_loop_type!(checker::FunctionChecker, values::Node, shown::Node, type::Int)
     names = checker.program.names
-    if lists_open_names(values)
-        return NAME_SYMBOL
-    elseif type != 0 && is_open_tuple_type(names, type)
+    if type != 0 && is_open_tuple_type(names, type)
         return find_chosen_type(checker, list_tuple_types(names, type))
     elseif type != 0 && is_array_type(names, type)
         return find_item_type(names, type)

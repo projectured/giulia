@@ -92,6 +92,8 @@ compiler/WholeText.gl
 compiler/Merge.gl
 parser/Code.gl
 parser/WrittenCode.gl
+parser/CodeWriter.gl
+parser/JuliaCode.gl
 test/Reading.gl
 test/LanguageText.gl
 test/Printing.gl

@@ -1174,7 +1174,8 @@ end
 
 # The slot `new Row(Any, Any)`, with `Any` for each field: the second default constructor of Julia, which changes each value into the type of its field. A call can select it when a value can have
 # a type that the default constructor does not take. It is 0 for each other call, and when a method of the program takes the same values. As in Julia, it wins against a method such as
-# `Row(items...)`, also when it can not change a value: the check of the call or the run then has the error. When the program has no such method, a call with this value has no constructor.
+# `Row(items...)`, also when it can not change a value: the check of the call or the run then has the error. When the program has no such method, a call with this value has no constructor, and
+# neither has a call with a tuple of which a part changes: the constructor gets an open value, and the run process changes no tuple.
 function find_general_constructor(program::Program, call::Int, methods::Vector{Int})
     names = program.names
     name = find_function_name(program, call)
@@ -1196,7 +1197,7 @@ function find_general_constructor(program::Program, call::Int, methods::Vector{I
             return 0
         end
     end
-    if !can_win && !fits_places(program, types, get_slot_types(names, constructor))
+    if !can_win && (!fits_places(program, types, get_slot_types(names, constructor)) || has_changed_tuple(program, types, get_slot_types(names, constructor)))
         return 0
     end
     open_types = Int[]

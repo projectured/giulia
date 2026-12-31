@@ -2561,7 +2561,7 @@ function check_walk!(checker::FunctionChecker, node::Node, shown::Node)
     end
     if !is_counted(values)
         found = get_checked_type(checker, values, found)
-        if calls_iterate(checker.program, found) && !lists_open_names(values)
+        if calls_iterate(checker.program, found)
             check_iteration!(checker, node, found)
             return
         elseif is_empty_tuple_type(checker.program.names, found)
@@ -2726,7 +2726,7 @@ function place_variable_value!(checker::FunctionChecker, node::Node, name::Int, 
         return 0
     elseif find_placed_type(program, found, type) != 0
         return find_placed_type(program, found, type)
-    elseif needs_run_change(program, found, type)
+    elseif needs_run_change(program, found, type) || changes_parts(program, found, type)
         return 0
     end
     return found

@@ -23,6 +23,7 @@ mutable struct RequestLayout
     argument_offsets::Vector{Int}            # for each argument of the request
     argument_sizes::Vector{Int}
     argument_size::Int
+    has_boxed_arguments::Bool               # the block of the arguments holds the address of each one, with the number of its type before it
     value_size::Int
     results::Vector{Int}                     # the variables that the request gives back
     flag_offsets::Vector{Int}
@@ -32,7 +33,7 @@ mutable struct RequestLayout
 end
 
 function make_request_layout()
-    return RequestLayout(Int[], Int[], 0, 0, Int[], Int[], Int[], Int[], 0)
+    return RequestLayout(Int[], Int[], 0, false, 0, Int[], Int[], Int[], Int[], 0)
 end
 
 # The check of what a method declares to change, in the code of the method at the safety level 2.
@@ -307,7 +308,11 @@ function write_request_code(checker::FunctionChecker, layout::RequestLayout)
         value = "zeroinitializer"
         if has_data(checker, type)
             address = add_value!(writer, ["getelementptr i8, ptr %arguments, i64 ", make_number_text(layout.argument_offsets[index])])
-            value = add_value!(writer, ["load ", get_llvm_type!(checker, type), ", ptr ", address])
+            if layout.has_boxed_arguments
+                value = write_unbox!(writer, add_value!(writer, ["load ptr, ptr ", address]), type)
+            else
+                value = add_value!(writer, ["load ", get_llvm_type!(checker, type), ", ptr ", address])
+            end
         end
         write_store_argument!(writer, index, value)
     end
@@ -1205,6 +1210,8 @@ function write_placed!(writer::LlvmWriter, node::Node, value::String, from::Int,
     if needs_run_change(program, from, to)
         note_node!(writer, node)
         return write_run_change!(writer, value, from, to)
+    elseif changes_parts(program, from, to)
+        return write_placed_tuple!(writer, node, value, from, to)
     elseif type == 0
         return write_converted!(writer, value, from, to)
     end
@@ -1630,7 +1637,7 @@ function write_field_store!(writer::LlvmWriter, node::Node, place::Node, object:
         note_open_write!(writer, object, make_number_text(fixed_place.place))
         return placed
     elseif struct_type == 0
-        if find_placed_type(program, type, place.type) != 0 || needs_run_change(program, type, place.type) || is_placed_call(source)
+        if find_placed_type(program, type, place.type) != 0 || needs_run_change(program, type, place.type) || changes_parts(program, type, place.type) || is_placed_call(source)
             write_field_search!(writer, HELPER_FIND_FIELD, place, object)
         end
         # A tuple with names gets the written types of the place here too.
@@ -2134,8 +2141,6 @@ function write_for!(writer::LlvmWriter, node::Node)
         write_range_loop!(writer, node)
     elseif values.type == NAME_STRING
         write_text_loop!(writer, node)
-    elseif lists_open_names(values)
-        write_names_loop!(writer, node)
     elseif holds_tuples(writer.checker.program.names, values.type)
         write_tuple_loop!(writer, node)
     elseif is_open_type(writer.checker.program, values.type) && !is_array_type(writer.checker.program.names, values.type)

@@ -808,7 +808,9 @@ A `===` of two types stays `false`, and a character is never `==` to a number.
 - A number that does not fit throws an `InexactError`, such as 1.5 for a field `Int`. A whole number that a float can not hold gets the nearest float.
 - **A variable, an argument and a keyword change nothing,** as in Julia: `f(1)` finds no method `f(::Float64)`.
 - **An array, a dictionary, a set, a pair, a part of a text and a tuple of two or three parts** change by [a method of the library](../library/library.md#the-methods-of-convert), so a program that takes the library has `Row([1])` with a
-  field `Vector{Float64}`. A struct changes only by [an own method](#an-own-method-of-convert), and `(a = 1,)` in a field of the type `@NamedTuple{a::Float64}` is refused.
+  field `Vector{Float64}`. A struct changes only by [an own method](#an-own-method-of-convert).
+- **A tuple changes part by part,** in the order of the parts: `(1, :a, 2, 3)` is `(1.0, :a, 2, 3.0)` in a field of the type `Tuple{Float64,Symbol,Int,Float64}`, and `(a = 1,)` is `(a = 1.0,)` in a field of the type
+  `@NamedTuple{a::Float64}`. A part of an open type changes there or throws its `MethodError`. The value needs as many parts as the type, and the same names in the same order.
 - **The default constructor that changes its values is a method with `Any` for each field,** as in Julia. An own method that accepts fewer types wins against it, such as `Row(count::Int)`. It wins
   against an own method such as `Row(items...)`: with the field `items::Vector{Any}`, `Row([1, 2])` changes the array, and `Row(1, 2)` calls `Row(items...)`. It also wins when it can not change the value. The call `Row(1)` is then an error,
   and for a value of an open type the run throws the `MethodError` of `convert`. A program with such a call has one more method, as in Julia: `Row(count::Int)`.
@@ -2453,13 +2455,15 @@ end
   struct by the old or by the new name, or asked for all names.
 - **The type of `getfield(value, name)`** is the type that all fields of the struct have, or the one of their types that has the values of all others, or `Any`. When only the run knows the struct, it is `Any`.
 - **`setfield!` changes no number.** `setfield!(counter, :total, 1.0)` throws a `TypeError` for a field of the type `Int`, and `counter.total = 1.0` writes `1`. When the compiler knows both types and they do not fit, the use has an error.
-- **`fieldnames(typeof(value))` with a value of an open type has the type `Any`,** because no type of the language says how many names the tuple has. A `for` over the call itself gets symbols. Another use tests the tuple with `isa` first.
-- **The names of the parts of a tuple are their numbers.** `fieldnames(Tuple{Int,String})` is `(1, 2)`, also when only the run knows the tuple. `getfield` and `isdefined` take these numbers. A `for` over `fieldnames(typeof(value))` itself takes only
-  symbols, so a tuple with a part ends the run there, and no `catch` takes the end. Give the names to a variable first: `names = fieldnames(typeof(value))`.
+- **The names of the parts of a tuple are their numbers.** `fieldnames(Tuple{Int,String})` is `(1, 2)`, also when only the run knows the tuple.
+- **`fieldnames(typeof(value))` with a value of an open type has the type `Tuple{Vararg{Union{Int,Symbol}}}`,** because only the run knows how many names there are, and whether they are symbols or numbers. So `name` in
+  `for name in fieldnames(typeof(value))` has the type `Union{Int,Symbol}`, as in Julia, and the loop takes a tuple too. `propertynames(value)` has the type `Any`, because an own method can give another value.
+- **A name can have an open type,** as `name` in this loop, or `step.name` with `name::Any`. Each function of this section and of the next one takes it. For another value than a name, and for a number where Julia takes only a symbol, the call throws the
+  exception of Julia: a `TypeError` from `getfield`, `setfield!`, `isdefined` and `fieldtype`, and a `MethodError` from `hasfield`, `hasproperty`, `getproperty` and `setproperty!`.
 - **What the language does not have ends the run,** and no `catch` takes the end, as for [a use of a field](#a-field-of-a-value-of-an-open-type): a field that only Julia has, such as `size` of an array; a `setfield!` of a struct that can not
   change, where Julia throws an `ErrorException`; and a struct with two fields of the name.
 - **`getfield(value, name)` of a field without a value** throws an `UndefRefError`, as `value.size` does.
-- **`getfield` and `isdefined` also take [the number of a field](#a-field-by-its-number).** The other functions take only a name.
+- **`getfield`, `isdefined` and `fieldtype` also take [the number of a field](#a-field-by-its-number).** So does `setfield!`, when the number has an open type.
 - **A `Task`, a `Base.Condition`, an `IOBuffer` and an `IOContext` are refused,** because Julia has other fields there: `task.state` calls a method, and `hasfield(Task, :state)` is `false`.
 - **`fieldtype(T, name)` has the type `Type`** when only the run knows the type of the field, because this type can be `NamedTuple` or a union.
 - **`fieldtype` gives no `Type`,** because `Type` is no value in the language. It takes no exception of the language, because some of their fields have another type in Julia: `msg` of an `ArgumentError` is an `AbstractString` there.
@@ -2510,8 +2514,8 @@ end
   name does not. A number that the struct does not have is an error: ``Label has no field 3``.
 - **For each other number, the run finds the field.** The result has the type that `getfield(value, name)` has. A wrong number throws a `BoundsError`, which a `catch` can take, and `isdefined` gives `false` for it.
 - **A tuple gives its part:** `getfield(pair, 2)` is `pair[2]`, and `getfield(size, 1)` is the first part of a tuple with names.
-- **A name of an open type can be a symbol or a number.** In `getfield(value, step.name)` and `isdefined(value, step.name)` with `name::Any`, the run finds the field by its name for a symbol and by its number for an `Int`. Each other value
-  throws a `TypeError`. The result of `getfield` has the type that a number gives. The other functions need a symbol, so test the name with `name isa Symbol` before them.
+- **A name of an open type can be a symbol or a number.** In `getfield(value, step.name)`, `isdefined(value, step.name)`, `setfield!(value, step.name, other)` and `fieldtype(T, step.name)` with `name::Any`, the run finds the field by its name for a
+  symbol and by its number for an `Int`. Each other value throws a `TypeError`. The result of `getfield` has the type that a number gives.
 - **A test that reads a field by a number that is a value** runs again after each new name and each new order of the fields of this struct.
 - **What the language does not have ends the run,** as for a name: a field that only Julia has, such as the first one of an array.
 
@@ -2533,6 +2537,7 @@ All rules of [the section above](#the-functions-that-find-a-field-by-its-name) h
 - **An array has no property.** `hasproperty(items, :size)` is `false` as in Julia, and `hasfield(Vector{Int}, :size)` is `true`.
 - **A field without a value is a property.** `hasproperty(cell, :value)` is then `true`, and `isdefined(cell, :value)` is `false`.
 - **`getproperty(task, :result)` is `task.result`.** With a name that is a value, a `Task` is refused.
+- **Only a tuple without names has a property with a number,** as in Julia: `getproperty(pair, 1)` is `pair[1]`. For each other value, a number throws a `MethodError`, also when the struct has an own method, because that method takes a `Symbol`.
 - **`propertynames(value, true)` also asks for the private names,** as in Julia. Only an own method can make a difference between the two.
 - **A program can write methods of these four functions,** as the next section says.
 
@@ -3179,11 +3184,11 @@ end
 | `` `list_argument_types` needs a function that the compiler knows, …`` | a variable of the type `Function` or `Any` |
 | `` `list_argument_types` needs the place of an argument as a number in the text, …`` | `list_argument_types(width, place)` |
 | `` `getfield` needs a value whose fields have names, …`` | `getfield((1, 2), name)`, `setfield!((1, 2), :a, 3)` |
-| `` `getproperty` finds a field by its name; …`` | a number in a function that finds a field or a property, but for `getfield` and `isdefined`: `getproperty(label, 1)`, `setfield!(counter, 1, 5)` |
+| `` `getproperty` finds a field by its name; …`` | a number in a function that finds a field or a property, but for `getfield`, `isdefined` and `fieldtype`: `getproperty(label, 1)`, `setfield!(counter, 1, 5)` |
 | `` `getfield` takes no Task, because Julia has other fields there than the language; …`` | `getfield(task, :state)`, `fieldnames(Base.Condition)` |
 | ``the field total is Int, the value gives Float64; `setfield!` changes no value into the type of the field`` | `setfield!(counter, :total, 1.0)` |
 | `` `hasfield` needs a type, label gives Label`` | a value in the place of a type; `typeof(label)` gives its type |
-| ``Label has no field depth`` | `getfield(label, :depth)`, `fieldtype(Label, :depth)`, and each symbol that held the number of a field which is gone |
+| ``Label has no field depth`` | `getfield(label, :depth)`, `fieldtype(Label, :depth)`, `fieldtype(Label, 3)`, and each symbol that held the number of a field which is gone |
 | ``the language does not have the field count of closure 1 of f(Int), because Julia keeps the variable in a `Core.Box` `` | `counter.count` with [a closure](#the-variables-of-a-closure-as-its-fields) that changes its variable `count`. The reason of a run ends before the `,` |
 | `` `fieldcount` needs the type of a struct, Item does not have a definite number of fields`` | `fieldnames` and `fieldcount` of an abstract type, of `Any` or of a union |
 | ``no part of the tuple has the name depth, its names are width,height`` | the reason of a run that ended at `options.depth` or at `getfield(size, name)` |
@@ -3401,8 +3406,9 @@ Each of them has a plan:
 - `hasmethod` and `invoke` take no type in braces as the function.
 - `hasmethod` and `invoke` take no `Type{Label}` in their `Tuple{…}`. `hasmethod(f, Tuple{DataType})` gives the answer of Julia: it is `true` for a method `f(::Type{T}) where {T}`, and `false` when `f` has only `f(::Type{Label})`.
 - `list_argument_types` takes no function [that is no value](#closures-and-functions-as-values).
-- Some values that Julia changes in a place do not change here: those that are no number, no `Bool` and no `Char`, and for which neither the program nor [the library](../library/library.md#the-methods-of-convert) has a method of `convert`. A tuple of
-  an `Int` for a field `Tuple{Float64}` ends the run, and no `catch` takes this end. `(a = 1,)` for a field `@NamedTuple{a::Float64}` and `C_NULL` for a field `Ptr{Int32}` are errors of the edit. Only `Ptr{Int32}[C_NULL]` changes an address.
+- Some values that Julia changes in a place do not change here: those that are no number, no `Bool` and no `Char`, and for which neither the program nor [the library](../library/library.md#the-methods-of-convert) has a method of `convert`. When only the
+  run knows that the value is a tuple, `(1,)` for a field `Tuple{Float64}` ends the run, and no `catch` takes this end. A tuple with a part that needs a method of `convert`, such as `(a = [1],)` for a field
+  `@NamedTuple{a::Vector{Float64}}`, and `C_NULL` for a field `Ptr{Int32}` are errors of the edit. Only `Ptr{Int32}[C_NULL]` changes an address.
 - In an instance, `[a, b]` with a value of an open type ends the run when no code that ran names the type of the array. Write `Any[a, b]` there.
 - `x ^ y` with a float as the exponent needs the library, which has it for two `Float64`, and for a `Float64` with an `Int` or a `Float32`. It also has `fma` of three `Float64`, [the angles](../library/library.md#the-angles) and
   [the logarithms](../library/library.md#the-logarithms-and-the-power-of-10). `Float32 ^ Float32` and `exp` are not there. `Bool(x)` of a number is not in the language.

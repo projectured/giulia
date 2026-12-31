@@ -321,6 +321,17 @@ function test_request_code_reaches_the_slot_of_the_type_of_its_value()
            describe_request(program, "x = nothing\n1") == "arguments: -; value: Int; results: x::Nothing"
 end
 
+# The default value of an argument or of a keyword is computed before the closure hides the variable with its name.
+function test_request_gives_a_closure_the_variables_of_its_default_values()
+    return find_wrong_request([
+        RequestCase("((x; size = total) -> x + size)(1)", "arguments: total; value: Any; results: -"),
+        RequestCase("((x, y = total) -> x + y)(1)", "arguments: total; value: Any; results: -"),
+        RequestCase("((x::Int; size::Int = total) -> x + size)(1)", "arguments: total; value: Int; results: -"),
+        RequestCase("((total; size = total) -> total + size)(1)", "arguments: -; value: Any; results: -"),
+        RequestCase("((x; total = 2) -> x + total)(1)", "arguments: -; value: Any; results: -"),
+        RequestCase("((x; total = 2, size = total) -> x + size)(1) + total", "arguments: total; value: Any; results: -")]) == ""
+end
+
 # Stock Julia runs each request as a function, with these types for its value and for its variables. The folder `comparison` asks Julia again.
 function test_request_gives_the_types_of_julia()
     return find_wrong_request([

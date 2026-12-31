@@ -32,6 +32,7 @@ const PART_ROOM = 256                        # a key of a part is `thing * PART_
 # Delete what no branch needs, and say how many programs, contents, blocks and results went away and how many stay.
 function answer_collect(store::Store)
     lock = lock_instances_for_collect!(store)
+    delete_old_builds!(store)
     work = start_collecting!(store)
     add_to_list!(store, LIST_COLLECTS, read_collect_count(store) + 1)
     before = count_collected_rows(store)
@@ -132,11 +133,11 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------- code and results
 
-# The code and the results that the programs of the branches, their candidates, and the programs of the instances use: the code of each function and of each C function and
+# The code and the results that the programs of the branches, their candidates, the kept builds, and the programs of the instances use: the code of each function and of each C function and
 # type that it needs, the code that calls the tests or the start function of an executable, and the results of the tests with this code.
 function find_kept_work(store::Store, instances::InstanceWork)
     work = KeptWork(instances, make_number_map(), Int[], Vector{Int32}[])
-    statement = prepare_query!(store, QUERY_BRANCH_PROGRAMS, "SELECT program FROM branches UNION SELECT program FROM kept WHERE reason LIKE 'candidate %'")
+    statement = prepare_query!(store, QUERY_BRANCH_PROGRAMS, "SELECT program FROM branches UNION SELECT program FROM builds UNION SELECT program FROM kept WHERE reason LIKE 'candidate %'")
     for number in add_new_numbers!(take_numbers!(statement), instances.programs)
         bound = open_program(store, number)
         program = bound.program
@@ -466,13 +467,13 @@ end
 # ----------------------------------------------------------------------------------------------------------------------------------- programs
 
 # Delete the programs between those that a branch needs. A branch needs its own program, and each program that a merge can start from. A program that git
-# has stays like the one of a branch, because a later commit can start from it, and so does the program of an instance, and each one in the table `kept`. A
+# has stays like the one of a branch, because a later commit can start from it, and so does the program of an instance, of a kept build, and each one in the table `kept`. A
 # program whose parent goes away gets its changes from its new parent. `OriginGraph.gl` finds the programs that stay.
 function collect_programs!(store::Store, instances::Vector{Int})
     stored = read_stored_lines(store, "SELECT number, parent, line FROM programs ORDER BY number")
     graph = read_origin_graph!(prepare_query!(store, QUERY_ALL_ORIGINS, "SELECT programs.number, IFNULL(origins.origin, 0), IFNULL(origins.definition, 0)
         FROM programs LEFT JOIN origins ON origins.program = programs.number ORDER BY programs.number"))
-    statement = prepare_query!(store, QUERY_HEADS, "SELECT program FROM branches UNION SELECT program FROM saves UNION SELECT program FROM kept")
+    statement = prepare_query!(store, QUERY_HEADS, "SELECT program FROM branches UNION SELECT program FROM builds UNION SELECT program FROM saves UNION SELECT program FROM kept")
     needed = find_needed_programs(graph, add_new_numbers!(take_numbers!(statement), instances))
     kept_origins = find_kept_origins(graph, needed)
     # The graph can have the programs in another order than `stored`.

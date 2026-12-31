@@ -1256,6 +1256,12 @@ function add_placed_throws!(facts::LocalFacts, checker::FunctionChecker, found::
         end
         add_open_step!(facts, STEP_OPEN_USE, get_number!(program.names, "convert"), node.number)
         add_change_make!(facts, checker, found, type, node)
+    elseif changes_parts(program, found, type)
+        parts = get_part_types(program.names, get_needed_type(program.names, type))
+        found_parts = get_part_types(program.names, found)
+        for index in 1:length(parts)
+            add_placed_throws!(facts, checker, found_parts[index], parts[index], node)
+        end
     end
 end
 
@@ -1465,7 +1471,7 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
     end
     object = add_indexed_steps!(facts, checker, target.children[1], name)
     if selects_in_run(checker, target)
-        add_open_property_steps!(facts, checker, target, object, value, source, type)
+        add_open_property_steps!(facts, checker, target, object, 0, value, source, type)
         return
     elseif is_property_place(target) && calls_method(target)
         slot = checker.called_slots[target.target]
@@ -1717,7 +1723,9 @@ function add_named_read_steps!(facts::LocalFacts, checker::FunctionChecker, node
     if !finds_by_number(node)
         add_throw!(facts, checker, NAME_FIELD_ERROR, node)
     end
-    if has_open_name
+    if has_open_name && node.name == NAME_GETPROPERTY
+        add_throw!(facts, checker, NAME_METHOD_ERROR, node)
+    elseif has_open_name
         add_throw!(facts, checker, NAME_TYPE_ERROR, node)
     end
     if type != NAME_NAMED_TUPLE && !is_tuple_type(program.names, type) && (struct_type == 0 || has_empty_field(checker, struct_type))
@@ -1778,6 +1786,9 @@ function add_setfield_steps!(facts::LocalFacts, checker::FunctionChecker, node::
     else
         add_throw!(facts, checker, NAME_FIELD_ERROR, node)
         add_open_step!(facts, STEP_OPEN_USE, get_number!(program.names, VALUE_FIELD_SLOT), node.number)
+    end
+    if has_open_field_name(program, node)
+        add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
     end
     if has_symbol && struct_type != 0
         field_type = use.type
@@ -1858,8 +1869,8 @@ function add_found_write_steps!(facts::LocalFacts, checker::FunctionChecker, nod
 end
 
 # The steps of the use of a property that selects its method in the run: those of the field of a plain struct, and those of the call of an own method. `object` is the value of the
-# object. A write also has the new value `source`, with the value `value` and the type `value_type`.
-function add_open_property_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, object::Int, value::Int, source::Node, value_type::Int)::Int
+# object, and `name` that of the name. A write also has the new value `source`, with the value `value` and the type `value_type`.
+function add_open_property_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, object::Int, name::Int, value::Int, source::Node, value_type::Int)::Int
     requires(selects_in_run(checker, node))
     slot = checker.called_slots[node.target]
     add_select_step!(facts, checker, slot, node)
@@ -1880,7 +1891,11 @@ function add_open_property_steps!(facts::LocalFacts, checker::FunctionChecker, n
         end
     end
     # An own method can get the name as a value.
-    arguments = [place_value!(facts, checker, object, node.children[1].type, NAME_ANY, node.children[1]), place_value!(facts, checker, 0, NAME_SYMBOL, NAME_ANY, node.children[2])]
+    name_type = NAME_SYMBOL
+    if node.children[2].kind != NODE_FIELD_NAME
+        name_type = node.children[2].type
+    end
+    arguments = [place_value!(facts, checker, object, node.children[1].type, NAME_ANY, node.children[1]), place_value!(facts, checker, name, name_type, NAME_ANY, node.children[2])]
     if node.name == NAME_SETPROPERTY
         push!(arguments, place_value!(facts, checker, value, value_type, NAME_ANY, source))
     end
@@ -2007,8 +2022,6 @@ function get_pass_type(checker::FunctionChecker, values::Node)
         return NAME_INT
     elseif values.type == NAME_STRING
         return NAME_CHAR
-    elseif lists_open_names(values)
-        return NAME_SYMBOL
     elseif values.type != 0 && is_array_type(names, values.type)
         return find_item_type(names, values.type)
     elseif values.type != 0 && holds_tuples(names, values.type) && length(list_tuple_types(names, values.type)) > 0
@@ -2282,7 +2295,7 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         end
         if selects_in_run(checker, node)
             source = node.children[length(node.children)]
-            return add_open_property_steps!(facts, checker, node, arguments[1], arguments[length(arguments)], source, source.type)
+            return add_open_property_steps!(facts, checker, node, arguments[1], arguments[2], arguments[length(arguments)], source, source.type)
         elseif kind == NODE_CALL && is_property_name(node.name)
             add_property_throw!(facts, checker, node)
         end
