@@ -134,6 +134,7 @@ const COMPILER_PARTS = [
     "the values of blocks" => (["BlockValue"], ["TestProgramTest", "BlockValueTest"]),
     "the values of places" => (["PlacedValue"], ["TestProgramTest", "ConvertTest", "ConvertPlaceTest"]),
     "the commands" => (["Command"], ["TestProgramTest", "CommandTest"]),
+    "the patterns" => (["PatternLiteral"], ["ReaderProgramTest", "ServerEditProgramTest"]),
     "the tasks" => (["Task"], ["TestProgramTest", "TaskTest"]),
     "the random numbers" => (["Random"], ["TestProgramTest", "RandomTest", "TestRunTest"]),
     "the files" => (["File"], ["TestProgramTest", "FileTest"]),

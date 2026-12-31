@@ -31,6 +31,11 @@ function Base.iterate(pair::Pair{A,B}, place::Int = 1) where {A, B}
     return nothing
 end
 
+# `pair[1]` and `pair[2]` are the two values too.
+function Base.getindex(pair::Pair{A,B}, place::Int)::Union{A,B} where {A, B}
+    return getfield(pair, place)
+end
+
 function first₇₁₇₅(pair::Pair{A,B})::A where {A, B}
     return pair.first
 end

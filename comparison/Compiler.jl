@@ -93,6 +93,7 @@ const TextTable = NameTable
 make_node(kind, name, children) = Node(kind, name isa String ? get_name_number(name) : name, children)
 load_definitions(joinpath(ROOT_FOLDER, "compiler", "Parser.gl"), ["get_letter_size"]; into = @__MODULE__, change = Giulia.add_condition_checks)
 load_definitions(joinpath(ROOT_FOLDER, "compiler", "Query.gl"), ["find_part"]; into = @__MODULE__, change = Giulia.add_condition_checks)
+load_compiler_definitions("PatternLiteral", "find_pattern_end", "read_pattern_text", "get_pattern_flags")
 load_compiler_definitions("Command", "CommandReading", "read_command_words", "read_command_escape!", "read_command_letter!", "end_command_text!", "end_command_word!")
 
 "The definitions of a text, each one with its tree and its notes, or the errors of the text. `comment` is the one of the whole text."

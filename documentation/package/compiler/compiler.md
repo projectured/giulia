@@ -114,6 +114,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [ComputedConstant.gl](../../../compiler/ComputedConstant.gl) | the computed constants: the method that gives the value, the errors of a definition and of a write, and the facts and the code of a read |
 | [BlockValue.gl](../../../compiler/BlockValue.gl) | the value of a block, of an `if`, of a `?`, of a `try` and of an assignment: the steps that the check puts in its place; the blocks for a `let` and a `local` |
 | [Command.gl](../../../compiler/Command.gl) | the literal of a command: its words, the call of `cmd_gen` that the checker puts in its place, and its print |
+| [PatternLiteral.gl](../../../compiler/PatternLiteral.gl) | the literals of a pattern and of the text of a change: their text and flags, the constant of each one, and the call of `r_str` or `s_str` that computes it |
 | [Task.gl](../../../compiler/Task.gl) | the tasks: the forms of `Task`, `schedule`, `wait`, `fetch` and `notify`, and the check, the facts and the code of each one |
 | [Random.gl](../../../compiler/Random.gl) | the random numbers: the forms of `rand` and `Random.seed!`, and the check, the facts and the code of each one |
 | [File.gl](../../../compiler/File.gl) | `call_system`: the names of its functions with the types of their values, and the check, the facts and the code of a call |

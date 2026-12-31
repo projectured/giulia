@@ -2408,7 +2408,8 @@ text, for its `split`. No method needs `zip`, `enumerate` or `pairs` as a value.
   - *What stays refused:* `string(rule...)` and `Dict(rule...)`, `max(rule...)` with more than three numbers, `Tuple()` and `Tuple(a, b)`, and a `for` directly over a rule. `extrema`, `allequal`, `prod` and `IdDict` take no rule yet.
 - [ ] **4.3.3: `zip` and `enumerate` as values, and `pairs` of a named tuple.**
   - [x] *`enumerate(items)` as a value* is an `Enumerate` of the library, with its count, its last item, its type and its list. A `for` over it never makes this value. The random bodies of the comparison `library` have it.
-  - [ ] `zip(items, others)` as a value, and `pairs` of a named tuple.
+  - [x] *`zip(items, others)` as a value* is a `Zip` of the library for two and three collections, in the same way.
+  - [ ] `pairs` of a named tuple.
 - [x] **4.3.4: the comparison.** 1,000 random lists from a rule give the elements and the type of stock Julia, but for an empty list of an open type, where the comparison takes the type that the compiler of Giulia knows. The
   form with brackets has its comparison in step B4 below. The comparison is `list-rules`,
   with 50 lists in each round, with and without brackets, before `...` and in `Tuple(…)`. It lands with step 4.3.2.

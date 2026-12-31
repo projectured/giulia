@@ -54,7 +54,11 @@ function get_shown_slot(names::TextTable, slot::Int)
     if starts_with(text, FUNCTION_SET_SLOT_START)
         return get_number!(names, get_text_part(text, ncodeunits(FUNCTION_SET_SLOT_START) + 1, ncodeunits(text)))
     elseif starts_with(text, CONSTANT_SLOT_START)
-        return get_number!(names, get_text_part(text, ncodeunits(CONSTANT_SLOT_START) + 1, ncodeunits(text) - ncodeunits("()")))
+        name = get_text_part(text, ncodeunits(CONSTANT_SLOT_START) + 1, ncodeunits(text) - ncodeunits("()"))
+        if is_literal_constant(name)
+            return get_number!(names, read_literal_name(name))
+        end
+        return get_number!(names, name)
     end
     return slot
 end
