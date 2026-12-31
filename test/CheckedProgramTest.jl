@@ -121,4 +121,26 @@ end
         program = make_program_like(before.program, item_text)
         @test is_same(make_checked_program(program, before), make_checked_program(program))
     end
+
+    # Each method has an error, so the call with an open type has no code, and its check names no called slot.
+    @testset "a call with an open type reaches the errors of all its methods" begin
+        boolean_text = "function read(value::Bool, box::Box)::Int\n return box.first\nend\n"
+        integer_text = "function read(value::Int, box::Box)::Int\n return box.first + value\nend\n"
+        rest = "function choose(value::Any)\n return read(value, Box(1, 2))\nend\nfunction test_choose()\n return choose(true) == 1\nend\n"
+        make_text(field, methods...) = "struct Box\n $field::Int\n second::Int\nend\n" * join(methods) * rest
+        # A method without a written result type is one that the call needs before its own type is known.
+        remove_result(text) = replace(text, ")::Int\n" => ")\n")
+        for methods in ((boolean_text, integer_text), (boolean_text, remove_result(integer_text)), (remove_result(boolean_text), integer_text),
+                        (remove_result(boolean_text), remove_result(integer_text)))
+            for ordered_methods in (methods, reverse(methods))
+                before = make_checked_program(make_program(make_text("first", ordered_methods...)))
+                @test all(is_valid, values(before.checks))
+                program = make_program_like(before.program, make_text("third", ordered_methods...))
+                for checked in (make_checked_program(program, before), make_checked_program(program))
+                    obstacles = Giulia.find_obstacles(checked)
+                    @test Giulia.show_names(checked, [obstacles["test_choose()"]]) == ["read(Bool, Box)"]
+                end
+            end
+        end
+    end
 end
