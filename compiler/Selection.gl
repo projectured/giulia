@@ -67,13 +67,19 @@ function ends_with_select_slot(names::TextTable, slots::Vector{Int})
     return length(slots) > 0 && has_slot_start(names, slots[length(slots)], SELECT_SLOT_START)
 end
 
+# Whether a method can have a type such as `Type{Label}`. The slot of one that has it has the text `Type` or `Val` too, or a name for such a type, so the method of any other slot needs no
+# look at its signature.
+function can_name_selecting_type(program::Program, method::Int)
+    names = program.names
+    text = get_text(names, method)
+    return find_part(text, "Type", 1) != 0 || find_part(text, "Val", 1) != 0 || !has_same_numbers(get_slot_types(names, method), get_method_types(program, method))
+end
+
 # Whether one of some methods has a type such as `Type{Label}`, so the types that are the values of a call select its method.
 function selects_by_types(program::Program, methods::Vector{Int})
     names = program.names
     for method in methods
-        # The slot of a method with a `Type{T}` or a `Val{T}` has the text `Type` or `Val` too, so the method of any other slot needs no look at its signature.
-        text = get_text(names, method)
-        if (find_part(text, "Type", 1) != 0 || find_part(text, "Val", 1) != 0) && has_selecting_type(names, ask_signature(program, get_positional_slot(names, method)).types)
+        if can_name_selecting_type(program, method) && has_selecting_type(names, ask_signature(program, get_positional_slot(names, method)).types)
             return true
         end
     end

@@ -1018,7 +1018,7 @@ end
         for thing in ("", "test_item", "Item")
             thing == "" || @test contains(ask("delete", thing), "\"errors\": [], ")
             @test contains(ask("set"; input = "const limit = 0"), "\"message\": \"limit is no type\"}], \"blocked_count\": 0, ")
-            @test count("the type Val{:dark} is not in the language yet", ask("set"; input = "const limit = Val{:dark}")) == 2
+            @test count("the type Val{:dark} is not in the language yet", ask("set"; input = "const limit = Val{:dark}")) == 1
             @test contains(ask("set"; input = "const limit = Integer"), "\"errors\": [], \"blocked_count\": 0, ")
         end
     end

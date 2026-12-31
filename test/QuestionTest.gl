@@ -3453,6 +3453,29 @@ function test_question_kept_program_asks_about_the_element_of_an_array_that_went
     return is_kept_after_a_struct_goes("", array)
 end
 
+# The edits of the constant change its type, take it away and bring it back, each from each other one.
+function test_question_kept_program_asks_about_a_name_for_a_type_that_changed()
+    methods = combine_texts(["abstract type Shape end\nstruct Dot <: Shape\n x::Int\nend\nstruct Line <: Shape\n x::Int\nend\nfunction measure(kind::Name)\n return 1\nend\nfunction measure(kind)\n return 2\nend\n",
+                             "function hide(value)::Any\n return value\nend\nfunction measure_all()\n return measure(Dot) + measure(hide(Dot)) + measure(Line) + measure(Int) + measure(Dot(1)) + measure(hide(3))\nend\n"])
+    texts = [methods]
+    for type in ["Type{Dot}", "Type{Line}", "Int", "Type{<:Shape}"]
+        push!(texts, combine_texts([methods, "const Name = ", type, "\n"]))
+    end
+    program = make_program()
+    last_text = ""
+    for first in texts
+        for second in texts
+            change_program!(program, last_text, first)
+            change_program!(program, first, second)
+            if !is_as_a_new_program(program, second)
+                return false
+            end
+            last_text = second
+        end
+    end
+    return true
+end
+
 # The comparison of a record
 
 # A record holds the functions of the compiler that ran as its last read. A record of another compiler can name a question that this compiler

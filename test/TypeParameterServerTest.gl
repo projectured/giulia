@@ -552,3 +552,54 @@ function test_facts_of_struct_with_type_parameters()
     end_test_server(server)
     return true
 end
+
+# ----------------------------------------------------------------------------------------------------------- a name for a type whose values are types
+
+const NAMED_KIND_PROGRAM = """
+    abstract type Shape end
+
+    struct Dot <: Shape
+        size::Int
+    end
+
+    struct Line <: Shape
+        size::Int
+    end
+
+    function hide(value)::Any
+        return value
+    end
+
+    function find_kind(kind::Kind)
+        return "1"
+    end
+
+    function find_kind(kind)
+        return "2"
+    end
+
+    function show_kinds()
+        return string(find_kind(Dot), find_kind(Line), find_kind(Int), find_kind(Dot(1)), find_kind(1), " ", find_kind(hide(Dot)), find_kind(hide(Line)), find_kind(hide(Int)), find_kind(hide(Dot(1))),
+                      find_kind(hide(1)))
+    end
+"""
+
+# Give the branch the constant and a test with the text that stock Julia gives for it.
+function set_kind(server::TestServer, type::String, expected::String)::String
+    return set_main(server, combine_texts(["const Kind = ", type, "\n\nfunction test_kinds()\n    return show_kinds() == \"", expected, " ", expected, "\"\nend"]))
+end
+
+# The constant comes after the methods, changes to another type and to a type of the language, goes away and comes back.
+function test_edits_of_name_for_type_of_type()
+    declares(outside_effect)
+    server = make_test_server()
+    check_text(show_errors(set_main(server, NAMED_KIND_PROGRAM)), "find_kind(Kind): there is no type Kind")
+    for state in ["Type{Dot} 12222", "Type{Line} 21222", "Int 22221", "Type{<:Shape} 11222", "Dot 22212", "Union{Int,Type{Dot}} 12221", "DataType 11122", "Type{Dot} 12222"]
+        parts = split_at_text(state, " ")
+        check_parts(set_kind(server, parts[1], parts[2]), ["\"errors\": [], \"blocked_count\": 0, ", "\"passed\": 1, \"problems\": []"])
+    end
+    check_text(show_errors(change_main(server, "delete", ["Kind"], "")), "find_kind(Kind): there is no type Kind")
+    check_parts(set_kind(server, "Type{Dot}", "12222"), ["\"errors\": [], \"blocked_count\": 0, ", "\"passed\": 1, \"problems\": []"])
+    end_test_server(server)
+    return true
+end

@@ -6586,3 +6586,55 @@ function test_readers_of_a_part_give_no_wrong_value_for_a_cut_answer()
     end
     return stop_count > 0
 end
+
+# A name for a type hides the type from the reader, so the checker says what the reader says of the type itself.
+
+function test_checker_refuses_a_name_for_a_type_that_has_no_method_of_its_call()
+    for type in ["Int", "Vector{Int}", "Type{Dot}", "Union{Nothing,Type{Dot}}"]
+        text = combine_texts(["struct Dot\n size::Int\nend\nconst Name = ", type, "\nfunction (kind::Name)(count::Int)\n return count\nend\n"])
+        if describe_errors_without_lines(text) != "::(Name, Int): a method of the call of a value needs a struct or an abstract type of the program as the type of the value"
+            return false
+        end
+    end
+    return describe_errors_without_lines("struct Dot\n size::Int\nend\nconst Name = Dot\nfunction (kind::Name)(count::Int)\n return count\nend\n") == ""
+end
+
+function test_checker_takes_a_name_for_the_type_of_a_type()
+    dot = "struct Dot\n size::Int\nend\n"
+    for type in ["Type{Dot}", "Type{<:Dot}", "Union{Nothing,Type{Dot}}", "Val{:dark}"]
+        if describe_errors_without_lines(combine_texts([dot, "const Name = ", type, "\nfunction g(kind::Name)\n return 1\nend\nfunction g(kind::Union{Int,Name})\n return 2\nend\n"])) != ""
+            return false
+        end
+    end
+    methods = "function g(kind::Name)\n return 1\nend\nfunction g(kind::Type{Dot})\n return 2\nend\n"
+    return describe_errors_without_lines(combine_texts([dot, "const Name = Type{Absent}\n"])) == "Name: there is no type Absent" &&
+           find_part(describe_errors_without_lines(combine_texts([dot, "const Name = Type{Dot}\n", methods])), "accept the same calls, and Julia has one method for them", 1) != 0
+end
+
+# The name of a type of a type stands where the type itself stands: each other place has the error of the type. `wrong` gets a definition with another error.
+function add_wrong_place!(wrong::Vector{String}, slot::String, definition::String)
+    text = combine_texts(["struct Dot\n size::Int\nend\nconst Name = Type{Dot}\n", definition, "\n"])
+    message = ": the type Type{Dot} is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
+    if describe_errors_without_lines(text) != combine_texts([slot, message])
+        push!(wrong, definition)
+    end
+end
+
+function test_checker_refuses_a_name_for_the_type_of_a_type_at_other_places()
+    wrong = String[]
+    for definition in ["struct Row\n kind::Name\nend", "struct Row\n kind::Union{Nothing,Name}\nend", "struct Row{T<:Name}\n kind::T\nend"]
+        add_wrong_place!(wrong, "Row", definition)
+    end
+    for definition in ["const Other = Vector{Name}", "const Other::Name = Dot"]
+        add_wrong_place!(wrong, "Other", definition)
+    end
+    for definition in ["function g()\n return Name[]\nend", "function g()\n kind::Name = Dot\n return kind\nend", "function g(; kind::Name = Dot)\n return kind\nend", "function g()::Name\n return Dot\nend", "function g()\n return Name\nend"]
+        add_wrong_place!(wrong, "g()", definition)
+    end
+    for definition in ["function g(x)\n return x isa Name\nend", "function g(x)\n return x::Name\nend"]
+        add_wrong_place!(wrong, "g(Any)", definition)
+    end
+    add_wrong_place!(wrong, "g(Vector{Name})", "function g(x::Vector{Name})\n return 1\nend")
+    add_wrong_place!(wrong, "g(Name)", "function g(x::T) where {T<:Name}\n return 1\nend")
+    return length(wrong) == 0
+end

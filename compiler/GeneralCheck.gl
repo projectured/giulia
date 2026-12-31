@@ -212,6 +212,14 @@ function check_name_braces!(checker::FunctionChecker, tree::Node)
         return false
     end
     method = get_positional_slot(names, checker.slot)
+    if is_value_method(tree) && find_code_definition(program, checker.slot) == method
+        # The reader refuses the text of another type here, and a name for a type hides it from the reader.
+        called = get_method_types(program, method)[1]
+        if called != get_slot_types(names, method)[1] && !is_own_type(names, called)
+            add_sure_error!(checker, tree, NOT_OWN_CALLED_TYPE)
+            return false
+        end
+    end
     if checker.has_unknown_types || has_other_type_text(program, method) && find_code_definition(program, checker.slot) == method
         check_equal_method!(checker, tree)
     end

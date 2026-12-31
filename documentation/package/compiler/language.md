@@ -218,7 +218,8 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 - **A `T` that only the run knows can stand for a type such as `Box`, `Type` or `Val`, or for a union.** As a value it then has the type `UnionAll` or `Union`, as in Julia, so `make_cell(T, value)` selects a method for `Type{Box}` and `T isa DataType` is
   `false`. `Tuple` and `NamedTuple` can be such a `T` too, but not the type of a tuple that is a value of the call ([below](#tuples-of-each-length)).
 - **`Type{…}` stands only as the type of an argument,** as a member of a union there, as in `f(theme::Union{Theme,Type{<:Theme}})`, and in the `Tuple{…}` of `hasmethod` and `invoke`. The checker refuses it as the type of a field, of an element, of a variable, of a keyword and of a
-  result, behind `isa`, in the limit of a type parameter, behind the `=` of a `const`, and in a method of a function of the language, such as `Base.show`.
+  result, behind `isa`, in the limit of a type parameter, and in a method of a function of the language, such as `Base.show`.
+- **A constant can be a name for it,** as `const LabelType = Type{Label}`, also for a union with it and for `Val{:dark}`. A method `f(::LabelType)` is then the method `f(::Type{Label})`, and the name stands at the same places as the type.
 
 ### A function that selects a method
 
