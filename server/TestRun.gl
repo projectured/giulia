@@ -346,12 +346,6 @@ function add_new_slots!(slots::Vector{Int}, reached::NumberMap, list::Vector{Int
     end
 end
 
-# The answer of a question outside of the computation of another one. It can need the questions of a chain, so `find_answer!` answers them first.
-function find_question_text!(program::Program, kind::Int, name::Int)
-    find_answer!(program, get_question!(program, kind, name))
-    return ask(program, kind, name)
-end
-
 # --------------------------------------------------------------------------------------------------------------------------- the run
 
 # Run tests with the code that `use_code!` gave for the slots `reached`, which has the slots of the tests. `late_end` gets what the late functions of the use gave. A test
