@@ -152,6 +152,60 @@ end
     end
 end
 
+# Each version of a struct with a method for one of its types and a call of the struct as a value. The call gives the type `made`.
+const ROW_VERSIONS = [
+    (definition = "struct Row{T,S}\n    first::T\n    second::S\nend\n", taken = "Row{Float64,Int}", call = "make_two(Row, 1, \"a\")", made = "Row{Int,String}"),
+    (definition = "struct Row{T}\n    first::T\n    second::T\nend\n", taken = "Row{Float64}", call = "make_two(Row, 1, 2)", made = "Row{Int}"),
+    (definition = "struct Row{T,S,U}\n    first::T\n    second::S\n    third::Vector{U}\nend\n", taken = "Row{Float64,Int,Int}", call = "make_three(Row, 1, \"a\", [2])", made = "Row{Int,String,Int}"),
+    (definition = "struct Row{T}\n    first::T\nend\n", taken = "Row{Float64}", call = "make_one(Row, 1)", made = "Row{Int}"),
+    (definition = "struct Row{T,S}\n    first::Vector{T}\n    second::Vector{S}\nend\n", taken = "Row{Float64,Int}", call = "make_two(Row, [1], [\"a\"])", made = "Row{Int,String}"),
+    (definition = "struct Row{T<:Number}\n    first::T\n    second::T\nend\n", taken = "Row{Float64}", call = "make_two(Row, 1, 2)", made = "Row{Int}"),
+    (definition = "struct Row\n    first::Int\n    second::Int\nend\n", taken = "Row", call = "make_two(Row, 1.0, 2)", made = "Row")]
+
+# `change` calls itself with its arguments in the other order, and `convert(T, second)` has a type that only the run knows.
+write_row_program(version) = """
+    # group main.gl
+    $(version.definition)
+    function take_row(value::$(version.taken))
+        return value
+    end
+
+    function change(first::T, second::S)::Any where {T,S}
+        if first isa Unsigned && second isa Signed
+            return change(second, first)
+        elseif first isa Signed && second isa Unsigned
+            return convert(T, second)
+        end
+        return first
+    end
+
+    function make_one(type, first)
+        return type(first)
+    end
+
+    function make_two(type, first, second)
+        return type(first, second)
+    end
+
+    function make_three(type, first, second, third)
+        return type(first, second, third)
+    end
+
+    function test_row()
+        return typeof($(version.call)) === $(version.made) && change(0x01, 2) == 1
+    end
+    """
+
+# The store of the program has an answer about the default constructor of each version. The next version has no such constructor.
+@testset "an edit gives a struct another count of type parameters or of fields, in both servers" begin
+    with_both_servers() do ask
+        for version in [ROW_VERSIONS; reverse(ROW_VERSIONS)]
+            answer = ask("set", "--whole", "--all"; input = write_row_program(version))
+            @test contains(answer, "\"errors\": [], \"blocked_count\": 0") && contains(answer, "\"passed\": 1, \"problems\": []")
+        end
+    end
+end
+
 @testset "a running instance calls the constructors of its program" begin
     mktempdir() do folder
         with_new_server(folder) do send
