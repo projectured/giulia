@@ -233,7 +233,7 @@ end
             ("list = (first, second, third = 3, rest...) -> first\nreturn list(1)", 3, "Closure {1, use(Int)} takes 2 or more values, the call gives 1"),
             ("list = (first, rest::Int...) -> first\nreturn list(1, 2, \"b\")", 3, "the value 3 of Closure {1, use(Int)} is Int, the value gives String"),
             ("list = (rest::Int...; scale::Int = 1) -> scale\nreturn list(1, 2; scale = \"b\")", 3, "the keyword scale of Closure {1, use(Int)} needs Int, the call gives String"),
-            ("list = (rest::Missing...) -> 1\nreturn 1", 2, "there is no type Missing"))
+            ("list = (rest::Absent...) -> 1\nreturn 1", 2, "there is no type Absent"))
         @test find_messages(statements) == [("use(Int)", line, message)]
     end
     find_reasons(line) = try ask_about("function use(count::Int)\n    $line\nend\n"); "" catch exception; sprint(showerror, exception) end
