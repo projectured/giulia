@@ -3359,7 +3359,7 @@ end
 | ``Julia gives this `$` to a `quote` that the `:` starts; write the symbol outside of the `quote`, and put it in with a `$` `` | `:$name` in a `quote` |
 | ``a new line is missing before this `$` `` | a `$` behind the head of a construct in the same line, as in `if a $b`. Julia reads it as an operator. |
 | ``a macro can not have the name @show, because Julia uses it`` | `macro show(value) … end` |
-| ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro `` | another construct at the top level |
+| ``the top level holds only `struct`, `abstract type`, `primitive type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro `` | another construct at the top level |
 | ``write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, …`` | another form of struct |
 | ``write an abstract type as `abstract type Name end`, …`` | another form of abstract type |
 | ``the type Type{Int} is not in the language yet: step 4 of …`` | each use of `Val{:dark}` or `Type{T}` at another place than [an argument](#a-type-that-selects-a-method), and of `Val`, or a type with a limit in its braces as a value. The definition is right, and the checker does not know it yet. |
