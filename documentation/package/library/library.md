@@ -51,7 +51,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `unescape_string` | a text, alone or with the characters that keep their backslash |
 | [library/character.gl](../../../library/library/character.gl) | `isdigit`, `isxdigit`, `isletter`, `isspace`, `isuppercase`, `islowercase`, `isascii`, `titlecase`, `lowercase`, `uppercase`, `textwidth`, `codepoint`, `isprint` | a `Char`; `isascii` also a text |
 | | `category_code` | a `Char` or a code point: [the category of Unicode](#the-tables-of-characters) as an `Int32` with the number of Julia, such as 1 for a large letter |
-| | `is_id_start_char`, `is_id_char` | a `Char`: whether a name in a program can start with it, and whether it can stand behind the start |
+| | `is_id_start_char`, `is_id_char` | a `Char`: whether a name in a program can start with it, and whether it can stand behind the start. Both are `false` for a character that `isvalid` refuses. |
 | | `ismalformed`, `isoverlong` | a `Char`: whether its bytes are no form of UTF-8, and whether they are more than its code point needs |
 | | `isidentifier` | a text, a part of a text or a `Symbol`. Julia does not export it, so write `Base.isidentifier` there. |
 | [library/operator.gl](../../../library/library/operator.gl) | `isoperator` | a `Symbol` or a text: whether it is an operator of the parser of Julia. Julia does not export this name and the next one. |
@@ -80,7 +80,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `floor(Int, x)`, `ceil(Int, x)` | `Int`, or `Float64` |
 | | `eltype` | a type, or a value. A tuple and a pair are an error. A `take`, a `drop`, a `flatten` and a rule with an `if` give the type of the items that they take from another collection. |
 | | `eps`, `floatmin`, `floatmax` | the type `Float64`, for `eps` also nothing |
-| | `isvalid(Char, number)` | an `Int`, an `Int32`, a `UInt32` or a `UInt8` |
+| | `isvalid(Char, number)`, `isvalid(character)` | an `Int`, an `Int32`, a `UInt32` or a `UInt8`; a `Char`, which can have bytes that are none of UTF-8 |
 | | `isprimitivetype` | a type: whether Julia defines it as a number of bits, such as `Int`, `Char` and `Ptr{Int}`. A value that is no type gives `false`. |
 | | `issingletontype`, `nonnothingtype` | a type: whether it has only one value, such as `Nothing` and a struct without fields; and the type without `Nothing`, such as `Int` for `Union{Nothing,Int}` |
 | | `keytype`, `valtype` | a dictionary or a list, or the type of one. The keys of a list are its places, so `keytype` gives `Int`. |

@@ -7876,7 +7876,8 @@ join_all(title, texts::String...) = (title, texts)
 - **An own method counts first.** For two values of open types, the run asks the methods of the program, such as `Base.rem(number::Int, level::Level)`, before it takes the bits. An own method for `Type{Level}` is still refused, as for each
   function of the language.
 - **`uniontypes(T)` is a question about a type,** beside `subtypes`. The members of a union are in its description, so the run process makes the list, and the code of the program names no type.
-- **The order of the members is the one of Julia,** which sorts them when it makes the union: the types with one value, those whose values are only bits, the other ones, and last the types with a type parameter. The names decide in each group.
+- **The order of the members is the one of Julia,** which sorts them when it makes the union: the types with one value, those whose values are only bits, the other ones, and last the types with a type parameter. In each group, the name of the
+  module decides and then the name of the type, so `Missing` of `Base` stands before `Nothing` of `Core`, and the types of a program stand last. A type of the library, such as `Dict`, stands there too, and in Julia it is one of `Base`.
   The description keeps its own order, so the text of a union can still have another order than in Julia.
 - **`map(f, options)` with `options::NamedTuple`** is a method of the language with a text of its own. It calls the function for each value and makes the tuple from the names of the old one.
 - **The other functions stand in the library:** `issingletontype`, `nonnothingtype`, `category_code`, `is_id_start_char`, `is_id_char` and `unsafe_wrap` of a text. A program writes them without `Base`, as each name of the library.

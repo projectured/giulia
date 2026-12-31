@@ -301,15 +301,17 @@ static int find_member_group(char **table, int64_t type) {
     return has_one_value(table, type) ? 0 : is_concrete_type(table, type) && is_bits_type(table, type) ? 1 : 2;
 }
 
-// The order of two members of a union in Julia. In a group, the types of the language stand before those of the program, and then the names decide, where an array has the name `Array`.
+// The order of two members of a union in Julia. In a group, the name of the module decides first: `Missing` is of `Base`, the other types of the language are of `Core`, and those of the program of `Main`.
+// Then the names decide, where an array has the name `Array`.
 static int compare_members(const void *first, const void *second) {
     int64_t types[2] = {*(const int64_t *)first, *(const int64_t *)second};
     const char *names[2];
     int groups[2], sizes[2];
     for (int index = 0; index < 2; index++) {
-        const JuliaPart *part = find_julia_part((const TypeDescription *)named_table[types[index]]);
-        bool is_own = is_struct_kind(part->kind) || part->kind == VALUE_OPEN;
-        groups[index] = 2 * find_member_group(named_table, types[index]) + is_own;
+        const TypeDescription *description = (const TypeDescription *)named_table[types[index]];
+        const JuliaPart *part = find_julia_part(description);
+        int module = description->kind == DESCRIPTION_MISSING ? 0 : is_struct_kind(part->kind) || part->kind == VALUE_OPEN ? 2 : 1;
+        groups[index] = 3 * find_member_group(named_table, types[index]) + module;
         names[index] = part->kind == VALUE_ARRAY ? "Array" : name_type(named_table, types[index]);
         names[index] += names[index][0] == '@';
         sizes[index] = (int)strcspn(names[index], "{");
