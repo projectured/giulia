@@ -731,7 +731,7 @@ function make_operation_code(maker::WrittenMaker, node::Node)
     elseif find_letter_sign(maker.reader, node) != 0
         return make_code("call", Any[Symbol(get_written_sign(maker, node)), make_code(maker, node.children[1]), make_code(maker, node.children[2])])
     elseif node.name == NAME_SUBTYPE && has_sign_in_parentheses(maker, node)
-        return make_code("call", add_codes!(Any[make_name_code(maker, node.name)], maker, node.children))
+        return make_code("call", add_argument_codes!(Any[make_name_code(maker, node.name)], maker, node.children, true))
     end
     return make_node_code(maker, node)
 end
