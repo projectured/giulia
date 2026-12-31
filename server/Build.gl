@@ -173,6 +173,10 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
         slots = find_executable_slots(program, starts)
     end
     reached = slots.reached
+    wrong_pattern = find_wrong_pattern(bound, reached)
+    if wrong_pattern != ""
+        return refuse_executable(combine_texts([shown, " reaches a wrong pattern\n", wrong_pattern]))
+    end
     target = get_local_target(program.store.store)
     instruction_sets = 0
     if options.is_general

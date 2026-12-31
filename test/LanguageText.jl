@@ -460,6 +460,15 @@ const COMMAND_PROGRAM = """
         return success(`grep -c "\\"\\\$x\\\\" \$(names[1])/\$(limit)é`)
     end
 
+    # The first word of a line, and a pattern with each sign that a text without `\$` has.
+    const WORD = r"^\\s*(\\w+)"m
+
+    function find_words(line::String, patterns::Vector{Regex} = [WORD, r""])
+        line = replace(line, r"([a-z0-9])([A-Z])" => s"\\1 \\2", r"\\"\\\$(\\(|x)é\\\\"ix => "")
+        (r"a").pattern == "\$(match(r"a|\\"b", line))" && push!(patterns, r"\\\\")
+        return [found.match for pattern in patterns for found in eachmatch(pattern, line)]
+    end
+
     function close_input(runner::Runner)
         write(runner.in, "end")
         runner.in = stdout
@@ -601,7 +610,7 @@ const PIECES = [
     ", y::Int = 2", ", y = 2", "; y::Int = 12", "; y = 1", "; y", ";", "; y::Int", " = 1", ", y = 2, z::Int", "; a, b = 1", "; y = x, z = y", " size = 2",
     "; size = 2", "; size", "size = 2,", "; size::Int = 2", "; a.b", "; size = 2; color = 3", "; size = 2, size = 3", " push!(x; a = 1)", "f(x; a = 1)",
     "x -> x", " -> x", "(x) -> x", "(x, y::Int) -> x", "() -> 1", "() -> begin end", "x -> begin f(x) end", "x -> begin\n y = x\n return y\nend", "::Int -> 1", "x::Int -> x", "(x)::Int -> x", "((x)) -> x", "((x, y)) -> x", "(x,) -> x",
-    "(x; y) -> x", "(; y) -> x", "(x = 1) -> x", "(x...) -> x", "x -> y = 1", "x -> y -> x", "x -> x, y", "x -> (x; y)", "x ->\n x", "(x)\n-> x", "x -> return", "x -> return x", "x -> x || return 1", "x -> push!(x, 1)", "x -> x && push!(x, 1)",
+    "(x; y) -> x", "(; y) -> x", "(x = 1) -> x", "(x...) -> x", "x -> y = 1", "x -> y::Int = 1", "x -> (y::Int = 1)", "x -> x.y += 1", "x -> y = z = 1", "x -> y -> x", "x -> x, y", "x -> (x; y)", "x ->\n x", "(x)\n-> x", "x -> return", "x -> return x", "x -> x || return 1", "x -> push!(x, 1)", "x -> x && push!(x, 1)",
     "x -> if x return 1 end", "x -> for y in x f(y) end", "x -> while x end", "x -> try f(x) catch end", "-x -> x", "!x -> x", "x.y -> x", "f(x) -> x", "x + y -> y", "x -> x + 1", "(x -> x)(1)", "(x -> x).y", "[x -> x]", "[x -> begin f(x) end]",
     "x[y -> begin f(y) end]", "x[y -> y]", "x -> x::Int", "x -> x where T", "x --> y", "x[begin]", "[begin f(x) end]", "x[f(end)]", "f(return, 1)", "f(x -> return, 1)",
     " do y\n f(y)\nend", " do\nend", " do; end", " do y f(y) end", " do y (f(y)) end", " do y, z::Int [f(y)] end", " do (y, z) (f(y))\nend", " do (f(y)) end", " do y; (f(y)) end", " do y, z::Int\n return y\nend", " do y,\n z\n return y\nend", " do (y, z)\n return y\nend", " do y...\n return y\nend", " do y = 1\nend", "\ndo y\nend", " do y\nend.z", " do y\nend(1)",
@@ -615,7 +624,7 @@ const PIECES = [
     "(y = 1,)", "(y = 1, z = 2)", "(; y = 1)", "(; x, y = 1)", "(; x.y)", "(; x.y, z = 1,)", "(;)", "( ; )", "(;;)", "(y = 1; z = 2)", "(; x; y)", "(y = 1, y = 2)", "(; x, x = 1)", "(; x...)", "(; x => 1)", "(; x[1])", "(; 1)",
     "(x.y = 1,)", "(x[1] = 1,)", "(y = 1, ; z = 2)", "(y = z = 1,)", "(y = 1, z = y)", "(;\n x,\n y = 1\n)", "(y\n = 1,)", "(y =\n 1,)", "(y = 1,\n)", "(y::Int = 1,)", "(; y::Int)", "(Int = 1,)", "(; Int)", "(end = 1,)", "(_ = 1,)",
     "(y = 1).y", "(y = 1,).y", "(y = 1,)[1]", "(y = 1,)(1)", "(y = 1,)y", "(y = 1,) == (z = 1,)", "(y = 1,) -> y", "(; y) -> y", "((; y),) -> y", "f((y = 1,))", "f((; x))", "f(; y = (; x))", "[(y = 1,)]", "(y += 1,)", "(; y += 1)", "(y = x...,)",
-    "(; y, z) = f(x)", "(; y) = f(x)", "y = (; x)", "x, y = (z = 1,), 2", "return (y = 1, z = 2)", "(length = 1,)", "(; length = 1)", "for (; y) in x f(y) end", "(requires = 1,)", "(ccall = 1,)", "(y = 1, z)", "(; y = 1, z = x)",
+    "(; y, z) = f(x)", "(; y) = f(x)", "y = (; x)", "x, y = (z = 1,), 2", "return (y = 1, z = 2)", "return y::Int = 1", "return (y::Int = 1)", "return y, z = x", "return x.y = 1", "return x[1] += 1", "return y = z = 1", "return x.y::Int = 1", "(length = 1,)", "(; length = 1)", "for (; y) in x f(y) end", "(requires = 1,)", "(ccall = 1,)", "(y = 1, z)", "(; y = 1, z = x)",
     "::NamedTuple", "::@NamedTuple{}", "::@NamedTuple{y::Int}", "::@NamedTuple{y::Int, z}", "::@NamedTuple{y::Int,}", "::@NamedTuple{\n y::Int,\n z::Int\n}", "::@NamedTuple{y::Int, y::Int}", "::@NamedTuple{::Int}", "::@NamedTuple{Int}", "::@NamedTuple{1}",
     "::@NamedTuple{y::1}", "::@NamedTuple{y = 1}", "::@NamedTuple{y::@NamedTuple{z::Cint}}", "::NamedTuple{y::Int}", "::NamedTuple{(:y,),Tuple{Int}}", "::NamedTuple{(:y,)}", "::Vector{NamedTuple}", "::Vector{@NamedTuple{y::Int}}", "::Tuple{NamedTuple}",
     "::Union{Nothing,NamedTuple}", "::Ptr{NamedTuple}", "::Ptr{@NamedTuple{y::Int}}", "::@NamedTuple{y::Int; z}", "::@NamedTuple{y::Int z}", "::@Other{y::Int}", "@NamedTuple{y::Int}[]", "@NamedTuple{y::Int}", "NamedTuple", "NamedTuple[]", "NamedTuple()",
@@ -738,6 +747,21 @@ const REFUSED_COMMAND_PARTS = ["|", "*", "?", ";", "&", "#", "{", "}", "(", ")",
 function make_random_command(random)
     make_part() = rand(random, rand(random) < 0.02 ? REFUSED_COMMAND_PARTS : COMMAND_PARTS)
     return "`" * join(make_part() for _ in 1:rand(random, 0:12)) * "`"
+end
+
+# The parts of the text of a pattern, which has no `$` with a value and no sign after a `\\` but the `"`, and some that the language or stock Julia refuses.
+const LITERAL_PARTS = ["a", "word", "[a-z]", "\\w", "\\d+", "(b|c)", "(?<n>x)", "\\1", "\\g<n>", ".", "*", "?", "^", "\$", "\$a", "\$(", "\$(a)", ")", "]", "{", " ", "\t", "é", "😀", "'", "`", "#", "\\\"", "\\\\", "\\\\\\\"", "\\"]
+const REFUSED_LITERAL_PARTS = ["\"", "\n", "\r\n", "\\\n", "\"\"\"", "\\\\\""]
+const LITERAL_FLAGS = ["", "", "", "", "i", "m", "ims", "x", "q", "in", "do", "end", "2", "I", "i2", "é", " i", "(a)", "[1]", ".pattern", "i.pattern", "\"a\""]
+const LITERAL_PLACES = ["x = VALUE", "return VALUE", "return match(VALUE, a)", "return replace(a, VALUE => VALUE)", "return [VALUE, VALUE]", "return f(x -> VALUE; b = VALUE)", "return a == VALUE && b", "return \"\$(VALUE) \$a\"",
+                        "return (VALUE).pattern", "return a isa Int ? VALUE : b", "for y in eachmatch(VALUE, a)\n  g(y)\n end", "return 2VALUE", "return -VALUE", "return (VALUE, a = VALUE)", "return :(VALUE)", "return VALUE # VALUE"]
+
+"A function with random patterns in it. The language refuses some of them, and Julia too."
+function make_literal_text(random)
+    make_part() = rand(random, rand(random) < 0.02 ? REFUSED_LITERAL_PARTS : LITERAL_PARTS)
+    make_literal(_) = string(rand(random) < 0.02 ? rand(random, ("raw", "b", "x", "r ", "Base.r", "R")) : rand(random, ("r", "r", "s")), "\"", (make_part() for _ in 1:rand(random, 0:6))..., "\"",
+                             rand(random) < 0.5 ? "" : rand(random, LITERAL_FLAGS))
+    return "function f(a, b)\n $(replace(rand(random, LITERAL_PLACES), "VALUE" => make_literal))\nend"
 end
 
 "The text of each definition of the compiler."
