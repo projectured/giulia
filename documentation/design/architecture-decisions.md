@@ -6517,10 +6517,13 @@ A definition that calls one with an error is blocked, and the checker does not k
 - **A right program pays nothing,** and also not a blocked function without an error.
 - **The hidden type wins against each other type** when a variable gets values of two types. So the type of a variable only grows, and the passes of a check end. Before, `nothing`, an unknown value and an `Item` in one loop
   gave another type in each pass, and the check of a method with a type parameter did not end.
+- **An operation in a condition with a value without a type has no step.** A `provides` can ask about the result of a method whose body has an error, and a `maintains` about a field whose type does not exist. The check still looks for the
+  own errors of such a condition, for example a call that prints. So each value of the operation has its steps, and the operation itself has none (`takes_unknown_value` in [Summary.gl](../../compiler/Summary.gl)). One place says this for
+  each operation of the language, so a new operation needs no case of its own. A method without an error never comes to this place.
 - **Rejected: a case for an unknown value in each rule of the first check.** The search below found six kinds of wrong rules. The next new rule would bring the fault back.
 - **Rejected: no error of its own for a blocked function.** Then an agent that writes two wrong functions sees the second error only after it repaired the first one.
 - **The limits:** code behind a blocked call that never comes back has the errors of code that runs. And an own error of a value that flows back to itself in a loop, or of some closures, can wait until the call is no longer blocked.
-- **Shown by:** the tests "behind a blocked call" in [CheckerTest.gl](../../test/CheckerTest.gl), and the random comparison `own-errors` ([ErrorComparison.jl](../../test/ErrorComparison.jl)). A search also hid the result of each call
+- **Shown by:** the tests "behind a blocked call" in [CheckerTest.gl](../../test/CheckerTest.gl), "a condition can ask about a value whose type has an error" in [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl), and the random comparison `own-errors` ([ErrorComparison.jl](../../test/ErrorComparison.jl)). A search also hid the result of each call
   of a program in turn. In the 44,377 checked bodies of the editor, the old checker gave 69 different false messages for 67,896 hidden calls. With the second check, a wider search gives none
   for 195,951 hidden calls: it also hides the calls of a value and those that the language answers itself.
 

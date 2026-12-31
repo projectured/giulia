@@ -2218,9 +2218,10 @@ function add_kept_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
 end
 
 # Whether a node is an operation, and the check found no type for a value that it takes. Such a condition or measure is in a method with an error, or in one that uses a definition
-# with an error: the body of such a method gets no steps, but its conditions keep the errors of their own. A choice only gives one of its values, so it is no such operation.
+# with an error: the body of such a method gets no steps, but its conditions keep the errors of their own. A choice only gives one of its values, so it is no such operation. A call of a C
+# function can change the memory of C for each type of its values.
 function takes_unknown_value(checker::FunctionChecker, node::Node)
-    if length(checker.error_nodes) == 0 && checker.obstacle == 0 || calls_method(node) || node.kind == NODE_KEPT || node.kind == NODE_STEPS || node.kind == NODE_IF
+    if length(checker.error_nodes) == 0 && checker.obstacle == 0 || calls_method(node) || node.kind == NODE_KEPT || node.kind == NODE_STEPS || node.kind == NODE_IF || node.kind == NODE_C_CALL
         return false
     elseif node.kind == NODE_CALL && (node.name == NAME_AND || node.name == NAME_OR)
         return false
@@ -2241,23 +2242,15 @@ function is_unknown_value(node::Node)
         kind == NODE_SPLAT_TUPLE || kind == NODE_SPLAT_NAMED_TUPLE || kind == NODE_KEPT || kind == NODE_STEPS || kind == NODE_IF || kind == NODE_LAST_INDEX)
 end
 
-# Nothing is known about an operation with a value without a type, but its values have their steps. A print and a change of an array break a condition for each type, so they have a step too.
+# Nothing is known about an operation with a value without a type, but its values have their steps.
 function add_unknown_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
-    first = 0
     for index in 1:length(node.children)
         part = get_argument(node.children[index])
         if index == 1 && node.kind == NODE_INDEX
             add_indexed_steps!(facts, checker, part, node.name)
-        elseif index == 1 && (part.type != 0 || is_unknown_value(part))
-            first = add_value_steps!(facts, checker, part)
         elseif part.type != 0 || is_unknown_value(part)
             add_value_steps!(facts, checker, part)
         end
-    end
-    if node.kind == NODE_CALL && is_print_name(node.name)
-        add_step!(facts, STEP_EFFECT, 0, node.name, node)
-    elseif node.kind == NODE_CALL && first != 0 && (node.name == NAME_PUSH || node.name == NAME_POP || node.name == NAME_POPFIRST)
-        add_step!(facts, STEP_STORE, first, 0, node)
     end
 end
 
