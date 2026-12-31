@@ -56,7 +56,24 @@ static int64_t promote_value_types(char **table, int64_t type, int64_t other, co
     return joined;
 }
 
-// A type without `Nothing`, or 0 for `Nothing`. A union with more types gives the nearest type above them, because Julia changes no value for it.
+static bool holds_nothing(char **table, int64_t type, const int64_t *types) { return is_type_below(table, types[TYPES_JOINED + JOINED_NOTHING], type, NULL); }
+
+// A type without `Nothing`, or 0 for `Nothing`.
+static int64_t drop_nothing_type(char **table, int64_t type, const int64_t *types) {
+    int64_t nothing = types[TYPES_JOINED + JOINED_NOTHING];
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    if (type == nothing) return 0;
+    if (!has_members(description) || !holds_nothing(table, type, types)) return type;
+    const int64_t *members = get_type_list(description);
+    FormTypes rest = {0};
+    for (int64_t index = 1; index <= members[0]; index++)
+        if (members[index] != nothing) add_form_type(&rest, false, members[index]);
+    int64_t found = find_union(table, &rest);
+    if (ready_count < made_count) complete_new_types(table);
+    return found;
+}
+
+// The same, but a union with more types gives the nearest type above them, because Julia changes no value for it.
 static int64_t find_type_beside_nothing(char **table, int64_t type, const int64_t *types) {
     const int64_t *joined = types + TYPES_JOINED;
     const TypeDescription *description = (const TypeDescription *)table[type];
@@ -69,13 +86,14 @@ static int64_t find_type_beside_nothing(char **table, int64_t type, const int64_
     return rest;
 }
 
-static bool holds_nothing(char **table, int64_t type, const int64_t *types) { return is_type_below(table, types[TYPES_JOINED + JOINED_NOTHING], type, NULL); }
-
 // The union of a type and `Nothing`.
 static int64_t add_nothing_type(char **table, int64_t type, const int64_t *types) {
     FormTypes members = {0};
     add_form_type(&members, false, types[TYPES_JOINED + JOINED_NOTHING]);
-    add_form_type(&members, false, type);
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    const int64_t *parts = has_members(description) ? get_type_list(description) : NULL;
+    for (int64_t index = 1; parts && index <= parts[0]; index++) add_form_type(&members, false, parts[index]);
+    if (!parts) add_form_type(&members, false, type);
     int64_t found = find_union(table, &members);
     if (ready_count < made_count) complete_new_types(table);
     return found;
@@ -90,9 +108,9 @@ static int64_t promote_types(char **table, int64_t type, int64_t other, const in
     if (is_type_below(table, type, other, NULL)) return other;
     if (is_type_below(table, other, type, NULL)) return type;
     bool has_nothing = holds_nothing(table, type, types) || holds_nothing(table, other, types);
-    int64_t rest = find_type_beside_nothing(table, type, types), other_rest = find_type_beside_nothing(table, other, types);
+    int64_t rest = drop_nothing_type(table, type, types), other_rest = drop_nothing_type(table, other, types);
     int64_t promoted = !rest ? other_rest : !other_rest ? rest : is_type_below(table, rest, other_rest, NULL) ? other_rest : is_type_below(table, other_rest, rest, NULL) ? rest
-                     : promote_value_types(table, rest, other_rest, types);
+                     : promote_value_types(table, find_type_beside_nothing(table, type, types), find_type_beside_nothing(table, other, types), types);
     return !has_nothing || is_any_type(table, promoted) ? promoted : add_nothing_type(table, promoted, types);
 }
 
