@@ -344,6 +344,12 @@ static bool is_julia_array(char **table, const Operand *operand) {
     return find_array_braces(table, (const TypeDescription *)table[operand->type]) != NULL;
 }
 
+// Whether a struct is a list: it is below `AbstractArray{T,1}`.
+static bool is_own_list(char **table, const TypeDescription *description) {
+    const BracesPart *braces = find_array_braces(table, description);
+    return braces && !braces->parts[1].is_limit && braces->parts[1].type == PART_VALUE_NUMBER_START + 1;
+}
+
 // Whether both values are arrays of Julia, and at least one of them is a struct. Julia then reads their elements with the methods of the program.
 static bool are_own_arrays(char **table, const Operand *first, const Operand *second) {
     return (is_struct_kind(first->kind) || is_struct_kind(second->kind)) && is_julia_array(table, first) && is_julia_array(table, second);
@@ -840,7 +846,8 @@ static RARE bool converts_value(char **table, int64_t needed, const JuliaPart *p
                count_shown_parts(table, (const Tuple *)value->value) >= description->places[description->place_count] - 1;
     if (place->kind == VALUE_POINTER) return value->kind == VALUE_POINTER || value->kind == VALUE_INT;
     if (is_whole_kind(place->kind)) return value->kind == VALUE_POINTER || (place->kind == VALUE_BOOL && is_struct_below(table, value, types[TYPE_REAL]));
-    if (place->kind == VALUE_ARRAY) return is_julia_array(table, value);
+    // Julia makes a `Vector` only from an array with one dimension.
+    if (place->kind == VALUE_ARRAY) return value->kind == VALUE_ARRAY || (is_struct_kind(value->kind) && is_own_list(table, (const TypeDescription *)table[value->type]));
     if (description->kind == DESCRIPTION_TUPLE) return has_part_names(place) && is_open_tuple_kind(value->kind) && holds_pairs(table, (const Tuple *)value->value);
     if (place->kind == VALUE_TUPLE || place->kind == VALUE_NAMED_TUPLE) {
         // Julia gives the parts of a tuple the names of the place, and it takes no names away.
