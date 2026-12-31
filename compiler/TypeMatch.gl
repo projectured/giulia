@@ -2113,17 +2113,22 @@ end
 # which can be that of the struct.
 function has_other_type_text(program::Program, method::Int)::Bool
     names = program.names
-    types = get_slot_types(names, method)
-    name = find_method_name(program, method)
-    if find_part(get_text(names, method), "<:", 1) != 0 || !has_same_numbers(types, get_method_types(program, method)) || put_name_meaning(program, name) != name
+    if find_part(get_text(names, method), "<:", 1) != 0
         return true
     end
-    for type in types
-        if describe_inner_union(program, type) != ""
+    type_names = ask_type_names(program)
+    for type in get_slot_types(names, method)
+        # The check of each method comes here, and most types are a plain name, so this one looks only for a constant with the name.
+        if !has_braces(names, type)
+            if has_number(type_names, type)
+                return true
+            end
+        elseif put_type_meaning(program, type, type_names) != type || describe_inner_union(program, type) != ""
             return true
         end
     end
-    return false
+    name = find_method_name(program, method)
+    return put_name_meaning(program, name) != name
 end
 
 # Another one of the methods of the same name that accepts the same calls as a method, or 0. The two have different slots, as `f(#1<:Int, #1)` and `f(Int, Int)`, and in Julia
