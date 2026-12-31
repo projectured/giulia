@@ -710,13 +710,13 @@ function describe_type(type)
         check(type.args[2] isa Int && 0 <= type.args[2] <= 100)
         return string("Tuple{", join(fill(describe_type(type.args[3]), type.args[2]), ","), "}")
     end
-    check(length(type.args) > 1)
     if type.args[1] === :Union
-        # A union has one form: without another union in it, each type one time, and in the order of the language.
-        members = unique!(mapreduce(split_union, vcat, map(describe_type, type.args[2:end])))
-        sort!(members; by = member -> (member != "Nothing", member))
+        # A union has one form: without another union in it, each type one time, and in the order of the language. The union without a type is `Union{}`.
+        members = unique!(mapreduce(split_union, vcat, map(describe_type, type.args[2:end]); init = String[]))
+        sort!(members; by = member -> (member != "Missing", member != "Nothing", member))
         return "Any" in members ? "Any" : length(members) == 1 ? only(members) : string("Union{", join(members, ","), "}")
     end
+    check(length(type.args) > 1)
     if type.args[1] === :Ptr
         check(length(type.args) == 2)
         # `Cvoid` is another name of `Nothing`, and the language takes it only behind an address.
@@ -766,8 +766,9 @@ catch exception
     nothing
 end
 
-"The types in the text of a union, or the one type of another text."
+"The types in the text of a union, or the one type of another text. `Union{}` has none."
 function split_union(text)
+    text == "Union{}" && return String[]
     startswith(text, "Union{") || return [text]
     members, depth, first = String[], 0, 7
     for index in 7:lastindex(text)
