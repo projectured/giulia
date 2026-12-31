@@ -729,7 +729,7 @@ function test_reader_refuses_a_name_that_no_thing_can_have()
 end
 
 function test_reader_refuses_a_type_of_c_as_a_name()
-    for name in ["Cint", "Cdouble"]
+    for name in ["Cint", "Cdouble", "UInt"]
         is_type = combine_texts([name, " is a type of the language"])
         no_variable = combine_texts(["`", name, "` is a type of the language, so it can not be a variable"])
         cases = [
