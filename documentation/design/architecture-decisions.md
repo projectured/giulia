@@ -4419,8 +4419,9 @@ assistant** in the work: the points below. [language.md](../package/compiler/lan
   called slots of each definition, as the server in Julia does (`get_made_slots`). The list of the errors and the count of the blocked functions use the same slots, so an answer that counts a blocked function
   names an error.
 - **Two short questions stand before this search, and none of them changes its answer.** The search looks at each function: it takes 4 to 17 s in the complete editor with 184,361 functions. The first question is
-  whether a caller still names the slot in its answer. The second is whether each call of the slot has the error itself, as for `spread draw(Tuple)` when `draw` needs a keyword. Then no answer names the slot.
+  whether a caller still names the slot in its answer, also through a call that selects its method in the run. The second is whether each call of the slot has the error itself, as for `spread draw(Tuple)` when `draw` needs a keyword. Then no answer names the slot.
   [EditErrorsTest.gl](../../test/EditErrorsTest.gl) compares random edits with the search alone.
+- **The list of the errors asks only about code with an error** (`list_error_faults`). Code that waits for a function with an error has none of its own, and an edit with one wrong call can stop a lot of such code.
 - **Rejected: a caller that only read the result type of the slot shows that the program needs it.** A check can read this type and then drop the call. An older version then decides whether an error counts.
 - **Rejected: a search from the changed answers of an edit alone.** In the complete editor, an edit of a function that many functions call reaches 98,394 slots, and it takes more than 5 s.
 - **Rejected: each use of a function as a value needs its general code.** A test that can run is then blocked.

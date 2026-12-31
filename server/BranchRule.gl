@@ -224,7 +224,7 @@ struct ErrorDefinitions
 end
 
 function list_error_definitions(bound::BoundProgram)
-    return select_error_definitions(bound, list_faults(bound))
+    return select_error_definitions(bound, list_error_faults(bound))
 end
 
 # Those of some faults that are errors of their own.

@@ -405,7 +405,32 @@ function is_named_by_definition(program::Program, slot::Int)
                 push!(slots, caller)
             end
         end
+        for reader in load_readers!(program, get_question!(program, ASK_RESULT_TYPE, slots[place]))
+            selection = program.questions[reader].name
+            if has_slot_start(program.names, selection, SELECT_SLOT_START) && !has_number(slots, selection) && leads_to_slot(program, selection, slots[place])
+                push!(slots, selection)
+            end
+        end
         place = place + 1
+    end
+    return false
+end
+
+# Whether a call that selects its method in the run can come to a slot: the code `select f(T)` names other code without a tree, such as `methods f(T)` and `boxed f(T)`, and one of them names the slot. The blocks of
+# types do not count, because the program needs them only with a call of a type that only the run knows.
+function leads_to_slot(program::Program, selection::Int, slot::Int)
+    names = program.names
+    waiting = [selection]
+    seen = make_number_map()
+    while length(waiting) > 0
+        for called in list_needed_made_slots(program, pop!(waiting))
+            if called == slot
+                return true
+            elseif find_value(seen, called) == 0 && has_made_code(names, called) && !is_c_slot(names, called) && !can_be_type_block(names, called)
+                set_value!(seen, called, 1)
+                push!(waiting, called)
+            end
+        end
     end
     return false
 end
@@ -681,9 +706,18 @@ struct Fault
 end
 
 function list_faults(bound::BoundProgram)
+    return select_counted_faults(bound, false)
+end
+
+# Only the definitions with an error. This list does not ask whether the program needs the other code, which can start a search over the whole program.
+function list_error_faults(bound::BoundProgram)
+    return select_counted_faults(bound, true)
+end
+
+function select_counted_faults(bound::BoundProgram, only_errors::Bool)
     faults = Fault[]
     for fault in list_known_faults(bound)
-        if !fault.is_function || is_needed_slot(bound, fault.slot)
+        if (fault.has_errors || !only_errors) && (!fault.is_function || is_needed_slot(bound, fault.slot))
             push!(faults, fault)
         end
     end
@@ -945,8 +979,8 @@ end
 function add_made_errors!(errors::Vector{ShownError}, bound::BoundProgram, method::Int)
     found = ShownError[]
     keys = String[]
-    for fault in list_faults(bound)
-        if fault.has_errors && fault.is_function && has_own_errors(bound.program, fault.slot) && find_message_definition(bound.program, fault.slot) == method
+    for fault in list_error_faults(bound)
+        if fault.is_function && has_own_errors(bound.program, fault.slot) && find_message_definition(bound.program, fault.slot) == method
             for error in list_errors(bound, fault.slot, true)
                 push!(found, error)
                 push!(keys, make_error_key(error))

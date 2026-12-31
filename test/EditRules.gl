@@ -121,6 +121,7 @@ mutable struct EditCounts
     edits::Int
     with_errors::Int                         # the edits that bring an error
     new_needs::Int                           # of these, those where code had its error before the edit and the program did not need it
+    searches::Int                            # the edits whose errors need a search over the whole program
 end
 
 function draw_place!(state::Vector{UInt64}, count::Int)::Int
@@ -192,6 +193,9 @@ function compare_edit!(server::TestServer, counts::EditCounts, text::String, fou
     newest = store_program!(edited, [number], changes, BoundProgram[])
     broken = Int[]
     divide_definitions!(broken, Int[], list_error_definitions(edited), before)
+    if edited.program.store.needed_slots.change_count == edited.program.change_count
+        counts.searches = counts.searches + 1
+    end
     old_faults = list_known_faults(open_program(store, number))
     is_new_need = false
     for slot in broken
