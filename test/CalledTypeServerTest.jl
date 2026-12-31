@@ -228,6 +228,13 @@ end
             @test ask("set", "main"; input = "function Label(value::Bool)\n    return Label(string(\"flag \", value))\nend\n")["code"] == 0
             @test ask("update", "a")["code"] == 0
             @test show_value("more[1](true)") == (0, "Label(\"flag true\")")
+            # The reason of a call that no constructor takes names the type and the types of the values.
+            @test ask("set", "main"; input = "function make_keyed(type, values...; options...)\n    return type(values...; options...)\nend\n")["code"] == 0
+            @test ask("update", "a")["code"] == 0
+            for (code, call) in ["make_two(Size, 1, 2)" => "Size(::Int64, ::Int64)", "make_two(Box, 1, \"a\")" => "Box(::Int64, ::String)", "make_two(Box{Int}, 1, Label)" => "Box{Int64}(::Int64, ::Type{Label})",
+                                 "types[2]()" => "Size()", "make_keyed(Size)" => "Size()", "make_keyed(Size, 1; wrong = 'a')" => "Size(::Int64; wrong::Char)"]
+                @test show_value(code) == (1, "no method fits the call $call")
+            end
             @test ask("stop", "a")["code"] == 0
         end
     end

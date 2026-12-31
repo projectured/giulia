@@ -573,11 +573,15 @@ static RARE void add_value_argument(char **table, const char *value) {
     add_value_type(table, value);
 }
 
+// The start of the text for a call that no method takes, and the start of the reason of a call of a type, behind which `finish_method_text` writes the call from that text.
+static const char METHOD_TEXT_START[] = "no method matching ";
+static const char TYPE_CALL_REASON[] = "no method fits the call ";
+
 // Starts the text for the call of a value. A text that ends with a `(` still needs the types of the values (`finish_method_text`).
 static RARE void start_call_text(char **table, const char *called) {
     int64_t type = get_type(called);
     if (find_julia_part((const TypeDescription *)table[type])->kind == VALUE_DATA_TYPE) {
-        start_method_text("no method matching ");
+        start_method_text(METHOD_TEXT_START);
         add_name_mark(find_julia_part(*(const TypeDescription *const *)called)->type, NAME_WHOLE);
         add_method_text(&method_text, "(");
         return;
@@ -621,9 +625,8 @@ static RARE void add_keyword_types(char **table, const Tuple *keywords);
 // Whether the text needs the keywords of the call, whose names only the run knows.
 static bool needs_keywords(void) { return method_text.size > 0 && method_text.bytes[method_text.size - 1] == ';'; }
 
-// Ends such a text with the types of the values of the refused call. Each other text stays as it is.
-static RARE void finish_method_text(char **table) {
-    if (method_text.size == 0 || method_text.bytes[method_text.size - 1] != '(') return;
+// Ends such a text with the types of the values of the refused call.
+static RARE void add_call_types(char **table) {
     int64_t single_count = refused_call.has_pairs ? 1 : refused_call.count;
     for (int64_t index = 0; index < single_count; index++) add_value_argument(table, refused_call.values[index]);
     for (int64_t index = single_count; index < refused_call.count; index += 2) {
@@ -634,6 +637,16 @@ static RARE void finish_method_text(char **table) {
         add_method_text(&method_text, "}");
     }
     add_method_text(&method_text, ")");
+}
+
+static RARE const MethodText *open_method_text(char **table, const char *marked);
+
+// Ends the text of a refused call when it still needs the types of the values, and the reason when it still needs the call. Each other text stays as it is.
+static RARE void finish_method_text(char **table) {
+    if (method_text.size > 0 && method_text.bytes[method_text.size - 1] == '(') add_call_types(table);
+    if (strcmp(fault_text, TYPE_CALL_REASON) != 0) return;
+    const char *call = get_machine(table)->names ? open_method_text(table, method_text.bytes)->bytes + sizeof METHOD_TEXT_START - 1 : "of a type with the types of its values";
+    snprintf(fault_text, sizeof fault_text, "%s%s", TYPE_CALL_REASON, call);
 }
 
 // Writes the reason of a call of `print` as a value with two values and no output, which Julia writes to the output of the program, and returns the kind of the fault.
@@ -690,7 +703,9 @@ static int64_t write_call_reason(char **table, int64_t called, int64_t count, bo
         return FAULT_LANGUAGE_LIMIT;
     }
     start_call_text(table, (const char *)called);
-    if (kind != VALUE_FUNCTION)
+    if (kind == VALUE_DATA_TYPE)
+        snprintf(fault_text, sizeof fault_text, "%s", TYPE_CALL_REASON);
+    else if (kind != VALUE_FUNCTION)
         snprintf(fault_text, sizeof fault_text, "no method fits the call of a value of the type %s, which is no function", name);
     else if (!fits_count)
         snprintf(fault_text, sizeof fault_text, "no method fits the call of %s with the types of its values", name);
