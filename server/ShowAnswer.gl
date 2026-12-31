@@ -376,7 +376,7 @@ function is_needed_slot(bound::BoundProgram, slot::Int)
     needed = program.store.needed_slots
     if needed.change_count != program.change_count
         # Most codes with an error have a caller that names them. The search looks at each function of the program, so it starts only for another code.
-        if is_selected_in_run(bound, slot)
+        if is_named_by_definition(program, slot)
             return true
         end
         needed.slots = find_needed_slots!(program)
@@ -384,6 +384,27 @@ function is_needed_slot(bound::BoundProgram, slot::Int)
         needed.change_count = program.change_count
     end
     return find_value(needed.slots, slot) != 0
+end
+
+# Whether a definition names a slot in its answer, directly or through other slots with a tree. Each step is one that `find_needed_slots!` takes too, so a slot with such a way is always one of its slots, and the answer of
+# `is_needed_slot` does not depend on the questions before it. A function that only read the result type of a code does not count: the check drops the call of `count_down` from `name == :big ? count_down(1) : 2` for
+# another name after it read the type. Without such a way, the program can still need the slot, for example through a value.
+function is_named_by_definition(program::Program, slot::Int)
+    slots = [slot]
+    reached = make_reached_lists(program)
+    place = 1
+    while place <= length(slots)
+        for caller in list_callers!(reached, slots[place])
+            if !has_number(slots, caller) && has_number(list_needed_made_slots(program, caller), slots[place])
+                if !is_made_slot(program.names, caller)
+                    return true
+                end
+                push!(slots, caller)
+            end
+        end
+        place = place + 1
+    end
+    return false
 end
 
 function find_needed_slots!(program::Program)
