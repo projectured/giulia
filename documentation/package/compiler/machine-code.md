@@ -127,6 +127,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
   whose names only the run knows. The type of the function `width` as a value is `Typeof {width}`, a struct without fields, and a call of such a value is a call of `width` by name.
 - **A variable that a closure and its method share** lies in a box, a value of the type `Shared {Int}` with one field, `value`. The method makes the box at the
   start of the block that the variable belongs to, and each closure holds the address of the box. Each use of the variable reads or writes the box.
+  When a closure can read the variable before its first value, the type of the box is `Shared late {Int}`, and its second field, `has_value`, says whether the variable has a value. Each assignment sets this field, and only the reads that the reader marked
+  (`is_late_read`) test it ([decision 365](../../design/architecture-decisions.md#365-a-closure-can-stand-before-the-first-value-of-its-variable)).
 - **The call of a value whose type only the run knows.** The code reads the number of the type of the value, and its description. The description has a list of
   calls at its end: for each number of arguments that a call can give, this number and the slot of an entry. A type that is no function has no list.
   The entry gets the called value and each argument as a pointer to a value of an open type. It gives the result in the same form, and the address 0 when the function gives no value. A method with
@@ -143,6 +145,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
   called value, which a type does not have. The run process then finds the block, and the program goes on with its entry.
   When each constructor for a count of values needs a keyword, as in `Label(; text)`, the checker refuses the call by the name without this keyword. Then `called Label()` calls `select Label()`, which throws the exception of stock Julia, an `UndefKeywordError`.
   A type in braces such as `Box{Int}` has a block of its own. The types with the name `Box` that only the run makes share the block `calls Box{#T {Any}}`, which `forms Box` names. Its entries give the type to the selection.
+  All array types with a type in braces, such as `Vector{Int}`, share the block `calls Vector{#T {Any}}` in the same way. Most programs have a description for each of many array types, and with a block for each one, the count of the codes is
+  the count of the types times the count of the lists that a call can get.
   The description alone brings no block into a program. A code with `Label` as a value names the block, and the block comes in when a code of the program calls a value that can be a type: this code names the slot `calls of types`. A code that takes the type of a
   value which only the run knows, such as `typeof(value)`, names the slot `calls of each type`, and then each type with a description has its block.
 - **A type whose parts only the run knows.** The check makes the call `%braces(kind, Any[V])` of `kind{V}`. The run process finds the type `Box{Int}` for the type `Box` and the values, or it makes the type with the block `forms Box`. The last word of the block

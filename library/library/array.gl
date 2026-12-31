@@ -615,3 +615,35 @@ function fill_last_place!₉₄₄₉(items::Vector{T}) where {T}
     items[length(items)] = items[place]
     return nothing
 end
+
+# An array with the items of another list, each one changed into the type `T`. `Vector{T}(undef, count)` is a form of the language.
+function Base.Vector{T}(items::A) where {T, A<:AbstractVector}
+    result = Vector{T}(undef, length(items)::Int)
+    place = 0
+    for item in items
+        place = place + 1
+        result[place] = item
+    end
+    return result
+end
+
+function Base.Vector{T}(items::Vector{T}) where {T}
+    return copy(items)
+end
+
+function Base.Vector{T}() where {T}
+    return T[]
+end
+
+function Base.Vector(items::A) where {T, A<:AbstractVector{T}}
+    return Vector{T}(items)
+end
+
+# An array with `nothing` or `missing` in each place.
+function Base.Vector{T}(filler::F, count::Int) where {T, F<:Union{Missing,Nothing}}
+    return fill!(Vector{T}(undef, count), filler)
+end
+
+function Base.Vector()
+    return Any[]
+end

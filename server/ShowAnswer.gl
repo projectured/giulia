@@ -508,7 +508,7 @@ function constructs_called_type(bound::BoundProgram, slot::Int)
     end
     type = get_type_name(names, name)
     index = find_known_thing!(bound, type)
-    return makes_language_value(type) || index != 0 && is_type_thing(load_thing!(bound, index))
+    return makes_language_value(type) || is_array_name(type) || index != 0 && is_type_thing(load_thing!(bound, index))
 end
 
 # Add the functions whose answer names a slot, when the answer is one of `readers`. `seen` holds the functions of the list. The search can know more functions that name the slot,

@@ -1049,3 +1049,12 @@ function map₇₂₀₃(change::F, items::A, others::B, more::C)::Matrix where 
     return shape_items([change(items[place], others[place], more[place])
                         for place in 1:length(items)], shape)
 end
+
+# The call of a type as a value, such as `kind(undef, count)`. `Vector{T}(undef, count)` is a form of the language.
+function Base.Vector{T}(::UndefInitializer, count::Int) where {T}
+    return Vector{T}(undef, count)
+end
+
+function Base.Vector(::UndefInitializer, count::Int)
+    return Vector{Any}(undef, count)
+end

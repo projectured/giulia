@@ -104,6 +104,9 @@ function find_closures!(checker::FunctionChecker)
             if scan.shared[index]
                 push!(checker.shared_names, scan.variables[index])
                 push!(checker.shared_scopes, scan.scopes[index])
+                push!(checker.shared_early, scan.early[index])
+                push!(checker.shared_late, scan.late[index])
+                push!(checker.shared_types, scan.types[index])
             end
         end
     end
@@ -115,6 +118,9 @@ function use_closures!(checker::FunctionChecker, other::FunctionChecker)
     checker.closure_uses = other.closure_uses
     checker.shared_names = other.shared_names
     checker.shared_scopes = other.shared_scopes
+    checker.shared_early = other.shared_early
+    checker.shared_late = other.shared_late
+    checker.shared_types = other.shared_types
 end
 
 # The type of a closure. The node gets a fourth child: a list with a name for each variable that the closure uses, whose values the code copies into the
@@ -134,15 +140,14 @@ function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int
         value = make_node(NODE_NAME, name, Node[])
         value.number = node.number
         if find_checked_variable(checker, name) == 0
-            # A variable of the function never means a thing of the program, also before its first value.
-            add_check_error!(checker, value, combine_texts(["the closure uses ", get_text(names, name), ", and the function gives it its first value only behind the closure; ",
-                "write a value before the closure, or another name in the closure"]))
+            # The pass that finds the closures does not have the variable yet. A variable of the function never means a thing of the program, also before its first value.
+            add_check_error!(checker, value, combine_texts(["a path reads ", get_text(names, name), " before it has a value"]))
         else
             find_value_type!(checker, value)
         end
         value_type = value.type
         if value_type != 0 && value.target != 0 && is_shared(checker, value.target)
-            value_type = make_shared_type(names, value_type)
+            value_type = make_shared_type(names, value_type, checker.late_boxes[value.target])
             value.type = value_type
         elseif value.target != 0 && is_shared(checker, value.target) && checker.variable_types[value.target] == 0
             checker.whole_reads[value.target] = WITHOUT_TYPE
@@ -299,6 +304,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
         variable = add_variable!(inner, value.name, type)
         if value.target != 0 && is_shared(checker, value.target)
             inner.box_scopes[variable] = GIVEN_BOX
+            inner.late_boxes[variable] = checker.late_boxes[value.target]
             inner.written_types[variable] = checker.written_types[value.target]
         end
     end
@@ -325,6 +331,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
             end
         end
     end
+    add_early_variables!(inner, inner.base_scope)
     mark_short_result!(node)
     if node.children[2].kind != NODE_NONE
         inner.result_type = find_type!(inner, node.children[2].name, node)
@@ -374,7 +381,7 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
     function_name = 0
     if type != 0 && is_function_type(names, type) && !is_closure_type(names, type)
         function_name = get_named_function(names, type)
-    elseif is_named_type(node.children[1]) && !names_unknown_type(names, node.children[1].name)
+    elseif is_named_type(node.children[1]) && (!names_unknown_type(names, node.children[1].name) || is_run_type(checker, node.children[1].name) && is_vector_type(names, node.children[1].name))
         function_name = node.children[1].name
     end
     if function_name != 0
@@ -386,10 +393,19 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
             find_argument_types!(checker, call)
             add_check_error!(checker, node, combine_texts(["the call of `", get_text(names, call.name), "` as a value takes no keyword in the language yet"]))
             return 0
+        elseif is_fixed_function(call.name) && !is_fixed_count(call.name, length(call.children))
+            add_check_error!(checker, node, combine_texts(["`", get_text(names, call.name), "` as a value takes no ", make_number_text(length(call.children)), " values"]))
+            return 0
+        elseif call.name == NAME_REPR || call.name == NAME_PRINTLN
+            return keep_call_type!(call, find_fixed_function_type!(checker, call))
         elseif is_shown_name(call.name)
             return keep_call_type!(call, find_shown_value_type!(checker, call))
         elseif is_vector_type(names, call.name)
-            return find_array_type_call!(checker, call)
+            # `Vector{T}(items)`, or `T(items)` in an exact code. The call `Vector{T}(undef, count)` is a `NODE_CALL` of its own.
+            if names_unknown_type(names, call.name)
+                return keep_call_type!(call, find_run_struct_type!(checker, call, call.name))
+            end
+            return keep_call_type!(call, find_method_call_type!(checker, call))
         elseif !is_operator_function(call.name)
             return keep_call_type!(call, find_call_type!(checker, call))
         elseif is_fixed_operator(call.name) && is_operator_count(call.name, length(call.children))
@@ -451,7 +467,21 @@ function join_run_keywords!(checker::FunctionChecker, node::Node)
     node.children = join_nodes(copy_nodes(node.children, 1, first), [make_node(NODE_KEYWORD, NAME_DOTS, [tuple])])
 end
 
-# The type of the call of a value that is `show`, `print` or `showerror`. As a value, each one writes one value to an `IO`.
+# The type of the call of a value that is `repr` or `println`, such as `text(x)` with `text = repr`. The check of the call by the name changes its values, and the next pass of the check needs
+# those of the program. So the code calls the method of the language that the run finds for a value that can be each function, `language repr(Any)`.
+function find_fixed_function_type!(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    if has_number(find_argument_types!(checker, node), 0)
+        return 0
+    end
+    types = Int[]
+    for value in node.children
+        push!(types, NAME_ANY)
+    end
+    return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, node.name, types)))
+end
+
+# The type of the call of a value that is `show`, `print` or `showerror`. As a value, `show` writes one value to an `IO`, and `print` takes what it takes by its name.
 function find_shown_value_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
     types = find_argument_types!(checker, node)
@@ -459,6 +489,8 @@ function find_shown_value_type!(checker::FunctionChecker, node::Node)
     form = combine_texts(["`", name, "` as a value takes an `IO` and one value, as in `", name, "(io, value)`"])
     if has_number(types, 0)
         return 0
+    elseif node.name == NAME_PRINT && length(types) > 0
+        return find_print_method_type!(checker, node, types)
     elseif length(types) != 2 && (length(types) != 3 || node.name != NAME_SHOWERROR)
         add_check_error!(checker, node, combine_texts([form, ", and the call gives ", make_number_text(length(types)), " values"]))
         return 0
@@ -466,15 +498,6 @@ function find_shown_value_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     return find_print_method_type!(checker, node, types)
-end
-
-# The call of an array type as a value, such as `T(1)` in an exact code. The call by the name is another one: `Vector{Int}(undef, count)`.
-function find_array_type_call!(checker::FunctionChecker, node::Node)
-    if !has_number(find_argument_types!(checker, node), 0)
-        add_check_error!(checker, node, combine_texts(["a call of ", get_text(checker.program.names, node.name),
-            " as a value is not in the language yet; write `T[]` for an empty array, and `copy(x)` for a copy"]))
-    end
-    return 0
 end
 
 # Whether a value of a type can be a closure or a function with a name. A struct below `Function` is none of the two.

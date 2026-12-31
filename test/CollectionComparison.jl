@@ -257,8 +257,71 @@ function make_order_body(random)
     return write_value_body("items = $(rand(random) < 0.7 ? items : "open_value($items)")", rand(random, uses))
 end
 
+const LATE_READERS = ["read = () -> later", "read() = later", "read = () -> (() -> later)()", "read = () -> Any[later for _ in 1:2]", "read = function ()\n    text = string(later)\n    return text\nend",
+                      "read = (; value = later) -> value", "read = () -> begin\n    next = later\n    return () -> (next, later)\nend"]
+const LATE_GIVERS = ["later = V", "later::Any = V", "later, other = V, 1", "if open_value(true)\n    later = V\nelse\n    later = W\nend", "other = (later = V)", "try\n    later = V\ncatch\n    later = W\nend",
+                     "later = V\nchange = () -> (later = W)\nshow_value()\nchange()"]
+const LATE_SCOPES = ["B", "for index in 1:2\n    B\nend", "let\n    B\nend", "try\n    B\n    error(\"end\")\ncatch\n    push!(results, 1)\nend", "if open_value(true)\n    B\nend", "foreach(1:2) do index\n    B\n    return nothing\nend",
+                     "count = 0\nwhile count < 2\n    count += 1\n    B\nend"]
+const LATE_VALUES = [["1", "2"], ["2.5", "0.5"], ["\"a\"", "\"b\""], ["[1, 2]", "[3]"], ["(1, \"a\")", "(2, \"b\")"], ["true", "false"], ["open_value(1)", "open_value(\"a\")"], ["open_value(nothing)", "open_value([1])"]]
+
+"""
+A closure that stands before the first value of its variable. It runs before this value, when the read throws an exception, and behind each value. The exception has another type in Julia, so the body
+only notes that there was one.
+"""
+function make_late_body(random)
+    (value, other), reader = rand(random, LATE_VALUES), rand(random, LATE_READERS)
+    show_value = "push!(results, $(contains(reader, "return () ->") ? "read()()" : "read()"))"
+    try_value = "try\n    $show_value\ncatch\n    push!(results, \"none\")\nend"
+    giver, is_local = replace(rand(random, LATE_GIVERS), r"\bV\b" => value, r"\bW\b" => other, "show_value()" => show_value), rand(random, Bool)
+    # A `try` has variables of its own, and the type of a variable stands at its `local`.
+    (startswith(giver, "try") && !is_local || contains(giver, "::") && is_local) && return make_late_body(random)
+    lines = [reader; rand(random, Bool) ? [try_value] : String[]; giver; show_value; rand(random, Bool) ? ["later = $other", show_value] : String[]]
+    block = join(is_local ? ["local later"; lines] : lines, "\n")
+    return write_value_body("results = Any[]", replace(rand(random, LATE_SCOPES), r"^( *)B$"m => SubstitutionString(replace(escape_string(block), "\\n" => "\n\\1"))), "results")
+end
+
+const VALUE_FUNCTIONS = ["string", "string", "repr", "typeof", "isbits", "ismutable"]
+const TYPE_FUNCTIONS = ["nameof", "supertype", "isabstracttype", "isconcretetype", "isstructtype", "ismutabletype", "isbitstype"]
+const ASKED_TYPES = ["Int", "Any", "Number", "String", "Symbol", "Nothing", "Function", "Bool", "UInt8"]
+const JOINED_VALUES = ["1", "\"a b\"", ":c", "'d'", "2.5", "nothing", "(1, \"x\")", "[1, 2]", "Any[:a]", "Int", "1 => 2", "string", "true"]
+const VALUE_USES = ["map(change, items)", "[change(item) for item in items]", "map(item -> open_value(change)(item), items)", "[item |> change for item in items]", "join(map(string ∘ change, items), \" \")",
+                    "(writer = IOBuffer(); foreach(item -> print(writer, change(item)), items); String(take!(writer)))"]
+const JOINED_USES = ["change(items...)", "change(\"<\", items..., \">\")", "open_value(change)(items...)", "change(open_value(items)...)", "string(map(change, items)...)"]
+const PRINTED_USES = ["sprint(change, items[1])", "sprint(io -> change(io, items...))", "sprint(io -> change(io, \"<\", open_value(items)..., 1))", "sprint(io -> foreach(item -> change(io, item), items))"]
+
+"A function of the language as a value, which the compiler knows or not, and a call of `string`, `print` and `println` with a list."
+function make_function_body(random)
+    form = rand(random, 1:4)
+    draw_list(values) = string(rand(random, ["Any[", "["]), join(rand(random, values, rand(random, 1:4)), ", "), "]")
+    functions, items, uses = form == 1 ? (VALUE_FUNCTIONS, draw_list(JOINED_VALUES), VALUE_USES) : form == 2 ? (TYPE_FUNCTIONS, draw_list(ASKED_TYPES), VALUE_USES) :
+                             form == 3 ? (["string"], draw_list(JOINED_VALUES), JOINED_USES) : (["print", "println"], draw_list(JOINED_VALUES), PRINTED_USES)
+    change = rand(random, functions)
+    return write_value_body("items = $items", "change = $(rand(random, Bool) ? change : "open_value($change)")", rand(random, uses))
+end
+
+const ARRAY_TYPES = ["Vector{Int}", "Vector{Any}", "Vector{Float64}", "Vector{String}", "Vector{Union{Nothing,Int}}", "Vector"]
+const ARRAY_VALUES = [["[1, 2]"], ["Any[3, 4]"], ["[1.0, 2.5]"], ["Int[]"], ["Any[]"], ["1:3"], ["[\"a\"]"], ["Any[1, \"a\"]"], ["Union{Nothing,Int}[nothing, 1]"], ["view([1, 2, 3], 2:3)"], String[]]
+# Only some types take these values, or none.
+const OTHER_VALUES = [["nothing", "2"], ["missing", "1"], ["nothing", "0"], ["nothing", "(-1)"], ["7"], ["\"ab\""], ["[1]", "2"], [":a"], ["2", "nothing"]]
+const ARRAY_USES = ["made", "typeof(made)", "(push!(made, first(made)); made)", "append!(made, made)", "[made, made]", "length(made)", "join(map(typeof, made), \" \")"]
+
+"""
+A call of an array type such as `Vector{Int}(items)`, by its name or as a value that the compiler does not know. Behind the first line of a `MethodError`, stock Julia names the methods that it has.
+"""
+function make_vector_body(random)
+    type, is_open, use = rand(random, ARRAY_TYPES), rand(random, Bool), rand(random, ARRAY_USES)
+    values = rand(random, is_open ? [ARRAY_VALUES; OTHER_VALUES] : ARRAY_VALUES)
+    given = join(is_open ? ["open_value($value)" for value in values] : values, ", ")
+    forms = ["$type($given)", "open_value($type)($given)"]
+    length(values) == 1 && push!(forms, "map($type, [$given])[1]")
+    isempty(values) || push!(forms, "$type(($given,)...)")
+    lines = ["made = $(rand(random, forms))", "result = $use", "return string(typeof(result), \" \", repr(result))"]
+    return "try\n    $(join(lines, "\n    "))\ncatch exception\n    return String(first(split(sprint(showerror, exception), '\\n')))\nend"
+end
+
 const BODY_MAKERS = [make_parse_body, make_enumerate_body, make_zip_body, make_map_body, make_names_body, make_names_body, make_pattern_body, make_repeated_body, make_dictionary_body, make_set_body, make_context_body,
-                     make_product_body, make_pairs_body, make_sort_body, make_order_body]
+                     make_product_body, make_pairs_body, make_sort_body, make_order_body, make_late_body, make_function_body, make_vector_body]
 
 "The functions that stock Julia has only in the module `Base.Iterators`."
 const ITERATOR_FUNCTIONS = (functions = Module(:IteratorFunctions); Core.eval(functions, :(const product = Base.Iterators.product)); functions)

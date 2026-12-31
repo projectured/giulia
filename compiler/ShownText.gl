@@ -410,7 +410,7 @@ function find_slot_thing(bound::BoundProgram, slot::Int)
         return find_known_thing!(bound, get_shown_slot(bound.program.names, slot))
     end
     # A method of `Box{T}` belongs to the struct `Box`.
-    owner = find_known_thing!(bound, get_type_name(bound.program.names, name))
+    owner = find_known_thing!(bound, get_method_owner(bound.program.names, name))
     if owner != 0
         for index in load_members!(bound, owner)
             if load_thing!(bound, index).slot == slot
