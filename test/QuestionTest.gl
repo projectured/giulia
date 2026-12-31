@@ -4097,7 +4097,7 @@ function count_block_computations(count::Int, asks_before::Bool)::Int
     start = program.worker.last_mark
     if asks_before
         for index in 1:count
-            get_answer_of(program, ASK_LINE_CALLS, combine_texts(["take(Box", make_number_text(index), "{#1})"]))
+            get_answer_of(program, ASK_LINE_CALLS, combine_texts(["take(Box", make_number_text(index), ")"]))
         end
     end
     get_answer_of(program, ASK_CODE, "methods take(Any)")
