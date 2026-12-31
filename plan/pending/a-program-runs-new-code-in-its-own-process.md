@@ -560,7 +560,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     | `Base.current_task()` | this name with its module. `current_task()` works. |
     | `(x; count = count) -> x + count` | a default value with the name of its own argument. Giulia says that the argument needs another name. |
     | `[]` | a list without a type of its elements. This is a gap: `Any[]` works. |
-    | `x::T`, `Union{T,Nothing}[1]`, `T[point]` and `Family{Int}(3, 4)` with a given type | a given type in the text of a type. `T(3, 4)` with `T = Point{Int}` works since the merge of `types-and-invoke` (2026-12-31). |
+    | `Row((size = 2,))` with the given type `Row = @NamedTuple{size::Int}` | a call of a type of named tuples that only the run knows. It throws a `MissingFormError`, and Julia gives `(size = 2,)`. A given type works in the text of a type, as in `x::Row` (2026-12-31). |
     | `var"x y"(1)` | a name of this form as the function of a call |
     | `y = x > 3 ? x : return 0` | a `return` in the middle of a value. A `return` as a statement of the code, such as `x > 3 && return x`, ends the code and gives its value (2026-12-31). |
     | `f = ((count, x),) -> x`, then `count = "a"` | the names of an argument that is taken apart do not hide a given value, so its variable keeps its type in this text. |
