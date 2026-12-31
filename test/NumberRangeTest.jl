@@ -23,6 +23,12 @@ const RANGE_FUNCTIONS = """
     function get_byte_range(first_byte::UInt32, count::UInt32)
         return first_byte:(first_byte + count - UInt32(1))
     end
+    function name_places(count)::String
+        return string(typeof(1:count), typeof(UnitRange(1, count)), [place for place in 1:count])
+    end
+    function name_starts(start)::String
+        return string(typeof(start:2), [place for place in start:2])
+    end
     function convert_range(range)::UnitRange{UInt32}
         return convert(UnitRange{UInt32}, range)
     end
@@ -40,13 +46,13 @@ const RANGE_VALUES = [
     ["r = $T(2):$T(5)\nreturn string(r, first(r), last(r), step(r), Int(length(r)), isempty(r), r[2], r[end], $T(3) in r, 3 in r, 9 in r, 2.5 in r, eltype(r))" for T in NUMBER_TYPES];
     ["return string(show_loop($T(2):$T(5)), show_loop($T(3):$T(2)), collect($T(2):$T(5)), typeof($T(2):$T(5)), typeof(hide($T(2)):hide($T(5))), [x for x in $T(1):$T(3)], map(x -> x, $T(1):$T(3)))" for T in NUMBER_TYPES];
     ["return string(show_loop($largest - $T(1):$largest), show_loop($least:$least + $T(1)), $least:$least - $T(1), length($largest - $T(1):$largest), show_loop(hide($T(2):$T(5))))" for (T, least, largest) in NUMBER_ENDS];
-    ["r = $first(2):$last(5)\nreturn string(typeof(r), r, show_loop(r))" for (first, last) in zip([NUMBER_TYPES; "Int"], circshift([NUMBER_TYPES; "Int"], 3))];
-    ["r = $first(2):$last(5)\nreturn string(typeof(r), r, show_loop(r))" for (first, last) in (("UInt32", "Int"), ("Int", "UInt64"), ("Int", "UInt32"), ("Int8", "UInt8"), ("UInt32", "Int32"))];
+    ["r = $first(2):$last(5)\nreturn string(typeof(r), r, show_loop(r))" for (first, last) in zip(NUMBER_TYPES, circshift(NUMBER_TYPES, 3))];
+    ["r = $first(2):$last(5)\nreturn string(typeof(r), r, show_loop(r))" for (first, last) in [[(T, "Int") for T in NUMBER_TYPES[1:6]]; [("Int", T) for T in NUMBER_TYPES[1:6]]; ("Int8", "UInt8"); ("UInt32", "Int32")]];
     ["r = hide($T(2):$T(5))\nreturn string(r[2], first(r), last(r), r[2:3], isempty(r), $T(3) in r, 3 in r, r == 2:5, collect(r))" for T in NUMBER_TYPES];
     "return string(false:true, show_loop(false:true), typeof(false:true), length(false:true), show_loop(true:false), typeof(1:true), 1:true, typeof(true:0x02), (false:true)[2], true in false:true, show_loop(hide(false:true)))";
     "return string(length(Int8(-128):Int8(127)), (Int8(-128):Int8(127))[256], (Int8(-128):Int8(127))[200:256], length(Int32(-2147483648):Int32(2147483647)), length(u(0):0xffffffff))";
     "return string((0xfffffffffffffff0:0xffffffffffffffff)[3], (0xfffffffffffffff0:0xffffffffffffffff)[2:3])";
-    ["return string($call)" for call in ("-1:UInt64(1)", "UInt64(1):-1", "u(1):Int8(-1)", "Int8(-1):u(1)", "(u(2):u(5))[9]", "(u(2):u(5))[2:9]", "(u(0):u(5))[1:0]", "UnitRange{UInt32}(1, -1)", "convert_range(-1:3)")];
+    ["return string($call)" for call in ("Int8(-1):UInt64(1)", "UInt64(1):Int8(-1)", "u(1):Int8(-1)", "Int8(-1):u(1)", "(u(2):u(5))[9]", "(u(2):u(5))[2:9]", "(u(0):u(5))[1:0]", "UnitRange{UInt32}(1, -1)", "convert_range(-1:3)")];
     "return string((u(2):u(5))[2:3], (u(3):u(5))[1:0], (0x00:0x05)[3:2], (u(0):u(5))[2:1])";
     "return string(UnitRange{UInt32}(1, 3), UnitRange(u(1), 3), UnitRange(u(1), u(3)), typeof(UnitRange(u(1), 3)), UnitRange{UInt32}(1, 0))";
     "return string(convert_range(1:3), convert_range(u(1):u(2)), convert_range(eachindex([1, 2])), convert(UnitRange{Int}, u(1):u(2)))";
@@ -54,6 +60,7 @@ const RANGE_VALUES = [
     "return string(minimum(u(2):u(5)), maximum(u(2):u(5)), findfirst(x -> x == 3, u(2):u(5)), lastindex(u(2):u(5)))";
     "r = get_byte_range(u(3), u(2))\nreturn string(r, typeof(r), get_byte_range(u(3), u(0)), isempty(get_byte_range(u(3), u(0))))";
     "n = 0\nfor i in u(1):u(3)\nn += i\nend\nfor i in hide(u(1)):hide(u(3))\nn += i\nend\nfor i in 1:0x03\nn += i\nend\nreturn string(n)";
+    "return string(name_places(3), name_places(0x03), name_places(true), name_starts(0x01), name_starts(-1))";
     "return string('a' in u(2):u(5), \"a\" in u(2):u(5), hide(3) in u(2):u(5), hide(u(3)) in hide(1:4))"]
 
 const PLACE_CALLS = [

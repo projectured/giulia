@@ -103,7 +103,7 @@ function make_room!₇₀₉₆(index::KeyIndex)
         count = 2 * count
     end
     close_gaps!(index.hashes, index.hashes)
-    index.places = make_empty_places(count)
+    index.places = place_beside(index, make_empty_places(count))
     for number in 1:length(index.hashes)
         fill_place!(index.places, index.hashes[number], number)
     end
@@ -165,7 +165,7 @@ end
 
 function empty_index!₇₁₀₀(index::KeyIndex)
     empty!(index.hashes)
-    index.places = make_empty_places(8)
+    index.places = place_beside(index, make_empty_places(8))
     index.count = 0
     return nothing
 end
@@ -300,6 +300,11 @@ end
 
 function Set₇₁₀₇(items::Vector{T}) where {T}
     return Set{T}(items)
+end
+
+# The set of the parts of a tuple has the nearest type above them, as in Julia.
+function Set₇₁₀₇(parts::P)::Set where {P<:Union{NamedTuple,Tuple}}
+    return Set([part for part in parts])
 end
 
 function Set₇₁₀₇(items::U) where {T, U<:AbstractSet{T}}

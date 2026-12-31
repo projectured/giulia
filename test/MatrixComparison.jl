@@ -151,7 +151,8 @@ const MATRIX_PROGRAM = """
     end
     """
 
-const get_matrix_program = OncePerProcess{CompiledProgram}(() -> compile_program(MATRIX_LIBRARY * "\n" * MATRIX_PROGRAM))
+# An executable runs the calls: a matrix can have a type that no text names, and an instance makes no such type.
+const get_matrix_program = OncePerProcess{CompiledProgram}(() -> compile_program(MATRIX_LIBRARY * "\n" * MATRIX_PROGRAM; is_direct = true))
 const get_matrix_module = OncePerProcess{Module}(() -> define_in_julia(MATRIX_PROGRAM))
 
 "The five numbers of an index for a count of places: its form, and the numbers for it. Most places are there."

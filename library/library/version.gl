@@ -2,14 +2,14 @@
 
 # A version `major.minor.patch`. The parts in `prerelease` name a version before the release, as in `1.7.0-rc1`, and the parts in `build` name one build of a version, as in
 # `1.7.0+win64`. One empty part in `prerelease` is the text `1.7.0-`, the first of all versions 1.7.0, and one empty part in `build` is the text `1.7.0+`, the last one.
-struct VersionNumber₂₀₉₄₀
-    major₂₀₉₅₁::UInt32
-    minor₂₀₉₅₂::UInt32
-    patch₂₀₉₅₃::UInt32
-    prerelease₂₀₉₅₄::Tuple{Vararg{Union{String,UInt64}}}
-    build₂₀₉₅₅::Tuple{Vararg{Union{String,UInt64}}}
+struct VersionNumber₂₀₉₈₃
+    major₂₀₉₉₄::UInt32
+    minor₂₀₉₉₅::UInt32
+    patch₂₀₉₉₆::UInt32
+    prerelease₂₀₉₉₇::Tuple{Vararg{Union{String,UInt64}}}
+    build₂₀₉₉₈::Tuple{Vararg{Union{String,UInt64}}}
 
-    function VersionNumber₂₀₉₄₀(major::UInt32, minor::UInt32, patch::UInt32,
+    function VersionNumber₂₀₉₈₃(major::UInt32, minor::UInt32, patch::UInt32,
                                 prerelease::Tuple{Vararg{Union{String,UInt64}}},
                                 build::Tuple{Vararg{Union{String,UInt64}}})
         for part in prerelease
@@ -29,7 +29,7 @@ struct VersionNumber₂₀₉₄₀
 end
 
 # The numbers and the parts of a version, each with any type of whole numbers or of texts.
-function VersionNumber₂₀₉₄₀(major::A, minor::B = 0, patch::C = 0,
+function VersionNumber₂₀₉₈₃(major::A, minor::B = 0, patch::C = 0,
                             prerelease::Tuple{Vararg{Union{AbstractString,Integer}}} = (),
                             build::Tuple{Vararg{Union{AbstractString,Integer}}} = ())::VersionNumber where {A<:Integer,
         B<:Integer, C<:Integer}
@@ -37,11 +37,11 @@ function VersionNumber₂₀₉₄₀(major::A, minor::B = 0, patch::C = 0,
                          convert_version_parts(prerelease), convert_version_parts(build))
 end
 
-function VersionNumber₂₀₉₄₀(version::VersionNumber)::VersionNumber
+function VersionNumber₂₀₉₈₃(version::VersionNumber)::VersionNumber
     return version
 end
 
-function VersionNumber₂₀₉₄₀(text::S)::VersionNumber where {S<:AbstractString}
+function VersionNumber₂₀₉₈₃(text::S)::VersionNumber where {S<:AbstractString}
     version = read_version(String(text))
     if version === nothing
         throw(ArgumentError(string("invalid version string: ", text)))
@@ -49,12 +49,12 @@ function VersionNumber₂₀₉₄₀(text::S)::VersionNumber where {S<:Abstract
     return version
 end
 
-function VersionNumber₂₀₉₄₀(parts::Tuple)::VersionNumber
+function VersionNumber₂₀₉₈₃(parts::Tuple)::VersionNumber
     return VersionNumber(parts...)
 end
 
 # The parts of a version in the types of its fields.
-function convert_version_parts₂₀₉₄₁(parts::Tuple)::Tuple{Vararg{Union{String,UInt64}}}
+function convert_version_parts₂₀₉₈₄(parts::Tuple)::Tuple{Vararg{Union{String,UInt64}}}
     converted = Union{String,UInt64}[]
     for part in parts
         if part isa Integer
@@ -67,13 +67,13 @@ function convert_version_parts₂₀₉₄₁(parts::Tuple)::Tuple{Vararg{Union{
 end
 
 # Whether a character can make a part of a version a name. The pattern of Julia takes small and large letters as equal, so it also takes `ſ` as an `s` and the sign of Kelvin as a `k`.
-function is_version_letter₂₀₉₄₂(character::Char)::Bool
+function is_version_letter₂₀₉₈₅(character::Char)::Bool
     return 'a' <= character <= 'z' || 'A' <= character <= 'Z' || character == '-' ||
            character == '\u17f' || character == '\u212a'
 end
 
 # Whether a text can be a part of a version as a name: it is empty, or it has letters and digits, and at least one letter. A new line can end it, as in the pattern of Julia.
-function is_version_name₂₀₉₄₃(text::String)::Bool
+function is_version_name₂₀₉₈₆(text::String)::Bool
     has_letter = false
     line = remove_line_end(text)
     for character in line
@@ -87,7 +87,7 @@ function is_version_name₂₀₉₄₃(text::String)::Bool
 end
 
 # A text without one new line at its end.
-function remove_line_end₂₀₉₄₄(text::String)::String
+function remove_line_end₂₀₉₈₇(text::String)::String
     if endswith(text, "\n")
         return text[1:prevind(text, ncodeunits(text))]
     end
@@ -95,7 +95,7 @@ function remove_line_end₂₀₉₄₄(text::String)::String
 end
 
 # The version in a text, or `nothing` when the text has another form. The numbers come first, then the parts before the release with or without a `-`, and then the parts of a build behind a `+`.
-function read_version₂₀₉₄₅(text::String)::Union{Nothing,VersionNumber}
+function read_version₂₀₉₈₈(text::String)::Union{Nothing,VersionNumber}
     if text == "∞"
         return typemax(VersionNumber)
     end
@@ -131,7 +131,7 @@ function read_version₂₀₉₄₅(text::String)::Union{Nothing,VersionNumber}
 end
 
 # The last place of the digits that start at a place, or the place before it when no digit stands there.
-function find_last_digit₂₀₉₄₆(text::String, start::Int)::Int
+function find_last_digit₂₀₉₈₉(text::String, start::Int)::Int
     stop = start - 1
     while stop < ncodeunits(text) && isdigit(Char(codeunit(text, stop + 1)))
         stop += 1
@@ -140,7 +140,7 @@ function find_last_digit₂₀₉₄₆(text::String, start::Int)::Int
 end
 
 # Whether a text has at least one letter or digit before each `.` and behind the last one, and no other sign.
-function has_version_parts₂₀₉₄₇(text::String)::Bool
+function has_version_parts₂₀₉₉₀(text::String)::Bool
     for part in split(text, '.')
         if part == ""
             return false
@@ -155,7 +155,7 @@ function has_version_parts₂₀₉₄₇(text::String)::Bool
 end
 
 # The parts of a text between its points: a number for a part that has only digits, or a name.
-function read_version_parts₂₀₉₄₈(text::String)::Tuple{Vararg{Union{String,UInt64}}}
+function read_version_parts₂₀₉₉₁(text::String)::Tuple{Vararg{Union{String,UInt64}}}
     parts = Union{String,UInt64}[]
     for part in split(text, '.')
         name = String(part)
@@ -197,24 +197,24 @@ function typemin₇₁₉₁(::Type{VersionNumber})::VersionNumber
 end
 
 # The order of two parts: -1, 0 or 1. An empty name comes first, then the numbers, and then the other names.
-function compare_version_parts₂₀₉₄₉(a::UInt64, b::UInt64)::Int
+function compare_version_parts₂₀₉₉₂(a::UInt64, b::UInt64)::Int
     return cmp(a, b)
 end
 
-function compare_version_parts₂₀₉₄₉(a::UInt64, b::String)::Int
+function compare_version_parts₂₀₉₉₂(a::UInt64, b::String)::Int
     return b == "" ? 1 : -1
 end
 
-function compare_version_parts₂₀₉₄₉(a::String, b::UInt64)::Int
+function compare_version_parts₂₀₉₉₂(a::String, b::UInt64)::Int
     return a == "" ? -1 : 1
 end
 
-function compare_version_parts₂₀₉₄₉(a::String, b::String)::Int
+function compare_version_parts₂₀₉₉₂(a::String, b::String)::Int
     return cmp(a, b)
 end
 
 # The order of two lists of parts. Behind equal parts, the shorter list comes first.
-function compare_version_parts₂₀₉₄₉(a::Tuple, b::Tuple)::Int
+function compare_version_parts₂₀₉₉₂(a::Tuple, b::Tuple)::Int
     for index in 1:min(length(a), length(b))
         order = compare_version_parts(a[index], b[index])
         if order != 0
@@ -251,7 +251,7 @@ function Base.isless(a::VersionNumber, b::VersionNumber)::Bool
 end
 
 # Whether a version is the last one of its numbers, as `1.7.0+`.
-function is_last_build₂₀₉₅₀(version::VersionNumber)::Bool
+function is_last_build₂₀₉₉₃(version::VersionNumber)::Bool
     return length(version.build) == 1 && version.build[1] == ""
 end
 

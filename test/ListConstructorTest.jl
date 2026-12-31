@@ -94,6 +94,8 @@ const CONSTRUCTOR_METHODS = """
     """
 
 const CONSTRUCTOR_CALLS = [
+    # The constructor of the struct is a method for each `Frame{A,B}`, so `Frame{Int,String}(items...)` wins for two values too.
+    "Frame{Int,String}(1, \"a\")", "Frame{Int,String}(hide(1), hide(\"a\"))", "Frame{Int,String}(1, 2)", "fill_frame(1, \"a\")", "fill_frame(hide(1), hide(2))",
     "Frame{Int,String}(1).second", "Frame{Int,String}(\"a\").first", "Frame{Int,String}()", "Frame{Int,String}(1, 2, 3)", "Frame{Int,String}(hide(1)).second",
     "Frame{Int,String}(1, hide(2)).second", "Frame{Int,Int}(1, 2).second", "Frame{Int,String}([3]...).second", "Frame{Int,String}((hide(1), 2)...).second",
     "fill_frame(1).second", "fill_frame(hide(1)).second", "fill_frame(1, 2, 3)", "fill_frame()", "Shelf{Int}().cells", "Shelf{Int}(1).cells", "Shelf{Int}(1, 2, 3).cells",
@@ -112,11 +114,7 @@ const CONSTRUCTOR_CALLS = [
     @test find_call_differences(CONSTRUCTORS_START * CONSTRUCTOR_METHODS, show_calls(CONSTRUCTOR_CALLS)) == []
 end
 
-# Julia takes `Frame{Int,String}(items...)` for two values, because the constructor of the struct is a method for each `Frame{A,B}`. The language does not know this rule.
-const NO_WINNER = "and none of them accepts fewer types"
 const CONSTRUCTOR_ERRORS = [
-    "Frame{Int,String}(1, \"a\")" => "the call Frame{Int,String}(Int, String) fits Frame{Int,String}(Vararg{Any}) and Frame{Int,String}(Int, String), $NO_WINNER; write a method for " *
-                                     "Frame{Int,String}(Int, String), or make one of them narrower",
     "Count{Int}(\"a\")" => "there is no Count{Int}(String); Count{Int} exists as Count{Int}(Vararg{Int})",
     "Count{String}(1)" => "there is no Count{String}(Int); Count{String} exists as Count{Int}(Vararg{Int})",
     "Shelf{Int}([1, 2]...)" => "the call of Shelf{#1}(Vararg{Any}) with a list whose count only the run knows is not in the language yet: the method has a type parameter or an argument for " *
@@ -124,9 +122,6 @@ const CONSTRUCTOR_ERRORS = [
 
 @testset "the errors of a call of a constructor with types in braces" begin
     @test [body => found for (body, expected) in CONSTRUCTOR_ERRORS for found in [find_body_errors(body, CONSTRUCTOR_METHODS)] if found != [expected]] == []
-    # The same limit for a call whose types only the run knows.
-    @test only(find_stops(CONSTRUCTOR_METHODS, ["Frame{Int,String}(hide(1), hide(\"a\"))"])) == NO_WINNER_FACT * "the call Frame{Int,String}(Any, Any) fits Frame{Int,String}(Int, String) and " *
-          "Frame{Int,String}(Vararg{Any}) with the types of its values, $NO_WINNER"
 end
 
 # `Crate` has only the constructor of the struct. `Shelf` and `Tray` also have methods for some types, and `Sack` has one for each type.

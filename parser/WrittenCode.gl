@@ -16,7 +16,7 @@ end
 # The code of a text as it was written: always a `Code` with the head `:toplevel`, whose parts are the expressions, the statements, the definitions and the comments of the text. It is the
 # tree of `Meta.parseall` of Julia with these differences:
 # - It has no numbers of lines, a symbol such as `:size` is a `Code` with the head `:quote`, and the name of a macro is a symbol, also in the `@doc` of a text above a definition and in the
-#   `@cmd` of a command.
+#   `@cmd` of a command. A pattern such as `r"a+"i` is the call of `@r_str`, and the text of a change such as `s"\1"` that of `@s_str`.
 # - A comment is a part of the list of statements around it: `Code(:comment, Any[" a comment", :line])`, or with `:behind` when code stands before it in its line. `#= … =#` has the head
 #   `:long_comment`. A comment between two parts of a statement stands before this statement.
 # - A statement that is not in the language is `Code(:error, Any[text, line, message])`, with its letters, and with the line of the error in the text.
@@ -568,7 +568,7 @@ function make_unmarked_code(maker::WrittenMaker, node::Node)::Any
         return make_subtype_code(maker, node)
     elseif kind == NODE_CALL && length(node.children) == 2
         return make_operation_code(maker, node)
-    elseif is_update(node)
+    elseif is_update(node) && !is_atomic(node)
         return make_update_code(maker, node)
     elseif kind == NODE_BREAK
         return make_code("break", Any[])
@@ -867,6 +867,19 @@ function make_joined_code(maker::WrittenMaker, node::Node)
         end
     end
     return make_code("string", values)
+end
+
+# Whether the text has the order of an atomic use. The node of an order that is not in the text has no place.
+function has_written_order(maker::WrittenMaker, order::Node)
+    return order.first != 0
+end
+
+# `@spawn`, or `Threads.@spawn`.
+function make_spawn_name(maker::WrittenMaker, node::Node)::Any
+    if get_byte(get_code_text(maker), node.first) == 64
+        return Symbol("@spawn")
+    end
+    return make_member_code("Threads", "@spawn")
 end
 
 # The block of a closure or of a method in the form of Julia, whose tree has no `return` that the text does not have.

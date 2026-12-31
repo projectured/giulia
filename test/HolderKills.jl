@@ -24,6 +24,7 @@ const KILL_CASES = [
     "copy" => HOLDER,             # the holder makes the copy for an edit
     "edit" => REQUEST_COPY,       # the copy does the edit
     "next" => NEXT_HOLDER,        # the holder that the copy of an edit makes
+    "test" => NEXT_HOLDER,        # the holder that the copy for `test` makes after the plan of its test
     "branch" => REQUEST_COPY,     # the copy makes a branch
     "first" => NEXT_HOLDER,       # the holder of the new branch that this copy makes
     "start" => SERVER_COPY]       # the holder that the server makes, for a `show`
@@ -51,12 +52,13 @@ end
 
 """
 The example with two functions that give `mark`, so that a part of an edit shows. With more functions, the answer of `show` is larger than what a connection
-holds.
+holds. With `has_large_test`, a test reaches all these functions.
 """
-function make_marked_program(mark, function_count)
+function make_marked_program(mark, function_count; has_large_test = false)
     return EXAMPLE * "function first_mark()\n    return $mark\nend\n\nfunction second_mark()\n    return $mark\nend\n\n" *
            "function test_marks()\n    return first_mark() == second_mark()\nend\n" *
-           join("function work_$index(x::Int)\n    return x + $index\nend\n" for index in 1:function_count)
+           join("function work_$index(x::Int)\n    return x + $index\nend\n" for index in 1:function_count) *
+           (has_large_test ? "function test_work()\n    sum = 0\n$(join("    sum = sum + work_$index(0)\n" for index in 1:function_count))    return sum > 0\nend\n" : "")
 end
 
 """
@@ -154,27 +156,31 @@ call. Return how many processes got the signal, how many agents got which answer
 """
 function check_kills(case; first_call = 1, step = 1, partner = NO_PARTNER)
     target, is_edit, is_slow, is_branch = Dict(KILL_CASES)[case], case in ("copy", "edit", "next"), case in ("slow", "rest"), case in ("branch", "first")
-    function_count = is_slow ? 5000 : 40
+    # The plan of a test needs enough answers of the compiler for a next holder.
+    function_count = is_slow ? 5000 : case == "test" ? 1000 : 40
     counts, differences = Dict{String,Int}(), String[]
     mktempdir() do folder
         server = start_kill_server(folder)
         try
-            describe_answer(read_answer_bytes(server, "set", "main", "--from", "1"; input = make_marked_program(0, function_count))) == "a good answer" ||
+            describe_answer(read_answer_bytes(server, "set", "main", "--from", "1"; input = make_marked_program(0, function_count; has_large_test = case == "test"))) == "a good answer" ||
                 error("the store does not take the program")
             file_count, answer_size = wait_for_holder(server), length(read_answer_bytes(server, "show", "main"))
             program = read_marked_program(server)
             for (mark, call) in enumerate(Iterators.countfrom(first_call, step))
                 report(text) = push!(differences, "$case, $partner, call $call (system call $(server.orders[Int(KILLED_CALL)])): $text")
-                case == "start" && end_holders(server)
+                case in ("start", "test") && end_holders(server)
+                # A holder that read its program from the store has none of the answers of the plan.
+                case == "test" && (read_answer_bytes(server, "list", "main", "work_1"), wait_until_quiet(server, file_count))
                 order_kill!(server, target, call, partner)
                 bytes = is_edit ? read_answer_bytes(server, "set", "main", "--from", string(program.number); input = make_marked_program(mark, function_count)) :
                         is_branch ? read_answer_bytes(server, "branch", "side", "main") :
                         case == "list" ? read_answer_bytes(server, "list", "main", "work_1") :
                         case == "save" ? read_answer_bytes(server, "save", "main", joinpath(folder, "files")) :
+                        case == "test" ? read_answer_bytes(server, "test", "main", "test_work", "--again") :
                         read_answer_bytes(server, "show", "main"; pause = is_slow ? 0.15 : 0.0)
                 # The next requests make processes too, so the count is that of now.
                 server.orders[Int(SECOND)] == 0 || report("two processes did the request")
-                case in ("next", "first") && sleep(0.03)
+                case in ("next", "first", "test") && sleep(0.03)
                 is_killed, answer = end_kill_order!(server, target), describe_answer(bytes)
                 counts[answer] = get(counts, answer, 0) + 1
                 # The server does not wait for an agent, so an agent that takes no bytes can not get the fault.
@@ -214,7 +220,8 @@ function wait_for_holder(server)
     file_count, equal_looks = 0, 0
     while equal_looks < 10
         names = [process.name for process in list_server_processes(server) if process.state != 'Z']
-        is_ready = count(==("holder"), names) == 1 && !("request" in names)
+        # The process of a request that no holder answers has the name `giulia`, as the keeper of the store has it.
+        is_ready = sort(names) == ["giulia", "holder"]
         before, file_count = file_count, count_server_files(server)
         equal_looks = is_ready && file_count == before ? equal_looks + 1 : 0
         sleep(0.02)

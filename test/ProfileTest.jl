@@ -259,6 +259,21 @@ const MEMORY_PROGRAM = """
         second = @async return run_rounds(400)
         return fetch(first)::Int + fetch(second)::Int
     end
+    function run_arenas(count::Int)
+        size = 0
+        for round in 1:count
+            text = run_in_arena(() -> make_line(1000))
+            pages = run_in_arena(() -> make_line(40000))
+            size = size + ncodeunits(text) + ncodeunits(pages)
+        end
+        return size
+    end
+    function test_few_arenas()
+        return run_arenas(3) == 123000
+    end
+    function test_many_arenas()
+        return run_arenas(300) == 12300000
+    end
     """
 
 @testset "the calls of a sample, the profile of a function" begin
@@ -353,6 +368,17 @@ const MEMORY_PROGRAM = """
                 @test 1000 <= only(read_numbers(many, "samples")) < 3000
                 @test maximum(abs.(read_numbers(few, "own") .- read_numbers(many, "own"))) <= 3
                 @test contains(profile_memory("test_no_value"), "\"samples\": 0, \"taken_bytes\": 0, \"unknown\": 0, \"methods\": [], \"calls\": []}")
+            end
+            @testset "a profile of the memory counts the values of the arenas, and the copies of their results" begin
+                few, many = profile_memory("test_few_arenas"), profile_memory("test_many_arenas")
+                for answer in (few, many)
+                    @test only(read_numbers(answer, "unknown")) == 0
+                    @test contains(answer, "\"methods\": [{\"method\": \"make_line(Int)\", \"own\": ")
+                end
+                bytes = only(read_numbers(few, "taken_bytes"))
+                @test bytes > 3 * 41000
+                @test only(read_numbers(many, "taken_bytes")) == bytes * 100
+                @test maximum(abs.(read_numbers(few, "own") .- read_numbers(many, "own"))) <= 3
             end
             @testset "a profile of the memory has the values of a run with another end, and of each task" begin
                 answer = profile_memory("run_fault")

@@ -69,7 +69,8 @@ The sessions "Giulia projectured" and "Giulia converter 2" sent these rows on 20
 
 ## `applicable`, `hasmethod` and `which` of a function value
 
-Status on 2026-12-31: **a design, nothing is built.** The coordinator ordered the three functions for the conversion of the editor. The work starts when `new-code-land` is on `main`. It needs a new seed.
+Status on 2026-12-31: **written, and its tests are green, on the local branch `questions-green-2`** (17157afa6), for the fourth join of the branches of the language. The coordinator ordered the three functions for the conversion of the editor. It needs a new seed.
+[Decision 361](../../documentation/design/architecture-decisions.md#361-a-question-about-the-methods-of-a-function-takes-each-function-that-is-a-value) says how it works.
 
 - **The problem.** `hasmethod(f, Tuple{T...})` works only when the text names `f`, and it gives only `true` or `false`. Five texts of the editor need more:
 
@@ -80,19 +81,20 @@ Status on 2026-12-31: **a design, nothing is built.** The coordinator ordered th
   | `which(make_insertion_document, Tuple{Type{T}}).sig != (Tuple{typeof(make_insertion_document), Type{T}} where {T})` | the same with a `where` |
   | `hasmethod(T, Tuple{}, names)` in `make_pred_document` | `T` is a type that only the run knows, and `names` are the names of keywords |
 
-- **One question answers all of them:** which method does a function value select for a list of types? `applicable` and `hasmethod` ask whether there is one, and `which` gives it. So the compiler gets one function, and the library writes the three on top of it.
-- **The block `asks f`.** The number of this slot stands in the first word of the description of a function, a closure or a type, where the description of a type has the number of `calls Label` today. The block has, for each number of arguments, the
-  slot `has f(Any, …)` that `hasmethod` has already, and for each method of it the signature and the names of its keywords. The run process selects a row as `hasmethod` does, and the entry of the row is the number of the method.
-- **The block enters a program only with a question.** A code that asks a function value names a fourth mark, `asks of functions`, beside the three marks of the calls of types. So a program without such a question keeps its size.
-- **A signature is a value.** `Tuple{typeof(f), Any, Group}` and the form with a `where` get a type name of their own, whose text is the signature with numbers for its type parameters. Then two equal signatures have one description, and `==` compares two
-  addresses. `Type{Label}` in a signature needs no description, because the text of the signature has it ([decision 227](../../documentation/design/architecture-decisions.md#227-a-type-in-the-text-of-a-call-has-the-type-typelabel-and-only-a-function-with-such-a-method-selects-by-a-type-in-the-run)).
-- **`which` gives a `Method`,** a struct of the library with the field `sig`. The library uses the name `which` for `Sys.which`, so that one needs another name first. Two values of the same method are `===`.
+- **The block `asks typeof(f)`** has an entry for each count of values that a method of `f` takes, and each entry names the slot `has f(Any, …)` that `hasmethod` has already. Its number stands behind the list of the calls in the description of
+  a function, of a closure and of a struct with a call. The constructors of a type have the block `asks type Label`, and its number stands in the block `calls Label`.
+- **The block enters a program only with a question.** A code that asks a function value names a fourth mark, `calls of questions`, beside the three marks of the calls of types. So a program without such a question keeps its size.
+- **A signature is a value.** `Tuple{typeof(make),Type{Label}}` is a type of its own that stands only as a value. A type parameter at one place gives the same type as its limit: `Tuple{typeof(make),Type}` for `make(::Type{T}) where {T}`.
+- **A `where` stands behind a type** when each type parameter stands one time and directly in the braces: `Tuple{typeof(make),Type{T}} where {T}` is `Tuple{typeof(make),Type}`, and `Vector{T} where {T<:Item}` is `Vector{<:Item}`.
+  The third row of the table needs it. A parameter at two places, or deeper in the braces, is an error.
+- **`which` gives a `Method`,** a struct of the library with the field `sig`, which can not change. So two values of the same method are `===`. `Sys.which(name)` is the method `Base.which(name)` of the same function.
 - **`applicable` asks with the values and `hasmethod` with the types,** as in Julia: a value `Label` counts as `Type{Label}` in `applicable`, and `typeof(Label)` is `DataType` in `hasmethod`.
 - **`hasmethod(f, types, names)`** gives `true` when the method that wins has each name as a keyword or has `keywords...`, as in Julia.
-- **`typeintersect(a, b)`** with two types that only the run knows comes after these three. The walk over the types below a type needs it, in `_compute_subtypes`. `typeintersect(Vector, AbstractVector{Int})` is `Vector{Int}`, and
-  `typeintersect(Int, String)` is `Union{}`. A case whose exact answer is hard, such as two types with open type parameters, ends the run with a message. It never gives a wider type.
-- **The steps:** first a signature as a value, then the question with `applicable` and `hasmethod`, then `which`, then the names of the keywords. *Done when* random methods and questions give the answers of stock Julia, for each of the four kinds of
-  function values.
+- **What stays open:**
+  - A `which` of a type, of a method of the language itself, of a method with a `Val{:dark}`, and of one with a type parameter at two places.
+  - `applicable(getindex, document, position)`: `getindex` is no value in the language.
+  - `typeintersect(a, b)`. Both functions of the editor that call it need other things first: `_is_part_taken` needs `methods(f)`, and `_compute_subtypes` needs the names of all modules. So no work on it starts before these.
+- *Done when* random methods and questions give the answers of stock Julia, for each of the four kinds of function values, in a server and in an executable.
 
 ## `range` and `Fix1`
 
@@ -289,7 +291,7 @@ On the local branch `own-iterators` above `escape-keywords`, for a program with 
   executable with `sort` has 405 KB in place of 551 KB.
 - [x] **The comparison with stock Julia:** 801 calls with known and with open values, also of a number and of `nothing`, which no loop or no fold takes. The differences are in the list below.
 
-**What is not there:** A program can not write a method of `eltype` or of `Base.IteratorSize`. `foldr` takes a list or a tuple. A rule without items throws an `ArgumentError` in
+**What is not there:** `foldr` takes a list or a tuple. A rule without items throws an `ArgumentError` in
 `reduce(+, rule)`, `foldl(*, rule)` and `sum(abs, rule)`. The items of a dictionary have the order in which the program added them, so `foldl(-, keys(entries))` can differ from Julia.
 
 **A call with a known wrong type is no error of the edit any more,** because each of these functions has a method for any value. The exact code of the call decides: `sum(person)` of a struct without `iterate`,
@@ -322,7 +324,9 @@ The converted packages and the tests of Giulia call these functions.
 - [x] **`nextfloat`** and **`prevfloat`** of a `Float64` and of a `Float32`, also with a count of steps.
 - [x] **`circshift`** of each list, and **`isdisjoint`** of two collections.
 - [x] **`signed`** of a number and of a type, and **`isprimitivetype`**, which is a question that the library can answer with two others.
-- [ ] **`Iterators.product`** waits for the matrices, because `collect(Iterators.product(a, b))` and `[f(x, y) for (x, y) in Iterators.product(a, b)]` are matrices in Julia. A plain list there would be a wrong value without an error.
+- [x] **`Iterators.product`** as a value with a loop, on the local branch `forms-next` since 2026-12-31: the loop, `length`, `size`, `first`, `last`, `eltype` and an array from a rule with an `if`, in the order of Julia.
+- [ ] **The matrices of `product`.** `collect(product(a, b))` is a matrix in Julia, and an `ArgumentError` here. `[f(x, y) for (x, y) in product(a, b)]` is a matrix in Julia too, and a plain list here, which is a wrong value without an error.
+  Both wait for the matrices of the library. The second one also needs a rule of the compiler, because an array from a rule asks a collection nothing about its dimensions.
 - [x] **The comparison with stock Julia:** [NumberFunctionTest.jl](../../test/NumberFunctionTest.jl) runs 184 small programs with known and with open values: numbers at the limits of each type, wrong bases, `NaN`, `-0.0` and `Inf`, counts below 0 and
   at the limits of an `Int`, and pairs of collections. The random comparison `library` has `nextfloat` too. [StreamTest.jl](../../test/StreamTest.jl) has `mktemp` with a function that throws, with a folder that does not exist, and in a test.
 

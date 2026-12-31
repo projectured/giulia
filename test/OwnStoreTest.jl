@@ -148,3 +148,147 @@ const MISSING_BUILD = "does not have the build of this program any more, so buil
         end
     end
 end
+
+"The program above, whose start also calls a function that the run selects. `count_shapes` calls it too, and it opens no store."
+const CHANGING_PROGRAM = OWN_STORE_PROGRAM * """
+
+    abstract type Shape end
+
+    struct Dot <: Shape
+        size::Int
+    end
+
+    struct Line <: Shape
+        size::Int
+    end
+
+    function measure(dot::Dot)::Int
+        return dot.size + 1
+    end
+
+    function measure(line::Line)::Int
+        return 2 * line.size
+    end
+
+    function make_shape(size::Int)::Shape
+        if size > 3
+            return Line(size)
+        end
+        return Dot(size)
+    end
+
+    function count_shapes()::Int
+        return measure(make_shape(2)) + measure(make_shape(5))
+    end
+
+    function make_adder(size::Int)
+        return number::Int -> number + size
+    end
+
+    function add_twice(size::Int)::Int
+        add = make_adder(size)
+        return add(add(1))
+    end
+
+    function look_at_shapes()::Int
+        look()
+        return count_shapes() + add_twice(3)
+    end
+    """
+
+"The rows of `build_readers`: what was read, and by whom."
+list_build_readers(folder) = Set(Tuple.(run_store_query(folder, "SELECT question, reader FROM build_readers")))
+
+const ASK_CLOSURE = 35
+const ASK_LAYOUT = 10
+
+"""
+Which closures the codes of the last build hold, as rows of `build_readers`. A kept build has the size of each of its lists before the list: the second one has five numbers for each function, with
+the number of its code in the second place, and the third one has the names of the slots.
+"""
+function list_held_closures(folder)
+    lists = Int.(reinterpret(Int32, Vector{UInt8}(only(only(run_store_query(folder, "SELECT lists FROM kept_builds ORDER BY rowid DESC LIMIT 1"))))))
+    entries = 5 + lists[4]
+    slots = entries + lists[entries] + 1
+    text(number) = only(only(run_store_query(folder, "SELECT text FROM texts WHERE number = ?", number)))
+    pairs = Set{Tuple{Int,Int}}()
+    for index in 1:lists[slots]
+        slot = lists[slots+index]
+        head = first(split(text(lists[entries+5(index-1)+2]), "; the description of"; limit = 2))
+        for found in eachmatch(r"\d+:(?:[a-z]+ )?(Closure \{\d+, [^{}]*\})", first(split(head, "\ndefine "; limit = 2)))
+            closure = only(only(run_store_query(folder, "SELECT number FROM texts WHERE text = ?", String(found[1]))))
+            push!(pairs, (KIND_ROOM * closure + ASK_CLOSURE, KIND_ROOM * slot + (startswith(text(slot), "select ") ? 40 : 14)))
+        end
+    end
+    return pairs
+end
+
+"What the answers without a state read, as `list_build_readers`, without versions of the compiler and settings, which no edit changes."
+function list_unstated_reads(folder)
+    rows = run_store_query(folder, "SELECT question, reads FROM records WHERE number NOT IN (SELECT record FROM states UNION SELECT 0 - record FROM states)")
+    pairs = Set{Tuple{Int,Int}}()
+    for (reader, reads) in rows, read in reinterpret(Int32, Vector{UInt8}(reads))[1:2:end]
+        read % KIND_ROOM in (3, 4, 8) || push!(pairs, (Int(read), reader))
+    end
+    return pairs
+end
+
+@testset "the store knows what the code of a program with an own store read" begin
+    mktempdir() do folder
+        store, path, other = joinpath(folder, "store"), joinpath(folder, "look"), joinpath(folder, "count")
+        mkdir(store)
+        with_new_server(store) do send
+            send_all(commands...; options...) = ((code, answer) = send(commands...; options...); code == 0 || println(answer); code == 0)
+            has_readers() = only.(run_store_query(store, "SELECT has_readers FROM builds ORDER BY number"))
+            count_direct(table, column) = only(only(run_store_query(store, "SELECT COUNT(DISTINCT $column) FROM $table WHERE $column % $KIND_ROOM = 40")))
+            edit = "function measure(dot::Dot)::Int\n    return dot.size + 100\nend\n"
+            @test send_all("set", "main"; input = CHANGING_PROGRAM)
+
+            @testset "the build of another program writes no row" begin
+                @test send_all("build", "main", "count_shapes()", other) && count_direct("records", "question") > 0
+                @test isempty(list_build_readers(store)) && isempty(has_readers())
+            end
+
+            @testset "a build has the rows of each answer, also of one that the other build made" begin
+                @test send_all("build", "main", "look_at_shapes()", path) && has_readers() == [1]
+                rows = list_build_readers(store)
+                held = list_held_closures(store)
+                # The code of the closure, `add_twice`, which has a copy of `make_adder`, and `look_at_shapes`, which has a copy of `add_twice`.
+                @test length(held) == 3 && length(unique(first.(collect(held)))) == 1
+                @test count_direct("records", "question") == count_direct("build_readers", "reader") && rows == union(list_unstated_reads(store), held)
+                @test count_direct("readers", "reader") == 0
+                run_store_query(store, "DELETE FROM build_readers")
+                run_store_query(store, "DELETE FROM kept_builds")
+                @test send_all("build", "main", "look_at_shapes()", path) && list_build_readers(store) == rows
+            end
+
+            @testset "an edit in the server and a second build change only what they need" begin
+                rows = list_build_readers(store)
+                @test send_all("build", "main", "look_at_shapes()", path) && list_build_readers(store) == rows && has_readers() == [1]
+                @test send_all("set", "main"; input = edit) && list_build_readers(store) == rows
+            end
+
+            @testset "`collect` keeps the answers and the rows of the last build of each file" begin
+                # The code of the selection holds a copy of the small method, so the edit gives it a second record.
+                count_versions() = only(only(run_store_query(store, "SELECT MAX(count) FROM (SELECT COUNT(*) AS count FROM records WHERE question % $KIND_ROOM = 40 GROUP BY question)")))
+                rows = list_build_readers(store)
+                @test send_all("collect")
+                kept = list_build_readers(store)
+                @test issubset(kept, rows) && issubset(list_unstated_reads(store), kept) && count_versions() == 1
+                # The build also asks for the names of the fields of each type, for new code. No code reads these layouts, so an edit needs neither them nor an answer that only they read.
+                gone = collect(setdiff(rows, kept))
+                @test all(((read, reader),) -> reader % KIND_ROOM == ASK_LAYOUT || reader in first.(gone), gone) && isdisjoint(last.(gone), first.(collect(kept)))
+                @test send_all("build", "main", "look_at_shapes()", path) && has_readers() == [1, 1] && count_versions() == 2
+                @test issubset(list_unstated_reads(store), list_build_readers(store))
+                @test send_all("collect") && has_readers() == [1] && count_versions() == 1
+                @test issubset(list_unstated_reads(store), list_build_readers(store)) && count_direct("build_readers", "reader") > 0
+                rm(path)
+                @test send_all("collect") && isempty(list_build_readers(store)) && isempty(list_unstated_reads(store))
+            end
+
+            @testset "a build at another safety level says that it has no rows" begin
+                @test send_all("build", "main", "look_at_shapes()", path, "--safety", "1") && has_readers() == [0] && isempty(list_build_readers(store))
+            end
+        end
+    end
+end

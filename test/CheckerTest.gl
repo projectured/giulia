@@ -113,6 +113,25 @@ function test_checker_needs_a_method_for_enumerate_as_a_value()
            get_slot_result_type(combine_texts([method, text]), "g(Vector{Int})") == "Counted{Vector{Int}}"
 end
 
+function test_checker_needs_a_method_for_zip_as_a_value()
+    text = "function g(items::Vector{Int}, others::Vector{Bool})\n return zip(items, others)\nend"
+    method = "struct Joined{I, J}\n items::I\n others::J\nend\nfunction Base.zip(items::I, others::J)::Joined{I,J} where {I, J}\n return Joined{I,J}(items, others)\nend\n"
+    return find_first_wrong_case([make_error_case(text, "g(Vector{Int}, Vector{Bool})", 2, combine_texts(["there is no method zip(Vector{Int}, Vector{Bool}); `zip(items, others)` as a value needs a method ",
+                                                 "of the program, such as `function Base.zip(items::I, others::J) where {I, J}`, which the library has for two and three values"]))]) == "" &&
+           get_slot_result_type(combine_texts([method, text]), "g(Vector{Int}, Vector{Bool})") == "Joined{Vector{Int},Vector{Bool}}"
+end
+
+# The type of a literal is the result of the method of the library, with the types of its text and of its flags.
+function test_checker_needs_a_method_for_a_pattern()
+    pattern = "function g()\n return r\"a+\"i\nend"
+    change = "function g()\n return s\"\\1\"\nend"
+    methods = "struct Regex\n pattern::String\nend\nfunction Base.r_str(pattern::String, flags::String)::Regex\n return Regex(pattern)\nend\nfunction Base.s_str(text::String)::Symbol\n return Symbol(text)\nend\n"
+    return find_first_wrong_case([
+        make_error_case(pattern, "g()", 2, "a pattern needs the method `Base.r_str(pattern::String, flags::String)`, which the library has in the group `library/pattern.gl`"),
+        make_error_case(change, "g()", 2, "the text of a change needs the method `Base.s_str(text::String)`, which the library has in the group `library/replacement.gl`")]) == "" &&
+           get_slot_result_type(combine_texts([methods, pattern]), "g()") == "Regex" && get_slot_result_type(combine_texts([methods, change]), "g()") == "Symbol"
+end
+
 # In Julia, the method of `Base` for a tuple with names accepts fewer types than a method for each collection.
 function test_checker_gives_a_tuple_with_names_only_to_a_method_for_such_tuples()
     text = "function add(value::Int)\n return value + 1\nend\nfunction g()\n return map(add, (a = 1,))\nend\nfunction h()\n return map(add, [1])\nend\n"
@@ -387,7 +406,11 @@ function test_checker_refuses_a_comparison_with_one_value_and_the_opposite_of_a_
     for name in ["==", "!=", "<", "<=", ">", ">="]
         push!(cases, make_body_error_case("Int", combine_texts(["test = ", name, "(k)\nreturn 1"]), 2, make_one_value_message(name, "Int")))
     end
-    return find_first_wrong_body(make_box_and_drop_text(), cases) == ""
+    for (line, body) in [(2, "test = in(k)"), (3, "compare = in\ntest = compare(k)")]
+        push!(cases, make_body_error_case("Int", combine_texts([body, "\nreturn 1"]), line, "there is no method in(Int); `in(items)` needs a method of the program, such as `function Base.in(items)`, which the library has, or a closure `x -> x in items`"))
+    end
+    return find_first_wrong_body(combine_texts([make_box_and_drop_text(), "function Base.in(items::Vector{Int})\n return items[1]\nend\n"]), [make_body_valid_case("Int", "test = in([k])\nreturn test")]) == "" &&
+           find_first_wrong_body(make_box_and_drop_text(), cases) == ""
 end
 
 # A closure whose method has an error
@@ -465,9 +488,10 @@ function test_checker_takes_an_argument_that_is_a_type()
     return is_each_slot_valid(text)
 end
 
+# A tuple type with a `Type{Box}` is a value, because it is the type of a signature.
 function test_checker_refuses_a_refused_type_in_an_array_and_in_a_tuple()
     return combine_texts([find_wrong_refused_type("Vector{Val{:a}}", "Val{:a}", "f(Vector{Val{:a}})", true),
-                          find_wrong_refused_type("Tuple{Int,Type{Box}}", "Type{Box}", "f(Tuple{Int,Type{Box}})", true),
+                          find_wrong_refused_type("Tuple{Int,Type{Box}}", "Type{Box}", "f(Tuple{Int,Type{Box}})", false),
                           find_wrong_refused_type("NTuple{2,Val{1}}", "Val{1}", "f(Tuple{Val{1},Val{1}})", true)]) == ""
 end
 
@@ -2242,6 +2266,40 @@ function test_checker_names_the_return_of_a_block_without_a_value()
         push!(cases, make_valid_case(replace_text(program, "    wrap(", "    return wrap(")))
         push!(cases, make_valid_case(replace_text(program, "x = width(1)\n return x", "width(1)")))
     end
+    return find_first_wrong_case(cases) == ""
+end
+
+# An own `show` gives no value, so methods that call each other need no written result type
+function test_checker_takes_methods_of_show_that_call_each_other()
+    start = "struct Leaf\n name::String\nend\nstruct Tree\n left::Any\n right::Any\nend\nfunction draw(io::IO, tree::Tree)\n return show(io, tree.left)\nend\n"
+    cases = CheckCase[]
+    for body in ["(print(io, \"<\"); show(io, tree.left))", "tree.left === nothing ? print(io, \"-\") : show(io, tree.left)", "tree.left === nothing || show(io, tree.left)", "tree.left === nothing && show(io, tree.right)", "draw(io, tree)", "nothing",
+                 "write(io, \"a\")", "(tree.left, 1)", "begin\n tree.left === nothing && return 1\n return \"a\"\n end", "let part = tree.left\n return show(io, part)\n end", "try\n return show(io, tree.left)\n catch\n return 1\n end"]
+        push!(cases, make_valid_case(combine_texts([start, "Base.show(io::IO, tree::Tree) = ", body])))
+    end
+    for name in ["print", "showerror"]
+        push!(cases, make_valid_case(combine_texts([start, "Base.", name, "(io::IO, tree::Tree) = tree.left === nothing || ", name, "(io, tree.left)"])))
+    end
+    push!(cases, make_error_case(combine_texts([start, "function Base.show(io::IO, tree::Tree)\n return tree.top\nend"]), "show(IO, Tree)", 2, "Tree has no field top"))
+    return find_first_wrong_case(cases) == ""
+end
+
+# An index as a statement needs a method of the program, because nothing uses the element of an array
+function test_checker_takes_an_index_as_a_statement_when_it_calls_a_method()
+    own = combine_texts(["mutable struct Request\n count::Int\nend\nfunction Base.getindex(request::Request)::Int\n request.count += 1\n return request.count\nend\n",
+                         "function Base.getindex(request::Request, step::Int)\n request.count += step\nend\nstruct Page\n request::Request\n sizes::Vector{Int}\nend\n"])
+    unused = "nothing uses this value; write `return` before it, or give it to a variable"
+    cases = CheckCase[]
+    for body in ["page.request[]", "page.request[2]", "page.sizes[1] > 1 && page.request[]", "page.sizes[1] > 1 || page.request[2]", "for request in [page.request]\n  request[]\n end", "read = request -> begin\n  request[]\n end\n read(page.request)"]
+        push!(cases, make_valid_case(combine_texts([own, "function f(page::Page)\n ", body, "\nend"])))
+    end
+    for body in ["value[]", "value[1]", "value isa Request && value[]"]
+        push!(cases, make_valid_case(combine_texts([own, "function f(value)\n ", body, "\nend"])))
+    end
+    for body in ["page.sizes[1]", "true && page.sizes[1]", "Int[]", "Int[1]", "\"ab\"[1]", "(1, 2)[1]"]
+        push!(cases, make_error_case(combine_texts([own, "function f(page::Page)\n ", body, "\nend"]), "f(Page)", 2, unused))
+    end
+    push!(cases, make_error_case(combine_texts([own, "function f(page::Page)\n count = page.request[2]\nend"]), "f(Page)", 2, "getindex(Request, Int) gives no value"))
     return find_first_wrong_case(cases) == ""
 end
 
@@ -5524,6 +5582,18 @@ function test_checker_refuses_a_list_from_a_rule_over_a_matrix()
         make_valid_case("f(items::AbstractVector{Int}) = [x for x in items]\ng() = f([1])")]) == ""
 end
 
+# The choices of `product` have a dimension for each collection in Julia, so they are refused in the same way.
+function test_checker_refuses_a_list_from_a_rule_over_a_product()
+    items = "struct ProductIterator{T<:Tuple}\n iterators::T\nend\nfunction Base.iterate(items::ProductIterator{T}, place::Int = 1) where {T}\n return place > 2 ? nothing : ((place, 1), place + 1)\nend\n"
+    fault = "a list from a rule with the items of `product` has a dimension for each collection in Julia, and this is not in the language yet; an `if` in the rule makes a list, as in `[f(x) for x in items if true]`"
+    return find_first_wrong_case([
+        make_error_case(combine_texts([items, "f() = [x for x in ProductIterator((1, 2))]"]), "f()", 1, fault),
+        make_error_case(combine_texts([items, "f() = [x + y for (x, y) in ProductIterator((1, 2))]"]), "f()", 1, fault),
+        make_error_case(combine_texts([items, "f(first) = ProductIterator((first, 2))\ng(first) = [x for x in f(first)]"]), "g(Any)", 1, fault),
+        make_valid_case(combine_texts([items, "f() = [x for x in ProductIterator((1, 2)) if true]"])),
+        make_valid_case(combine_texts([items, "f() = [y for x in ProductIterator((1, 2)) for y in 1:2]"]))]) == ""
+end
+
 # `new` can leave the last fields empty. In a struct that can not change, no such field can be or hold an address.
 function test_checker_takes_a_call_of_new_with_fewer_values()
     label = "struct Label\n text::String\nend\n"
@@ -5565,15 +5635,24 @@ function make_two_winners_text()::String
                           "function g(a::Shape, b::Box)\n return 2\nend\n"])
 end
 
+# A question about a struct with the default constructor, about a function value and about a signature has no error.
+function test_checker_takes_a_question_about_the_methods_of_a_value()
+    bodies = ["hasmethod(Box, Tuple{String})", "hasmethod(x, Tuple{Int})", "hasmethod(g, Tuple{Box}, (:size,))", "hasmethod(g, Tuple{x})", "hasmethod(g, Tuple{Type{x}})", "applicable(x, 1, x)", "applicable(g, x)",
+              "applicable(Box, 1)", "Tuple{typeof(g),Type{Box}}", "Tuple{typeof(g),Type{Box}} <: x"]
+    for body in bodies
+        if find_errors_of_slot(combine_texts([make_two_winners_text(), "function f(x)\n return ", body, "\nend"]), "f(Any)") != ""
+            return false
+        end
+    end
+    return true
+end
+
 function test_checker_finds_the_errors_of_hasmethod()
     shapes = make_two_winners_text()
     return find_first_wrong_case([
         make_error_case(combine_texts([shapes, "function f()\n return hasmethod(g, Tuple{Box, Box})\nend"]), "f()", 2,
                         combine_texts(["the question for g(Box, Box) fits g(Box, Shape) and g(Shape, Box), and none of them accepts fewer types; ",
                                        "write a method for g(Box, Box), or make one of them narrower"])),
-        make_error_case(combine_texts([shapes, "function f()\n return hasmethod(Box, Tuple{String})\nend"]), "f()", 2,
-                        combine_texts(["hasmethod of a struct with the default constructor is not in the language, because Julia converts each value for it; ",
-                                       "ask for a function that makes a Box"])),
         make_error_case(combine_texts([shapes, "function f()\n return hasmethod(h, Tuple{Box})\nend"]), "f()", 2, "there is no function or struct h"),
         make_error_case(combine_texts([shapes, "function f(x::Shape)\n return hasmethod(g, Tuple{typeof(x), Union{Nothing,Box}})\nend"]), "f(Shape)", 2,
                         "a hasmethod with typeof of a value of an open type takes no union at another place; ask for each member of Union{Nothing,Box}")]) == ""

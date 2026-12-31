@@ -24,20 +24,24 @@ static void protect_constants(char *start, char *end, int protection) {
 // The place of a copy has 32 bits.
 static const size_t CONSTANT_LIMIT = (size_t)8 << 32;
 
-// Gives a machine the list of the constants, with a place for each slot of its program. A program of an instance can grow, and then the list grows too.
-static RARE void grow_constants(ConstantValues *constants, int64_t slot_count) {
-    int64_t room = (slot_count / 512 + 1) * 512;     // the places in whole pages of the system
-    char **values = map_memory(room * sizeof *values, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
-    for (const char *entry = constants->memory; entry < constants->end; entry = ((const ConstantEntry *)entry)->end)
-        values[((const ConstantEntry *)entry)->slot] = constants->values[((const ConstantEntry *)entry)->slot];
-    if (constants->values) munmap(constants->values, constants->slot_room * sizeof *values);
-    constants->values = values;
-    constants->slot_room = room;
+// Gives a machine the list of the constants of a table.
+void map_constants(Machine *machine, char **table, int index) {
+    machine->constant_values->tables[index] = table;
+    machine->constants = get_constant_list(table);
 }
 
-void map_constants(Machine *machine, int64_t slot_count) {
-    if (slot_count >= machine->constant_values->slot_room) grow_constants(machine->constant_values, slot_count);
-    machine->constants = machine->constant_values->values;
+// Gives the entry of a constant in each table of a run where it is `old` another value. A run whose program changed has the tables of its older versions too.
+static void change_constant_entries(ConstantValues *constants, int64_t slot, const char *old, bool is_each, char *value) {
+    for (int index = 0; index < 2; index++) {
+        if (!constants->tables[index]) continue;
+        char **entry = get_constant_list(constants->tables[index]) + slot;
+        if (is_each || *entry == old) *entry = value;
+    }
+    if (constants != &main_constant_values) return;
+    for (int64_t index = 0; index < version_tables.count; index++) {
+        char **entry = get_constant_list(version_tables.items[index]) + slot;
+        if (is_each || *entry == old) *entry = value;
+    }
 }
 
 // Says how much memory the run of the machine of this process can use. The constants can take a quarter of it.
@@ -158,11 +162,12 @@ static RARE char *keep_constant(char **table, int64_t slot, char *value) {
     Machine *run = get_machine(table);
     ConstantValues *constants = run->constant_values;
     const ConstantRecord *record = run->active_constants;
-    if (!constants->values[slot]) {
+    char **entry = get_constant_list(table) + slot;
+    if (!is_constant_value(*entry)) {
         char *copy = copy_constant(table, constants, slot, value);
         // The time limit can stop the run here. A value without an entry must not stay.
         __atomic_signal_fence(__ATOMIC_SEQ_CST);
-        constants->values[slot] = copy;
+        change_constant_entries(constants, slot, *entry, false, copy);
     }
     run->active_constants = record->outer;
     // Both traced runs need the same places in the outer region, and only one of them can have computed the constant there.
@@ -170,7 +175,7 @@ static RARE char *keep_constant(char **table, int64_t slot, char *value) {
         memset(record->next, 0, run->next - record->next);
         run->next = record->next;
     }
-    return constants->values[slot];
+    return *entry;
 }
 
 // The slot of the constant that has the value at an address, or 0.
@@ -196,18 +201,18 @@ static RARE void write_constant_flags(ConstantValues *constants, char *value, ui
 // Forgets each value, so that the next run computes it again.
 void clear_constants(ConstantValues *constants) {
     for (const char *entry = constants->memory; entry < constants->end; entry = ((const ConstantEntry *)entry)->end)
-        constants->values[((const ConstantEntry *)entry)->slot] = NULL;
+        change_constant_entries(constants, ((const ConstantEntry *)entry)->slot, NULL, true, NULL);
     close_constants(constants);
     if (constants->next == constants->memory) return;
     madvise(constants->memory, constants->next - constants->memory, MADV_DONTNEED);
     constants->end = constants->next = constants->memory;
 }
 
-bool has_constant_value(int64_t slot) { return slot < main_constant_values.slot_room && main_constant_values.values[slot]; }
+bool has_constant_value(int64_t slot) { return main_constant_values.tables[0] && is_constant_value(get_constant_list(main_constant_values.tables[0])[slot]); }
 
 // Forgets the value of one constant, so that the next use computes it again.
 void forget_constant_value(int64_t slot) {
-    if (has_constant_value(slot)) main_constant_values.values[slot] = NULL;
+    if (has_constant_value(slot)) get_constant_list(main_constant_values.tables[0])[slot] = NULL;
 }
 
 // Writes the fault of a write into a constant, or gives false when no constant lies at the address. `instruction` wrote, and `stack` is the stack pointer there. The

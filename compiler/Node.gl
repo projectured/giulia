@@ -17,7 +17,7 @@ const NODE_INTEGER = 10                      # `name` is the number itself
 const NODE_BOOL = 11                         # `name` is 1 for `true`
 const NODE_NAME = 12                         # a variable, a constant, a type or `nothing`; the name of `Vector{Int}` is its whole text
 const NODE_CALL = 13                         # the arguments; `name` is a function, a struct, a type such as `Box{Int}`, or an operator
-const NODE_FIELD = 14                        # the object; `name` is the field
+const NODE_FIELD = 14                        # the object; `name` is the field. In `@atomic object.field`, the second child is the order of the use, such as the symbol `sequentially_consistent`
 const NODE_OTHER = 15                        # not in the language; `name` is the number of a message
 const NODE_MUTABLE_STRUCT = 16               # as `NODE_STRUCT`
 const NODE_CONSTANT = 17                     # its value, which is a literal, a type or a set of restrictions; for a computed constant, the children of a method without arguments; for a scoped value, a call of
@@ -117,6 +117,10 @@ const NODE_LOCAL = 74                        # `local count = 1`: its new variab
 const NODE_STEPS = 75                        # only in the checker: some statements, and then a value, in the place of a value (`BlockValue.gl`). `name` is the hidden variable that the statements
                                              # give the value to, or 0. When no path comes to the value, the type is `nothing`, and a cut node has only the statements. A node with
                                              # the name `nothing` holds a call that can come without a value, and then `nothing`
+const NODE_ATOMIC = 76                       # the `@atomic` of a field of a `mutable struct`, as the last child of its typed name; also the second child of the old value in an atomic update, and the third one of the field in an `@atomicswap`
+
+const NODE_PATTERN = 77                      # a pattern such as `r"[a-z]+"i`, or the text of a change such as `s"\1"`: `name` is the literal as it is written. The checker puts the read of
+                                             # its constant in its place, so no code of a function has one.
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -202,7 +206,51 @@ const PLACED_VALUE = 2                       # the default value of a closure fi
 
 # Whether an argument of a definition is a typed name with a default value.
 function has_default_value(argument::Node)
-    return argument.kind == NODE_TYPED_NAME && length(argument.children) == 2
+    return argument.kind == NODE_TYPED_NAME && length(argument.children) == 2 && argument.children[2].kind != NODE_ATOMIC
+end
+
+# Whether an `@atomic` stands before a node: a field of a `mutable struct`, the read of a field, or an assignment to one.
+function is_atomic(node::Node)
+    count = length(node.children)
+    if node.kind == NODE_ASSIGNMENT
+        return is_atomic_use(node.children[1])
+    elseif node.kind == NODE_TYPED_NAME
+        return count > 1 && node.children[count].kind == NODE_ATOMIC
+    end
+    return is_atomic_use(node) && node.children[2].kind == NODE_SYMBOL
+end
+
+# Whether a node is the use of a field behind an `@atomic`. The old value of an update is one too, and no `@atomic` of its own stands before it.
+function is_atomic_use(node::Node)
+    return node.kind == NODE_FIELD && length(node.children) >= 2
+end
+
+# Whether an assignment is an `@atomicswap object.field = value`, which gives the value from before.
+function is_atomic_swap(node::Node)
+    return node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_FIELD && length(node.children[1].children) == 3
+end
+
+# Whether an assignment is an update such as `@atomic object.field += value`, whose read and write are one step. In `@atomic object.field = @atomic(object.field) + value`, they are two,
+# and another task can write the field between them.
+function is_atomic_update(node::Node)
+    if !is_atomic(node) || node.kind != NODE_ASSIGNMENT || node.children[2].kind != NODE_CALL || length(node.children[2].children) != 2
+        return false
+    end
+    old_value = node.children[2].children[1]
+    return is_atomic_use(old_value) && old_value.children[2].kind == NODE_ATOMIC
+end
+
+# Whether an `@atomic` stands before a node or in it.
+function has_atomic(node::Node)::Bool
+    if is_atomic(node)
+        return true
+    end
+    for child in node.children
+        if has_atomic(child)
+            return true
+        end
+    end
+    return false
 end
 
 # Whether an argument of a closure is taken apart into names, as in `((a, b),) -> a + b`.
@@ -220,14 +268,42 @@ function is_counted(values::Node)
     return has_range_form(values) && values.type == 0
 end
 
-# The places that an assignment gives a value, or the names of a loop in parentheses: each part of the tuple, or the one place.
+# The places that an assignment gives a value, or the names of a loop in parentheses: each part of the tuple and of the tuples in it, or the one place.
 function list_given_places(node::Node)
     if node.kind == NODE_FOR
-        return node.children[3].children
+        return list_tuple_places(node.children[3])
     elseif node.children[1].kind == NODE_TUPLE
-        return node.children[1].children
+        return list_tuple_places(node.children[1])
     end
     return [node.children[1]]
+end
+
+# Whether a tuple of places has another tuple in it, as in `for (index, (name, value)) in items`. The check works on a tree without one (`open_inner_tuples!`).
+function has_inner_tuple(tuple::Node)
+    for place in tuple.children
+        if place.kind == NODE_TUPLE
+            return true
+        end
+    end
+    return false
+end
+
+# The places in a tuple and in the tuples in it, from left to right.
+function list_tuple_places(tuple::Node)::Vector{Node}
+    if !has_inner_tuple(tuple)
+        return tuple.children
+    end
+    found = Node[]
+    for place in tuple.children
+        if place.kind == NODE_TUPLE
+            for inner in list_tuple_places(place)
+                push!(found, inner)
+            end
+        else
+            push!(found, place)
+        end
+    end
+    return found
 end
 
 # Whether a node itself gives a variable a value: an assignment, a `try` with a name for its exception, or a local function. The nodes in it do not count.
@@ -288,7 +364,7 @@ end
 # The names of the variables in the parentheses of a loop or of an argument of a closure.
 function list_part_names(names::TextTable, tuple::Node)
     found = Int[]
-    for place in tuple.children
+    for place in list_tuple_places(tuple)
         if !is_unused_name(names, place.name)
             push!(found, place.name)
         end
@@ -579,7 +655,7 @@ function gives_no_value(node::Node)
     name = node.name
     return node.kind == NODE_CALL && (name == NAME_PUSH || name == NAME_ERROR || name == NAME_STOP_AT_MISSING_FORM || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC ||
                                       name == NAME_THROW || name == NAME_RETHROW || name == NAME_UNSAFE_STORE || name == NAME_DROP || name == NAME_SHOW || name == NAME_SHOWERROR ||
-                                      is_print_name(name))
+                                      name == NAME_SEARCH_ARENA || name == NAME_SET_SEARCH_LIMIT || is_print_name(name))
 end
 
 # Whether a name is `parse` or `tryparse`.
@@ -612,14 +688,14 @@ function asks_type(name::Int)
     return name >= NAME_NAMEOF && name <= NAME_ISBITSTYPE
 end
 
-# Whether a name is a function of the language that gives an array of types: `subtypes`, `list_argument_types` or `uniontypes`.
+# Whether a name is a function of the language that gives an array of types: `subtypes`, `list_argument_types`, `uniontypes` or `%type_parameters`.
 function lists_types(name::Int)
-    return name >= NAME_SUBTYPES && name <= NAME_UNIONTYPES
+    return name >= NAME_SUBTYPES && name <= NAME_UNIONTYPES || name == NAME_TYPE_PARAMETERS
 end
 
-# Whether a name is a function that gives an array of the types that belong to one type: `subtypes` or `uniontypes`.
+# Whether a name is a function that gives an array of the types that belong to one type: `subtypes`, `uniontypes` or `%type_parameters`.
 function lists_types_of_type(name::Int)
-    return name == NAME_SUBTYPES || name == NAME_UNIONTYPES
+    return name == NAME_SUBTYPES || name == NAME_UNIONTYPES || name == NAME_TYPE_PARAMETERS
 end
 
 # Whether a call of `rem` is `x % T` with a type of whole numbers in the text, which gives the low bits of `x` as a number of this type.
@@ -696,10 +772,10 @@ function has_jump(node::Node)::Bool
 end
 
 # Whether the checker found that the code of a node calls a method: a call, or a form of the language with a value of the program, such as `stack[1]`
-# or `a + b`, or the read of a scoped value or of a computed constant. `target` is then the place of its slot in the called slots. A `hasmethod` only names a slot.
+# or `a + b`, or the read of a scoped value or of a computed constant. `target` is then the place of its slot in the called slots. A `hasmethod` and a `which` only name a slot.
 function calls_method(node::Node)
     return node.target != 0 && (node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_LIST_CALL || node.kind == NODE_CONSTANT_READ ||
-                                node.kind == NODE_CALL && node.name != NAME_HASMETHOD)
+                                node.kind == NODE_CALL && node.name != NAME_HASMETHOD && node.name != NAME_SIGNATURE)
 end
 
 # Whether a node is a method of the call of a value, such as `function (limit::AtLeast)(value::Int)`. The value is its first argument.
@@ -912,7 +988,7 @@ function read_node_start!(reader::TextReader, names::TextTable)
     name = 0
     if kind == NODE_INTEGER || kind == NODE_BOOL || kind == NODE_CHARACTER
         name = read_integer(reader.text, first, last - 1)
-    elseif last > first || kind == NODE_TEXT || kind == NODE_SYMBOL || kind == NODE_COMMAND
+    elseif last > first || kind == NODE_TEXT || kind == NODE_SYMBOL || kind == NODE_COMMAND || kind == NODE_PATTERN
         name = get_number!(names, get_text_part(reader.text, first, last - 1))
     end
     reader.place = last + 1

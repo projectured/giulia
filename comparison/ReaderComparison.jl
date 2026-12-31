@@ -4,7 +4,7 @@
 foreach(load_test_definitions, ("RandomMacro", "RandomOperation", "RandomProgram", "SlotComparison"))
 load_test_definitions("Example", "EXAMPLE")
 load_test_definitions("RandomEdit", "EXTRA_TOKENS", "split_tokens", "mutate")
-load_test_definitions("LanguageText", "split_definitions", "CLOSURE_PROGRAM", "TYPE_PARAMETER_PROGRAM", "MAINTAINED_PROGRAM", "MACRO_PROGRAM", "JOINED_TEXT_PROGRAM", "TUPLE_PROGRAM", "TASK_PROGRAM", "NAMED_TUPLE_PROGRAM", "LIST_CALL_PROGRAM", "COMMAND_PROGRAM", "PIECES", "PLACES")
+load_test_definitions("LanguageText", "split_definitions", "CLOSURE_PROGRAM", "TYPE_PARAMETER_PROGRAM", "MAINTAINED_PROGRAM", "MACRO_PROGRAM", "JOINED_TEXT_PROGRAM", "TUPLE_PROGRAM", "TASK_PROGRAM", "NAMED_TUPLE_PROGRAM", "LIST_CALL_PROGRAM", "COMMAND_PROGRAM", "PIECES", "PLACES", "LITERAL_PARTS", "REFUSED_LITERAL_PARTS", "LITERAL_FLAGS", "LITERAL_PLACES", "make_literal_text")
 load_test_definitions("RuleTexts")
 load_test_definitions("JuliaReader", "JuliaReader", "describe_definitions", "has_value_mark", "describe_trees", "describe_node", "describe_listed_type", "is_run_type", "has_run_type", "describe_run_part", "describe_closure_block", "describe_last_statement", "describe_choice", "find_only_block", "describe_path", "describe_float")
 load_test_definitions("LanguageComparison", "LANGUAGE_RULES", "FORM_RULES", "STRICTER_TEXTS", "CONDITION_IN_VALUE", "CONDITION_WITHOUT_LEVEL", "DECLARATION_WITH_SEMICOLON", "TEXT_BEFORE_FIELD", "NAME_BEHIND_QUOTED_OPERATOR", "VALUE_ENDS_BEFORE_NAME", "HIDDEN_QUESTION", "OPERATOR_IN_TEXT", "OPERATOR_BEHIND_END", "EMPTY_BLOCK", "CALLED_SYMBOL", "ENCLOSED_DEFINITION", "ENCLOSED_DEFINITION_TEXT",
@@ -53,4 +53,8 @@ end
 
 find_slot(signature) = only(ask_compiler("slots", ["function $signature\n return 1\nend"]))
 
-compare_chosen_readers() = load_test_definitions("ReaderComparisonTest", "the reader agrees with the parser of Julia", "two methods with type parameters have one slot when their types are equal in Julia")
+function compare_chosen_readers()
+    load_test_definitions("ReaderComparisonTest", "the reader agrees with the parser of Julia")
+    load_test_definitions("RandomReaderTest", "two methods with type parameters have one slot when their types are equal in Julia")
+    return nothing
+end

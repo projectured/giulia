@@ -462,7 +462,7 @@ static FormType find_braces_type(char **table, int64_t family, int64_t forms_slo
     const int64_t *word = (const int64_t *)table[forms_slot];
     int64_t kind = *word++, constructors = *word++;
     const int64_t *calls = word;
-    word += 1 + 2 * calls[0];
+    word += 2 + 2 * calls[0];           // the slot of the questions about the calls stands behind them
     // The limits stand behind the number of the type parameters.
     MadeType made = {.kind = leaves_open ? VALUE_OPEN : kind, .family = family, .forms_slot = forms_slot, .constructors = constructors, .calls = calls, .limits = word + 1, .parts = *parts};
     if (leaves_open && kind != VALUE_OPEN) made.open_struct = kind == VALUE_STRUCT ? OPEN_STRUCT : kind == VALUE_PRIMITIVE ? OPEN_PRIMITIVE : OPEN_MUTABLE_STRUCT;
@@ -600,6 +600,17 @@ static const int64_t *skip_made_form(const int64_t *form) {
 // ------------------------------------------------------------------------------------------------------------- the description of a made type
 
 static void write_made_description(char **table, int64_t type);
+
+// The tables of the older versions of a program that changed while it runs (`NewCode.h`). A value can go from a function of one version to that of another one, so each table has each type.
+static struct {
+    char ***items;
+    int64_t count, room;
+} version_tables;
+
+static void set_type_entry(char **table, int64_t type, char *description) {
+    table[type] = description;
+    for (int64_t index = 0; index < version_tables.count; index++) version_tables.items[index][type] = description;
+}
 
 static int64_t get_value_kind(char **table, int64_t type) {
     return is_made_type(type) ? get_made_type(type)->kind : find_julia_part((const TypeDescription *)table[type])->kind;
@@ -988,7 +999,7 @@ static void write_description_words(char **table, int64_t number, const MadeType
     }
     if (type->kind != VALUE_OPEN && type->calls && type->calls[0] > 0) {
         words->words[2] = 8 * words->count;
-        for (int64_t index = 0; index <= 2 * type->calls[0]; index++) add_word(words, type->calls[index]);
+        for (int64_t index = 0; index <= 2 * type->calls[0] + 1; index++) add_word(words, type->calls[index]);
     }
     if (type->parts.count > 0) {
         words->words[2] |= 8 * words->count << 32;
@@ -1008,7 +1019,7 @@ static void write_made_description(char **table, int64_t type) {
     write_inner_descriptions(table, &get_made_type(type)->fields);
     TypeKey words = {0};
     write_description_words(table, type, get_made_type(type), &words);
-    table[type] = (char *)words.words;
+    set_type_entry(table, type, (char *)words.words);
 }
 
 #ifdef CHECK_MADE_TYPES
@@ -1027,11 +1038,11 @@ static void check_program_type(char **table, MadeType *type, int64_t number) {
     const int64_t *known = (const int64_t *)table[number];
     // The first word also has the number of the slot with the calls of the type itself, and a made type has the one for all types with its name.
     int64_t kind = ((const TypeDescription *)known)->kind;
-    int64_t calls_place = (words.words[2] & 0xffffffff) / 8, calls_end = calls_place ? calls_place + 2 * type->calls[0] : 0;
+    int64_t calls_place = (words.words[2] & 0xffffffff) / 8, calls_end = calls_place ? calls_place + 2 * type->calls[0] + 1 : 0;
     char reason[500];
     for (int64_t index = 0; index < words.count; index++) {
         // The compiler names the call for the type itself, and a made type has the one for all types with its name.
-        bool is_call_slot = index > calls_place && index <= calls_end && (index - calls_place) % 2 == 0;
+        bool is_call_slot = index > calls_place && index <= calls_end && ((index - calls_place) % 2 == 0 || index == calls_end);
         if ((index == 0 ? (int32_t)words.words[0] == kind : words.words[index] == known[index]) || is_call_slot) continue;
         snprintf(reason, sizeof reason, "the type %s, whose word %lld is %lld and not the %lld of the compiler,", run->names[number]->bytes, (long long)index,
                  (long long)words.words[index], (long long)known[index]);
@@ -1102,7 +1113,7 @@ static void forget_new_types(char **table) {
         free(table[type]);
         if (run->names[type]) made_name_bytes -= run->names[type]->count;
         free(run->names[type]);
-        table[type] = NULL;
+        set_type_entry(table, type, NULL);
         run->names[type] = NULL;
         if (run->field_names) run->field_names[type] = NULL;
         free_made_type(&made_types[made_count]);

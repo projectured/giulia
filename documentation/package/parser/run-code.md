@@ -62,7 +62,7 @@ run_code(code, (; rate); hook)
 - **An exception of the hook stops the code,** also a loop without an end, and `run_code` throws it. Each `finally` of the code runs before. During a `finally` and inside `disable_sigint`, the program does not call the hook.
 - **This also holds inside a finished function** that the code calls, inside a task that the code starts, and while the compiler works.
 - **A call of a C function** comes to its end first, and so does LLVM in the compiler. While the task of the code waits, as in `sleep(1.0)`, the program does not call the hook, and its other tasks run.
-- **A hook must be short.** It must not wait, change what the code reads, or run new code while the compiler works. For the last case, `run_code` throws an exception.
+- **A hook must be short.** It must not wait, change what the code reads, or use the compiler while it works. For the last case, `run_code`, `edit_program` and `change_program` throw an exception.
 
 **The exceptions** leave the program in work:
 
@@ -106,7 +106,7 @@ The language has no modules, so the names of the compiler are names of the progr
 | `function add_text!` | `compiler_add_text!` |
 | `const LIBC` | `COMPILER_LIBC` |
 
-Only the names that a program uses have none: `Code`, `CodeException`, `UndefVarError`, `parse_code`, `parse_written_code`, `convert_julia_code`, `write_code_text`, `run_code`, `open_own_store` and `COMPILER_HASH`. The list is `NAMES_FOR_PROGRAMS` in [ParserBranch.gl](../../../server/ParserBranch.gl).
+Only the names that a program uses have none: `Code`, `CodeException`, `UndefVarError`, `parse_code`, `parse_written_code`, `convert_julia_code`, `write_code_text`, `run_code`, `open_own_store`, [`edit_program`, `ProgramEdit`, `EditException`](program-edit.md), [`change_program`, `ChangeException`](program-change.md) and `COMPILER_HASH`. The list is `NAMES_FOR_PROGRAMS` in [ParserBranch.gl](../../../server/ParserBranch.gl).
 
 - The prefix goes to **each** name that the files define, because a program can define any name. A list of the names that meet today is not enough.
 - A field and a variable with the name of a definition get the prefix too. So the server needs no types to write the names, and each use still finds its own definition.
@@ -129,7 +129,9 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
 4. A function that the file does not have waits for its first call. Then the program takes its machine code from the store, or compiles it.
    This also holds for a method that [the build left out](../runtime/executable.md#the-methods-in-the-file), because no value of the finished program could reach it. New code can make such a value, for example a range in a
    program without ranges, and a finished `string(value)` then selects the `show` of a range.
+   The constructors of a type that only a value holds, as in `typeof(value)(3)`, wait in the same way: the run asks for the list of them at the first call.
 
+- **The settings of the compiler,** such as `copy limit`, are those of the server that built the program. The environment of the process does not change them.
 - **The compiler stays open in the process,** from the first new code to the end. It forgets the program that it read when the texts of its names and answers have more than 30 MB, which stands for about 50 MB of memory. The machine code stays.
 - **The numbers of functions and types** are those of the store that built the program. What the store did not have at the first new code gets a number of the process ([executable.md](../runtime/executable.md#the-own-store-of-a-program)).
 - **The type of a closure that new code made** has the text of this code in its name, and that of each closure that it uses. When the name has more than 2,000 bytes, the variable gets the type `Any`.

@@ -858,6 +858,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_with!(writer, node)
     elseif node.name == NAME_DISABLE_SIGINT
         return write_disable_sigint!(writer, node)
+    elseif is_arena_name(node.name)
+        return write_arena_call!(writer, node)
     elseif is_task_name(node.name) || is_wait_name(node.name)
         return write_task_call!(writer, node)
     elseif is_random_name(node.name)
@@ -898,6 +900,10 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_open_type_value!(writer, node, add_value!(writer, ["inttoptr i64 ", found, " to ptr"]))
     elseif node.name == NAME_BRACES
         return write_braces_call!(writer, node)
+    elseif node.name == NAME_IS_APPLICABLE || node.name == NAME_HAS_METHOD
+        return write_method_question!(writer, node)
+    elseif node.name == NAME_SIGNATURE
+        return write_signature_question!(writer, node)
     elseif is_parse_name(node.name)
         return write_parse!(writer, node)
     elseif node.name == NAME_REINTERPRET
@@ -1401,7 +1407,7 @@ function write_added_element!(writer::LlvmWriter, node::Node, array::String, arr
     place = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_ADD_ELEMENT), "(ptr %table, ptr ", array, ", i64 ", get_size(type), ")"])
     elements = add_value!(writer, ["load ptr, ptr ", array, HEADER_KIND])
     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", place])
-    add_line!(writer, ["store ", type, " ", value, ", ptr ", address, ELEMENT_KIND])
+    add_line!(writer, ["store ", type, " ", write_kept!(writer, array, value, element_type), ", ptr ", address, ELEMENT_KIND])
     if writer.is_traced
         note_write!(writer, array_type, array, add_value!(writer, ["add i64 ", place, ", 1"]))
     end
@@ -1420,7 +1426,7 @@ function write_pop!(writer::LlvmWriter, node::Node)
     write_defined_check!(writer, element, node.type)
     write_count!(writer, array, place)
     note_write!(writer, node.children[1].type, array, "0")
-    if has_pointer(writer.checker.program, node.type)
+    if has_pointer(writer.checker, node.type)
         add_line!(writer, ["store ", type, " zeroinitializer, ptr ", address, ELEMENT_KIND])
     end
     return element
@@ -1454,7 +1460,7 @@ function write_popfirst!(writer::LlvmWriter, node::Node)
     value = add_value!(writer, ["load ", type, ", ptr ", first, ELEMENT_KIND])
     write_defined_check!(writer, value, node.type)
     write_count!(writer, array, place)
-    if has_pointer(writer.checker.program, node.type)
+    if has_pointer(writer.checker, node.type)
         add_line!(writer, ["store ", type, " zeroinitializer, ptr ", first, ELEMENT_KIND])
     end
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_DROP_FIRST), "(ptr %table, ptr ", array, ", i64 ", get_size(type), ")"])

@@ -205,7 +205,7 @@ end
 #
 # Forget the bytes that a read took from the file and that nobody used. The next read starts at `place`.
 function drop_part!₇₀₃₃(stream::IOStream, place::Int)
-    stream.part = UInt8[]
+    stream.part = place_beside(stream, UInt8[])
     stream.next = 1
     stream.place = place
     return nothing
@@ -337,7 +337,7 @@ function has_byte!₇₀₄₆(stream::IOStream)::Bool
         return false
     end
     while true
-        part = Vector{UInt8}(undef, STREAM_PART_SIZE)
+        part = place_beside(stream, Vector{UInt8}(undef, STREAM_PART_SIZE))
         place = -1
         if stream.has_places && !stream.is_shared
             place = stream.place

@@ -619,13 +619,19 @@ function append_old_types!(bytes::Vector{UInt8}, store::Store, comparison::TypeC
     append_pairs!(bytes, kinds)
     append_pairs!(bytes, pairs)
     append_word!(bytes, flags)
-    append_word!(bytes, variable_count)
-    for index in 1:variable_count
+    append_variables!(bytes, old, state, reached, variable_count)
+end
+
+# Append the first variables of an instance, each with the number of its type, or with 0 when the table has no description of it.
+function append_variables!(bytes::Vector{UInt8}, program::Program, state::InstanceState, reached::Vector{Int}, count::Int)
+    names = program.names
+    append_word!(bytes, count)
+    for index in 1:count
         append_instance_text!(bytes, state.names[index])
         slot = get_type_slot(names, get_number!(names, state.types[index]))
         number = 0
         if has_number(reached, slot)
-            number = get_slot_number!(old, slot)
+            number = get_slot_number!(program, slot)
         end
         append_word!(bytes, number)
     end

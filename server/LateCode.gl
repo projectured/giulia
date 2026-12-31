@@ -79,6 +79,7 @@ function run_with_late_code!(program::Program, use::CodeUse, arguments::Vector{S
     if LATE_MAKER_LIMIT < count
         count = LATE_MAKER_LIMIT
     end
+    prepare_copies()
     for number in 1:count
         push!(late.makers, start_late_maker(program, late, number))
     end
@@ -133,19 +134,26 @@ function start_late_maker(program::Program, late::LateRun, number::Int)
     return LateMaker(process, open_process_file(process), fault)
 end
 
-# Make each function that a test calls and that no other compile process makes, until no test runs any more.
+# Make each function that a test calls and that no other compile process makes, until no test runs any more. The garbage of each function goes away with its arena. The process waits for the
+# next call of a test, so without the arena it would keep the garbage until the end of the tests.
 function make_late_blocks(program::Program, late::LateRun, number::Int)
     machine = make_code_machine(late.target.processor)
     index = take_late_wish(late, number)
     while index != 0
-        block = compile_block(fill_code_text(program, late.works[index].text, late.numbers), machine)
-        # The place of a block is that of its code, and its start lies before it, as in the code file of the store.
-        room = BLOCK_ALIGNMENT * div(length(block) + BLOCK_ALIGNMENT - 1, BLOCK_ALIGNMENT)
-        place = take_file_place!(late.file, room) + BLOCK_ALIGNMENT
-        write_at(late.file, place - BLOCK_START_SIZE, block)
-        ccall((:finish_late_function, RUNTIME), Cvoid, (Int, Int, Int, Int), late.exchange, index - 1, place, length(block))
+        work = index
+        run_in_arena(() -> make_late_block(program, late, work, machine))
         index = take_late_wish(late, number)
     end
+end
+
+# Make one function, and say to the tests that it is there.
+function make_late_block(program::Program, late::LateRun, index::Int, machine::CodeMachine)
+    block = compile_block(fill_code_text(program, late.works[index].text, late.numbers), machine)
+    # The place of a block is that of its code, and its start lies before it, as in the code file of the store.
+    room = BLOCK_ALIGNMENT * div(length(block) + BLOCK_ALIGNMENT - 1, BLOCK_ALIGNMENT)
+    place = take_file_place!(late.file, room) + BLOCK_ALIGNMENT
+    write_at(late.file, place - BLOCK_START_SIZE, block)
+    ccall((:finish_late_function, RUNTIME), Cvoid, (Int, Int, Int, Int), late.exchange, index - 1, place, length(block))
 end
 
 # The place in the works of the next function that a test called, or 0 when no test runs any more.

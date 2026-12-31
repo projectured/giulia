@@ -33,6 +33,11 @@ function Base.print(io::IO, text::SubstitutionString{T}) where {T}
     print(io, text.string)
 end
 
+# The value of the literal `s"\1 \2"`, as the macro `@s_str` of Julia gives it.
+function Base.s_str(text::String)::SubstitutionString{String}
+    return SubstitutionString(text)
+end
+
 # The text of the literal.
 function Base.show(io::IO, text::SubstitutionString{T}) where {T}
     print(io, "s\"")

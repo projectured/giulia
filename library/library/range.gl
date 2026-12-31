@@ -3,7 +3,10 @@
 
 # The types of whole numbers beside `Int`. A range of `Int` has methods of its own, because the code for an open call knows no type of the items. A range of `Bool` has them too, because a sum
 # of two values of this type is an `Int`.
-const OtherInteger₂₀₉₅₆ = Union{Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}
+const OtherInteger₂₀₉₃₆ = Union{Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}
+
+# The types whose numbers are all numbers of the type `Int` too.
+const SmallInteger₂₀₉₃₇ = Union{Bool,Int16,Int32,Int8,UInt16,UInt32,UInt8}
 
 abstract type AbstractRange₇₂₀₅{T} <: AbstractVector{T} end
 
@@ -45,7 +48,16 @@ function UnitRange₇₂₀₈(start::Int, stop::Int)::UnitRange{Int}
     return UnitRange{Int}(start, stop)
 end
 
-function UnitRange₇₂₀₈(start::A, stop::B) where {A<:Integer, B<:Integer}
+function UnitRange₇₂₀₈(start::Int, stop::B)::UnitRange{Int} where {B<:SmallInteger}
+    return start:stop
+end
+
+function UnitRange₇₂₀₈(start::A, stop::Int)::UnitRange{Int} where {A<:SmallInteger}
+    return start:stop
+end
+
+function UnitRange₇₂₀₈(start::A, stop::B) where {A<:Union{Bool,OtherInteger},
+                                                 B<:Union{Bool,OtherInteger}}
     return start:stop
 end
 
@@ -97,16 +109,27 @@ function Base.:(:)(start::Int, stop::Int)::UnitRange{Int}
     return UnitRange{Int}(start, stop)
 end
 
-function Base.:(:)(start::T, stop::T)::UnitRange{T} where {T<:Integer}
+function Base.:(:)(start::T, stop::T)::UnitRange{T} where {T<:Union{Bool,OtherInteger}}
     return UnitRange{T}(start, stop)
 end
 
+# An `Int` and a number of another type. There is no method for an `Int` and a `UInt64`, whose range has items of the type `UInt64` in Julia: because of it, a loop over `1:count` would not know that its item is an `Int`, when only
+# the run knows the type of `count`.
+function Base.:(:)(start::Int, stop::B)::UnitRange{Int} where {B<:SmallInteger}
+    return UnitRange{Int}(start, Int(stop))
+end
+
+function Base.:(:)(start::A, stop::Int)::UnitRange{Int} where {A<:SmallInteger}
+    return UnitRange{Int}(Int(start), stop)
+end
+
 # Two numbers of different types first get the type that their sum has, which the sum of a 0 of each type shows.
-function Base.:(:)(start::A, stop::B) where {A<:Integer, B<:Integer}
+function Base.:(:)(start::A, stop::B) where {A<:Union{Bool,OtherInteger},
+                                             B<:Union{Bool,OtherInteger}}
     return make_range_like(xor(start, start) + xor(stop, stop), start, stop)
 end
 
-function make_range_like₂₀₉₅₇(zero::T, start::A, stop::B)::UnitRange{T} where {T<:Integer, A, B}
+function make_range_like₂₀₉₃₈(zero::T, start::A, stop::B)::UnitRange{T} where {T<:Integer, A, B}
     return UnitRange{T}(T(start), T(stop))
 end
 
@@ -479,7 +502,7 @@ function Base.getindex(range::A, places::B)::UnitRange{T} where {T<:OtherInteger
 end
 
 # An empty range ends right before its start, so the smallest number of the type starts none.
-function make_empty_range₂₀₉₅₈(start::T)::UnitRange{T} where {T<:OtherInteger}
+function make_empty_range₂₀₉₃₉(start::T)::UnitRange{T} where {T<:OtherInteger}
     stop = start - T(1)
     if stop > start
         throw(OverflowError(string("cannot represent an empty range starting at ", start)))
@@ -669,4 +692,22 @@ end
 function Base.convert(::Type{StepRange{Int,Int}},
                       range::R)::StepRange{Int,Int} where {R<:AbstractUnitRange{Int}}
     return StepRange(first(range), 1, last(range))
+end
+
+# The state of a loop over a range is the item of the last pass. The methods for `Int` name their type, so an instance also knows it for a range whose type only the run knows.
+function Base.iterate(range::R)::Union{Nothing,Tuple{Int,Int}} where {R<:OrdinalRange{Int,Int}}
+    if isempty(range)
+        return nothing
+    end
+    item = first(range)::Int
+    return (item, item)
+end
+
+function Base.iterate(range::R,
+                      item::Int)::Union{Nothing,Tuple{Int,Int}} where {R<:OrdinalRange{Int,Int}}
+    if item == last(range)
+        return nothing
+    end
+    next = item + step(range)::Int
+    return (next, next)
 end

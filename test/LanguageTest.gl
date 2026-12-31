@@ -946,6 +946,193 @@ function test_language_run_text_in_text()
     return run_text_in_text("") == "<[0(1)]>)\"a)3\$0\\0\n1\n"
 end
 
+mutable struct NamedPlace
+    where::Int
+end
+
+# The word is an operator only behind a value, as in Julia.
+function move_place(place::T, where::Int)::Int where {T}
+    place.where = where + place.where
+    where = 2 * place.where
+    return where
+end
+
+function test_language_run_where_as_a_name()
+    place = NamedPlace(3)
+    where = move_place(place, 4)
+    found = [where - 1 for where in [5, 6] if where > 5]
+    return where == 14 && place.where == 7 && found == [5] && "$where" == "14" && getfield(place, :where) == 7
+end
+
+# The heads of the trees of Julia are symbols of signs.
+function describe_head(head::Symbol)::String
+    if head === :(=) || head === :(::)
+        return "place"
+    elseif head === :. || head === :...
+        return "part"
+    end
+    return head == :-> ? "function" : string(head)
+end
+
+function test_language_run_symbols_of_signs()
+    heads = [:(=), :(::), :., :..., :->, :+=, :(=>)]
+    return [describe_head(head) for head in heads] == ["place", "place", "part", "part", "function", "+=", "=>"] && Symbol("=") === :(=) && Symbol(".") === :.
+end
+
+# The names of a loop hide the variables around it, also in a tuple of names. A value in the text gives its parts from left to right, and another value gives a tuple in it last.
+function test_language_run_names_in_names()
+    a = 5
+    b = 6
+    total = 0
+    items = [(1, (2, 3)), (4, (5, 6))]
+    for (index, (a, b)) in enumerate([(7, 8), (9, 10)])
+        a = a * index
+        total = total + a + b
+    end
+    lists = [c - b for (b, (c, _)) in items if c > 2]
+    compute = ((d, (e, f)),) -> d * e + f
+    places = [compute(item) for item in items]
+    first, (second, (third,)) = 1, (a, (b,))
+    (left, right), left = (1, 2), 3
+    value = ((1, 2), 3)
+    (low, high), low = value
+    text = ""
+    for (key, (name, count)) in [("x", ("y", 1)), ("z", ("w", 2))], part in 1:count
+        text = "$text$key$name$part "
+    end
+    open_total = 0
+    for (d, (e, f)) in Any[(1, (2, 3)), (4, [5, 6])]
+        open_total = open_total + d * e + f
+    end
+    return total == 7 + 8 + 18 + 10 && (a, b) == (5, 6) && lists == [1] && places == [5, 26] && (first, second, third) == (1, 5, 6) && (left, right) == (3, 2) && (low, high) == (1, 2) &&
+           text == "xy1 zw1 zw2 " && open_total == 31
+end
+
+mutable struct CountedPlace
+    count::Int
+    text::Any
+end
+
+set_count!(place) = (place.count = 3)
+add_count!(place) = (place.count += 4)
+set_text!(place, text) = place.text = text
+set_item!(items, index) = (items[index] = 9)
+get_typed(value) = (number::Int = value)
+get_swapped(first, second) = ((first, second) = (second, first))
+
+# An assignment behind the `=` of a method, behind an `->` and behind a `return` gives the value behind its own `=`.
+function test_language_run_an_assignment_as_the_value_of_a_function()
+    place = CountedPlace(1, nothing)
+    items = [1, 2, 3]
+    last = 0
+    keep = x -> last = x
+    set = x -> (place.count = x)
+    get_count = () -> return number::Int = place.count + 1
+    keep_both(x) = (last = place.text = x)
+    return set_count!(place) == 3 && add_count!(place) == 7 && place.count == 7 && set_text!(place, "a") == "a" && set_item!(items, 2) == 9 && items == [1, 9, 3] && get_typed(5) == 5 &&
+           get_swapped(1, 2) == (2, 1) && keep(4) == 4 && last == 4 && set(6) == 6 && get_count() == 7 && keep_both(8) == 8 && (last, place.text, place.count) == (8, 8, 6)
+end
+
+mutable struct CountedRead
+    count::Int
+end
+
+function Base.getindex(read::CountedRead)::Int
+    read.count += 1
+    return read.count
+end
+
+function Base.getindex(read::CountedRead, step::Int)
+    read.count += step
+end
+
+# An index that is a statement calls the method of the program.
+function test_language_run_an_index_as_a_statement()
+    read = CountedRead(0)
+    read[]
+    read[10]
+    read.count > 5 && read[]
+    read.count > 50 && read[]
+    read.count > 5 || read[]
+    for value in Any[read, read]
+        value[]
+        value.count > 13 && value[100]
+    end
+    (() -> begin
+        read[]
+    end)()
+    return read.count == 115
+end
+
+struct ShownLeaf
+    name::String
+end
+
+struct ShownPair
+    left::Any
+    right::Any
+end
+
+struct ShownChoice
+    value::Any
+end
+
+struct ShownCount
+    count::Int
+end
+
+struct ShownException <: Exception
+    part::Any
+end
+
+Base.show(io::IO, leaf::ShownLeaf) = print(io, leaf.name)
+Base.show(io::IO, pair::ShownPair) = (print(io, "<"); show(io, pair.left); print(io, " "); show(io, pair.right); print(io, ">"))
+
+function Base.show(io::IO, choice::ShownChoice)
+    choice.value === nothing && return print(io, "none")
+    if choice.value isa ShownPair
+        return let left = choice.value.left
+            show(io, left)
+        end
+    end
+    return choice.value isa Int || show(io, choice.value)
+end
+
+function Base.show(io::IO, count::ShownCount)
+    for index in 1:count.count
+        index > 3 && return index
+        write(io, "*")
+    end
+    return count.count == 0 ? "zero" : count.count + 1
+end
+
+Base.showerror(io::IO, exception::ShownException) = exception.part === nothing ? print(io, "no part") : showerror(io, exception.part)
+
+function get_error_text(exception)
+    buffer = IOBuffer()
+    showerror(buffer, exception)
+    return String(Base.take!(buffer))
+end
+
+# Each `return` in an own `show` or `showerror` computes its value, and no caller gets it. So the methods can call each other without a written result type.
+function test_language_run_an_own_show_without_a_value()
+    leaf = ShownLeaf("a")
+    pair = ShownPair(ShownPair(leaf, 1), ShownChoice(leaf))
+    choices = [ShownChoice(nothing), ShownChoice(ShownPair(leaf, 2)), ShownChoice(3), ShownChoice(pair)]
+    failed = ShownException(ShownException(ErrorException("why")))
+    return repr(pair) == "<<a 1> a>" && [repr(choice) for choice in choices] == ["none", "a", "", "<a 1>"] && repr(ShownCount(0)) == "" && repr(ShownCount(2)) == "**" && repr(ShownCount(9)) == "***" &&
+           get_error_text(failed) == "why" && get_error_text(ShownException(nothing)) == "no part"
+end
+
+function test_language_run_signs_for_a_terminal()
+    name = "a"
+    text = "\e[7m$name\e[0m\a\b\f\v\'"
+    long_text = """
+        \e[1m$name\'
+        """
+    return text == "\x1b[7ma\x1b[0m\x07\x08\x0c\x0b'" && long_text == "\x1b[1ma'\n" && '\e' == '\x1b' && repr(text) == "\"\\e[7ma\\e[0m\\a\\b\\f\\v'\""
+end
+
 # The lines of a long text lose their common spaces, and the lines of a value keep theirs.
 function test_language_run_values_in_long_text()
     name = "a\n    b"

@@ -29,8 +29,8 @@ const BYTE_CALLS = ["codeunits(\"ab\")[3]", "codeunits(\"ab\")[0]", "codeunits(\
                     "eltype(codeunits(\"a\"))", "codeunits(\"a\") === codeunits(\"a\")", "typeof(codeunits(\"a\"))"]
 const COUNT_BODIES = [["return string($(join(("repeat($text, $count), \"|\"" for count in ("true", "false", "UInt8(3)", "Int32(2)", "Int32(0)", "UInt64(2)", "open_count(Int16(3))", "open_count(2)")), ", ")))" for text in ("\"ab\"", "SubString(\"xé\", 2)", "'é'", "\"\"")];
                       "return repeat(\"ab\", Int8(-1))"; "return repeat('a', open_count(-1))"]
-"The texts without the module of a type, and with one text for a wrong count of copies."
-forget_differences(text) = replace(text, "Base.CodeUnits" => "CodeUnits", r"can't repeat a .* -1 times|the number of copies of a text is negative" => "a wrong count")
+"The texts without the module of a type."
+forget_differences(text) = replace(text, "Base.CodeUnits" => "CodeUnits")
 const CHARACTER_CALLS = ["'a' in \"plan\""; "'x' in \"plan\""; "'é' in SubString(\"café\", 2)"; "'a' in \"\""; "'a' in 'a'"; "'a' in 'b'"; "Any['a'][1] in Any[\"abc\"][1]"; "count(character -> character in \"an\", \"plan\")";
     ["string(ismalformed(first($text)), isoverlong(first($text)))" for text in ["String(UInt8[$bytes])" for bytes in ("0x61", "0xc3, 0xa9", "0xff", "0x80", "0xc3", "0xc0, 0x80", "0xc1, 0xbf", "0xc0", "0xe0, 0x80, 0x80", "0xe0, 0xa0, 0x80", "0xe0, 0x80", "0xe2, 0x82", "0xed, 0xa0, 0x80", "0xf0, 0x80, 0x80, 0x80", "0xf0, 0x90, 0x80, 0x80", "0xf4, 0x90, 0x80, 0x80", "0xf8")]];
     ["isvalid(Char, $number)" for number in (-1, 0, 65, 55295, 55296, 57343, 57344, 1114111, 1114112)];

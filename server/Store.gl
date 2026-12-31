@@ -36,7 +36,7 @@
 # The system computed the data of the other tables, so a new version can change their form. `ComputedTables.gl` makes them again.
 #
 #   slots      the number in the program table for a slot
-#   builds     the files of `giulia build` whose programs compile new code (`OwnStoreBuild.gl`)
+#   builds     the files of `giulia build` whose programs compile new code (`OwnStoreBuild.gl`); `has_readers` is 1 when `build_readers` has the rows of all answers of the build
 #   contents   what a content says: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that
 #              no thing had, and whether it has a use of a field without a number
 #   users      which thing used another one, or a name, in any program; a method uses its function, and a struct its fields
@@ -45,11 +45,13 @@
 #   states     the record and the answer of a question from a check on; an input has no record, and the one of a circle has a `-`
 #   records    all known answers: what a question read, with the answers, and what it gives
 #   readers    which question read another one, in any program
+#   build_readers   the same for the answers without a state that the build of a program with the compiler needs; only an edit inside of such a program reads it
 #   lists      what a request must find without a name, in any program; `LIST_…` says what
-#   compilers  the hash of all functions and settings of a compiler
+#   compilers  the hash of all functions and settings of a compiler, and these settings
 #   code_file  the number of the code file, which holds the blocks of the table `code`: `code-1`, `code-2`, and so on
 
 const STORE_FILE = "store.sqlite"
+const SETTINGS_VARIABLE = "GIULIA_SETTINGS"
 
 # The start of a server makes each of these tables that the store does not have.
 const MADE_TABLES = "
@@ -79,7 +81,8 @@ CREATE INDEX saves_by_program ON saves (program);
 CREATE INDEX changes_by_version ON changes (part, version, thing);
 CREATE INDEX changes_by_program ON changes (program);
 CREATE TABLE slots (number INTEGER PRIMARY KEY, slot INTEGER NOT NULL UNIQUE);
-CREATE TABLE builds (number INTEGER PRIMARY KEY AUTOINCREMENT, build INTEGER NOT NULL, path TEXT NOT NULL, program INTEGER NOT NULL, compiler INTEGER NOT NULL, machine INTEGER NOT NULL);
+CREATE TABLE builds (number INTEGER PRIMARY KEY AUTOINCREMENT, build INTEGER NOT NULL, path TEXT NOT NULL, program INTEGER NOT NULL, compiler INTEGER NOT NULL, machine INTEGER NOT NULL,
+    has_readers INTEGER NOT NULL);
 CREATE TABLE contents (content INTEGER, requires INTEGER, provides INTEGER, declares INTEGER, keeps INTEGER, kind INTEGER NOT NULL, slot INTEGER NOT NULL,
     owner INTEGER NOT NULL, uses BLOB, members BLOB, open_names BLOB, open_fields BLOB,
     PRIMARY KEY (content, requires, provides, declares, keeps)) WITHOUT ROWID;
@@ -94,8 +97,9 @@ CREATE TABLE records (number INTEGER PRIMARY KEY AUTOINCREMENT, question INTEGER
     answer INTEGER NOT NULL, reads BLOB);
 CREATE INDEX records_by_start ON records (question, first_read, first_answer);
 CREATE TABLE readers (question INTEGER, reader INTEGER, PRIMARY KEY (question, reader)) WITHOUT ROWID;
+CREATE TABLE build_readers (question INTEGER, reader INTEGER, PRIMARY KEY (question, reader)) WITHOUT ROWID;
 CREATE TABLE lists (list INTEGER, item INTEGER, PRIMARY KEY (list, item)) WITHOUT ROWID;
-CREATE TABLE compilers (number INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE);
+CREATE TABLE compilers (number INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE, settings TEXT NOT NULL);
 CREATE TABLE code (answer INTEGER, machine INTEGER, place INTEGER NOT NULL, size INTEGER NOT NULL, hash INTEGER NOT NULL, PRIMARY KEY (answer, machine)) WITHOUT ROWID;
 CREATE INDEX code_by_place ON code (place);
 CREATE TABLE code_file (number INTEGER NOT NULL);
@@ -115,7 +119,7 @@ const LIST_TESTS = 3                         # the slots of functions without ar
 const LIST_LIBRARIES = 4                     # the names of the files of libraries of C that a check read
 const LIST_COLLECTS = 5                      # one item for each `collect`
 const LIST_WARNINGS = 6                      # questions whose answer had a warning
-const LIST_TYPE_MARKS = 7                    # this number and the next two: questions whose answer named the first, the second or the third mark of `list_type_marks`
+const LIST_TYPE_MARKS = 7                    # this number and the next three: questions whose answer named one of the four marks of `list_type_marks`
 
 # The statements that a request prepared. Each constant is the place of one query.
 const QUERY_TEXT = 1
@@ -264,9 +268,10 @@ const QUERY_FORMER_PROGRAMS = 144
 const QUERY_LAST_BUILD = 145
 const QUERY_ADD_BUILD = 146
 const QUERY_LAST_BUILDS = 147
-const QUERY_SLOT_NAME = 148
 const QUERY_COMPILER_HASH = 149
-const QUERY_COUNT = 149
+const QUERY_ADD_BUILD_READER = 150
+const QUERY_BUILD_READERS = 151
+const QUERY_COUNT = 151
 
 mutable struct Store
     connection::Int                          # the agent that waits for the answer
@@ -290,12 +295,14 @@ mutable struct Store
     new_libraries::Vector{LibraryVersion}    # the versions that this process computed and the table `libraries` does not have yet
     move::BranchMove                         # what the request knows about the move of its branch
     agent_folder::String                     # the working folder of the agent, where a relative path of a test starts
+    folder::String                           # the path of the folder of the store with a `/` at its end, or "" in a server, which runs in this folder
+    settings::String                         # the settings of the compiler, such as `copy limit=0`
     input_keys::NumberMap                    # the number of the key of each input of a test that the request looked at, plus 1, by the number of its name
     float_marks::NumberMap                   # of the code with a number: 2 when it gives C a float or takes one from it, 1 when not, for the codes that a search looked at
 end
 
 function make_store()
-    return Store(0, 0, Int[], 0, Int[], false, 0, 0, 0, 0, 0, Int[], make_number_map(), 0, UInt8[], false, Int[], Int[], LibraryVersion[], make_branch_move(), "/", make_number_map(), make_number_map())
+    return Store(0, 0, Int[], 0, Int[], false, 0, 0, 0, 0, 0, Int[], make_number_map(), 0, UInt8[], false, Int[], Int[], LibraryVersion[], make_branch_move(), "/", "", "", make_number_map(), make_number_map())
 end
 
 # The statement of a query, ready for its values. A function reads all rows of a statement before it calls another one that can need the same query.
@@ -324,9 +331,9 @@ const SQLITE_DBCONFIG_LOOKASIDE = 1001
 const POOL_PLACE_SIZE = 1200
 const POOL_PLACE_COUNT = 200
 
-# Open a connection to the store in the working folder.
-function open_store()
-    database = open_database(STORE_FILE)
+# Open a connection to the store in a folder, whose path ends with a `/`, or in the working folder for "".
+function open_store(folder::String)
+    database = open_database(combine_texts([folder, STORE_FILE]))
     check_database(database, Int(ccall((:sqlite3_db_config, SQLITE), Int32, (Int, Int32, Int, Int32, Int32), database, Int32(SQLITE_DBCONFIG_LOOKASIDE), 0,
                                        Int32(POOL_PLACE_SIZE), Int32(POOL_PLACE_COUNT))))
     ccall((:sqlite3_busy_timeout, SQLITE), Int32, (Int, Int32), database, Int32(600000))
@@ -337,8 +344,8 @@ function open_store()
 end
 
 function connect_to_store()
-    return Store(0, open_store(), make_zeros(QUERY_COUNT), 0, Int[], false, 0, 0, 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), UInt8[], false, Int[], Int[], LibraryVersion[],
-                 make_branch_move(), "/", make_number_map(), make_number_map())
+    return Store(0, open_store(""), make_zeros(QUERY_COUNT), 0, Int[], false, 0, 0, 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), UInt8[], false, Int[], Int[], LibraryVersion[],
+                 make_branch_move(), "/", "", get_environment(SETTINGS_VARIABLE), make_number_map(), make_number_map())
 end
 
 # Close the connections of this process. A holder keeps no connection between two requests, so a copy of it has no connection of another process, and no
@@ -364,7 +371,7 @@ end
 # state of the store, and not that of the request. So the copy goes on with a program of the request only after `renew_program`.
 function connect_again!(store::Store)
     forget_connections!(store)
-    store.database = open_store()
+    store.database = open_store(store.folder)
 end
 
 # The first column of the next row of a statement, or 0. The statement is then at its end.
@@ -419,7 +426,7 @@ function end_writing!(store::Store)
     write_new_libraries!(store)
     news = -1
     if store.has_news
-        news = check_call(open_file(NEWS_FILE, OPEN_WRITE | OPEN_CREATE), "open the news")
+        news = check_call(open_file(combine_texts([store.folder, NEWS_FILE]), OPEN_WRITE | OPEN_CREATE), "open the news")
     end
     take_newest_state!(store)
     if store.has_news
@@ -453,7 +460,7 @@ function start_shared_writing!(store::Store)
         return
     end
     if store.second_database == 0
-        store.second_database = open_store()
+        store.second_database = open_store(store.folder)
         store.second_statements = make_zeros(QUERY_COUNT)
     end
     leave_second_state!(store)

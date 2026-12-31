@@ -23,7 +23,7 @@ typedef struct {
 // The frames of some instructions, each at the index that its address gives. A deep recursion waits at the same few places. A sample can come while the
 // walk of a fault writes a frame, so the samples have frames of their own.
 enum { FRAME_COUNT = 1024 };
-static Frame frames[FRAME_COUNT], sampled_frames[FRAME_COUNT];
+static LARGE_TABLE(frames) Frame frames[FRAME_COUNT], sampled_frames[FRAME_COUNT];
 
 static struct {
     const Program *program;
@@ -61,6 +61,18 @@ static const char *find_block(const char *place, int64_t *slot) {
 static const unsigned char *get_call_table(const char *block) {
     BlockSizes sizes = read_block_sizes(block);
     return (const unsigned char *)block + sizes.code_size + sizes.frame_size;
+}
+
+// The words between the stack pointer and the return address at a place of a block, or -1 when nobody knows them.
+int64_t read_block_distance(const char *block, int64_t offset) {
+    const unsigned char *table = get_call_table(block);
+    int64_t row_place = 0, found = -1;
+    for (int64_t count = read_packed_number(&table); count > 0; count--) {
+        row_place += read_packed_number(&table);
+        int64_t distance = read_packed_number(&table) - 1;
+        if (row_place <= offset) found = distance;
+    }
+    return found;
 }
 
 static Frame read_frame(const char *instruction) {
@@ -112,6 +124,52 @@ void add_waiting_calls(WaitingCalls *list, const char *instruction, bool is_wait
         instruction = *stack++ - 1;     // the last byte of the call, because the place after it can lie behind the end of a function that never returns
         is_waiting = true;
     }
+}
+
+// The register that the instruction before a place in the code saves on the stack, or -1.
+static int find_saved_register(const char *place) {
+    const unsigned char *code = (const unsigned char *)place;
+    if (code[-2] == 0x41 && code[-1] >= 0x54 && code[-1] <= 0x57) return code[-1] - 0x54 + 2;      // `r12` to `r15`
+    return code[-1] == 0x53 ? 0 : code[-1] == 0x55 ? 1 : -1;
+}
+
+// Reads the frame that waits for the call at an instruction. The table of a block has a row after each instruction that saves a register, so the code before the row says which one. Gives false when
+// the instruction is not in the code of the program.
+bool read_stack_frame(const char *instruction, StackFrame *frame) {
+    static LARGE_TABLE(known) struct { const char *instruction; StackFrame frame; } known[FRAME_COUNT];      // a deep recursion waits at the same few places
+    const uint64_t place = ((uintptr_t)instruction ^ (uintptr_t)instruction >> 10) % FRAME_COUNT;
+    if (known[place].instruction != instruction) {
+        StackFrame read = {.distance = -1};
+        int64_t slot;
+        const char *block = find_block(instruction, &slot);
+        if (!block) return false;
+        const Frame *waiting = find_frame(frames, instruction);
+        const unsigned char *table = get_call_table(block);
+        int64_t row_place = 0, last = 0;
+        for (int64_t count = read_packed_number(&table); count > 0; count--) {
+            row_place += read_packed_number(&table);
+            const int64_t distance = read_packed_number(&table) - 1;
+            if (row_place > instruction - block) break;
+            const int number = distance == last + 1 && row_place > 1 ? find_saved_register(block + row_place) : -1;
+            for (int index = 0; number >= 0 && index < SAVED_REGISTER_COUNT; index++)
+                if (index == number || read.saved_depths[index] == distance) read.saved_depths[index] = index == number ? distance : 0;
+            last = distance;
+        }
+        const unsigned char *chain = waiting->chain;
+        for (int64_t copy_count = chain ? read_packed_number(&chain) : 0; copy_count > 0; copy_count--) {
+            read_packed_number(&chain);
+            read_packed_number(&chain);
+        }
+        read.slot = chain && read_packed_number(&chain) != 0 ? waiting->slot : 0;
+        read.distance = waiting->distance;
+        read.is_start = block == run.start_code;
+        for (int index = 0; index < SAVED_REGISTER_COUNT; index++)
+            if (read.saved_depths[index] > read.distance) read.saved_depths[index] = 0;
+        known[place].instruction = instruction;
+        known[place].frame = read;
+    }
+    *frame = known[place].frame;
+    return frame->distance >= 0;
 }
 
 // Writes the numbers of a list, and gives how many they are.

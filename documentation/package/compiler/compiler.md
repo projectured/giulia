@@ -91,6 +91,8 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [LanguageMethod.gl](../../../compiler/LanguageMethod.gl) | the methods of the functions of the language: which calls are instructions, and the trees of the fallbacks, such as `a != b`, `a < b` of two structs, `==` of two arrays and `iterate` of an array |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types: `select`, the block `methods`, and the entries `open`, `boxed` and `called`; the block `has` of a `hasmethod` that the run process answers |
 | [TypeCall.gl](../../../compiler/TypeCall.gl) | the call of a type that only the run knows, such as `type(value)`: the block with the constructors of a type, their entries, the marks that bring such a block into a program, and the type `kind{V}` |
+| [MethodQuestion.gl](../../../compiler/MethodQuestion.gl) | the questions about the methods of a function value: `applicable` and a `hasmethod` that the run process answers, from the reader to the block `asks typeof(f)` |
+| [Signature.gl](../../../compiler/Signature.gl) | `which(f, Tuple{T...})`: the type of the signature of a method, such as `Tuple{typeof(make),Type{Label}}`, and the block `signature f(Any)` |
 | [MadeType.gl](../../../compiler/MadeType.gl) | the types that only the run makes: the open type that the checker gives such a value, the block `forms Box`, and the code of the values of these types in the general code of a method |
 | [ArrayType.gl](../../../compiler/ArrayType.gl) | the type of the elements of an array without a written type, as `promote_type` and `typejoin` of Julia find it, and the type above it when only the run knows the types of the values |
 | [Closure.gl](../../../compiler/Closure.gl) | the closures in the text of a method: the variables that each one uses, its slot, the tree of its code, and the answer about it |
@@ -110,10 +112,12 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [FieldNumber.gl](../../../compiler/FieldNumber.gl) | the field with a number, as in `getfield(label, 1)`: its check and its code |
 | [TypeQuestion.gl](../../../compiler/TypeQuestion.gl) | the questions about a type, such as `nameof`, `supertype`, `<:` and `subtypes`: their check, the answers of the compiler, their code, and the lists of types that only the run process reads |
 | [ScopedValue.gl](../../../compiler/ScopedValue.gl) | the scoped values: the errors of a definition, the method that gives the first value, and the check and the code of a read and of a `with` |
+| [Arena.gl](../../../compiler/Arena.gl) | the open arenas: the forms of `run_in_arena`, `make_beside`, `place_beside`, `search_arena` and `set_search_limit!`, the check, the facts and the code of each one, and the check of a write of a reference |
 | [PlacedValue.gl](../../../compiler/PlacedValue.gl) | the value of a place that a method of `convert` changes: the call that the check puts around the value, and the code of this call at the place |
 | [ComputedConstant.gl](../../../compiler/ComputedConstant.gl) | the computed constants: the method that gives the value, the errors of a definition and of a write, and the facts and the code of a read |
 | [BlockValue.gl](../../../compiler/BlockValue.gl) | the value of a block, of an `if`, of a `?`, of a `try` and of an assignment: the steps that the check puts in its place; the blocks for a `let` and a `local` |
 | [Command.gl](../../../compiler/Command.gl) | the literal of a command: its words, the call of `cmd_gen` that the checker puts in its place, and its print |
+| [PatternLiteral.gl](../../../compiler/PatternLiteral.gl) | the literals of a pattern and of the text of a change: their text and flags, the constant of each one, and the call of `r_str` or `s_str` that computes it |
 | [Task.gl](../../../compiler/Task.gl) | the tasks: the forms of `Task`, `schedule`, `wait`, `fetch` and `notify`, and the check, the facts and the code of each one |
 | [Random.gl](../../../compiler/Random.gl) | the random numbers: the forms of `rand` and `Random.seed!`, and the check, the facts and the code of each one |
 | [File.gl](../../../compiler/File.gl) | `call_system`: the names of its functions with the types of their values, and the check, the facts and the code of a call |
