@@ -106,6 +106,18 @@ const EMPTY_UNION = """
         end
         return found + length(items)
     end
+    struct Each{I}
+        items::I
+    end
+    function Base.iterate(each::Each{I}, place::Int = 1) where {I}
+        return place > length(each.items) ? nothing : (each.items[place], place + 1)
+    end
+    function Base.length(each::Each{I})::Int where {I}
+        return length(each.items)
+    end
+    function list_items(items::A) where {A}
+        return [item for item in items]
+    end
     function get_domain(format::Format)
         return format.domain
     end
@@ -184,7 +196,7 @@ end
     # The compiler refuses a call that fits no method, so such a call hides one of its values.
     filter!(call -> !contains(call, r"^get_equal\((?!hide|get_list).*Int\[\]|^take_maybe\((?!hide|get_list)"), calls)
     append!(calls, ["Vector{Union{}} <: Vector", "Vector{Union{}} <: Vector{Int}", "Vector{Union{}} <: Vector{<:Int}", "Box{Union{}} <: Box", "Box{Union{}}", "hide(Vector{Union{}}) === Vector{Union{}}",
-                    "catch_call(() -> Union{}[][1])", "Shelf{Union{}}(Union{}[])"])
+                    "typeof(list_items(Union{}[]))", "typeof(list_items(Each(Union{}[])))", "list_items(Each([1, 2]))", "catch_call(() -> Union{}[][1])", "Shelf{Union{}}(Union{}[])"])
     @test find_call_differences(EMPTY_UNION, ["string($call)" for call in calls]) == []
 end
 

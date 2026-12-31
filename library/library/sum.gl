@@ -151,7 +151,7 @@ function find_zero₉₄₅₂(::Type{T})::Any where {T}
     elseif T <: Number
         return 0
     end
-    return zero(T)
+    return find_exact_zero(T)
 end
 
 # The sum of the first two numbers, which can be small: those of a list, or the `init` of the program and the first item.
@@ -286,4 +286,11 @@ function multiply_factors₉₄₄₈(first::A, second::B) where {A, B}
         return UInt64(first) * UInt64(second)
     end
     return first * second
+end
+
+# The sum of an array without elements, and of a list. The type of the array has the type of the elements.
+function sum_no_items₉₆₃₄(change::C,
+                          items::A)::Any where {C<:Union{typeof(abs2),typeof(abs),typeof(identity)},
+                                                T, A<:Union{AbstractMatrix{T},AbstractVector{T}}}
+    return find_zero(T)
 end

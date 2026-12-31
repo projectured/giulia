@@ -66,7 +66,7 @@ list_failed_tests(answer) = sort([String(match[1]) for match in eachmatch(r"\"te
 "How many tests an edit ran."
 count_run_tests(answer) = parse(Int, match(r"\"ran_count\": (\d+)", answer)[1])
 
-# In a store, the text of the library has the long number of each thing in the place of its name. So only this test shows that the names `Set` and `Dict` have their effect in a program of a person.
+# In a store, the text of the library has the long number of each thing in the place of its name. So only this test shows that `FEWER_NAMES` of the compiler has its effect in a program of a person.
 @testset "a call that Julia has and Giulia does not have ends the run in a store with the library, and no `catch` takes the end" begin
     callers = """
         struct Label
@@ -86,8 +86,11 @@ count_run_tests(answer) = parse(Int, match(r"\"ran_count\": (\d+)", answer)[1])
         end
 
         """
-    values = ["Symbol, \"a\", 1", "Symbol, :a, \"b\", 'c'", "Symbol", "Dict, 1 => 2, \"a\" => 4.5", "Dict, 5", "Set, \"aba\"", "Set, 1"]
-    ends = [["make_list($(is_hidden ? replace(list, r"^\w+" => s"open_value(\0)") : list))" for list in values for is_hidden in (false, true)]; "make(Set, \"aba\")"; "make(open_value(Dict), 5)"; "Set(open_value(\"aba\"))"]
+    values = ["Symbol, \"a\", 1", "Symbol, :a, \"b\", 'c'", "Symbol", "Dict, 1 => 2, \"a\" => 4.5", "Dict, 5", "Set, \"aba\"", "Set, 1",
+        "UnitRange, 1, 2.5", "UnitRange, 1.5, 3.5", "UnitRange{Int}, 2.5, 3", "BoundsError", "BoundsError, [1]", "DomainError, 1", "SystemError, \"ab\"", "DimensionMismatch", "StepRange, 1:3", "StepRange{Int,Int}, 1:3", "StepRangeLen, 1:3",
+        "OneTo, 1:3", "Array, [1]", "BitVector", "SkipMissing, 1", "CodeUnits, \"ab\"", "Date, 'a'", "DateTime, 'a'", "IdDict, [1 => 2]", "Ref, [1], 1", "Regex, \"ab\", 1, 1", "Semaphore, 2.5", "ReverseOrdering, 1", "IOStream, \"ab\"",
+        "Task, nothing", "WeakRef", "SubString{String}, \"ab\"", "Day, \"12\"", "Millisecond, \"12\""]
+    ends = [["make_list($(is_hidden ? replace(list, r"^\w+(\{[\w,]+\})?" => s"open_value(\0)") : list))" for list in values for is_hidden in (false, true)]; "make(Set, \"aba\")"; "make(open_value(Dict), 5)"; "Set(open_value(\"aba\"))"]
     others = ["make_list(Label, 1, 2)", "make(Label, 1)", "make(open_value(Label), 'a')"]        # Julia has no method for these either
     write_test(index, call) = "function test_$index()\n    try\n        $call\n    catch exception\n        return exception isa MethodError\n    end\n    return false\nend\n"
     with_library_case("CallsOfJulia") do send, _

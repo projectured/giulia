@@ -1,7 +1,7 @@
 # Random bodies of functions that call the library and the language with collections and texts of many types. Stock Julia runs the same bodies, and `compare_bodies` of `LibraryCalls` compares
 # the texts that they give, also of an exception.
 
-const COLLECTION_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl", "missing.gl", "flags.gl", "matrix.gl")
+const COLLECTION_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl", "eachsplit.gl", "missing.gl", "flags.gl", "matrix.gl")
 
 "The functions that the bodies call."
 const BODY_FUNCTIONS = """

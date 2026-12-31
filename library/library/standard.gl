@@ -284,3 +284,7 @@ function exit₉₀₆₆(code::I = 0) where {I<:Integer}
     call_system(:exit, Int(Int32(code)))
     error("the program did not end")
 end
+
+function eltype₇₁₉₃(::Type{EachLine{T}})::Type where {T}
+    return String
+end

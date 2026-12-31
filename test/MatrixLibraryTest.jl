@@ -76,6 +76,9 @@ const MATRIX_CALLS = split_calls("""
     Matrix{Int}(undef, -1, 2)
     Matrix{Int}(undef, 0, -1)
     Matrix{Int}(undef, 0, 2^62)
+    Matrix{Int}(undef, 0, typemax(Int))
+    Matrix{Int}(undef, typemax(Int), 0)
+    reduce(max, zeros(0, 3))
     Matrix{Int8}(undef, 2^32, 2^32)
     Matrix{Int8}(undef, 2^32, 2^31)
     zeros(2^32, 2^32)
@@ -213,6 +216,9 @@ const MATRIX_CALLS = split_calls("""
 
 "Bodies with more than one statement."
 const MATRIX_STEPS = [
+    # The joins of a matrix without elements have a result for the type of the elements.
+    "whole, floats, part = zeros(Int, 0, 3), hide(zeros(3, 0)), view(ones(Int, 2, 2), 1:0, 1:2)\nreturn string(sum(whole), \" \", sum(floats), \" \", sum(zeros(Bool, 0, 2)), \" \", sum(abs, floats), \" \", sum(part), \" \", sum(whole; init = 1.5), \" \", size(Matrix{Int}(undef, 0, typemax(Int) - 1)))",
+    "whole, floats = zeros(Int, 0, 3), zeros(3, 0)\nreturn string(reduce(+, whole), \" \", reduce(*, floats), \" \", foldl(+, whole), \" \", mapreduce(abs, +, whole), \" \", mapreduce(abs, max, floats), \" \", maximum(abs, whole), \" \", maximum(abs2, make_matrix(2, 3); init = 0), \" \", maximum(abs, Int[]))",
     "matrix = make_matrix(2, 3)\nmatrix[2, 1] = 9\nreturn string(matrix)",
     "matrix = make_matrix(2, 3)\nmatrix[2, 1] = 2.5\nreturn string(matrix)",
     "matrix = make_matrix(2, 3)\nmatrix[3, 1] = 9\nreturn string(matrix)",

@@ -430,6 +430,9 @@ reduce(hcat, [[1, 2], [3, 4]])        # each list is a column
 - **`falses(2, 3)` and `trues(2, 3)` give a `BitMatrix`.** It has a byte for each element, as the [`BitVector`](#a-list-of-true-and-false). A part of it is a `BitVector` or a `BitMatrix`.
 - **`collect(x + 1 for x in matrix)` gives a matrix** with the size of the first one, as in Julia.
 - **A view of a column or of a row** is a `SubArray` with the places of its elements in the matrix. A view of rows and columns is a `SubMatrix`. Julia has the name `SubArray` for both, so the text of `typeof(view(…))` differs.
+- **`axes(matrix)`** gives two ranges of the type `OneTo{Int64}`, which Julia prints as `Base.OneTo{Int64}`. So the text of `typeof(axes(matrix))` differs too.
+- **`sum`, `reduce` and `mapreduce` join the elements of a matrix as those of a list with them,** column after column. So the last bits of a sum of floats are those of [the sum of this list](#the-sum-the-smallest-item-and-the-places). A view of rows and
+  columns adds one element after the other. A matrix without elements gives the sum 0 of the type of its elements.
 - **The `BoundsError` of a `BitMatrix` and of a view** has no size in its text.
 - **What is missing:** a list of the type `Bool` as an index of a matrix, `matrix[1, 2, 1]`, `CartesianIndices`, `matrix .= value`, `reshape`, `matrix'`, `sum(matrix; dims = 1)`, `vcat` and `hcat` of matrices, and a matrix with `[1 2; 3 4]`.
 

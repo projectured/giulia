@@ -120,3 +120,15 @@ function Base.iterate(characters::IterableStatePairs{S},
     end
     return (place => text[place], nextind(text, place))
 end
+
+function eltype₇₁₉₃(::Type{SplitIterator{S,F}})::Type where {S, F}
+    return SubString{String}
+end
+
+function eltype₇₁₉₃(parts::SplitIterator{S,F})::Type where {S, F}
+    return SubString{String}
+end
+
+function eltype₇₁₉₃(::Type{IterableStatePairs{S}})::Type where {S}
+    return Pair{Int,Char}
+end

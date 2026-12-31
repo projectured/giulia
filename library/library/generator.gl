@@ -107,8 +107,11 @@ function isempty₆(rule::R)::Bool where {R<:ComputedItems}
     return iterate(rule) === nothing
 end
 
-# An array with the items, whose type is the nearest one above them.
+# As in Julia, a list has the type of the items of the collection when the rule only selects or counts them. The values of a generator give the type of their list.
 function collect₇₁₂₅(rule::R)::Vector where {R<:ComputedItems}
+    if has_item_type(R)
+        return make_list_of(eltype(R), rule)
+    end
     return [item for item in rule]
 end
 
@@ -275,15 +278,13 @@ function add_nothing₉₄₆₂(items::T)::Any where {T<:Tuple}
     return find_zero(eltype([item for item in items]))
 end
 
-# ------------------------------------------------------------------------------------------------------------------------------ a set and a dictionary
-#
 # The items without the ones that are equal to an item before them. All items give the type of the array, as in Julia.
 function unique₈₃₀₀(rule::R)::Vector where {R<:ComputedItems}
-    return unique([item for item in rule])
+    return unique(collect(rule))
 end
 
 function Set₇₁₀₇(rule::R)::Set where {R<:ComputedItems}
-    return Set([item for item in rule])
+    return Set(collect(rule))
 end
 
 # The entries of the rule are pairs or tuples with two parts. The first entry gives the types of the dictionary. For an entry with other types, the dictionary gets the nearest types above

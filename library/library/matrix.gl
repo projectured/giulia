@@ -21,10 +21,11 @@ struct ArrayItems₉₉₀₂{T}
     items₉₉₃₃::Vector{T}
 end
 
-# The count of the elements of a matrix with a size.
+# The count of the elements of a matrix with a size. As in Julia, no side has the length `typemax(Int)`, also when the matrix has no element.
 function count_elements₉₉₀₃(size::Tuple{Int,Int})::Int
     height, width = size
-    if height < 0 || width < 0 || height > 0 && width > typemax(Int) ÷ height
+    if height < 0 || width < 0 || height == typemax(Int) || width == typemax(Int) ||
+       height > 0 && width > typemax(Int) ÷ height
         throw(ArgumentError("invalid Array dimensions"))
     end
     return height * width
@@ -972,4 +973,27 @@ end
 # In Julia, a matrix as a part of `[a; b]` puts its rows below each other.
 function add_part!₂₀₉₂₈(joined::J, part::A)::Nothing where {J, A<:AbstractMatrix}
     stop_at_missing_form("a matrix as a part of `[a; b]` is not in the library yet; make the matrix with a loop over its rows")
+end
+
+# Julia joins the elements as those of a list with them, column after column. This order decides the last bits of a sum of floats.
+function sum₈₂₆₅(matrix::Matrix{T}; init::Union{Nothing,Number} = nothing)::Any where {T}
+    return sum(matrix.items; init)
+end
+
+function sum₈₂₆₅(change::F, matrix::Matrix{T}; init::Union{Nothing,Number} = nothing)::Any where {F,
+        T}
+    return sum(change, matrix.items; init)
+end
+
+function reduce₈₃₁₈(join::F, matrix::Matrix{T}; init = use_first_item)::Any where {F, T}
+    return reduce(join, matrix.items; init)
+end
+
+function mapreduce₉₆₃₆(change::C, join::F, matrix::Matrix{T}; init = use_first_item)::Any where {C,
+        F, T}
+    return mapreduce(change, join, matrix.items; init)
+end
+
+function maximum₈₃₀₆(change::F, matrix::Matrix{T}; init = use_first_item)::Any where {F, T}
+    return maximum(change, matrix.items; init)
 end

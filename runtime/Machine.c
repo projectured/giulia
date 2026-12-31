@@ -680,8 +680,13 @@ static const int64_t *find_call_list(char **table, const char *called) {
     return description->calls_place ? (const int64_t *)((const char *)description + description->calls_place) : NULL;
 }
 
-// Whether a called type is `Symbol`, which takes each count of values in Julia and one value here.
-static bool is_symbol_type(const char *called) { return find_julia_part(*(const TypeDescription *const *)called)->kind == VALUE_SYMBOL; }
+// The entry of a value for a count of values or for a `CallMark`, or NULL.
+static char *find_marked_entry(char **table, const char *called, int64_t count) {
+    const int64_t *calls = find_call_list(table, called);
+    for (int64_t index = 0; calls && index < calls[0]; index++)
+        if (calls[1 + 2 * index] == count) return table[calls[2 + 2 * index]];
+    return NULL;
+}
 
 // Writes the reason of the call of a value that takes no such values, or not this count of them, and returns the kind of the fault.
 static int64_t write_call_reason(char **table, int64_t called, int64_t count, bool fits_count) {
@@ -693,7 +698,7 @@ static int64_t write_call_reason(char **table, int64_t called, int64_t count, bo
         return FAULT_LANGUAGE_LIMIT;
     }
     if (kind == VALUE_FUNCTION && !fits_count && strcmp(name, "typeof(print)") == 0) return write_output_reason();
-    if (kind == VALUE_DATA_TYPE && (!find_call_list(table, (const char *)called) || (count != 1 && is_symbol_type((const char *)called)))) {
+    if (kind == VALUE_DATA_TYPE && (!find_call_list(table, (const char *)called) || find_marked_entry(table, (const char *)called, CALL_WITH_FEWER))) {
         snprintf(fault_text, sizeof fault_text, "Giulia has no call of this type that only the run knows yet, and Julia has one");
         return FAULT_LANGUAGE_LIMIT;
     }
@@ -2243,14 +2248,6 @@ void write_task_failure(char **table, const Task *task) {
     free(text);
 }
 
-// The entry of a value for a count of values or for a `CallMark`, or NULL.
-static char *find_marked_entry(char **table, const char *called, int64_t count) {
-    const int64_t *calls = find_call_list(table, called);
-    for (int64_t index = 0; calls && index < calls[0]; index++)
-        if (calls[1 + 2 * index] == count) return table[calls[2 + 2 * index]];
-    return NULL;
-}
-
 // Calls a function that is a value, without other values, as the code of a program does (`write_find_entry_helper` of `compiler/LlvmHelper.gl`).
 char *call_function_value(char **table, char *function) {
     char *entry = find_marked_entry(table, function, 0);
@@ -2367,7 +2364,7 @@ static const int64_t EXACT_CODES_MARK = (int64_t)1 << 39;
 // The bit for an `invoke` whose method can have type parameters. The first half of the types of the call are the written types, which select the method. The second half are the types of
 // the values, which give the type parameters.
 static const int64_t WRITTEN_MARK = (int64_t)1 << 40;
-// The bit for a call of a type with the name `Set` or `Dict`. Julia has more constructors for them than the library.
+// The bit for a call of a type for which Julia has more constructors than the library, such as `Set`. `FEWER_NAMES` of the compiler has their names.
 static const int64_t FEWER_MARK = (int64_t)1 << 41;
 
 // The number of the places of a call with `count` types.

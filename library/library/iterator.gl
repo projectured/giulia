@@ -531,3 +531,22 @@ function check_flat_result₂₉₀₀₃(dimensions::Int, others::Int)
     end
     return nothing
 end
+
+# The items of a collection whose `eltype` is known, in a list with this type.
+function make_list_of₂₉₀₀₄(::Type{T}, items::C)::Vector{T} where {T, C}
+    result = T[]
+    for item in items
+        push!(result, item)
+    end
+    return result
+end
+
+# Julia knows the type of these items, and `eltype` does not know it yet. The items themselves give the type of a list then.
+function has_item_type₉₄₅₁(::Type{T})::Bool where {T<:Union{PartitionIterator,Zip}}
+    return false
+end
+
+# Julia knows the type of these items, and `eltype` does not know it yet. The items themselves give the type of a list then.
+function has_item_type₉₄₅₁(::Type{T})::Bool where {T<:Union{NamedTuple,PartitionIterator,Tuple,Zip}}
+    return false
+end

@@ -346,13 +346,14 @@ function is_map_name(program::Program, name::Int)::Bool
     return !is_language_name(name) && ask_shown_name(program, name) == "map"
 end
 
-# Whether a call is one of the type `Set` or `Dict`. Julia has more constructors for them than the library, such as the one of `Set("aba")`.
-function has_fewer_constructors(program::Program, slot::Int)::Bool
-    if !calls_type(program, slot)
-        return false
-    end
-    name = ask_shown_name(program, find_function_name(program, slot))
-    return name == "Set" || name == "Dict"
+# The types for which Julia has more constructors than the library and the language, such as the one of `Set("aba")` and of `UnitRange(1, 2.5)`.
+const FEWER_NAMES = " Array BitVector BoundsError CodeUnits Date DateTime Day Dict DimensionMismatch DomainError Hour IOStream IdDict Millisecond Minute Month OneTo Ref Regex ReverseOrdering Second Semaphore Set SkipMissing StepRange StepRangeLen SubString Symbol SystemError Task UnitRange WeakRef Week Year "
+
+# Whether a type is one of them. A type in braces has the name before its braces.
+function has_fewer_constructors(program::Program, type::Int)::Bool
+    names = program.names
+    name = ask_shown_name(program, has_braces(names, type) ? get_type_family(names, type) : type)
+    return find_part(FEWER_NAMES, combine_texts([" ", name, " "]), 1) != 0
 end
 
 # The body of `map(a, b)` for a tuple whose names only the run knows.

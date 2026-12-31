@@ -808,3 +808,7 @@ function Base.show(io::IO, found::RegexMatch{S}) where {S}
     end
     print(io, ")")
 end
+
+function eltype₇₁₉₃(::Type{RegexMatchIterator{S}})::Type where {S}
+    return RegexMatch
+end

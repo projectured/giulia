@@ -18,6 +18,10 @@ const COMPUTED_BODIES = [
     "return string(map((x, y) -> x + y, open_value((a = 1, b = 2)), open_value((a = 3, b = 4))), map((x, y) -> x + y, 1, 2.5), map((x, y, z) -> x + y * z, 1, 2, 0x03), map((x, y) -> x + y, open_value(1), 2), map((x, y) -> x + y, 1, [3, 4]))",
     "return string(map((x, y) -> x + y, (a = 1, b = 2), (b = 3, a = 4)))", "return string(map((x, y) -> x + y, (a = 1, b = 2), (a = 3,)))", "return string(map((x, y, z) -> x, (a = 1,), (a = 2,), (b = 3,)))",
     "return string(map(x -> x, Set([1])))", "return string(map(x -> x, Dict(1 => 2)))", "return string(map(x -> 1, \"ab\"))",
+    # A list, a set and the list of `unique` have the type of the items of the collection, and not the one of the items that are there.
+    "return string(typeof(collect(enumerate(enumerate(Any[1, 2])))), typeof(collect(take(Any[1, 2], 1))), typeof(collect(x for x in Any[1, 2] if x > 1)), typeof(unique(drop(Any[1, 1], 0))), typeof(Set(take(Any[1], 1))), typeof(collect(flatten([Any[1], Any[2]]))))",
+    "return string(typeof(collect(x + 1 for x in Any[1, 2])), typeof(collect(enumerate(x for x in Any[1]))), typeof(collect(take(open_value(Any[1, 2]), 1))), typeof(collect(enumerate((1, 2.5)))), typeof(collect(enumerate(Dict(1 => 2)))))",
+    "return string(typeof(collect(take(Union{}[], 1))), typeof(unique(drop(Union{}[], 0))), typeof(Set(flatten([Union{}[]]))), length(collect(take(Union{}[], 1))))",
     # The type of the items comes from the collection behind the loop, and it gives the sum of no items.
     "return string(eltype(take([1, 2], 1)), eltype(drop([2.5], 1)), eltype(flatten([[\"a\"]])), eltype(countfrom(1)), eltype(typeof(take(drop([true], 0), 1))), eltype(flatten(Any[1])), eltype(open_value(take([1], 1))))",
     "return string(eltype(x for x in [1] if x > 1), eltype(x for x in [1]), sum(take(Int[], 2)), sum(flatten([Float64[]])), sum(x for x in drop([UInt8(3)], 1) if x > 1), mapreduce(abs, +, take([1, -2, 3], 2)))",

@@ -404,6 +404,8 @@ function use_first_item₈₃₀₅()::Nothing
     return nothing
 end
 
+function maximum₈₃₀₆ end
+
 # The largest item, by `max`. So `NaN` is larger than each other number, as in Julia.
 function maximum₈₃₀₆(items::A) where {A<:Union{AbstractVector,NamedTuple,Tuple}}
     check_not_empty(length(items))

@@ -617,3 +617,7 @@ function Base.iterate(range::R,
     next = item + step(range)::Int
     return (next, next)
 end
+
+function eltype₇₁₉₃(::Type{EachStringIndex{S}})::Type where {S}
+    return Int
+end

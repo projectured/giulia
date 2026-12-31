@@ -308,6 +308,8 @@ function widen_open_parts(program::Program, type::Int)::Int
     names = program.names
     if is_unknown_type(names, type)
         return widen_open_parts(program, get_unknown_limit(names, type))
+    elseif is_empty_union(names, type)
+        return type
     elseif is_union_type(names, type)
         members = get_member_types(names, type)
         widened = members[1]
