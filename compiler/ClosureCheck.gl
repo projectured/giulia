@@ -283,7 +283,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     slot_types = get_slot_types(names, slot)
     for index in 1:length(arguments)
         typed = get_argument(arguments[index])
-        type = find_type!(inner, typed.children[1].name, arguments[index])
+        type = find_type!(inner, get_variable_type(names, typed.children[1].name), arguments[index])
         if type == NAME_ANY && index <= length(slot_types)
             type = slot_types[index]
         end
@@ -359,6 +359,7 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
         node.children = join_nodes([node.children[1]], node.children[2].children)
         node.name = 0
     end
+    open_rest_values!(node)
     node.target = 0
     if calls_computed_new(node)
         return find_computed_new_type!(checker, node)
@@ -584,10 +585,13 @@ function list_called_closure_slots(checker::FunctionChecker, type::Int)
     return list_closure_slots(checker.program.names, closure.slot, type, closure.required_count)
 end
 
-# The counts of the values that some slots take, such as `2`, `1 or 2` and `0 to 2`. The first slot takes the most values, and each other one takes one value less.
+# The counts of the values that some slots take, such as `2`, `1 or 2`, `0 to 2` and `1 or more`. The first slot takes the most values, and each other one takes one value less.
 function describe_value_counts(names::TextTable, slots::Vector{Int})
-    most = length(get_slot_types(names, slots[1]))
-    if length(slots) == 1
+    types = get_slot_types(names, slots[1])
+    most = count_fixed_arguments(names, types)
+    if most < length(types)
+        return combine_texts([make_number_text(most + 1 - length(slots)), " or more"])
+    elseif length(slots) == 1
         return make_number_text(most)
     end
     word = " to "
@@ -650,11 +654,18 @@ function find_closure_call_type!(checker::FunctionChecker, node::Node, type::Int
             make_number_text(count)]))
         return 0
     end
+    placed = get_slot_types(names, slot)     # the types before the `;`
     slot = find_keyword_slot!(checker, node, type, closure, slot, types)
     if slot == 0
         return 0
     end
-    written = get_slot_types(names, slot)
+    written = Int[]                          # the type of the closure for each value
+    for index in 1:count
+        push!(written, get_value_type(names, placed, index))
+    end
+    for keyword_type in list_keyword_types(names, slot)
+        push!(written, keyword_type)
+    end
     if length(written) < length(types)
         return find_run_call_type!(checker, node)
     end
@@ -686,11 +697,39 @@ function find_closure_call_type!(checker::FunctionChecker, node::Node, type::Int
             result = get_number!(names, text)
         end
     end
+    if find_repeated_place(names, placed) != 0
+        join_rest_values!(checker, node, length(placed), count, types)
+    end
     add_call!(checker, node, slot)
     if result == 0 || result == NAME_NOTHING || result == NEVER
         return result
     end
     return find_type!(checker, result, node)
+end
+
+# Put the values of the call of a closure for its argument `rest...` into one tuple with the name `...`: `f(1, 2, 3)` is `f(1, (2, 3))` for the code of `(first, rest...) -> …`. `first` is the
+# place of the first one of them among the `count` values before the `;`. The tuple is no node of the text, so it gets no number.
+function join_rest_values!(checker::FunctionChecker, node::Node, first::Int, count::Int, types::Vector{Int})
+    tuple = make_node(NODE_TUPLE, NAME_DOTS, copy_nodes(node.children, first + 1, count + 1))
+    rest_types = Int[]
+    for index in first:count
+        push!(rest_types, types[index])
+    end
+    tuple.type = make_tuple_type(checker.program.names, rest_types)
+    children = copy_nodes(node.children, 1, first)
+    push!(children, tuple)
+    node.children = join_nodes(children, copy_nodes(node.children, count + 2, length(node.children)))
+end
+
+# Take the tuple of `join_rest_values!` out of a call again, because the type of the called value can grow.
+function open_rest_values!(node::Node)
+    for index in 2:length(node.children)
+        value = node.children[index]
+        if value.kind == NODE_TUPLE && value.name == NAME_DOTS
+            node.children = join_nodes(join_nodes(copy_nodes(node.children, 1, index - 1), value.children), copy_nodes(node.children, index + 1, length(node.children)))
+            return
+        end
+    end
 end
 
 # The called closure as an error names it: the name of a local function, or the type.

@@ -936,7 +936,8 @@ enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_F
 // others.
 //
 // `REFUSED_KEYWORDS` is for the call of a value with keywords. `first` is the address of the list of the values, the called one first, `count` is their count, and `called` is the address
-// of the tuple with the keywords. `CALL_WITH_KEYWORDS` has the same numbers and asks for the entry of the called value for such a call, so only a value without this entry refuses it.
+// of the tuple with the keywords, or 0 for a call without keywords that a closure with an argument such as `rest...` refuses. `CALL_WITH_KEYWORDS` has the same numbers and asks for the entry
+// of the called value for such a call, so only a value without this entry refuses it.
 //
 // `REFUSED_LIST_WITH_NAMES` is `REFUSED_LIST` for a call with keywords whose names only the run knows: `count` is the address of the tuple with them.
 enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION, REFUSED_LIST, REFUSED_KEYWORDS, CALL_WITH_KEYWORDS, REFUSED_LIST_WITH_NAMES };

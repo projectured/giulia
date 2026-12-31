@@ -2396,9 +2396,7 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool}, 
     for index in 1:length(arguments)
         argument = arguments[index]
         typed = get_argument(argument)
-        if is_repeated_part(reading.names, typed.children[1].name)
-            add_code_error!(reading, argument, "a function without a name and a function in a function have no argument with `...` yet; write a function of its own")
-        elseif has_default_value(typed)
+        if has_default_value(typed)
             check_default_value!(reader, arguments, index, inner)
         end
         if typed.name != 0
