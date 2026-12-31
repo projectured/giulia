@@ -680,6 +680,9 @@ static const int64_t *find_call_list(char **table, const char *called) {
     return description->calls_place ? (const int64_t *)((const char *)description + description->calls_place) : NULL;
 }
 
+// Whether a called type is `Symbol`, which takes each count of values in Julia and one value here.
+static bool is_symbol_type(const char *called) { return find_julia_part(*(const TypeDescription *const *)called)->kind == VALUE_SYMBOL; }
+
 // Writes the reason of the call of a value that takes no such values, or not this count of them, and returns the kind of the fault.
 static int64_t write_call_reason(char **table, int64_t called, int64_t count, bool fits_count) {
     int64_t type = *(const int32_t *)((const char *)called - HEADER_SIZE);
@@ -690,7 +693,7 @@ static int64_t write_call_reason(char **table, int64_t called, int64_t count, bo
         return FAULT_LANGUAGE_LIMIT;
     }
     if (kind == VALUE_FUNCTION && !fits_count && strcmp(name, "typeof(print)") == 0) return write_output_reason();
-    if (kind == VALUE_DATA_TYPE && !find_call_list(table, (const char *)called)) {
+    if (kind == VALUE_DATA_TYPE && (!find_call_list(table, (const char *)called) || (count != 1 && is_symbol_type((const char *)called)))) {
         snprintf(fault_text, sizeof fault_text, "Giulia has no call of this type that only the run knows yet, and Julia has one");
         return FAULT_LANGUAGE_LIMIT;
     }
@@ -2820,6 +2823,11 @@ static RARE void write_selection_reason(char **table, int64_t methods_slot, cons
     int call_size, first_size, second_size;
     const char *call = find_selection_name(names, 0, &call_size);
     if (first < 0 && strncmp(call, "print(", 6) == 0) stop(table, write_output_reason(), 0, 0);
+    if (first < 0 && (strncmp(call, "Set(", 4) == 0 || strncmp(call, "Dict(", 5) == 0)) {
+        // The library has these constructors for a part of the values that Julia takes. The run does not know the methods of Julia, so the reason says no more.
+        snprintf(fault_text, sizeof fault_text, "Giulia has no call of %s with these values yet, and Julia can have one", call[0] == 'S' ? "Set" : "Dict");
+        stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+    }
     if (first < 0 && count == 2 && is_named_tuple_key(table, types[1]))
         refuse_open_map(table, methods_slot, ((const int64_t *)table[methods_slot])[0] & MAP_MARK);
     if (first < 0 && strncmp(call, "setproperty!(", 13) == 0 && (!types || find_julia_part((const TypeDescription *)table[types[1]])->kind == VALUE_SYMBOL)) {

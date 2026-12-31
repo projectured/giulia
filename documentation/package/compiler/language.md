@@ -1746,6 +1746,10 @@ wrap(Box, 1)                                        # Box{Int64}(1)
 - **Not in the language yet:** the call of an array type, of a union and of a tuple type, such as `type(undef, 3)` with `type = Vector{Int}`; `Tuple`, `Union`, `NamedTuple` and `Val` in the variable `kind` of `kind{V}`;
   a list `values...` with more than 12 values in the call of a type or a function that only the run knows; and each constructor that the call by the
   name does not have, such as `Bool(2)`. The run stops there with a message.
+- **`Symbol`, `Set` and `Dict` take more values in Julia,** such as `Symbol("a", 1)`, `Set("aba")` and `Dict(1 => 2, "a" => 4.5)`. The run ends there too, and no `catch` takes the end. This also holds for `Set(value)` and `Dict(value)` by their names, when only
+  the run knows the type of the value.
+- **What differs from Julia:** the run does not know which values these constructors take in Julia, so it also ends for `Set(nothing)`, where Julia throws a `MethodError`. And it knows `Set` and `Dict` only by their names, so an own type of the program
+  with one of these names ends the run where Julia throws. Each other type of the program throws the `MethodError`.
 
 ## A struct that is a function
 

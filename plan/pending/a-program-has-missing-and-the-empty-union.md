@@ -162,6 +162,11 @@ proposal is to leave it out until a program needs it.
     - `map` over two matrices or two characters gave a flat list too. Julia gives an array with their shape. The library has no such `map` yet, so the run ends and says it.
     - The random comparisons `library` and `operations` have `missing`, `Union{}[]`, and `map` over tuples with names, numbers, characters and matrices now, so they find such a value themselves.
     - Not done: `floor(missing)`, `any([missing])` and other functions throw a `MethodError` in place of an end. This is a part of fault 510, which has a plan of its own.
+  - [x] Twelve calls of fault 510 end the run, on 2026-12-31. A join of two changes brought them: a called type that only the run knows finds its constructors, and the call of `Symbol`, `Set` or `Dict` with values that only Julia takes threw a
+    `MethodError`, which a `catch` takes. For example, `make(Symbol, "a", 1)`, `make(Set, "aba")` and `make(Dict, 1 => 2, "a" => 4.5)`. They end the run now, as each other form that Giulia does not have.
+    - The run knows `Symbol` by its kind, and `Set` and `Dict` by their names, because they are types of the library. So `Set(value)` by its name ends the run too when only the run knows the type of the value and the library has no constructor for it.
+    - The price is 288 bytes of code in `giulia` and 224 bytes in the run process of an executable. No file on the disk gets larger.
+    - Not chosen: the constructors that are missing, such as `Symbol(values...)` and a `Dict` from pairs of more than one type. They are the better answer and belong to the plan of fault 510.
   - [ ] The records of the exact measures. On 4f694f170, 38 rows are worse than their records by more than their step, and two are better. Three rows of them are more than 2 % worse than the record of the base:
     `DictionaryCopies` with 14.0 % (fault 489, by chance), the largest memory of the compiler as a file with 3.1 %, and one of the two rows for an edit of an older program with 3.9 %. This last measure has two values, about 157 and 163 million
     instructions: on 8c1c1d833 the row with 20 edits had the larger one, and on 4f694f170 the row with 1 edit. The records wait for the word of the owner, because many rows are more than 2 % worse than `main` with the two lands before.

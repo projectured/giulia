@@ -329,6 +329,19 @@ const TYPE_LIST_CALLS = [
     @test compare_type_calls(LIST_CALLERS, TYPE_LIST_CALLS) == []
 end
 
+@testset "a call that Julia has and Giulia does not have ends the run, and no `catch` takes the end" begin
+    lists = ["Symbol, \"a\", 1", "Symbol, :a, \"b\", 'c'", "Symbol", "Dict, 1 => 2, \"a\" => 4.5", "Set, \"aba\"", "Set, 1", "Dict, 1"]
+    ends = ["make_list($(is_hidden ? replace(list, r"^\w+" => s"open_value(\0)") : list))" for list in lists for is_hidden in (false, true)]
+    append!(ends, ["make(Symbol, \"a\", 1)", "make(open_value(Dict), 1 => 2, \"a\" => 4.5)", "make(Set, \"aba\")", "make_from(Symbol, [\"a\", \"b\"])", "make_from(open_value(Symbol), [\"a\", \"b\"])"])
+    # A type of the program has the same constructors in Julia, so its call throws the `MethodError`.
+    others = ["make(Label, \"a\", 1)", "make(Label, 1)", "make_list(Label, 1, 2, 3)", "make_from(open_value(Label), [1, 2])", "make(Set) isa Set", "make(Set, [1, 1]) == Set([1])", "make(Dict, 1 => 2) == Dict(1 => 2)", "make(Symbol, \"a\")"]
+    @test compare_type_calls(LIST_CALLERS, others; library = CALL_LIBRARY) == []
+    text, runs = make_call_program(LIST_CALLERS, ["repr(open_value($call))" for call in ends])
+    results = run_calls(compile_program(CALL_LIBRARY * text), runs)
+    is_end(result) = result.outcome == Giulia.stopped && contains(result.text, r"^Giulia has no call of (this type that only the run knows yet, and Julia has one|(Set|Dict) with these values yet, and Julia can have one)$")
+    @test [call => result.text for (call, result) in zip(ends, results) if !is_end(result)] == []
+end
+
 @testset "random calls of types select the constructor as in stock Julia" begin
     differences, counts = compare_called_types(Xoshiro(1), 24)
     @test differences == []
