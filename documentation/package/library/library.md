@@ -102,7 +102,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/range.gl](../../../library/library/range.gl) | `first:last`, `first:step:last`, `UnitRange`, `StepRange`, `OneTo`, `step` | [the ranges](#the-ranges), with items of the type `Int` or `Char`, and `first:last` and `UnitRange` also of each other type of whole numbers |
 | | `convert(UnitRange{T}, range)` | a range with the step 1 and items of a type of whole numbers |
 | [library/floatrange.gl](../../../library/library/floatrange.gl) | `first:last`, `first:step:last`, `StepRangeLen` | [a first value or a step of the type `Float64`](#the-ranges-of-float64), and the other values a `Float64` or an `Int` |
-| | `range` | the start, the stop, the step and the length, each an `Int` or a `Float64` |
+| | `range` | the start, the stop, the step and the length, each an `Int` or a `Float64`. The start and the stop can be other small whole numbers |
 | [library/range.gl](../../../library/library/range.gl) | `eachindex(items)` | each list and each tuple, and a text or a part of a text |
 | | `items[range]` | each list, a text, and a part of a text |
 | | `items[places]` | each list, with a list of places of the type `Int` |
@@ -501,6 +501,9 @@ names = map(((place, name),) -> string(place, ". ", name), enumerate(["a", "b"])
 places = Dict(zip(["a", "b"], 1:2))      # Dict("a" => 1, "b" => 2)
 ```
 
+`zip` and `enumerate` say the type of their items, and this type gives the type of a dictionary, of a set and of the array of `unique`, as in Julia: `Dict(zip(Any[1], ["a"]))` is a `Dict{Any,String}`. A rule without brackets says no type, so its values
+give it: `Dict(x => 1 for x in Any[1])` is a `Dict{Int,Int}`.
+
 `product(items, others...)` gives each choice of one item of each collection, as a tuple. The first collection changes the fastest:
 
 ```julia
@@ -726,7 +729,8 @@ end
 - **`eachindex(text)`** gives the places where the characters of the text start, for a loop, `collect`, `length`, `first` and `last`.
 - **`range`** takes the start, the stop, the step and the length: `range(3; length = 4)`, `range(3, 10; step = 2)`, `range(3; step = 2, length = 4)` and `range(; stop = 8, length = 3)`. Its result has the type of Julia. The type of the
   call is a `Union` of the possible ranges, because the keywords decide it. `range(1, 10; length = 4)` has items of the type `Float64`, as in Julia, also for whole numbers.
-- **What is missing:** a step for other types than `Int` and `Char`, `range` for other types than `Int` and `Float64`,
+  The start and the stop can be a `Bool` or a whole number of at most 32 bits, both of one type or one of them an `Int`: `range(0x01, 0x09; length = 3)` is `1.0:4.0:9.0`.
+- **What is missing:** a step for other types than `Int` and `Char`, `range` with a step or without a stop for other types than `Int` and `Float64`,
   `items[range] = others`, an array or an own list as the index of a tuple or of a text, an array of the type `Bool` as an index, and `view`. When only the run knows the types, such an index ends the run, and no `catch` takes this end.
 
 ## The ranges of `Float64`

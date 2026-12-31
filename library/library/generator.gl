@@ -299,24 +299,19 @@ end
 #
 # The items without the ones that are equal to an item before them. All items give the type of the array, as in Julia.
 function unique₈₃₀₀(rule::R)::Vector where {R<:ComputedItems}
-    return unique([item for item in rule])
+    return unique(collect(rule))
 end
 
 function Set₇₁₀₇(rule::R)::Set where {R<:ComputedItems}
-    return Set([item for item in rule])
+    return Set(collect(rule))
 end
 
-# The entries of the rule are pairs or tuples with two parts. The first entry gives the types of the dictionary. For an entry with other types, the dictionary gets the nearest types above
-# all keys and above all values.
+# The entries of the rule are pairs or tuples with two parts. When the rule says the type of its items, as a `zip` does, this type gives the types of the dictionary.
 function Dict₇₁₄₁(rule::R)::Dict where {R<:ComputedItems}
-    next = iterate(rule)
-    if next === nothing
-        return make_empty_dictionary(list_no_items(rule))
+    if IteratorEltype(R) isa HasEltype
+        return make_dictionary_of(eltype(R), rule)
     end
-    entry = next[1]
-    check_entry(entry)
-    key, value = entry
-    return fill_dictionary(rule, next[2], start_dictionary(key, value))
+    return collect_dictionary(rule)
 end
 
 # An empty array whose type is the one that the compiler knows for an item.
@@ -406,4 +401,30 @@ end
 function collect₇₁₂₅(rule::Generator{I,F})::Vector where {I<:ProductIterator, F}
     check_dimensions(rule.iter)
     return [item for item in rule]
+end
+
+function make_dictionary_of₂₀₉₉₉(::Type{Tuple{K,V}}, rule::R)::Dict{K,V} where {K, V,
+        R<:ComputedItems}
+    return Dict{K,V}(rule)
+end
+
+function make_dictionary_of₂₀₉₉₉(::Type{Pair{K,V}}, rule::R)::Dict{K,V} where {K, V,
+        R<:ComputedItems}
+    return Dict{K,V}(rule)
+end
+
+function make_dictionary_of₂₀₉₉₉(::Type, rule::R)::Dict where {R<:ComputedItems}
+    return collect_dictionary(rule)
+end
+
+# The first entry gives the types of the dictionary. For an entry with other types, the dictionary gets the nearest types above all keys and above all values.
+function collect_dictionary₂₁₀₀₀(rule::R)::Dict where {R<:ComputedItems}
+    next = iterate(rule)
+    if next === nothing
+        return make_empty_dictionary(list_no_items(rule))
+    end
+    entry = next[1]
+    check_entry(entry)
+    key, value = entry
+    return fill_dictionary(rule, next[2], start_dictionary(key, value))
 end
