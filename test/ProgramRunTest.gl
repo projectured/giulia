@@ -329,6 +329,26 @@ function read_private_memory(process::Int)::Int
     return read_memory_field(path, "Private_Dirty:") + read_memory_field(path, "Private_Hugetlb:")
 end
 
+# The pages of 2 MB of a process, and each map with 200 kB of written pages or more, in kB.
+function describe_memory(process::Int)::String
+    parts = ["huge pages ", make_number_text(div(read_memory_field(make_memory_path(process), "AnonHugePages:"), 1024))]
+    name = ""
+    for line in split_lines(read_file(combine_texts(["/proc/", make_number_text(process), "/smaps"])))
+        if starts_with(line, "Private_Dirty:")
+            text = get_text_part(line, 1, ncodeunits(line) - 3)
+            size = get_text_part(text, find_last_byte(text, 32) + 1, ncodeunits(text))
+            if read_program_number(size) >= 200
+                push!(parts, combine_texts([", ", name, " ", size]))
+            end
+        elseif ncodeunits(line) > 0 && (get_byte(line, 1) < 65 || get_byte(line, 1) > 90)
+            # The line of a map starts with an address, and the line of a field with a large letter.
+            path = get_text_part(line, find_last_byte(line, 32) + 1, ncodeunits(line))
+            name = get_text_part(path, find_last_byte(path, 47) + 1, ncodeunits(path))
+        end
+    end
+    return combine_texts(parts)
+end
+
 # A step that can not end is a fault. The program keeps the state from before the step, and tries again only after an edit that the step reaches.
 function check_step_without_end(expression::String, fault::String)::Bool
     server = start_test_server()
@@ -336,13 +356,16 @@ function check_step_without_end(expression::String, fault::String)::Bool
     set_wrap_result(server, "8")
     check_text(read_edit_report(run), "\"changed\": [\"advance(State)\", \"wrap(Int)\"]")
     check_text(make_number_text(read_number_field(read_line_bytes(run.output), "position")), "8")
+    before = read_private_memory(run.process)
     set_wrap_result(server, expression)
     check_text(read_edit_report(run), "\"changed\": [\"advance(State)\", \"wrap(Int)\"]")
     line = read_other_line(run)
     check_parts(line, [combine_texts([", \"fault\": \"", fault, "\""])])
-    # A full stack has 8 MB.
-    if read_private_memory(run.process) >= 1000000
-        error("the program keeps the memory of the step")
+    # A full stack has 8 MB. The system can give the process a page of 2 MB for a small write, so the limit is half of a stack.
+    growth = read_private_memory(run.process) - before
+    if growth >= 4000000
+        # The numbers come first, because the runner shows only the start of a long line.
+        error(combine_texts([make_number_text(div(growth, 1024)), " kB more, ", describe_memory(run.process), ": the program keeps the memory of the step"]))
     end
     change_good(server, "main", "set", String[], "function unused()\n    return 1\nend")
     check_text(read_edit_report(run), "\"changed\": []")
