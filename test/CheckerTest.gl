@@ -5385,11 +5385,13 @@ end
 # The struct of an `Array` has no default constructor, as in Julia. A method that the program has calls `new`, and no other call takes the values of the fields.
 function test_checker_gives_an_array_no_default_constructor()
     start = "struct Start end\nfunction Base.Array{T,2}(::Start, size::Tuple{Int,Int}) where {T}\n return "
+    method = "Matrix{#1}(Start, Tuple{Int,Int})"
     return find_first_wrong_case([
         make_error_case("f() = Matrix{Int}([1, 2], (1, 2))", "f()", 1, "there is no function or struct Matrix{Int}"),
         make_error_case("f() = Array{Int,3}([1], (1, 1, 1))", "f()", 1, "there is no function or struct Array{Int,3}"),
         make_error_case("f() = Matrix([1, 2], (1, 2))", "f()", 1, "there is no function or struct Matrix"),
-        make_error_case(combine_texts([start, "Matrix{T}(T[], size)\nend\nf() = Matrix{Int}(Start(), (0, 0))"]), "Matrix{#1}(Start, Tuple{Int,Int})", 3, "there is no Matrix{T}(Vector{T}, Tuple{Int,Int}); Matrix{T} exists as Matrix{#1}(Start, Tuple{Int,Int})"),
+        CheckCase(combine_texts([start, "Matrix{T}(T[], size)\nend\nf() = Matrix{Int}(Start(), (0, 0))"]),
+                  [SlotError(method, 2, combine_texts(["there is no Matrix{T}(Vector{T}, Tuple{Int,Int}); Matrix{T} exists as ", method])), make_blocked_slot("f()", method), make_blocked_slot(combine_texts([method, " where {Int}"]), method)]),
         make_valid_case(combine_texts([start, "new{T,2}(T[], size)\nend\nf() = Matrix{Int}(Start(), (0, 0))"]))]) == ""
 end
 
