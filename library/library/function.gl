@@ -59,7 +59,7 @@ end
 # The item for which the function gives the largest value, and the first one of them.
 function argmax₇₁₈₀(measure::F, items::A)::T where {F, T, A<:AbstractVector{T}}
     if length(items) == 0
-        throw(ArgumentError("reducing over an empty collection is not allowed"))
+        throw(ArgumentError("reducing over an empty collection is not allowed; consider supplying `init` to the reducer"))
     end
     best = items[1]
     largest = measure(best)
@@ -76,7 +76,7 @@ end
 
 function argmax₇₁₈₀(measure::F, items::Tuple)::Any where {F}
     if length(items) == 0
-        throw(ArgumentError("reducing over an empty collection is not allowed"))
+        throw(ArgumentError("reducing over an empty collection is not allowed; consider supplying `init` to the reducer"))
     end
     best = items[1]
     largest = measure(best)
@@ -273,7 +273,7 @@ function map₇₂₀₃(change::F, number::V)::Any where {F, V<:Number}
 end
 
 function map₇₂₀₃(change::F, character::Char)::Any where {F}
-    throw(ArgumentError("`map` over a character gives an array without a dimension, which is not in the library yet"))
+    stop_at_missing_form("`map` over a character gives an array without a dimension, which is not in the library yet")
 end
 
 # The place of the first item from a place on for which the test is `true`, or `nothing`.
@@ -320,9 +320,11 @@ function findall₈₂₅₆(items::A)::Vector{Int} where {A<:AbstractVector{Boo
     return findall(identity, items)
 end
 
-# Whether a value takes the place of the least one before it. A `NaN` is less than each other number here, as in Julia.
+# Whether a value takes the place of the least one before it. As in Julia, `missing` is less than each other value here, and a `NaN` is less than each other number.
 function is_less_or_nan₈₂₆₂(value::V, least::L)::Bool where {V, L}
-    if least isa AbstractFloat && least != least
+    if least isa Missing || value isa Missing
+        return !(least isa Missing)
+    elseif least isa AbstractFloat && least != least
         return false
     elseif value isa AbstractFloat && value != value
         return true
@@ -413,6 +415,8 @@ end
 function use_first_item₈₃₀₅()::Nothing
     return nothing
 end
+
+function maximum₈₃₀₆ end
 
 # The largest item, by `max`. So `NaN` is larger than each other number, as in Julia.
 function maximum₈₃₀₆(items::A) where {A<:Union{AbstractVector,NamedTuple,Tuple}}

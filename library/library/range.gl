@@ -646,7 +646,7 @@ function unique₈₃₀₀(items::UnitRange{Int})::UnitRange{Int}
 end
 
 # The places of the characters of a text.
-struct EachStringIndex₈₉₃₇{S}
+struct EachStringIndex₈₉₃₇{S<:AbstractString}
     s₈₉₃₈::S
 end
 

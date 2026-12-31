@@ -21,10 +21,11 @@ struct ArrayItems₉₉₀₂{T}
     items₉₉₃₃::Vector{T}
 end
 
-# The count of the elements of a matrix with a size.
+# The count of the elements of a matrix with a size. As in Julia, no side has the length `typemax(Int)`, also when the matrix has no element.
 function count_elements₉₉₀₃(size::Tuple{Int,Int})::Int
     height, width = size
-    if height < 0 || width < 0 || height > 0 && width > typemax(Int) ÷ height
+    if height < 0 || width < 0 || height == typemax(Int) || width == typemax(Int) ||
+       height > 0 && width > typemax(Int) ÷ height
         throw(ArgumentError("invalid Array dimensions"))
     end
     return height * width
@@ -862,6 +863,10 @@ end
 # ------------------------------------------------------------------------------------------------------------- a matrix of `true` and `false`
 mutable struct BitMatrix₉₉₂₉ <: AbstractMatrix{Bool}
     held₉₉₃₇::Matrix{Bool}
+
+    function BitMatrix₉₉₂₉(held::Matrix{Bool})
+        return new(held)
+    end
 end
 
 function check_flag_dimension₉₉₃₀(count::Int, dimension::Int)::Nothing
@@ -972,6 +977,77 @@ end
 # In Julia, a matrix as a part of `[a; b]` puts its rows below each other.
 function add_part!₂₀₉₂₈(joined::J, part::A)::Nothing where {J, A<:AbstractMatrix}
     stop_at_missing_form("a matrix as a part of `[a; b]` is not in the library yet; make the matrix with a loop over its rows")
+end
+
+# Julia joins the elements as those of a list with them, column after column. This order decides the last bits of a sum of floats.
+function sum₈₂₆₅(matrix::Matrix{T}; init::Union{Nothing,Number} = nothing)::Any where {T}
+    return sum(matrix.items; init)
+end
+
+function sum₈₂₆₅(change::F, matrix::Matrix{T}; init::Union{Nothing,Number} = nothing)::Any where {F,
+        T}
+    return sum(change, matrix.items; init)
+end
+
+function reduce₈₃₁₈(join::F, matrix::Matrix{T}; init = use_first_item)::Any where {F, T}
+    return reduce(join, matrix.items; init)
+end
+
+function mapreduce₉₆₃₆(change::C, join::F, matrix::Matrix{T}; init = use_first_item)::Any where {C,
+        F, T}
+    return mapreduce(change, join, matrix.items; init)
+end
+
+function maximum₈₃₀₆(change::F, matrix::Matrix{T}; init = use_first_item)::Any where {F, T}
+    return maximum(change, matrix.items; init)
+end
+
+function give_shape₂₂₀₀₄(items::Vector{T}, rule::R, size::HasShape{2})::Matrix{T} where {T, R}
+    return shape_items(items, find_shape(rule))
+end
+
+# The rows and the columns of a collection whose items have them.
+function find_shape₂₂₀₀₅(items::C)::Tuple{Int,Int} where {C}
+    return size(items)
+end
+
+function find_shape₂₂₀₀₅(items::Enumerate{I})::Tuple{Int,Int} where {I}
+    return find_shape(items.itr)
+end
+
+function find_shape₂₂₀₀₅(rule::Generator{I,F})::Tuple{Int,Int} where {I, F}
+    return find_shape(rule.iter)
+end
+
+function find_shape₂₂₀₀₅(items::Zip{I})::Tuple{Int,Int} where {I<:Tuple}
+    shape = find_shape(items.is[1])
+    for list in items.is
+        other = find_shape(list)
+        if other != shape
+            place = other[1] == shape[1] ? 2 : 1
+            throw(DimensionMismatch(string("a has size ", shape, ", b has size ", other,
+                                           ", mismatch at dim ", place)))
+        end
+    end
+    return shape
+end
+
+# As in Julia, the results have the rows and the columns of the items.
+function map₇₂₀₃(change::F, items::C)::Array where {F, C<:Union{AbstractMatrix,ComputedItems}}
+    return collect(Generator(change, items))
+end
+
+function map₇₂₀₃(change::F, items::A, others::B)::Matrix where {F, A<:AbstractMatrix,
+        B<:AbstractMatrix}
+    shape = find_shape(zip(items, others))
+    return shape_items([change(items[place], others[place]) for place in 1:length(items)], shape)
+end
+
+function map₇₂₀₃(change::F, items::A, others::B, more::C)::Matrix where {F, A<:AbstractMatrix,
+        B<:AbstractMatrix, C<:AbstractMatrix}
+    shape = find_shape(zip(items, others, more))
+    return shape_items([change(items[place], others[place], more[place])
+                        for place in 1:length(items)], shape)
 end
 
 # The call of a type as a value, such as `kind(undef, count)`. `Vector{T}(undef, count)` is a form of the language.
