@@ -54,6 +54,9 @@ no more, or the file can not be written.
 - **A build from inside does not keep its parts** for the next build (`keep_build_parts!`), because they hold only for the server that made them.
 - **The path in the store is whole,** because `collect` looks from the folder of the store whether the file is there.
 
+**Measured on 2026-12-31** with the program of the test (6,631 functions, 7 MB): a build from inside needs 0.55 s, and an edit with a build and the start of the program 0.6 s. 60 runs with a Ctrl-C at a random moment ended with the
+exit code 0 or 1. No run left a broken file, an unfinished file or a process.
+
 The seed does not change here. The fourth join gets its seed one time, later.
 
 ## 5. The tests
