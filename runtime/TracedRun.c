@@ -17,7 +17,7 @@
 // Fields are their number, and then a name and a type for each. With one program, the report has no difference.
 //
 // The answer:
-//   1 when a call differs, 2 when the runs differ and no changed function did it, or 0
+//   1 when a call differs, 2 when the runs differ and no changed function did it, 3 when the process of the test ended before the report, or 0
 //   why the last run of the new program ended before its result: the kind of the fault, its two numbers, and its text, or 0, 0, 0 and ""
 //   three texts: the place that differs, and the old and the new value there. A value is "" when its run ended there at a broken
 //     condition, whose reason the server writes.
@@ -48,7 +48,7 @@ typedef struct {
     int64_t has_outside_effect[2];      // whether the test declares an effect outside of the program in each program, and so has the clocks of the system
 } RequestHeader;
 
-enum Difference { NO_DIFFERENCE, CALL_DIFFERS, RUN_DIFFERS };
+enum Difference { NO_DIFFERENCE, CALL_DIFFERS, RUN_DIFFERS, PROCESS_ENDED };
 
 enum { CALL_LIMIT = 10, FIRST_CALL_ROOM = 400, CALL_ROOM = 100, TICK = 10000, SLOWNESS = 20, LAST_TICKS = 10 };      // a tick is in microseconds
 
@@ -643,13 +643,43 @@ static void write_calls(const CallList *list, int64_t first) {
     }
 }
 
+// Writes the report about the last run of the new program, without what the program printed.
+static void write_report(enum Difference outcome) {
+    const Side *side = &sides[1];
+    write_number(outcome);
+    for (int index = 0; index < 3; index++) write_number(side->fault_numbers[index]);
+    write_text(side->fault, strlen(side->fault));
+    write_description(&place);
+    write_description(&old_value);
+    write_description(&new_value);
+    write_calls(&difference_calls, 0);
+    write_calls(&fault_calls, 0);
+    write_calls(&last_calls, last_calls.count < CALL_LIMIT ? 0 : last_calls.total_count);
+}
+
+// What the copy that runs a test with an effect outside of the program tells the process that waits for it.
+static struct { bool has_report, has_failed; } *copy_state;
+
+// A C function such as `exit`, or a signal that no handler takes, can end the copy in the middle of the test. Then the report has no call, and the server
+// says how the test ended.
+static void finish_copy(void) {
+    if (copy_state->has_report || copy_state->has_failed) return;
+    answer_file = take_answer_file();
+    write_report(PROCESS_ENDED);
+    write_kept_output(&output);
+    write_kept_output(&error_output);
+    _exit(0);
+}
+
 void compare_test_runs(const char *code_path, const char *agent_folder) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
     read_request(&header, sizeof header);
     if (header.has_outside_effect[0] || header.has_outside_effect[1]) {
-        continue_in_copy();             // the server can end this process at each time, and the next one must see it
+        copy_state = map_memory(sizeof *copy_state, PROT_READ | PROT_WRITE, MAP_SHARED);
+        continue_in_copy(finish_copy);  // the server can end this process at each time, and the next one must see it
         end_programs_with_process();
+        mark_failure(&copy_state->has_failed);
     }
     program = open_program(code_path, header.slot_count);
     enter_agent_folder(agent_folder);
@@ -682,15 +712,8 @@ void compare_test_runs(const char *code_path, const char *agent_folder) {
     if (is_alone || header.has_no_result) continue_run(new_side, &no_call);
     if (new_side->event == EVENT_FAULT) list_calls(new_side, get_fault_task(new_side)->call, &fault_calls);
 
-    write_number(outcome);
-    for (int index = 0; index < 3; index++) write_number(new_side->fault_numbers[index]);
-    write_text(new_side->fault, strlen(new_side->fault));
-    write_description(&place);
-    write_description(&old_value);
-    write_description(&new_value);
-    write_calls(&difference_calls, 0);
-    write_calls(&fault_calls, 0);
-    write_calls(&last_calls, last_calls.count < CALL_LIMIT ? 0 : last_calls.total_count);
+    if (copy_state) copy_state->has_report = true;
+    write_report(outcome);
     // The report is complete. The run still has the rest of its text.
     if (header.can_print) continue_run(new_side, &no_call);
     SERVER_PROGRAMS.take_outputs(&sides[1].outer_machine.machine);     // a program can end while nothing waits for it

@@ -1575,7 +1575,7 @@ The night runs of the random comparison `list-arguments` on 2026-12-26 (92c03b2a
     last place changes this only when the type of the other method is more specific there. `String` is not more specific than `Union{Int,String}`, because it is a member of the union itself. A type below a member is more specific,
     such as `Box` beside `Union{Shape,Nothing}`.
   - *The place:* `loses_surely` in [TypeMatch.gl](../../compiler/TypeMatch.gl), line 1349. It says that the second method surely loses, because `String` is below the union at the last place. So the block of the methods has no mark for a
-    winner that the language does not know, and the run throws in place of the end with "Julia can prefer one of them". `is_preferred`, line 1312, gives no answer for a union.
+    winner that the language does not know, and the run throws in place of the end with "the language does not know which method Julia takes". `is_preferred`, line 1312, gives no answer for a union.
   - *The repair:* `is_never_preferred` holds the rule of Julia for two types without a type parameter. `is_preferred` uses it in the last place, so Giulia selects the same method. For each union where the rule is not sure, `loses_surely` gives no
     answer, and the run ends with the message. Two types with other names in their chains count by these names alone, so `Score <: AbstractVector{Int}` can be preferred to `AbstractVector{String}`, and the rule gives no answer there.
   - *The seeds:* 202612260066, 202612260101, 202612260114, 202612260149, 202612260160, 202612260224, 202612260259, 202612260469 (two calls), 202612260524, 202612260552, 202612270099, 202612270115, 202612270178, 202612270416,

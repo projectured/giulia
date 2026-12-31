@@ -90,8 +90,14 @@ const END_PROGRAM = """
             println("not here")
         elseif kind == "named function"
             atexit(hide(print_end))
+        elseif kind == "function that only throws"
+            atexit(throw_end)
+            atexit(() -> throw_end())
         end
         return nothing
+    end
+    function throw_end()
+        throw(NoLabel("c"))
     end
     function print_end()
         println("named")
@@ -139,7 +145,7 @@ const END_PROGRAM = """
     """
 
 const END_KINDS = ["order", "exception", "exit", "exit without a code", "exit of actions", "exit of one action", "error", "full stack", "action in an action", "values", "wait",
-                   "exit in a task", "named function"]
+                   "exit in a task", "named function", "function that only throws"]
 
 "The exit code, the output and the error output of a command."
 function run_end(command)
@@ -166,6 +172,7 @@ end
             end
             get_errors(kind) = results[findfirst(==([kind, "0"]), cases)][1][3]
             @test get_errors("exception") == "there is no label a\n"
+            @test get_errors("function that only throws") == "there is no label c\n"^2
             @test startswith(get_errors("error"), "ends: there is no label b\n")
 
             @testset "a test and an instance" begin
@@ -184,6 +191,24 @@ end
                 @test ask_json(send, "evaluate", "instance", "count_forever()", "--time", "1")["outcome"] == "time_over"
                 send("stop", "instance")
                 @test timedwait(() -> ispath(path) && read(path, String) == "the end", 10) == :ok
+            end
+
+            @testset "a C function that ends the process in a function of `atexit` ends the test" begin
+                exit_program = """
+                    const EXIT_LIBC = "libc.so.6"
+                    function end_process_by_c()
+                        ccall((:exit, EXIT_LIBC), Int32, (Int32,), Int32(0))
+                        return nothing
+                    end
+                    function test_c_exit()
+                        declares(outside_effect)
+                        atexit(end_process_by_c)
+                        return true
+                    end
+                    """
+                send("set", "main"; input = exit_program)
+                problem = only(filter(problem -> problem["test"] == "test_c_exit()", ask_json(send, "test", "main")["problems"]))
+                @test (problem["outcome"], problem["reason"]) == ("stopped", "a C function ended the process of the test with the status 0")
             end
         end
     end

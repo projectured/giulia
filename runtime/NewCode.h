@@ -12,7 +12,7 @@ static struct {
     char *answer;                       // the code of the program that makes the machine code of `asked_slot`
 } new_code;
 
-enum { WAITING_ENTRY_SIZE = 16, WAITING_ENTRY_LIMIT = 1 << 22 };
+enum { WAITING_ENTRY_SIZE = 16, WAITING_ENTRY_LIMIT = 2 * SLOT_LIMIT };
 
 static bool is_new_code(const char *address) { return new_code.code && address >= new_code.code && address < new_code.code + new_code.size; }
 
@@ -139,11 +139,12 @@ int64_t add_waiting_entry(int64_t slot) { return add_asking_entry(slot, 0); }
 // The entry for the call of a value with a count of values that its function takes only in other versions.
 int64_t add_refusing_entry(int64_t count) { return add_asking_entry(count, 1); }
 
-// Gives each method that the build left out such an entry. New code can make a value that such a method takes, and the open calls of the file name its slot.
+// Gives each method that the build left out such an entry. New code can make a value that such a method takes, and the open calls of the file name its slot. The table of an executable has an
+// entry outside of the code of the file for such a method (`fill_empty_places`).
 void add_missing_entries(void) {
     char **table = get_called_program()->table;
     for (int64_t slot = 1; slot <= get_called_program()->slot_count; slot++)
-        if (is_missing_method(table[slot])) table[slot] = (char *)add_waiting_entry(slot);
+        if (!has_file_slot(slot)) table[slot] = (char *)add_waiting_entry(slot);
 }
 
 void set_waiting_answer(int64_t address) { new_code.answer = (char *)address; }
@@ -262,19 +263,20 @@ static char *map_new_code(void) {
     return map_memory(NEW_CODE_SPACE, protection, flags);
 }
 
-// Puts some bytes behind the other new code, and gives the address behind the first `head_size` of them, which is a multiple of 64.
+// Puts some bytes behind the other new code, and gives the address behind the first `head_size` of them, which is a multiple of 64. Without memory for them, the answer is NULL.
 static char *add_code_bytes(const char *bytes, int64_t size, int64_t head_size) {
     if (!new_code.code) new_code.code = map_new_code();
     int64_t place = (new_code.size + head_size + 63) / 64 * 64;
-    if (place + size > (int64_t)NEW_CODE_SPACE) fail("the new code of the program is too large");
+    if (place + size > (int64_t)NEW_CODE_SPACE) return NULL;
     memcpy(new_code.code + place - head_size, bytes, size);
     new_code.size = place - head_size + size;
     return new_code.code + place;
 }
 
-// Puts a block of the store with its two sizes, the sizes of its frames and the table of its calls behind the other new code. Gives the address of its code.
+// Puts a block of the store with its two sizes, the sizes of its frames and the table of its calls behind the other new code. Gives the address of its code, or 0 when the memory for new code is full.
 int64_t add_new_block(const char *bytes, int64_t size, int64_t slot) {
     char *start = add_code_bytes(bytes, size, sizeof(BlockSizes));
+    if (!start) return 0;
     if (new_blocks.count == new_blocks.room) {
         new_blocks.room = new_blocks.room ? 2 * new_blocks.room : 256;
         new_blocks.items = realloc(new_blocks.items, new_blocks.room * sizeof *new_blocks.items);
@@ -367,7 +369,7 @@ int64_t copy_program_table(void) {
 }
 
 // Makes the entry of a function that the version of a table does not have: `mov $target, %rdi` and `jmp *8 * slot(%rdi)`. It goes on with the table `target` and with the same arguments, so it
-// fits each function that gives its result in a register, as each entry `called f(Any)` does.
+// fits each function that gives its result in a register, as each entry `called f(Any)` does. The answer is 0 when the memory for new code is full.
 int64_t add_table_jump(int64_t slot, int64_t target) {
     char code[16];
     int32_t distance = (int32_t)(slot * 8);
@@ -379,7 +381,7 @@ int64_t add_table_jump(int64_t slot, int64_t target) {
 }
 
 // The address of a description is the type as a value, so a type keeps its first description in all versions. In another version, only its list of calls can differ. This function adds the calls of
-// `other` that the first description does not have. A table has an entry for each of them, which can refuse the call. The answer is 0 when the memory for the new list is too far away.
+// `other` that the first description does not have. A table has an entry for each of them, which can refuse the call. The answer is 0 when the memory has no place for the new list, or only one too far away.
 int64_t add_type_calls(TypeDescription *first, const TypeDescription *other) {
     if (!other->calls_place) return 1;
     const int64_t *added = (const int64_t *)((const char *)other + other->calls_place);
@@ -394,8 +396,9 @@ int64_t add_type_calls(TypeDescription *first, const TypeDescription *other) {
         memcpy(words + 1 + 2 * words[0]++, added + 1 + 2 * index, 2 * sizeof *words);
     }
     if (words[0] == count) return 1;
-    int64_t distance = add_code_bytes((const char *)words, (1 + 2 * words[0]) * sizeof *words, 0) - (const char *)first;
-    if (distance < 0 || distance > INT32_MAX) return 0;
+    const char *list = add_code_bytes((const char *)words, (1 + 2 * words[0]) * sizeof *words, 0);
+    int64_t distance = list - (const char *)first;
+    if (!list || distance < 0 || distance > INT32_MAX) return 0;
     if (is_program_code(get_called_program(), (const char *)first)) {
         char *page = (char *)((uintptr_t)first / PAGE_SIZE * PAGE_SIZE);
         size_t size = (const char *)(first + 1) - page;

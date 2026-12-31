@@ -63,16 +63,6 @@ function read_own_facts()
     return own
 end
 
-# Whether an array has the bytes of a text from the place `first` on.
-function has_bytes_at(bytes::Vector{UInt8}, first::Int, text::String)
-    for index in 1:ncodeunits(text)
-        if bytes[first + index - 1] != codeunit(text, index)
-            return false
-        end
-    end
-    return true
-end
-
 # Begin to read the store for one new code, and find the program of the build. Return "", or the reason why the program can not use the store. All reads until `end_reading_own_store!` see one
 # state of the store. A program must end each read, because the store can not clean its log while a read is open.
 function start_reading_own_store!(own::OwnStore)::String

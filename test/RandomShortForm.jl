@@ -228,7 +228,7 @@ function write_form_block_statement!(lines, writer, place, depth, heads)
     value(inner = place) = write_form_number(writer, inner, 1)
     block(inner = place) = write_form_block(writer, inner, max(depth - 1, 0), 0, 1)
     name = rand(random, place.variables)
-    kind = rand(random, 1:10)
+    kind = rand(random, 1:11)
     if kind == 1
         push!(lines, "$name = if $(write_form_condition(writer, place, 1))", block(), value(), "elseif $(write_form_condition(writer, place, 0))", value(), "else", block(), value(), "end")
     elseif kind == 2 && writer.value_depth == 0
@@ -254,6 +254,14 @@ function write_form_block_statement!(lines, writer, place, depth, heads)
         inner = FormPlace([place.variables; new_name], [place.others; argument], false)
         is_let = writer.value_depth > 0 || form_chance(writer, 0.5)
         push!(lines, "add_$new_name($argument) = $(rand(random, ("", "", "@inline ")))$(is_let ? "let" : "begin\n") $new_name = $argument + 1", block(inner), "return $(value(inner))", "end", "$name = add_$new_name($(value()))")
+    elseif kind == 11
+        # A new variable that has its value behind a `try`, because each part gives it one or leaves the loop.
+        new_name = next_local!(writer)
+        push!(lines, "local $new_name$(rand(random, ("", "::Int")))", "try", block(), "$new_name = check_form!(log, $(next_step!(writer)), $(value()))", "catch")
+        push!(lines, place.in_loop && form_chance(writer, 0.3) ? "continue" : "$new_name = $(value())")
+        form_chance(writer, 0.3) && push!(lines, "finally", "note_form!(log, $(next_step!(writer)), 0)")
+        push!(lines, "end")
+        return FormPlace([place.variables; new_name], place.others, place.in_loop)
     else
         push!(lines, "$name = try", "check_form!(log, $(next_step!(writer)), $(value()))", "catch", value(), "finally", "note_form!(log, $(next_step!(writer)), 0)", "end")
     end

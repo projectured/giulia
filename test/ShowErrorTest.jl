@@ -78,6 +78,7 @@ const ERROR_CODE = [
     "throw(StringIndexError(\"aé€b\", 3))", "throw(StringIndexError(\"é\", 2))", "throw(StringIndexError(\"€x\", 2))", "throw(StringIndexError(\"€x\", 3))",
     "throw(StringIndexError(\"é\\n\", 2))", "throw(StringIndexError(\"é\\\"\", 2))", "throw(StringIndexError(\"é\\\\\", 2))", "throw(StringIndexError(\"\\\$é\\\$\", 3))",
     "throw(StringIndexError(\"é\\u85\", 2))", "throw(StringIndexError(\"abc\", 9))", "throw(StringIndexError(\"abc\", 2))", "throw(StringIndexError(\"😀a\", 4))", "Char(1114112)",
+    "throw(TypeError(Symbol(\"dict key\"), \"\", Float32, 0.1))", "throw(TypeError(Symbol(\"dict key\"), \"\", Float32, \"a\"))", "throw(TypeError(Symbol(\"dict key\"), \"\", Float32, collect_items(30)))", "throw(TypeError(Symbol(\"dict key\"), \"\", Float32, Point(1, \"a\")))", "throw(TypeError(Symbol(\"dict key\"), \"\", Float32, nothing))",
     "parse(Int, \"a\")", "parse(Int8, \"300\")", "2 ^ get_part([-2], 1)", "if hide(3)\n        return 1\n    end"]
 
 # The text of a `FieldError` has no list of the fields of the type.
@@ -169,7 +170,7 @@ const CALL_CODE = [
     "hide(1) << hide(\"a\")", "xor(hide(1), hide(\"a\"))", "hide(\"a\") ^ hide(\"b\")", "length(hide(nothing))", "length(hide(Point(1, 2)))", "push!(hide(3), 1)", "push!(hide(\"a\"), 1)",
     "hide(nothing)[1]", "hide(Point(1, 2))[1]", "copy(hide(:a))", "pop!(hide(3))", "codeunit(hide(3), 1)", "ncodeunits(hide(3))", "Int(hide(\"a\"))", "Int(hide(nothing))",
     "Float64(hide(\"a\"))", "Bool[hide(\"a\")]", "UInt8(hide([1]))", "with_key(hide(\"a\"); width = 1)", "area(hide((1, \"a\")))", "area(hide((a = 1,)))", "area(hide(io -> 1))",
-    "hide(area)(1, 2)", "hide(io -> 1)()", "hide(Adder(1))(1, 2)"]
+    "hide(area)(1, 2)", "hide(io -> 1)()", "hide(Adder(1))(1, 2)", "nameof(hide(5))", "supertype(hide(\"a\"))", "fieldnames(hide(5))"]
 
 # Each other text than that of Julia: a type has the name that Giulia gives it, and a tuple has no types of its parts.
 const CALL_ERRORS = Dict(
@@ -437,6 +438,107 @@ const CONTEXT_TYPES = """
             show(io, [Asker(asker.level - 1)])
         end
     end
+
+    # The functions below get an output without a written type, so only the run knows whether it is an `IO`.
+    function write_limited(io, value)
+        show(IOContext(io, :limit => true), value)
+        return nothing
+    end
+
+    function write_deeper(io, value)
+        inner = IOContext(io, :limit => true, :other => value, :depth => get(io, :depth, 0)::Int + 5)
+        write_keys(inner)
+        show(inner, value)
+    end
+
+    function write_part(io::Union{Nothing,IO}, value)
+        show(IOContext(io, :limit => true), value)
+        return nothing
+    end
+
+    function write_keys(io)
+        print(io, "<", get(io, :limit, 0), get(io, :depth, 0), get(io, :typeinfo, 0), ">")
+    end
+
+    function change_keys(io, other)
+        write_keys(IOContext(io, other))
+        return nothing
+    end
+
+    function keep_keys(io)
+        write_keys(IOContext(io))
+        return nothing
+    end
+
+    struct ByteList <: IO
+        bytes::Vector{UInt8}
+    end
+
+    function Base.write(list::ByteList, byte::UInt8)
+        push!(list.bytes, byte)
+        return 1
+    end
+
+    function write_to_list()::Vector{UInt8}
+        list = ByteList(UInt8[])
+        write_limited(list, count_up(25))
+        write_limited(hide(list), "a")
+        change_keys(hide(list), IOContext(IOBuffer(), :depth => 3))
+        return list.bytes
+    end
+
+    function write_with_keys(text::String)::String
+        io = IOBuffer()
+        with_depth = IOContext(io, :depth => 4)
+        write_limited(io, text)
+        write_limited(hide(io), hide(count_up(25)))
+        write_limited(with_depth, Item("a", Any[1]))
+        write_part(hide(io)::IO, 2)
+        write_keys(IOContext(hide(with_depth), :limit => false))
+        write_keys(IOContext(hide(io), :typeinfo => Int, :limit => 1, :limit => 2))
+        change_keys(io, with_depth)
+        change_keys(IOContext(io, :limit => true), hide(with_depth))
+        change_keys(with_depth, io)
+        write_keys(IOContext(io, hide(with_depth)))
+        write_keys(IOContext(hide(io), with_depth))
+        keep_keys(io)
+        keep_keys(hide(with_depth))
+        return String(take!(io))
+    end
+
+    function note(notes::Vector{Int}, number::Int)
+        push!(notes, number)
+        return number
+    end
+
+    # The first line of the text of the exception of a call.
+    function write_failure(work)::String
+        io = IOBuffer()
+        try
+            work()
+        catch exception
+            text = sprint(showerror, exception)
+            for index in 1:ncodeunits(text)
+                byte = codeunit(text, index)
+                if byte == 0x0a
+                    return String(take!(io))
+                end
+                write(io, byte)
+            end
+        end
+        return String(take!(io))
+    end
+
+    # Julia computes each value of the call before it looks for the method.
+    function note_values(io)::String
+        notes = Int[]
+        try
+            IOContext(io, :depth => note(notes, 1), :limit => note(notes, 2))
+        catch
+            push!(notes, 3)
+        end
+        return string(notes)
+    end
     """
 
 const CONTEXT_CODE = [
@@ -460,14 +562,21 @@ const CONTEXT_CODE = [
     "string(typeof(IOContext(IOBuffer(), :limit => true)) === typeof(IOContext(IOBuffer())), IOContext(IOBuffer(), :a => 1) isa IO)", "repr(show)", "string(show, showerror, write)",
     "sprint(show, [show])", "sprint(show, :a; sizehint = 5)",
     "sprint(io -> begin\n        f = show\n        f(io, \"x\")\n        f(io, Point(1, 2))\n        g = showerror\n        g(io, OwnError(1))\n        g(io, OwnError(1), Any[])\n    end)",
-    "sprint(print, true)", "sprint(show, nothing)", "sprint(show, Int)", "sprint(show, 'a')"]
+    "sprint(print, true)", "sprint(show, nothing)", "sprint(show, Int)", "sprint(show, 'a')", "sprint(write_limited, count_up(25))", "sprint(write_limited, hide(count_up(25)))",
+    "sprint(write_limited, Item(\"a\", Any[1]); context = IOContext(IOBuffer(), :depth => 3))", "sprint(write_deeper, Item(\"a\", Any[1]); context = IOContext(IOBuffer(), :depth => 3))",
+    "sprint(write_deeper, count_up(25))", "sprint(write_part, count_up(25))", "sprint(io -> show(IOContext(io, :limit => true), count_up(25)))", "string(write_to_list())", "write_with_keys(text)",
+    "note_values(IOBuffer())", "note_values(5)", "write_failure(() -> write_limited(5, 1))", "write_failure(() -> write_limited(nothing, 1))", "write_failure(() -> write_limited(text, 1))",
+    "write_failure(() -> write_part(nothing, 1))", "write_failure(() -> change_keys(5, IOBuffer()))", "write_failure(() -> change_keys(IOBuffer(), 5))",
+    "write_failure(() -> change_keys(Point(1, 2), hide([text])))", "write_failure(() -> keep_keys(5))",
+    "write_failure(() -> IOContext(hide(5), :typeinfo => Int, :depth => hide(text), :other => Any[1], :limit => nothing))",
+    "write_failure(() -> IOContext(hide(show), :limit => :a, :other => (1, text)))", "write_failure(() -> IOContext(IOBuffer(), hide(nothing)))"]
 
 const CONTEXT_PROGRAM = string(CONTEXT_TYPES, "\n", (string("function run_", index, "(text::String)\n    return ", code, "\nend\n\n") for (index, code) in enumerate(CONTEXT_CODE))...)
 
-"The calls of the functions of the library whose results are not those of the functions of Julia."
-function find_other_outputs()
+"The calls of the functions of the library whose results are not those of the functions of Julia. `is_direct` says whether an executable compiles the program."
+function find_other_outputs(is_direct)
     calls = ["run_$index" => "" for index in eachindex(CONTEXT_CODE)]
-    results = run_calls(compile_program(string(OUTPUT_FUNCTIONS, "\n", CONTEXT_PROGRAM)), calls)
+    results = run_calls(compile_program(string(OUTPUT_FUNCTIONS, "\n", CONTEXT_PROGRAM); is_direct), calls)
     program_module = define_in_julia(string("using Base: take!\n", CONTEXT_PROGRAM); is_interpreted = true)
     return [(code, expected, result) for (call, code, result) in zip(calls, CONTEXT_CODE, results) for expected in (run_in_julia(program_module, call...),) if !is_same(expected, result)]
 end
@@ -814,9 +923,11 @@ const CALL_NAME_NOTE = string("the test gave the same in both programs when it r
     end
 
     @testset "`sprint`, the keys of an `IOContext`, and `show` as a value give what Julia gives" begin
-        differences = find_other_outputs()
-        foreach(difference -> println(difference), differences)
-        @test isempty(differences)
+        for is_direct in (false, true)
+            differences = find_other_outputs(is_direct)
+            foreach(difference -> println(difference), differences)
+            @test isempty(differences)
+        end
     end
 
     @testset "a list of calls has the names of the methods" begin

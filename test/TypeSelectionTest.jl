@@ -377,6 +377,76 @@ end
 
 # Stock Julia prefers `Type{<:Item}` to `Type{<:Union{Item,String}}`, but it does not prefer a union with `Type{<:Item}` as a member for this reason. For some unions, as the one with `DataType`, it takes the
 # other method. The language refuses each such call.
+@testset "two constructors beside a limit `$limit` that names a type parameter in two members" for limit in ("Union{AbstractVector{K},Bag{K}}", "Union{Duo{K,Int},Duo{Int,K}}", "Union{Nothing,Vector{K},Duo{K,Int}}", "Union{AbstractVector{K},Vector{K}}")
+    definitions = """
+        abstract type Bag{T} end
+        struct Duo{A,B}
+            first::A
+            second::B
+        end
+        struct Pack{K, KS<:$limit}
+            items::KS
+        end
+        function Pack{K}(item) where {K}
+            return "one value"
+        end
+        function Pack{K}(item::Duo) where {K}
+            return "one pair"
+        end
+        function Pack{K}(item::Duo{K,Int}) where {K}
+            return "one pair with its type"
+        end
+        function count_packs(packs::Vector{Vector{<:Union{Vector{K},Duo{K,Int}}}}, item::K) where {K}
+            return "packs of its type"
+        end
+        function count_packs(packs, item)
+            return "other packs"
+        end
+        """
+    values = ["Duo(\"a\", 1)", "Duo(1, \"a\")", "Duo(2, 1)", "1"]
+    packs = ["Vector{Vector{<:Union{Vector{$type},Duo{$other,Int}}}}(undef, 0)" for type in ("Int", "String") for other in ("Int", "String")]
+    calls = [["Pack{$type}($value)" for type in ("String", "Int") for value in [values; "hide(" .* values .* ")"]];
+             ["count_packs($pack, $item)" for pack in [packs; "hide(" .* packs .* ")"] for item in ("1", "\"a\"", "hide(1)")]]
+    @test find_call_differences(TYPE_METHODS * definitions, calls) == []
+end
+
+@testset "a type parameter in a limit in two braces has the type that stands there" begin
+    definitions = """
+        abstract type Bag{T} end
+        struct Duo{A,B}
+            first::A
+            second::B
+        end
+        function find_type(packs::Vector{Vector{<:Vector{K}}}, item) where {K}
+            return K
+        end
+        function find_type(packs::Vector{Vector{<:AbstractVector{K}}}, item::K) where {K}
+            return K
+        end
+        function find_type(packs::Vector{Vector{<:Union{Bag{K},Duo{K,Int}}}}, item::K) where {K}
+            return K
+        end
+        function find_type(packs, item)
+            return "other packs"
+        end
+        function find_limit(packs::Vector{Vector{<:K}}, item::K) where {K}
+            return K
+        end
+        function find_limit(packs, item)
+            return "other packs"
+        end
+        function find_two(packs::Vector{Vector{<:K}}, others::Vector{Vector{<:K}}) where {K<:Number}
+            return "one type"
+        end
+        function find_two(packs, others)
+            return "other packs"
+        end
+        """
+    packs = "Vector{Vector{<:" .* ["Vector{Int}", "Vector{Any}", "AbstractVector{Int}", "AbstractVector{String}", "Union{Bag{Int},Duo{Int,Int}}", "Union{Bag{Int},Duo{String,Int}}", "Int", "Integer", "Any", "String"] .* "}}(undef, 0)"
+    calls = [["string($name($pack, $item))" for name in ("find_type", "find_limit") for pack in [packs; "hide(" .* packs .* ")"] for item in ("1", "\"a\"", "hide(1)")]; ["find_two(hide($pack), $other)" for pack in packs[7:end] for other in packs[7:end]]]
+    @test find_call_differences(TYPE_METHODS * definitions, calls) == []
+end
+
 @testset "a union with `Type{<:Item}` does not win against `Type{<:Union{Item,String}}`" begin
     get_methods(name, member; more = "") = "function $name(::Union{$member,Type{<:Item}}$more)\n    return \"the union\"\nend\nfunction $name(::Type{<:Union{Item,String}}$more)\n    return \"an item or a text\"\nend\n"
     methods = string(TYPE_METHODS, get_methods("find_union", "Nothing"), get_methods("find_data", "DataType"), get_methods("find_both", "Nothing"; more = ", count::Int"),

@@ -3,7 +3,7 @@
 #
 # The queue is a chain of branches `queue/<number>-<branch>` on GitHub. Each entry is a merge of a branch with the entry before it, or with `main`.
 # GitHub tests each entry, and `main` moves forward to an entry when it and all entries before it are green. So nothing else holds the state of the
-# queue, and the script of any entry can land the entries before its own. The testing guide describes the queue.
+# queue, and the script of any entry can land the entries before its own. The testing guide describes the queue. A branch `queue/test-<name>` of test-branch.sh is no entry.
 #
 # The first job that does not pass ends this command, which prints the failure. The command also stops the run of its entry when the entry leaves the queue.
 #
@@ -35,6 +35,9 @@ known=$({ git show "$change:test/run-comparisons.jl" | sed -nE 's/^    "([a-z-]+
 if [ -n "$kinds" ] && [ -n "$known" ] && unknown=$(grep -vxF "$known" <<< "${kinds//,/$'\n'}"); then
   fail 2 "there is no comparison $(paste -sd' ' <<< "$unknown"). The comparisons are $(sort <<< "$known" | paste -sd' ')"
 fi
+
+# The entries, also of a branch with a `/` in its name. A script lands each green entry, so no branch without a number is one: nobody approved the land of a branch that is there only for its tests.
+entries_of_queue=('refs/remotes/origin/queue/[0-9]*-*' 'refs/remotes/origin/queue/[0-9]*-*/**')
 
 # One script at a time looks at the queue and changes it.
 exec 9> "$(git rev-parse --git-common-dir)/land.lock"
@@ -89,14 +92,14 @@ find_chain() {
         result=$(get_result "$commit")
         case $result in green | waiting) found=$commit; break ;; esac
       fi
-    done < <(git for-each-ref --format='%(objectname) %(parent)' refs/remotes/origin/queue | cut -d' ' -f1,2)
+    done < <(git for-each-ref --format='%(objectname) %(parent)' "${entries_of_queue[@]}" | cut -d' ' -f1,2)
     [ -n "$found" ] || return 0
     chain+=("$found") end=$found
     if $is_green && [ "$result" = green ]; then green=$found; else is_green=false; fi
   done
 }
 
-name_entry() { git for-each-ref --points-at "$1" --format='%(refname:lstrip=3)' refs/remotes/origin/queue | head -1; }
+name_entry() { git for-each-ref --points-at "$1" --format='%(refname:lstrip=3)' "${entries_of_queue[@]}" | head -1; }
 
 remove_entry() { git push -q origin ":refs/heads/$1" 2> /dev/null || true; }
 
@@ -123,7 +126,7 @@ add_entry() {
 land_green_entries() {
   local entries name folder
   [ "$green" != "$(git rev-parse origin/main)" ] || return 0
-  entries=$(git for-each-ref --merged "$green" --no-merged origin/main --format='%(refname:lstrip=3)' refs/remotes/origin/queue)
+  entries=$(git for-each-ref --merged "$green" --no-merged origin/main --format='%(refname:lstrip=3)' "${entries_of_queue[@]}")
   git push -q origin "$green:refs/heads/main" || return 0
   git fetch -q origin '+refs/heads/main:refs/remotes/origin/main' || true
   for name in $entries; do echo "landed $name"; remove_entry "$name"; done

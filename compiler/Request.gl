@@ -458,7 +458,6 @@ function check_request_paths!(reading::Reading, tree::Node)
     end
     block = tree.children[3]
     # A `local` has no scope at the top of a request, where each variable belongs to the instance.
-    push!(reader.scopes, block)
     add_block_variables!(reader, assigned, block)
     count = length(block.children)
     for index in 1:count

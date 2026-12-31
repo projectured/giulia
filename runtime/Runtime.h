@@ -686,9 +686,9 @@ typedef struct Machine {
     // name, and `value` is a value of an open type. `find_field` gives the address of the field in the value, and `read_field` gives the value of
     // the field as a value of an open type. `write_field` writes the value `new_value` of an open type, and changes it into the type of the field as
     // `convert` of Julia does, with the `types` of `convert_value`. It gives the value that the field then has. A value without the field throws a `FieldError`.
-    // With `takes_part`, `read_field` gives the part of a tuple with names, as `take_named_part` does.
+    // `read_field` gives the part of a tuple with names, as `take_named_part` does.
     char *(*find_field)(char **table, int64_t slot, char *value);
-    char *(*read_field)(char **table, int64_t slot, char *value, int64_t takes_part);
+    char *(*read_field)(char **table, int64_t slot, char *value);
     char *(*write_field)(char **table, int64_t slot, char *value, char *new_value, const int64_t *types);
     // The part of an open tuple with the name `name`, which is a symbol, as a value of an open type. The run ends when no part has the name.
     char *(*take_named_part)(char **table, const Tuple *tuple, const Text *name);
@@ -900,7 +900,7 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 //   FAULT_NO_NUMBER, FAULT_OVERFLOW                    the same: the text of the exception is the reason
 //   FAULT_NOT_YET                                      the address of the text of the reason
 //   FAULT_FIELD_BOUNDS                                 the number of a field that the value does not have, and the address of the value
-//   FAULT_FILE                                         0 and 0: a test that did with a file what no test can do, or an `exit`, and the machine has the text
+//   FAULT_FILE                                         0 and 0: a test that did with a file what no test can do, an `exit`, or a C function that ended the process, and the machine has the text
 //   FAULT_CONSTANT                                     the slot of the method of a computed constant, and a number of `enum ConstantFault`. The fault has the sum: the number
 //                                                      times `CONDITION_PLACE_UNIT`, and the slot
 // The fault that a run gives has the number of the elements, of the parts or of the bytes in place of an address.
@@ -1012,6 +1012,7 @@ void refuse_made_types(const char *reason);
 void forget_known_types(void);
 void record_made_types(void);
 bool has_unnamed_need(void);
+bool has_long_names(void);
 void take_interrupts(void);
 void take_end_signal(void);
 void finish_end_signal(void);
@@ -1019,7 +1020,6 @@ void end_at_signal(int number);
 _Noreturn void end_at_asked_signal(void);
 // The code in the empty places of the table of an executable.
 const char *get_missing_method(void);
-bool is_missing_method(const char *entry);
 // The program of the last call.
 Program *get_called_program(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
@@ -1073,7 +1073,7 @@ extern const ServerPrograms *server_programs, SERVER_PROGRAMS;
 void open_outputs(void);
 void forget_outputs(void);
 extern const char CLEANER_NAME[];               // of the process that deletes the folder of a test, below 16 bytes
-void continue_in_copy(void);                    // this process then only waits for the copy
+void continue_in_copy(void (*finish)(void));    // this process then only waits for the copy, and calls `finish` after its end
 void end_programs_with_process(void);           // the same, and no program lives longer than the copy, as in a test
 void end_at_closed_pipe(void);                  // ends the process at an output that nobody reads any more, when a write of the program changed the signal for it
 int64_t read_instruction_sets(void);
@@ -1391,7 +1391,10 @@ int make_copy(void);
 extern bool has_log;
 // Writes a text to the error output as far as it takes the text now, and leaves the rest out.
 void write_log(const char *text, int64_t size);
+// Ends the process with the status 100. A C function of the program can end it with each status too, so a copy that runs a function gives `mark_failure` a byte that it
+// shares with its parent, and `fail` of this copy sets it.
 _Noreturn void fail(const char *message);
+void mark_failure(bool *mark);
 void clear_selections(void);
 void clear_near_rows(void);
 void record_selections(int64_t *record, int64_t size);

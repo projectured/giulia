@@ -46,6 +46,10 @@ function make_build_parts!(bound::BoundProgram, number::Int, slots::ExecutableSl
     program = bound.program
     reached = slots.reached
     name_needs = find_name_needs(program, reached, false)
+    if opens_own_store(bound, reached)
+        # New code can look for each field and write the text of each call, also when no function of the file does.
+        name_needs = NameNeeds(true, true, false)
+    end
     needs = list_text_needs(program, reached, image.slot_numbers, name_needs)
     if !changes.keeps_texts || !has_same_numbers(kept.needs, needs)
         kept = make_no_build()

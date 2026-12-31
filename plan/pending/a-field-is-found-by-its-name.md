@@ -1298,7 +1298,7 @@ The owner agreed to these four recommendations of the assistant on 2026-12-25:
 
 ## 20. The design of a part of a tuple with names
 
-**State: part 1 is approved and built.** The owner approved it with `keys(value)` on 2026-12-25. The rest is a proposal of the assistant from the same day, and the two questions wait. [Decision 252](../../documentation/design/architecture-decisions.md#252-a-use-of-the-type-any-takes-a-part-of-a-tuple-with-names) replaces the fourth point of
+**State: part 1 is approved and built.** The owner approved it with `keys(value)` on 2026-12-25. The rest is a proposal of the assistant from the same day. The owner answered both questions on 2026-12-30: way A for each one. [Decision 252](../../documentation/design/architecture-decisions.md#252-a-use-of-the-type-any-takes-a-part-of-a-tuple-with-names) replaces the fourth point of
 [decision 164](../../documentation/design/architecture-decisions.md#164-a-tuple-with-names-has-the-type-of-julia).
 
 ### The problem
@@ -1349,9 +1349,12 @@ not expect. Decision 164 rejected the type `Any` for these uses, "because a tupl
 
 A is the rule of Julia, and it needs no reason that a user must learn. A program that needs the speed writes the type: `layout.size::Int`, or an abstract type for the argument.
 
+**The answer of the owner, 2026-12-30: way A,** "Yes to both" to the question "do you agree with way A for the type of a field when the type of the value is not known, always `Any` as in Julia?". It is
+[decision 336](../../documentation/design/architecture-decisions.md#336-a-read-of-a-field-gives-any-when-a-tuple-can-be-the-value).
+
 **Question 2: what does the edit say about a name that no struct has?** For example `iomap.child_iomaps` above, or a wrong name such as `label.widht` with `label::Any`. Today, it is an error, which also finds the wrong name.
 
-| | A: a warning (proposed) | B: an error, unless the text of the program has a tuple with a part of this name |
+| | A: a warning | B: an error, unless the text of the program has a tuple with a part of this name |
 |---|---|---|
 | `iomap.child_iomaps` | runs | runs, because the text has `(child_iomaps = …,)` |
 | The wrong name `label.widht` | a warning at the edit, and the end of the run | an error at the edit |
@@ -1360,6 +1363,8 @@ A is the rule of Julia, and it needs no reason that a user must learn. A program
 
 In a program with an own `getproperty`, the edit says nothing about such a name today, because the method can take each name. Both answers keep this. So the editor gets no warning here, and the question is about other programs.
 
+**Answer of the owner on 2026-12-30: way A.** The question was "Do you agree with way A, a warning in place of an error?", and the answer "Yes". It is [decision 340](../../documentation/design/architecture-decisions.md#340-a-field-that-no-struct-has-gets-a-warning-when-a-tuple-can-have-it).
+
 ### What it reaches, and what it costs
 
 - **The editor: question 1 changes no use there.** The program of the key press has 38 own methods of `getproperty` (counted in the converted text of 2026-12-25, 16:00). So each use on a value of the type `Any`
@@ -1367,9 +1372,40 @@ In a program with an own `getproperty`, the edit says nothing about such a name 
 - **A program without an own `getproperty`** pays for A. Not measured yet. The measures, after the land of step 4: how many uses of the compiler, of the server, of the library and of the test programs get another type, the exact instructions of the
   compiler before and after, and the time of `item.size + 1` in a loop with `item::Any`.
 
+### The programs that way A refuses
+
+**The rule.** `item.size` has the type `Any` when the type of `item` is not known. A place where the compiler must know a type refuses such a value. The rule explains each row below. All facts here are from the assistant, 2026-12-30.
+
+`main` takes these programs only as long as two things are true: no struct of the program or of the library has a field `size` of another type, and no struct that can be the value has an own `getproperty`. When a second struct gets the field
+`size::String`, `main` refuses the same functions with the same messages. For a struct, `main` gives the result of stock Julia. For a tuple with names, its run stops with a `MissingFormError`, where stock Julia gives the result.
+
+| Group | A program that only the branch refuses | The shortest way out |
+|---|---|---|
+| 1. The place takes only a type that the compiler knows | `Vector{Int}(undef, item.size)`, `parse(Int, item.name)` and `tryparse`, `for (a, b) in zip(items, item.items)` (only the first list can be open), `eachindex(item.items, items)`, `reinterpret(UInt64, item.rate)`, `unsafe_load(item.address)`, `unsafe_store!`, `unsafe_string`, `Ptr{T}(item.address)`, `getproperty(item, item.word)` and `setproperty!`, `rand(item.items)`, `rand(1:item.size)`, `fetch(item.task)`, `wait`, `schedule`, `errormonitor`, `notify(item.condition)`, `sleep(item.rate)`, the keywords in `string(x; base = item.size)`, `pad`, `round(x; digits = item.size)` and `notify(condition; all = item.flag)`, `IOContext(io, item.word => 1)`, a call of C with `item.name` for a `Ptr{UInt8}`; without the library also `for i in 1:item.size` and `[i for i in 1:item.size]` | `item.size::Int` |
+| 2. A default value with a written type | `f(item, count::Int = item.size)`, `f(item; count::Int = item.size)` | `item.size::Int` |
+| 3. A function whose result has a fixed type | the start function of an executable, `make_state()` and `advance(state)` of `giulia run`, and a test that gives the field itself (`return item.flag`; `return item.size == 3` is good) | `function give_code()::Int`, `function test_flag()::Bool` |
+| 4. A method that can now call itself | `Base.length(a::Own)` with `return length(a.part.items)` and `part::Any`, because the run can select this method for the open value; also `==`, `isless`, `+`, `getindex`, `push!`, `copy`, `in` and own functions | `function Base.length(a::Own)::Int`, or `::Any` |
+| 5. A declared fact | `requires(item.size > 0)`, `provides(…)` and `keeps(…)` with a calculation (the owner accepted these), `declares(makes_nothing)` and `keeps(makes_nothing)` with a read (the owner accepted the first), `keeps(keeps_nothing)` with a read, `declares(ends, measure = item.size)`, `declares(makes, bytes = item.size)` | `item.size::Int`; for `makes_nothing` only `item::Item` or `item isa Item &&` |
+
+- **Each way out ran.** 24 programs of the groups 1 and 2 with `item::Item`, with `item.size::Int` and with a variable `size::Int = item.size`, 7 methods of the group 4 with the written type and with `::Any`, and the programs of the group 3. On the branch, each result
+  is the one of stock Julia, for a struct and for a tuple with names. `main` takes the ways out too. `item::Item` is a way out in each group.
+- **The owner accepted the refusals of the five groups for this land** on 2026-12-30 ("Yes").
+- **Each error names a way out that works.** *(done 2026-12-30, before the land)* The old end "test it with `isa` first" was wrong for a field: after `if item.size isa Int`, `Vector{Int}(undef, item.size)` is still refused, because the second read can give another value. A variable
+  keeps this end. Another value gets "write its type, as in `item.size::Int`", or "write its type behind it with `::`" when more than one type fits. A test, a start function, `advance(state)` and `Base.isequal` get "write `::Bool` behind its arguments" with their type. A number for C gets
+  "change it into this type, as in `Int32(item.size)`", because `Int32(…)` takes each number. A calculation gets "write the type of `item.size` behind it with `::`": the new test showed that `(item.size - count)::Int` is not enough in a measure, because the operation of an open value can change something. Only the type of the object helps `makes_nothing`, so its error asks for this type, and it names the field in place of `getfield`. The rules and the results of programs did not change.
+  "the error of a value of an open type names a way out that works" in [OpenPartTest.jl](../../test/OpenPartTest.jl) takes the way out of 29 errors, and compares the results with stock Julia for a struct and for a tuple.
+- **How many programs.** The converted editor (42,367 definitions with its library) has 0 errors on the branch, as on `main`. The compiler, the server and the library have none. Of the 6,811 texts of programs in the tests and in the documents, the branch refuses none that `main` takes, and `main` refuses 20 that the branch takes. One test needs a written type: the start function of
+  `test_build_beside_collect` in [CollectBesideRunTest.gl](../../test/CollectBesideRunTest.gl).
+- **The 13 files of `test/adversarial` show no other refused program,** on a trial merge with `main` 76b1b8bf3. One check of `FactsAfterEdits.jl` must change at the merge: its error `take_one(1).no_such_field` is only a warning now
+  ([decision 340](../../documentation/design/architecture-decisions.md#340-a-field-that-no-struct-has-gets-a-warning-when-a-tuple-can-have-it)). With `"a".no_such_field`, which is an error, the file passes.
+- **What only `main` refuses.** `f(item)::Int` with `return item.name`, where no field `name` is an `Int`. The branch takes it, and the run stops when the value does not fit, as in Julia.
+- **Another way for the groups 1 to 3, not built:** the compiler writes the test itself. Where a place takes one type, such as `Int` for the count of an array, an open value gets the test of `item.size::Int`, and the run stops with an error when the value has another type.
+  This is no guess, and a right program gives its result. It does not work where the place takes more than one type: `zip`, `eachindex` with two lists, `rand` of a list, `reinterpret`, `unsafe_load` and a call of C. It holds for each open value, not only for a field. So the
+  edit no longer finds a wrong `parse(Int, x)` with an open `x`, and about 17 tests that expect the error change. The group 4 needs another rule: a method that only an open value can lead back to itself has the result `Any`.
+
 ### The parts
 
-**Only part 1 belongs to the way to the JSON editor.** It depends on neither question. On 2026-12-25, the owner asked to work only on this way, so parts 2 and 3 and the two questions wait until the JSON editor runs.
+**Only part 1 belongs to the way to the JSON editor.** It depends on neither question. On 2026-12-25, the owner asked to work only on this way, so the other parts and the two questions waited until the JSON editor ran.
 
 1. *(done 2026-12-25, and on `main` with the commit add2cfc36)* The run gives the part and answers the questions of point 2, for a use that has the type `Any` already. The two programs of the editor are tests, with the same results as in stock Julia. As small programs, they have no own `getproperty`, so
    each test gets one struct with such a method, as the editor has.
@@ -1387,5 +1423,33 @@ In a program with an own `getproperty`, the edit says nothing about such a name 
      `keys(changes)` now, but no test runs it yet.
    - **Question 1 shows itself soon.** When a new name leaves only one struct with the field `size`, the use gets the type of this field. A test that reads the same name from a tuple then ends its run. In the editor this can not
      happen, because of its own `getproperty` methods.
-2. The types of question 1, the message of question 2, and the measures.
-3. The random programs of `test/PropertyComparison.jl` get tuples with names, and structs with type parameters. The documents say what the two answers change.
+2. The types of question 1, and the measures. *Built on 2026-12-30 on the branch `open-field-is-any`, not landed.* Facts from the work, by the assistant:
+   - **Only a read gives `Any`. A write keeps the type of the fields.** The first form gave both the type `Any`. Then `shelf.kept = (value = number,)` with `kept::@NamedTuple{value}` ended the run, because the run process does not change a value of
+     `@NamedTuple{value::Int}` into this type, and the code did it before. No tuple can change, so the reason for `Any` does not hold for a write.
+   - **The run process became simpler.** Each read whose object can be a tuple with names has the type `Any`, so `read_field` needs no argument that says whether the use takes a part, and `take_called_field` no form for it.
+   - **The count, on `main` 3bbc29b29: no use of the compiler, of the server or of the library gets another type** (11,426 checks for the first two; 5,727 checks for the library, where 409 uses are open and 4 can meet a tuple with names, which have the type
+     `Any` already). In the test programs, 6 reads of `test/FullStackProgram.gl` change. So the exact instructions of the compiler can not change by these types.
+   - **In the editor, no read changes either.** Its converted text of 2026-12-30, 13:04, has 1,578 own methods of `getproperty`, and its store has 19,350 questions about a field: 1,563 names on a value of the type `Any`, and none on a union with a tuple
+     with names. A read of a value of the type `Any` selects one of these methods in the run, so it has the type `Any` already.
+   - **The time of one round of a loop,** 5 million rounds, the best of 5, two runs of the measure, on a computer with other work. The objects are in a list of 32; `item` has the type `Any`, and with `item::Item` the list has this type.
+
+     | The round | `main` | the branch | stock Julia | instructions, `main` and the branch |
+     |---|---|---|---|---|
+     | `total = total + item.size + 1`, objects of one struct | 2.2 ns | 13.1 ns | 35 ns | 57 and 258 |
+     | the same, objects of four structs | 2.2 ns | 12.9 ns | 36 ns | 57 and 258 |
+     | `total + (item.size::Int) + 1` | 2.2 ns | 9.3 ns | 14 ns | 57 and 195 |
+     | the first one with `item::Item` | 2.2 ns | 2.2 ns | 30 ns | 57 and 57 |
+     | `item.size = i` | 9.9 ns | 10.2 ns | 45 ns | 240 and 240 |
+
+   - **A program that `main` takes can be refused:** `declares(makes_nothing)` with `return item.size` and `item::Any`. The part of a tuple needs a box, so the read can take memory. With `item::Item` the method is correct.
+   - **A second kind of program is refused,** found by `CompareTest` on 2026-12-30: a condition such as `requires(is_small(label))`, where `is_small(label)` computes `label.size * 2 < 10`, and the same calculation in a method with `keeps(…)`. The run selects the
+     method of `*`, so the compiler can not say what the call changes, as for each other open value. `label::Label`, `label.size::Int` or `label isa Label &&` make the program correct. The owner accepted this refusal on 2026-12-30.
+   - **A function that only reads a field keeps its place in the list of the calls that wait.** The read gives the result of the run process as it is, so LLVM made a jump of the call in `read_size(item) = item.size`, and the list after a
+     `FieldError` had no line of this function. The call in the text of `@read_field` has the word `notail`. Fault 398 is the same gap in the other calls of the run process, and it stays open.
+   - **An edit of a struct compiles less.** A new struct with a field `size` of another type compiled each function with `item.size` again, because the type of the use changed. The use has the type `Any` now, so
+     the edit compiles and runs nothing (`test_edit_of_field_runs_only_its_uses`: 0 functions and 0 tests, before 10 and 5).
+3. The message of question 2. *Built on 2026-12-30 on the branch `open-field-is-any`, not landed.* Facts from the work, by the assistant:
+   - **The warning needs no new question.** The answer about the field, `ASK_FIELD`, says already that no struct has the name, and a new struct with the field changes this answer. So the check of the function runs again, and the warning goes away.
+   - **A union keeps its error,** when no struct and no tuple that it names has the field. When one of its tuples has it, or it holds `NamedTuple`, the use has no error and no warning.
+   - **A proposal for later: a near name for each missing name,** a function, a struct or a field, such as `width` for `widht`. No message has one today, and the store has no list of all names. It needs a word of the owner.
+4. The random programs of `test/PropertyComparison.jl` get tuples with names, and structs with type parameters. The documents say what the two answers change.

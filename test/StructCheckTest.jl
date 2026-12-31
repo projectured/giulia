@@ -150,7 +150,7 @@ const STRUCT_TEXT = TEXT_FUNCTIONS * """
         return 1
     end
     function give_read_open(value::Any)
-        return read_first(value.items)
+        return read_first(value.items::Vector{Int})
     end
     # The language computes these operations for the array that the run finds.
     function push_open!(value::Any)

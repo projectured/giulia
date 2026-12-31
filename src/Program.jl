@@ -196,9 +196,9 @@ is_valid(check::Check) = isempty(check.errors) && check.blocked_by === nothing
 The functions that can not run, each with the definition whose error stops it. A function can not run
 when a run of it can reach a function that is not valid. When it can reach more than one definition with an error, the first one in the
 order of `sort_slots!` counts, so the answer does not depend on the edits before. A definition with an error of its own names itself. A function that has `f` as a value can reach each
-method of `f`, and of a method with type parameters only the general code.
+method of `f`, and of a method with type parameters only the general code. A call with values of open types can reach each slot that `list_possible_slots` gives for its `select f(T)`.
 """
-function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
+function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!, list_possible_slots = selection -> String[])
     obstacles = Dict{String,String}()
     callers = Dict{String,Vector{String}}()
     all(is_valid, values(checks)) && return obstacles
@@ -212,7 +212,8 @@ function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
             push!(get!(() -> String[], stopped_slots, definition), slot)
             definition in listed && definition == find_error_definition(checks, slot) && (own_definitions[slot] = definition)
         end
-        foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), [check.called_slots; check.value_slots])
+        possible_slots = startswith(slot, Compiler.SELECT_SLOT_START) ? list_possible_slots(slot) : String[]
+        foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), [check.called_slots; check.value_slots; possible_slots])
     end
     get_callers(slot) = is_exact_slot(slot) && !is_general_slot(slot) ? get(callers, slot, String[]) :
                         [get(callers, slot, String[]); get(callers, make_function_type_slot(slot), String[])]

@@ -197,6 +197,35 @@ const JULIA_PAIR_PROGRAM = TEXT_FUNCTIONS * PAIR_PROGRAM
     end
 end
 
+const KEY_PROGRAM = """
+    function keep_open(value::Any)::Any
+        return value
+    end
+    function run_known(text::String)
+        return string(Base.get(IOContext(IOBuffer(), keep_open(:limit => true)), :limit, false))
+    end
+    function run_open(text::String)
+        return string(Base.get(IOContext(keep_open(IOBuffer()), keep_open(text => 5)), :limit, false))
+    end
+    function run_wrong(text::String)
+        try
+            return string(Base.get(IOContext(keep_open(text), keep_open(:limit => true)), :limit, false))
+        catch exception
+            output = IOBuffer()
+            showerror(output, exception)
+            return String(Base.take!(output))
+        end
+    end
+    """
+
+@testset "an `IOContext` stops for a pair that only the run knows" begin
+    message = "the keys of an `IOContext` need the sign `=>` in its brackets, as in `IOContext(io, :limit => true)`, and this pair is a value"
+    for is_direct in (false, true)
+        results = run_calls(compile_program(PAIR_LIBRARY * KEY_PROGRAM; is_direct), ["run_known" => "", "run_open" => "a", "run_wrong" => "a"])
+        @test [result.text for result in results] == [message, message, "MethodError: no method matching IOContext(::String, ::Pair{Symbol, Bool})"]
+    end
+end
+
 @testset "a wrong use of a pair says what the program can write" begin
     find_first_errors(body; library = PAIR_LIBRARY) = unique(last.(find_errors(ask_about("$library\nfunction run(text::String)\n $body\nend\n"))))
     for (body, message) in ("a, b, c = 1 => 2\n return a" => "=>(Any, Any) where {Int, Int} gives Pair{Int,Int}, which has fewer than 3 parts",

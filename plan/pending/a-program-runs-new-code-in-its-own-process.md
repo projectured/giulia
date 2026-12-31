@@ -542,6 +542,14 @@ The number of steps is fixed. Each step ends with its tests green, the documents
       pass?"
   - [x] *The forms of `language-joined`,* written on 2026-12-30 at the merge of `main`, and tested in a program by [RunCodeTest.jl](../../test/RunCodeTest.jl): `a ? b : c`, `(a; b)`, `let`, `local`, an assignment as a value, and a list from a rule without brackets. `CodeWriter.gl` writes them, and `run_code` gives the value of a
     `let` and of a `local` in it. A function in a `let` is a local one, so `run_code` takes it.
+  - [x] *A new value goes into finished code,* repaired on 2026-12-31. The build leaves out each method for a type that the program can not make. New code can make such a type, for example a range, and then `string(value)` of the finished
+    program ended the process with "internal error: this file has no code for a method that the program selected". The coordinator said on 2026-12-30: "A program must not end because of the value of a formula." The repair has three parts:
+    - **The first new code gives each empty place of the table an entry that waits for its first call** (`add_missing_entries` in [NewCode.h](../../runtime/NewCode.h)). The idea is from the branch `program-changes-edit`. It is the way of
+      [section 6.1](#61-a-function-gets-its-machine-code-at-its-first-call), and the code comes from the store by the number of the slot.
+    - **The names.** `make_added_names` gives each new slot the names of its fields and the text of its calls. The build gives them to all slots of a program with new code (`make_build_parts!`). Without them, the text of a `MethodError` ended the process.
+    - **1 GB of machine code of new code** is now an exception, and before it ended the process. No test makes so much code.
+    - A program without new code keeps its bytes: the small run process is the same file before and after the repair. The calls of finished code have the same time before and after the first new code: 258 to 263 ms for 60 million open calls.
+    - [NewValueTest.jl](../../test/NewValueTest.jl) shows, compares and hashes such values in finished code.
   - **What Giulia itself does not have.** Finished code has the same limits, and other plans close them:
 
     | Example | What is missing |
@@ -551,6 +559,9 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     | `map(f, [1, 2])` | a method of `map` for a `Vector` |
     | `Base.current_task()` | this name with its module. `current_task()` works. |
     | `(x; count = count) -> x + count` | a default value with the name of its own argument. Giulia says that the argument needs another name. |
+    | `[]` | a list without a type of its elements. This is a gap: `Any[]` works. |
+    | `T(3, 4)` with `T = Point{Int}` | a call of a type that only the run knows. This is a gap: `Point{Int}(3, 4)` works. |
+    | `var"x y"(1)` | a name of this form as the function of a call |
     | `f = ((count, x),) -> x`, then `count = "a"` | the names of an argument that is taken apart do not hide a given value, so its variable keeps its type in this text. |
     | `list[end] += 1` as the last statement, in a program without the library | the method of `lastindex` for the list. The value of the update needs the place outside of the brackets. `list[end]` works without it. |
     | `exp(1.0)`, `tan(1.0)`, `factorial(5)` | the library has none of these functions. New code calls only the functions that the program has. |
@@ -656,6 +667,10 @@ Six sets outside of the 109 have a test that does the same. The session of the c
   - [ ] **The answers of a rule for references** come after the formulas: `_evaluate_answer` in `ReferenceRules.jl` runs one expression with the values that the pattern found. In the source of the editor no rule uses it now, so only the tests need it.
   - [ ] **The filter over the columns of a data frame** is a step of its own after the formulas. It evaluates a function, and its code names a function of the editor, which must be a given value.
 
+- [ ] **Later: the tests of new code are tests in Giulia.** `RunCodeTest.jl` and `NewValueTest.jl` are in Julia. The server of a test in Giulia has no branch `giulia-compiler` and no hash of its compiler, and a test can use 1 second of processor time,
+  where the merge and the build of a program with the compiler need about 25 seconds. The way: a prepared store that has the branch and the machine code of such a program, for all tests of new code. The texts of both files can then move without a
+  change. This step waits for a word.
+
 Steps 5 and 6 can go in any order.
 
 ## 9. Rejected
@@ -700,8 +715,8 @@ Steps 5 and 6 can go in any order.
 - **Tried with the JSON editor (step 1):** the size, the start, a key, a draw, and the time and the memory of 1,000 formulas.
 - **Tried with the whole editor (step 1):** the same, and five texts of an agent, without a window on the screen.
 - **Only assumed:** the size of the small store, and that a function of the program can run at a check. Step 5 looks at the size.
-- **Not looked at yet:** the names of the fields of a type are in a file only when the program uses them (`field X`), and code that selects a method of an open call names all methods of this call. Both can
-  matter for steps 3 and 4.
+- **Not possible yet:** only an executable of `giulia build` runs new code. `giulia test`, `giulia run` and `giulia evaluate` refuse it with an exception, because `run_code` finds the store in the file of the executable. For `giulia test`, two questions
+  are open, and they are for the owner: is the program already in the store when an edit runs its tests, and how does the store keep the result of such a test?
 
 ## 13. Later: the machine code of new code stays in the store
 

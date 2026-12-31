@@ -135,6 +135,16 @@ function convert_to_numbers(bytes::Vector{UInt8})
     return numbers
 end
 
+# Whether an array has the bytes of a text from the place `first` on.
+function has_bytes_at(bytes::Vector{UInt8}, first::Int, text::String)
+    for index in 1:ncodeunits(text)
+        if bytes[first + index - 1] != codeunit(text, index)
+            return false
+        end
+    end
+    return true
+end
+
 # Whether the file took all bytes. A socket does not take them when the other side ended.
 function try_to_write(file::Int, address::Int, size::Int)
     done = 0

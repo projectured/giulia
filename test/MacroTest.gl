@@ -129,6 +129,21 @@ function test_comment_behind_the_end_of_a_quote_stands_in_its_block()
     return print_text(text) == printed && print_text(printed) == printed
 end
 
+# A comment behind the `->` of a function stays, with each value and also before the mark of a value.
+function test_comment_behind_an_arrow_stays()
+    values = ["begin\n g(x)\n end", "@inline begin\n g(x)\n end", "@inbounds begin\n g(x)\n end", "@inline begin\n g(1)\n g(x) # two\n end", "let a = x\n g(a)\n end", "@inline let a = x\n g(a)\n end",
+              "@inline g(x)", "g(x)"]
+    for value in values
+        for place in ["@m (x -> # one\n VALUE)", "@m a x ->\n # one\n VALUE", "f(a) = :(x -> # one\n VALUE)", "function f(z)\n return map(x -> # one\n VALUE, z)\nend"]
+            text = replace_text(place, "VALUE", value)
+            if find_printer_fault(text) != "" || !has_text_part(print_text(text), "# one") || has_text_part(value, "# two") && !has_text_part(print_text(text), "# two")
+                return false
+            end
+        end
+    end
+    return true
+end
+
 function test_macro_call_refuses_a_text_that_is_easy_to_misread()
     return are_rejected(["@m a -b", "@m a -1 b", "@m a [1] -b"], 1, MACRO_SIGN_FORM) && are_rejected(["@m a, b", "@m a 1, b"], 1, MACRO_COMMA_FORM) &&
            are_rejected(["function f(a)\n return f(a, @m a 1, 2,\n 3)\nend", "function f(a)\n return f(@m @n a, 2,\n 3)\nend", "function f(a)\n return [@m a 1, 2,\n 3]\nend"], 2, MACRO_COMMA_FORM) &&
@@ -314,15 +329,155 @@ function test_marked_value_in_a_macro_call_has_parentheses()
         ExpectedText("@m((@inbounds (x = a[1])), b)", "@m (@inbounds x = a[1]) b\n")], "", "", "", "") == ""
 end
 
-# In a `begin` block, in a `quote` and as a part of the call without parentheses, `function g(x) … end` is a definition of the program. In parentheses and in a construct with an `end`,
-# it is a local function.
+# Directly in the code of a `quote` and in a part of a call, also in the `begin` block that is this part, `function g(x) … end` is a definition of the program. In parentheses and in each block
+# in this code, it is a local function, as `g(x) = begin … end` is at each place.
 function test_local_function_in_a_macro_call_is_no_definition()
     return find_wrong_form([
         ExpectedText("@m begin\ng(x) = begin\nh(x)\n2x\nend\n1\nend", "@m begin\n    g(x) = begin\n        h(x)\n        2x\n    end\n    1\nend\n"),
-        ExpectedText("@m begin # a\ng(x) = begin # b\nh(x) = begin\nx\ny\nend\nh(1)\nend # c\nend", "@m begin                                     # a\n    # b\n    g(x) = begin\n        h(x) = begin\n            x\n            y\n        end\n        h(1)\n    end                                      # c\nend\n"),
-        ExpectedText("@m (g(x)::Int = try\nh(x)\ncatch\n2\nend) b", "@m (function g(x)::Int\n    try\n        h(x)\n    catch\n        2\n    end\nend) b\n"),
-        ExpectedText("@m if a\ng(x) = begin\nh(x)\n2x\nend\nend", "@m if a\n    function g(x)\n        h(x)\n        2x\n    end\nend\n")], "", "", "", "") == "" &&
+        ExpectedText("@m begin # a\ng(x) = begin # b\nh(x) = begin\nx\ny\nend\nh(1)\nend # c\nend", "@m begin                                     # a\n    g(x) = begin                             # b\n        h(x) = begin\n            x\n            y\n        end\n        h(1)\n        # c\n    end\nend\n"),
+        ExpectedText("@m (g(x)::Int = try\nh(x)\ncatch\n2\nend) b", "@m g(x)::Int = begin\n    try\n        h(x)\n    catch\n        2\n    end\nend b\n"),
+        ExpectedText("@m if a\ng(x) = begin\nh(x)\n2x\nend\nend", "@m if a\n    g(x) = begin\n        h(x)\n        2x\n    end\nend\n")], "", "", "", "") == "" &&
            find_printer_fault("f(a) = quote\ng(x) = begin\nh(x)\nreturn 2x\nend\ng(1)\nend") == ""
+end
+
+# Julia gives a macro another tree for `g(x) = value` than for `function g(x) … end`. So a function in code for a macro prints in the form of its text, also where both are a local function.
+function test_function_in_code_for_a_macro_keeps_its_form()
+    long = "g(x) = begin\n    y = x\n    y + 1\nend"
+    inner = "        g(x) = begin\n            y = x\n            y + 1\n        end\n"
+    are_same = is_printed_as_written(combine_texts(["@m ", long, "\n"])) && is_printed_as_written(combine_texts(["@m a ", long, " b\n"])) &&
+               is_printed_as_written("@m (function g(x)\n    y = x\n    y + 1\nend) b\n") && is_printed_as_written("@m (function g(x)\n    return x\nend) b\n") &&
+               is_printed_as_written(combine_texts(["f(a) = :(", long, ")\n"])) && is_printed_as_written("f(a) = :((function g(x)\n    return x\nend))\n") &&
+               is_printed_as_written(combine_texts(["f(a) = quote\n    for i in a\n", inner, "    end\nend\n"])) &&
+               is_printed_as_written(combine_texts(["f(a) = quote\n    function h(z)\n", inner, "        return g(z)\n    end\nend\n"])) &&
+               is_printed_as_written("@m struct A\n    x::Int\n\n    A(x) = begin\n        y = x\n        new(y)\n    end\nend\n") &&
+               is_printed_as_written("@m b @inline g(x) = begin\n    y = x\n    y + 1\nend\n") && are_lines_of_code_kept()
+    # The code of a function, and the value of a `$` in a `quote`, are no code for a macro.
+    return are_same && print_text("function f(a)\ng(x) = begin\ny = x\nreturn y\nend\nreturn g(a)\nend") == "function f(a)\n    function g(x)\n        y = x\n        return y\n    end\n    return g(a)\nend\n"
+end
+
+# As a line of its own, a local function keeps the parentheses. Without them, it is a definition of the program.
+function are_lines_of_code_kept()
+    inner = "    (function g(x)\n        y = x\n        return y\n    end)\n"
+    comment = "    (function g(x)                           # c\n        return x\n    end)\n"
+    return is_printed_as_written(combine_texts(["f(a) = quote\n", inner, "    g(1)\nend\n"])) && is_printed_as_written(combine_texts(["@m begin\n", inner, "end\n"])) &&
+           is_printed_as_written(combine_texts(["@m if a\n", inner, "end\n"])) && is_printed_as_written(combine_texts(["f(a) = quote\n", comment, "end\n"])) &&
+           is_printed_as_written("f(a) = quote\n    function h(z)\n        (function g(x)\n            return x\n        end)\n        return g(z)\n    end\nend\n") &&
+           is_printed_as_written("f(a) = quote\n    (@inline function g(x)\n        return x\n    end)\nend\n") && is_printed_as_written("@m (function g(x)\n    return x\nend)\n") &&
+           print_text("f(a) = quote\n@inline (function g(x)\nreturn x\nend)\nend") == "f(a) = quote\n    (@inline function g(x)\n        return x\n    end)\nend\n" &&
+           print_text("@m begin\n(function g(x)\nreturn x\nend) # c\nend") == "@m begin\n    (function g(x)\n        return x\n        # c\n    end)\nend\n"
+end
+
+# Julia gives a macro another tree for each form of a function without a name: `x -> value`, `function (x) … end` and a `do` block.
+function test_function_without_a_name_in_code_for_a_macro_keeps_its_form()
+    are_same = is_form_kept("x -> x + 1") && is_form_kept("x -> let y = x\n    y\nend") && is_form_kept("x -> begin\n    x\nend") && is_form_kept("(x, y = 2) -> begin\n    z = x\n    z + y\nend") &&
+               is_form_kept("(x -> return x)") && is_form_kept("(x -> return)") && is_form_kept("function (x)\n    x\nend") && is_form_kept("function (x)\n    y = x\n    return y\nend") &&
+               is_form_kept("h(a) do x\n    x\nend") && is_form_kept("h(a, b; k = 1) do x, y\n    z = x\n    return z\nend") && is_form_kept("h() do\n    1\nend") && is_form_kept("h(x -> begin\n    x\nend, a)") &&
+               is_form_kept("h(function (x)\n    x\nend, a)")
+    # A comment stands in no short form, and a mark takes the rest of a macro call.
+    are_kept = is_printed_as_written("@m begin\n    x -> x + 1                               # c\nend\n") && is_printed_as_written("@m (x -> @inbounds begin\n    y = x\n    y + 1\nend) b\n") &&
+               is_printed_as_written("@m a ? (x -> begin\n    x\nend) : b\n") && is_printed_as_written("@m begin\n    |>(f) do x\n        x\n    end\nend\n")
+    # The code of a function, and the value of a `$` in a `quote`, are no code for a macro.
+    return are_same && are_kept && print_text("f(a) = map(x -> begin\ny = x\nreturn y\nend, a)") == "f(a) = map(a) do x\n    y = x\n    return y\nend\n" &&
+           print_text("f(a) = :(g(\$(h(function (x)\nreturn x\nend, a))))") == "f(a) = :(g(\$(h(x -> x, a))))\n"
+end
+
+# Whether a value keeps its form as the last part of a macro call, in a `quote`, in `:( … )` and in the call of a macro in the call of another one. The other lines of the value have no spaces of their own.
+function is_form_kept(value::String)
+    return is_printed_as_written(combine_texts(["@m a ", value, "\n"])) && is_printed_as_written(combine_texts(["f(a) = :(", value, ")\n"])) &&
+           is_printed_as_written(combine_texts(["@m @n(", value, ")\n"])) && is_printed_as_written(combine_texts(["f(a) = quote\n    ", replace_text(value, "\n", "\n    "), "\n    1\nend\n"]))
+end
+
+function is_printed_as_written(text::String)
+    return print_text(text) == text && find_printer_fault(text) == ""
+end
+
+# Functions with another function in a block of them, where the word FUNCTION stands.
+function make_places_of_a_local_function()::Vector{String}
+    return ["function f(x)\n FUNCTION\n return h(x)\nend", "f(x) = begin\n FUNCTION\n return h(x)\nend", "f(x) = let a = 1\n FUNCTION\n return h(x + a)\nend",
+            "f(x) = if x > 1\n FUNCTION\n return h(x)\nelse\n return x\nend", "f(x) = try\n FUNCTION\n return h(x)\ncatch\n return x\nend", "f(x) = (FUNCTION\n ; h(x))",
+            "function f(x)\n if x > 1\n FUNCTION\n return h(x)\n end\n return x\nend", "function f(x)\n for i in 1:x\n FUNCTION\n println(h(i))\n end\nend",
+            "function f(x)\n let a = x\n FUNCTION\n return h(a)\n end\nend", "function f(x)\n y = begin\n FUNCTION\n h(x)\n end\n return y\nend",
+            "function f(z)\n g = x -> begin\n FUNCTION\n return h(x)\n end\n return g(z)\nend", "function f(z)\n g = function (x)\n FUNCTION\n return h(x)\n end\n return g(z)\nend",
+            "function f(z)\n return map(z) do x\n FUNCTION\n return h(x)\n end\nend", "function f(z)\n g(x) = begin\n FUNCTION\n return h(x)\n end\n return g(z)\nend",
+            "function f(z)\n let g(x) = begin\n FUNCTION\n return h(x)\n end\n return g(z)\n end\nend", "function f(z)\n function g(x)\n FUNCTION\n return h(x)\n end\n return g(z)\nend"]
+end
+
+# Statements with a function in a block of them.
+function make_statements_with_a_local_function()::Vector{String}
+    return ["f(x) = begin\n FUNCTION\n return h(x)\n end", "y = begin\n FUNCTION\n h(1)\n end", "x -> begin\n FUNCTION\n return h(x)\n end", "g(begin\n FUNCTION\n h(1)\n end)",
+            "let g(x) = begin\n FUNCTION\n return h(x)\n end\n g(1)\n end", "y = let a = 1\n FUNCTION\n h(a)\n end", "a && begin\n FUNCTION\n h(1)\n end", "if a\n FUNCTION\n h(1)\n end"]
+end
+
+# What is wrong with the print of a text with four comments, or "". It has each comment, and a second print does not change it.
+function find_fault_of_comments(text::String)::String
+    printed = print_text(text)
+    for comment in ["# one", "# two", "# three", "# four"]
+        if !has_text_part(printed, comment)
+            return combine_texts(["the print has no ", comment])
+        end
+    end
+    if print_text(printed) != printed
+        return "a second print moves a comment"
+    end
+    return ""
+end
+
+# What is wrong with a text when `function h(y) … end` or `h(y) = y` stands in it for FUNCTION, or "". Both have one tree.
+function find_fault_of_a_local_function(text::String)::String
+    long = replace_text(text, "FUNCTION", "function h(y)\n return y\n end")
+    short = replace_text(text, "FUNCTION", "h(y) = y")
+    fault = find_printer_fault(long)
+    if fault == ""
+        fault = find_printer_fault(short)
+    end
+    if fault == ""
+        fault = find_fault_of_comments(replace_text(text, "FUNCTION", "function h(y) # one\n # two\n return y # three\n end # four"))
+    end
+    if fault == "" && describe_trees(long) != describe_trees(short)
+        fault = "the two forms have two trees"
+    end
+    if fault != ""
+        return combine_texts([text, ": ", fault])
+    end
+    return ""
+end
+
+function find_fault_of_local_functions(texts::Vector{String}, places::Vector{String})::String
+    for text in texts
+        for place in places
+            fault = find_fault_of_a_local_function(replace_text(place, "CODE", text))
+            if fault != ""
+                return fault
+            end
+        end
+    end
+    return ""
+end
+
+function test_function_in_a_block_of_a_function_has_two_forms()
+    return find_fault_of_local_functions(make_places_of_a_local_function(), ["CODE"]) == ""
+end
+
+# A block in code has the rules of a block in a function.
+function test_function_in_a_block_of_code_has_two_forms()
+    places = ["macro m(a)\n return quote\n CODE\n end\nend", "macro m(a)\n return :(CODE)\nend", "function f(a)\n return quote\n CODE\n end\nend", "@m begin\n CODE\nend", "@m CODE", "@m(1, CODE)", "function f(z)\n return @m(CODE)\nend"]
+    in_a_quote = ["function f(a)\n return quote\n CODE\n end\nend", "@m begin\n CODE\nend"]
+    return find_fault_of_local_functions(make_statements_with_a_local_function(), places) == "" && find_fault_of_local_functions(make_places_of_a_local_function(), in_a_quote) == "" &&
+           find_fault_of_local_functions(["begin\n FUNCTION\n h(1)\n end"], in_a_quote) == ""
+end
+
+# In code as in a function, a sign behind the `end` of a block is an operator.
+function test_block_in_code_is_a_value_of_an_operator()
+    return find_printer_fault("f(a) = :(x -> begin\n x\n end + 1)") == "" && have_one_tree(":(x -> begin\n x\n end + 1)", ":(x -> (begin\n x\n end + 1))") &&
+           have_one_tree("quote\n begin\n a\n b\n end + 1\n end", "quote\n (begin\n a\n b\n end) + 1\n end")
+end
+
+# A sign with a space before it and none behind it starts the next part of the call, also behind the block of a function without a name.
+function test_part_behind_the_block_of_a_function_is_a_part_of_its_own()
+    block = "@m x -> begin\n    x\nend"
+    return is_printed_as_written(combine_texts([block, " :(a + 1)\n"])) && is_printed_as_written(combine_texts([block, " :a\n"])) && is_printed_as_written(combine_texts([block, " (-a)\n"])) &&
+           is_printed_as_written(combine_texts([block, " !a\n"])) && is_printed_as_written("@m (; size = 2) -> (x, y = 2) -> begin\n    x\nend :(1 - 2a)\n") &&
+           print_text("@m (x -> begin\nx\nend) :(a + 1)") == combine_texts([block, " :(a + 1)\n"])
 end
 
 # In Julia, the mark gets each part behind the function.

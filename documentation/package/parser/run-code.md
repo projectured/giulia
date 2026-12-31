@@ -85,6 +85,7 @@ giulia merge giulia-compiler main --only run_code parse_code showerror --with-us
   The first merge needs about 11 seconds. A definition that is in both branches is the same thing in both, so a program can take things from both.
 - **`giulia build` puts the compiler into the file** when the function of the executable reaches `run_code`. A small program then has about 5 MB, and its build needs about 14 seconds. An executable that does not call `run_code` gets nothing of it.
 - **The program needs the store that built it,** at the same place, and the library of LLVM. It reads the store only at new code, and it writes nothing into it.
+- **Only an executable of `giulia build` can run new code.** With `giulia test`, `giulia run` and `giulia evaluate`, `run_code` throws an exception that says so.
 - **The compiler in the program must be that of the server.** The branch has the constant `COMPILER_HASH`. When it is not that of the server, `giulia build` writes no file, and its message names the command that brings the compiler of this version:
 
   ```
@@ -122,6 +123,8 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
    The list `given_values` holds itself in its first place and then these values, so the machine code gets all its variables from this one list.
 3. The program keeps the machine code under the text, the names and the types. The same code with other numbers compiles nothing.
 4. A function that the file does not have waits for its first call. Then the program takes its machine code from the store, or compiles it.
+   This also holds for a method that [the build left out](../runtime/executable.md#the-methods-in-the-file), because no value of the finished program could reach it. New code can make such a value, for example a range in a
+   program without ranges, and a finished `string(value)` then selects the `show` of a range.
 
 - **The settings of the compiler,** such as `copy limit`, are those of the server that built the program. The environment of the process does not change them.
 - **The compiler stays open in the process,** from the first new code to the end. It forgets the program that it read when the texts of its names and answers have more than 30 MB, which stands for about 50 MB of memory. The machine code stays.
@@ -152,3 +155,4 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
 - Without a hook, only Ctrl-C stops new code that does not end.
 
 [RunCodeTest.jl](../../../test/RunCodeTest.jl) compares the values with those of stock Julia. It also checks the exceptions, an edit and a `collect` of the store beside the program, and the refusal of another compiler.
+[NewValueTest.jl](../../../test/NewValueTest.jl) gives values whose types only new code makes to finished code, which shows, compares and hashes them.

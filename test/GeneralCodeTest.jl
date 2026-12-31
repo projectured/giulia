@@ -101,7 +101,7 @@ const GENERAL_CALLS = [["$name(hide($value)$more)" for value in GENERAL_VALUES f
     refused = Dict(slot => message for (slot, _, message) in find_errors(ask_about(exact)))
     @test all(contains("none of them accepts fewer types"), values(refused))
     @test issubset(first.(differences), ["pair(hide($value), hide($other))" for (index, (value, other)) in enumerate(places) if haskey(refused, "exact_$index()")])
-    @test !isempty(differences) && all(endswith("none of them accepts fewer types; Julia can prefer one of them, and the language does not know which one"), last.(differences))
+    @test !isempty(differences) && all(contains(NO_WINNER_FACT), last.(differences))
 end
 
 # An abstract type has methods as a function does, and no value of its own.
@@ -219,7 +219,7 @@ const GENERAL_OPERATION_CALLS = [["$name(hide($value), hide($other))" for value 
     # so the run stops.
     differences = filter(!startswith("Giulia has no ") ∘ last, find_call_differences(GENERAL_OPERATIONS, GENERAL_OPERATION_CALLS))
     @test first.(differences) == ["add(hide(Box{Any}(1)), hide(Box{Any}(1)))"]
-    @test endswith(last(only(differences)), "none of them accepts fewer types; Julia can prefer one of them, and the language does not know which one")
+    @test contains(last(only(differences)), NO_WINNER_FACT)
 end
 
 # In Julia, these methods would replace those of Base in the process of the test, so no comparison runs them there.

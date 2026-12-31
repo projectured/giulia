@@ -442,6 +442,16 @@ const BLOCK_PROGRAM = """
         end))
         change() = (local count = 100; count = count + 1; count)
         push!(parts, string(change(), count))
+        # The value of a `local` has an inner variable with its name.
+        local grown = change_items(grown -> grown + 1, Int[1, 2])
+        local total = (let total = count; total * 2 end)
+        read = () -> string(grown, total)
+        push!(parts, read())
+        for index in 1:2
+            local number = [number + index for number in 1:3][index]
+            add_number = value -> value + number
+            push!(parts, string(add_number(10)))
+        end
         return join_texts(parts, "; ")
     end
 
@@ -497,6 +507,58 @@ const BLOCK_PROGRAM = """
         push!(parts, string(add(count), own_limit, own_size(1)))
         return join_texts(parts, "; ")
     end
+    # A variable that only a loop or a part of a `try` has hides a constant or a function with its name there. Before the block and behind it, the name means the constant or the function.
+    struct own_pair
+        first::Int
+        second::Int
+    end
+    function run_outside(text::String)
+        count = ncodeunits(text)
+        parts = String[string(own_limit, own_size(1))]
+        for own_limit in own_limit:own_limit + count
+            push!(parts, string(own_limit))
+        end
+        for (own_limit, own_size) in [(count, 1), (own_limit, own_size(2))]
+            push!(parts, string(own_limit, own_size))
+        end
+        while count > own_limit
+            own_limit = 3
+            own_limit += 1
+            count -= own_limit
+        end
+        push!(parts, string(count, own_limit, own_size(count)))
+        for index in 1:2
+            for own_size in 1:index
+                own_limit = own_size + index
+                push!(parts, string(own_limit))
+            end
+            own_pair = index
+            read = () -> own_pair + own_limit
+            push!(parts, string(own_size(index), read()))
+        end
+        try
+            own_size = own_limit
+            push!(parts, parts[own_size * 1000])
+        catch own_limit
+            own_pair = own_limit isa BoundsError
+            push!(parts, string(own_pair))
+        finally
+            own_size = count
+            push!(parts, string(own_size, own_limit))
+        end
+        for index in 1:2
+            own_size(value) = value * index
+            push!(parts, string(own_size(5)))
+        end
+        add = () -> begin
+            for own_limit in 1:2
+                count += own_limit
+            end
+            return count + own_limit
+        end
+        push!(parts, string(add(), own_pair(own_limit, own_size(3)).second))
+        return join_texts(parts, "; ")
+    end
 
     # The search for free memory runs while the values of a call wait for a block.
     function make_row(count::Int)
@@ -534,14 +596,519 @@ const BLOCK_PROGRAM = """
     end
     """
 
+# A variable of a scope around a `try` gets its value in each part of the `try`, with a `local` and without one.
+const TRY_PROGRAM = """
+    struct Label
+        text::String
+    end
+    function find_label(texts::Vector{String}, flag::Bool)
+        if flag
+            label = Label("first")
+        end
+        try
+            label = Label(texts[2])
+        catch
+            label = Label("none")
+        end
+        return label.text
+    end
+    function find_or_leave(numbers::Vector{Int})::Int
+        local size::Int
+        try
+            size = numbers[3]
+        catch
+            return -1
+        end
+        return size
+    end
+    function find_with_finally(numbers::Vector{Int}, notes::Vector{String})
+        local size, note
+        try
+            size = numbers[2]
+        catch exception
+            size = exception isa BoundsError ? 0 : 1
+        finally
+            note = string("note ", length(numbers))
+            push!(notes, note)
+        end
+        return string(size, note)
+    end
+    function find_without_catch(numbers::Vector{Int}, notes::Vector{String})
+        local size
+        try
+            size = numbers[1]
+        finally
+            push!(notes, "end")
+        end
+        return size
+    end
+    function add_rows(rows::Vector{Vector{Int}})
+        total = 0
+        for row in rows
+            local size
+            try
+                size = row[2]
+            catch
+                length(row) == 0 && continue
+                size = 100
+            end
+            total += size
+        end
+        return total
+    end
+    function find_in_try(numbers::Vector{Int})
+        local size
+        try
+            try
+                size = numbers[4]
+            catch
+                size = numbers[2]
+            end
+        catch
+            size = 5
+        end
+        return size
+    end
+    function find_before_assignment(numbers::Vector{Int})
+        try
+            size = numbers[1]
+        catch
+            size = 0
+        end
+        found = size
+        size = 3
+        return found + size
+    end
+    function change_again(numbers::Vector{Int})
+        local size
+        try
+            size = 1
+            size = numbers[1]
+        catch
+            size = 10
+        end
+        call = () -> size + 1
+        size += 1
+        return call()
+    end
+    function find_open(numbers::Vector{Any}, place::Int)
+        local value::Any
+        try
+            value = numbers[place]
+        catch
+            value = "no value"
+        end
+        return string(value)
+    end
+    function run_try_values(text::String)
+        numbers = [ncodeunits(text) + index for index in 1:ncodeunits(text)]
+        notes = String[]
+        texts = [string(number) for number in numbers]
+        results = Any[find_label(texts, true), find_label(texts, false), find_or_leave(numbers), find_with_finally(numbers, notes), add_rows([numbers, Int[], [1], [2, 3]]), find_in_try(numbers),
+                      find_before_assignment(numbers), change_again(numbers), find_open(Any[1, text, 2.5], ncodeunits(text))]
+        first_number = try
+            find_without_catch(numbers, notes)
+        catch exception
+            -1
+        end
+        return string(results, first_number, notes)
+    end
+    """
+
+# A `catch` gives its exception to a variable that has a value already, in each place where the compiler must forget the type that the variable had before.
+const CAUGHT_PROGRAM = """
+    function measure(value::Int)
+        return value
+    end
+    function measure(value::String)
+        return ncodeunits(value)
+    end
+    function measure(value::ErrorException)
+        return ncodeunits(value.msg)
+    end
+    function measure(value::Nothing)
+        return 77
+    end
+    function call_one(call::Function, value::Int)
+        return call(value)::Int
+    end
+    function join_two(first::Int, second::Int)
+        return first * 100 + second
+    end
+    function join_open(first, second)
+        return measure(first) * 100 + second
+    end
+    function open_number(value::Int)
+        return Any[value, nothing][1]
+    end
+    function read_after_while(count::Int)
+        b = 5
+        place = 0
+        while place < 2
+            place = place + 1
+            try
+                count == 0 && error("a long text")
+            catch b
+            end
+        end
+        return measure(b)
+    end
+    function read_in_next_pass(count::Int)
+        b = 5
+        result = 0
+        for index in 1:2
+            result = result * 100 + measure(b)
+            try
+                count == 0 && error("a long text")
+            catch b
+            end
+        end
+        return result
+    end
+    function read_after_if_in_loop(count::Int)
+        b = 5
+        for index in 1:2
+            if index == 2
+                try
+                    count == 0 && error("a long text")
+                catch b
+                end
+            end
+        end
+        return measure(b)
+    end
+    function read_after_if(count::Int)
+        b = 5
+        if count < 2
+            try
+                count == 0 && error("a long text")
+            catch b
+            end
+        end
+        return measure(b)
+    end
+    function read_after_catch(count::Int)
+        b = 5
+        try
+            error("one")
+        catch
+            try
+                count == 0 && error("a long text")
+            catch b
+            end
+        end
+        return measure(b)
+    end
+    function read_after_finally(count::Int)
+        b = 5
+        try
+            count = count + 0
+        finally
+            try
+                count == 0 && error("a long text")
+            catch b
+            end
+        end
+        return measure(b)
+    end
+    function read_after_let_in_loop(count::Int)
+        b = 5
+        for index in 1:2
+            let c = index
+                try
+                    count == 0 && error("a long text")
+                catch b
+                end
+            end
+        end
+        return measure(b)
+    end
+    function change_argument(b::Int)
+        for index in 1:2
+            try
+                b === 0 && error("a long text")
+            catch b
+            end
+        end
+        return measure(b)
+    end
+    function change_in_function(count::Int)
+        b = 5
+        call_one(1) do x
+            try
+                count == 0 && error("a long text")
+            catch b
+            end
+            return x
+        end
+        return measure(b)
+    end
+    function change_in_loop_in_function(count::Int)
+        b = 5
+        for index in 1:2
+            call_one(1) do x
+                for other in 1:2
+                    try
+                        count == 0 && error("a long text")
+                    catch b
+                    end
+                end
+                return x
+            end
+        end
+        return measure(b)
+    end
+    function assign_in_try_in_loop(count::Int)
+        b::Any = 5
+        for index in 1:2
+            try
+                b = 6
+                count == 0 && error("a long text")
+                b = 7
+            catch
+                b = "text"
+            end
+        end
+        return measure(b)
+    end
+    function assign_pair_in_loop(count::Int)
+        b::Any = 5
+        for index in 1:2
+            try
+                count == 0 && error("a long text")
+            catch
+                a, b = (1, "text")
+                count = a - 1
+            end
+        end
+        return measure(b)
+    end
+    function assign_pair_in_try(count::Int)
+        b::Any = 5
+        try
+            try
+                a, b = (count, "text")
+                a == 0 && error("one")
+                b = 7
+            catch
+            end
+        catch
+        end
+        return measure(b)
+    end
+    function assign_in_finally_in_loop(count::Int)
+        b::Any = 5
+        for index in 1:2
+            try
+                count = count + 0
+            finally
+                if count == 0
+                    b = "text"
+                end
+            end
+        end
+        return measure(b)
+    end
+    function assign_in_finally_in_try(count::Int)
+        b::Any = 5
+        try
+            try
+                count == 0 && error("a long text")
+            finally
+                b = "text"
+            end
+        catch
+        end
+        return measure(b)
+    end
+    function assign_in_function(count::Int)
+        b::Any = 5
+        call_one(1) do x
+            b = "text"
+            return x
+        end
+        return measure(b)
+    end
+    function assign_pair_in_function(count::Int)
+        b::Any = 5
+        for index in 1:2
+            call_one(1) do x
+                a, b = (x, "text")
+                return a
+            end
+        end
+        return measure(b)
+    end
+    function assign_in_list(count::Int)
+        b::Any = 5
+        c = [(b = "text"; x) for x in 1:2]
+        return measure(b) + length(c)
+    end
+    function assign_in_let(count::Int)
+        b::Any = 5
+        for index in 1:2
+            let a = index
+                b = "text"
+            end
+        end
+        return measure(b)
+    end
+    function read_after_test(count::Int)
+        b::Any = open_number(5)
+        if b isa Int
+            for index in 1:2
+                try
+                    count == 0 && error("a long text")
+                catch b
+                end
+            end
+            return measure(b)
+        end
+        return 0
+    end
+    function read_after_test_with_try(count::Int)
+        b::Any = open_number(5)
+        if b isa Int && (try
+                count == 0 && error("a long text")
+                true
+            catch b
+                true
+            end)
+            return measure(b)
+        end
+        return 0
+    end
+    function read_in_argument(count::Int)
+        b = 5
+        return join_two(measure(b), try
+                count == 0 && error("a long text")
+                1
+            catch b
+                measure(b)
+            end)
+    end
+    function read_as_argument(count::Int)
+        b = 5
+        return join_open(b, try
+                count == 0 && error("a long text")
+                1
+            catch b
+                measure(b)
+            end)
+    end
+    function read_in_tuple(count::Int)
+        b = 5
+        c = (b, try
+                count == 0 && error("a long text")
+                1
+            catch b
+                2
+            end, b)
+        return measure(c[1]) * 10000 + c[2] * 100 + measure(c[3])
+    end
+    function add_try_to_value(count::Int)
+        b = 5
+        return b + (try
+                count == 0 && error("a long text")
+                1
+            catch b
+                measure(b)
+            end)
+    end
+    function read_variable_of_loop(count::Int)
+        b = 5
+        for b in 1:2
+            try
+                count == 0 && error("a long text")
+            catch b
+            end
+            count == 5 && return measure(b)
+        end
+        return measure(b)
+    end
+    function read_nothing_or_number(count::Int)
+        b = nothing
+        for index in 1:2
+            try
+                count == 0 && error("a long text")
+            catch b
+            end
+        end
+        return measure(b)
+    end
+    function run_caught_names(text::String)
+        count = ncodeunits(text)
+        return string([read_after_while(count), read_in_next_pass(count), read_after_if_in_loop(count), read_after_if(count), read_after_catch(count),
+                     read_after_finally(count), read_after_let_in_loop(count), change_argument(count), change_in_function(count), change_in_loop_in_function(count),
+                     assign_in_try_in_loop(count), assign_pair_in_loop(count), assign_pair_in_try(count), assign_in_finally_in_loop(count), assign_in_finally_in_try(count),
+                     assign_in_function(count), assign_pair_in_function(count), assign_in_list(count), assign_in_let(count), read_after_test(count),
+                     read_after_test_with_try(count), read_in_argument(count), read_as_argument(count), read_in_tuple(count), add_try_to_value(count),
+                     read_variable_of_loop(count), read_nothing_or_number(count)])
+    end
+    """
+
 const BLOCK_TEXTS = ["", "a", "12", "1234", "hello world"]
 
 @testset "a block, an `if`, a `try` and an assignment give the values of stock Julia" begin
-    calls = [name => text for name in ("run_paths", "run_types", "run_assignments", "run_order", "run_try", "run_closures", "run_let", "run_local", "run_hidden", "run_definitions") for text in BLOCK_TEXTS]
+    calls = [name => text for name in ("run_paths", "run_types", "run_assignments", "run_order", "run_try", "run_closures", "run_let", "run_local", "run_hidden", "run_outside", "run_definitions") for text in BLOCK_TEXTS]
     push!(calls, "run_memory" => "")
     for is_direct in (false, true)
         program = compile_program(string(CALL_LIBRARY, "\n", TEXT_FUNCTIONS, BLOCK_PROGRAM); is_direct)
         differences = find_differences(program, TEXT_FUNCTIONS * BLOCK_PROGRAM, calls)
         @test map(difference -> (difference[1], difference[2][2], difference[3].text), differences) == []
     end
+end
+
+@testset "a variable that gets its value in each part of a `try` has it behind the `try`, as in stock Julia" begin
+    for is_direct in (false, true)
+        program = compile_program(string(CALL_LIBRARY, "\n", TEXT_FUNCTIONS, TRY_PROGRAM); is_direct)
+        differences = find_differences(program, TEXT_FUNCTIONS * TRY_PROGRAM, ["run_try_values" => text for text in BLOCK_TEXTS])
+        @test map(difference -> (difference[1], difference[2][2], difference[3].text), differences) == []
+    end
+end
+
+@testset "a variable that gets the exception of a `catch` loses its older type, as in stock Julia" begin
+    for is_direct in (false, true)
+        program = compile_program(string(CALL_LIBRARY, "\n", TEXT_FUNCTIONS, CAUGHT_PROGRAM); is_direct)
+        differences = find_differences(program, TEXT_FUNCTIONS * CAUGHT_PROGRAM, ["run_caught_names" => text for text in ("", "a")])
+        @test map(difference -> (difference[1], difference[2][2], difference[3].text), differences) == []
+    end
+end
+
+# A `try` whose `catch` has the name of the variable `failure`, for the programs of `PLACES_OF_CATCH`.
+const CAUGHT_TRY = "try\n stop_with(\"a\")\ncatch failure\nend"
+
+# The places of a `try` whose `catch` has the name of the variable `failure`. `READ` reads the variable, and `HAS_FIRST` says whether it has its first value.
+const PLACES_OF_CATCH = [
+    "no block" => CAUGHT_TRY,
+    "an `if`" => "if round > 0\n$CAUGHT_TRY\nend",
+    "a `let`" => "let size = round\n$CAUGHT_TRY\nend",
+    "a second `try` after it" => "$CAUGHT_TRY\n$CAUGHT_TRY",
+    "a `try` that ends" => "try\n$CAUGHT_TRY\ncatch\nend",
+    "a `try` that stops" => "try\n$CAUGHT_TRY\nstop_with(\"b\")\ncatch\nend",
+    "a `try`, and its `catch` reads the variable" => "try\n$CAUGHT_TRY\nstop_with(\"b\")\ncatch\ntext = READ\nend",
+    "a `try`, and its `finally` reads the variable" => "try\n$CAUGHT_TRY\nfinally\ntext = READ\nend",
+    "the `catch` of a `try`" => "try\nstop_with(\"b\")\ncatch\n$CAUGHT_TRY\nend",
+    "a `for`" => "for index in 1:2\n$CAUGHT_TRY\nend",
+    "a `for` with a `break`" => "for index in 1:2\n$CAUGHT_TRY\nbreak\nend",
+    "a `for` that reads the variable first" => "for index in 1:3\ntext = string(text, READ, \";\")\n$CAUGHT_TRY\nend",
+    "a `for` in a `for`" => "for index in 1:2\ntext = string(text, READ, \";\")\nfor part in 1:2\n$CAUGHT_TRY\nend\nend",
+    "a `while`" => "index = 0\nwhile index < 2\nindex = index + 1\n$CAUGHT_TRY\nend",
+    "a `while` that tests the variable" => "index = 0\nwhile HAS_FIRST && index < 9\nindex = index + 1\n$CAUGHT_TRY\nend\ntext = string(index)",
+    "the right side of `&&`" => "if HAS_FIRST && begin\n$CAUGHT_TRY\ntrue\nend\ntext = READ\nend",
+    "the right side of `||`" => "if !(HAS_FIRST) || begin\n$CAUGHT_TRY\nfalse\nend\ntext = \"no\"\nelse\ntext = READ\nend",
+    "a value with `&&`" => "is_same = HAS_FIRST && begin\n$CAUGHT_TRY\ntrue\nend\ntext = string(is_same)"]
+
+# The type of the first value, the value, and the text that a read gives for a value of this type.
+const VALUES_BEFORE_CATCH = [("Nothing", "nothing", "\"nothing\""), ("Int", "4", "string(failure + 5)"), ("String", "\"abc\"", "string(ncodeunits(failure))"), ("Vector{Int}", "[1, 2]", "string(length(failure))")]
+
+@testset "a variable whose name a `catch` has holds the exception behind each block around the `try`, as in stock Julia" begin
+    cases = [(place, block, type, value, read, written) for (place, block) in PLACES_OF_CATCH for (type, value, read) in VALUES_BEFORE_CATCH for written in ("", "::Any")]
+    functions = map(enumerate(cases)) do (number, (_, block, type, value, read, written))
+        fill(text) = replace(text, "READ" => "(failure isa $type ? $read : \"exception\")", "HAS_FIRST" => "failure isa $type")
+        "function run_$number(text::String)::String\nround = 1\nfailure$written = $value\n$(fill(block))\nreturn string(text, \" \", $(fill("READ")))\nend\n"
+    end
+    program = string("function stop_with(text::String)\nerror(text)\nend\n", join(functions))
+    differences = find_differences(compile_program(string(CALL_LIBRARY, "\n", program)), program, ["run_$number" => "" for number in eachindex(cases)])
+    @test [(cases[parse(Int, chopprefix(call, "run_"))], expected, result.text) for ((call, _), expected, result) in differences] == []
 end

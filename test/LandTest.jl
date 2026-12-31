@@ -1,4 +1,4 @@
-# The command that lands a branch, `.github/land.sh`, the jobs of an entry in the workflow, the start of the night run, `.github/start-night.sh`, its jobs, the known causes of its differences, its record of the tests of Julia, and the check of each day, `check-test-files.sh`. A repository in a folder stands for GitHub, and a
+# The command that lands a branch, `.github/land.sh`, the command that only tests one, `.github/test-branch.sh`, the jobs of an entry in the workflow, the start of the night run, `.github/start-night.sh`, its jobs, the known causes of its differences, its record of the tests of Julia, and the check of each day, `check-test-files.sh`. A repository in a folder stands for GitHub, and a
 # program `gh` gives the results. An entry has no result while the file `held` names a file of its branch. An entry with a file `red` did not pass, and each
 # other one is green. The number of a run is its commit. The file `faulty` names the files of the branches whose runs have a red job before their end, and
 # `stopped` the runs that a command stopped, which GitHub refuses when there is a file `refused`. The command of a branch in the file `cut-off` gets no answer. For the check, a program `julia` gives the text of the file `answer`.
@@ -12,6 +12,7 @@ module NightOfTests
 end
 
 const LAND_COMMAND, CHECK_COMMAND = joinpath(dirname(@__DIR__), ".github", "land.sh"), joinpath(@__DIR__, "check-test-files.sh")
+const TEST_COMMAND = joinpath(dirname(@__DIR__), ".github", "test-branch.sh")
 const SHARE_COMMAND = joinpath(dirname(@__DIR__), ".github", "share-work.jl")
 const NIGHT_COMMAND = joinpath(dirname(@__DIR__), ".github", "start-night.sh")
 const PROGRAM_OF_RESULTS = raw"""
@@ -71,8 +72,10 @@ with_queue(action, branches...) = mktempdir() do folder
     start_command(command) = open(pipeline(ignorestatus(addenv(Cmd(command; dir = work), settings...)); stderr = joinpath(folder, "errors")))
     start(arguments...) = start_command(`$LAND_COMMAND --pause 0.05 $(collect(arguments))`)
     check_files(arguments...) = finish(start_command(`$CHECK_COMMAND $(collect(arguments))`))
-    land(arguments...) = (result = finish(start(arguments...)); (; result.code, text = result.text * read(joinpath(folder, "errors"), String)))
-    action((; folder, run_git, add_branch, hold, add_red_job, cut_off, start, land, check_files))
+    finish_with_errors(process) = (result = finish(process); (; result.code, text = result.text * read(joinpath(folder, "errors"), String)))
+    land(arguments...) = finish_with_errors(start(arguments...))
+    test_branch(arguments...) = finish_with_errors(start_command(`$TEST_COMMAND $(collect(arguments))`))
+    action((; folder, run_git, add_branch, hold, add_red_job, cut_off, start, land, test_branch, check_files))
 end
 
 "Wait for the end of a command. Return its exit code, and what it printed after the lines that the test read."
@@ -92,6 +95,38 @@ read_state(run_git) = (; files = split(run_git("ls-tree", "--name-only", "origin
             @test run_git("log", "-1", "--format=%B", "origin/main") == "Merge facts: add facts\n\nComparisons: proof merges\n"
             @test run_git("rev-parse", "main") == run_git("rev-parse", "origin/main")
             @test land("facts") == (; code = 2, text = "facts is already in main\n")
+        end
+    end
+
+    @testset "a branch that is there only for its tests never lands" begin
+        with_queue("facts", "area/tasks") do (; run_git, land)
+            # The first parent of this merge is the newest `main`, as that of an entry.
+            foreach(arguments -> run_git(arguments...), [("checkout", "-q", "-b", "merge"), ("merge", "-q", "--no-ff", "--no-edit", "facts"), ("push", "-q", "origin", "merge:queue/test-facts"), ("checkout", "-q", "main")])
+            (; code, text) = land("area/tasks")
+            @test code == 0 && startswith(text, "queue/3-area/tasks is entry 1 of the queue") && contains(text, "\nlanded queue/3-area/tasks\n") && !contains(text, "test-facts")
+            (; files, entries) = read_state(run_git)
+            @test files == ["area", "start"] && endswith(only(entries), "refs/heads/queue/test-facts")
+        end
+    end
+
+    @testset "the command for the tests of a branch lands nothing" begin
+        with_queue("facts", "tasks") do (; run_git, add_branch, land, test_branch)
+            @test land("tasks").code == 0
+            (; code, text) = test_branch("facts", "--compare", "proof,merges")
+            @test code == 0 && startswith(text, "GitHub tests queue/test-facts, commit ") && endswith(text, "remove it: git push origin :queue/test-facts\n")
+            commit = first(split(only(read_state(run_git).entries)))
+            # The run gets the merge with the newest `main`, and its comparisons, but the merge does not stand on the newest `main`.
+            @test split(run_git("ls-tree", "--name-only", commit)) == ["facts", "start", "tasks"] && run_git("log", "-1", "--format=%B", commit) == "Test facts: add facts\n\nComparisons: proof merges\n"
+            @test run_git("rev-parse", "$commit^1") == run_git("rev-parse", "origin/main^1") && run_git("rev-parse", "$commit^2") == run_git("rev-parse", "facts")
+            @test test_branch("facts") == (; code = 2, text = "there is a test already. When its run ended, remove it: git push origin :queue/test-facts\n")
+            add_branch("more", "more")
+            @test land("more").code == 0 && read_state(run_git).files == ["more", "start", "tasks"] && length(read_state(run_git).entries) == 1
+            run_git("push", "-q", "origin", ":queue/test-facts")
+            foreach(branch -> add_branch(branch, "start", branch), ["changed", "moved"])
+            @test land("moved").code == 0
+            @test test_branch("changed") == (; code = 2, text = "changed has a conflict with main. Merge it by hand, and start the command again. The files: start\n")
+            @test test_branch("nothing") == (; code = 2, text = "there is no branch nothing\n") && all(arguments -> test_branch(arguments...).code == 2, [(), ("facts", "more"), ("facts", "--compare", "a; b"), ("--pause", "3")])
+            @test isempty(read_state(run_git).entries)
         end
     end
 

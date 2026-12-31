@@ -7,7 +7,8 @@
 # The answers of the store hold only for the compiler that made them, so the program must have the same one. The server writes its hash into the constant `COMPILER_HASH` of the branch
 # `giulia-compiler` (`server/ParserBranch.gl`).
 #
-# A function of the store that the file does not have gets its machine code at its first call. `runtime/NewCode.h` has the functions of the run process.
+# A function of the store that the file does not have gets its machine code at its first call. So does a method that an open call of the file selects for a value that only new code can make.
+# `runtime/NewCode.h` has the functions of the run process.
 #
 # **Versions.** A program that changes itself has more than one version of itself in the process (`ProgramVersion.gl`), and each new code belongs to one of them. The version of now has the table of
 # the process. A version that left closures behind has a table of its own, and its functions call each other through it.
@@ -437,9 +438,7 @@ function read_process_type!(new_code::NewCode, number::Int)::Int
     elseif number > new_code.own.last_slot
         return get_slot_type(names, get_number!(names, drop_closure_marks(get_text(new_code.own_slots, number - new_code.own.last_slot))))
     end
-    statement = prepare_shared_query!(program.store.store, QUERY_SLOT_NAME, "SELECT slot FROM slots WHERE number = ?")
-    bind_number!(statement, 1, number)
-    slot = load_name!(program, take_number!(statement))
+    slot = find_slot_of_number(program, number)
     if !is_type_slot(names, slot)
         return 0
     end
@@ -490,7 +489,15 @@ end
 
 # Put a stored block, or a block that `compile_block` gave, into the process. Return its address. The number of its slot says to a walk over the stacks which function waits.
 function add_process_block(block::Vector{UInt8}, number::Int)
-    return ccall((:add_new_block, RUNTIME), Int, (Ptr{UInt8}, Int, Int), block, length(block), number)
+    address = ccall((:add_new_block, RUNTIME), Int, (Ptr{UInt8}, Int, Int), block, length(block), number)
+    if address == 0
+        refuse_full_memory()
+    end
+    return address
+end
+
+function refuse_full_memory()
+    error("new code can not run: the machine code of all new code of this program has more than 1 GB")
 end
 
 # The block of a slot from the code file of the store, or no bytes when the store does not have it.
@@ -921,7 +928,11 @@ function get_table_jump!(process::ProcessCode, number::Int, table::Int)
     if place != 0
         return place
     end
-    return add_named_code!(process, name, ccall((:add_table_jump, RUNTIME), Int, (Int, Int), number, table), table)
+    address = ccall((:add_table_jump, RUNTIME), Int, (Int, Int), number, table)
+    if address == 0
+        refuse_full_memory()
+    end
+    return add_named_code!(process, name, address, table)
 end
 
 # Make the machine code of the function whose first call waits. The run process calls this through the code that `make_waiting_answer!` gives it. Without a waiting call, it does nothing, so a

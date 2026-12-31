@@ -115,6 +115,22 @@ function reverse₇₁₇₇(items::Tuple)::Tuple
     return (result...,)
 end
 
+# A new array where each item stands `count` places later. The items that pass the end start again at the first place. A count below 0 moves them to the start.
+function circshift₉₆₈₈(items::A, count::Int)::Vector{T} where {T, A<:AbstractVector{T}}
+    size = length(items)
+    result = Vector{T}(undef, size)
+    if size > 0
+        moved = mod(count, size)
+        for place in 1:moved
+            result[place] = items[size - moved + place]
+        end
+        for place in (moved + 1):size
+            result[place] = items[place - moved]
+        end
+    end
+    return result
+end
+
 # Put an item before the first one. Each other item moves by one place.
 function pushfirst!₇₁₇₈(items::Vector{T}, item::S)::Vector{T} where {T, S}
     push!(items, item)
