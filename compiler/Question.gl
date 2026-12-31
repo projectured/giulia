@@ -1342,12 +1342,11 @@ function find_marked_parts!(program::Program, kind::Int)
             return name
         end
     end
-    bytes = UInt8[]
-    for index in list_marked_places(marks)
-        append_number!(bytes, program.part_names[index])
-        append_byte!(bytes, 10)
+    places = list_marked_places(marks)
+    for index in 1:length(places)
+        places[index] = program.part_names[places[index]]
     end
-    name = get_number!(program.names, make_text(bytes))
+    name = get_number!(program.names, make_number_lines(places))
     put_known_marks!(program, first, first + KEPT_SETS - 1, text, name)
     return name
 end

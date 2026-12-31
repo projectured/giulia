@@ -73,6 +73,41 @@ function make_text(bytes::Vector{UInt8})
     return String(copy(bytes))
 end
 
+# A text with a line for each number of a list. No number is below 0. The list of bytes has its full size from the start, because such a text can have some hundred lines.
+function make_number_lines(numbers::Vector{Int})
+    size = length(numbers)
+    for number in numbers
+        size = size + count_digits(number)
+    end
+    bytes = Vector{UInt8}(undef, size)
+    # The digits of a number come from its end, so the lines do too.
+    place = size
+    for index in 1:length(numbers)
+        rest = numbers[length(numbers) + 1 - index]
+        bytes[place] = UInt8(10)
+        place = place - 1
+        while rest > 9
+            next = div(rest, 10)
+            bytes[place] = UInt8(48 + rest - 10 * next)
+            place = place - 1
+            rest = next
+        end
+        bytes[place] = UInt8(48 + rest)
+        place = place - 1
+    end
+    return String(bytes)
+end
+
+function count_digits(number::Int)
+    count = 1
+    rest = number
+    while rest > 9
+        count = count + 1
+        rest = div(rest, 10)
+    end
+    return count
+end
+
 function make_number_text(number::Int)
     bytes = UInt8[]
     append_number!(bytes, number)
