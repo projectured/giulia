@@ -826,6 +826,8 @@ end
   end
   ```
 
+- **The second value of `&&` or `||` can give a variable its value.** The variable has a value where the test says that this second value ran: in the first block of `if is_open && (size = find_size(items); size > 0)`, in the second block of
+  `if is_closed || (size = find_size(items); size > 0)`, and in the block of a `while` with such a test. A read at another place is the error for a path without a value.
 - **A closure can give such a variable its first value.** The variable then has the type of the values that the closures give it, and each closure can read it behind its own assignment. A read behind the closure in the function itself
   is the error `a path reads file before it has a value`, because the check does not know whether the closure ran. Julia takes this read. Write a first value there, as in `file = ""`.
 
