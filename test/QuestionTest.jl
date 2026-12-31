@@ -154,7 +154,7 @@ end
     @test Giulia.compute_function_key(Giulia.use_questions!(first_check), "wrap(Int)") == first_check.keys["wrap(Int)"] != known.keys["wrap(Int)"]
 end
 
-@testset "what the memory keeps about a type changes no record" begin
+@testset "what the memory keeps about a type and about the names for types changes no record" begin
     "What a call of the compiler gives, and the functions of the compiler that it ran."
     marks = Compiler.get_part_marks()
     function run_marked(action)
@@ -180,6 +180,13 @@ end
         @test first.(new) == [type[1+place] for type in types]
         @test kept == new && all(ran -> "split_type_list(TextTable, String, Int)" in ran, last.(first(new, 6)))
     end
+
+    # The list of the names for types is kept too, until a definition changes it.
+    program = ask_about("const Cell = Vector{Int}\nconst Row = Vector{Cell}\nfunction f(x::Row)\n    return x[1]\nend\n")
+    read_names() = [program.names.texts[name] for name in Compiler.ask_type_names(program)]
+    program.type_names_text = ""
+    new, kept = run_marked(read_names), run_marked(read_names)
+    @test kept == new && sort(first(new)) == ["Cell", "Row"] && "read_lines(Program, String)" in last(new)
 end
 
 @testset "a program moves to other memory with all that it holds" begin
