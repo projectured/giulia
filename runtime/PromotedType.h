@@ -5,8 +5,6 @@
 // Behind the types of the language, the code gives the types of `runtime/JoinedType.h`, and the name `Pair` with the slot of its forms, or two zeros (`write_array_types!`).
 enum { TYPES_JOINED = TAKES_NEEDED_TYPE + 1, TYPE_PAIR = TYPES_JOINED + JOINED_ABSTRACT_VECTOR + 1, FORMS_PAIR };
 
-static int64_t promote_types(char **table, int64_t type, int64_t other, const int64_t *types);
-
 _Noreturn static RARE void stop_promotion(char **table, int64_t type, int64_t other) {
     char reason[300];
     snprintf(reason, sizeof reason, "an array without a written type, such as `Any[...]`, for values of the types %.90s and %.90s", name_type(table, type), name_type(table, other));

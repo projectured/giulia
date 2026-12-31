@@ -225,6 +225,9 @@ static int64_t fill_braces(char **table, int64_t family, const Array *values) {
     return (int64_t)table[type];
 }
 
+// `promote_type` of two types (`PromotedType.h`).
+static int64_t promote_types(char **table, int64_t type, int64_t other, const int64_t *types);
+
 // `asked` and `other` are the addresses of two descriptions. `other` is the right side of `<:`, `Any` for `supertype`, `Vector` for the type without its braces, `Type` for the type as a value, and NULL for each other question.
 // For `value isa T`, `asked` is `T`, and `other` is a value of an open type.
 static int64_t ask_type(char **table, int64_t question, const char *asked, const char *other) {
