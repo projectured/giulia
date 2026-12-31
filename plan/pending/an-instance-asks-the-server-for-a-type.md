@@ -40,6 +40,7 @@ Measured on 2026-12-31 in new instances of the third join, one for each row. The
 | a loop over a `Dict{Symbol,Int}` | stops | `Pair{Symbol,Int}` |
 | a loop over a `Set{Int}` | stops | `Tuple{Int,Tuple{Int,Int}}` |
 | a loop over a range of `Int`, `matrix[1:2, 1]` and `matrix[1:2, 2:3]` | passes with the own methods for `Int` in `library/range.gl`, and stopped before | `Union{Nothing,Tuple{Int,Int}}` |
+| a loop over a matrix of `Int` | stops, and a read of each place passes | `Union{Nothing,Tuple{Int,Int}}` |
 | a loop over a list, a view or a list from a rule | passes | |
 | the print of `[matrix[1, :]]`, a list in a list, and of a whole matrix | stops | `Vector{Vector{Int}}` |
 | the same uses with a type that the compiler knows | pass | |
