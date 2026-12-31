@@ -3228,15 +3228,16 @@ new type too, without a rule of its own. Only these parts know the difference:
 
 **The fourth join, `joined-language-4`.** It stands on `joined-language-3` and lands after it, with one save of the library and one seed. On 2026-12-31 at 07:00 the join takes what is green, and after that only repairs. The other parts wait for the next join.
 
-| part | commit | session | state on 2026-12-31, 06:05 |
+| part | commit | session | state on 2026-12-31, 06:17 |
 | --- | --- | --- | --- |
-| the third join | bbb08e9b8 | Giulia compatibility | merged; `main` with its two lands (7102753d2 is the first) and the last seed still come |
+| the third join | 353fb1390 (`joined-language-3-next`) | Giulia compatibility | merged with the first land of `main` (7102753d2); its last parts and its last seed still come |
+| `joined-lists-in-a-store`: a store keeps `[a; b]` | | Giulia text and number | not green yet; its first commit 13d349adb has a fault and is not in this join |
 | `primitive-type` | 9a8d4d742 | Giulia values | merged |
 | `types-as-values-and-questions` | 85ec08cf0 | Giulia operation functions | merged, without the refusal of `Vector{typeof(a)}(undef, count)`, which the third join takes |
 | `versions-name-a-program-that-has-them` (fault 455) | d620c97fe | Giulia CI | merged |
 | `julia-forms` (fault 456, and the elements of `String[part for part in parts]`) | 62ebece8b | Giulia bootstrap | merged; fault 456 was repaired here already with fault 424 |
 | `version-number` | 9fd593912 | Giulia compatibility | merged and saved in the library here; green |
-| `zip-values`, `Iterators.product` | | Giulia bootstrap | not green yet |
+| `zip-values`: `zip` as a value, `Iterators.product`, the literals `r"…"` and `s"…"`, `Dict` with pairs of different types | ede98e4ad | Giulia bootstrap | not green yet; its comparisons run |
 | `iterators-for-the-parser`: ranges of each type of whole numbers, `reverse_iterator`, `truncate` of a buffer | d65910049 | Giulia update struct | merged and saved in the library here; its tests run |
 | `questions-on-joined-4`, faults 460 and 462 | 50195a0a4 | Giulia operation functions | not green yet |
 | `read-a-character`: `read(io, Char)`, `peek(io, Char)` | f30a4d960 | Giulia text and number | merged and saved in the library here; green |
