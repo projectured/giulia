@@ -7897,7 +7897,7 @@ branch of a program gets. Option A is the name of the file with a number.
 - **The values of a later loop can change a variable of an earlier one,** as in `[i + j for i in 1:2 for j in (i = i + 5; 1:2)]`. Julia computes them one time for each value of `i`, and so does the loop.
 - **Price:** the rule also refuses three forms that gave the right value: a test behind the last loop that changes a variable of an earlier one, and a test of a rule without brackets that changes its variable, in a call and in a `Dict`. With one rule for
   all lists, a program keeps its meaning when its brackets come or go.
-- **Nobody needs these forms.** No list of the packages (15,623), of ProjecturEd (1,938), of two other programs (97), and of the library of Julia (1,143) changes one of its variables. Of 774 lists in the tests of Julia, four do.
+- **Nobody needs these forms.** No list of the packages (15,623), of ProjecturEd (1,938), of two other projects (97), and of the library of Julia (1,143) changes one of its variables. Of 774 lists in the tests of Julia, four do.
 - **Rejected: the result of Julia.** The compiler then makes a copy of each changed variable, for the element and for each test. The estimate is 60 to 100 lines, for forms that no program has.
 - **Shown by:** `test_reader_refuses_a_new_value_for_a_variable_of_a_list_in_another_place` and the test before it in [ReaderTest.gl](../../test/ReaderTest.gl), and beside stock Julia `run_changes` in [ListRuleTest.jl](../../test/ListRuleTest.jl) and six
   calls in [GeneratorUse.jl](../../test/GeneratorUse.jl).
