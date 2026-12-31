@@ -156,14 +156,16 @@ static int64_t find_type_name(char **table, int64_t type) {
     return find_name_symbol(table, name, (int64_t)strlen(name));
 }
 
-// The type that a value needs in a place of a type, as `convert` of Julia says: a union without `Nothing`, or the type itself. The run makes a union that the program does not have.
-static int64_t find_type_without_nothing(char **table, int64_t type) {
+// The type that a value needs in a place of a type, as `convert` of Julia says: a union without `Nothing` and `Missing`, or the type itself. The run makes a union that the program does not have.
+static int64_t find_converted_type(char **table, int64_t type) {
     int64_t needed = find_needed_type(table, type);
     if (needed || is_any_type(table, type)) return needed ? needed : type;
     const int64_t *list = get_type_list((const TypeDescription *)table[type]);
     FormTypes members = {0};
-    for (int64_t index = 1; index <= list[0]; index++)
-        if (find_julia_part((const TypeDescription *)table[list[index]])->kind != VALUE_NOTHING) add_union_member(table, &members, list[index]);
+    for (int64_t index = 1; index <= list[0]; index++) {
+        const TypeDescription *member = (const TypeDescription *)table[list[index]];
+        if (member->kind != DESCRIPTION_MISSING && find_julia_part(member)->kind != VALUE_NOTHING) add_union_member(table, &members, list[index]);
+    }
     if (members.count == list[0]) {
         free(members.items);
         return type;
@@ -260,7 +262,7 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
     case TYPE_QUESTION_VECTOR: return find_vector_type(table, part->type);
     case TYPE_QUESTION_BRACES: return fill_braces(table, part->type, (const Array *)other);
     case TYPE_QUESTION_SAME: return is_same_type(table, part->type, other_type);
-    case TYPE_QUESTION_NEEDED: return (int64_t)table[find_type_without_nothing(table, part->type)];
+    case TYPE_QUESTION_NEEDED: return (int64_t)table[find_converted_type(table, part->type)];
     default: fail("the code asks an unknown question about a type");
     }
 }

@@ -221,7 +221,8 @@ const PLACES = """
 
 @testset "a method of `convert` changes a value for a place with `Missing`" begin
     values = ["1", "2.5", "true", "missing", "Radius(3)", "hide(1)", "hide(2.5)", "hide(missing)", "hide(Radius(3))", "hide(\"a\")", "hide(nothing)"]
-    questions = ["set_radius(#)", "give_radius(#)", "make_radii(#)", "push_radius(#)", "Disc(#, #)", "convert(Union{Missing,Radius}, #)", "convert(Union{Missing,Nothing,Radius}, #)"]
+    questions = ["set_radius(#)", "give_radius(#)", "make_radii(#)", "push_radius(#)", "Disc(#, #)", "convert(Union{Missing,Radius}, #)", "convert(Union{Missing,Nothing,Radius}, #)", "convert(hide(Union{Missing,Radius}), #)",
+                 "convert(hide(Union{Missing,Nothing,Radius,String}), #)"]
     calls = ["string(catch_call(() -> $(replace(question, "#" => value))))" for question in questions for value in values]
     @test find_call_differences(PLACES, calls) == []
 end
