@@ -1326,13 +1326,7 @@ function find_selecting_type!(checker::FunctionChecker, name::Int, type::Int, ar
     if !has_selecting_member(names, type) || describe_unchecked_argument(names, name, type) != ""
         return find_type!(checker, type, argument)
     end
-    for member in get_member_types(names, type)
-        part = member
-        if is_type_of_type(names, member)
-            part = get_part_type(names, get_type_of_value(names, member))
-        elseif is_val_in_braces(names, member)
-            part = NAME_VAL
-        end
+    for part in list_checked_parts(names, type)
         if find_type!(checker, part, argument) == 0
             return 0
         end
