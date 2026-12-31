@@ -69,11 +69,11 @@ const NODE_DIGITS = 1003                     # a number with another base, such 
 const NODE_PRODUCT = 1004                    # a product without a sign, such as `2x`; `name` is `*`
 const NODE_MARK = 1005                       # a value with a mark before it, such as `@inbounds items[1]`. The mark is in the note of the node.
 
-const DOTTED_TARGET = -1                     # the `target` of a call with a dot, such as `f.(x)`, in a tree that the printer writes
+const DOTTED_TARGET = -1                     # the `target` of a call with a dot, such as `f.(x)`, in a tree that the printer writes, minus the number of the call without the dot
 
 # Whether a call has a dot, in a tree that the printer writes.
 function is_dotted(node::Node)
-    return node.target == DOTTED_TARGET
+    return node.target <= DOTTED_TARGET
 end
 
 # A tree with one node for each chain and for each call with a dot, and with each value that runs one time in the place where the text has it.
@@ -83,7 +83,7 @@ function make_written_tree(printer::Printer, node::Node)::Node
         return Node(NODE_DIGITS, 0, children, node.first, node.last, node.line, node.number, 0, 0)
     elseif node.kind == NODE_DOTTED_CALL
         call = make_written_tree(printer, node.children[1])
-        return Node(call.kind, call.name, call.children, node.first, node.last, node.line, call.number, call.type, DOTTED_TARGET)
+        return Node(call.kind, call.name, call.children, node.first, node.last, node.line, node.number, call.type, DOTTED_TARGET - call.number)
     end
     is_in_chain = node.kind == NODE_CALL && node.name == NAME_AND && find_note(printer, node, NOTE_FORM) == "<"
     if !is_in_chain
@@ -137,10 +137,10 @@ function make_chain_part(printer::Printer, comparison::Node)
     return Node(NODE_CHAIN_PART, comparison.name, [value], comparison.first, comparison.last, comparison.line, comparison.number, 0, 0)
 end
 
-# The text of a note, or "" when the node has none of this kind.
+# The text of a note, or "" when the node has none of this kind. A call with a dot also has the notes of the call without the dot.
 function find_note(printer::Printer, node::Node, kind::Int)
     for note in printer.notes
-        if note.node == node.number && note.kind == kind
+        if note.kind == kind && (note.node == node.number || is_dotted(node) && note.node == DOTTED_TARGET - node.target)
             return note.text
         end
     end
