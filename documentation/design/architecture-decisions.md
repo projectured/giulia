@@ -7688,3 +7688,24 @@ the result still holds. For this test, the first edit needed 52 s, and each late
 - **Rejected: a lower limit for the names of one run.** Giulia then stops programs that run today, and some seconds for each request stay.
 - **Rejected: only the guide names the reasons.** An agent then sees a test in `ran` at each request, and nothing in the answer says why.
 - **Shown by:** "a result stays when its run makes types whose names have 256 KB, and with longer names the test runs again" in [GeneralAnswerServerTest.jl](../../test/GeneralAnswerServerTest.jl), in both servers, with names of 261,969 and 278,338 bytes.
+
+## 355. A closure with `...` has the entry of a function with `...`
+
+**Built** in [Closure.gl](../../compiler/Closure.gl), [ClosureCheck.gl](../../compiler/ClosureCheck.gl) and [SelectionCode.gl](../../compiler/SelectionCode.gl) by the plan
+[a-closure-takes-any-number-of-values.md](../../plan/pending/a-closure-takes-any-number-of-values.md). The points are choices of the assistant.
+
+```julia
+report = (first, rest...) -> (first, length(rest))
+report(1, 2, 3)                # (1, 2)
+join_all(title, texts::String...) = (title, texts)
+```
+
+- **The slot of the code ends with `Vararg`,** as `Closure {1, f(Int)}(Any, Vararg{Any})`, and the code gets the last values as one tuple. A method with `...` has the same form.
+- **The call of a closure that the compiler knows gives the tuple itself,** so `report(1, 2, 3)` calls the one code with `1` and `(2, 3)`. A method with `...` has a made method for each count of values, and a closure needs none.
+- **A call whose closure only the run knows finds the entry for each other count** in the description of the closure ([decision 142](#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)). This entry tests the count and the types, makes the tuple and
+  calls the code. The run process reads the mark of the entry, and not the kind of the value, so it needed no new rule.
+- **With keywords, the one entry for them stays** ([decision 287](#287-the-call-of-a-value-with-keywords-gives-them-as-one-tuple-with-names)). It takes each count from the number of the written arguments on.
+- **The code for a call that leaves out a default value gets an empty tuple** for the argument with `...`, because no value is left for it.
+- **Rejected: a struct with a method for its call, which the reader makes.** The closure would then be no `Function`, its errors would name a thing that is not in the text, and the call of a known closure would lose the types of its values.
+- **Rejected: a code for each count.** The compiler does not know the counts of the calls that the run selects.
+- **Shown by:** [ListClosureTest.jl](../../test/ListClosureTest.jl), whose calls have the results and the exceptions of stock Julia, and the random calls of [KeywordListComparison.jl](../../test/KeywordListComparison.jl).

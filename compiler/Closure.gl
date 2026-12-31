@@ -830,8 +830,8 @@ function make_closure_tree(program::Program, slot::Int)
             push!(arguments, make_node(NODE_TYPED_NAME, name, [argument.children[1]]))
         elseif is_repeated_argument(names, argument)
             # The call leaves out an argument with a default value, so no value is left for this one.
-            rest_type = get_variable_type(names, argument.children[1].name)
-            push!(defaults, make_node(NODE_ASSIGNMENT, 0, [make_name_node(name), make_node(NODE_TUPLE, 0, Node[]), make_name_node(rest_type)]))
+            rest_type = make_name_node(get_variable_type(names, argument.children[1].name))
+            push!(defaults, make_placed_default(name, make_node(NODE_TYPED_NAME, name, [rest_type, make_node(NODE_TUPLE, 0, Node[])])))
         else
             push!(defaults, make_placed_default(name, argument))
         end
@@ -968,7 +968,9 @@ function find_method_node(program::Program, slot::Int, number::Int)
     found = 0
     for index in 1:length(arguments)
         typed = get_argument(arguments[index])
-        if has_default_value(typed) && (arguments[index].kind == NODE_KEYWORD && !has_number(given, typed.name) || arguments[index].kind != NODE_KEYWORD && index > place)
+        if index > place && is_repeated_argument(program.names, arguments[index])
+            found = found + 1                # the empty tuple of `rest...`, which has no node in the text
+        elseif has_default_value(typed) && (arguments[index].kind == NODE_KEYWORD && !has_number(given, typed.name) || arguments[index].kind != NODE_KEYWORD && index > place)
             found = found + 1
             if found > length(values)
                 return 0                     # the code throws before this default value

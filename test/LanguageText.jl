@@ -525,6 +525,17 @@ const LIST_CALL_PROGRAM = """
         return draw_cells(title; limit = items[1], (; options..., others...)...) +
                draw_cells(title, 1, 2; others..., limit = 4)
     end
+
+    function pick_cells(items::Vector{Int}, callback)
+        pick = (first::Int, rest::Int...; limit = 3) -> (first, rest, limit)
+        count = (values...) -> length(values)
+        join_rest(title, texts...) = (title, texts)
+        callback() do title, ::Int...
+            count(items...)
+            return title
+        end
+        return (pick(items...), join_rest("a", items...))
+    end
     """
 
 # The server finds the library by its name, so a program names one that each machine has.
