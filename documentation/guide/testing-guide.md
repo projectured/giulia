@@ -527,6 +527,7 @@ Some kinds of tests are special:
   an object that can have the type.
 - **A part of a program:** a plain model selects the changes of two branches by random names, groups and definitions, and `compare` gives the same changes in each form. Each function of a random program gives the same
   result in a program that has only the definitions of `--reached-by`. After a random edit, mostly with an error, each test with another result has the edit in the part of `--reached-by` for this test.
+  The reason of a `MethodError` is not a part of the result, because it also names methods that do not take the values.
 - **The lists of open uses:** each field of a random program gets a new name, in both servers. Each test that then does not pass used a definition that the answer lists with a test, and a run that stops at
   a missing field stops in such a definition. With the old name again, the tests pass again and the answer has no list.
 - **Random faults:** a program of the store holds the whole compiler with tests of its own. Each random fault that breaks a test gets a
