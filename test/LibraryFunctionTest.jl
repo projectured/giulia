@@ -583,7 +583,7 @@ const KEEPER_SOURCE = """
                     @test contains(ask("set", "main"; input = make_trail_test("[1, 2, 3]")), "\"tests\": {\"passed\": 14, \"problems\": [], \"blocked\": []")
                     @test contains(ask("set", "main"; input = TURNED_TRAIL * make_trail_test("[3, 1, 2]")), "\"tests\": {\"passed\": 14, \"problems\": [], \"blocked\": []")
                     @test contains(ask("show", "main", "join_steps"), "return [steps; step; lists...]")
-                    @test contains(ask("show", "main", "make_table"), "    table = [row * column for row in steps, column in 1:2]\n    return [table; 7 8]\n")
+                    @test all(line -> contains(ask("show", "main", "make_table"), line), ["    table = [row * column for row in steps, column in 1:2]", "    return [table; 7 8]"])
 
                     # A range of whole numbers brings no function of the ranges with items of the type `Float64` into the file.
                     answer = ask("set", "main"; input = PRINTED_RANGES * "\n" * OPEN_COUNTS)

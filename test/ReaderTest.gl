@@ -1230,13 +1230,13 @@ function test_reader_takes_a_call_with_a_dot()
     test = "`.&&` and `.||` are not in the language yet"
     gap = "the `(` stands directly behind the dot"
     place = "before a `.=` stands a variable, a field, an element or a call that gives a list"
-    return are_read(wrap_each_in_function(["return f.(a)", "return f.(a, 1; k = b)", "return f.()", "return Box{Int}.(a)", "return a.f.(b)", "return (x -> x + 1).(a)", "return f.(a)[1].b", "return f(g.(a) .+ 1)",
+    return are_read(wrap_each_in_function(["return f.(a)", "return f.(a, 1; k = b)", "return f.()", "return Box{Int}.(a)", "return Vector{Int}.(a)", "return a.f.(b)", "return (x -> x + 1).(a)", "return f.(a)[1].b", "return f(g.(a) .+ 1)",
                                            "return a .+ b .* 2 .- .-a", "return .!(a .== b) .| (a .≤ 1)", "return 2f.(a) .^ 2", "return [a .+ 1; b]", "f.(a)\nreturn 1", "a && f.(b)\nreturn 1", "return in.(a, f.(b))", "return a .+\n b"])) &&
         are_read(wrap_each_in_function(["a .= 1\nreturn 1", "a.b[1, end] .= f.(b) .+ 1\nreturn a", "return a .= b .= 1", "a .+= b\nreturn a", "a[f(1)] .-= g.(b)\nreturn a", "f(a) .÷= 2\nreturn a", "a && (b .= 0)\nreturn 1"])) &&
         are_refused([make_refused_return("f.(a...)", form), make_refused_return("f. (a)", gap), make_refused_return("f.#=c=#(a)", gap), make_refused_return("f.(a) do b\n b\nend", form),
-                     make_refused_return("Vector{Int}.(a)", "write `Vector{T}(undef, count)`"), make_refused_return("a .&& b", test), make_refused_return("a .|| b", test),
+                     make_refused_return("a .&& b", test), make_refused_return("a .|| b", test),
                      make_refused_return("1 .< a .< 3", chain), make_refused_return("1 .< a < 3", chain), make_refused_return("f(.+)", "an operator with a dot is no value in the language yet"),
-                     make_refused_body("(a, b) .= 1", 2, place), make_refused_body("a + b .= 1", 2, place), make_refused_body("1 .+= a", 2, place), make_refused_body("a .&&= b", 2, "this is not in the language"),
+                     make_refused_body("(a, b) .= 1", 2, place), make_refused_body("a + b .= 1", 2, place), make_refused_body("1 .+= a", 2, place), make_refused_body("a = .=(b, a)", 2, "a value is missing before `.=`"), make_refused_body("a = .+=(b)", 2, "a value is missing before `.+=`"), make_refused_body("a .&&= b", 2, "this is not in the language"),
                      RefusedText("Base.broadcasted(f, x::Box) = x", 1, "`broadcasted` of Julia takes no method of a program here"),
                      RefusedText("Base.BroadcastStyle(::Type{Box}) = 1", 1, "`BroadcastStyle` of Julia takes no method of a program here")])
 end

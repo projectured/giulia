@@ -1331,8 +1331,9 @@ function describe_value(value)
         check(Meta.isexpr(args[1], (:call, :<:)) && !any(has_splat, args[1].args))
         if args[1].args[1] === :(=)
             place, new_value = args[1].args[2:3]
-            is_call = Meta.isexpr(place, :call) && !(place.args[1] in OPERATORS)
-            check(place isa Symbol || Meta.isexpr(place, :ref) && length(place.args) > 1 || Meta.isexpr(place, (:., :kept)) || is_call)
+            called = Meta.isexpr(place, :kept) ? place.args[2] : place
+            is_call = Meta.isexpr(called, :call) && !(called.args[1] in OPERATORS)
+            check(place isa Symbol || Meta.isexpr(place, :ref) && length(place.args) > 1 || Meta.isexpr(place, :.) || is_call)
             return join_parts("dotted", join_parts("=", describe_value(place), describe_call_value(new_value)))
         end
         return join_parts("dotted", describe_value(args[1]))

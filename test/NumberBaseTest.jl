@@ -37,5 +37,5 @@ end
     find_messages(text) = last.(find_errors(ask_about(text)))
     @test any(contains("needs the group `library/parse.gl` of the library"), find_messages("f(text::String) = parse(Int, text; base = 16)\n"))
     reading = Compiler.read_definitions("f(text::String) = parse(Int, text; digits = 2)\ng(text::String) = tryparse(Int; base = 2)\n", Compiler.make_program().names)
-    @test reading.error_messages == ["`parse` takes only the keyword `base`, as in `parse(Int, text; base = 16)`", "`tryparse` takes only the keyword `base`, as in `tryparse(Int, text; base = 16)`"]
+    @test reading.error_messages == ["`parse(Int, text; digits = 2)`: `parse` takes only the keyword `base`, as in `parse(Int, text; base = 16)`", "`tryparse(Int; base = 2)`: `tryparse` takes only the keyword `base`, as in `tryparse(Int, text; base = 16)`"]
 end

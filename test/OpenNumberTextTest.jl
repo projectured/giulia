@@ -77,7 +77,7 @@ const OPEN_NUMBER_BODIES = [
      "return string(parse(hide(Char), \"a\"))", "return string(parse(hide(String), \"a\"))", "return string(parse(hide(3), \"a\"))"]]
 
 "A text with the first line of a `MethodError`. Some versions of Julia write `Core.TypeEgal{Int64}` for the type of the value `Int`."
-forget_known_parts(text) = replace(text, "Core.TypeEgal{" => "Type{", r"(MethodError: [^\n]*)\n.*"s => s"\1")
+forget_known_parts(text) = replace(replace(text, r"(MethodError: [^\n]*)\n.*"s => s"\1"), "Core.TypeEgal{" => "Type{")
 
 @testset "parse and tryparse select the method of the type in the run as stock Julia does" begin
     @test compare_bodies(string(CALL_LIBRARY, "\n", read_library_group("parse.gl")), OPEN_NUMBER_TYPES, OPEN_NUMBER_BODIES; forget = forget_known_parts) == []

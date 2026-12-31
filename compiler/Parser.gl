@@ -2047,7 +2047,7 @@ function parse_dotted_prefix!(parser::Parser, start::Token)::Node
             parse_arguments!(parser)
         end
         return finish_other(parser, start, LETTER_SIGN_FORM)
-    elseif start.name == NAME_AND || start.name == NAME_OR
+    elseif start.name == NAME_AND || start.name == NAME_OR || get_rank(start.name) == RANK_ASSIGNMENT
         return fail!(parser, combine_texts(["a value is missing before `.", get_text(parser.names, start.name), "`"]))
     elseif is_sign(next, NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
         place = parser.place

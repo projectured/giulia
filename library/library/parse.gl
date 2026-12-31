@@ -1,0 +1,381 @@
+# The methods of `parse` and `tryparse` for a type or for a text that the compiler does not know, and for a number with a base, such as `parse(Int, "ff"; base = 16)`.
+#
+# For a known type of numbers, a known text and no base, the code of the caller has the call of the run process. Each type has a method of its own, so the run selects it by the value of the type.
+
+# The base of the digits, which can be a number of each type of whole numbers.
+function check_parsed_base₂₁₀₅₁(base::N)::Int where {N<:Integer}
+    if base < 2 || base > 62
+        throw(ArgumentError(string("invalid base: base must be 2 ≤ base ≤ 62, got ", base)))
+    end
+    return Int(base)
+end
+
+# The value of the byte of a digit, or 255 for another byte. Up to a base of 36, a small letter has the value of the large one.
+function find_byte_digit₂₁₀₅₂(byte::UInt8, base::Int)::Int
+    if byte >= 0x30 && byte <= 0x39
+        return byte - 0x30
+    elseif byte >= 0x41 && byte <= 0x5a
+        return byte - 0x41 + 10
+    elseif byte >= 0x61 && byte <= 0x7a && base <= 36
+        return byte - 0x61 + 10
+    elseif byte >= 0x61 && byte <= 0x7a
+        return byte - 0x61 + 36
+    end
+    return 255
+end
+
+# The first place from a place on that has no space, or the place after the text.
+function skip_number_spaces₂₁₀₅₃(text::String, place::Int)::Int
+    while place <= ncodeunits(text) && isspace(text[place])
+        place = nextind(text, place)
+    end
+    return place
+end
+
+# The whole number in a text whose digits have a base. The result has the bits of the number, because a `UInt64` can be too large for an `Int`. `largest` is the largest number of the type. A text without
+# such a number gives `nothing`, or with `throws` the exception of `parse`. As in Julia, the first fault in the text gives the message.
+function read_based_number₂₁₀₅₄(text::String, base::Int, has_sign::Bool, largest::UInt64,
+                                throws::Bool)::Union{Nothing,Int}
+    last = ncodeunits(text)
+    place = skip_number_spaces(text, 1)
+    is_negative = false
+    if has_sign && place <= last && (codeunit(text, place) == 0x2b || codeunit(text, place) == 0x2d)
+        is_negative = codeunit(text, place) == 0x2d
+        place = skip_number_spaces(text, place + 1)
+    end
+    if place > last
+        if throws
+            throw(ArgumentError("input string is empty or only contains whitespace"))
+        end
+        return nothing
+    end
+    limit = largest
+    if is_negative
+        limit = largest + UInt64(1)
+    end
+    first = place
+    value = UInt64(0)
+    is_large = false
+    while place <= last
+        digit = find_byte_digit(codeunit(text, place), base)
+        if digit >= base
+            break
+        elseif value > (limit - UInt64(digit)) ÷ UInt64(base)
+            is_large = true
+        end
+        value = value * UInt64(base) + UInt64(digit)
+        place = place + 1
+    end
+    if !is_large && skip_number_spaces(text, place) > last
+        if is_negative
+            return reinterpret(Int, UInt64(0) - value)
+        end
+        return reinterpret(Int, value)
+    elseif !throws
+        return nothing
+    elseif is_large
+        throw(OverflowError(string("overflow parsing ", repr(text))))
+    elseif place > first && isspace(text[place])
+        throw(ArgumentError(string("extra characters after whitespace in ", repr(text))))
+    end
+    throw(ArgumentError(string("invalid base ", base, " digit ", repr(text[place]), " in ",
+                               repr(text))))
+end
+
+# The digit that a character stands for, as `parse(Int, '7')` reads it.
+function find_digit_value₂₁₀₅₅(character::AbstractChar, base::Int)::Int
+    digit = 0
+    if '0' <= character && character <= '9'
+        digit = character - '0'
+    elseif 'A' <= character && character <= 'Z'
+        digit = character - 'A' + 10
+    elseif 'a' <= character && character <= 'z' && base <= 36
+        digit = character - 'a' + 10
+    elseif 'a' <= character && character <= 'z'
+        digit = character - 'a' + 36
+    else
+        throw(ArgumentError(string("invalid digit: ", repr(character))))
+    end
+    if digit >= base
+        throw(ArgumentError(string("invalid base ", base, " digit ", repr(character))))
+    end
+    return digit
+end
+
+function Base.parse(type::Type{Int}, text::AbstractString;
+                    base::Union{Nothing,Integer} = nothing)::Int
+    if base === nothing
+        return parse(Int, text)
+    end
+    number = read_based_number(String(text), check_parsed_base(base), true, 0x7fffffffffffffff,
+                               true)::Int
+    return number
+end
+
+function Base.tryparse(type::Type{Int}, text::AbstractString;
+                       base::Union{Nothing,Integer} = nothing)::Union{Nothing,Int}
+    if base === nothing
+        return tryparse(Int, text)
+    end
+    number = read_based_number(String(text), check_parsed_base(base), true, 0x7fffffffffffffff,
+                               false)
+    if number === nothing
+        return nothing
+    end
+    return number
+end
+
+function Base.parse(type::Type{Int32}, text::AbstractString;
+                    base::Union{Nothing,Integer} = nothing)::Int32
+    if base === nothing
+        return parse(Int32, text)
+    end
+    number = read_based_number(String(text), check_parsed_base(base), true, 0x000000007fffffff,
+                               true)::Int
+    return convert(Int32, number)
+end
+
+function Base.tryparse(type::Type{Int32}, text::AbstractString;
+                       base::Union{Nothing,Integer} = nothing)::Union{Nothing,Int32}
+    if base === nothing
+        return tryparse(Int32, text)
+    end
+    number = read_based_number(String(text), check_parsed_base(base), true, 0x000000007fffffff,
+                               false)
+    if number === nothing
+        return nothing
+    end
+    return convert(Int32, number)
+end
+
+function Base.parse(type::Type{Int16}, text::AbstractString;
+                    base::Union{Nothing,Integer} = nothing)::Int16
+    if base === nothing
+        return parse(Int16, text)
+    end
+    number = read_based_number(String(text), check_parsed_base(base), true, 0x0000000000007fff,
+                               true)::Int
+    return convert(Int16, number)
+end
+
+function Base.tryparse(type::Type{Int16}, text::AbstractString;
+                       base::Union{Nothing,Integer} = nothing)::Union{Nothing,Int16}
+    if base === nothing
+        return tryparse(Int16, text)
+    end
+    number = read_based_number(String(text), check_parsed_base(base), true, 0x0000000000007fff,
+                               false)
+    if number === nothing
+        return nothing
+    end
+    return convert(Int16, number)
+end
+
+function Base.parse(type::Type{Int8}, text::AbstractString;
+                    base::Union{Nothing,Integer} = nothing)::Int8
+    if base === nothing
+        return parse(Int8, text)
+    end
+    number = read_based_number(String(text), check_parsed_base(base), true, 0x000000000000007f,
+                               true)::Int
+    return convert(Int8, number)
+end
+
+function Base.tryparse(type::Type{Int8}, text::AbstractString;
+                       base::Union{Nothing,Integer} = nothing)::Union{Nothing,Int8}
+    if base === nothing
+        return tryparse(Int8, text)
+    end
+    number = read_based_number(String(text), check_parsed_base(base), true, 0x000000000000007f,
+                               false)
+    if number === nothing
+        return nothing
+    end
+    return convert(Int8, number)
+end
+
+function Base.parse(type::Type{UInt64}, text::AbstractString;
+                    base::Union{Nothing,Integer} = nothing)::UInt64
+    if base === nothing
+        return parse(UInt64, text)
+    end
+    number = read_based_number(String(text), check_parsed_base(base), false, 0xffffffffffffffff,
+                               true)::Int
+    return reinterpret(UInt64, number)
+end
+
+function Base.tryparse(type::Type{UInt64}, text::AbstractString;
+                       base::Union{Nothing,Integer} = nothing)::Union{Nothing,UInt64}
+    if base === nothing
+        return tryparse(UInt64, text)
+    end
+    number = read_based_number(String(text), check_parsed_base(base), false, 0xffffffffffffffff,
+                               false)
+    if number === nothing
+        return nothing
+    end
+    return reinterpret(UInt64, number)
+end
+
+function Base.parse(type::Type{UInt32}, text::AbstractString;
+                    base::Union{Nothing,Integer} = nothing)::UInt32
+    if base === nothing
+        return parse(UInt32, text)
+    end
+    number = read_based_number(String(text), check_parsed_base(base), false, 0x00000000ffffffff,
+                               true)::Int
+    return convert(UInt32, number)
+end
+
+function Base.tryparse(type::Type{UInt32}, text::AbstractString;
+                       base::Union{Nothing,Integer} = nothing)::Union{Nothing,UInt32}
+    if base === nothing
+        return tryparse(UInt32, text)
+    end
+    number = read_based_number(String(text), check_parsed_base(base), false, 0x00000000ffffffff,
+                               false)
+    if number === nothing
+        return nothing
+    end
+    return convert(UInt32, number)
+end
+
+function Base.parse(type::Type{UInt16}, text::AbstractString;
+                    base::Union{Nothing,Integer} = nothing)::UInt16
+    if base === nothing
+        return parse(UInt16, text)
+    end
+    number = read_based_number(String(text), check_parsed_base(base), false, 0x000000000000ffff,
+                               true)::Int
+    return convert(UInt16, number)
+end
+
+function Base.tryparse(type::Type{UInt16}, text::AbstractString;
+                       base::Union{Nothing,Integer} = nothing)::Union{Nothing,UInt16}
+    if base === nothing
+        return tryparse(UInt16, text)
+    end
+    number = read_based_number(String(text), check_parsed_base(base), false, 0x000000000000ffff,
+                               false)
+    if number === nothing
+        return nothing
+    end
+    return convert(UInt16, number)
+end
+
+function Base.parse(type::Type{UInt8}, text::AbstractString;
+                    base::Union{Nothing,Integer} = nothing)::UInt8
+    if base === nothing
+        return parse(UInt8, text)
+    end
+    number = read_based_number(String(text), check_parsed_base(base), false, 0x00000000000000ff,
+                               true)::Int
+    return convert(UInt8, number)
+end
+
+function Base.tryparse(type::Type{UInt8}, text::AbstractString;
+                       base::Union{Nothing,Integer} = nothing)::Union{Nothing,UInt8}
+    if base === nothing
+        return tryparse(UInt8, text)
+    end
+    number = read_based_number(String(text), check_parsed_base(base), false, 0x00000000000000ff,
+                               false)
+    if number === nothing
+        return nothing
+    end
+    return convert(UInt8, number)
+end
+
+# A text that starts with a digit is a `Bool` when its number is 0 or 1. The base has no meaning for each other text.
+function read_based_truth₂₁₀₅₆(text::String, base::Int, throws::Bool)::Union{Nothing,Bool}
+    if ncodeunits(text) == 0 || codeunit(text, 1) < 0x30 || codeunit(text, 1) > 0x39
+        if throws
+            return parse(Bool, text)
+        end
+        return tryparse(Bool, text)
+    end
+    number = read_based_number(text, base, false, 0x00000000000000ff, false)
+    if number === 0 || number === 1
+        return number === 1
+    elseif throws
+        throw(ArgumentError(string("invalid Bool representation: ", repr(text))))
+    end
+    return nothing
+end
+
+function Base.parse(type::Type{Bool}, text::AbstractString;
+                    base::Union{Nothing,Integer} = nothing)::Bool
+    if base === nothing
+        return parse(Bool, text)
+    end
+    return read_based_truth(String(text), check_parsed_base(base), true)::Bool
+end
+
+function Base.tryparse(type::Type{Bool}, text::AbstractString;
+                       base::Union{Nothing,Integer} = nothing)::Union{Nothing,Bool}
+    if base === nothing
+        return tryparse(Bool, text)
+    end
+    return read_based_truth(String(text), check_parsed_base(base), false)
+end
+
+function Base.parse(type::Type{Float64}, text::AbstractString)::Float64
+    return parse(Float64, text)
+end
+
+function Base.tryparse(type::Type{Float64}, text::AbstractString)::Union{Nothing,Float64}
+    return tryparse(Float64, text)
+end
+
+function Base.parse(type::Type{Float32}, text::AbstractString)::Float32
+    return parse(Float32, text)
+end
+
+function Base.tryparse(type::Type{Float32}, text::AbstractString)::Union{Nothing,Float32}
+    return tryparse(Float32, text)
+end
+
+function Base.parse(type::Type{Int}, character::AbstractChar; base::Integer = 10)::Int
+    digit = find_digit_value(character, check_parsed_base(base))
+    return digit
+end
+
+function Base.parse(type::Type{Int32}, character::AbstractChar; base::Integer = 10)::Int32
+    digit = find_digit_value(character, check_parsed_base(base))
+    return convert(Int32, digit)
+end
+
+function Base.parse(type::Type{Int16}, character::AbstractChar; base::Integer = 10)::Int16
+    digit = find_digit_value(character, check_parsed_base(base))
+    return convert(Int16, digit)
+end
+
+function Base.parse(type::Type{Int8}, character::AbstractChar; base::Integer = 10)::Int8
+    digit = find_digit_value(character, check_parsed_base(base))
+    return convert(Int8, digit)
+end
+
+function Base.parse(type::Type{UInt64}, character::AbstractChar; base::Integer = 10)::UInt64
+    digit = find_digit_value(character, check_parsed_base(base))
+    return convert(UInt64, digit)
+end
+
+function Base.parse(type::Type{UInt32}, character::AbstractChar; base::Integer = 10)::UInt32
+    digit = find_digit_value(character, check_parsed_base(base))
+    return convert(UInt32, digit)
+end
+
+function Base.parse(type::Type{UInt16}, character::AbstractChar; base::Integer = 10)::UInt16
+    digit = find_digit_value(character, check_parsed_base(base))
+    return convert(UInt16, digit)
+end
+
+function Base.parse(type::Type{UInt8}, character::AbstractChar; base::Integer = 10)::UInt8
+    digit = find_digit_value(character, check_parsed_base(base))
+    return convert(UInt8, digit)
+end
+
+function Base.parse(type::Type{Bool}, character::AbstractChar; base::Integer = 10)::Bool
+    digit = find_digit_value(character, check_parsed_base(base))
+    return convert(Bool, digit)
+end

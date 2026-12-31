@@ -43,7 +43,7 @@ const DOTTED_USES = """
     end
     function run_places(text::String)
         rows = [[1, 2], [3, 4]]
-        parts = [describe(sum.(rows)), describe(map(row -> row .+ 1, rows)), describe([row .* 2 for row in rows]), describe(length.(rows) .+ first.(rows)), describe((a -> a .^ 2)([1, 2])), describe([[1] .+ 1; [2] .* 2])]
+        parts = [describe(sum.(rows)), describe(map(row -> row .+ 1, rows)), describe([row .* 2 for row in rows]), describe(length.(rows) .+ first.(rows)), describe((a -> a .^ 2)([1, 2])), describe([[1] .+ 1; [2] .* 2]), describe(Vector{Int}.(rows)), describe(Vector{Float64}.(rows)), describe(Vector{Any}.(rows)), describe(length.(Vector{Int}.(undef, [1, 2]))), describe(size.(Matrix{Int}.(undef, [1, 2], 3)))]
         total = 0
         for item in [1, 2, 3] .* 2
             total += item
