@@ -974,6 +974,22 @@ function test_language_run_where_as_a_name()
     return where == 14 && place.where == 7 && found == [5] && "$where" == "14" && getfield(place, :where) == 7
 end
 
+# The heads of the trees of Julia are symbols of signs.
+function describe_head(head::Symbol)::String
+    if head === :(=) || head === :(::)
+        return "place"
+    elseif head in (:., :...)
+        return "part"
+    end
+    return head == :-> ? "function" : string(head)
+end
+
+function test_language_run_symbols_of_signs()
+    heads = [:(=), :(::), :., :..., :->, :+=, :(=>)]
+    return [describe_head(head) for head in heads] == ["place", "place", "part", "part", "function", "+=", "=>"] && repr(heads) == "[:(=), :(::), :., :..., :->, :+=, :(=>)]" &&
+           Symbol("=") === :(=) && Symbol(".") === :.
+end
+
 function test_language_run_signs_for_a_terminal()
     name = "a"
     text = "\e[7m$name\e[0m\a\b\f\v\'"

@@ -2800,7 +2800,7 @@ end
 
 # Whether a sign is one that `:` makes a symbol of, as in Julia: an operator such as `+` or `in`, or another sign such as `=`, `.`, `->` or `...`.
 function is_symbol_sign(name::Int)
-    return name >= FIRST_SIGN && name <= NAME_NOT && name != NAME_QUESTION
+    return name >= FIRST_SIGN && name <= NAME_NOT && name != NAME_OR_ASSIGN && name != NAME_AND_ASSIGN && name != NAME_QUESTION
 end
 
 # Whether a token is such a sign. `≤` is another symbol than `<=`.
