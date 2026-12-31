@@ -831,6 +831,19 @@ remove_order(text) = sort_used_names(sort_selection_names(replace(hide_numbers(r
 
 sort_used_names(text) = replace(text, r"(?<=\"used\": \[)[^\]]*(?=\])" => list -> join(sort!([name.match for name in eachmatch(r"\"(?:[^\"\\]|\\.)*\"", list)]), ", "))
 
+"The parts of the text of a program between its empty lines."
+split_definitions(text) = split(strip(text), r"\n\n+")
+
+"The first line of a definition."
+get_head(definition) = first(eachsplit(definition, '\n'))
+
+"The definitions of a program whose first line is in `old_heads`, in the order of the text, and then the others in the order of their texts."
+function sort_new_definitions(text, old_heads)
+    is_old(definition) = get_head(definition) in old_heads
+    definitions = split_definitions(text)
+    return join([filter(is_old, definitions); sort!(filter(!is_old, definitions))], "\n\n")
+end
+
 """
 Send the commands of an agent to a server. Each edit that makes tests without an end goes back with one more command. Return all commands, their
 answers, and how many edits went back.
@@ -864,10 +877,11 @@ function compare_agents(random, agent_count, edit_count)
     definitions = make_program(text).definitions
     agents = [make_agent_commands(random, "agent-$index", definitions, edit_count) for index in 1:agent_count]
     other_edits = filter(((arguments, _),) -> arguments[1] in ("branch", "set"), make_agent_commands(random, "other", definitions, 4))
-    alone, other = with_server() do server
+    alone, other, old_heads = with_server() do server
         ask_server(server, "set", "main"; input = text)
+        old_heads = Set(get_head.(split_definitions(remove_order(ask_server(server, "show", "main").text))))
         other = run_agent_commands(server, other_edits)
-        [run_agent_commands(server, commands) for commands in agents], other
+        [run_agent_commands(server, commands) for commands in agents], other, old_heads
     end
     mktempdir() do folder
         answers = with_server_process(folder) do send
@@ -886,7 +900,12 @@ function compare_agents(random, agent_count, edit_count)
         close_store!(store)
         different = 0
         for (run, agent_answers) in zip(alone, answers), ((arguments, _), answer, expected) in zip(run.sent, agent_answers, run.answers)
-            different += !compare_results("in the answer to $(join(arguments, ' '))", remove_order(answer), remove_order(expected))
+            answer, expected = remove_order(answer), remove_order(expected)
+            if first(arguments) == "show"
+                # After the merge, the branch has the new definitions of two agents. Each of them stands at the end of its group, and a random number in its key says which one comes first.
+                answer, expected = sort_new_definitions(answer, old_heads), sort_new_definitions(expected, old_heads)
+            end
+            different += !compare_results("in the answer to $(join(arguments, ' '))", answer, expected)
         end
         compare_results("in the code file", faults, [])
         return (; different, faults = length(faults), taken_back = other.taken_back + sum(run -> run.taken_back, alone))
