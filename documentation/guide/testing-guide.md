@@ -229,7 +229,8 @@ A branch can get the run of an entry before the owner approves its land, for exa
 
 - **Nothing lands.** [test-branch.sh](../../.github/test-branch.sh) pushes the merge of the branch with `main` as `queue/test-facts`. The land command takes only the names with a number, such as `queue/5986-facts`. Never push a branch `queue/<number>-<name>`
   by hand: when its run is green, the next land command moves `main` to it.
-- **A red job does not end the other jobs of its group, and a red work does not end the other works of its job.** So one run shows the red works of the whole group. The random comparisons of the group `second` still wait until all test files passed.
+- **A red job does not end the other jobs of its group, and a red work does not end the other works of its job.** The random comparisons of the group `second` start after the test files,
+  also when one of these is red, but not without a green build. So one run shows all red works.
 - **One such branch is there at a time,** because its run uses the machines of the lands. The command refuses a second one.
 - **The command does not wait for the result.** Look at it with `gh run list --branch queue/test-facts`. When the run ended, or when you do not need it, remove the branch with `git push origin :queue/test-facts`. Without the branch, each job that did not start ends at its first step.
 - The land still tests the branch again, because `main` moves only to a commit that is in the queue.
@@ -245,7 +246,7 @@ the server one time ([prepare-build.jl](../../test/prepare-build.jl)), and the o
 | --- | --- | --- |
 | `early` | the kinds of [comparison/](#the-comparison-with-stock-julia-by-commands), which do not use the build | beside the job `build` |
 | `first` | the test files, because most faults are there | after the job `build` |
-| `second` | the random comparisons | when all test files passed |
+| `second` | the random comparisons | when all test files passed, or after them in the run of a branch `queue/test-<name>` |
 
 When an entry has at most 18 jobs, the random comparisons are in the group `first` too, and nothing waits. The first work that does not pass ends its job and the other jobs of its group, but not in the run of a branch `queue/test-<name>`.
 

@@ -328,6 +328,25 @@ end
     end
 end
 
+@testset "the random comparisons start after a red test file only in a run that only tests a branch" begin
+    workflow = read(joinpath(dirname(@__DIR__), ".github", "workflows", "tests.yml"), String)
+    condition = match(r"^  second:\n    needs: \[documents, build, first\]\n    if: \$\{\{ (.*) \}\}$"m, workflow)[1]
+    # The condition reads as Julia with other quotes.
+    starts = eval(:((ref, first, build, second, is_cancelled) -> begin
+        cancelled() = is_cancelled
+        startsWith(text, start) = startswith(text, start)
+        github = (; ref = "refs/heads/$ref")
+        needs = (; first = (; result = first), build = (; result = build), documents = (; outputs = (; second)))
+        $(Meta.parse(replace(condition, '\'' => '"')))
+    end))
+    does_start(ref, first; build = "success", second = "[\"proof\"]", is_cancelled = false) = @invokelatest starts(ref, first, build, second, is_cancelled)
+    names = ["main", "queue/3-facts", "queue/test-facts"]
+    @test all(name -> does_start(name, "success") && does_start(name, "skipped"), names)
+    @test filter(name -> does_start(name, "failure"), names) == filter(name -> does_start(name, "cancelled"), names) == ["queue/test-facts"]
+    @test !does_start("queue/test-facts", "failure"; build = "failure")
+    @test !any(name -> does_start(name, "success"; second = "[]") || does_start(name, "success"; second = "") || does_start(name, "success"; is_cancelled = true), names)
+end
+
 @testset "the jobs of an entry make each round of its comparisons one time" begin
     folder = dirname(@__DIR__)
     random_kinds = [found[1] for found in eachmatch(r"^    \"([a-z-]+)\" => \(; helper"m, read(joinpath(folder, "test", "run-comparisons.jl"), String))]
