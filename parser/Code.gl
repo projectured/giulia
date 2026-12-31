@@ -429,6 +429,8 @@ function make_call_code(maker::M, node::Node) where {M<:CodeMaker}
         return make_code("call", add_argument_codes!(Any[make_code(maker, node.children[1])], maker, arguments, true))
     elseif node.name == NAME_AND || node.name == NAME_OR || node.name == NAME_SUBTYPE
         return make_code(get_text(maker.names, node.name), make_codes(maker, node.children))
+    elseif node.name == NAME_JOIN_ROWS || node.name == NAME_JOIN_TYPED_ROWS
+        return make_matrix_code(maker, node)
     elseif node.name == NAME_ASYNC
         return make_code("macrocall", Any[Symbol("@async"), make_task_code(maker, node.children[1].children[3])])
     elseif node.name == NAME_SCOPED_VALUE && length(node.children) == 1 && node.children[1].kind == NODE_TYPED_VALUE
@@ -438,6 +440,29 @@ function make_call_code(maker::M, node::Node) where {M<:CodeMaker}
         return make_code("call", Any[called, make_code(maker, typed.children[1])])
     end
     return make_code("call", add_argument_codes!(Any[make_path_code(maker, node.name)], maker, node.children, true))
+end
+
+# `[a b]` has the head `hcat`, and `[a b; c d]` has the head `vcat` with a `row` for each row with more than one value, as in Julia. With a type before the `[`, it is `typed_hcat` or `typed_vcat`.
+function make_matrix_code(maker::M, node::Node)::Code where {M<:CodeMaker}
+    parts = Any[]
+    start = ""
+    rows = list_matrix_rows(node)
+    if !is_row(rows[1])
+        push!(parts, make_code(maker, rows[1]))
+        start = "typed_"
+    end
+    if length(parts) + 1 == length(rows)
+        return make_code(combine_texts([start, "hcat"]), add_codes!(parts, maker, rows[length(rows)].children))
+    end
+    for index in (length(parts) + 1):length(rows)
+        row = rows[index]
+        if length(row.children) == 1
+            push!(parts, make_code(maker, row.children[1]))
+        else
+            push!(parts, make_code("row", make_codes(maker, row.children)))
+        end
+    end
+    return make_code(combine_texts([start, "vcat"]), parts)
 end
 
 # The arguments of a call or of a definition. Those behind the `;` are the parts of a `Code` with the head `:parameters`, which stands before the others.

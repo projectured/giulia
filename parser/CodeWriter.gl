@@ -112,7 +112,7 @@ function is_closed_form(value::Any)
         return length(value.args) == 1 && !(value.args[1] isa Code)
     end
     return head == "tuple" || head == "vect" || head == "ref" || head == "." || head == "curly" || head == "string" || head == "comprehension" || head == "typed_comprehension" || head == "generator" ||
-           head == "flatten" || head == "\$"
+           head == "flatten" || head == "\$" || is_matrix_head(head)
 end
 
 # Write a value of an expression. An update such as `count += 1` keeps its sign, because the language takes no other assignment without a `;` as an argument.
@@ -382,6 +382,48 @@ function write_code_tuple!(writer::CodeWriter, code::Code)
         end
     end
     add_code_text!(writer, ")")
+    return
+end
+
+# Whether a head is that of `[a b]` or of `[a b; c d]`, or the one with a type before the `[`.
+function is_matrix_head(head::String)
+    return head == "hcat" || head == "vcat" || head == "typed_hcat" || head == "typed_vcat"
+end
+
+function write_code_matrix!(writer::CodeWriter, code::Code)
+    head = string(code.head)
+    first = 1
+    if starts_with(head, "typed_")
+        write_code_value!(writer, code.args[1])
+        first = 2
+    end
+    add_code_text!(writer, "[")
+    if head == "hcat" || head == "typed_hcat"
+        write_code_row!(writer, code.args, first)
+    else
+        for index in first:length(code.args)
+            part = code.args[index]
+            if index > first
+                add_code_text!(writer, "; ")
+            end
+            if has_code_head(part, "row")
+                write_code_row!(writer, (part::Code).args, 1)
+            else
+                write_code_argument!(writer, part)
+            end
+        end
+    end
+    add_code_text!(writer, "]")
+    return
+end
+
+function write_code_row!(writer::CodeWriter, values::Vector{Any}, first::Int)
+    for index in first:length(values)
+        if index > first
+            add_code_text!(writer, " ")
+        end
+        write_code_argument!(writer, values[index])
+    end
     return
 end
 
@@ -1166,6 +1208,8 @@ function write_code_form!(writer::CodeWriter, value::Any)
         add_code_text!(writer, "[")
         write_code_values!(writer, code.args, 1)
         add_code_text!(writer, "]")
+    elseif is_matrix_head(head)
+        write_code_matrix!(writer, code)
     elseif head == "string"
         write_code_joined_text!(writer, code)
     elseif head == "quote" && count == 1

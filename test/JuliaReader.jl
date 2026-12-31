@@ -882,6 +882,21 @@ function describe_statement(statement)
     return !IS_IN_CODE[] && head === :call && is_tuple_call(args) ? join_parts("=", "_", value) : value
 end
 
+"""
+`[a b; c d]` is a call with the count of the values in each row and with all values, and `[a b]` has no counts. A `...` can stand only in a matrix with one row, and such a row has no `;` behind it.
+"""
+function describe_matrix(head, args)
+    type = head in (:typed_hcat, :typed_vcat) ? args[1:1] : []
+    parts = args[(length(type) + 1):end]
+    rows = head in (:hcat, :typed_hcat) ? [parts] : [Meta.isexpr(part, :row) ? part.args : [part] for part in parts]
+    values = reduce(vcat, rows; init = [])
+    check(!any(value -> Meta.isexpr(value, (:parameters, :(=), :kw)), values))
+    check(head in (:hcat, :typed_hcat) || length(rows) > 1 && !any(value -> Meta.isexpr(value, :...), values))
+    counts = head in (:hcat, :typed_hcat) ? [] : map(length, rows)
+    name = isempty(type) ? "Base._join_rows" : "Base._join_typed_rows"
+    return join_parts(name, map(describe_call_value, type)..., join_parts("tuple", counts...), join_parts("tuple", map(describe_call_value, values)...))
+end
+
 "Whether a call makes a tuple: `NamedTuple()`, `NamedTuple{names}(values)` or `Tuple(items)`. A call with a list, as `Tuple(items...)`, is another form."
 is_tuple_call(args) = args == [:NamedTuple] || Meta.isexpr(args[1], :curly) && args[1].args[1] === :NamedTuple ||
                       args[1] === :Tuple && !any(argument -> Meta.isexpr(argument, :...), args)
@@ -1163,9 +1178,11 @@ function describe_value(value)
     elseif head === :vect
         isempty(args) && return join_parts("empty", "Any")
         return join_parts("array", map(describe_call_value, args)...)
+    elseif head in (:hcat, :typed_hcat) || head in (:vcat, :typed_vcat) && any(part -> Meta.isexpr(part, :row), args)
+        return describe_matrix(head, args)
     elseif head in (:vcat, :typed_vcat)
-        # `[a; b]` is a call of a function of the library in the tree of Giulia. `[;]` has no part, and `[a b; c d]` has rows.
-        check(length(args) > (head === :typed_vcat) && !any(part -> Meta.isexpr(part, (:row, :parameters, :(=), :kw)), args))
+        # `[a; b]` is a call of a function of the library in the tree of Giulia. `[;]` has no part.
+        check(length(args) > (head === :typed_vcat) && !any(part -> Meta.isexpr(part, (:parameters, :(=), :kw)), args))
         return describe_value(Expr(:call, head, args...))
     elseif head === :comprehension
         return join_parts("rule", "-", describe_rule(only(args)), describe_joined_count(only(args))...)
