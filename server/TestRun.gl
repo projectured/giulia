@@ -247,7 +247,7 @@ end
 # Give the result of each test of a request. Compile and run only what the plan has.
 function run_planned_tests!(program::Program, plan::TestPlan, is_again::Bool)
     report = plan.report
-    for result in run_waiting_tests!(program, plan.waiting, plan.reached, report, is_again, read_late_limit())
+    for result in run_waiting_tests!(program, plan.waiting, plan.reached, report, is_again, read_late_limit(), true)
         if is_pattern_check(program.names, result.test)
             if result.outcome != OUTCOME_PASSED
                 push!(report.patterns, result)
@@ -267,7 +267,7 @@ end
 # can not make the machine code for one of them.
 function run_and_keep_tests!(program::Program, tests::Vector{Int}, is_again::Bool)
     report = make_test_report()
-    results = run_waiting_tests!(program, tests, find_reached_slots(program, ASK_CODE, tests), report, is_again, 0 - 1)
+    results = run_waiting_tests!(program, tests, find_reached_slots(program, ASK_CODE, tests), report, is_again, 0 - 1, false)
     if length(report.faults) > 0
         error(report.faults[1])
     end
@@ -276,8 +276,9 @@ end
 
 # The same for a report, which gets the slots whose code the run made, and the tests that ran. `reached` has the slots that the tests reach. A test that reaches a
 # function without machine code is blocked by this function, and the others run. When more than `late_limit` functions have no code, a test waits for a function at its first call, and only a
-# test that calls a function without code is blocked. A negative limit is no limit.
-function run_waiting_tests!(program::Program, waiting::Vector{Int}, reached::Vector{Int}, report::TestReport, is_again::Bool, late_limit::Int)::Vector{TestResult}
+# test that calls a function without code is blocked. A negative limit is no limit. `keeps_answers` is that of `keep_results!`.
+function run_waiting_tests!(program::Program, waiting::Vector{Int}, reached::Vector{Int}, report::TestReport, is_again::Bool, late_limit::Int,
+                            keeps_answers::Bool)::Vector{TestResult}
     if length(waiting) == 0
         return TestResult[]
     end
@@ -291,10 +292,10 @@ function run_waiting_tests!(program::Program, waiting::Vector{Int}, reached::Vec
         end
         others = block_unmade_tests!(program, waiting, report, use.failed)
         if length(others) == length(waiting)
-            return run_halves!(program, waiting, report, is_again, late_limit)
+            return run_halves!(program, waiting, report, is_again, late_limit, keeps_answers)
         end
         push!(report.faults, use.fault)
-        return run_waiting_tests!(program, others, find_reached_slots(program, ASK_CODE, others), report, is_again, late_limit)
+        return run_waiting_tests!(program, others, find_reached_slots(program, ASK_CODE, others), report, is_again, late_limit, keeps_answers)
     end
     late_end = make_late_end()
     results = TestResult[]
@@ -316,20 +317,20 @@ function run_waiting_tests!(program::Program, waiting::Vector{Int}, reached::Vec
     if late_end.fault != ""
         push!(report.faults, late_end.fault)
     end
-    keep_results!(program, results, is_again)
+    keep_results!(program, results, is_again, keeps_answers)
     return results
 end
 
 # Run some tests in two halves, when none of them alone reaches a function without machine code. Tests together can reach more than each one alone: one has a type as a value, and another one calls a type that
 # only the run knows, so together they reach the constructors of the first type. One test reaches the same slots as its run, so this ends.
-function run_halves!(program::Program, waiting::Vector{Int}, report::TestReport, is_again::Bool, late_limit::Int)::Vector{TestResult}
+function run_halves!(program::Program, waiting::Vector{Int}, report::TestReport, is_again::Bool, late_limit::Int, keeps_answers::Bool)::Vector{TestResult}
     halves = [Int[], Int[]]
     for index in 1:length(waiting)
         push!(halves[1 + div(2 * (index - 1), length(waiting))], waiting[index])
     end
     results = TestResult[]
     for half in halves
-        for result in run_waiting_tests!(program, half, find_reached_slots(program, ASK_CODE, half), report, is_again, late_limit)
+        for result in run_waiting_tests!(program, half, find_reached_slots(program, ASK_CODE, half), report, is_again, late_limit, keeps_answers)
             push!(results, result)
         end
     end
@@ -1109,7 +1110,11 @@ function delete_kept_results!(program::Program, known::NameKeys, test::Int)
 end
 
 # Keep the results that hold for more than one run. With `is_again`, the old result of each test goes away, also when the new one is not kept.
-function keep_results!(program::Program, results::Vector{TestResult}, is_again::Bool)
+#
+# With `keeps_answers`, the store also gets the answers of the compiler that the plan of the tests needed, as records without a state. The plan comes after the write of an edit, so the write has none of
+# them, and only the holder of the branch keeps them. With the records, the first plan after a start of the server computes none of them again. They need the first connection, which writes when no other
+# request wrote since. Else the next edit in the same server writes them. After it, the program has no list of its new answers, so only a process that ends with its tests can ask for this.
+function keep_results!(program::Program, results::Vector{TestResult}, is_again::Bool, keeps_answers::Bool)
     store = program.store.store
     known = make_name_keys()
     start_shared_writing!(store)
@@ -1163,6 +1168,9 @@ function keep_results!(program::Program, results::Vector{TestResult}, is_again::
             bind_text!(statement, 6, result.fault.text)
             run_statement!(statement)
         end
+    end
+    if keeps_answers && !store.is_second_used && program.store.safety_level < 0
+        write_records!(program, false)
     end
     end_shared_writing!(store)
 end
