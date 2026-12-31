@@ -51,7 +51,7 @@ function is_written_name(writer::CodeWriter, text::String)
 end
 
 function is_operator_name(text::String)
-    for operator in ["isa", "in", "+", "-", "*", "/", "^", "%", "!", "~", "&", "|", "==", "!=", "<", ">", "<=", ">=", "===", "!==", "<<", ">>", ">>>", ":", "=>", "÷", "⊻", "≡", "≢", "|>",
+    for operator in ["isa", "in", "+", "-", "*", "/", "^", "%", "!", "~", "&", "|", "==", "!=", "<", ">", "<=", ">=", "===", "!==", "<:", "<<", ">>", ">>>", ":", "=>", "÷", "⊻", "≡", "≢", "|>",
                      "//", "∘", "√", "∈", "∉"]
         if text == operator
             return true
