@@ -2272,7 +2272,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             """
         row = """
             struct Row
-                size::Missing
+                size::Absent
             end
             function Row()
                 return
@@ -2292,7 +2292,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @testset "a call that can select the default constructor of a struct with an error is blocked by the struct" begin
                     # The compiler makes this constructor from the struct, so no question asks for the answer about its slot. The answer of the edit
                     # names the struct, and the next edit gets the same answer.
-                    struct_error = "{\"slot\": \"Row\", \"line\": 2, \"message\": \"there is no type Missing\"}"
+                    struct_error = "{\"slot\": \"Row\", \"line\": 2, \"message\": \"there is no type Absent\"}"
                     for text in (row, "function other()\n    return 1\nend\n")
                         code, answer = send("set", "main"; input = text)
                         @test code == 0 && contains(answer, struct_error) && contains(answer, "\"blocked_count\": 6, ")
@@ -2453,13 +2453,13 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         edited = replace(method, "Algorithm, ends" => "Algorithm")
         ask_all(ask) = chomp.([ask("set", "main"; input = method), ask("set", "main"; input = "const Algorithm = restrictions(no_outside_effect)"),
                                ask("show", "main", "get_share"), ask("set", "main"; input = edited), ask("show", "main", "get_share"), ask("set", "main"; input = edited),
-                               ask("set", "main"; input = "const Algorithm = restrictions(Missing)"), ask("show", "main", "Algorithm"),
+                               ask("set", "main"; input = "const Algorithm = restrictions(Absent)"), ask("show", "main", "Algorithm"),
                                ask("set", "main"; input = "const Algorithm = 1"), ask("show", "main", "Algorithm"), ask("show", "main", "get_share")])
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         @test contains(julia_answers[1], "there is no restriction and no set Algorithm")
         @test contains(julia_answers[3], "    # the smaller language\\n    keeps(Algorithm, ends)\\n    return part * whole\\n")
         @test contains(julia_answers[4], "\"change\": \"changed\"") && contains(julia_answers[5], "    keeps(Algorithm)\\n") && contains(julia_answers[6], "\"changes\": []")
-        @test all(answer -> contains(answer, "there is no restriction and no set Missing"), julia_answers[7:8])
+        @test all(answer -> contains(answer, "there is no restriction and no set Absent"), julia_answers[7:8])
         @test contains(julia_answers[11], "Algorithm is no set of restrictions")
         mktempdir() do folder
             with_new_server(folder) do send
@@ -2477,7 +2477,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         method = "function area(size::Int)\n    return size * size\nend"
         broken = "function area(size::Float64)\n    GC.gc()\n    return size\nend"
         ask_all(ask) = chomp.([ask("set", "main"; input = "const Algorithm = restrictions(reads_only)\n\n# The size.\nkeeps(area, Algorithm, ends)\n\n$method"), ask("show", "main", "area"),
-                               ask("set", "main"; input = broken), ask("show", "main", "area"), ask("show", "main", "area(Float64)"), ask("set", "main"; input = "keeps(area, Missing)"),
+                               ask("set", "main"; input = broken), ask("show", "main", "area"), ask("show", "main", "area(Float64)"), ask("set", "main"; input = "keeps(area, Absent)"),
                                ask("show", "main", "area"), ask("show", "main", "area(Int)"), ask("show", "main"), ask("uses", "main", "Algorithm"),
                                ask("set", "main"; input = "keeps(area, Algorithm)"), ask("uses", "main", "Algorithm"), ask("rename", "main", "Algorithm", "Query"), ask("show", "main"),
                                ask("set", "main"; input = "function area end"), ask("set", "main"; input = "keeps(area, Query)"), ask("delete", "main", "Query"), ask("show", "main", "area")])
@@ -2488,7 +2488,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test contains(new_method, "\"slot\": \"area(Float64)\", \"line\": 2, \"message\": \"`area(Float64)` keeps `reads_only` of `Algorithm`, which the function `area` keeps, and")
         @test contains(two, "\"methods\": [\"area(Float64)\", \"area(Int)\"], \"errors\": []") && contains(wrong, "`GC.gc` changes the memory of the run")
         # The line has the error, and each method waits for it.
-        @test contains(line, "{\"slot\": \"area\", \"line\": 1, \"message\": \"there is no restriction and no set Missing\"}") && contains(missing_set, "no set Missing")
+        @test contains(line, "{\"slot\": \"area\", \"line\": 1, \"message\": \"there is no restriction and no set Absent\"}") && contains(missing_set, "no set Absent")
         @test contains(blocked, "\"errors\": [], \"blocked_by\": \"area\"")
         @test !contains(unused, "keeps(") && contains(used, "keeps(area, Algorithm)") && contains(renamed, "keeps(area, Query)")
         @test contains(without, "{\"slot\": \"area\", \"change\": \"changed\"}") && contains(again, "{\"slot\": \"area\", \"change\": \"changed\"}")
@@ -2628,12 +2628,12 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             "condition" => ("ConditionError", "the caller broke `key != \\\"bad\\\"` of `$name(Vector{String}, String)`"),
             "field" => ("UndefRefError", "the program reads the field `$field` of Cell before its first write"))
         ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("explain", "main", "test_thrown()"),
-                               ask("rename", "main", "NotFound", "Missing"), ask("rename", "main", "find_key", "search_key"),
+                               ask("rename", "main", "NotFound", "Absent"), ask("rename", "main", "find_key", "search_key"),
                                ask("rename", "main", "Cell.value", "content"), ask("test", "main"), ask("explain", "main", "test_thrown()")])
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         @test list_ends(julia_answers[2]) == list_expected("NotFound", "find_key", "value")
-        @test list_ends(julia_answers[7]) == list_expected("Missing", "search_key", "content")
-        @test contains(julia_answers[8], "\"ended\": {\"exception\": \"Missing\", \"reason\": \"Missing(\\\"b\\\")\"")
+        @test list_ends(julia_answers[7]) == list_expected("Absent", "search_key", "content")
+        @test contains(julia_answers[8], "\"ended\": {\"exception\": \"Absent\", \"reason\": \"Absent(\\\"b\\\")\"")
         mktempdir() do folder
             with_new_server(folder) do send
                 answers = ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input))))
@@ -2902,11 +2902,11 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test contains(last(send("evaluate", "first", "find_part([8], 1)")), "\"outcome\": \"stopped\", \"exception\": \"BoundsError\"")
                 send("stop", "first")
                 # New names compile nothing, and the next reason has them.
-                for (old, new) in ("get_half" => "take_half", "NotFound" => "Missing", "Refused" => "Rejected")
+                for (old, new) in ("get_half" => "take_half", "NotFound" => "Absent", "Refused" => "Rejected")
                     send("rename", "main", old, new)
                 end
                 answer = last(send("test", "main"))
-                show_new(reason) = replace(reason, "get_half" => "take_half", "NotFound" => "Missing")
+                show_new(reason) = replace(reason, "get_half" => "take_half", "NotFound" => "Absent")
                 @test list_reasons(answer) == Dict("test_half()" => show_new(threw("BoundsError")), "test_missing()" => show_new(threw("Rejected")))
                 @test contains(answer, "\"compiled\": []")
             end

@@ -130,8 +130,8 @@ function test_signs_in_commands()
         check_parts(ask_good(server, ["show", "main", reference], ""), ["function Base.div(turn::Turn, count::Int)\\n    return Turn(turn.angle ÷ count)\\nend"])
     end
     check_parts(ask_good(server, ["show", "main", "half"], ""), ["    return turn ÷ 2\\n"])
-    check_parts(set_main(server, "function take_low(x::Int)\n    return x % UInt8\nend\n"),
-                ["`rem` takes no type in the language yet; write the low bits of a number with `&`, such as `UInt8(x & 255)`"])
+    change_good(server, "main", "set", String[], "function take_low(x::Int)\n    return rem(x, UInt8)\nend\n")
+    check_parts(ask_good(server, ["show", "main", "take_low"], ""), ["    return x % UInt8\\n"])
     end_test_server(server)
     return true
 end

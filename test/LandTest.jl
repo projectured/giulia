@@ -302,6 +302,32 @@ share_work(works, runs = String[]; messages = devnull) = mktempdir() do folder
     return NamedTuple(Symbol(first(split(line, '='))) => [split(found[1]) for found in eachmatch(r"\"([^\"]*)\"", line)] for line in lines)
 end
 
+@testset "a red job ends the other jobs of its group in an entry, and not in a run that only tests a branch" begin
+    workflow = read(joinpath(dirname(@__DIR__), ".github", "workflows", "tests.yml"), String)
+    groups = [found[1] for found in eachmatch(r"^      matrix:\n        work: \$\{\{ fromJSON\(needs\.documents\.outputs\.(\w+)\) \}\}$"m, workflow)]
+    @test groups == ["early", "first", "second"]
+    @test [found[1] for found in eachmatch(r"^      fail-fast: (.*)$"m, workflow)] == fill("\${{ !startsWith(github.ref, 'refs/heads/queue/test-') }}", length(groups))
+end
+
+@testset "a red work ends its job in $name: $(length(works)) of 3 works run" for (name, works) in ("queue/3-facts" => ["test-files", "proof"], "main" => ["test-files", "proof"], "queue/test-facts" => ["test-files", "proof", "language"])
+    folder = dirname(@__DIR__)
+    step = match(r"^        name: The tests\n        shell: bash\n        run: \|\n((?:          .*\n)+)"m, read(joinpath(folder, ".github", "workflows", "tests.yml"), String))[1]
+    mktempdir() do job
+        symlink(joinpath(folder, "comparison"), joinpath(job, "comparison"))
+        write(joinpath(job, "step"), replace(step, r"^          "m => ""))
+        # The program stands for Julia. It names its work, and the work in the file `red` does not pass.
+        write(joinpath(job, "julia"), "#!/bin/bash\necho \"\$*\"\n! grep -q -- \"\$(cat red)\" <<< \"\$*\"\n")
+        chmod(joinpath(job, "julia"), 0o755)
+        environment = ("PATH" => "$job:$(ENV["PATH"])", "GITHUB_REF" => "refs/heads/$name", "WORK" => "test-files:2/11 proof:1/2 language")
+        # GitHub starts a step with these options.
+        run_step(red) = (write(joinpath(job, "red"), red); success(addenv(Cmd(`bash --noprofile --norc -eo pipefail step`; dir = job), environment...)))
+        commands = ["--project test/runtests.jl --part 2/11 --limit 360", "--project test/run-comparisons.jl proof --part 1/2 --limit 600", "--project=comparison comparison/compare.jl language --land --time 600 --processes 3"]
+        @test !run_step(" proof ") && readlines(joinpath(job, "tests.txt")) == commands[eachindex(works)]
+        foreach(file -> rm(joinpath(job, file); force = true), ("tests.txt", "times.tsv"))
+        @test run_step("nothing") && readlines(joinpath(job, "tests.txt")) == commands && first.(split.(readlines(joinpath(job, "times.tsv")), '\t')) == ["test-files", "proof", "language"]
+    end
+end
+
 @testset "the jobs of an entry make each round of its comparisons one time" begin
     folder = dirname(@__DIR__)
     random_kinds = [found[1] for found in eachmatch(r"^    \"([a-z-]+)\" => \(; helper"m, read(joinpath(folder, "test", "run-comparisons.jl"), String))]

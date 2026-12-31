@@ -731,6 +731,16 @@ function test_printer_keeps_a_product_without_a_sign()
     return find_wrong_pair(pairs) == ""
 end
 
+# `[]` has the tree of `Any[]`, and each of the two forms stays as it is.
+function test_printer_keeps_an_empty_array_without_a_type()
+    pairs = FormPair[]
+    for text in [FormPair("[]", "Any[]"), FormPair("f([], 1)", "f(Any[], 1)"), FormPair("[[], [1]]", "[Any[], [1]]"), FormPair("[][1]", "Any[][1]"), FormPair("y -> []", "y -> Any[]"),
+                 FormPair("f(y; z = [])", "f(y; z = Any[])"), FormPair("[] == Any[]", "Any[] == Any[]"), FormPair("[z for z in []]", "[z for z in Any[]]")]
+        push!(pairs, FormPair(wrap_statement(combine_texts(["x = ", text.short])), wrap_statement(combine_texts(["x = ", text.long]))))
+    end
+    return find_wrong_pair(pairs) == "" && print_text(wrap_statement("x = [ ]")) == combine_texts([wrap_statement("x = []"), "\n"])
+end
+
 function test_printer_keeps_a_comparison_with_a_letter_as_its_sign()
     pairs = FormPair[]
     texts = [FormPair("1 ≤ y", "1 <= y"), FormPair("y ≥ 1", "y >= 1"), FormPair("y ≠ 1", "y != 1"), FormPair("1 ≤ y < 3", "1 <= y && y < 3"), FormPair("1 < y ≤ 3 ≠ 2", "1 < y && y <= 3 && 3 != 2"),
@@ -1058,6 +1068,14 @@ function test_printer_keeps_the_form_of_a_text()
     return print_text(make_written_forms()) == make_printed_forms() && print_text(make_printed_forms()) == make_printed_forms()
 end
 
+# The spaces in the code of a value are no spaces of a line, and a long text whose lines must stand in one line gets the form of a short one.
+function test_printer_keeps_the_values_of_a_long_text()
+    text = wrap_statement("x = \"\"\"\n  a \$(f(1,\n2)) \"b\"\n    \$x\n  \"\"\"")
+    in_a_value = wrap_statement("x = \"\$(f(\"\"\"\n  a\n    \$x\n  \"\"\"))\"")
+    return print_text(text) == combine_texts([wrap_statement("x = \"\"\"\n        a \$(f(1, 2)) \"b\"\n          \$x\n        \"\"\""), "\n"]) &&
+           print_text(in_a_value) == combine_texts([wrap_statement("x = \"\$(f(\"a\\n  \$x\\n\"))\""), "\n"])
+end
+
 function test_printer_keeps_each_form_of_a_closure()
     return print_text(make_closure_program()) == make_closure_program()
 end
@@ -1225,6 +1243,12 @@ end
 function test_printer_keeps_a_mark_at_the_start_of_a_part()
     return find_printer_fault("const ENTRY = (@inline(f(1)))(2)") == "" && find_printer_fault("f(a) = [1 for x in a if (@inbounds(a[x])).b]") == "" &&
            print_text("const SIZE = @inline f(1)") == "const SIZE = @inline f(1)\n"
+end
+
+# The name of a type such as `kind{Int}` with a variable `kind` stands behind a number as each other name does.
+function test_printer_writes_a_type_in_a_variable_behind_a_number()
+    return print_text("function f(kind, e1, a)\nif 2kind{Int}(a) < 2(e1{Int}(a))\nreturn 2kind{a}\nend\nreturn a\nend") ==
+           "function f(kind, e1, a)\n    if 2kind{Int}(a) < 2(e1{Int}(a))\n        return 2kind{a}\n    end\n    return a\nend\n"
 end
 
 # The closure of a `do` block is the first value of its call, also when the text has it behind the other values.

@@ -27,6 +27,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `chomp` | a text or a part of a text; it gives the text without one end of a line |
 | [library/codeunits.gl](../../../library/library/codeunits.gl) | `codeunits` | a text or a part of a text, as [a list of its bytes](#the-bytes-of-a-text) |
 | | `sizeof(units)` | the value of `codeunits` |
+| | `unsafe_wrap(Vector{UInt8}, text)` | a `String`: an array with [a copy of its bytes](#the-bytes-of-a-text) |
 | [library/eachsplit.gl](../../../library/library/eachsplit.gl) | `eachsplit` | the same values and keywords as `split`. The loop finds each part when it needs it. The value also goes into `first`, `collect` and [each fold](#one-list-from-many-values). |
 | | `pairs(text)` | the places and the characters of a text, for a loop |
 | [library/encoding.gl](../../../library/library/encoding.gl) | `bytes2hex`, `base64encode` | a list of bytes, for `base64encode` also a text. Julia has `base64encode` in the package `Base64`. |
@@ -49,6 +50,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `SubstitutionString` | [a text that names the groups of a match](#the-functions-for-texts-with-a-pattern), such as `SubstitutionString("\\2, \\1")` |
 | | `unescape_string` | a text, alone or with the characters that keep their backslash |
 | [library/character.gl](../../../library/library/character.gl) | `isdigit`, `isxdigit`, `isletter`, `isspace`, `isuppercase`, `islowercase`, `isascii`, `titlecase`, `lowercase`, `uppercase`, `textwidth`, `codepoint`, `isprint` | a `Char`; `isascii` also a text |
+| | `category_code` | a `Char` or a code point: [the category of Unicode](#the-tables-of-characters) as an `Int32` with the number of Julia, such as 1 for a large letter |
+| | `is_id_start_char`, `is_id_char` | a `Char`: whether a name in a program can start with it, and whether it can stand behind the start. Both are `false` for a character that `isvalid` refuses. |
 | | `ismalformed`, `isoverlong` | a `Char`: whether its bytes are no form of UTF-8, and whether they are more than its code point needs |
 | | `isidentifier` | a text, a part of a text or a `Symbol`. Julia does not export it, so write `Base.isidentifier` there. |
 | [library/operator.gl](../../../library/library/operator.gl) | `isoperator` | a `Symbol` or a text: whether it is an operator of the parser of Julia. Julia does not export this name and the next one. |
@@ -77,8 +80,9 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `floor(Int, x)`, `ceil(Int, x)` | `Int`, or `Float64` |
 | | `eltype` | a type, or a value. A tuple and a pair are an error. A `take`, a `drop`, a `flatten` and a rule with an `if` give the type of the items that they take from another collection. |
 | | `eps`, `floatmin`, `floatmax` | the type `Float64`, for `eps` also nothing |
-| | `isvalid(Char, number)` | an `Int`, an `Int32`, a `UInt32` or a `UInt8` |
+| | `isvalid(Char, number)`, `isvalid(character)` | an `Int`, an `Int32`, a `UInt32` or a `UInt8`; a `Char`, which can have bytes that are none of UTF-8 |
 | | `isprimitivetype` | a type: whether Julia defines it as a number of bits, such as `Int`, `Char` and `Ptr{Int}`. A value that is no type gives `false`. |
+| | `issingletontype`, `nonnothingtype` | a type: whether it has only one value, such as `Nothing` and a struct without fields; and the type without `Nothing`, such as `Int` for `Union{Nothing,Int}` |
 | | `keytype`, `valtype` | a dictionary or a list, or the type of one. The keys of a list are its places, so `keytype` gives `Int`. |
 | | `ndims` | a list, a matrix, a number or a `Char`, or the type of one |
 | | `sizeof(type)`, `sizeof(items)` | `Bool`, `Char`, and each type of a number: the count of its bytes; also for a `Vector` of such values |
@@ -120,6 +124,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `Matrix{T}(matrix)`, `convert(Matrix{T}, matrix)` | a matrix. A field, an array and a dictionary with the type `Matrix{T}` convert a matrix with another type too. |
 | [library/flags.gl](../../../library/library/flags.gl) | `falses`, `trues` | a count. They give a [`BitVector`](#a-list-of-true-and-false), which `push!`, `fill!`, `copy` and `flags[place] = flag` take too. |
 | [library/iterator.gl](../../../library/library/iterator.gl) | `take`, `drop`, `flatten`, `countfrom`, `partition` | [a collection with a loop](#loops-over-another-collection), for `partition` a list. Julia has them in the module `Base.Iterators`. |
+| | `enumerate` | [a collection with a loop](#loops-over-another-collection). The loop `for (place, item) in enumerate(items)` needs no library. |
+| | `map` | [a function and two or three collections](#a-function-for-each-item) |
 | | `union`, `intersect` | [two lists](#the-sets), or a list and a set; `union` also one list, and three or more lists |
 | | `isempty` | a tuple, a number and a character |
 | | `intersect` | two of [a set, a list and a tuple](#the-sets) |
@@ -142,7 +148,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `ifelse` | a `Bool` and two values of any types. A call computes both values. |
 | | `ntuple` | a function and the count of the parts |
 
-| | `map` | a function or a type, such as `Label`, and a tuple without names |
+| | `map` | a function or a type, such as `Label`, and [a collection](#a-function-for-each-item), also with a second and a third one |
 | | `==(x)`, `!=(x)`, `<(x)`, `<=(x)`, `>(x)`, `>=(x)`, `isequal(x)` | a value, with which the function that it gives compares each other value |
 | | `!test`, `f ∘ g` | [functions](#a-function-from-functions) |
 | | `identity` | each value |
@@ -156,6 +162,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `signed` | the same, in the type with a sign. A `Bool` gives an `Int`. |
 | [library/some.gl](../../../library/library/some.gl) | `something`, `Some` with `==`, `isequal` and `hash` | one to four values, of which `something` gives the first one that is not `nothing` |
 | | `Some(value)` | a value that is there also when it is `nothing` |
+| [library/missing.gl](../../../library/library/missing.gl) | `missing`, `ismissing`, `nonmissingtype`, `coalesce`, `skipmissing` | [a value that is not known](#missing), a type, one to four values, and a list |
 | [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `first(pair)`, `last(pair)`, the loop with `iterate`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
 | [library/order.gl](../../../library/library/order.gl) | `sort!`, `sort`, `sortperm`, `issorted` | [a list](#the-order-of-values), for `sort!` a `Vector`, with the keywords `lt`, `by`, `rev` and `order` |
 | | `searchsortedfirst`, `searchsortedlast` | a list in this order and a value, with the same keywords |
@@ -241,8 +248,8 @@ bytes. A part is equal to a text with the same characters, and both have one has
 - **`first(part, n)`, `last(part, n)`, `part[a:b]`, `strip` and `chop` give a part.** The same call with a `String` gives a `String` for the first three. Each other function gives a `String`, as in Julia.
 - **Which functions copy:** `startswith`, `endswith`, `==`, `cmp`, `nextind`, `isempty`, `isascii`, `split` and `part[a:b]` read the bytes in their place. `occursin`, `lowercase`, `uppercase`, `lpad`, `rpad` and the functions for files
   make a `String` first.
-- **`parse` and `tryparse` take no part.** They belong to the language and not to the library, so write `parse(Int, String(part))`. The same is so for `part * text` and `codeunits(part)`, and for the functions that change
-  files, such as `mkpath`, `cp` and `rm`, and for `walkdir`, `relpath`, `samefile`, `filemode` and `ctime`.
+- **`parse(Int, part)` and `tryparse(Int, part)` take a part,** and the compiler puts it into `String(part)`.
+- **What takes no part:** the functions that change files, such as `mkpath`, `cp` and `rm`, and `walkdir`, `relpath`, `samefile`, `filemode` and `ctime`.
 - **An own function takes both** with `text::AbstractString`, because `SubString{String}` is below `AbstractString`.
 
 ## The ends of a text, the search and `replace`
@@ -285,7 +292,7 @@ end
 - **`Regex(text, flags)` reads a pattern with the rules of Julia,** which has them from the C library PCRE2. The flags are `i`, `m`, `s` and `x`. A wrong pattern throws an `ErrorException` with the text and the offset of Julia.
 - **There is no literal `r"…"` yet,** and no `s"…"`. [The plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#the-design-of-the-regular-expressions-part-45) has both. Until then, make a pattern one time and keep it in a
   field or a variable, because each `Regex(text)` reads the text again.
-- **A group can be `nothing`,** and it is a part of a text, so `parse`, `tryparse` and an array of texts need `String(found[2])`, as in `parse(Int, String(found[2]))`. It throws a `MethodError` for a group without a match, as Julia does for `parse(Int, found[2])`. `"$(found[1])"` and `string(found[1])` have the text `nothing` for such a group, as in Julia. `isempty(found[1])`, `length`, `strip`, `split`, `==` and `something(found[1], "")` need no test.
+- **A group can be `nothing`,** and it is a part of a text, so `parse`, `tryparse` and an array of texts need `String(found[2])`, as in `parse(Int, String(found[2]))`. This call throws a `MethodError` for a group without a match, as Julia does for `parse(Int, found[2])`. `"$(found[1])"` and `string(found[1])` have the text `nothing` for such a group, as in Julia. `isempty(found[1])`, `length`, `strip`, `split`, `==` and `something(found[1], "")` need no test.
 - **The library has an engine of its own** ([decision 270](../../design/architecture-decisions.md#270-regular-expressions-have-an-own-engine-and-a-literal-has-machine-code-of-its-own)). `library/pattern.gl` reads a pattern into a tree and writes steps from it. `library/match.gl` goes through the steps. It keeps the
   ways that are left in an array, so a long text needs no deep stack.
 - **A search first looks for its first character.** The pattern knows which bytes a match can start with, and a text that each match has. So a long text without a match needs few steps.
@@ -353,8 +360,8 @@ summary([1, 2])                                      # "2-element Vector{Int64}"
 
 ## The tables of characters
 
-Which character is a letter, which other case it has and how many columns it takes comes from Unicode. Julia has this in its own copy of the C library utf8proc. The library has it in nine
-constants of `library/character.gl`, which are texts of 27 KB together. Two of them say which characters a name can have. [make-character-tables.jl](../../../test/make-character-tables.jl) writes them from the functions of Julia.
+Which character is a letter, which other case it has and how many columns it takes comes from Unicode. Julia has this in its own copy of the C library utf8proc. The library has it in ten
+constants of `library/character.gl`, which are texts of 52 KB together. Two of them say which characters a name can have, and one with 25 KB has the category of each character. [make-character-tables.jl](../../../test/make-character-tables.jl) writes them from the functions of Julia.
 
 `library/pattern.gl` has two tables of its own with 14 KB, for `\w`, `\d`, `\s`, `[[:upper:]]` and the flag `i`. PCRE2 in Julia has an older Unicode than Julia itself. So `\w` does not know 12,500 letters that `isletter` knows, and with the flag `i` the letter `Σ` is
 equal to `σ` and `ς`. The same script writes these tables from the answers of the regular expressions of Julia.
@@ -384,6 +391,9 @@ equal to `σ` and `ς`. The same script writes these tables from the answers of 
 
 `codeunits(text)` gives a `CodeUnits{UInt8,String}`, a list below `AbstractVector{UInt8}` without a copy. So each function for a list takes it, its `eltype` is `UInt8`, and it prints as the array of its bytes. A text can not change, so a write
 into the list is an error. Two such lists are `===` when their texts are. Julia writes the name of its type with the module, as `Base.CodeUnits{UInt8, String}`.
+
+`unsafe_wrap(Vector{UInt8}, text)` gives an array with the bytes, for a function that takes only a `Vector{UInt8}`. *A write into this array does not change the text.* In Julia, the array has the memory of the text, and the manual
+of Julia says that nobody can write into it. The method for an address, `unsafe_wrap(Vector{UInt8}, pointer, count)`, is missing.
 
 ## A part of a list without a copy
 
@@ -421,10 +431,37 @@ reduce(hcat, [[1, 2], [3, 4]])        # each list is a column
 
 `falses(count)` and `trues(count)` give a `BitVector`. In Julia it needs one bit for each item. Here it holds a `Vector{Bool}` with a byte for each one. The prints, the results and `eltype` are those of Julia.
 
+## A function for each item
+
+`map(change, items)` calls a function for each item of a collection, and gives an array with the results in their order. With two or three collections, it calls the function with the items at one place, and the shortest collection ends the
+array:
+
+```julia
+sizes = map(length, ["a", "bc"])                       # [1, 2]
+sums = map((first, second) -> first + second, [1, 2], [3, 4, 5])      # [4, 6]
+```
+
+- **The type of the array** is the nearest one above the results, as for [a list from a rule](../compiler/language.md#a-list-from-a-rule). For a list without items, the compiler gives the type only when it knows what the function returns. So
+  `map(x -> x + 1, Int[])` is `Any[]` here and `Int64[]` in Julia.
+- **A tuple gives a tuple,** and so do two or three tuples. A tuple with names keeps its names, which is [a form of the language](../compiler/language.md#tuples-with-names). A text gives a text, so the function must return a character. A number gives
+  the result of the function.
+- **A set and a dictionary throw** the error of Julia, `map is not defined on sets`.
+- **What is missing:** more than three collections, a character, which gives an array without a dimension in Julia, and `map!`.
+
 ## Loops over another collection
 
 `take`, `drop`, `flatten`, `countfrom` and `partition` give a value with a loop. A program writes them without a module: `take(items, 3)` and not `Iterators.take(items, 3)`. `partition` of a list gives views, and of a range it gives ranges.
-`collect` and `length` do not take the first four values.
+`length` does not take the first four values.
+
+`enumerate(items)` gives an `Enumerate` with the field `itr`. Its loop gives a tuple with the count and the item, and `map`, `collect`, `Dict`, `first` and the other functions for a loop take it:
+
+```julia
+names = map(((place, name),) -> string(place, ". ", name), enumerate(["a", "b"]))      # ["1. a", "2. b"]
+```
+
+- **A `for` over `enumerate(items)` makes no such value.** It is [a form of the language](../compiler/language.md#the-count-and-the-element-and-two-lists-together), and it is faster.
+- **What differs from Julia:** `eltype(enumerate((1, "a")))` throws, as `eltype` of each tuple does. `collect(enumerate(5))` is an array with one item, which has no dimension in Julia. For another collection than an array, `collect` gives
+  the nearest type above the items, and Julia takes the type of the collection.
 
 ## A value without a place
 
@@ -615,7 +652,7 @@ end
 - **`sum`, `in`, `==`, `reverse`, `step`, `first`, `last` and `items[2:5]`** have the results of Julia too. `sum` of such a range is the exact sum, and not the sum of its items one after the other.
 - **An item needs a call:** 13 ns in a loop and 11 ns for `items[place]`, where Julia needs 3 ns, because Julia puts the code of the item into the loop. `collect(items)` makes an array for a loop that runs many times.
 - **`sort`, `unique` and `view` of such a range** give an array or a list with the same items. Julia gives a range for each of the three.
-- **What is missing:** `Float32` and `Float16`, `LinRange`, `logrange`, `range + range`, `map` and `extrema` of such a range, and the item type that `StepRangeLen{Float32}(…)` gives.
+- **What is missing:** `Float32` and `Float16`, `LinRange`, `logrange`, `range + range`, `extrema` of such a range, and the item type that `StepRangeLen{Float32}(…)` gives.
 
 ## The sum, the smallest item and the places
 
@@ -759,6 +796,16 @@ What differs from Julia, and what is missing:
 - **Missing:** `push!` of an array with more than one item, `something` with more than four values, and all these functions but `append!` and `prepend!` for a
   range, a set or a dictionary.
 
+## `missing`
+
+[`missing`](../compiler/language.md#missing-a-value-that-is-not-known) is a constant of `library/missing.gl`, and these functions ask for it:
+
+- **`ismissing(value)`** is `value === missing`.
+- **`coalesce(value, other)`** gives the first value that is not `missing`. For a value of a union, the run selects the method, so the result has an open type: write `coalesce(size, 400)::Int` where a function needs the type.
+- **`nonmissingtype(T)`** gives the type without `Missing`: `Int` for `Union{Missing,Int}`, and `Union{}` for `Missing`.
+- **`skipmissing(items)`** gives the items of a list that are not `missing`, for a loop, for `collect`, for `eltype` and for `isempty`. It makes no new list, and an item of a loop over a `Vector{Union{Missing,Int}}` has the type `Int`.
+- **What is missing:** `skipmissing` of a tuple, a set or a dictionary, `sum`, `minimum` and `maximum` of a `skipmissing`, and `coalesce` with more than four values.
+
 ## The methods of `convert`
 
 A place with a type calls [`convert`](../compiler/language.md#an-own-method-of-convert) for a value that has another type. The library has the methods of Julia for its own types. So a field `sizes::Vector{Float64}`
@@ -832,7 +879,7 @@ end
 - **`union` of lists** is a `Vector` with each item one time, in the order of the lists. Its items have the type that `vcat` gives. `union` of two `Base.OneTo` is a `Vector`, where Julia gives a `Base.OneTo`.
 - **`sizehint!(set, count)`** gives the set back and changes nothing, because its lists grow by two times when they are full. For an `IdSet` it gives `nothing`, as in Julia.
 - **`isdisjoint(first, second)`** takes each collection with a `length` and an `in`. The `in` of each collection must take the items of the other one: the number in `isdisjoint("ab", [1])` is [a form that Giulia does not have yet](../compiler/language.md#a-form-that-giulia-does-not-have-yet), and Julia gives `true` there.
-- **What is missing:** `union` of three values with a set among them, `first(set)`, and `map` over a set.
+- **What is missing:** `union` of three values with a set among them, and `first(set)`.
 
 ## The dictionaries
 
@@ -1416,6 +1463,8 @@ them with known and with open types, and in a loop that reads the array.
 [ConvertLibraryTest.jl](../../../test/ConvertLibraryTest.jl) gives 30 values to a place of each of 24 types and to a written call of `convert`, with known and with open types, and compares each text with stock Julia. It also shows which places keep the value itself.
 [ConvertedPartTest.jl](../../../test/ConvertedPartTest.jl) puts tuples whose parts only the run knows into fields, arrays and results with the types of exact tuples. It does the same with values of a union, with types that leave a part open, and with a method of `convert` that gives a wrong value.
 
+[MissingLibraryTest.jl](../../../test/MissingLibraryTest.jl) makes random lists with `missing` between numbers, texts, structs and open values. It calls `ismissing`, `coalesce`, `nonmissingtype` and each use of a `skipmissing` with them, with known and with open types.
+
 [ConstructorConvertTest.jl](../../../test/ConstructorConvertTest.jl) gives values to structs with an own method beside the default constructors, with known and with open types, and compares with stock Julia which one takes the call.
 
 [ConversionTest.jl](../../../test/ConversionTest.jl) compares `String(value)` for known and for open types with stock Julia. The random comparison does not have it, because it runs the code of the library in Julia, and a `Base.String` of
@@ -1429,19 +1478,22 @@ function, and with the variable `GIULIA_SMALL_FUNCTION_TEXTS` set to 100 it has 
 
 [OrderFunctionTest.jl](../../../test/OrderFunctionTest.jl) does the same for the functions that order, join and change lists, for `isless` and `<` of texts, symbols, lists and tuples, for `items[places]`, for the short forms such as `!test`, and for `isuppercase` and `islowercase` of each character.
 [PartFunctionTest.jl](../../../test/PartFunctionTest.jl) calls the functions for texts, for the names of files and for files with parts of texts. The parts start and end at each character of a random text, also of one that is not UTF-8.
-[CollectionFunctionTest.jl](../../../test/CollectionFunctionTest.jl) calls the functions that take values of many types: `join`, `split`, `lpad`, `summary`, `issubset`, `allunique`, `checkbounds`, `isapprox`, `isinteger` and `Dict` with pairs. It also compares
-`isidentifier` of each character, at the start of a name and behind it, with stock Julia. [SmallFunctionUse.jl](../../../test/SmallFunctionUse.jl) has what the four tests use. [PowerTest.jl](../../../test/PowerTest.jl) compares the bits of `x ^ y`, `log10` and `exp10`.
+[CollectionFunctionTest.jl](../../../test/CollectionFunctionTest.jl) calls the functions that take values of many types: `join`, `split`, `lpad`, `summary`, `issubset`, `allunique`, `checkbounds`, `isapprox`, `isinteger` and `Dict` with pairs.
+[SmallFunctionUse.jl](../../../test/SmallFunctionUse.jl) has what the four tests use. [PowerTest.jl](../../../test/PowerTest.jl) compares the bits of `x ^ y`, `log10` and `exp10`.
 
-Eighteen tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [NumberFunctionTest.jl](../../../test/NumberFunctionTest.jl) for `digits`, `nextfloat`, `signed`, `isprimitivetype`, `circshift` and `isdisjoint`,
+Twenty-one tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [NumberFunctionTest.jl](../../../test/NumberFunctionTest.jl) for `digits`, `nextfloat`, `signed`, `isprimitivetype`, `circshift` and `isdisjoint`,
+[UnionMemberTest.jl](../../../test/UnionMemberTest.jl) for `issingletontype`, `nonnothingtype` and `uniontypes`, [CharacterCategoryTest.jl](../../../test/CharacterCategoryTest.jl) for the category of each character, for `isidentifier` of each character at the start of a name and behind it, and for `unsafe_wrap`,
 [TextFunctionTest.jl](../../../test/TextFunctionTest.jl) for the bytes, the lines and the parts of a text,
 [JoinedListTest.jl](../../../test/JoinedListTest.jl) for `[a; b]`, [ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [MatrixLibraryTest.jl](../../../test/MatrixLibraryTest.jl) for the matrices, [MatrixPlaceTest.jl](../../../test/MatrixPlaceTest.jl) for the reads and the writes of many places of a matrix, [MatrixRandomTest.jl](../../../test/MatrixRandomTest.jl) for 2,000 random reads and writes of matrices,
 [IteratorFunctionTest.jl](../../../test/IteratorFunctionTest.jl) for the loops over another collection,
 [AddedItemsTest.jl](../../../test/AddedItemsTest.jl) and [PrependedItemsTest.jl](../../../test/PrependedItemsTest.jl) for the items of each collection that `append!` and `prepend!` add,
 [SeveralAddedItemsTest.jl](../../../test/SeveralAddedItemsTest.jl) for several collections and items in one call of `append!`, `prepend!` and `pushfirst!`,
-[DeepCopyTest.jl](../../../test/DeepCopyTest.jl) and [DeepCopyStructTest.jl](../../../test/DeepCopyStructTest.jl) for copies, [EncodingFunctionTest.jl](../../../test/EncodingFunctionTest.jl) for bytes and texts in another form, [OperatorFunctionTest.jl](../../../test/OperatorFunctionTest.jl) for the operators and their classes, [ClockTest.jl](../../../test/ClockTest.jl) for `strftime` in three time zones, [DateTest.jl](../../../test/DateTest.jl) for days and moments, and [AngleFunctionTest.jl](../../../test/AngleFunctionTest.jl), which also has 20,000 random
+[DeepCopyTest.jl](../../../test/DeepCopyTest.jl) and [DeepCopyStructTest.jl](../../../test/DeepCopyStructTest.jl) for copies, [EncodingFunctionTest.jl](../../../test/EncodingFunctionTest.jl) for bytes and texts in another form,
+[EscapeFunctionTest.jl](../../../test/EscapeFunctionTest.jl) for the marks before the special characters of a text, [OperatorFunctionTest.jl](../../../test/OperatorFunctionTest.jl) for the operators and their classes, [ClockTest.jl](../../../test/ClockTest.jl) for `strftime` in three time zones, [DateTest.jl](../../../test/DateTest.jl) for days and moments, and [AngleFunctionTest.jl](../../../test/AngleFunctionTest.jl), which also has 20,000 random
 values for each function of an angle.
 
-[PatternTest.jl](../../../test/PatternTest.jl) compares the regular expressions with stock Julia: 100 patterns of the editor with 102 texts each, 4,000 random patterns with 8 texts each, wrong patterns, and the classes and the cases of each character. A random pattern also
+[PatternTest.jl](../../../test/PatternTest.jl) compares the regular expressions with stock Julia: 100 patterns of the editor with 102 texts each, 4,000 random patterns with 8 texts each, and wrong patterns.
+[PatternCharacterTest.jl](../../../test/PatternCharacterTest.jl) compares the classes and the cases of each character. A random pattern also
 draws the texts that it can find, so two of three searches have a match. The comparison `patterns` of [run-comparisons.jl](../../guide/testing-guide.md#the-random-comparisons) takes more patterns. It switches off three parts of PCRE2: its machine code, which has the fault above, and two
 optimizations that change a result.
 
@@ -1456,7 +1508,8 @@ cells, and searches of the memory at each new value. It also compares the machin
 order of the new keys. [DictionaryUseTest.jl](../../../test/DictionaryUseTest.jl) compares small programs with the dictionaries of stock Julia: each function, the prints, the exceptions, and own methods of `hash` that throw. A dictionary with 2,000 keys
 that all have one hash has a limit of time.
 
-[RangeFormTest.jl](../../../test/RangeFormTest.jl) compares each form of `range`, and `Fix1`, with stock Julia. [FloatRangeTest.jl](../../../test/FloatRangeTest.jl) makes 7,512 ranges of `Float64`, with random and with hard numbers. It compares the bits of the
+[RangeFormTest.jl](../../../test/RangeFormTest.jl) compares each form of `range`, and `Fix1`, with stock Julia.
+[RangeTypeTest.jl](../../../test/RangeTypeTest.jl) compares the types and the sums of the same ranges. [FloatRangeTest.jl](../../../test/FloatRangeTest.jl) makes 7,512 ranges of `Float64`, with random and with hard numbers. It compares the bits of the
 fields, of the items, of the sum and of parts of the range, the prints and the texts of the exceptions.
 
 [LogTest.jl](../../../test/LogTest.jl) compares the text of a `ConsoleLogger` and of a `SimpleLogger` for each level, place, message and kind of value with stock Julia, and programs with own loggers, with `with_logger`, with a changed global logger and with tasks.

@@ -2058,7 +2058,7 @@ function write_exception_types!(writer::LlvmWriter, name::String, others::Vector
     for type in (NAME_EXCEPTION + 1):LAST_EXCEPTION_TYPE
         push!(numbers, get_type_number!(writer, type))
     end
-    types = [NAME_STRING, NAME_NOTHING_TYPE, NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION, NAME_TUPLE]
+    types = [NAME_STRING, NAME_NOTHING_TYPE, NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION, NAME_TYPE_OF_BOTTOM, NAME_TUPLE]
     for type in FIRST_TYPE:LAST_NUMBER_TYPE
         push!(types, type)
     end
@@ -2898,8 +2898,9 @@ function write_undefined_array!(writer::LlvmWriter, node::Node)
     end
     element_type = get_element_type(checker.program.names, node.type)
     filler = "null"
-    if holds_nothing_first(checker, element_type)
-        filler = write_empty_value!(writer, NAME_NOTHING_TYPE)
+    first_type = find_first_value_type(checker, element_type)
+    if first_type != 0
+        filler = write_empty_value!(writer, first_type)
     end
     note_node!(writer, node)
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_UNDEFINED_ARRAY), "(ptr %table, i64 ", get_type_number!(writer, node.type), ", i64 ", count,
@@ -3240,11 +3241,12 @@ function write_struct!(writer::LlvmWriter, node::Node, arguments::Vector{String}
     return value
 end
 
-# What `new` writes into a field without a value, with its type of LLVM: the address 0 and the number 0, and `nothing` where a new array has it too.
+# What `new` writes into a field without a value, with its type of LLVM: the address 0 and the number 0, and `nothing` or `missing` where a new array has it too.
 function write_empty_field!(writer::LlvmWriter, type::Int)
     value = "zeroinitializer"
-    if holds_nothing_first(writer.checker, type)
-        value = write_empty_value!(writer, NAME_NOTHING_TYPE)
+    first_type = find_first_value_type(writer.checker, type)
+    if first_type != 0
+        value = write_empty_value!(writer, first_type)
     end
     return combine_texts([get_llvm_type!(writer.checker, type), " ", value])
 end
@@ -3295,7 +3297,7 @@ function get_called_types(checker::FunctionChecker, slot::Int)
     elseif is_closure_slot(names, slot)
         called = [find_function_name(checker.program, slot)]
         for type in types
-            push!(called, type)
+            push!(called, get_variable_type(names, type))
         end
         return called
     end

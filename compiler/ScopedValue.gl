@@ -7,6 +7,10 @@
 # The first value is the result of the slot `first DEPTH()`, a method that the compiler makes from the definition. So the type of the scoped value is
 # the result type of this method, a read that finds no `with` marks its slot, and an edit of the first value reaches the reads as an edit of a method
 # does. The run process has one pointer for each scoped value, in the form of a value of an open type, at the number of this slot.
+#
+# A first value that is no literal, as in `const CURRENT = ScopedValue{Shape}(make_shape())`, is also the value of a computed constant (`ComputedConstant.gl`). The definition has the
+# form of such a constant, and the list without arguments has the name `ScopedValue`. So the program computes the first value at the first read that finds no `with`, one time in each
+# process, and nothing can change it. The method `first CURRENT()` returns the value of `value CURRENT()`.
 
 const FIRST_SLOT_START = "first "
 
@@ -14,11 +18,28 @@ const FIRST_SLOT_START = "first "
 const SCOPED_READ_NAME = "getindex(ScopedValue)"
 
 function is_scoped_value(tree::Node)
-    return tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_CALL && tree.children[1].name == NAME_SCOPED_VALUE
+    return tree.kind == NODE_CONSTANT && (tree.children[1].kind == NODE_CALL || tree.children[1].kind == NODE_LIST) && tree.children[1].name == NAME_SCOPED_VALUE
+end
+
+# The children of the definition of a scoped value whose first value is no literal, from the call of `ScopedValue`.
+function make_scoped_parts(names::TextTable, call::Node)
+    value = call.children[1]
+    type = make_node(NODE_NONE, 0, Node[])
+    if value.kind == NODE_TYPED_VALUE
+        type = value.children[2]
+        value = value.children[1]
+    end
+    parts = make_constant_parts(names, value, type)
+    # The list has the place of the call, which `get_written_value` makes again.
+    parts[1] = Node(NODE_LIST, NAME_SCOPED_VALUE, Node[], call.first, call.last, call.line, 0, 0, 0)
+    return parts
 end
 
 function get_first_value(tree::Node)::Node
     requires(is_scoped_value(tree))
+    if is_computed_constant(tree)
+        return get_constant_value(tree)
+    end
     value = tree.children[1].children[1]
     if value.kind == NODE_TYPED_VALUE
         return value.children[1]
@@ -29,6 +50,9 @@ end
 # The written type of a scoped value, or a `NODE_NONE`.
 function get_scoped_type(tree::Node)::Node
     requires(is_scoped_value(tree))
+    if is_computed_constant(tree)
+        return tree.children[2]
+    end
     value = tree.children[1].children[1]
     if value.kind == NODE_TYPED_VALUE
         return value.children[2]
@@ -62,12 +86,19 @@ function make_first_tree(program::Program, slot::Int)
     if !is_scoped_value(tree)
         return make_node(NODE_NONE, 0, Node[])
     end
-    block = make_node(NODE_BLOCK, 0, [make_node(NODE_RETURN, 0, [get_first_value(tree)])])
+    value = get_first_value(tree)
+    if is_computed_constant(tree)
+        # Only in this method, the name of the scoped value is a value: that of `value DEPTH()`.
+        value = make_name_node(name)
+    end
+    block = make_node(NODE_BLOCK, 0, [make_node(NODE_RETURN, 0, [value])])
     return make_node(NODE_FUNCTION, name, [make_node(NODE_LIST, 0, Node[]), get_scoped_type(tree), block])
 end
 
-# The layout of a scoped value holds only the errors of its definition: a type that the program does not have, and a first value of another type.
+# The layout of a scoped value holds only the errors of its definition: a type that the program does not have, and a first value of another type. The method
+# `first SCALE()` changes a number into the type, as in `ScopedValue{Float64}(1)`. A computed first value has no layout, because its errors are those of its method.
 function make_scoped_layout(program::Program, tree::Node)
+    requires(!is_computed_constant(tree))
     layout = make_layout(false)
     layout.is_abstract = true
     type = get_scoped_type(tree)
@@ -77,7 +108,7 @@ function make_scoped_layout(program::Program, tree::Node)
     add_field_type!(program, layout, type, type.name)
     value = get_first_value(tree)
     found = get_literal_type(program.names, value)
-    if is_layout_valid(layout) && !is_subtype(program, found, type.name)
+    if is_layout_valid(layout) && !is_subtype(program, found, type.name) && find_placed_type(program, found, type.name) == 0
         add_layout_error!(layout, value, combine_texts(["the scoped value ", get_text(program.names, tree.name), " needs ", get_text(program.names, type.name),
             ", its first value gives ", get_text(program.names, found)]))
     end

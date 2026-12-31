@@ -1,5 +1,5 @@
 # Writes the tables of characters of the library. Those of `library/character.gl` come from the functions of Julia: which characters are letters, which ones have no width or a
-# double width, the other case of a character, which ones are large or small letters, and which ones a name can have. Those of `library/pattern.gl` come from the regular expressions of Julia, whose
+# double width, the other case of a character, which ones are large or small letters, which ones a name can have, and the category of each one. Those of `library/pattern.gl` come from the regular expressions of Julia, whose
 # library PCRE2 has other tables: the kind of each character, and which characters are equal without the case. That of `library/operator.gl` comes from the parser of Julia: how strong each operator binds. Run it with the version of Julia that the tests compare with, and give the output to the
 # branch `library` of a store:
 #
@@ -39,6 +39,12 @@ function make_case_ranges(change)
         push!(ranges, (code, code, 1, other))
     end
     return join(string(write_number(first), write_number(last), distance, write_number(other)) for (first, last, distance, other) in ranges)
+end
+
+"The category of the characters from a code point on: each code point where it changes, with a digit for the category from there on."
+function make_categories()
+    categories = Base.Unicode.category_code.(0:0x10ffff)
+    return join(string(write_number(code), '0' + categories[code+1]) for code in 0:0x10ffff if code == 0 || categories[code+1] != categories[code])
 end
 
 "Whether a character has the other case of one kind only: a large letter has a lowercase and is its own uppercase."
@@ -126,6 +132,9 @@ print("""
 
     # The characters that a name can have only behind its first one.
     const NAME_REST_BORDERS = "$(make_borders(character -> Base.is_id_char(character) && !Base.is_id_start_char(character)))"
+
+    # Where the category of the characters changes. An entry has 5 digits for a code point and one digit for the category of the characters from there on, in the numbers of `category_code`.
+    const CATEGORIES = "$(make_categories())"
 
     # group library/pattern.gl
 

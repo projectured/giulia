@@ -509,16 +509,14 @@ function has_unwritten_return(block::Node)::Bool
     return statement.kind == NODE_RETURN && length(statement.children) == 1 && statement.first == statement.children[1].first
 end
 
-# `@async` with one statement has this statement as its part, and else a block. The function around it comes from the parser, so its `return` is no part of the code.
-function make_task_code(maker::MeaningMaker, block::Node)::Any
-    code = make_code(maker, block)
-    if has_unwritten_return(block)
-        code = make_code(maker, block.children[1].children[1])
+# The part of an `@async`: its value, its one statement, or its `begin` block. The function around it comes from the parser, so its `return` is no part of the code.
+function make_task_code(maker::M, block::Node)::Any where {M<:CodeMaker}
+    if is_word_at(get_code_text(maker), block.first, "begin")
+        return make_body_code(maker, block)
+    elseif has_unwritten_return(block)
+        return make_code(maker, block.children[1].children[1])
     end
-    if code isa Code && code.head == :block && length(code.args) == 1
-        return code.args[1]
-    end
-    return code
+    return make_code(maker, block.children[1])
 end
 
 # The block of a closure or of a method, as the compiler has it: `x -> value` is a function with `return value`.
@@ -702,9 +700,9 @@ function make_constant_code(maker::M, node::Node) where {M<:CodeMaker}
     target = make_name_code(maker, node.name)
     value = node.children[1]
     if is_computed_constant(node)
-        value = get_constant_value(node)
-        if node.children[2].kind != NODE_NONE
-            target = make_code("::", Any[target, make_code(maker, node.children[2])])
+        value = get_written_value(node)
+        if get_constant_type(node).kind != NODE_NONE
+            target = make_code("::", Any[target, make_code(maker, get_constant_type(node))])
         end
     end
     return make_code("const", Any[make_code("=", Any[target, make_code(maker, value)])])

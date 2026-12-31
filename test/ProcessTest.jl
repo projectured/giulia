@@ -390,6 +390,16 @@ const PROCESS_CASES = DESCRIBE_TEXT * """
         close(pipe.in)
         push!(texts, read(pipe, String))
         wait(process)
+        # The program reads before the first write, so it waits for the data.
+        input = Pipe()
+        output = Pipe()
+        process = run(pipeline(`cat`; stdin = input, stdout = output); wait = false)
+        close(input.out)
+        close(output.in)
+        sleep(0.1)
+        write(input, "late")
+        close(input)
+        push!(texts, string(read(output, String), success(process)))
         return join(texts, "|")
     end
     function count_lines(command::Cmd)::Int

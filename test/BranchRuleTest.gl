@@ -231,7 +231,7 @@ function test_new_faults_with_no_worse()
     answer = refuse_change(server, "set", String[], "function wrap(x::Int)\n    return missing_name(x)\nend")
     check_parts(answer, ["\"refused\": {\"setting\": \"tests=no-worse\", \"tests\": [\"test_wrap()\"], \"errors_in\": [\"wrap(Int)\"]}",
                          "\"failed_before\": [\"test_blocked()\", \"test_broken()\"], \"errors_before\": [\"find_nothing()\"]"])
-    check_parts(refuse_change(server, "set", String[], "struct Box\n    size::Missing\nend"), ["\"tests\": [], \"errors_in\": [\"Box\"]"])
+    check_parts(refuse_change(server, "set", String[], "struct Box\n    size::Absent\nend"), ["\"tests\": [], \"errors_in\": [\"Box\"]"])
     end_test_server(server)
     return true
 end

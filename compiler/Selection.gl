@@ -492,14 +492,25 @@ function list_call_methods(program::Program, name::Int, count::Int)
     return add_made_methods(program, name, count, ask_methods(program, name))
 end
 
-# The methods of `list_call_methods` for a call with some types. For a function for properties, those that can take no value of the first type are not among them.
+# The methods of `list_call_methods` for a call with some types. For a function for properties, those that can take no value of the first type are not among them. For a `map` over a tuple
+# with names, those that leave it to the language are not among them.
 function list_reachable_methods(program::Program, name::Int, types::Vector{Int})
     if length(types) > 0 && is_property_function(name)
         # The search for the callers of a method looks among the readers of this question (`list_name_questions!`).
         ask(program, ASK_METHODS, name)
         return add_made_methods(program, name, length(types), list_property_methods(program, name, types[1]))
     end
-    return list_call_methods(program, name, length(types))
+    methods = list_call_methods(program, name, length(types))
+    if !has_mapped_tuple(program, name, types)
+        return methods
+    end
+    kept = Int[]
+    for method in methods
+        if !leaves_named_tuple(program, method)
+            push!(kept, method)
+        end
+    end
+    return kept
 end
 
 # The methods that a call with `count` values can call, when `own_methods` are those of the program.
@@ -1424,7 +1435,7 @@ function compute_select_result_type(program::Program, slot::Int)
         return get_text(names, NAME_ANY)
     end
     methods = find_possible_methods(program, call)
-    if length(methods) > 0 && find_function_name(program, call) == NAME_ITERATE && get_selecting_types(names, call)[1] == NAME_ANY
+    if length(methods) > 0 && takes_any_items(program, call)
         # The elements have the type `Any` with each answer of the methods. So a method that goes through the values inside its own value needs no written result type.
         return get_text(names, find_open_iterate_result(program, methods))
     end
@@ -1486,6 +1497,11 @@ function compute_select_result_type(program::Program, slot::Int)
         return get_text(names, NAME_NOTHING)
     end
     return get_text(names, joined)
+end
+
+# Whether a call is `iterate(items)` or `iterate(items, state)` for an `items` of the type `Any`. Its result type asks no code of a method.
+function takes_any_items(program::Program, call::Int)
+    return find_function_name(program, call) == NAME_ITERATE && get_selecting_types(program.names, call)[1] == NAME_ANY
 end
 
 # The type of `iterate(items)` for an `items` of the type `Any`: `Any`, or `NAME_NOTHING` when one of the methods has no result in its text and can come back.

@@ -1,7 +1,7 @@
 # The questions about types: `nameof`, `supertype`, `<:`, `isabstracttype`, `isconcretetype`, `isstructtype`, `ismutabletype` and `isbitstype`. Each run is compared with stock
 # Julia, for a type in the text, for the `typeof` of a value, and for a type that only the run knows.
 
-load_helpers("LanguageRun", "LanguageText", "OpenStep")
+load_helpers("LanguageRun", "LanguageText", "OpenStep", "InstanceUse", "GeneratorUse")
 
 const TYPE_QUESTION_PROGRAM = TEXT_FUNCTIONS * """
     abstract type Item end
@@ -739,7 +739,7 @@ const PROMOTED_TYPES = ["Int", "Int8", "UInt8", "Float64", "Float32", "Bool", "C
                         "Tuple{Int,Float64}", "Tuple{Int}", "Pair{Symbol,Int}", "Pair{Symbol,Float64}", "Pair{Symbol,Any}", "Pair{String,Int}", "Function", "Exception", "BoundsError", "DataType"]
 
 @testset "promote_type gives the type of the elements for the types of two or more values, as in stock Julia" begin
-    joins = [(first, second) for first in PROMOTED_TYPES for second in PROMOTED_TYPES]
+    joins = Tuple[(first, second) for first in PROMOTED_TYPES for second in PROMOTED_TYPES]
     append!(joins, [(PROMOTED_TYPES[mod1(index, end)], PROMOTED_TYPES[mod1(5index + 2, end)], PROMOTED_TYPES[mod1(7index + 3, end)]) for index in 1:200])
     append!(joins, [(PROMOTED_TYPES[mod1(3index, end)], PROMOTED_TYPES[mod1(5index + 1, end)], PROMOTED_TYPES[mod1(7index, end)], PROMOTED_TYPES[mod1(11index, end)]) for index in 1:50])
     calls = ["promote_type($(join(types, ", ")))" for types in joins]
@@ -747,10 +747,12 @@ const PROMOTED_TYPES = ["Int", "Int8", "UInt8", "Float64", "Float32", "Bool", "C
     all_calls = [calls; open_calls]
     groups = collect(Iterators.partition(all_calls, 50))
     text = TYPE_QUESTION_PROGRAM * join("function run_$index(text::String)\n    return join_texts([$(join(("string($call)" for call in group), ", "))], \"; \")\nend\n" for (index, group) in enumerate(groups))
-    for ((run, _), expected, result) in find_differences(text, ["run_$index" => "" for index in eachindex(groups)])
+    for ((run, _), expected, result) in find_differences(text, ["run_$index" => "" for index in eachindex(groups)]; known_text = GENERATOR_LIBRARY * "\n")
         group = groups[parse(Int, chopprefix(run, "run_"))]
         texts = split(result.text, "; ")
-        @test length(texts) == length(group) && [group[index] => texts[index] for (index, line) in enumerate(split(expected[2], "; ")) if line != texts[index]] == []
+        @test length(texts) == length(group)
+        differences = [group[index] => texts[index] for (index, line) in enumerate(split(expected[2], "; ")) if line != texts[index]]
+        @test differences == []
     end
 end
 

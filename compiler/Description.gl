@@ -34,6 +34,7 @@ const DESCRIPTION_TUPLE = 5                  # the form of each tuple in the pla
 const DESCRIPTION_WEAK = 6                   # `WeakRef`: the search for free memory does not follow its pointer
 const DESCRIPTION_UNION = 7                  # a union, `Any` or `Type`: no value has it
 const DESCRIPTION_TASK = 8                   # `Task`: the search for free memory also follows the stack of the task
+const DESCRIPTION_MISSING = 9                # `Missing`: a struct without fields, for which many operations of Julia have a rule of their own
 const DESCRIPTION_REPEATED = 10              # `Tuple{Int,Vararg{String}}`: no value has it; the types of the parts are in the place of the types above it
 
 # The names of the types of the language in the place of a type number before a list of types in braces. The number of a slot is 1 or more.
@@ -197,6 +198,8 @@ function compute_description(program::Program, slot::Int)
             kind = DESCRIPTION_WEAK
         elseif type == NAME_TASK
             kind = DESCRIPTION_TASK
+        elseif type == NAME_MISSING
+            kind = DESCRIPTION_MISSING
         end
         add_places!(program, places, type, DESCRIBED_TYPE, "i32 0")
         if !layout.is_mutable
@@ -219,7 +222,7 @@ function compute_description(program::Program, slot::Int)
         push!(supertypes, "i64 0")
     elseif type == NAME_TYPE_TYPE
         # `Core.AnyType` is the last one. In Julia, it is below `Type` and above it.
-        for type_of_types in [NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION, NAME_ANY_TYPE]
+        for type_of_types in [NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION, NAME_TYPE_OF_BOTTOM, NAME_ANY_TYPE]
             push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, type_of_types)]))
         end
     elseif is_union_type(names, type)
@@ -466,7 +469,7 @@ function list_call_counts(program::Program, name::Int, first::Vector{Int})
     if is_value_function(name)
         for count in 1:2
             operation = find_open_operation(name, count)
-            if operation != 0 || name == NAME_HASH
+            if operation != 0 || name == NAME_HASH || count == 2 && is_fixed_operator(name)
                 push!(counts, count)
             end
         end
@@ -531,7 +534,9 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int})
             end
             add_text_words!(part, join_part_names(names, type))
         end
-    elseif type == NAME_UNION_ALL || type == NAME_UNION || type == NAME_TYPE_TYPE
+    elseif type == NAME_TYPE_OF_BOTTOM
+        push!(part, "2")
+    elseif type != NAME_DATA_TYPE && is_type_of_types(type) || type == NAME_TYPE_TYPE
         push!(part, "1")
     elseif leaves_part_open(program, type) && get_definition_kind(program, type) == NODE_STRUCT
         push!(part, "2")
@@ -836,22 +841,17 @@ function get_julia_union_name(program::Program, type::Int)::String
     return combine_texts(["Union{", join_texts(texts, ", "), "}"])
 end
 
-# The types of a union in the order that a print has: `Nothing` first, and then the others in the order of their texts with the names of now. The type itself has its members
-# in the order of their long numbers, which are random, so two stores with one program have two orders. `is_member_before` of the run process gives a union that a run makes
-# the same order.
+# The types of a union in the order that a print has, with the names of now. The type itself has its members in the order of their long numbers, which are random, so two
+# stores with one program have two orders. `is_member_before` of the run process gives a union that a run makes the same order.
 function list_shown_members(program::Program, type::Int)::Vector{Int}
     members = Int[]
     texts = String[]
-    first = 1                                # the first place that the order of the texts decides
     for member in get_member_types(program.names, type)
         text = get_order_text(program, member)
         push!(members, member)
         push!(texts, text)
         place = length(members)
-        if member == NAME_NOTHING_TYPE
-            first = place + 1
-        end
-        while place > first && is_before(text, texts[place - 1])
+        while place > 1 && is_shown_before(member, text, members[place - 1], texts[place - 1])
             members[place] = members[place - 1]
             texts[place] = texts[place - 1]
             place = place - 1
@@ -860,6 +860,16 @@ function list_shown_members(program::Program, type::Int)::Vector{Int}
         texts[place] = text
     end
     return members
+end
+
+# Whether a type stands before another one in the print of a union: `Missing` is the first one and `Nothing` the next one, and the others have the order of their texts.
+function is_shown_before(type::Int, text::String, other::Int, other_text::String)
+    if type == NAME_MISSING || other == NAME_MISSING
+        return type == NAME_MISSING
+    elseif type == NAME_NOTHING_TYPE || other == NAME_NOTHING_TYPE
+        return type == NAME_NOTHING_TYPE
+    end
+    return is_before(text, other_text)
 end
 
 # The text of a type that gives it its place in a union: that of the compiler, such as `NamedTuple{:a,Tuple{Int}}` for `@NamedTuple{a::Int64}`, with the names of now and with
@@ -930,7 +940,10 @@ end
 function is_bits_type(checker::FunctionChecker, type::Int)::Bool
     program = checker.program
     names = program.names
-    if is_shared_type(names, type) || is_open_type(program, type) || type == NAME_SYMBOL || is_type_of_types(type) || is_pointer_type(program, type)
+    if type == NAME_TYPE_OF_BOTTOM
+        # In Julia, it is a struct without fields.
+        return true
+    elseif is_shared_type(names, type) || is_open_type(program, type) || type == NAME_SYMBOL || is_type_of_types(type) || is_pointer_type(program, type)
         return false
     elseif is_plain_or_address(names, type) || type == NAME_VAL
         return true

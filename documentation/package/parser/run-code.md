@@ -22,6 +22,7 @@ This document says what `run_code` does, how a program gets it, and how it works
 
 - **The code means what it means in the program itself.**
 - **The value of the code:** a block and a `let` have the value of their last statement, an `if` that of its branch, an assignment that of its right side, and a loop has `nothing`. A call that gives no value, such as `println(1)`, has the value `nothing` too.
+  A `return` ends the code, and its value is the value of the code: `x > 3 && return x`. It must be a statement. For a `return` in the middle of a value, such as `y = x > 3 ? x : return 0`, `run_code` throws a `CodeException`.
 - **A given value wins over a name of the program and of the language.** With `pi = 3`, the code `pi * 2` gives 6. This is a rule of `run_code` only: in the text
   of a program, `println` always means the function of the language. A program can use it to catch what new code prints:
 
@@ -31,6 +32,8 @@ This document says what `run_code` does, how a program gets it, and how it works
   ```
 
   Finished code that the new code calls still prints as before. Each other name means what it means in the program: its functions, its structs and its constants. A program can give more values than the code names.
+- **A given type and a given function are functions of the code.** With `kind = Point{Int}`, the code `kind(3, 4)` makes a point, and `point isa kind` is a question about it. In the text of a type, such as `x::kind`,
+  `Union{kind,Nothing}` or `kind[point]`, only the names of the program can stand, and the code throws a `CodeException`.
 - **The code is one of `parse_code`,** or the program makes a `Code` of the same form. For another form, such as a tree of `parse_written_code`, call
   [`convert_julia_code`](parser.md#from-the-form-of-julia-to-the-code-of-the-language) first: `run_code(convert_julia_code(tree), names)`.
 - **The compiler checks all of the code before a part of it runs.** So an error in the last line leaves nothing half done.

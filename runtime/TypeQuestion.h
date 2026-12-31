@@ -11,7 +11,7 @@ enum TypeQuestion { TYPE_QUESTION_NAME = 1, TYPE_QUESTION_FUNCTION_NAME, TYPE_QU
 // The list behind the places of a description: a count, and then the types above the type, the members of a union, or the types of the parts of a `Tuple` that repeats one.
 static const int64_t *get_type_list(const TypeDescription *description) { return description->places + description->place_count; }
 
-// A type as a value of the type `Type`: the address of its description in a box, whose type is `DataType`, `UnionAll` or `Union`. The description of `Type` names
+// A type as a value of the type `Type`: the address of its description in a box, whose type is `DataType`, `UnionAll`, `Union` or `Core.TypeofBottom`. The description of `Type` names
 // them, in this order.
 static int64_t make_type_value(char **table, int64_t type, int64_t type_type) {
     check_type_value(table, type);
@@ -68,7 +68,7 @@ static int64_t find_supertype(char **table, int64_t type, int64_t any_type) {
     refuse_backtrace(table, type, "supertype");
     // `Core.AnyType` is the last one in the list of `Type`, and in the lists of the types whose values are types, behind `Type`. Julia gives it for each of them.
     if (part->kind == VALUE_DATA_TYPE || is_type_of_types(table, type)) return (int64_t)table[supertypes[supertypes[0]]];
-    if (has_members(description)) stop_field(table, "`supertype` takes no union, as in Julia");
+    if (is_union_description(description)) stop_field(table, "`supertype` takes no union, as in Julia");
     // The first type of the list for `Pair{Int}` is its name `Pair`.
     int64_t first = 1 + (supertypes[0] && supertypes[1] == find_type_family(table, type));
     // Two types that leave a type parameter open are the same in Julia only when their type parameters have the same names.
@@ -89,7 +89,7 @@ static int64_t find_type_without_braces(char **table, int64_t type, int64_t arra
     const JuliaPart *part = find_julia_part(description);
     if (part->kind == VALUE_ARRAY || is_open_array(table, type)) return (int64_t)table[array_type];
     refuse_backtrace(table, type, "get_type_without_braces");
-    if (has_members(description)) stop_field(table, "`get_type_without_braces` takes no union, as in Julia");
+    if (is_union_description(description)) stop_field(table, "`get_type_without_braces` takes no union, as in Julia");
     // The number of `Tuple` or `NamedTuple` is the start for `objectid` of a tuple, and these two are their own answers.
     if (part->kind == VALUE_TUPLE || part->kind == VALUE_NAMED_TUPLE) return (int64_t)table[part->seed];
     if (part->kind == VALUE_OPEN_TUPLE && description->kind != DESCRIPTION_REPEATED) return (int64_t)table[type];
@@ -143,7 +143,7 @@ static int64_t find_type_name(char **table, int64_t type) {
     const JuliaPart *part = find_julia_part(description);
     if (part->kind == VALUE_FUNCTION) return find_function_name(table, type, true);
     refuse_backtrace(table, type, "nameof");
-    if (has_members(description)) stop_field(table, "`nameof` takes no union, as in Julia");
+    if (is_union_description(description)) stop_field(table, "`nameof` takes no union, as in Julia");
     if (strcmp(name_type(table, type), "Core.AnyType") == 0) return find_name_symbol(table, "AnyType", 7);
     const char *name = part->kind == VALUE_ARRAY || is_open_array(table, type) ? "Array" : part->kind == VALUE_POINTER ? "Ptr" : has_part_names(part) ? "NamedTuple" :
                        part->kind == VALUE_TUPLE || part->kind == VALUE_OPEN_TUPLE || description->kind == DESCRIPTION_REPEATED ? "Tuple" : NULL;
@@ -156,14 +156,16 @@ static int64_t find_type_name(char **table, int64_t type) {
     return find_name_symbol(table, name, (int64_t)strlen(name));
 }
 
-// The type that a value needs in a place of a type, as `convert` of Julia says: a union without `Nothing`, or the type itself. The run makes a union that the program does not have.
-static int64_t find_type_without_nothing(char **table, int64_t type) {
+// The type that a value needs in a place of a type, as `convert` of Julia says: a union without `Nothing` and `Missing`, or the type itself. The run makes a union that the program does not have.
+static int64_t find_converted_type(char **table, int64_t type) {
     int64_t needed = find_needed_type(table, type);
     if (needed || is_any_type(table, type)) return needed ? needed : type;
     const int64_t *list = get_type_list((const TypeDescription *)table[type]);
     FormTypes members = {0};
-    for (int64_t index = 1; index <= list[0]; index++)
-        if (find_julia_part((const TypeDescription *)table[list[index]])->kind != VALUE_NOTHING) add_union_member(table, &members, list[index]);
+    for (int64_t index = 1; index <= list[0]; index++) {
+        const TypeDescription *member = (const TypeDescription *)table[list[index]];
+        if (member->kind != DESCRIPTION_MISSING && find_julia_part(member)->kind != VALUE_NOTHING) add_union_member(table, &members, list[index]);
+    }
     if (members.count == list[0]) {
         free(members.items);
         return type;
@@ -247,7 +249,7 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
     case TYPE_QUESTION_SUPERTYPE: return find_supertype(table, part->type, other_type);
     case TYPE_QUESTION_BELOW: return is_subtype(table, part->type, other_type);
     case TYPE_QUESTION_HOLDS: return can_hold_value(table, part->type, other);
-    case TYPE_QUESTION_ABSTRACT: return (description->kind == DESCRIPTION_ABSTRACT && !is_open_struct(part)) || (description->kind == DESCRIPTION_UNION && !has_members(description));
+    case TYPE_QUESTION_ABSTRACT: return (description->kind == DESCRIPTION_ABSTRACT && !is_open_struct(part)) || (description->kind == DESCRIPTION_UNION && !is_union_description(description));
     case TYPE_QUESTION_CONCRETE: return is_concrete_type(table, part->type);
     case TYPE_QUESTION_STRUCT:
         // The kinds up to that of a character are those of the primitive types and that of a text, which is a struct in Julia.
@@ -270,7 +272,7 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
         const char *const *list = (const char *const *)other;
         return (int64_t)table[promote_types(table, part->type, find_julia_part((const TypeDescription *)list[0])->type, (const int64_t *)list[1])];
     }
-    case TYPE_QUESTION_NEEDED: return (int64_t)table[find_type_without_nothing(table, part->type)];
+    case TYPE_QUESTION_NEEDED: return (int64_t)table[find_converted_type(table, part->type)];
     default: fail("the code asks an unknown question about a type");
     }
 }
@@ -303,10 +305,54 @@ static int compare_type_names(const void *first, const void *second) {
     return strcmp(name_type(named_table, *(const int64_t *)first), name_type(named_table, *(const int64_t *)second));
 }
 
+// The group of a member in a union of Julia: the types with one value, then the types whose values are only bits, then the other ones, and last the types that leave a type parameter open.
+static int find_member_group(char **table, int64_t type) {
+    if (get_type_place(table, type)) return 3;
+    return has_one_value(table, type) ? 0 : is_concrete_type(table, type) && is_bits_type(table, type) ? 1 : 2;
+}
+
+// The order of two members of a union in Julia. In a group, the name of the module decides first: `Missing` is of `Base`, the other types of the language are of `Core`, and those of the program of `Main`.
+// Then the names decide, where an array has the name `Array`.
+static int compare_members(const void *first, const void *second) {
+    int64_t types[2] = {*(const int64_t *)first, *(const int64_t *)second};
+    const char *names[2];
+    int groups[2], sizes[2];
+    for (int index = 0; index < 2; index++) {
+        const TypeDescription *description = (const TypeDescription *)named_table[types[index]];
+        const JuliaPart *part = find_julia_part(description);
+        int module = description->kind == DESCRIPTION_MISSING ? 0 : is_struct_kind(part->kind) || part->kind == VALUE_OPEN ? 2 : 1;
+        groups[index] = 3 * find_member_group(named_table, types[index]) + module;
+        names[index] = part->kind == VALUE_ARRAY ? "Array" : name_type(named_table, types[index]);
+        names[index] += names[index][0] == '@';
+        sizes[index] = (int)strcspn(names[index], "{");
+    }
+    if (groups[0] != groups[1]) return groups[0] - groups[1];
+    int order = memcmp(names[0], names[1], sizes[0] < sizes[1] ? sizes[0] : sizes[1]);
+    if (order != 0 || sizes[0] != sizes[1]) return order ? order : sizes[0] - sizes[1];
+    return strcmp(name_type(named_table, types[0]), name_type(named_table, types[1]));
+}
+
+// `uniontypes(T)`: an array with the members of a union, or with the type itself.
+static char *list_members(char **table, int64_t type, int64_t array_type, int64_t element_type) {
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    const int64_t *members = is_union_description(description) && !is_empty_union(description) ? get_type_list(description) : (const int64_t[]){1, type};
+    int64_t count = members[0];
+    mark_type(table, type);
+    Array *array = (Array *)make_object(table, array_type, sizeof *array);
+    *array = (Array){make_elements(table, array_type, count, sizeof(int64_t)), count, count};
+    int64_t *types = (int64_t *)array->elements;
+    memcpy(types, members + 1, count * sizeof *types);
+    named_table = table;
+    qsort(types, count, sizeof *types, compare_members);
+    for (int64_t index = 0; index < count; index++) types[index] = make_type_value(table, types[index], element_type);
+    return (char *)array;
+}
+
 // `subtypes(T)` or `list_argument_types(f, place)`: an array with the types of a list, in the order of their names of now. `compiler/TypeQuestion.gl` describes the list.
 // `asked` is the address of the description of `T` when only the run knows it, or NULL. The elements of the array have an open type when `element_type` is the number of
-// `Type`. The slot of the list goes into the record of a test, as that of a description, and so does each name.
+// `Type`. The slot 0 asks for the members of the type `asked`. The slot of the list goes into the record of a test, as that of a description, and so does each name.
 static char *list_types(char **table, int64_t slot, const char *asked, int64_t array_type, int64_t element_type) {
+    if (!slot) return list_members(table, find_julia_part((const TypeDescription *)asked)->type, array_type, element_type);
     if (asked) {
         int64_t type = find_julia_part((const TypeDescription *)asked)->type;
         mark_type(table, type);
