@@ -5102,6 +5102,9 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
         add_check_error!(checker, node, combine_texts(["there is no method ", get_text(program.names, get_slot!(program.names, node.name, types)),
             "; the language compares two values, and `isequal(value)` needs a method of the program, such as `function Base.isequal(value)`, or a closure `x -> isequal(x, value)`"]))
         return 0
+    elseif node.name == NAME_SYMBOL && length(types) > 1
+        join_call_values!(checker, node, types)
+        return NAME_SYMBOL
     end
     count = get_argument_count(node.name)
     if is_wait_name(node.name)
@@ -5227,6 +5230,12 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return find_type_list_type!(checker, node)
     elseif node.name == NAME_NEW_STRUCT
         return find_copied_struct_type!(checker, node)
+    elseif node.name == NAME_ERROR
+        types = find_argument_types!(checker, node)
+        if length(types) != 1 || types[1] != 0 && types[1] != NAME_STRING
+            join_call_values!(checker, node, types)
+        end
+        return NAME_NOTHING
     end
     first = node.children[1]
     if node.name == NAME_THROW
@@ -5247,7 +5256,7 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return NAME_DATA_TYPE
     elseif node.name == NAME_REINTERPRET
         return find_reinterpret_type!(checker, node)
-    elseif node.name == NAME_ERROR || node.name == NAME_STOP_AT_MISSING_FORM
+    elseif node.name == NAME_STOP_AT_MISSING_FORM
         check_type_of!(checker, first, NAME_STRING, user)
         return NAME_NOTHING
     end
@@ -5259,6 +5268,15 @@ end
 function find_joined_text_type!(checker::FunctionChecker, node::Node)
     check_text_parts!(checker, node.children, find_argument_types!(checker, node))
     return NAME_STRING
+end
+
+# Put one text in the place of the values of a call, as `string` makes it from them: `error("no row ", index)` becomes `error(string("no row ", index))`, as in Julia. `types` are the types of
+# the values.
+function join_call_values!(checker::FunctionChecker, node::Node, types::Vector{Int})
+    text = make_inner_node(node, NODE_CALL, NAME_STRING_CALL, node.children)
+    check_text_parts!(checker, text.children, types)
+    text.type = NAME_STRING
+    node.children = [text]
 end
 
 # `show(io, x)` of a plain value is a call of `write(io, text)`, and that of each other value calls the method that `ASK_SELECTION` names. The node becomes this

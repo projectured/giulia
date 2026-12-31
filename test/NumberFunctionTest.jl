@@ -1,8 +1,11 @@
-# The functions `digits`, `nextfloat`, `prevfloat` and `signed` of a number, `isprimitivetype` of a type, and `circshift` and `isdisjoint` of collections. Stock Julia runs the same program with its own functions.
+# The functions `digits`, `nextfloat`, `prevfloat` and `signed` of a number, `isprimitivetype` of a type, and `circshift`, `permute!` and `isdisjoint` of collections. Stock Julia runs the same program with its own functions.
 
 using Random: Xoshiro
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "LibraryCalls")
+
+"The definitions of the group of the matrices that `permute!` needs. The whole group costs more than the limit of this file."
+const MOVE_LIBRARY = join(filter(contains(r"^(struct DimensionMismatch|function (Base\.showerror|permute!))"m), split(read_library_group("matrix.gl"), r"\n\n(?=\S)")), "\n\n")
 
 const NUMBER_FUNCTIONS = """
     struct Pixel
@@ -56,6 +59,11 @@ const NUMBER_FUNCTIONS = """
         moved = circshift(items, 0)
         return string(join(parts, "|"), moved === items)
     end
+    # The list after the call shows that a wrong place throws before an item moves.
+    function describe_moves(items::A, places::P)::String where {A, P}
+        parts = [try_call(() -> permute!(items, places) === items), repr(items), try_call(() -> repr(permute!(open_value(items), open_value(places)))), repr(items)]
+        return join(parts, "|")
+    end
     function describe_common(first::A, second::B)::String where {A, B}
         return string(isdisjoint(first, second), isdisjoint(second, first), isdisjoint(open_value(first), open_value(second)))
     end
@@ -70,6 +78,8 @@ const WHOLE_TYPES = ["Int", "Int32", "Int16", "Int8", "UInt64", "UInt32", "UInt1
 const OTHER_TYPES = ["Float64", "Float32", "Char", "String", "Symbol", "Nothing", "Any", "Integer", "Number", "Union{Int,Nothing}", "Vector{Int}", "Vector", "AbstractVector{Int}", "Tuple{Int,Int}", "Tuple", "Pixel", "Shape", "Ptr{Int}",
                      "Ptr{Cvoid}", "typeof(open_value)", "Function", "Set{Int}", "3", "nothing", "\"Int\""]
 const SHIFTED = ["[1, 2, 3, 4, 5]", "Int[]", "[\"a\"]", "Any[1, \"b\", nothing]", "2:9", "3:2", "10:-3:1", "view([1, 2, 3, 4], 2:4)", "[1.5, 2.5]"]
+const MOVES = ["[1, 2, 3, 4], [4, 1, 3, 2]", "[1, 2, 3], [1, 1, 1]", "[1, 2, 3], [2]", "[1, 2, 3], [2, 1]", "[1, 2, 3], [1, 2, 4]", "[1, 2, 3], [0, 1, 2]", "[1, 2], [2, 1, 1]", "[1, 2, 3], Int[]", "Int[], Int[]", "Int[], [1]", "[7], [1]",
+               "Any[1, \"b\", nothing], [3, 1, 2]", "[\"a\", \"b\", \"c\"], 3:-1:1", "view([1, 2, 3, 4], 2:4), [3, 1, 2]"]
 
 "A list, a tuple, a range or a set. The numbers are small, so many of them stand in two collections. A list with 70 and more items becomes a set in both systems."
 function draw_collection(random)
@@ -92,9 +102,10 @@ const OTHER_COLLECTIONS = [("\"ab€\"", "['a', '€']"), ("\"ab€\"", "\"cd\""
               ["return string(isprimitivetype($type), isprimitivetype(open_value($type)))" for type in [WHOLE_TYPES; OTHER_TYPES]]]
     collections = ["return describe_common($(draw_collection(random)), $(draw_collection(random)))" for _ in 1:24]
     append!(collections, ["return describe_common($first, $second)" for (first, second) in OTHER_COLLECTIONS])
+    append!(collections, ["return describe_moves($values)" for values in MOVES])
     # Three programs, because one with all of them needs more memory than a test file can have.
     @testset "program $number" for (number, bodies) in enumerate((numbers, others, collections))
-        @test compare_bodies(CALL_LIBRARY, NUMBER_FUNCTIONS, bodies) == []
+        @test compare_bodies("$CALL_LIBRARY\n$MOVE_LIBRARY", NUMBER_FUNCTIONS, bodies) == []
         GC.gc()
     end
 end

@@ -630,7 +630,9 @@ end
 # The names of C mean the types of the language, and `Cvoid` behind an address is `Nothing`.
 function test_printer_writes_the_types_of_the_language_for_the_names_of_c()
     return print_text("function f(x::Cint, y::Ptr{Cvoid})\n return Cdouble(x) + g(Ptr{Csize_t}(y), Clong[], typeof(x) === Cint)\nend") ==
-           "function f(x::Int32, y::Ptr{Nothing})\n    return Float64(x) + g(Ptr{UInt64}(y), Int[], typeof(x) === Int32)\nend\n"
+           "function f(x::Int32, y::Ptr{Nothing})\n    return Float64(x) + g(Ptr{UInt64}(y), Int[], typeof(x) === Int32)\nend\n" &&
+           print_text("function Base.hash(box::Box, seed::UInt)::UInt\n return hash(box.size, seed)\nend") ==
+           "function Base.hash(box::Box, seed::UInt64)::UInt64\n    return hash(box.size, seed)\nend\n"
 end
 
 # `@noinline` stands in the line of its `function`.

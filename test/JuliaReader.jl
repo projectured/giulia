@@ -22,9 +22,9 @@ join_parts(parts...) = string("(", join(parts, ' '), ")")
 is_line(value) = value isa LineNumberNode
 get_parts(block) = filter(!is_line, block.args)
 
-# The names of the types of C, and the types that they mean in the language.
+# The names of the types of C and `UInt`, and the types that they mean in the language.
 const C_TYPES = Dict(name => (type = getfield(Base, name); type === Int ? "Int" : string(type))
-                     for name in (:Cint, :Cuint, :Cshort, :Cushort, :Clong, :Culong, :Clonglong, :Culonglong, :Cchar, :Cuchar, :Csize_t, :Cssize_t, :Cfloat, :Cdouble))
+                     for name in (:Cint, :Cuint, :Cshort, :Cushort, :Clong, :Culong, :Clonglong, :Culonglong, :Cchar, :Cuchar, :Csize_t, :Cssize_t, :Cfloat, :Cdouble, :UInt))
 
 "The definitions of a text, or `nothing` when the text holds anything else."
 function describe_definitions(text::String; has_values = false, has_run_braces = false)

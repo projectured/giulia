@@ -1236,11 +1236,17 @@ function run_address_places(text::String)
     return join_texts(parts, ",")
 end
 
-# The names of the types of C, each with the type that it means.
+# `UInt` is another name of `UInt64`, also as the type of an argument.
+function take_unsigned(number::UInt)::Int
+    return Int(number) + 1
+end
+
+# The names of the types of C and `UInt`, each with the type that it means.
 function run_c_types(text::String)
     names = [typeof(Cint(1)) === Int32, typeof(Cuint(1)) === UInt32, typeof(Cshort(1)) === Int16, typeof(Cushort(1)) === UInt16, typeof(Clong(1)) === Int,
              typeof(Culong(1)) === UInt64, typeof(Clonglong(1)) === Int, typeof(Culonglong(1)) === UInt64, typeof(Cchar(1)) === Int8, typeof(Cuchar(1)) === UInt8,
-             typeof(Csize_t(1)) === UInt64, typeof(Cssize_t(1)) === Int, typeof(Cfloat(1)) === Float32, typeof(Cdouble(1)) === Float64]
+             typeof(Csize_t(1)) === UInt64, typeof(Cssize_t(1)) === Int, typeof(Cfloat(1)) === Float32, typeof(Cdouble(1)) === Float64,
+             typeof(UInt(1)) === UInt64, UInt === UInt64, UInt[1, 2] isa Vector{UInt64}, take_unsigned(0x0000000000000003) === 4]
     return describe_flags(names)
 end
 
