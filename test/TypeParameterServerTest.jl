@@ -723,9 +723,10 @@ end
                 return "other"
             end
             function fill(value::T, count::Int) where {T}
-                if count > 3
-                    other = T(value)
-                    return 0
+                if count > 4
+                    return length(T(value))
+                elseif count > 3
+                    return length(string(T))
                 elseif count > 2
                     items = T[]
                     push!(items, value)
@@ -759,9 +760,12 @@ end
             function test_parts()
                 return use_fill("a", 4) == 4
             end
+            function test_made()
+                return use_fill("abc", 5) == 3
+            end
             """)
         stop = "\"reason\": \"the type T in a call that selects its method in the run"
-        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 4, \"problems\": [{\"test\": \"test_parts()\", \"outcome\": \"stopped\", $stop")
+        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 5, \"problems\": [{\"test\": \"test_parts()\", \"outcome\": \"stopped\", $stop")
         # The slot of the code is in no text for the person, and the place of the stop is that of the definition.
         answer = ask("explain", "test_parts()")
         @test contains(answer, "\"call\": \"fill(\\\"a\\\", 4)\", \"expression\": \"T\", \"callers\": [{\"call\": \"use_fill(\\\"a\\\", 4)\", \"expression\": \"fill(value, count)\"}")
@@ -769,7 +773,7 @@ end
         answer = ask("set"; input = "function describe(values::Vector{Int})\n    return \"numbers\"\nend")
         @test contains(answer, "{\"test\": \"test_array()\", \"outcome\": \"failed\"")
         answer = ask("delete", "describe(Vector{Int})")
-        @test contains(answer, "\"passed\": 4")
+        @test contains(answer, "\"passed\": 5")
         answer = ask("set"; input = "function describe(values::Vector{T}) where {T}\n    return \"list\"\nend")
         @test contains(answer, "{\"test\": \"test_array()\", \"outcome\": \"failed\"")
         answer = ask("delete", "describe(Vector)")
@@ -778,7 +782,7 @@ end
         answer = ask("set"; input = "function use_boxes(value)\n    return count_boxes(value)\nend")
         @test contains(answer, "for a call that selects in the run: count_boxes(Vector) calls itself and has no written result type")
         answer = ask("set"; input = "function count_boxes(boxes::Vector{T})::Int where {T}\n    return count_boxes(boxes[1]) + 1\nend\nfunction test_boxes()\n    return use_boxes([[1]]) == 2\nend")
-        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 4, ")
+        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 5, ")
     end
 end
 

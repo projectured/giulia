@@ -1,0 +1,157 @@
+# New code in a program that runs
+
+> **Kind:** design · **For:** user, developer · **Status:** current · **Stands on:** [parser.md](parser.md), [questions.md](../compiler/questions.md), [instance.md](../runtime/instance.md), [executable.md](../runtime/executable.md)
+
+A program can run code that it gets while it runs, such as a formula in a document. `parse_code` makes a [`Code`](parser.md#what-a-code-is) of a text, and `run_code` runs it with some values of the program:
+
+```julia
+code = parse_code("principal * rate / 12")
+run_code(code, (; principal = 1000.0, rate = 0.06))        # 5.0
+```
+
+The compiler of Giulia is a part of such a program. It makes machine code in the process of the program, so the new code calls the functions of the program and uses its values without a copy.
+This document says what `run_code` does, how a program gets it, and how it works.
+
+## What run_code does
+
+| Call | Use it when |
+| --- | --- |
+| `run_code(code, (; principal, rate))` | the program knows the names |
+| `run_code(code, [:principal, :rate], Any[1000.0, 0.06])` | only the run knows the names |
+| `run_code(code)` | the code needs no value |
+
+- **The code means what it means in the program itself.**
+- **The value of the code:** a block and a `let` have the value of their last statement, an `if` that of its branch, an assignment that of its right side, and a loop has `nothing`. A call that gives no value, such as `println(1)`, has the value `nothing` too.
+- **A given value wins over a name of the program and of the language.** With `pi = 3`, the code `pi * 2` gives 6. This is a rule of `run_code` only: in the text
+  of a program, `println` always means the function of the language. A program can use it to catch what new code prints:
+
+  ```julia
+  lines = String[]
+  run_code(parse_code("println(\"from the work\")\n40 + 2"), (; println = line -> push!(lines, line)))    # 42, and lines is ["from the work"]
+  ```
+
+  Finished code that the new code calls still prints as before. Each other name means what it means in the program: its functions, its structs and its constants. A program can give more values than the code names.
+- **The code is one of `parse_code`,** or the program makes a `Code` of the same form. For another form, such as a tree of `parse_written_code`, call
+  [`convert_julia_code`](parser.md#from-the-form-of-julia-to-the-code-of-the-language) first: `run_code(convert_julia_code(tree), names)`.
+- **The compiler checks all of the code before a part of it runs.** So an error in the last line leaves nothing half done.
+- **A variable of the code belongs to this one call.** The next `run_code` does not see it.
+- **A function is a value too.** The code can get a closure, call it, and give one back. The program and later code can call it at any time:
+
+  ```julia
+  damp = run_code(parse_code("x -> x * sqrt(2 * x)"))
+  damp(0.5)                                                  # 0.5
+  run_code(parse_code("sum(damp, 1:3)"), (; damp))           # damp(1) + damp(2) + damp(3)
+  ```
+
+**A hook** keeps the program alive while the code runs. The program calls it about each 10 ms, in the middle of the code:
+
+```julia
+hook = () -> begin
+    draw_frame()
+    if is_escape_pressed()
+        throw(InterruptException())
+    end
+end
+run_code(code, (; rate); hook)
+```
+
+- **An exception of the hook stops the code,** also a loop without an end, and `run_code` throws it. Each `finally` of the code runs before. During a `finally` and inside `disable_sigint`, the program does not call the hook.
+- **This also holds inside a finished function** that the code calls, inside a task that the code starts, and while the compiler works.
+- **A call of a C function** comes to its end first, and so does LLVM in the compiler. While the task of the code waits, as in `sleep(1.0)`, the program does not call the hook, and its other tasks run.
+- **A hook must be short.** It must not wait, change what the code reads, or run new code while the compiler works. For the last case, `run_code` throws an exception.
+
+**The exceptions** leave the program in work:
+
+| Exception | When |
+| --- | --- |
+| `UndefVarError` | the code names something that is no given value and has no definition in the program |
+| `CodeException` | each other error that the compiler finds, with its message. The line is always 1, because a `Code` has no lines. |
+| `ErrorException` | new code can not run in this program. The message has the reason, for example that [the store is not there](../runtime/executable.md#the-own-store-of-a-program). |
+| each other one | the code threw it |
+
+**The time** in a small program: 22 to 29 ms for the first code, 4 to 10 ms for each code after it, and 0.1 ms for a code that ran before with values of the same types.
+
+## How a program gets it
+
+One command brings the functions and all that they use into a branch:
+
+```
+giulia merge giulia-compiler main --only run_code parse_code showerror --with-used
+```
+
+`showerror` is in the list because no definition uses it: `run_code` works without it, but then an `UndefVarError` prints as `UndefVarError(:foo)`.
+
+- **The branch `giulia-compiler` has the whole compiler.** The server makes it as it makes [`giulia-parser`](parser.md#how-a-program-gets-it), from the files beside the program `giulia`. The file [parser/compiler-groups](../../../parser/compiler-groups) names them.
+  The first merge needs about 11 seconds. A definition that is in both branches is the same thing in both, so a program can take things from both.
+- **`giulia build` puts the compiler into the file** when the function of the executable reaches `run_code`. A small program then has about 5 MB, and its build needs about 14 seconds. An executable that does not call `run_code` gets nothing of it.
+- **The program needs the store that built it,** at the same place, and the library of LLVM. It reads the store only at new code, and it writes nothing into it.
+- **Only an executable of `giulia build` can run new code.** With `giulia test`, `giulia run` and `giulia evaluate`, `run_code` throws an exception that says so.
+- **The compiler in the program must be that of the server.** The branch has the constant `COMPILER_HASH`. When it is not that of the server, `giulia build` writes no file, and its message names the command that brings the compiler of this version:
+
+  ```
+  giulia merge giulia-compiler main --known --with-used
+  ```
+
+## The names of the compiler
+
+The language has no modules, so the names of the compiler are names of the program. So that they do not meet the names of the program, the server gives each of them a prefix when it makes one of the two branches:
+
+| In the files of the compiler | In the branch |
+| --- | --- |
+| `struct Node` | `CompilerNode` |
+| `function add_text!` | `compiler_add_text!` |
+| `const LIBC` | `COMPILER_LIBC` |
+
+Only the names that a program uses have none: `Code`, `CodeException`, `UndefVarError`, `parse_code`, `parse_written_code`, `convert_julia_code`, `write_code_text`, `run_code`, `open_own_store` and `COMPILER_HASH`. The list is `NAMES_FOR_PROGRAMS` in [ParserBranch.gl](../../../server/ParserBranch.gl).
+
+- The prefix goes to **each** name that the files define, because a program can define any name. A list of the names that meet today is not enough.
+- A field and a variable with the name of a definition get the prefix too. So the server needs no types to write the names, and each use still finds its own definition.
+- A name of the language keeps its form, also when a file adds a method to it, as in `function Base.show(…)`. A symbol such as `:memcpy` keeps its form too.
+- A name in a text of the source, as in `"add_waiting_code!()"`, gets no prefix. So the code writes `string(nameof(add_waiting_code!))` in this place.
+
+## How it works
+
+1. `run_code` writes the `Code` as a text ([CodeWriter.gl](../../../parser/CodeWriter.gl)), which puts its value into the first place of a list:
+
+   ```julia
+   given_values[1] = nothing
+   given_values[1] = (((principal) * (rate)) / (12))
+   ```
+
+2. The compiler reads this text as the code of a request, as `giulia evaluate` does. So there is one way into the compiler, and new code means what finished code means.
+   Each given value that the code names is a variable of the request, with the type that the value has now. A closure has its own type too, so the compiler knows what a call of it gives.
+   The list `given_values` holds itself in its first place and then these values, so the machine code gets all its variables from this one list.
+3. The program keeps the machine code under the text, the names and the types. The same code with other numbers compiles nothing.
+4. A function that the file does not have waits for its first call. Then the program takes its machine code from the store, or compiles it.
+   This also holds for a method that [the build left out](../runtime/executable.md#the-methods-in-the-file), because no value of the finished program could reach it. New code can make such a value, for example a range in a
+   program without ranges, and a finished `string(value)` then selects the `show` of a range.
+
+- **The compiler stays open in the process,** from the first new code to the end. It forgets the program that it read when the texts of its names and answers have more than 30 MB, which stands for about 50 MB of memory. The machine code stays.
+- **The numbers of functions and types** are those of the store that built the program. What the store did not have at the first new code gets a number of the process ([executable.md](../runtime/executable.md#the-own-store-of-a-program)).
+- **The type of a closure that new code made** has the text of this code in its name, and that of each closure that it uses. When the name has more than 2,000 bytes, the variable gets the type `Any`.
+- **The hook** gets its time at [a check of the code](../../design/architecture-decisions.md#59-a-thread-stops-at-a-check). After 10 ms, a thread asks for a check by a write into the word that each check reads, and it asks
+  again each millisecond until a check calls the hook. A signal would also end the wait of a C function. Without a hook, there is no such thread, and the code has no other cost.
+- **A form that Giulia does not have yet** throws a `MissingFormError`, as in [each executable](../../design/architecture-decisions.md#317-a-missing-form-is-an-exception-in-an-executable), so new code does not end the program. An example is a call that gives no value, when only the run finds
+  the function. Julia has no exception there, so a `catch` could hide a wrong result. For this reason, the program also writes the text to the error output.
+
+| File | What it does |
+| --- | --- |
+| [RunCode.gl](../../../parser/RunCode.gl) | `run_code`, the text with the given values, and the exceptions |
+| [NewCode.gl](../../../parser/NewCode.gl) | the compiler of the process, the numbers, and the way of the machine code into the process |
+| [CodeWriter.gl](../../../parser/CodeWriter.gl) | the text of a `Code` |
+| [OwnStore.gl](../../../server/OwnStore.gl) | the store that built the program |
+
+## Limits of today
+
+- `run_code` refuses a definition: a `function`, a `macro`, a `struct`, an `abstract type` and a `const`. A closure, such as `x -> x + 1`, is no definition, and a function in a `let` is a local one.
+- A `local` stands in a `let`, a loop, a `try` or a function, as in each [request](../runtime/instance.md), and not directly in the new code.
+- A variable of the code can have no type, as in `x::Int = 3`.
+- `y = println(x)` is an error, because the call gives no value.
+- When only the run finds the called function, as in `cell.compute(3)`, and it gives no value, the code throws a `MissingFormError`
+  ([decision 131](../../design/architecture-decisions.md#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)).
+- A keyword of a closure can not have the name of a given value that is also a name of the language, such as `length`: `run_code` throws a `CodeException`.
+- The code can call a function of [the library](../library/library.md) only when the store of the program has it.
+- Without a hook, only Ctrl-C stops new code that does not end.
+
+[RunCodeTest.jl](../../../test/RunCodeTest.jl) compares the values with those of stock Julia. It also checks the exceptions, an edit and a `collect` of the store beside the program, and the refusal of another compiler.
+[NewValueTest.jl](../../../test/NewValueTest.jl) gives values whose types only new code makes to finished code, which shows, compares and hashes them.

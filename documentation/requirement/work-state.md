@@ -184,6 +184,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 273 | a constructor with a default value does not take the place of the shorter one | |
 | 276 | the reader refuses `program. .. , slot` | |
 | 326 | a method of an operator such as `+` waits for another method of it that never fits, when that one has a type that is not in the language yet. With a plain name in place of the operator, it does not wait. | `OperatorBesideMissingType.jl` |
+| 395 | in code, so in `parse_code`, in a `quote` and in the parts of a macro call, a `begin` block takes `h(y) = y` and refuses `function h(y) … end`: `f(x) = begin; function h(y) return y end; return h(x) end`. A program takes both. It holds for the `begin` of a function with `=`, also of a local one and of one in the head of a `let`, and for a `begin` that stands alone in a `quote` block. For `y = begin` in a function, the message speaks about the call of a macro. A `begin` behind an `->` is right. | 8 forms at 7 places from "Giulia executable" |
 | 404 | in code for a macro, the call of a function before a later `local` with the same name is refused | a program from "Giulia adversarial" |
 
 **A message, a report or an order that is not right.** The program itself is right.

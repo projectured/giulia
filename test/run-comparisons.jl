@@ -19,6 +19,7 @@
 #              and in 50 functions with random methods for `Val`, a call selects the method of stock Julia, and the method gets the same value
 #              and in 50 functions with random methods for tuple types, a call with a tuple whose types only the run knows selects the method of stock Julia, with its types
 #              and 10 structs with a number as a part of their type have the values, the prints and the methods of stock Julia
+#              and 8 calls of each of 50 structs with random constructors, where only the run knows which type it calls, give the value or the exception of stock Julia
 #   keyword-lists 600 calls of 60 functions, also of functions and structs that are values, with random keywords and with `options...`, with keywords from lists whose names the compiler knows, also from `map`, and from lists whose names
 #              only the run knows, also from `NamedTuple{names}(values)`: each call has the result or the exception of stock Julia
 #   closures   900 comparisons of closures from 30 random methods with type parameters, alone and in structs and tuples: `===`, `isequal`, `hash`, `objectid`, the keys of a `Dict` and of a `Set`, and

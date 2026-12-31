@@ -257,6 +257,11 @@ function compute_description(program::Program, slot::Int)
     if is_open_struct(program, type)
         add_open_field_types!(program, type, slots, julia)
     end
+    constructors = "0"
+    if has_constructor_calls(program, type)
+        push!(slots, get_type_call_block(names, type))
+        constructors = combine_texts(["\$", make_number_text(length(slots) - 1)])
+    end
     if program.worker.needed != 0
         return ""
     end
@@ -267,9 +272,9 @@ function compute_description(program::Program, slot::Int)
         push!(julia_values, combine_texts(["i64 ", word]))
     end
     return write_code(program, slots, combine_texts(["; the description of ", get_text(names, type), "\n", DESCRIBED_TYPE, " = type ", llvm_type,
-        "\n@f\$0 = constant { i64, i64, i64, i64, ",
+        "\n@f\$0 = constant { i32, i32, i64, i64, i64, ",
         write_list_type(places), ", i64, ", write_list_type(supertypes), ", i64, i64, ", write_list_type(parts), ", ", join_texts(julia_types, ", "),
-        " } { i64 ", make_number_text(kind), ", ", write_size(DESCRIBED_TYPE), ", i64 ", make_number_text(calls_place | braces_place << 32), ", i64 ", make_number_text(length(places)), ", ", write_list(places),
+        " } { i32 ", make_number_text(kind), ", i32 ", constructors, ", ", write_size(DESCRIBED_TYPE), ", i64 ", make_number_text(calls_place | braces_place << 32), ", i64 ", make_number_text(length(places)), ", ", write_list(places),
         ", i64 ", make_number_text(length(supertypes)), ", ", write_list(supertypes), ", i64 ", make_number_text(identity), ", i64 ",
         make_number_text(div(length(parts), 2)), ", ", write_list(parts), ", ", join_texts(julia_values, ", "), " }, align 8\n"]))
 end

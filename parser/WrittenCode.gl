@@ -858,11 +858,27 @@ function make_task_code(maker::WrittenMaker, block::Node)::Any
     if is_word_at(get_code_text(maker), block.first, "begin")
         return make_body_code(maker, block)
     end
-    statement = block.children[1]
-    if statement.kind == NODE_RETURN && length(statement.children) == 1 && statement.first == statement.children[1].first
-        return make_code(maker, statement.children[1])
+    if has_unwritten_return(block)
+        return make_code(maker, block.children[1].children[1])
     end
-    return make_code(maker, statement)
+    return make_code(maker, block.children[1])
+end
+
+# The block of a closure or of a method in the form of Julia, whose tree has no `return` that the text does not have.
+function make_body_code(maker::WrittenMaker, block::Node)
+    if !has_unwritten_return(block)
+        return make_code(maker, block)
+    end
+    value = block.children[1].children[1]
+    if value.kind == NODE_BLOCK && !is_enclosed_assignment(value) && !has_mark(get_code_text(maker), value)
+        # The block of `x -> (y = x; y)` is the one in the parentheses. In `x -> @inbounds (y = x; y)`, it is the part of a call.
+        return make_code(maker, value)
+    end
+    return make_code("block", Any[make_code(maker, value)])
+end
+
+function make_condition_body(maker::WrittenMaker, condition::Any)
+    return make_code("block", Any[condition])
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- closures and statements

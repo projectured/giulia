@@ -398,19 +398,20 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     types = Int[]
-    has_error = type == 0 || is_named_type(node.children[1])
+    # The own check of a method does not know which type `T` is, and in the general code the run finds the constructor.
+    has_error = type == 0 || is_named_type(node.children[1]) && !is_run_type(checker, node.children[1].name)
     for value in list_call_values(node)
         push!(types, find_value_type!(checker, get_argument(value)))
         has_error = has_error || types[length(types)] == 0
     end
     if has_error
-        if type != 0 && !is_named_type(node.children[1]) && !is_closure_type(names, type) && !can_be_function(names, type)
+        if type != 0 && !is_named_type(node.children[1]) && !is_closure_type(names, type) && !can_be_function(names, type) && !holds_type_value(names, type)
             check_unknown_value_call!(checker, node)
         end
         return 0
     elseif is_closure_type(names, type)
         return find_closure_call_type!(checker, node, type, types)
-    elseif !can_be_function(names, type)
+    elseif !can_be_function(names, type) && !holds_type_value(names, type)
         return find_struct_call_type!(checker, node)
     end
     join_run_keywords!(checker, node)
