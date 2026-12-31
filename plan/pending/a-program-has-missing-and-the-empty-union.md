@@ -144,6 +144,17 @@ proposal is to leave it out until a program needs it.
     - The library keeps the numbers of `main`. The things of this branch have the numbers from 9001 on.
     - `[Union{}, Int]` is a `Vector{Type}` now, as in Julia.
     - 33 near files pass, with 6,927 checks. The kinds of random comparisons, the seed and the exact measures wait for the land of `simple-spellings`.
+  - **The third join holds this step (`joined-language-3-next`, 2026-12-31).** The seed is equal in two rounds, and `CloneTest` passes with 94 % of its limit. MatrixPlaceTest passes as a whole file after its repair, with 26 checks.
+  - [x] The load of the whole editor into an empty store, the join against its base 7d9b6f60e: no error and no blocked function on both sides. The join needs 2,150 G instructions (one run), and the base 2,184 and 2,186 G (two runs), so 1.6 % less.
+    The largest memory without the pages of files is 4,507 MB with the join and 4,407 MB with the base, 2.3 % more. Nine warnings about an open call of `vcat` are gone.
+    The program is a saved one of 2026-12-31 with 841 files. Two things in it needed a new form before the join took it, and each program that `main` saved needs the same:
+    - The join prints `Missing` first in a union, so `Union{Bool,Missing}` stands in the file as `Union{Missing,Bool}`. Eight files had such a union, and `load` refuses a file that it would print in another way.
+    - An own `vcat` is `Base.vcat` now. The program has a copy of the library in it, with `vcat` as a function of the program. Without the change, the 118 places with `vcat` were errors and blocked 29,168 functions.
+  - [x] The loops over a range with a known type cost the same before and after the change of the library in caa14a02a (saved libraries of 5f8423e34 and caa14a02a, one `giulia`, three runs for each kind): 8,954 million instructions for `1:count`,
+    9,953 for `1:3:count` and 8,752 for `OneTo(count)`, with less than 0.001 % between the two libraries.
+  - [ ] The records of the exact measures. On 4f694f170, 38 rows are worse than their records by more than their step, and two are better. Three rows of them are more than 2 % worse than the record of the base:
+    `DictionaryCopies` with 14.0 % (fault 489, by chance), the largest memory of the compiler as a file with 3.1 %, and one of the two rows for an edit of an older program with 3.9 %. This last measure has two values, about 157 and 163 million
+    instructions: on 8c1c1d833 the row with 20 edits had the larger one, and on 4f694f170 the row with 1 edit. The records wait for the word of the owner, because many rows are more than 2 % worse than `main` with the two lands before.
 
 ## 7. What the question for the land names
 
