@@ -10,17 +10,11 @@ const END_CALLS = ["$name($list, $count)" for name in ("first", "last") for list
 const FLAG_BODIES = ["flags = falses(3)\nflags[2] = true\npush!(flags, true)\nflags[1] = 1\nreturn string(flags, findfirst(flags), count(flags), !flags[1])", "flags = falses(3)\nflags[4] = true\nreturn string(flags)",
                      "flags = trues(3)\nfill!(flags, false)\nother = copy(flags)\nother[1] = true\nreturn string(flags, other, flags == other, flags === flags)"]
 
-@testset "the flags, and the first and the last items" begin
-    calls = [FLAG_CALLS; END_CALLS; ["invperm($places)" for places in ("[2, 3, 1]", "Int[]", "[1, 1]", "[0, 1]", "3:-1:1")]]
-    @test compare_bodies(FLAG_LIBRARY, "", [write_body.(calls); FLAG_BODIES]) == []
-end
-
-@testset "the keys that stand in only one of two sets" begin
-    calls = ["sort(collect(symdiff(Set($first), $second)))" for first in ("[1, 2, 3]", "Int[]") for second in ("Set([3, 4])", "[3, 4, 4, 1]", "Set(Int[])", "2:5")]
-    @test compare_bodies(FLAG_LIBRARY, "", write_body.(calls)) == []
-end
-
-@testset "a number and a list with one item have a value without a place" begin
-    calls = ["5[]", "2.5[]", "[7][]", "[7, 8][]", ("open_value($value)[]" for value in ("5", "2.5", "true", "UInt8(3)", "[7]", "[7, 8]", "Ref(1)"))...]
-    @test compare_bodies(FLAG_LIBRARY, "function open_value(value)::Any\n    return value\nend\n", write_body.(calls)) == []
+@testset "the flags, the first and the last items, the keys of only one of two sets, and a value without a place" begin
+    # One program has all the calls, because each program compiles the library.
+    places = ["invperm($places)" for places in ("[2, 3, 1]", "Int[]", "[1, 1]", "[0, 1]", "3:-1:1")]
+    keys = ["sort(collect(symdiff(Set($first), $second)))" for first in ("[1, 2, 3]", "Int[]") for second in ("Set([3, 4])", "[3, 4, 4, 1]", "Set(Int[])", "2:5")]
+    values = ["5[]", "2.5[]", "[7][]", "[7, 8][]", ("open_value($value)[]" for value in ("5", "2.5", "true", "UInt8(3)", "[7]", "[7, 8]", "Ref(1)"))...]
+    bodies = [write_body.([FLAG_CALLS; END_CALLS; places; keys; values]); FLAG_BODIES]
+    @test compare_bodies(FLAG_LIBRARY, "function open_value(value)::Any\n    return value\nend\n", bodies) == []
 end

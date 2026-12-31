@@ -463,7 +463,9 @@ end
 function find_dotted_places₅₅₄₁₀(matrix::A, flags::F, index::X,
                                  dimension::Int)::Vector{Int} where {A, F<:AbstractVector{Bool}, X}
     if length(flags) != size(matrix, dimension)
-        throw(BoundsError(matrix, index))
+        throw(BoundsError(matrix,
+                          map(part -> part isa AbstractVector{Bool} ? LogicalIndex(part) : part,
+                              index)))
     end
     return Int[place for place in 1:length(flags) if flags[place]]
 end
