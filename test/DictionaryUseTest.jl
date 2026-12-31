@@ -528,6 +528,37 @@ const USES = [
         push!(set, ("a", 14))
         return string(length(set), ("a", 14) in set, hide(("a", 14)) in set)
         """,
+    # Each closure belongs to one call, so a constructor needs a written result type to take it.
+    "a constructor with closures" => """
+        step = 10
+        add = x -> x + step
+        open = Dict{String,Any}("a" => (x -> x + step))
+        plain = Dict("a" => (x -> x + step))
+        two = Dict("a" => add, "b" => add)
+        three = Dict{String,Any}("a" => add, "b" => 2, "c" => (x -> x * step))
+        functions = Dict{String,Function}("a" => (x -> x - step), "b" => length)
+        return string(open["a"](1), plain["a"](2), two["b"](3), three["c"](4), three["b"], functions["a"](5), functions["b"]("abc"), length(plain), length(three))
+        """,
+    "a constructor with a list of closures" => """
+        step = 10
+        pairs = Dict(["a" => (x -> x + step)])
+        tuples = Dict([("a", x -> x * step)])
+        open = Dict{String,Any}(["a" => (x -> x - step)])
+        return string(pairs["a"](1), tuples["a"](2), open["a"](3))
+        """,
+    "an IdDict with closures" => """
+        step = 10
+        open = IdDict{Any,Any}(:a => (x -> x + step))
+        plain = IdDict(:a => (x -> x * step))
+        return string(open[:a](1), plain[:a](2))
+        """,
+    "a dictionary with a closure that changes its variable" => """
+        count = 0
+        steps = Dict{String,Any}("a" => (() -> (count = count + 3; count)))
+        steps["a"]()
+        steps["a"]()
+        return string(count, steps["a"]())
+        """,
 ]
 
 const USE_TYPES = """
