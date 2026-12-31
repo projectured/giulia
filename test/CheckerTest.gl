@@ -4498,6 +4498,26 @@ function test_checker_finds_that_the_name_of_a_condition_is_no_struct()
                   [SlotError("Box", 2, "there is no type Gone"), make_blocked_slot("maintains(Box)", "Box")])]) == ""
 end
 
+# A primitive type has no constructor, no field and no condition, and no type stands below it.
+function test_checker_finds_the_errors_of_a_primitive_type()
+    kind = "primitive type Kind 16 end\n"
+    place = "primitive type Place{T} 64 end\n"
+    return find_first_wrong_case([
+        make_valid_case(combine_texts([kind, "function start(kind::Kind)\n return reinterpret(Kind, 0x0005) === kind\nend"])),
+        make_valid_case(combine_texts([place, "function start(number::Int)\n return reinterpret(Place{Int}, number) === reinterpret(Place{Int}, 1.5)\nend"])),
+        make_error_case(combine_texts([kind, "function start()\n return Kind(5)\nend"]), "start()", 2,
+                        "Kind has no method; `reinterpret(Kind, number)` makes a value of this primitive type"),
+        make_error_case(combine_texts([kind, "function start()\n return reinterpret(Kind, 5)\nend"]), "start()", 2,
+                        "`reinterpret` needs a number with the size of Kind, the value gives Int"),
+        make_error_case(combine_texts([kind, "function start(kind::Kind)\n return reinterpret(UInt8, kind)\nend"]), "start(Kind)", 2,
+                        "`reinterpret` needs a number with the size of UInt8, kind gives Kind"),
+        make_error_case(combine_texts([kind, "function start(kind::Kind)\n return kind.bits\nend"]), "start(Kind)", 2, "Kind has no field bits"),
+        make_error_case(combine_texts([kind, "function Kind(size::Int)\n return new(size)\nend"]), "Kind(Int)", 2, "`new` makes a value only in a method of a struct"),
+        make_error_case(combine_texts([kind, "struct Low <: Kind\n size::Int\nend"]), "Low", 1, "Kind is a primitive type, so it can not be a supertype"),
+        make_error_case(combine_texts([kind, "maintains(Kind, kind -> true)"]), "maintains(Kind)", 1, "a `maintains` names a struct, Kind is a primitive type"),
+        make_error_case(combine_texts([place, "maintains(Place, place -> true)"]), "maintains(Place)", 1, "a `maintains` names a struct, Place is a primitive type")]) == ""
+end
+
 function make_items_box_text()::String
     return "struct Box{T}\n items::Vector{T}\n size::Int\nend\n"
 end

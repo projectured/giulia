@@ -5698,7 +5698,10 @@ function find_reinterpret_type!(checker::FunctionChecker, node::Node)
     if target.kind == NODE_NAME
         bits = find_primitive_bits(checker.program, target.name)
     end
-    if bits != 0
+    if bits != 0 && is_run_type(checker, target.name)
+        add_check_error!(checker, target, combine_texts(["`reinterpret` into ", show_unknown_types(get_text(names, target.name)), " in a call that selects its method in the run", NOT_IN_RUN_YET]))
+        bits = 0
+    elseif bits != 0
         target.type = NAME_DATA_TYPE
         type = find_type!(checker, target.name, target)
     else
@@ -6213,6 +6216,8 @@ function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
         else
             add_check_error!(checker, node, combine_texts([name, " is a name for ", get_text(checker.program.names, meaning), ", which a call can not have; write the type itself here"]))
         end
+    elseif length(methods) == 0 && is_primitive_type(ask_tree(checker.program, get_type_name(checker.program.names, node.name)))
+        add_check_error!(checker, node, combine_texts([name, " has no method; `reinterpret(", name, ", number)` makes a value of this primitive type"]))
     elseif length(methods) == 0 && is_thing_number(name) && has_thing(checker.program, node.name) && !is_constant(checker.program, node.name)
         add_check_error!(checker, node, combine_texts([name, " has no method"]))
     elseif length(methods) == 0
