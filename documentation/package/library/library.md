@@ -673,7 +673,9 @@ end
 - **`text[end:-1:1]` and `(1, "a", 2.5)[2:end]`** read each place of the range. The tuple with these parts has the type `Tuple`, because only the run knows how many parts it has.
 - **A loop over `first:last` with two values of the type `Int` makes no range,** and so does a loop over `eachindex` of an array. A loop over a range in a variable calls `iterate`.
 - **`first:last` takes each type of whole numbers,** also `Bool`: `c in UInt8('A'):UInt8('Z')` tests a byte, and `UInt32(2):UInt32(5)` is a `UnitRange{UInt32}`. Two numbers of different types first get the type that their sum has, so `UInt32(2):5` is a
-  `UnitRange{Int}`. A number that does not fit into this type throws an `InexactError`, as in `-1:UInt64(1)`.
+  `UnitRange{Int}`. A number that does not fit into this type throws an `InexactError`, as in `Int8(-1):UInt64(1)`.
+- **An `Int` and a `UInt64` make no range.** The items are of the type `UInt64` in Julia, so write `UInt64(1):last` or `1:Int(last)`. This way each item of `1:count` is an `Int`, also when only the run knows the type of `count`, and the code of
+  such a loop is fast.
 - **The length of such a range and its places are of the type `Int`.** Julia gives the length of a range of `UInt64` as a `UInt64`. `sort`, `unique`, `reverse` and `view` give an array with the same items, where Julia gives a range.
 - **`items[range]` and `text[range]`** take a range of each of these types but `Bool`, as in `bytes[UInt32(2):UInt32(5)]`.
 - **`eachindex(text)`** gives the places where the characters of the text start, for a loop, `collect`, `length`, `first` and `last`.
