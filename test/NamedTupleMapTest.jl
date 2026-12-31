@@ -137,9 +137,9 @@ const MAP_CALLS = [
     "map(call -> call(), (selection = () -> 1, mouse_target = () -> \"a\"))", "map(x -> x + 1, map(x -> 2 * x, (a = 1, b = 2)))", "map(x -> x + 1, (1, 2))", "list_parts()", "map(x -> x === nothing, (a = nothing, b = 1))",
     "(; map(x -> x + 1, (a = 1, b = 2))..., b = 5)", "map(x -> x + 1, (a = 1, b = 2)).b", "read_part(map(x -> Any[x], (a = 1, b = 2)), :b)", "make_path_cells(\"input\", true).selection isa Cell", "map(first -> first, (first = 1, map = 2))",
     "map((x, step = 10) -> x + step, (a = 1, b = 2))", "map(hide((x, step = x) -> x + step), (a = 1, b = 2))"]
-const OPEN_MAP_CALLS = ["map_open($change, $size)" for change in ["x -> x", "string", "Adder(3)", "x -> (x, 1)", "x -> nothing"] for size in ["(a = 1, b = 2)", "hide((b = 2.5, a = 1))", "(;)", "(x = 7,)", "(a = 1, b = 2, c = 3, d = 4, e = 5)"]]
+const OPEN_MAP_CALLS = ["map_open($change, $size)" for change in ["x -> x", "x -> string(x)", "Adder(3)", "x -> (x, 1)", "x -> nothing"] for size in ["(a = 1, b = 2)", "hide((b = 2.5, a = 1))", "(;)", "(x = 7,)", "(a = 1, b = 2, c = 3, d = 4, e = 5)"]]
 append!(OPEN_MAP_CALLS, ["map_open(get_size, (b = Box(1), a = Box(2)))", "map_open_with((a = 1, b = \"b\", c = nothing), 2)", "map_open_with((;), 2)", "map_open(x -> x + 1, map_open(x -> 2 * x, (a = 1, b = 2)))",
-                         "map_open(part -> map_open(string, part), (a = (b = 1,), c = (d = 2, e = 3)))", "map_open(x -> x, (a = 1, b = 2)).b", "map_open_until((a = 1, b = 2, c = 3), 1)", "map_open_until((a = 1, b = 2, c = 3), 5)"])
+                         "map_open(part -> map_open(x -> string(x), part), (a = (b = 1,), c = (d = 2, e = 3)))", "map_open(x -> x, (a = 1, b = 2)).b", "map_open_until((a = 1, b = 2, c = 3), 1)", "map_open_until((a = 1, b = 2, c = 3), 5)"])
 const PART_CALLS = [
     "(a = 1, b = 2.5)[:a]", "(a = 1, b = 2.5)[:b]", "read_part((a = 1, b = 2.5), :b)", "read_part((a = 1, b = 2), :b) + 1", "read_part((a = 1, b = 2.5), 1)", "read_part((a = 1, b = 2.5), hide(:b))", "read_part(hide((a = 1, b = 2.5)), :a)",
     "read_open_part((a = 1, b = \"b\"), :b)", "hide((a = 1, b = 2.5))[:b]", "add_parts((b = 1, a = 2))", "add_parts(hide((b = 1, a = 2.5)))", "(a = (b = 1,),)[:a][:b]"]

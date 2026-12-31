@@ -12,8 +12,8 @@ const LOW_BITS = """
     struct Grade
         height::Int
     end
-    function Base.rem(number::Int, ::Type{Level})::Level
-        return Level(number)
+    function Base.rem(number::Int, level::Level)::Level
+        return Level(number * level.height)
     end
     function open_value(value)::Any
         return value
@@ -45,7 +45,7 @@ const LOW_BITS = """
     """
 
 const WHOLE_TYPES = ["Int", "Int32", "Int16", "Int8", "UInt64", "UInt32", "UInt16", "UInt8", "Bool"]
-const CHARACTERS = ["'a'", "'\\0'", "'é'", "'€'", "'\\U1f600'"]
+const CHARACTERS = ["'a'", "Char(0)", "'é'", "'€'", "'\\U1f600'"]
 
 "A number of a type: one at the ends of its range, a small one, or each one."
 function draw_number(random, type)
@@ -67,7 +67,7 @@ end
     refused = [["return try_call(() -> open_value($value) % open_value($type))" for value in ["1.5", "2.0f0", "NaN", "nothing", "\"a\"", "[1]", ":a", "Level(1)"] for type in ["UInt8", "Bool", "Int"]];
                ["return try_call(() -> open_value($value) % open_value($type))" for value in ["1", "'a'", "true"] for type in ["Float64", "Float32", "Char", "String", "Number", "Any", "Shape", "Grade", "Vector{Int}"]];
                ["return try_call(() -> \"\\xff\"[1] % $type)" for type in WHOLE_TYPES]; "return try_call(() -> open_value(\"\\xff\"[1]) % UInt8)"]
-    others = ["return string(5 % Level, open_value(5) % Level, open_value(5) % open_value(Level))", "return sum_bits([300, -1, typemin(Int), 77])", "return sum_bits(UInt32[4000000000, 1])",
+    others = ["return string(5 % Level(2), open_value(5) % Level(2), open_value(5) % open_value(Level(2)))", "return sum_bits([300, -1, typemin(Int), 77])", "return sum_bits(UInt32[4000000000, 1])",
               "return sum_bits(['a', '€'])", "return string((300 % UInt8) + 1, 7 % 4, open_value(7) % open_value(4), 7.5 % 2)"]
     @testset "program $number" for (number, bodies) in enumerate((known, [characters; refused; others]))
         @test compare_bodies(CALL_LIBRARY, LOW_BITS, bodies) == []
