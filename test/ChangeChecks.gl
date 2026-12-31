@@ -564,25 +564,27 @@ function check_hook_of_edit()
     return calls.count == count && check_text(draw_picture(), MANY_PICTURE)
 end
 
-# A function that waits for its first call can not get its machine code in a hook, and the edit goes on.
+# A hook calls two functions for the first time. The first part of an edit works on the texts, so the function gets its machine code there. In the second part, the process makes the machine code of the new
+# version, and the call throws an exception. The edit goes on, and a later call is right.
 function check_first_call_in_hook()
     cells = Cell[]
-    check_text(run_text("push!(cells, Cell(() -> describe_hidden(2))); length(cells)", cells, 0), "1")
+    check_text(run_text("push!(cells, Cell(() -> describe_hidden(2))); push!(cells, Cell(() -> measure_hidden(3).fifth)); length(cells)", cells, 0), "2")
     calls = HookCalls(0, 0, false, 0, String[])
-    edit = edit_program(MANY_FUNCTIONS; hook = () -> note_first_call(calls, cells[1]))
-    if calls.count == 0
-        return check_text("no hook ran", "")
+    edit = edit_program(MANY_FUNCTIONS; hook = () -> note_first_calls(calls, cells))
+    if calls.count != 2
+        return check_text(string("the hook made ", calls.count, " first calls"), "")
     end
-    check_parts(calls.messages[1], ["the function describe_hidden(Int) needs its machine code while the compiler works"])
+    check_text(calls.messages[1], "Hidden(2)")
+    check_parts(calls.messages[2], ["the function measure_hidden(Int) needs its machine code while the compiler works"])
     change_and_check(edit.version)
-    check_text(call_cell(cells[1]), "Hidden(2)")
+    check_text(call_cell(cells[2]), "15")
     return check_text(draw_picture(), MANY_PICTURE)
 end
 
-@noinline function note_first_call(calls::HookCalls, cell::Cell)
-    calls.count = calls.count + 1
-    if calls.count == 1
-        push!(calls.messages, call_cell(cell))
+@noinline function note_first_calls(calls::HookCalls, cells::Vector{Cell})
+    if calls.count == 0 && !get_new_code().is_reading || calls.count == 1 && get_new_code().is_reading
+        calls.count = calls.count + 1
+        push!(calls.messages, call_cell(cells[calls.count]))
     end
     return
 end
