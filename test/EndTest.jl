@@ -52,6 +52,60 @@ const END_PROGRAM = """
         end)
         return nothing
     end
+    function fill_memory()
+        total = 0
+        for number in 1:20000
+            total = total + length([number, number + 1])
+        end
+        return total
+    end
+    # The exception must not free the values that the action made before it.
+    function print_after_catch(name::String)
+        names = [string(name, number) for number in 1:3]
+        try
+            error("in an action")
+        catch
+            fill_memory()
+        end
+        println(join(names, ","))
+    end
+    function exit_in_arena(depth::Int)::Int
+        if depth > 0
+            return exit_in_arena(depth - 1) + 1
+        end
+        return run_in_arena() do
+            words = ["a new text"]
+            if length(words) == 1
+                exit(length([words, words]) + 5)
+            end
+            return length(words)
+        end
+    end
+    # A task ends the run inside its arena, while the first task waits inside its own one. A third task still waits in its arena. It goes on when the action waits.
+    function end_in_arenas()
+        steps = String[]
+        last = @async run_in_arena() do
+            words = ["the last", "task"]
+            sleep(0.05)
+            fill_memory()
+            push!(words, "ended")
+            push!(steps, join(words, " "))
+        end
+        atexit(() -> begin
+            print_after_catch("action")
+            wait(last)
+            println(join(steps, ","))
+        end)
+        run_in_arena() do
+            words = ["first"]
+            @async run_in_arena() do
+                push!(words, "a new text")
+                run_in_arena(() -> exit_in_arena(3))
+            end
+            sleep(5)
+            println(length(words))
+        end
+    end
     function choose_end(kind::String)
         atexit(() -> println("first"))
         if kind == "order"
@@ -88,6 +142,11 @@ const END_PROGRAM = """
             @async exit(6)
             sleep(5)
             println("not here")
+        elseif kind == "exit in arenas"
+            end_in_arenas()
+        elseif kind == "exit deep in an arena"
+            atexit(() -> print_after_catch("deep"))
+            exit_in_arena(20)
         elseif kind == "named function"
             atexit(hide(print_end))
         elseif kind == "function that only throws"
@@ -145,7 +204,7 @@ const END_PROGRAM = """
     """
 
 const END_KINDS = ["order", "exception", "exit", "exit without a code", "exit of actions", "exit of one action", "error", "full stack", "action in an action", "values", "wait",
-                   "exit in a task", "named function", "function that only throws"]
+                   "exit in a task", "exit in arenas", "exit deep in an arena", "named function", "function that only throws"]
 
 "The exit code, the output and the error output of a command."
 function run_end(command)
@@ -162,13 +221,19 @@ end
             path, script = joinpath(folder, "ends"), joinpath(folder, "ends.jl")
             code, answer = send("build", "main", "end_run(Vector{String})", path)
             @test (code, code == 0 || answer) == (0, true)
-            write(script, END_PROGRAM, "exit(end_run(ARGS))\n")
+            write(script, "run_in_arena(call) = call()\n", END_PROGRAM, "exit(end_run(ARGS))\n")
             julia = `$(Base.julia_cmd()) --startup-file=no -O0 $script`
             cases = [[[kind, "0"] for kind in END_KINDS]; [["order", "7"]]; [["code", code] for code in ("0", "3", "255", "259", "-1")]]
             results = asyncmap(case -> (run_end(`$path $case`), run_end(`$julia $case`)), cases; ntasks = 2)
             @testset "`$(join(case, " "))`" for (case, (result, expected)) in zip(cases, results)
                 @test result[1:2] == expected[1:2]
                 @test isempty(result[3]) == isempty(expected[3])
+            end
+            # The search looks at each reference of each value, so it finds a value of an arena that ended.
+            @testset "$kind with $setting" for kind in ("exit in arenas", "exit deep in an arena"), setting in ("GIULIA_CHECK_MEMORY" => "1", "GIULIA_SEARCH_EACH" => "40")
+                expected = results[findfirst(==([kind, "0"]), cases)][2]
+                result = withenv(() -> run_end(`$path $([kind, "0"])`), "GIULIA_CHECK_MEMORY" => "1", setting)
+                @test result == (expected[1], expected[2], "")
             end
             get_errors(kind) = results[findfirst(==([kind, "0"]), cases)][1][3]
             @test get_errors("exception") == "there is no label a\n"

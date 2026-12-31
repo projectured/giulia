@@ -511,6 +511,10 @@ function find_setfield_type!(checker::FunctionChecker, node::Node)
             " gives ", get_text(names, found), "; `setfield!` changes no value into the type of the field"]))
         return 0
     end
+    if struct_type != 0 && field_type != 0
+        use = make_field_use(node)
+        check_atomic_use!(checker, node, use, true)
+    end
     if node.name == NAME_SETFIELD || found == 0
         return found
     elseif field_type != 0
@@ -711,7 +715,7 @@ function write_setfield!(writer::LlvmWriter, node::Node)
         end
         write_field_touch!(writer, use, object, 0)
         placed = write_converted!(writer, value, new_type, use.type)
-        add_line!(writer, ["store ", get_value_type(writer, use), " ", placed, ", ptr ", address, FIELD_KIND])
+        add_line!(writer, ["store ", get_value_type(writer, use), " ", write_kept!(writer, object, placed, use.type), ", ptr ", address, FIELD_KIND])
         note_write!(writer, struct_type, object, make_number_text(use.target))
         return value
     end

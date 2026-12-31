@@ -1366,7 +1366,7 @@ static char *compute_write(char **table, bool has_method, const Operand *array, 
     value = convert_value(table, array->part->count, value, types);
     if (!value) return NULL;
     place = check_place(table, array, place);
-    write_open_value(table, array->part->count, ((const Array *)array->value)->elements + place * get_element_size(table, array), value);
+    write_into_value(table, array->part->count, array->value, ((const Array *)array->value)->elements + place * get_element_size(table, array), value);
     note_array_write(table, array, place + 1);
     return array->value;
 }
@@ -1383,7 +1383,7 @@ static char *compute_push(char **table, bool has_method, const Operand *object, 
     Array *array = (Array *)object->value;
     int64_t size = get_element_size(table, object);
     if (array->count == array->room) grow_array(table, array, size);
-    write_open_value(table, object->part->count, array->elements + array->count * size, value);
+    write_into_value(table, object->part->count, object->value, array->elements + array->count * size, value);
     array->count++;
     note_array_write(table, object, array->count);
     return object->value;

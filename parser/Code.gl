@@ -209,8 +209,10 @@ function make_node_code(maker::M, node::Node)::Any where {M<:CodeMaker}
         return make_dotted_code(maker, node)
     elseif kind == NODE_MACRO_CALL
         return make_code("macrocall", add_codes!(Any[make_name_code(maker, node.name)], maker, node.children))
+    elseif is_atomic(node)
+        return make_atomic_code(maker, node)
     elseif kind == NODE_FIELD
-        return make_code(".", Any[make_code(maker, node.children[1]), make_symbol_code(maker, node.name)])
+        return make_field_code(maker, node.children[1], node.name)
     elseif kind == NODE_INDEX || kind == NODE_EMPTY_ARRAY
         return make_code("ref", make_codes(maker, node.children))
     elseif kind == NODE_LIST_RULE
@@ -263,6 +265,58 @@ function make_node_code(maker::M, node::Node)::Any where {M<:CodeMaker}
         return make_code(maker, node.children[1])
     end
     return make_code(get_simple_head(kind), make_codes(maker, node.children))
+end
+
+function make_field_code(maker::M, object::Node, name::Int) where {M<:CodeMaker}
+    return make_code(".", Any[make_code(maker, object), make_symbol_code(maker, name)])
+end
+
+# `@atomic` before the read, the write or the update of a field, or before a field of a struct, and `@atomicswap`. An update has its short form, also for `parse_code`, because only this form says that its read
+# and its write are one step.
+function make_atomic_code(maker::M, node::Node) where {M<:CodeMaker}
+    if node.kind == NODE_FIELD
+        code = make_field_code(maker, node.children[1], node.name)
+    elseif node.kind == NODE_TYPED_NAME
+        code = make_atomic_field_code(maker, node)
+    else
+        head = "="
+        value = node.children[2]
+        object = node.children[1].children[1]
+        if is_atomic_update(node)
+            head = combine_texts([get_text(maker.names, get_function_sign(value.name)), "="])
+            value = value.children[2]
+            if object.kind == NODE_KEPT
+                object = object.children[1]
+            end
+        end
+        code = make_code(head, Any[make_field_code(maker, object, node.children[1].name), make_code(maker, value)])
+    end
+    name = "@atomic"
+    place = node
+    if node.kind == NODE_ASSIGNMENT
+        place = node.children[1]
+        if is_atomic_swap(node)
+            name = "@atomicswap"
+        end
+    end
+    if place.kind == NODE_FIELD && has_written_order(maker, place.children[2])
+        return make_code("macrocall", Any[Symbol(name), make_symbol_code(maker, place.children[2].name), code])
+    end
+    return make_code("macrocall", Any[Symbol(name), code])
+end
+
+# Whether the code of an atomic use has its order. `parse_code` gives each order but the usual one.
+function has_written_order(maker::MeaningMaker, order::Node)
+    return get_text(maker.names, order.name) != FULL_ORDER
+end
+
+# `count::Int` behind an `@atomic`, or `count` alone, whose type `Any` is not in the text.
+function make_atomic_field_code(maker::M, field::Node)::Any where {M<:CodeMaker}
+    type = field.children[1]
+    if type.name == NAME_ANY && !is_word_at(get_code_text(maker), type.first, "Any")
+        return make_name_code(maker, field.name)
+    end
+    return make_typed_code(maker, field)
 end
 
 # A value that a short form uses two times and that runs one time. The first use has the number of the value and the value as its parts, and the second one has only the number.
@@ -451,6 +505,16 @@ function make_call_code(maker::M, node::Node) where {M<:CodeMaker}
         return make_matrix_code(maker, node)
     elseif node.name == NAME_ASYNC
         return make_code("macrocall", Any[Symbol("@async"), make_task_code(maker, node.children[1].children[3])])
+    elseif node.name == NAME_SET_TASK_THREAD
+        return make_task_thread_code(maker, node)
+    elseif node.name == NAME_SPAWN
+        # `Threads.@spawn value`, or with the pool before the value.
+        values = Any[make_spawn_name(maker, node)]
+        if length(node.children) == 2
+            push!(values, make_code(maker, node.children[2]))
+        end
+        push!(values, make_task_code(maker, node.children[1].children[3]))
+        return make_code("macrocall", values)
     elseif node.name == NAME_SCOPED_VALUE && length(node.children) == 1 && node.children[1].kind == NODE_TYPED_VALUE
         # `ScopedValue{Int}(0)` has its type at its value in the tree.
         typed = node.children[1]
@@ -583,6 +647,17 @@ function make_c_call_code(maker::M, node::Node) where {M<:CodeMaker}
     return make_code("call", add_codes!(values, maker, get_last_nodes(node.children, 4)))
 end
 
+# `ccall(:jl_set_task_tid, Cint, (Any, Cint), task, number)`, whose node has only the task and the number.
+function make_task_thread_code(maker::M, node::Node) where {M<:CodeMaker}
+    name = make_code("quote", Any[Symbol("jl_set_task_tid")])
+    values = Any[Symbol("ccall"), name, Symbol("Cint"), make_code("tuple", Any[Symbol("Any"), Symbol("Cint")])]
+    return make_code("call", add_codes!(values, maker, node.children))
+end
+
+function make_spawn_name(maker::MeaningMaker, node::Node)::Any
+    return make_member_code("Threads", "@spawn")
+end
+
 # Whether a block has one value whose `return` stands only in the tree: the value of `@async value`, of `x -> value` and of `f(x) = value`.
 function has_unwritten_return(block::Node)::Bool
     if length(block.children) != 1
@@ -592,9 +667,10 @@ function has_unwritten_return(block::Node)::Bool
     return statement.kind == NODE_RETURN && length(statement.children) == 1 && statement.first == statement.children[1].first
 end
 
-# The part of an `@async`: its value, its one statement, or its `begin` block. The function around it comes from the parser, so its `return` is no part of the code.
+# The part of an `@async` or of a `Threads.@spawn`: its value, its one statement, or its `begin` block. The function around it comes from the parser, so its `return` is no part of the code.
 function make_task_code(maker::M, block::Node)::Any where {M<:CodeMaker}
-    if is_word_at(get_code_text(maker), block.first, "begin")
+    # In `f(@async begin … end, b)`, the value is a tuple, and its first item is the `begin` block.
+    if is_word_at(get_code_text(maker), block.first, "begin") && (length(block.children) == 0 || block.children[1].first != block.first)
         return make_body_code(maker, block)
     elseif has_unwritten_return(block)
         return make_code(maker, block.children[1].children[1])

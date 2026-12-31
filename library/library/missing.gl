@@ -105,8 +105,3 @@ function Base.show(io::IO, items::SkipMissing{A})::Nothing where {A<:AbstractVec
     print(io, ")")
     return nothing
 end
-
-# A list from a rule with a `,` between two loops asks for the count, which only a loop over the items finds.
-function find_item_shape₅₅₃₆₉(items::SkipMissing{A})::Nothing where {A<:AbstractVector}
-    return nothing
-end

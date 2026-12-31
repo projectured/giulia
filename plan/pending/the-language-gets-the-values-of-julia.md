@@ -3229,18 +3229,18 @@ new type too, without a rule of its own. Only these parts know the difference:
 
 **The fourth join, `joined-language-4`.** It stands on `joined-language-3` and lands after it, with one save of the library and one seed. On 2026-12-31 at 08:00 the join takes what is green, and after that only repairs. The other parts wait for the next join.
 
-| part | commit | session | state on 2026-12-31, 07:10 |
+| part | commit | session | state on 2026-12-31, 08:00 |
 | --- | --- | --- | --- |
-| the third join | 353fb1390 (`joined-language-3-next`) | Giulia compatibility | merged with the first land of `main` (7102753d2); its last parts and its last seed still come |
+| the third join | 8c1c1d833 (`joined-language-3-next`) | Giulia compatibility | merged with its library and its seed; the save and the seed of this join replace them |
 | `joined-lists-in-a-store`: a store keeps `[a; b]`, because `vcat` has the name `Base.vcat` without a number | 2f83d7510 | Giulia text and number | merged; JoinedListTest is green here, and the places of a list have a test file of their own because of the memory |
 | `primitive-type` | 9a8d4d742 | Giulia values | merged |
 | `types-as-values-and-questions` | 85ec08cf0 | Giulia operation functions | merged, without the refusal of `Vector{typeof(a)}(undef, count)`, which the third join takes |
 | `versions-name-a-program-that-has-them` (fault 455) | d620c97fe | Giulia CI | merged |
 | `julia-forms` (fault 456, and the elements of `String[part for part in parts]`) | 62ebece8b | Giulia bootstrap | merged; fault 456 was repaired here already with fault 424 |
 | `version-number` | 9fd593912 | Giulia compatibility | merged and saved in the library here; green |
-| `zip-values`: `zip` as a value, `Iterators.product`, the literals `r"…"` and `s"…"`, `Dict` with pairs of different types | 757cbfbc7 | Giulia bootstrap | merged and saved in the library here; 19 near files and the comparisons `reader` and `printer` are green on its branch; `library`, GuideTest and PatternTest run |
+| `zip-values`: `zip` as a value, `Iterators.product`, the literals `r"…"` and `s"…"`, `Dict` with pairs of different types | dafd251ab | Giulia bootstrap | merged; its near files and the comparisons `reader` and `printer` are green on its branch, and the random collections of `library` too; SetLibraryTest stands in two files (d06ce4696) |
 | `iterators-for-the-parser`: ranges of each type of whole numbers, `reverse_iterator`, `truncate` of a buffer, the type of an item of `1:count` | d65910049, 5470f88cb and 37d41eb05 | Giulia update struct | merged and saved in the library here; green, with LibraryFunctionTest |
-| `questions-green-2`: `applicable`, `hasmethod` and `which` in the language, `which(f, Tuple{T...})`, faults 460, 462 and 467 | 43bbeb41c | Giulia operation functions | merged and saved in the library here; its 20 near files are green on its branch |
+| `questions-green-2`: `applicable`, `hasmethod` and `which` in the language, `which(f, Tuple{T...})`, faults 460, 462, 467 and 485 | 7a483ac20 | Giulia operation functions | merged and saved in the library here; its near files are green on its branch |
 | `iterator-size`: `IteratorSize` and `IteratorEltype` | 0440906b4 | Giulia update struct | merged; ten near files are green on its branch |
 | `read-a-character`: `read(io, Char)`, `peek(io, Char)` | f30a4d960 | Giulia text and number | merged and saved in the library here; green |
 | `random-number-of-a-type`: `rand(T)` | eb72f7bde | Giulia text and number | merged; `rand(random, T)`, `rand(T, n)` and the matrix forms go into the next join |

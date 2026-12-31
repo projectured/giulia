@@ -15,6 +15,10 @@
 # A `return` of an `if` or of a block needs no hidden variable: each path returns its own value, so the paths have the types that the results of a function can have. That of a `try` keeps one,
 # because the change of the value into the type of the result stands outside of the `try`.
 #
+# An `@atomicswap` gives the value from before, so its steps are the object, the new value, the read and the write: `old = @atomicswap item.size = count()` is
+#
+#     old = STEPS[O = item, N = count(), V = @atomic(O.size), @atomic O.size = N, V]
+#
 # A new node has the number of the node that it comes from, so an error, a stop and a line of a call find their place in the text.
 
 # Put a `NODE_STEPS` into each place of a value where a block, an `if`, a `try` or an assignment stands. `count` is how many hidden names the tree has. Return this number after the change.
@@ -181,6 +185,8 @@ function make_steps(names::TextTable, node::Node, number::Int)
             push!(steps, make_nothing(node))
         end
         return make_place_node(node, NODE_STEPS, 0, steps)
+    elseif is_atomic_swap(node)
+        return make_swap_steps(names, node, number)
     elseif node.kind == NODE_ASSIGNMENT
         return make_assignment_steps(names, node, number)
     end
@@ -415,6 +421,32 @@ function is_plain_statement(node::Node)
            node.kind == NODE_CLOSURE && node.name != 0
 end
 
+# An `@atomicswap` as a value. The object and the new value run before the read of the old one, as in Julia.
+function make_swap_steps(names::TextTable, node::Node, number::Int)
+    name = get_hidden_name(names, number)
+    place = node.children[1]
+    order = place.children[2]
+    object = get_number!(names, combine_texts([get_text(names, name), " object"]))
+    value = get_number!(names, combine_texts([get_text(names, name), " new"]))
+    steps = [make_hidden_assignment(place, object, place.children[1])]
+    new_value = node.children[2]
+    if !is_literal(new_value)
+        push!(steps, make_hidden_assignment(node, value, new_value))
+        new_value = make_place_node(new_value, NODE_NAME, value, Node[])
+    end
+    # The read has the third child of a swap, so only the write says that the field is not atomic.
+    push!(steps, make_hidden_assignment(node, name, make_place_node(place, NODE_FIELD, place.name, [make_place_node(place, NODE_NAME, object, Node[]), order, place.children[3]])))
+    order = make_place_node(place, NODE_SYMBOL, order.name, Node[])
+    written = make_place_node(place, NODE_FIELD, place.name, [make_place_node(place, NODE_NAME, object, Node[]), order])
+    push!(steps, make_place_node(node, NODE_ASSIGNMENT, 0, [written, new_value]))
+    push!(steps, make_place_node(node, NODE_NAME, name, Node[]))
+    return make_place_node(node, NODE_STEPS, name, steps)
+end
+
+function make_hidden_assignment(node::Node, name::Int, value::Node)
+    return make_place_node(node, NODE_ASSIGNMENT, 0, [make_place_node(node, NODE_NAME, name, Node[]), value])
+end
+
 # ------------------------------------------------------------------------------------------------------------------------------- the check
 
 # The type of the value behind some steps, or `NEVER` when no path comes to the value.
@@ -448,8 +480,14 @@ function find_steps_type!(checker::FunctionChecker, node::Node)::Int
         end
     end
     if variable != 0
-        # Only these steps read the variable, so a request does not give it back.
+        # Only these steps read the variable, so a request does not give it back. An `@atomicswap` has two more.
         checker.variables[variable] = 0
+        for index in 1:(count - 1)
+            step = node.children[index]
+            if step.kind == NODE_ASSIGNMENT && step.children[1].kind == NODE_NAME && is_hidden_name(checker.program.names, step.children[1].name) && step.target != 0
+                checker.variables[step.target] = 0
+            end
+        end
     end
     return type
 end

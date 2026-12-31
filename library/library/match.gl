@@ -808,8 +808,3 @@ function Base.show(io::IO, found::RegexMatch{S}) where {S}
     end
     print(io, ")")
 end
-
-# A list from a rule with a `,` between two loops asks for the count, which only a loop over the items finds.
-function find_item_shape₅₅₃₆₉(items::RegexMatchIterator{S})::Nothing where {S}
-    return nothing
-end

@@ -5,6 +5,8 @@
 //   MemorySearch copies      whether a search finds shared pages before the process makes a copy of itself, while the copy lives, in the copy, and after its end. Each time, it
 //                            compares the pages that it read with a read of all pages. With `direct` in place of `copies`, the system makes the copy without the C library
 //
+//   MemorySearch spare       whether `get_spare_memory` counts the garbage and the free pages, and not the values that live, also in a copy of the process
+//
 // `MemorySearchTest.jl` compiles it with the files of `runtime/`. It contains `Machine.c`, so it can start a search and read what it found.
 
 #include "../runtime/Machine.c"
@@ -70,8 +72,47 @@ static void show_copies(bool is_direct) {
     printf("after the copy %d\n", has_shared_pages());
 }
 
+static Node *make_nodes(void) {
+    enum { NODE_COUNT = 100000 };
+    Node *last = NULL;
+    for (int64_t index = 0; index < NODE_COUNT; index++) {
+        Node *node = (Node *)make_object(table, NODE, sizeof(Node));
+        *node = (Node){last, index};
+        last = node;
+    }
+    return last;
+}
+
+// The nodes need at least 24 bytes each, so 100,000 of them are more than 2 MB.
+static void show_spare(const char *moment) {
+    enum { MUCH = 2000000 };
+    printf("%s: written %s, spare %s\n", moment, get_written_memory() > MUCH ? "much" : "little", get_spare_memory() > MUCH ? "much" : get_spare_memory() > 0 ? "little" : "none");
+    fflush(stdout);
+}
+
+static void show_spare_memory(void) {
+    first_node = make_nodes();
+    hold_words((const char *)&first_node, sizeof first_node);
+    show_spare("before a search");
+    search_memory(table, INT64_MAX);
+    give_back_free_memory();
+    show_spare("only living values");
+    const pid_t copy = fork();
+    if (copy == 0) {
+        show_spare("in a copy");
+        _exit(0);
+    }
+    if (waitpid(copy, NULL, 0) != copy) fail("the copy failed");
+    make_nodes();
+    show_spare("with garbage");
+    search_memory(table, INT64_MAX);
+    show_spare("with free pages");
+    give_back_free_memory();
+    show_spare("after the pages went back");
+}
+
 int main(int count, char **arguments) {
-    if (count != 2) fail("say `search`, `request`, `copies` or `direct`");
+    if (count != 2) fail("say `search`, `request`, `copies`, `direct` or `spare`");
     prepare_pages((size_t)1 << 30, leave);
     table[NODE] = (char *)&node_type;
     CallStack stack = {.end = (const char *)__builtin_frame_address(0)};
@@ -81,6 +122,10 @@ int main(int count, char **arguments) {
     const bool is_direct = !strcmp(arguments[1], "direct");
     if (is_direct || !strcmp(arguments[1], "copies")) {
         show_copies(is_direct);
+        return 0;
+    }
+    if (!strcmp(arguments[1], "spare")) {
+        show_spare_memory();
         return 0;
     }
     leave_addresses();

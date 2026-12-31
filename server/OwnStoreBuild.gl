@@ -54,25 +54,32 @@ function read_own_run_process()
     return bytes
 end
 
-# Write the row of a build whose file is at its path. A `collect` can delete a program that no branch has any more while the build runs, and then the file has no store.
-function keep_build!(store::Store, build::Int, path::String, number::Int)
+# Write the row of a build whose file is at its path. A `collect` can delete a program that no branch has any more while the build runs, and then the file has no store. `has_readers` says whether the
+# build wrote its rows of `build_readers`. A `collect` that ended since then deleted them, because no row named the build.
+function keep_build!(bound::BoundProgram, build::Int, path::String, number::Int, has_readers::Bool)
+    store = bound.program.store.store
     start_writing!(store)
     if read_first_number(store.database, combine_texts(["SELECT COUNT(*) FROM programs WHERE number = ", make_number_text(number)])) == 0
         cancel_writing!(store)
         refuse_request(store, "the store deleted the program of this build while the build ran, so build again")
     end
+    has_rows = Int(has_readers && is_program_current(bound))
     statement = prepare_query!(store, QUERY_LAST_BUILD, "SELECT build FROM builds WHERE path = ? ORDER BY number DESC LIMIT 1")
     bind_text!(statement, 1, path)
     if take_number!(statement) == build
-        cancel_writing!(store)
+        if has_rows == 1
+            run_commands!(store.database, combine_texts(["UPDATE builds SET has_readers = 1 WHERE build = ", make_number_text(build)]))
+        end
+        end_writing!(store)
         return
     end
-    statement = prepare_query!(store, QUERY_ADD_BUILD, "INSERT INTO builds (build, path, program, compiler, machine) VALUES (?, ?, ?, ?, ?)")
+    statement = prepare_query!(store, QUERY_ADD_BUILD, "INSERT INTO builds (build, path, program, compiler, machine, has_readers) VALUES (?, ?, ?, ?, ?, ?)")
     bind_number!(statement, 1, build)
     bind_text!(statement, 2, path)
     bind_number!(statement, 3, number)
     bind_number!(statement, 4, store.compiler)
     bind_number!(statement, 5, store.machine)
+    bind_number!(statement, 6, has_rows)
     run_statement!(statement)
     end_writing!(store)
 end

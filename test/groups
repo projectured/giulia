@@ -71,6 +71,7 @@ compiler/Place.gl
 compiler/Use.gl
 compiler/Condition.gl
 compiler/Summary.gl
+compiler/Arena.gl
 compiler/ComputedConstant.gl
 compiler/Iteration.gl
 compiler/JoinedLoop.gl

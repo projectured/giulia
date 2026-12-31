@@ -6,13 +6,14 @@ module Compiler
 
 using Libdl: Libdl
 using SHA: sha256
-using ..Giulia: C_COMPILER, CompilerCode, CompilerInJulia, RUNTIME_FOLDER, compile_compiler
+using ..Giulia: C_COMPILER, CompilerCode, CompilerInJulia, RUNTIME_FOLDER, compile_compiler, number_slots
 using ..CompilerMemory: CompilerMemory, Elements, FIRST_PLACE, Place, RESULT_PLACE, Region, Value, compute_offsets, get_end, set_next!
 
 const CODE = compile_compiler(CompilerInJulia, CompilerInJulia.SOURCE)
 const PART_NAMES, PART_TEXTS = CODE.slots, CODE.texts
 
 compute_part_version(text::String) = bytes2hex(sha256(string(text, "\n", join(CODE.other_texts, "\n"))))
+const SLOT_NUMBERS = number_slots(PART_NAMES, CODE.closures)
 const PART_VERSIONS = map(compute_part_version, PART_TEXTS)
 
 const MACHINE_SOURCE = joinpath(@__DIR__, "CompilerMachine.c")
@@ -20,8 +21,9 @@ const TASK_SOURCE = joinpath(RUNTIME_FOLDER, "Task.c")
 const RANDOM_SOURCE = joinpath(RUNTIME_FOLDER, "Random.c")
 const FILE_SOURCE = joinpath(RUNTIME_FOLDER, "File.c")
 const COMMAND_SOURCE = joinpath(RUNTIME_FOLDER, "Command.c")
-foreach(include_dependency, (MACHINE_SOURCE, TASK_SOURCE, RANDOM_SOURCE, FILE_SOURCE, COMMAND_SOURCE,
-                             joinpath.(RUNTIME_FOLDER, ("JoinedType.h", "Machine.c", "MadeType.h", "MethodQuestion.h", "OpenOperation.h", "Print.c", "Runtime.h", "ShownValue.h", "TypeMatch.h", "TypeQuestion.h"))...))
+# A change of any of these files builds the library again. The files contain most headers of the folder, so the list has all of them.
+foreach(include_dependency, [MACHINE_SOURCE, TASK_SOURCE, RANDOM_SOURCE, FILE_SOURCE, COMMAND_SOURCE, joinpath(RUNTIME_FOLDER, "Machine.c"), joinpath(RUNTIME_FOLDER, "Print.c"),
+                             filter(endswith(".h"), readdir(RUNTIME_FOLDER; join = true))...])
 const MACHINE_LIBRARY = mktempdir() do folder
     path = joinpath(folder, "machine.so")
     run(`$C_COMPILER -shared -fPIC -o $path $MACHINE_SOURCE $TASK_SOURCE $RANDOM_SOURCE $FILE_SOURCE $COMMAND_SOURCE`)
@@ -40,7 +42,7 @@ struct LoadedCode
     free::Region                             # for the calls whose arguments and whose result are numbers and texts
 end
 
-const READ_WRITE, READ_EXECUTE, PRIVATE_MEMORY = 3, 5, 0x22
+const READ_WRITE, READ_EXECUTE, PRIVATE_MEMORY, NO_RESERVE = 3, 5, 0x22, 0x4000
 
 "Put blocks of code into the memory of this process. Return the address of each block."
 function map_code(blocks::Vector{Vector{UInt8}})
@@ -53,17 +55,29 @@ function map_code(blocks::Vector{Vector{UInt8}})
     return start .+ offsets[1:end-1]
 end
 
+# The entries of a program table and the most slots of a program: `PLACE_COUNT` and `SLOT_LIMIT` of `runtime/Runtime.h`.
+const PLACE_COUNT, SLOT_LIMIT = 16842753, 1 << 24
+
+"The marks, the machine and the entries of a program table. Behind them lies the list with the values of the constants. Only the pages that a program writes use memory."
+function map_table(mark_entries::Int, count::Int)
+    size = (mark_entries + PLACE_COUNT + SLOT_LIMIT + 1) * sizeof(Ptr{UInt8})
+    start = @ccall mmap(C_NULL::Ptr{Cvoid}, size::Csize_t, READ_WRITE::Cint, (PRIVATE_MEMORY | NO_RESERVE)::Cint, -1::Cint, 0::Int)::Ptr{Ptr{UInt8}}
+    start == Ptr{Ptr{UInt8}}(-1) && throw(OutOfMemoryError())
+    return unsafe_wrap(Array, start, mark_entries + 1 + count)
+end
+
 const get_loaded_code = OncePerProcess{LoadedCode}() do
     library = mktemp() do path, file
         write(file, MACHINE_LIBRARY)
         close(file)
         Libdl.dlopen(path)
     end
-    count = length(PART_NAMES)
-    mark_entries = cld(count + 1, 8)
-    table = fill(C_NULL, mark_entries + 1 + count)
+    count, closure_count = length(PART_NAMES), length(CODE.closures)
+    mark_entries = cld(count + closure_count + 1, 8)
+    table = map_table(mark_entries, count + closure_count)
     @ccall $(Libdl.dlsym(library, :prepare_table))(pointer(table, mark_entries + 1)::Ptr{Cvoid})::Cvoid
     table[mark_entries+1+count:-1:mark_entries+2] = map_code(CODE.blocks)
+    table[mark_entries+2+count:end] = map_code(CODE.closure_blocks)
     signatures = collect(keys(CODE.callers))
     callers = Dict(zip(signatures, map_code([CODE.callers[signature] for signature in signatures])))
     return LoadedCode(ReentrantLock(), Libdl.dlsym(library, :call_compiler), Libdl.dlsym(library, :get_fault_reason), table, mark_entries + 1,

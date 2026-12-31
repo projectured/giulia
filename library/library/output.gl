@@ -13,50 +13,41 @@ function get₅₇₉₃(io::IO, key::Symbol, default)
     return Base.get(io, key, default)
 end
 
-# The text that a function writes to the `IO` that it gets, such as `sprint(show, value)`. The `IO` has the keys of `context`: those of another `IO`, or a pair such as
-# `:compact => true`, or a tuple of pairs. The buffer grows by itself, so
+# The text that a function writes to the `IO` that it gets, such as `sprint(show, value)`. The `IO` has the keys of `context`. The buffer grows by itself, so
 # nothing needs `sizehint`.
-function sprint₅₇₉₄(write_values::Function; context = nothing, sizehint::Int = 0)::String
+function sprint₅₇₉₄(write_values::Function; context::Union{Nothing,IO} = nothing,
+                    sizehint::Int = 0)::String
     buffer = IOBuffer()
     write_values(add_context(buffer, context))
     return String(Base.take!(buffer))
 end
 
-function sprint₅₇₉₄(write_values::Function, value; context = nothing, sizehint::Int = 0)::String
+function sprint₅₇₉₄(write_values::Function, value; context::Union{Nothing,IO} = nothing,
+                    sizehint::Int = 0)::String
     buffer = IOBuffer()
     write_values(add_context(buffer, context), value)
     return String(Base.take!(buffer))
 end
 
-function sprint₅₇₉₄(write_values::Function, value, other; context = nothing,
+function sprint₅₇₉₄(write_values::Function, value, other; context::Union{Nothing,IO} = nothing,
                     sizehint::Int = 0)::String
     buffer = IOBuffer()
     write_values(add_context(buffer, context), value, other)
     return String(Base.take!(buffer))
 end
 
-function sprint₅₇₉₄(write_values::Function, value, other, third; context = nothing,
-                    sizehint::Int = 0)::String
+function sprint₅₇₉₄(write_values::Function, value, other, third;
+                    context::Union{Nothing,IO} = nothing, sizehint::Int = 0)::String
     buffer = IOBuffer()
     write_values(add_context(buffer, context), value, other, third)
     return String(Base.take!(buffer))
 end
 
-function add_context₅₇₉₅(output::IO, context::Nothing)::IO
-    return output
-end
-
-function add_context₅₇₉₅(output::IO, context::IO)::IO
-    return IOContext(output, context)
-end
-
-# A tuple of pairs. The method for one pair stands in the group of `Pair`.
-function add_context₅₇₉₅(output::IO, context::Tuple)::IO
-    result = output
-    for pair in context
-        result = add_context(result, pair)
+function add_context₅₇₉₅(buffer::IOBuffer, context::Union{Nothing,IO})::IO
+    if context isa IO
+        return IOContext(buffer, context)
     end
-    return result
+    return buffer
 end
 
 function summary₈₃₃₈ end

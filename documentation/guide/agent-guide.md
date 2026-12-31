@@ -174,7 +174,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - Every test has an empty folder of its own, and `mktempdir()` creates a new folder in it. A test that changes a file anywhere else is stopped. A test can read any file on the machine, and runs again when
   that file changes ([the files of a test](../package/library/library.md#the-files-of-a-test)).
 - Tasks work as in Julia, but on a single thread: `task = @async load(path)`, `wait(task)`, `fetch(task)::Shop`, `yield()` and `sleep(0.5)`. A test has a clock of its own, so `sleep` takes no time in it. The library has `ReentrantLock`, `Event`, `Timer` and
-  `Channel(8)`. `fetch` and `take!` return the type `Any`, so write the type that you need. There is no `Channel{Int}(8)`, `@lock`, `@sync` or `@spawn`: use `lock(owned) do` … `end`, and
+  `Channel(8)`. `fetch` and `take!` return the type `Any`, so write the type that you need. `Threads.@spawn` is the same as `@async` here. There is no `Channel{Int}(8)`, `@lock` or `@sync`: use `lock(owned) do` … `end`, and
   call `wait` for every task.
 - Random numbers are the same as in Julia for the same seed: `rand()`, `rand(3)`, `rand(1:6)`, `rand(names)`, `rand(UInt32)`, `rand(1:6, 3)` and `Random.seed!(1234)`, without `using Random`. A test always starts with the same numbers.
 - A method can start with conditions that are checked as it runs: `requires(count >= 0)` for what it needs, and `provides(result -> result > 0)` for what it guarantees. `declares(makes_nothing)` states a fact about the method
