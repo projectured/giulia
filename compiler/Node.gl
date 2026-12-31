@@ -116,6 +116,8 @@ const NODE_LOCAL = 74                        # `local count = 1`: its new variab
 const NODE_STEPS = 75                        # only in the checker: some statements, and then a value, in the place of a value (`BlockValue.gl`). `name` is the hidden variable that the statements
                                              # give the value to, or 0. When no path comes to the value, the type is `nothing`, and a cut node has only the statements. A node with
                                              # the name `nothing` holds a call that can come without a value, and then `nothing`
+const NODE_DOTTED_CALL = 77                  # `f.(x, y)`, `a .+ b` or `.-a`: its child is the call without the dot, so a dotted call can be a value of another one. The check puts one loop over the elements in the
+                                             # place of the outermost one (`DottedCall.gl`)
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an

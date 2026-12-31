@@ -55,7 +55,7 @@ end
 function print_definition_tree!(printer::Printer, tree::Node)
     printer.has_lines = has_part_with_lines(tree) || has_note(printer, NOTE_TEXT)
     written_tree = tree
-    if has_note(printer, NOTE_FORM) || has_note(printer, NOTE_DIGITS) || has_note(printer, NOTE_MARK)
+    if has_note(printer, NOTE_FORM) || has_note(printer, NOTE_DIGITS) || has_note(printer, NOTE_MARK) || has_node_kind(tree, NODE_DOTTED_CALL)
         written_tree = make_written_tree(printer, tree)
     end
     print_statement!(printer, written_tree)
@@ -69,11 +69,21 @@ const NODE_DIGITS = 1003                     # a number with another base, such 
 const NODE_PRODUCT = 1004                    # a product without a sign, such as `2x`; `name` is `*`
 const NODE_MARK = 1005                       # a value with a mark before it, such as `@inbounds items[1]`. The mark is in the note of the node.
 
-# A tree with one node for each chain, and with each value that runs one time in the place where the text has it.
+const DOTTED_TARGET = -1                     # the `target` of a call with a dot, such as `f.(x)`, in a tree that the printer writes
+
+# Whether a call has a dot, in a tree that the printer writes.
+function is_dotted(node::Node)
+    return node.target == DOTTED_TARGET
+end
+
+# A tree with one node for each chain and for each call with a dot, and with each value that runs one time in the place where the text has it.
 function make_written_tree(printer::Printer, node::Node)::Node
     children = Node[]
     if node.kind == NODE_CALL && find_note(printer, node, NOTE_DIGITS) != ""
         return Node(NODE_DIGITS, 0, children, node.first, node.last, node.line, node.number, 0, 0)
+    elseif node.kind == NODE_DOTTED_CALL
+        call = make_written_tree(printer, node.children[1])
+        return Node(call.kind, call.name, call.children, node.first, node.last, node.line, call.number, call.type, DOTTED_TARGET)
     end
     is_in_chain = node.kind == NODE_CALL && node.name == NAME_AND && find_note(printer, node, NOTE_FORM) == "<"
     if !is_in_chain
@@ -1404,6 +1414,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_c_call!(printer, node, rest)
     elseif node.kind == NODE_CALL || node.kind == NODE_PAIR
         print_call!(printer, node, rest)
+    elseif node.kind == NODE_DOTTED_CALL
+        print_value!(printer, make_written_tree(printer, node), false, rest)
     elseif node.kind == NODE_CHAIN
         print_chain!(printer, node, rest)
     elseif node.kind == NODE_PRODUCT
@@ -1433,6 +1445,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
             values = list_given_values(node)
         end
         print_value!(printer, values[1], !can_have_suffix(values[1]), measure_list_start!(printer, values, 2, rest))
+        print_dot!(printer, node)
         print_call_values!(printer, values, 2, rest)
     elseif is_conditional(node)
         print_conditional!(printer, node, rest)
@@ -1530,11 +1543,13 @@ function print_call!(printer::Printer, node::Node, rest::Int)
     elseif node.name == NAME_MINUS && length(node.children) == 1
         # `-1` is a number, and `-(1)` is the minus before a number.
         value = node.children[1]
+        print_dot!(printer, node)
         print!(printer, "-")
         print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || starts_with_comparison(value) || starts_with_list(value), rest)
     elseif is_operation(node)
         print_operation!(printer, node, rest)
     elseif node.name == NAME_NOT
+        print_dot!(printer, node)
         print!(printer, "!")
         value = node.children[1]
         print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || starts_with_comparison(value) || starts_with_list(value), rest)
@@ -1560,7 +1575,15 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         print!(printer, ")")
     else
         print_name!(printer, node.name)
+        print_dot!(printer, node)
         print_call_values!(printer, node.children, 1, rest)
+    end
+end
+
+# Print the `.` of a call with a dot.
+function print_dot!(printer::Printer, node::Node)
+    if is_dotted(node)
+        print!(printer, ".")
     end
 end
 
@@ -1920,7 +1943,7 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
     print!(printer, " ")
     print!(printer, operator)
     # All values of `a || b || c` are parts of one list.
-    while is_operation(right) && right.name == node.name && !needs_parentheses(node, right, false)
+    while is_operation(right) && right.name == node.name && is_dotted(right) == is_dotted(node) && !needs_parentheses(node, right, false)
         print_next_value!(printer, right.children[1], needs_left_parentheses(printer, node, right.children[1]), width, " ", column)
         print!(printer, " ")
         print!(printer, operator)
@@ -1931,11 +1954,14 @@ end
 
 # The sign between the values of an operation as the text has it, such as `≤` for `<=`.
 function get_written_sign(printer::Printer, node::Node)
-    written = find_note(printer, node, NOTE_FORM)
-    if written != "" && get_letter_sign(written, 1) == node.name
-        return written
+    sign = find_note(printer, node, NOTE_FORM)
+    if sign == "" || get_letter_sign(sign, 1) != node.name
+        sign = get_text(printer.names, get_function_sign(node.name))
     end
-    return get_text(printer.names, get_function_sign(node.name))
+    if is_dotted(node)
+        return combine_texts([".", sign])
+    end
+    return sign
 end
 
 # Print a product without a sign, as `2x` or `2(x + 1)`.

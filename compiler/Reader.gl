@@ -1739,6 +1739,8 @@ function check_no_closure!(reader::PathReader, statement::Node)
         add_code_error!(reader.reading, statement, "a condition and a `declares` hold no closure; write a function, and call it there")
     elseif has_node_kind(statement, NODE_LIST_RULE)
         add_code_error!(reader.reading, statement, "a condition and a `declares` hold no list from a rule; write a function, and call it there")
+    elseif has_node_kind(statement, NODE_DOTTED_CALL)
+        add_code_error!(reader.reading, statement, "a condition and a `declares` hold no call with a dot; write a function, and call it there")
     elseif has_node_kind(statement, NODE_BLOCK)
         add_code_error!(reader.reading, statement, "a condition and a `declares` hold no block and no `?`; write a function, and call it there")
     end
@@ -1984,6 +1986,8 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         drop_made_tuple!(reader.reading, node)
     elseif node.kind == NODE_LIST_CALL
         check_list_call!(reader, node, assigned)
+    elseif node.kind == NODE_DOTTED_CALL
+        check_dotted_call!(reader, node, assigned)
     elseif node.kind == NODE_C_CALL || node.kind == NODE_MACRO_CALL
         check_expression!(reader, node, assigned)
     elseif node.kind == NODE_CALL && !is_value_operator(get_sign_function(node.name)) && !is_based_number(reader.reading.text, node) && !is_generator(node)
@@ -2657,6 +2661,8 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         check_value_call!(reader, node, assigned)
     elseif node.kind == NODE_LIST_CALL
         check_list_call!(reader, node, assigned)
+    elseif node.kind == NODE_DOTTED_CALL
+        check_dotted_call!(reader, node, assigned)
     elseif node.kind == NODE_CLOSURE && node.name != 0
         add_code_error!(reader.reading, node, "a function with a name is a statement; write it in lines of its own, or write it without its name")
     elseif node.kind == NODE_CLOSURE
@@ -2689,6 +2695,19 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         add_code_error!(reader.reading, node, ASSIGNMENT_FORM)
     elseif !is_literal(node) && node.kind != NODE_LAST_INDEX
         add_code_error!(reader.reading, node, NOT_IN_LANGUAGE)
+    end
+end
+
+# A call with a dot, such as `f.(items)` or `a .+ b`. A function without a value gives `nothing` for each element, so its call is right here.
+function check_dotted_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    call = node.children[1]
+    if call.kind == NODE_VALUE_CALL
+        check_value_call!(reader, call, assigned)
+    else
+        check_call!(reader, call, assigned)
+    end
+    if !reader.reading.is_in_code && (call.kind != NODE_CALL && call.kind != NODE_VALUE_CALL && call.kind != NODE_SPLAT_TUPLE || call.kind == NODE_CALL && (calls_first_value(call.name) || call.name == NAME_HASMETHOD))
+        add_code_error!(reader.reading, node, DOTTED_CALL_FORM)
     end
 end
 

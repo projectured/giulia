@@ -715,6 +715,9 @@ function check_tree(program::Program, slot::Int, tree::Node, is_request::Bool, h
         count = change_request_value!(program.names, tree.children[3])
     end
     can_have_steps = change_block_values!(program.names, tree, count) > 0 || is_closure_slot(program.names, slot)
+    if change_dotted_calls!(program, tree, is_request)
+        can_have_steps = true
+    end
     checker = make_checker(program, slot, tree, is_request, has_unknown_types, Int[])
     checker.can_have_steps = can_have_steps
     if !is_request && is_general_code(program.names, slot)

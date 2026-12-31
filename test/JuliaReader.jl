@@ -135,6 +135,7 @@ const LETTER_SIGNS = Dict(:≤ => :<=, :≥ => :>=, :≠ => :!=)
 
 "The comparisons of a chain such as `a < b < c`, as `a < b && b < c`. The values get their numbers in the order of the compiler."
 function write_long_chain(args)
+    check(!any(operator -> startswith(string(operator), "."), args[2:2:end]))
     compare(operator, left, right) = haskey(LETTER_SIGNS, operator) ? Expr(:call, LETTER_SIGNS[operator], left, right) : operator in (:<:, :>:) ? Expr(operator, left, right) : Expr(:call, operator, left, right)
     left, middle = write_long_form(args[1]), write_long_form(args[3])
     comparisons = []
@@ -175,8 +176,22 @@ function count_breaks(node, count)
     return Expr(node.head, map(part -> count_breaks(part, count), node.args)...)
 end
 
+"The call without the dot of `f.(x)`, `a .+ b` or `.-a`, or `nothing` for another form."
+function find_dotted_call(expression)
+    (; head, args) = expression
+    head === :. && length(args) == 2 && Meta.isexpr(args[2], :tuple) && return Expr(:call, args[1], args[2].args...)
+    head === :call && args[1] isa Symbol || return nothing
+    sign = string(args[1])
+    startswith(sign, ".") && sign != "." && !startswith(sign, "..") || return nothing
+    called = Symbol(sign[2:end])
+    # `<:(a, b)` and `&(a)` have heads of their own in the tree of Julia.
+    return called === :<: || called === :& && length(args) == 2 ? Expr(called, args[2:end]...) : Expr(:call, called, args[2:end]...)
+end
+
 function write_long_form(expression::Expr)
     (; head, args) = expression
+    dotted_call = find_dotted_call(expression)
+    dotted_call === nothing || return Expr(:dotted, write_long_form(dotted_call))
     if head === :macrocall && is_marked_value(expression)
         check(!Meta.isexpr(args[3], (:const, :abstract, :struct)) && !(args[3] isa Symbol) && !Meta.isexpr(args[3], VALUE_HEAD) && !is_marked_value(args[3]) && !is_async(args[3]))
         return write_long_form(args[3])
@@ -1021,6 +1036,7 @@ function describe_quote(code)
     values = String[]
     code = replace_values!(values, code)
     IS_IN_QUOTE[] = true
+    QUOTED_VALUES[] = values
     text = try
         describe_in_code(describe_code_part, code)
     finally
@@ -1030,6 +1046,7 @@ function describe_quote(code)
 end
 
 const IS_IN_QUOTE = Ref(false)
+const QUOTED_VALUES = Ref(String[])
 
 fill_values(text, values) = sort_union_members(replace(text, r"(?<!\\)\$(\d+)" => mark -> values[parse(Int, mark[2:end])]))
 
@@ -1072,6 +1089,7 @@ function describe_value(value)
     value in (:Vector, :Tuple, :Type, :Val, :Union) && return describe_name(value)
     (value in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, value)) && return string(get_sign_function(value))
     # Julia refuses a read of `_` after its parser.
+    value === :(:) && return ":"                                 # all places of an index, as in `matrix[:, 1]`
     value isa Symbol && return (check(!is_unused_name(value)); get(C_TYPES, value, describe_variable(value)))
     check(value isa Expr)
     (; head, args) = value
@@ -1095,6 +1113,11 @@ function describe_value(value)
         return describe_type(value)
     elseif is_condition_type(value)
         return "Base.Condition"
+    elseif head === :dotted
+        # A function that the language reads by its text has no form with a dot.
+        has_splat(part) = Meta.isexpr(part, :...) || Meta.isexpr(part, :parameters) && any(has_splat, part.args)
+        check(Meta.isexpr(args[1], (:call, :<:)) && !any(has_splat, args[1].args))
+        return join_parts("dotted", describe_value(args[1]))
     elseif head === :.
         check(length(args) == 2 && args[2] isa QuoteNode && args[2].value isa Symbol && is_name(args[2].value))
         return join_parts(".", describe_value(args[1]), args[2].value)
@@ -1312,8 +1335,17 @@ function describe_generator(rule)
     name isa Symbol ? describe_part_name(name) : describe_part_names(name)
     make_closure(value) = describe_closure("-", [name], nothing, Expr(:block, value))
     items = condition === nothing ? describe_value(values) : join_parts("Base.Filter", make_closure(condition), describe_value(values))
-    return join_parts("Base.Generator", name === value && !is_unused_name(name) ? repr(name) : make_closure(value), items)
+    return join_parts("Base.Generator", is_same_name(name, value) && !is_unused_name(name) ? describe_quoted_name(name) : make_closure(value), items)
 end
+
+"Whether two parts of a rule are one name. In a quote, each `\$` has a mark of its own here, and the compiler has one mark for `\$name` and `\$name`."
+function is_same_name(name, value)
+    is_value_mark(name) && is_value_mark(value) || return name === value
+    texts = [QUOTED_VALUES[][parse(Int, string(mark)[2:end])] for mark in (name, value)]
+    return allequal(texts) && occursin(r"^\(\$ [^() ]+\)$", texts[1])
+end
+
+describe_quoted_name(name) = is_value_mark(name) ? join_parts("symbol", name) : repr(Symbol(name))
 
 "The parts of `(width = 3,)` or of `(; width, size.height, depth = 4, options...)`. Only behind the `;`, a variable or a field gives its name, and a list can stand."
 function describe_named_parts(args)
@@ -1386,7 +1418,8 @@ end
 function describe_node(names, node; has_value = false)
     (; kind) = node
     Compiler.is_enclosed_assignment(node) && return describe_node(names, only(node.children))
-    children = Compiler.open_keywords(node.children)     # the reader puts the keywords of a call with a list into one tuple
+    # The reader puts the keywords of a call with a list into one tuple. The test of a list from a rule can stand in a block of its own, which the text does not have.
+    children = map(Compiler.get_written_test, Compiler.open_keywords(node.children))
     is_struct = kind in (Compiler.NODE_STRUCT, Compiler.NODE_MUTABLE_STRUCT)
     name = kind in (Compiler.NODE_INTEGER, Compiler.NODE_BOOL, Compiler.NODE_CHARACTER) || node.name == 0 ? "" : names.texts[node.name]
     is_choice = Compiler.is_conditional(node)
@@ -1425,7 +1458,7 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_INTEGER && return repr(node.name)
     kind == Compiler.NODE_FLOAT && return describe_float(name)
     kind == Compiler.NODE_CHARACTER && return repr(reinterpret(Char, UInt32(node.name)))
-    kind == Compiler.NODE_SYMBOL && return repr(Symbol(name))
+    kind == Compiler.NODE_SYMBOL && return JuliaReader.describe_quoted_name(name)
     kind == Compiler.NODE_FIELD_NAME && return ":" * name
     kind == Compiler.NODE_BOOL && return repr(node.name == 1)
     kind == Compiler.NODE_TEXT && return repr(name)
@@ -1439,6 +1472,7 @@ function describe_node(names, node; has_value = false)
     kind in (Compiler.NODE_CALL, Compiler.NODE_PAIR) && return join_parts(name, parts...)
     kind == Compiler.NODE_INVOKE && return join_parts("invoke", parts...)
     kind == Compiler.NODE_FIELD && return join_parts(".", parts..., name)
+    kind == Compiler.NODE_DOTTED_CALL && return join_parts("dotted", parts...)
     kind == Compiler.NODE_ARRAY && return join_parts("array", parts...)
     kind == Compiler.NODE_LIST_RULE && return join_parts("rule", parts...)
     kind == Compiler.NODE_ADD && return join_parts("add", parts...)

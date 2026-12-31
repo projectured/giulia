@@ -3,6 +3,10 @@
 # gives a fault, and the parser then continues at the next definition.
 
 const NOT_IN_LANGUAGE = "this is not in the language"
+const DOTTED_CHAIN_FORM = "a chain of comparisons with dots is not in the language yet; write `(a .< b) .& (b .< c)`"
+const DOTTED_TEST_FORM = "`.&&` and `.||` are not in the language yet; write `.&` or `.|`, or a list from a rule"
+const DOTTED_VALUE_FORM = "an operator with a dot is no value in the language yet; write a closure, such as `(a, b) -> a .+ b`"
+const DOTTED_CALL_FORM = "a call with a dot takes no `...`, no `do` block and no function that the language reads by its text"
 const LETTER_SIGN_FORM = "`≤`, `≥` and `≠` stand only between two values; write `<=`, `>=` or `!=` for the function"
 const LINE_END_FORM = "the value of a `return` and of a `local` ends with its line, also in parentheses; write the operator at the end of the line before it"
 const CONDITIONAL_FORM = "write `test ? value : other` with a space before and after the `?` and the `:`"
@@ -232,6 +236,16 @@ function finish_operator_call(parser::Parser, start::Token, arguments::Vector{No
         return finish_node(parser, start, NODE_LIST_CALL, start.name, arguments)
     end
     return finish_node(parser, start, NODE_CALL, start.name, arguments)
+end
+
+# The node of `f.(x)`, `a .+ b` or `.-a` around the call without the dot.
+function finish_dotted_call(parser::Parser, start::Token, call::Node)
+    if call.kind == NODE_OTHER
+        return call
+    elseif call.kind != NODE_CALL && call.kind != NODE_VALUE_CALL
+        return finish_other(parser, start, DOTTED_CALL_FORM)
+    end
+    return finish_node(parser, start, NODE_DOTTED_CALL, 0, [call])
 end
 
 function finish_other(parser::Parser, start::Token, message::String)
@@ -1646,7 +1660,7 @@ function parse_operation!(parser::Parser, lowest::Int)::Node
         rank = get_rank(token.name)
         if rank < lowest || rank == 0 || token.kind != TOKEN_SIGN && token.kind != TOKEN_DOTTED_SIGN
             return left
-        elseif parser.is_in_question && token.name == NAME_COLON || is_bracket_space(parser)
+        elseif parser.is_in_question && token.name == NAME_COLON || token.kind == TOKEN_SIGN && is_bracket_space(parser)
             return left
         end
         take_token!(parser)
@@ -1666,8 +1680,13 @@ function parse_operation!(parser::Parser, lowest::Int)::Node
         else
             right = parse_operation!(parser, rank + 1)
         end
-        if token.kind == TOKEN_DOTTED_SIGN || token.name == NAME_SUPERTYPE_SIGN || rank == RANK_ARROW
+        is_dotted = token.kind == TOKEN_DOTTED_SIGN
+        if token.name == NAME_SUPERTYPE_SIGN || rank == RANK_ARROW
             left = finish_other(parser, start, NOT_IN_LANGUAGE)
+        elseif is_dotted && (rank == RANK_AND || rank == RANK_OR)
+            left = finish_other(parser, start, DOTTED_TEST_FORM)
+        elseif is_comparison && rank == RANK_COMPARISON && (is_dotted || left.kind == NODE_DOTTED_CALL)
+            left = finish_other(parser, start, DOTTED_CHAIN_FORM)
         elseif rank < RANK_RANGE && is_sign(get_token(parser), NAME_DOTS)
             left = finish_other(parser, start, LIST_RANK_FORM)
         elseif rank == RANK_COMPARISON && is_comparison
@@ -1677,6 +1696,9 @@ function parse_operation!(parser::Parser, lowest::Int)::Node
             left = finish_node(parser, start, NODE_CALL, NAME_COLON, [left.children[1], left.children[2], right])
         else
             left = finish_node(parser, start, NODE_CALL, token.name, [left, right])
+            if is_dotted
+                left = finish_dotted_call(parser, start, left)
+            end
         end
         is_comparison = rank == RANK_COMPARISON
         is_range = token.name == NAME_COLON && length(left.children) == 2
@@ -1753,9 +1775,7 @@ end
 function parse_prefix!(parser::Parser)::Node
     start = get_token(parser)
     if start.kind == TOKEN_DOTTED_SIGN
-        take_token!(parser)
-        parse_prefix!(parser)
-        return finish_other(parser, start, NOT_IN_LANGUAGE)
+        return parse_dotted_prefix!(parser, start)
     elseif start.kind != TOKEN_SIGN || is_bracket_or_other_start(start.name) || is_field_in(parser)
         return parse_typed!(parser)
     end
@@ -1828,17 +1848,67 @@ function parse_prefix!(parser::Parser)::Node
     if start.name == NAME_AMPERSAND || start.name == NAME_SUPERTYPE_SIGN
         return finish_other(parser, start, NOT_IN_LANGUAGE)
     end
-    # The operator takes the whole power, as in Julia: `-x ^ 2` is `-(x ^ 2)`, and `-2 ^ 2` is `-(2 ^ 2)`.
-    if is_sign(get_token(parser), NAME_POWER)
-        take_token!(parser)
-        skip_new_lines!(parser)
-        exponent = parse_operation!(parser, RANK_POWER)
-        value = finish_node(parser, value_start, NODE_CALL, NAME_POWER, [value, exponent])
+    if starts_power(parser)
+        value = parse_power!(parser, value_start, value)
     elseif is_product_without_sign(parser.text, value) && value.children[1].first == value_start.first
         # Julia reads `- 2x` and `!2x` as `(-2) * x` and `(!2) * x`.
         return finish_other(parser, start, PRODUCT_FORM)
     end
     return finish_node(parser, start, NODE_CALL, start.name, [value])
+end
+
+function starts_power(parser::Parser)
+    token = get_token(parser)
+    return (token.kind == TOKEN_SIGN || token.kind == TOKEN_DOTTED_SIGN) && token.name == NAME_POWER
+end
+
+# The power whose first value stands behind an operator. The operator takes the whole power, as in Julia: `-x ^ 2` is `-(x ^ 2)`, and `-2 ^ 2` is `-(2 ^ 2)`.
+function parse_power!(parser::Parser, start::Token, value::Node)::Node
+    sign = get_token(parser)
+    take_token!(parser)
+    skip_new_lines!(parser)
+    exponent = parse_operation!(parser, RANK_POWER)
+    power = finish_node(parser, start, NODE_CALL, NAME_POWER, [value, exponent])
+    if sign.kind == TOKEN_DOTTED_SIGN
+        return finish_dotted_call(parser, start, power)
+    end
+    return power
+end
+
+# `.-a`, `.!a` and `.+(a, b)`.
+function parse_dotted_prefix!(parser::Parser, start::Token)::Node
+    take_token!(parser)
+    next = get_token(parser)
+    if is_value_end(next)
+        return finish_other(parser, start, DOTTED_VALUE_FORM)
+    elseif get_letter_sign(parser.text, start.first + 1) != 0
+        if is_sign(next, NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
+            parse_arguments!(parser)
+        end
+        return finish_other(parser, start, LETTER_SIGN_FORM)
+    elseif start.name == NAME_AND || start.name == NAME_OR
+        return fail!(parser, combine_texts(["a value is missing before `.", get_text(parser.names, start.name), "`"]))
+    elseif is_sign(next, NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
+        place = parser.place
+        kept_count = parser.kept_count
+        arguments = parse_arguments!(parser)
+        if !is_prefix_operator(start.name) || length(arguments) != 1 || arguments[1].kind == NODE_OTHER || arguments[1].kind == NODE_KEYWORD || arguments[1].kind == NODE_SPLAT || has_last_comma(parser)
+            return parse_value_rest!(parser, start, finish_dotted_call(parser, start, finish_operator_call(parser, start, arguments)))
+        elseif !parser.has_fault
+            go_back!(parser, place, kept_count)
+        end
+    end
+    if !is_prefix_operator(start.name)
+        return fail!(parser, combine_texts(["a value is missing before `.", get_text(parser.names, start.name), "`"]))
+    end
+    value_start = get_token(parser)
+    value = parse_prefix!(parser)
+    if start.name != NAME_MINUS && start.name != NAME_PLUS && start.name != NAME_NOT && start.name != NAME_TILDE
+        return finish_other(parser, start, NOT_IN_LANGUAGE)
+    elseif starts_power(parser)
+        value = parse_power!(parser, value_start, value)
+    end
+    return finish_dotted_call(parser, start, finish_node(parser, start, NODE_CALL, start.name, [value]))
 end
 
 # Whether a sign starts a value by itself, and is not an operator before a value.
@@ -2191,7 +2261,7 @@ function parse_joined_parts!(parser::Parser, first::Node)::Node
 end
 
 # Whether the values between brackets are the parts of `[a; b]`.
-function is_joined_list(values::Vector{Node})
+function has_joined_parts(values::Vector{Node})
     return length(values) == 1 && values[1].kind == NODE_LIST
 end
 
@@ -2376,7 +2446,7 @@ function parse_index!(parser::Parser, start::Token, object::Node)::Node
         return finish_node(parser, start, NODE_EMPTY_ARRAY, 0, [object])
     elseif is_list && length(values) == 1 && is_list_loop(values[1]) && (object.kind == NODE_NAME || object.kind == NODE_PARAMETERS)
         return finish_node(parser, start, NODE_LIST_RULE, 0, [object, values[1]])
-    elseif is_list && is_joined_list(values)
+    elseif is_list && has_joined_parts(values)
         return finish_joined_list(parser, start, NAME_JOIN_TYPED_LISTS, join_nodes([object], values[1].children))
     elseif is_list && length(values) == 1 && is_list_loop(values[1])
         return finish_other(parser, start, "only a type can stand before the `[` of a list from a rule, as in `Int[x + 1 for x in items]`")
@@ -2548,9 +2618,11 @@ function parse_field!(parser::Parser, start::Token, object::Node)::Node
     elseif token.kind == TOKEN_NAME || is_sign(token, NAME_IN) || token.kind == TOKEN_KEYWORD && token.name != NAME_TRUE && token.name != NAME_FALSE
         take_token!(parser)
         return finish_node(parser, start, NODE_FIELD, token.name, [object])
-    elseif is_sign(token, NAME_LEFT_PARENTHESIS)
+    elseif is_sign(token, NAME_LEFT_PARENTHESIS) && object.kind == NODE_NAME && object.name == NAME_CCALL
         parse_arguments!(parser)
-        return finish_other(parser, start, NOT_IN_LANGUAGE)
+        return finish_other(parser, start, DOTTED_CALL_FORM)
+    elseif is_sign(token, NAME_LEFT_PARENTHESIS)
+        return finish_dotted_call(parser, start, parse_call!(parser, start, object))
     elseif is_sign(token, NAME_AT)
         # `Threads.@spawn value`
         call = parse_macro_call!(parser)
@@ -2770,7 +2842,7 @@ function parse_sign_value!(parser::Parser)::Node
             return finish_other(parser, start, "write the type of the elements before `[]`, as `Int[]`")
         elseif is_list_loop(values[1])
             return finish_node(parser, start, NODE_LIST_RULE, 0, [make_node(NODE_NONE, 0, Node[]), values[1]])
-        elseif is_joined_list(values)
+        elseif has_joined_parts(values)
             return finish_joined_list(parser, start, NAME_JOIN_LISTS, values[1].children)
         end
         return finish_node(parser, start, NODE_ARRAY, 0, values)
