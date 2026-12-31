@@ -258,7 +258,7 @@ function get_language_value(names::TextTable, slot::Int)
         return 0
     end
     type = get_slot_type(names, slot)
-    if !is_function_type(names, type) || is_closure_type(names, type) || !takes_methods(get_named_function(names, type))
+    if !is_function_type(names, type) || is_closure_type(names, type) || !has_base_methods(get_named_function(names, type))
         return 0
     end
     return get_named_function(names, type)

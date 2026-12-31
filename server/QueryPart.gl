@@ -441,7 +441,7 @@ function add_unnamed_uses!(reached::ReachedParts)
         end
     end
     for name in 1:LAST_SIGN
-        if takes_methods(name)
+        if has_base_methods(name)
             for method in load_members!(bound, get_thing!(bound, name))
                 add_open_thing!(reached, method)
             end

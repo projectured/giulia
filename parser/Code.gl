@@ -791,7 +791,7 @@ end
 
 # The name of a function, or `Base.length` for a method of a function of the language.
 function make_function_name(maker::M, node::Node)::Any where {M<:CodeMaker}
-    if takes_methods(node.name)
+    if has_base_methods(node.name)
         return make_member_code("Base", get_language_name(maker, node))
     end
     return make_name_code(maker, node.name)
