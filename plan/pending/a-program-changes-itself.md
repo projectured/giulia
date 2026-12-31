@@ -421,6 +421,12 @@ rule of [program-change.md](../../documentation/package/parser/program-change.md
 - **The constants:** 361 of 514 constants get their value again after a change of a function that they can reach. This needs 31 to 35 ms together, and the slowest one 2.5 ms.
 - **The limits that stay** are in [program-change.md](../../documentation/package/parser/program-change.md#limits-of-today).
 
+### 6.4 Open work after the land of step 2
+
+- **The number of the version for the library.** `Base.get_world_counter()` and `Base.tls_world_age()` of Julia give a number that grows with each change, also with a change back. ProjecturEd compares the two to find code
+  that is older than the program. The library gives 1 for both until a program can change itself with them. The number that grows belongs into the run process, and only `write_change!` raises it. The answer of
+  `tls_world_age` depends on the table of the code that asks: it is the number of the last change after which the version of this table was the version of now.
+
 ## 7. Not in this plan
 
 - A change of a struct that the process has. [A live program takes a changed struct](a-live-program-takes-a-changed-struct.md) has the design for it.
