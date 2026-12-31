@@ -420,7 +420,7 @@ make_compared_form(outcome) = is_missing_method(outcome) ? "no method" : is_miss
 
 "Whether an outcome is that of a value without a field, or of a call that selects no method. In a condition, the reason also names the condition."
 is_missing_field(outcome) = occursin(r"^(no field|a value of .* has no field .*)$"s, outcome)
-is_missing_method(outcome) = occursin(r"^(no method|no method fits the call .*|the call .* fits .* accepts fewer types.*)$"s, outcome)
+is_missing_method(outcome) = occursin(r"^(no method|no method fits the call .*|the call .* fits .* accepts fewer types.*|the language does not know which method Julia takes: .*)$"s, outcome)
 
 "The outcomes of the tests of a program in a new server with an empty store, at a level."
 function compute_empty_store_outcomes(folder, text, level, tests)

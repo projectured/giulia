@@ -267,7 +267,7 @@ const USES_START = """
 const USES_HEADS = [("(count::P) where {P}", ["(1)", "(\"a\")", "(hide(1))"]), ("(count::Int)", ["(1)", "(2)", "(hide(1))"]), ("(count)", ["(1)", "(\"a\")", "(hide(1))"]), ("(count::Vector{P}) where {P}", ["([1])", "([\"a\"])", "(hide([1]))"]),
                     ("(count::P; scale::Int = 1) where {P}", ["(1)", "(\"a\"; scale = 2)", "(hide(1))"]), ("(count::P, other::P = count) where {P}", ["(1)", "(\"a\", \"b\")", "(hide(1))"])]
 const USES_CALLERS = [Int[], [1], [2], [1, 2], [3], [1, 3]]
-const USES_ERRORS = ["find_nothing()", "missing_name", "take_one(1, 2)", "take_one(1).no_such_field"]
+const USES_ERRORS = ["find_nothing()", "missing_name", "take_one(1, 2)", "\"a\".no_such_field"]
 const USES_REPAIRS = ["1", "\"a\"", "hide(1)"]
 const USES_BODIES = ["ERROR\n    return wrap_N(first)", "ERROR\n    return wrap_N(count)", "wrap_N(1)\n    ERROR\n    return wrap_N(first)", "ERROR\n    for item in Any[first]\n        wrap_N(item)\n    end\n    return 1",
                      "ERROR\n    call = value -> wrap_N(value)\n    return call(first)", "if wrap_N(count) == 1\n        ERROR\n        return wrap_N(first)\n    end\n    return 1", "ERROR\n    return wrap_N(wrap_N(first))", "ERROR\n    return apply(wrap_N, first)",

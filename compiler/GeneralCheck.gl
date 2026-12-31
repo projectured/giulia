@@ -287,12 +287,14 @@ function is_always_found(names::TextTable, signature::MethodSignature, index::In
 end
 
 # Whether each value of a type gives a type parameter a type. A union does it when each member does, and a part that repeats does not, because a tuple can end
-# before it. In braces, `Union{Nothing,T}` is `Nothing` for no `T`, but `Union{Nothing,Vector{T}}` always holds a `T`.
+# before it. In braces, `Union{Nothing,T}` is `Nothing` for no `T`, but `Union{Nothing,Vector{T}}` always holds a `T`. A limit in two braces gives a type to the `T` of
+# `Vector{Box{<:Vector{T}}}`. Julia gives none to the `T` of `Vector{Box{<:T}}`, so a method can not use it.
 function always_names(names::TextTable, type::Int, name::Int, is_in_braces::Bool)::Bool
     if type == name
         return true
     elseif is_limit(names, type)
-        return !is_in_braces && always_names(names, get_limit_type(names, type), name, false)
+        limit = get_limit_type(names, type)
+        return (!is_in_braces || limit != name) && always_names(names, limit, name, is_in_braces)
     elseif !has_braces(names, type)
         return false
     elseif is_union_type(names, type)

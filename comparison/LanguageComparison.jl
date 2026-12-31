@@ -10,11 +10,11 @@ foreach(load_test_definitions, ("RandomOperation", "RandomProgram", "RandomTypeP
 load_test_definitions("LanguageText", "TEXT_FUNCTIONS", "DESCRIPTION_FUNCTIONS", "LANGUAGE_PROGRAM", "read_library_group")
 load_test_definitions("LanguageTest", "EXCEPTION_FUNCTIONS", "FAULTS", "FAULTS_WITH_MISSING_FIELD", "MADE_EXCEPTIONS", "LANGUAGE_ARGUMENTS", "make_language_calls")
 load_test_definitions("LanguageRun", "find_thrown_types", "can_throw", "run_in_julia", "describe_wrong_index", "NUMBER_MESSAGES", "describe_in_julia", "define_struct_prints",
-                      "define_in_julia", "sort_unions", "is_same", "has_reached_limit")
+                      "define_in_julia", "sort_unions", "is_same", "has_reached_limit", "NO_WINNER_FACT", "is_no_winner")
 load_test_definitions("ExecutableComparison", "find_file_reason")
 load_test_definitions("KeptObjects"; except = ("describe_body_slot", "read_definition", "list_result_objects"))
 load_test_definitions("CallDepths")
-load_test_definitions("LanguageComparison", "TEXT_MODULE", "CHECKED_TEXT_MODULE", "compare_language_programs", "divide_differences", "is_type_refusal", "is_no_winner",
+load_test_definitions("LanguageComparison", "TEXT_MODULE", "CHECKED_TEXT_MODULE", "compare_language_programs", "divide_differences", "is_type_refusal",
                       "is_missing_operation", "compare_selections", "find_julia_selection", "write_julia_signature", "write_slot_type", "normalize_signature")
 
 "Call a function or a type of a program that stock Julia just loaded."

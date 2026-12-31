@@ -205,7 +205,7 @@ function compare_number_calls(definitions, expressions)
     isempty(differences) || return differences, counts
     text = string(definitions, runs[kept]...)
     for ((name, _), (_, expected, _), result) in find_differences(text, ["run_$index" => "" for index in kept]; is_interpreted = true)
-        is_limit = contains(result.text, "is not in the language yet") || endswith(result.text, "Julia can prefer one of them, and the language does not know which one")
+        is_limit = contains(result.text, "is not in the language yet") || is_no_winner(result.text)
         if is_limit
             counts["stopped"] += 1
         else

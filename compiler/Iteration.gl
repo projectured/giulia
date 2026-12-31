@@ -322,7 +322,7 @@ function add_iterate_error!(checker::FunctionChecker, node::Node, types::Vector{
     elseif is_own_type(names, types[1])
         add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, get_slot!(names, NAME_ITERATE, types)), "; write `Base.iterate`"]))
     elseif !gives_elements(names, types[1]) && is_open_type(program, types[1])
-        add_open_value_error!(checker, node.children[1], types[1], "`iterate`")
+        add_open_value_error!(checker, node.children[1], types[1], 0, "`iterate`")
     elseif !gives_elements(names, types[1])
         add_check_error!(checker, node, combine_texts(["`iterate` needs an array, a text or a tuple, or a method of the program, ", describe_value(checker, node.children[1]), " gives ",
             get_text(names, types[1])]))

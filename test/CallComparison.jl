@@ -13,8 +13,9 @@ end
 "The calls whose result is not that of stock Julia, with the text of Giulia. `library` has the groups of the library that the program uses, and stock Julia uses its own functions."
 function find_call_differences(definitions, calls; library = "")
     text, runs = make_call_program(definitions, calls)
-    @test find_errors(ask_about(library * text)) == []
-    return [calls[parse(Int, chopprefix(call, "run_"))] => result.text for ((call, _), _, result) in find_differences(text, runs; known_text = library)]
+    program = ask_about(library * text)
+    @test find_errors(program) == []
+    return [calls[parse(Int, chopprefix(call, "run_"))] => result.text for ((call, _), _, result) in find_differences(compile_program(program), text, runs)]
 end
 
 "The general codes that the calls of a program reach, without an answer about one of their facts."

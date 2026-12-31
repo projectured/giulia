@@ -103,6 +103,9 @@ The first run of new code costs up to 17 points of the limit more, because Julia
 So the command runs a file that is over its limit one more time, and the second run counts. A source file of the package that changes during a run costs much more: the next test process builds the package, and one build needs 624 G
 instructions. So when a file is still over its limit, run it again without an edit beside it.
 
+On a branch that changes the compiler, `CloneTest` can be over its limit until the branch has [a new seed](build-guide.md#a-new-seed): the server of the old seed makes a server with another compiler, and this one makes the code of all functions
+again. On 2026-12-31 one such branch needed 555 G instructions with the old seed and 475 G with a new one.
+
 When a file comes near its limit, make its tests cheaper, move random rounds to the [random comparison](#the-random-comparisons) of the part, or divide the file. Only the owner
 changes a limit, in a commit of its own.
 
@@ -216,6 +219,20 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 - **A branch with a new seed** gets the merge with `main` first, and then its seed. Such branches land one after the other.
 - **The exact measures stay on this machine** ([before a land](#before-a-land)).
 
+### The tests at GitHub before the land
+
+A branch can get the run of an entry before the owner approves its land, for example to find its faults early. Run this in the checkout of `main`:
+
+```
+.github/test-branch.sh facts --compare conditions,language
+```
+
+- **Nothing lands.** [test-branch.sh](../../.github/test-branch.sh) pushes the merge of the branch with `main` as `queue/test-facts`. The land command takes only the names with a number, such as `queue/5986-facts`. Never push a branch `queue/<number>-<name>`
+  by hand: when its run is green, the next land command moves `main` to it.
+- **One such branch is there at a time,** because its run uses the machines of the lands. The command refuses a second one.
+- **The command does not wait for the result.** Look at it with `gh run list --branch queue/test-facts`. When the run ended, or when you do not need it, remove the branch with `git push origin :queue/test-facts`. Without the branch, each job that did not start ends at its first step.
+- The land still tests the branch again, because `main` moves only to a commit that is in the queue.
+
 ## The run on GitHub
 
 A fault that only another machine shows would reach a user, such as a library that only one machine has. So GitHub runs the tests on a clean
@@ -246,7 +263,7 @@ second of ten parts of the test files, and `proof:1/2 closures` is the first hal
 | for each push to `main`, and for each pull request | the check of the documents, and all test files |
 | the same, when only plans and documents changed after a green commit | the check of the documents |
 | for a push to `main` of a commit that has a green run | the check of the documents |
-| for each push to a branch `queue/*` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. |
+| for each push to a branch `queue/<number>-<name>` or `queue/test-<name>` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. |
 | by hand, with `gh workflow run tests.yml` | the check of the documents, and all test files |
 
 So a green commit always means that its code passed all tests.
@@ -335,6 +352,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `LanguagePrograms.gl`, `NumberProgram.gl`, `FullStackProgram.gl` | the programs of the tests of the language in Giulia. The tests have the results that stock Julia gave, and the kind `language` of [comparison/](#the-comparison-with-stock-julia-by-commands) asks stock Julia again. |
 | `Explaining.gl`, `GitUse.gl`, `StoreUse.gl`, `ProcessUse.gl` | more helpers of the tests of the server in Giulia: the first difference in a report of `explain`; a repository, another writer and a `git` with faults; the blocks of the code file; an edit that runs in a process of its own, and what the system says about a process ([below](#a-test-of-the-server-in-giulia)) |
 | `Checking.gl` | the helpers of the tests of the checker in Giulia: the check of each definition of a program and of each slot without a definition that it needs, as `check_program` of `src/Questions.jl` makes it, and the comparison with expected errors, types, messages and called slots |
+| `Editing.gl` | the helpers of the tests that edit a program in the memory in Giulia: a text for some definitions or for the whole program, and why the edit is refused |
 | `WindowProgram.gl` | a program that draws into a window of SDL2. Its function `show_window` opens the window on the screen. |
 | `AddressState.jl`, `OpenValueProgram.jl` | programs for the tests of both servers: a state with a symbol and addresses of C, tests that use the memory of C, and edits of values of open types and of addresses for a report |
 | `OutputProgram.jl` | a program whose tests write to the standard output and read the standard input |

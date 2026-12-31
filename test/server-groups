@@ -177,6 +177,7 @@ test/ComputedConstantServerTest.gl
 test/OwnComparisonTest.gl
 test/ExplanationTest.gl
 test/RequestEndTest.gl
+test/HashTest.gl
 test/GitBranchTest.gl
 test/BranchRuleTest.gl
 test/SaveTest.gl

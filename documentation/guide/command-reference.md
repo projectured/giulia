@@ -424,7 +424,21 @@ stops if it reaches the call with such values:
 ## The results that can be old
 
 `giulia test` runs only tests that have no result yet, or whose test ended at a limit of time or memory, with a full stack or in a crash. A test whose stack was full runs each time also when it caught the exception and passed.
-So does a test that makes types whose names have more than 256 KB together, such as a `Pair{T,T}` that holds itself again in each of 14 steps. A result stays valid as long as the code that ran and
+So does a test that makes types whose names have more than 256 KB together, such as a `Pair{T,T}` that holds itself again in each of 14 steps, and a test that uses a type that a kept result can not name, such as
+`Val(Symbol("a,b"))`. The answer names these tests in `runs_again`, each with its reason. It has this field only when there is such a test, and so has the answer of an edit:
+
+```
+$ giulia test main
+{"passed": 31, "problems": [], "blocked": [], "runs_again": [{"test": "test_long()", "reason": "its types have names of more than 256 KB"}], "compiled": [], "ran": ["test_long()"]}
+```
+
+| reason | what you can do |
+|---|---|
+| `its calls filled the whole stack` | make the recursion of the test less deep, or keep one such test alone |
+| `its types have names of more than 256 KB` | put fewer types into each other |
+| `its run used a type that a kept result can not name` | the cause is mostly a `Val` of a symbol: use a symbol without a comma, a brace, a quote, a backslash, a dollar sign or a control character, and with at most 1,024 bytes |
+
+A test that ended at a limit or in a crash is not in `runs_again`, because its entry in `problems` says how it ended. A result stays valid as long as the code that ran and
 [every file that the test read](../package/library/library.md#the-files-of-the-machine-in-a-test) are unchanged.
 
 A test can also use something that the store does not see: the real clock, the random numbers of the system, or a file or program outside of the test, which only a test that declares `outside_effect` can

@@ -1,0 +1,20 @@
+# The helpers of the tests that edit a program in the memory, without a store.
+
+# Edit a program in the memory. Return why the edit is refused, the first error of the text, or "".
+function edit_text!(bound::BoundProgram, text::String, is_whole::Bool)::String
+    start_edit!(bound, compute_text_hash(text), bound.last_short_number)
+    if is_whole
+        set_whole_text!(bound, text, "")
+    else
+        set_text!(bound, text, "")
+    end
+    return end_edit!(bound)
+end
+
+function end_edit!(bound::BoundProgram)::String
+    finish_edit!(bound)
+    if length(bound.error_messages) > 0
+        return bound.error_messages[1]
+    end
+    return bound.fault
+end

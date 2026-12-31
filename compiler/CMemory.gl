@@ -61,7 +61,7 @@ function find_target_type!(checker::FunctionChecker, node::Node, user::String)
     if type == 0
         return 0
     elseif is_open_type(checker.program, type)
-        add_open_value_error!(checker, address, type, user)
+        add_open_value_error!(checker, address, type, 0, user)
         return 0
     elseif !is_address_type(names, type)
         add_check_error!(checker, address, combine_texts([user, " needs an address of C, ", describe_value(checker, address), " gives ",

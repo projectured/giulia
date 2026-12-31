@@ -359,7 +359,7 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
         ("such a method for a type that it does not reach", "open_it([1, 2])[2] == 2", "function Base.getindex(other::Other, place::Int)\n    return find_nothing(place)\nend", "getindex(Other, Int)"),
         ("a method of `==` that takes the hash away", "hash(Label(1)) == hash(Label(1))", "function Base.:(==)(first::Label, second::Label)\n    return first.size === second.size\nend",
          "==(Label, Label)"),
-        ("a struct whose field gives an open read another type", "get_small_size(Label(1)) == 1", "struct Wide\n    size::Bool\nend", "Wide"),
+        ("a struct whose field gives the read of an abstract type another type", "get_small_size(Label(1)) == 1", "struct Wide <: Mark\n    size::Bool\nend", "Wide"),
         ("an own property of a value with a known type", "Label(1).size == 1", "function Base.getproperty(label::Label, name::Symbol)\n    return 2 * getfield(label, name)\nend", "getproperty(Label, Symbol)"),
         ("an own property of a value of an open type", "open_it(Label(1)).size == 1", "function Base.getproperty(label::Label, name::Symbol)\n    return 2 * getfield(label, name)\nend", "getproperty(Label, Symbol)"),
         ("an own property with an error", "open_it(Label(1)).size == 1", "function Base.getproperty(label::Label, name::Symbol)\n    return find_nothing(label, name)\nend", "getproperty(Label, Symbol)"),
@@ -397,8 +397,8 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
             end
 
             function is_small(label::Label)
-                value = open_it(label)
-                return value.size * 2 < 10
+                mark = open_it(label)::Mark
+                return mark.size * 2 < 10
             end
 
             function get_small_size(label::Label)

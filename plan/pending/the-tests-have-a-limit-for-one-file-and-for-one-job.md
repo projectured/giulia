@@ -96,7 +96,7 @@ The plan has five steps, and no step adds another one.
   - [x] **Part 3: the limits P2 and P3.** At most 40 jobs with tests. A program plans a job with up to 520 s in place of 450 s, and it takes the seconds of each work from the last runs.
   - [x] **Part 4: a failure shows early.** The test files run first, and the first red job ends the land. The owner asked for it on 2026-12-30.
 
-  *Done when* five entries with all kinds have at most 40 jobs with tests, no job needs more than 10 minutes with the medians of these entries, and the machine time outside of the tests is at most 20 minutes for each entry. Without part 2 this
+  *Done when* five entries with all kinds have at most 40 jobs with tests, no job but `library` needs more than 10 minutes with the medians of these entries, and the machine time outside of the tests is at most 20 minutes for each entry. Without part 2 this
   last number is 40 minutes.
 - [ ] **Step 3: the probe of equal functions.** It changes nothing on `main`. Most of a test file with a program is the work of LLVM, and some files compile the same functions many times: in `ArrayLibraryTest` of the branch `array-functions`,
   four programs share their base, and 22 of 24 s are the compile. A process keeps each compiled function by its text for LLVM (`CODE_BLOCKS` in [LanguageRun.jl](../../test/LanguageRun.jl)). But the text has the numbers of the
@@ -330,15 +330,31 @@ two-places-stay-free with the next complete land".
 - **The most expensive files now:** `NewServerTest` 200 s, `ReaderComparisonTest` 171 s, `MadeTypeTest` 170 s, `KeptAnswerTest` 145 s and `GeneralCodeTest` 143 s.
 - The machines of GitHub differ by up to 1.6 times, so the change of one kind is certain only from about 30 %: `reader`, `printer`, `commands`, `tasks`, `harmless`.
 
-**"Done when" of step 2:** three of the five entries with all kinds ran, and the medians of five entries decide:
+**"Done when" of step 2:** four of the five entries with all kinds ran, and the medians of five entries decide:
 
 | Entry | Jobs with tests | Outside of the tests | Jobs over 10 minutes | The longest one |
 |---|---|---|---|---|
 | `jobs-share-one-build` | 40 | 33 min | 2 | `library`, 709 s |
 | `test-files-go-first` | 40 | 23 min | 7 | `types names`, 693 s |
 | `ten-repairs`, the first one with 18 jobs for each round | 36 | 22 min | 7 | `library`, 765 s |
+| `definition-versions` | 36 | 23 min | 7 | `compiler names`, 729 s |
 
 `ten-repairs` needed 38.7 minutes, because the CI of ProjecturEd and another entry had machines at the same time. With the length of its jobs and a free machine for each one, it is 23.5 minutes, and the last test file ends after 11.7.
+`definition-versions` had a free machine for each job, and needed 28.2 minutes. The last test file ended after 15.4.
+
+With the medians of these four entries, only `library` needs more than 10 minutes: 701 s. `language` has 532 s. All kinds together need 267 minutes, so 45 minutes are left before the warning.
+
+**`library` stays whole, and can need more than 10 minutes.** The owner decided it on 2026-12-30: "Yes" to the question that said what a split gives. `library` runs beside the test files, and nothing waits for its end. With two jobs of about
+450 s, a complete entry does not get faster: 23 to 25 minutes in place of 22 by a calculation, and 3 minutes more of a machine, because each job starts three servers again. A fault in `library` shows about 3 minutes earlier. The split comes when
+`library` ends an entry as the last job, or when its median is over 900 s. The local branch `library-in-two-parts` (26e6a2456) has it, with its tests.
+
+**The machines make a job long, and not the parts.** In the four entries, the parts of one kind were not equally long, up to 1.6 times the mean. But no part was the long one each time: `proof:1/2` had 1.12, 0.76, 1.00 and 0.69 of the mean. And in a slow job, all works
+are slow together: `proof:2/2 conditions exchange` needed 1.38, 1.32 and 1.28 times the usual seconds. So another division of the parts gives nothing. The slowest machine of each round decides when an entry ends. In
+`definition-versions`, the longest job of the test files needed 10.8 minutes and the mean one 6.7, and in the second round it was 12.5 against 9.1.
+
+**A branch gets the tests of GitHub before its land, and does not land.** On 2026-12-30, "Giulia macro" found that [land.sh](../../.github/land.sh) took each branch below `queue/` as an entry when its first parent was the newest `main`. So a green
+`queue/test-<name>` could land without the word of the owner. No branch landed in this way. The land command takes only the names with a number now, and [test-branch.sh](../../.github/test-branch.sh) pushes the merge for the tests alone. The owner approved the land with the
+push on 2026-12-31: "Yes to all".
 
 **Later, when the tests are written in Giulia.** The owner, on the same day: "Later when the tests are bootstrapped we can do only tests based on what changed and run the full tests after the land to detect incremental testing
 issues". So a land then runs only the tests that its change reaches, and all tests run on `main` after it. A test that is red only there shows a fault in the choice of the tests. This is no step of this plan. It changes the answer of the owner
