@@ -688,9 +688,9 @@ function returns_nothing(node::Node)
     return gives_nothing(node.children[1])
 end
 
-# Whether a call only writes text, so that Julia gives `nothing` for it.
+# Whether a call only writes text, so that Julia gives `nothing` for it. The values of a `print` can come from a list, as in `println(items...)`.
 function gives_nothing(node::Node)
-    return node.kind == NODE_CALL && (is_print_name(node.name) || node.name == NAME_SHOW || node.name == NAME_SHOWERROR || node.name == NAME_DROP)
+    return node.kind == NODE_LIST_CALL && is_print_name(node.name) || node.kind == NODE_CALL && (is_print_name(node.name) || node.name == NAME_SHOW || node.name == NAME_SHOWERROR || node.name == NAME_DROP)
 end
 
 # Whether a node is a `return`, a `break` or a `continue`.

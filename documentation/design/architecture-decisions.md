@@ -7972,7 +7972,7 @@ run(isa, (1, Int), ())     # true
 - **Rejected: the reader changes `===` as a value to a closure `(a, b) -> a === b`.** The print, the type and `===` of the value would then differ from Julia.
 - **Shown by:** [OperatorValueTest.jl](../../test/OperatorValueTest.jl), whose calls have the results and the exceptions of stock Julia.
 
-## 362. A closure can stand before the first value of its variable
+## 365. A closure can stand before the first value of its variable
 
 **Built** in [Reader.gl](../../compiler/Reader.gl), [Closure.gl](../../compiler/Closure.gl), [Checker.gl](../../compiler/Checker.gl) and [LlvmText.gl](../../compiler/LlvmText.gl) by the plan
 [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md), for the conversion of ProjecturEd, where 45 functions have this form. The points below are proposals of the assistant.
@@ -7992,3 +7992,25 @@ read()                         # 5
 - **A `local` behind the closure stays refused,** because the check finds the variables of a `local` at its place in the text.
 - **Rejected: `count = nothing` before the closure,** which the converter wrote. The variable then has the type `Union{Nothing,Int}`, and each use of it needs a test.
 - **Shown by:** [LateVariableTest.gl](../../test/LateVariableTest.gl), which stock Julia runs too, and by random closures in the comparison `library` (`make_late_body` of [CollectionComparison.jl](../../test/CollectionComparison.jl)).
+
+## 366. A function that takes no own method is a value, such as `string`
+
+**Built** in [Reader.gl](../../compiler/Reader.gl) (`is_fixed_function`), [ClosureCheck.gl](../../compiler/ClosureCheck.gl), [SelectionCode.gl](../../compiler/SelectionCode.gl) and [ListCall.gl](../../compiler/ListCall.gl) by the plan
+[the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md), for the conversion of ProjecturEd, where 18 places have this form. The points below are proposals of the assistant.
+
+```julia
+map(string, items)
+sort!(items; by = string)
+Feed(; now = time) = Feed(now)
+string(parts...)               # the count of `parts` is known only in the run
+```
+
+- **The rule of [decision 359](#359---isa-and--are-values-and-take-no-method-of-a-program) holds for these functions too.** Each of them is a function whose methods only the language has: one for each count of values, with the call by the name as its body. So the
+  print, the type and `===` of the value are those of Julia, and no edit of a program changes a call.
+- **When the compiler knows the function, the call is the call by the name.** So `map(string, items)` with a `Vector{Int}` needs no selection in the run. `repr` and `println` are the exception: the check changes the values of their call by the name, so the code calls the method
+  of the language for values of the type `Any`.
+- **`string`, `print`, `println` and `error` take a list whose count only the run knows.** The code of such a list writes one value after the other. The entry of these functions for each count of values uses this code, so `f(a, b, c)` with `f = string` needs no entry of its own.
+- **`print` as a value has only this entry,** because `print(io, value)` and `print(value, other)` have the same count.
+- **A function that needs a value of an exact type stays out,** such as `wait` and `parse`: its call by the name with a value of the type `Any` is refused, so its method would have no body. **Open.**
+- **Rejected: the reader changes `string` as a value to a closure `value -> string(value)`.** Decision 359 has the reasons.
+- **Shown by:** [FunctionValueTest.gl](../../test/FunctionValueTest.gl), which stock Julia runs too, and by random calls in the comparison `library` (`make_function_body` of [CollectionComparison.jl](../../test/CollectionComparison.jl)).

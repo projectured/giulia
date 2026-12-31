@@ -393,6 +393,11 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
             find_argument_types!(checker, call)
             add_check_error!(checker, node, combine_texts(["the call of `", get_text(names, call.name), "` as a value takes no keyword in the language yet"]))
             return 0
+        elseif is_fixed_function(call.name) && !is_fixed_count(call.name, length(call.children))
+            add_check_error!(checker, node, combine_texts(["`", get_text(names, call.name), "` as a value takes no ", make_number_text(length(call.children)), " values"]))
+            return 0
+        elseif call.name == NAME_REPR || call.name == NAME_PRINTLN
+            return keep_call_type!(call, find_fixed_function_type!(checker, call))
         elseif is_shown_name(call.name)
             return keep_call_type!(call, find_shown_value_type!(checker, call))
         elseif is_vector_type(names, call.name)
@@ -458,7 +463,21 @@ function join_run_keywords!(checker::FunctionChecker, node::Node)
     node.children = join_nodes(copy_nodes(node.children, 1, first), [make_node(NODE_KEYWORD, NAME_DOTS, [tuple])])
 end
 
-# The type of the call of a value that is `show`, `print` or `showerror`. As a value, each one writes one value to an `IO`.
+# The type of the call of a value that is `repr` or `println`, such as `text(x)` with `text = repr`. The check of the call by the name changes its values, and the next pass of the check needs
+# those of the program. So the code calls the method of the language that the run finds for a value that can be each function, `language repr(Any)`.
+function find_fixed_function_type!(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    if has_number(find_argument_types!(checker, node), 0)
+        return 0
+    end
+    types = Int[]
+    for value in node.children
+        push!(types, NAME_ANY)
+    end
+    return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, node.name, types)))
+end
+
+# The type of the call of a value that is `show`, `print` or `showerror`. As a value, `show` writes one value to an `IO`, and `print` takes what it takes by its name.
 function find_shown_value_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
     types = find_argument_types!(checker, node)
@@ -466,6 +485,8 @@ function find_shown_value_type!(checker::FunctionChecker, node::Node)
     form = combine_texts(["`", name, "` as a value takes an `IO` and one value, as in `", name, "(io, value)`"])
     if has_number(types, 0)
         return 0
+    elseif node.name == NAME_PRINT && length(types) > 0
+        return find_print_method_type!(checker, node, types)
     elseif length(types) != 2 && (length(types) != 3 || node.name != NAME_SHOWERROR)
         add_check_error!(checker, node, combine_texts([form, ", and the call gives ", make_number_text(length(types)), " values"]))
         return 0

@@ -246,8 +246,27 @@ function make_late_body(random)
     return write_value_body("results = Any[]", replace(rand(random, LATE_SCOPES), r"^( *)B$"m => SubstitutionString(replace(escape_string(block), "\\n" => "\n\\1"))), "results")
 end
 
+const VALUE_FUNCTIONS = ["string", "string", "repr", "typeof", "isbits", "ismutable"]
+const TYPE_FUNCTIONS = ["nameof", "supertype", "isabstracttype", "isconcretetype", "isstructtype", "ismutabletype", "isbitstype"]
+const ASKED_TYPES = ["Int", "Any", "Number", "String", "Symbol", "Nothing", "Function", "Bool", "UInt8"]
+const JOINED_VALUES = ["1", "\"a b\"", ":c", "'d'", "2.5", "nothing", "(1, \"x\")", "[1, 2]", "Any[:a]", "Int", "1 => 2", "string", "true"]
+const VALUE_USES = ["map(change, items)", "[change(item) for item in items]", "map(item -> open_value(change)(item), items)", "[item |> change for item in items]", "join(map(string ∘ change, items), \" \")",
+                    "(text = IOBuffer(); foreach(item -> print(text, change(item)), items); String(take!(text)))"]
+const JOINED_USES = ["change(items...)", "change(\"<\", items..., \">\")", "open_value(change)(items...)", "change(open_value(items)...)", "string(map(change, items)...)"]
+const PRINTED_USES = ["sprint(change, items[1])", "sprint(io -> change(io, items...))", "sprint(io -> change(io, \"<\", open_value(items)..., 1))", "sprint(io -> foreach(item -> change(io, item), items))"]
+
+"A function of the language as a value, which the compiler knows or not, and a call of `string`, `print` and `println` with a list."
+function make_function_body(random)
+    form = rand(random, 1:4)
+    draw_list(values) = string(rand(random, ["Any[", "["]), join(rand(random, values, rand(random, 1:4)), ", "), "]")
+    functions, items, uses = form == 1 ? (VALUE_FUNCTIONS, draw_list(JOINED_VALUES), VALUE_USES) : form == 2 ? (TYPE_FUNCTIONS, draw_list(ASKED_TYPES), VALUE_USES) :
+                             form == 3 ? (["string"], draw_list(JOINED_VALUES), JOINED_USES) : (["print", "println"], draw_list(JOINED_VALUES), PRINTED_USES)
+    change = rand(random, functions)
+    return write_value_body("items = $items", "change = $(rand(random, Bool) ? change : "open_value($change)")", rand(random, uses))
+end
+
 const BODY_MAKERS = [make_parse_body, make_enumerate_body, make_zip_body, make_map_body, make_names_body, make_names_body, make_pattern_body, make_repeated_body, make_dictionary_body, make_set_body, make_context_body,
-                     make_product_body, make_pairs_body, make_sort_body, make_late_body]
+                     make_product_body, make_pairs_body, make_sort_body, make_late_body, make_function_body]
 
 """
 Compare the texts that `count` random bodies give in Giulia with those of stock Julia. Return how many bodies there are, and how many of them have another text. They run in an executable: an

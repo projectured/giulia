@@ -1706,7 +1706,7 @@ A new line ends the value before it, so `where = 3` in the next line is an assig
 | --- | --- |
 | a closure | `x -> value`, `(x, y::Int) -> value`, `() -> value`, `function (x)` … `end`, `x -> begin` … `end` |
 | a closure as the first value of a call | `each(items) do item` … `end` |
-| a function as a value | `width`, where no variable has this name. A function of the language with own methods is one too: `length` in `map(length, items)`, and `+` in `reduce(+, items)`. A `:` alone is the function `:`, as in `matrix[:, 1]` and `view(matrix, :, 1)`. Its type is `Colon`, and `(:)(1, 3)` is `1:3`. `===`, `!==`, `isa` and `<:` are values too, as in `run(isa, value, Int)`. |
+| a function as a value | `width`, where no variable has this name. A function of the language with own methods is one too: `length` in `map(length, items)`, and `+` in `reduce(+, items)`. A `:` alone is the function `:`, as in `matrix[:, 1]` and `view(matrix, :, 1)`. Its type is `Colon`, and `(:)(1, 3)` is `1:3`. `===`, `!==`, `isa` and `<:` are values too, as in `run(isa, value, Int)`, and so are [functions that take no own method](#a-function-of-the-language-as-a-value), such as `string` and `typeof`. |
 | a call of a value | `action(x)` where `action` is a variable, `cell.compute(x)`, `make(1)(2)` |
 | the type of a value | `value::Type` |
 | a local function | `name(x) = value` or `function name(x)` … `end` inside a function, as a statement |
@@ -1750,6 +1750,32 @@ A new line ends the value before it, so `where = 3` in the next line is an assig
   the closure is the first value of a call, and else it is `function (x)` … `end`. A local function is
   `name(x) = value` or `function name(x)` … `end` by the same rule. A comment behind the head of a local function stands behind the statement `name(x) = value`. In a value such as
   `(function name(x) … end;)`, it keeps the function in its lines. In [code for a macro](#macros), each function keeps the form of its text.
+
+### A function of the language as a value
+
+These functions take no method of a program, and each of them is a value, as in Julia:
+
+| Functions | The values of a call |
+| --- | --- |
+| `string`, `println`, `error` | each count |
+| `repr`, `typeof`, `objectid`, `ismutable`, `isbits`, `throw` | 1 |
+| `nameof`, `supertype`, `isabstracttype`, `isconcretetype`, `isstructtype`, `ismutabletype`, `isbitstype`, `subtypes`, `uniontypes`, `fieldnames`, `fieldcount` | 1 |
+| `getfield`, `isdefined`, `hasfield`, `fieldtype` | 2 |
+| `setfield!` | 3 |
+| `time`, `time_ns`, `yield`, `current_task` | 0 |
+| `promote_type` | 1 to 4 |
+
+```julia
+names = map(string, items)
+sort!(items; by = string)
+make_feed(; now = time) = Feed(now)
+```
+
+- **The call of such a value is the call of the function by its name,** with the same result and the same exceptions. A method such as `call(change, item) = change(item)` takes it, and so does a field `now::Function`.
+- **Another count of values** is an error of the edit when the compiler knows the function, as in ``f = typeof`` and then `f(1, 2)`. Else the call throws a `MethodError`. For `typeof`, `throw`, `getfield`, `setfield!` and `isdefined`, Julia throws an `ArgumentError` there.
+- **The call of such a value takes no keyword.** `string(number; base = 16)` and `repr(value; context = io)` need the name of the function.
+- **A function that needs a value of an exact type is no value yet:** `wait`, `fetch`, `notify`, `schedule`, `sleep`, `errormonitor`, `rand`, `parse`, `tryparse`, `reinterpret`, `with`, `hasmethod`, `invoke`, and the functions for the memory of C. Write a closure, such as `task -> wait(task)`
+  or `text -> parse(Int, text)`.
 
 **The types.** Each closure and each function has a type of its own below `Function`, and `Function` is below `Any`. A field, an argument or an
 array takes any function with `Function`, `Vector{Function}` or `Union{Nothing, Function}`. A message names the type of a closure as
@@ -3159,7 +3185,7 @@ end
 | ``the keys of an `IOContext` are pairs, as in `:limit => true`, or those of another `IO`, the value gives Int`` | a second value of `IOContext` that is no `IO` |
 | `` `repr` takes only the keyword `context`, as in `repr(value; context = io)` `` | another keyword of `repr` |
 | ``the `context` of a `repr` is an `IO`, as in …, or `nothing`, the value gives Bool`` | another value of this keyword |
-| ``` `print` as a value takes an `IO` and one value, as in `print(io, value)`, and the call gives 3 values``` | another count of values in a call of `show`, `print` or `showerror` as a value |
+| ``` `show` as a value takes an `IO` and one value, as in `show(io, value)`, and the call gives 3 values``` | another count of values in a call of `show` or `showerror` as a value |
 | ``the second argument of a method of `Base.show` needs a struct or an abstract type of the program, …`` | a type of the language, `Function`, or a union with one of them at the second place |
 | `` `println` has an effect outside of the program, and the method declares `no_outside_effect` `` | a print in a method that declares `no_outside_effect` or `same_result`; a call of a method that prints gets the error of a call of a method with an effect |
 | ``a `requires` keeps `no_outside_effect` of `condition`, and `println` has an effect outside of the program`` | a print in a condition |
@@ -3280,7 +3306,7 @@ end
 | ``write each type in the braces of `new` as a type or as `typeof` of a variable, as in `new{T, typeof(value)}(value)` `` | `new{typeof(1)}(1)`, `new{string(value)}(value)` |
 | `` `typeof` of a variable is a type only in the braces of `new` and in the `Tuple{...}` of a `hasmethod` or an `invoke`; …`` | `other::typeof(value)` in a body, with a variable `value` |
 | ``T is a type parameter, and `typeof(T)` as a type names a function`` | `f(a::T, ::typeof(T)) where {T}` |
-| `` `typeof` at the place of a type takes the name of a function, and Point is a type; …``, ``… LIMIT is another value; …``, ``… string is a function of the language that is no value`` | `::typeof(Point)`, `::typeof(LIMIT)`, `::typeof(string)` |
+| `` `typeof` at the place of a type takes the name of a function, and Point is a type; …``, ``… LIMIT is another value; …``, ``… sleep is a function of the language that is no value`` | `::typeof(Point)`, `::typeof(LIMIT)`, `::typeof(sleep)` |
 | ``there is no function first; no type sees an argument, and `first::T, second::T` with `where {T}` takes two values of one type`` | `f(first, second::typeof(first))` |
 | ``a `try` needs a `catch` or a `finally` `` | a `try` with neither, which Julia does not read either |
 | ``an `else` of a `try` is not in the language`` | `try` … `catch` … `else` … `end` |
@@ -3459,7 +3485,8 @@ end
 | ``write the keywords of a call after its other values`` | a value after a keyword, as in `f(b = 1, a)` |
 | ``g calls itself and has no written result type`` | a local function that uses its own name, such as `g(n) = g(n - 1)` |
 | ``…; a closure can change it at each call, so copy it into another variable, …`` | a use of a shared variable of an open type, also behind a test with `isa` |
-| ``string is a function of the language, which is no value; …`` | a function of the language that takes no own method, in the place of a value |
+| ``sleep is a function of the language, which is no value; …`` | a function of the language that needs a value of an exact type, in the place of a value |
+| `` `typeof` as a value takes no 2 values`` | `kind = typeof` and then `kind(item, other)` |
 | ``getindex is no value; write a closure with an index, …`` | the function of an index in the place of a value |
 | ``the operator `+` as a value takes no 3 values in the language yet`` | a call of an operator as a value with a count of values that only Julia takes, or that no operator takes |
 | ``a call needs a function, size gives Int`` | a call of a value that is never a function |
@@ -3705,8 +3732,8 @@ Each of them has a plan:
 - `IOBuffer` takes no keyword, such as `read` or `sizehint`.
 - `repr(value; context = :limit => true)` is refused, because the `context` of `repr` is an `IO`. A program writes `context = IOContext(IOBuffer(), :limit => true)`, or `sprint(show, value; context = :limit => true)`. In the same way, `IOContext(io, pair)` and `with(f, pair)` need the sign `=>` in their brackets.
   When only the run knows that a value is a pair, `IOContext(io, value)` ends the run.
-- `print` as a value takes an output and one value, so `f(io, 1, 2)` with `f = print` is refused. When only the run knows that `f` is `print`, such a call ends the run, and no `catch` takes this end. The same holds for `show` with one value.
-  `println` is no value.
+- `show` as a value takes an output and one value, so `f(value)` with `f = show` is refused. When only the run knows that `f` is `show`, such a call ends the run, and no `catch` takes this end.
+- `print` and `println` as values give no value, as each call of them. So `map(println, items)` ends the run, where Julia gives a list of `nothing`. Write `foreach(println, items)`.
 - An own method of `showerror` has two arguments. Julia also takes one with a third argument for the calls that waited.
 - The print of a struct below `Integer`, `AbstractString` or `AbstractChar` works, where that of Julia stops ([The print of a value](#the-print-of-a-value)).
 - For an own type of `IO` with a method for a `String` and none for a byte, `print(io, 'a', 1.5)` calls this method. Julia writes a character and a float byte for byte, so it throws there.

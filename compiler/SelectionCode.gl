@@ -821,6 +821,8 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
     end
     if has_keyword_part(names, call) || find_repeated_place(names, get_slot_types(names, call)) != 0
         return compute_called_list_code(program, slot, call, is_traced)
+    elseif is_fixed_function(find_function_name(program, call))
+        return compute_tested_code(program, slot, make_selection_slot(names, LANGUAGE_SLOT_START, call), is_traced)
     elseif calls_type(program, call)
         made = make_selection_slot(names, LANGUAGE_SLOT_START, call)
         if is_call_error(ask(program, ASK_RESULT_TYPE, made))
@@ -900,7 +902,7 @@ function compute_called_list_code(program::Program, slot::Int, call::Int, is_tra
     reason = ""
     if is_language_name(name) && has_keyword && name != NAME_DECLARE
         reason = combine_texts(["the call of `", get_text(names, name), "` as a value with a keyword is not in the language yet"])
-    elseif is_language_name(name) && name != NAME_ITERATE && name != NAME_DECLARE
+    elseif is_language_name(name) && name != NAME_ITERATE && name != NAME_DECLARE && !joins_values(name) && name != NAME_PRINT
         reason = combine_texts(["the call of `", get_text(names, name), "` as a value with this count of values is not in the language yet"])
     else
         answer = ask(program, ASK_RESULT_TYPE, spread)

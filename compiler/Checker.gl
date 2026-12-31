@@ -1662,7 +1662,9 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
     elseif statement.kind == NODE_RETURN && !returns_nothing(statement)
         check_result!(checker, statement)
     elseif statement.kind == NODE_RETURN
-        if length(statement.children) > 0
+        if length(statement.children) > 0 && statement.children[1].kind == NODE_LIST_CALL
+            keep_call_type!(statement.children[1], find_list_call_type!(checker, statement.children[1]))
+        elseif length(statement.children) > 0
             keep_call_type!(statement.children[1], find_call_type!(checker, statement.children[1]))
         end
         if checker.is_request

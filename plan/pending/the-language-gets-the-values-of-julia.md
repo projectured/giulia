@@ -1824,9 +1824,11 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [ ] **Part 4.5: the rest,** after the JSON editor: regular expressions, `f.(items)`, and matrices. If the report of the converter for the thin chain names one of them, it comes before.
   The regular expressions have [a design](#the-design-of-the-regular-expressions-part-45) since 2026-12-27.
 - [ ] **Part 4.6: the small forms that the conversion of ProjecturEd meets.** *Done when* each form reads, prints and runs as in stock Julia, and the converter no longer writes another text for it. The numbers of the functions in ProjecturEd are from the converter.
-  - [x] A closure that stands before the first value of its variable (45 functions), [decision 362](../../documentation/design/architecture-decisions.md#362-a-closure-can-stand-before-the-first-value-of-its-variable). **Open for the next seed:** the exception is an
+  - [x] A closure that stands before the first value of its variable (45 functions), [decision 365](../../documentation/design/architecture-decisions.md#365-a-closure-can-stand-before-the-first-value-of-its-variable). **Open for the next seed:** the exception is an
     `UndefRefError`, and Julia throws an `UndefVarError`.
-  - [ ] A function of the language as a value, as in `map(string, items)`, for each function that still needs a closure.
+  - [x] A function of the language as a value, as in `map(string, items)`, for the functions whose calls take a value of an open type (18 places), and `string(parts...)` with a list whose count only the run knows,
+    [decision 366](../../documentation/design/architecture-decisions.md#366-a-function-that-takes-no-own-method-is-a-value-such-as-string).
+  - [ ] The functions that need a value of an exact type, such as `wait` in `foreach(wait, tasks)` (1 place). Each one first needs a call with a value of the type `Any`.
 
 **Step 5: the library**
 

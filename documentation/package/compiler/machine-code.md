@@ -121,7 +121,7 @@ machine. So a block has the same bytes in each process, and its key can be the h
 - **A variable that a closure and its method share** lies in a box, a value of the type `Shared {Int}` with one field, `value`. The method makes the box at the
   start of the block that the variable belongs to, and each closure holds the address of the box. Each use of the variable reads or writes the box.
   When a closure can read the variable before its first value, the type of the box is `Shared late {Int}`, and its second field, `has_value`, says whether the variable has a value. Each assignment sets this field, and only the reads that the reader marked
-  (`is_late_read`) test it ([decision 362](../../design/architecture-decisions.md#362-a-closure-can-stand-before-the-first-value-of-its-variable)).
+  (`is_late_read`) test it ([decision 365](../../design/architecture-decisions.md#365-a-closure-can-stand-before-the-first-value-of-its-variable)).
 - **The call of a value whose type only the run knows.** The code reads the number of the type of the value, and its description. The description has a list of
   calls at its end: for each number of arguments that a call can give, this number and the slot of an entry. A type that is no function has no list.
   The entry gets the called value and each argument as a pointer to a value of an open type. It gives the result in the same form, and the address 0 when the function gives no value. A method with

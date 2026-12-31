@@ -174,7 +174,8 @@ function compute_type_call_block(program::Program, slot::Int)
     return write_code(program, slots, combine_texts(["; the ", get_text(names, slot), "\n@f\$0 = constant ", write_list(values), ", align 8\n"]))
 end
 
-# The tree of `language Label(Any, Any)`: a function that gives its values to the constructor. It has the name `calls Label`, because a method with the name of the type is a constructor.
+# The tree of `language Label(Any, Any)` or `language string(Any)`: a function that gives its values to the constructor or to the function of the language. It has the name `calls Label`,
+# because a method with the name of the type is a constructor.
 function make_type_call_tree(program::Program, call::Int)
     names = program.names
     type = find_function_name(program, call)
@@ -185,7 +186,11 @@ function make_type_call_tree(program::Program, call::Int)
         push!(arguments, make_node(NODE_TYPED_NAME, name, [make_node(NODE_NAME, value_type, Node[])]))
         push!(values, make_node(NODE_NAME, name, Node[]))
     end
-    return make_function_tree(get_type_call_block(names, type), arguments, [make_node(NODE_RETURN, NAME_NOTHING, [make_node(NODE_CALL, type, values)])])
+    statement = make_node(NODE_CALL, type, values)
+    if !is_throw(statement)
+        statement = make_node(NODE_RETURN, NAME_NOTHING, [statement])
+    end
+    return make_function_tree(get_type_call_block(names, type), arguments, [statement])
 end
 
 # The code of `called Box{#T {Any}}(Any)`, an entry of each type with the name `Box` that the run makes. The called value is the type, and the selection gets it as that of a call in a general

@@ -8,4 +8,5 @@ test/LanguageCase.gl
 test/LanguageTest.gl
 test/PrimitiveTypeTest.gl
 test/LateVariableTest.gl
+test/FunctionValueTest.gl
 test/NumberTest.gl
