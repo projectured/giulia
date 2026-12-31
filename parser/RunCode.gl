@@ -584,7 +584,7 @@ end
 # Whether a `return` in the code ends only this part: a closure, a function or a task. A `quote` does not run its code.
 function has_own_end(code::Code)::Bool
     head = string(code.head)
-    return head == "->" || head == "function" || head == "quote" || head == "macrocall" && length(code.args) > 0 && code.args[1] == Symbol("@async")
+    return head == "->" || head == "function" || head == "quote" || head == "macrocall" && length(code.args) > 0 && is_task_name(code.args[1])
 end
 
 # Refuse a `return` in the middle of a value, such as `y = x > 3 ? x : return 0`, because its value has no line of its own. The text for the compiler has a line behind each `return`, so a statement
