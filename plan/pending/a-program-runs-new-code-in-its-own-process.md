@@ -576,7 +576,7 @@ conditions as the other branches?" The conditions:
 5. The coordinator reads the last commit before the land.
 
 In the night of 2026-12-31, the owner said: "I approve all landings and repairs during the night." And: "Typical losses which are acceptable but a bit higher can go in." So in this night, a measure can be up to 5 % worse when the
-record names the reason. The other conditions stay. The branches `types-and-invoke` and `open-field-names` stand in this branch, and the three land together.
+record names the reason. The other conditions stay. The seven records of this land are the values of the exact run on 48fd36f09. The land has five more lines in `compiler/SelectionCode.gl`, which came after this run, so the next exact run on `main` checks them. The branches `types-and-invoke` and `open-field-names` stand in this branch, and the three land together.
 
 If one of them does not hold, the land goes back to the owner with the numbers. Step 4 and the land of step 6 in the editor need a word of their own.
 
