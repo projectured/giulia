@@ -124,12 +124,9 @@ function isempty₆(rule::R)::Bool where {R<:ComputedItems}
     return iterate(rule) === nothing
 end
 
-# An array with the items. When the collection behind the loop does not say the type of its items, the type of the array is the nearest one above them.
-function collect₇₁₂₅(rule::R)::Vector where {R<:ComputedItems}
-    if IteratorEltype(R) isa HasEltype
-        return make_list_of(eltype(R), rule)
-    end
-    return [item for item in rule]
+# An array with the items. As in Julia, the items of a rule, of an `enumerate` and of a `zip` over matrices have rows and columns.
+function collect₇₁₂₅(rule::R)::Array where {R<:ComputedItems}
+    return give_shape(list_items(rule), rule, IteratorSize(R))
 end
 
 const NO_FIRST_ITEM₉₄₅₇ = "collection must be non-empty"
@@ -299,11 +296,11 @@ end
 #
 # The items without the ones that are equal to an item before them. All items give the type of the array, as in Julia.
 function unique₈₃₀₀(rule::R)::Vector where {R<:ComputedItems}
-    return unique(collect(rule))
+    return unique(list_items(rule))
 end
 
 function Set₇₁₀₇(rule::R)::Set where {R<:ComputedItems}
-    return Set(collect(rule))
+    return Set(list_items(rule))
 end
 
 # The entries of the rule are pairs or tuples with two parts. When the rule says the type of its items, as a `zip` does, this type gives the types of the dictionary.
@@ -427,4 +424,16 @@ function collect_dictionary₂₂₀₀₂(rule::R)::Dict where {R<:ComputedItem
     check_entry(entry)
     key, value = entry
     return fill_dictionary(rule, next[2], start_dictionary(key, value))
+end
+
+# The items in a list. When the collection behind the loop does not say the type of its items, the type of the list is the nearest one above them.
+function list_items₂₂₀₀₃(rule::R)::Vector where {R<:ComputedItems}
+    if IteratorEltype(R) isa HasEltype
+        return make_list_of(eltype(R), rule)
+    end
+    return [item for item in rule]
+end
+
+function give_shape₂₂₀₀₄(items::Vector{T}, rule::R, size::IteratorSize)::Vector{T} where {T, R}
+    return items
 end

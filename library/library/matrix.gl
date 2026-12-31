@@ -973,3 +973,51 @@ end
 function add_part!₂₀₉₂₈(joined::J, part::A)::Nothing where {J, A<:AbstractMatrix}
     stop_at_missing_form("a matrix as a part of `[a; b]` is not in the library yet; make the matrix with a loop over its rows")
 end
+
+function give_shape₂₂₀₀₄(items::Vector{T}, rule::R, size::HasShape{2})::Matrix{T} where {T, R}
+    return shape_items(items, find_shape(rule))
+end
+
+# The rows and the columns of a collection whose items have them.
+function find_shape₂₂₀₀₅(items::C)::Tuple{Int,Int} where {C}
+    return size(items)
+end
+
+function find_shape₂₂₀₀₅(items::Enumerate{I})::Tuple{Int,Int} where {I}
+    return find_shape(items.itr)
+end
+
+function find_shape₂₂₀₀₅(rule::Generator{I,F})::Tuple{Int,Int} where {I, F}
+    return find_shape(rule.iter)
+end
+
+function find_shape₂₂₀₀₅(items::Zip{I})::Tuple{Int,Int} where {I<:Tuple}
+    shape = find_shape(items.is[1])
+    for list in items.is
+        other = find_shape(list)
+        if other != shape
+            place = other[1] == shape[1] ? 2 : 1
+            throw(DimensionMismatch(string("a has size ", shape, ", b has size ", other,
+                                           ", mismatch at dim ", place)))
+        end
+    end
+    return shape
+end
+
+# As in Julia, the results have the rows and the columns of the items.
+function map₇₂₀₃(change::F, items::C)::Array where {F, C<:Union{AbstractMatrix,ComputedItems}}
+    return collect(Generator(change, items))
+end
+
+function map₇₂₀₃(change::F, items::A, others::B)::Matrix where {F, A<:AbstractMatrix,
+        B<:AbstractMatrix}
+    shape = find_shape(zip(items, others))
+    return shape_items([change(items[place], others[place]) for place in 1:length(items)], shape)
+end
+
+function map₇₂₀₃(change::F, items::A, others::B, more::C)::Matrix where {F, A<:AbstractMatrix,
+        B<:AbstractMatrix, C<:AbstractMatrix}
+    shape = find_shape(zip(items, others, more))
+    return shape_items([change(items[place], others[place], more[place])
+                        for place in 1:length(items)], shape)
+end

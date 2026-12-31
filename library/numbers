@@ -1713,6 +1713,8 @@ zip(Any, Any, Any) in7jtsh2i4
 7203 p0tt6xxsrf
 7203(Any, 7070) bxwz1r7d36
 7203(Any, 7139) nwkmdqfk8r
+7203(Any, AbstractMatrix, AbstractMatrix) wf4j6dhbwr
+7203(Any, AbstractMatrix, AbstractMatrix, AbstractMatrix) qemn3hpg64
 7203(Any, AbstractString) ngg1ab0ddc
 7203(Any, Any) bzubmlq1pl
 7203(Any, Any, Any) w9ihtotpow
@@ -1722,6 +1724,7 @@ zip(Any, Any, Any) in7jtsh2i4
 7203(Any, Tuple) z0yza66sx6
 7203(Any, Tuple, Tuple) afcd0617sx
 7203(Any, Tuple, Tuple, Tuple) mqz9e2345z
+7203(Any, Union{AbstractMatrix,9450}) vm4ym2ymwy
 7204 wrbt9u2wj2 library/range.gl
 7205 eisdeeo4qs
 7206 vzwgm74p0u
@@ -4466,3 +4469,13 @@ zip(Any, Any, Any) in7jtsh2i4
 22001(Type{Tuple{#1,#2}}, 9450) bf57g9pwj7
 22002 prf5hu2xd2
 22002(9450) pbz0t9rv2j
+22003 cdsj5wkrns
+22003(9450) afg7de4a00
+22004 u8osw9pj07
+22004(Vector, Any, 20940) hp8o1pjuxp
+22004(Vector, Any, 20943{2}) h9e236bpch
+22005 vxeh3osyr4
+22005(20912) mujtjdwyif
+22005(20913{<:Tuple}) xxjseckzwd
+22005(9455) w0fspxa2sn
+22005(Any) vbfhpq600w
