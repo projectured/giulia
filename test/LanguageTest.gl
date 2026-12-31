@@ -974,6 +974,15 @@ function test_language_run_where_as_a_name()
     return where == 14 && place.where == 7 && found == [5] && "$where" == "14" && getfield(place, :where) == 7
 end
 
+function test_language_run_signs_for_a_terminal()
+    name = "a"
+    text = "\e[7m$name\e[0m\a\b\f\v\'"
+    long_text = """
+        \e[1m$name\'
+        """
+    return codeunits(text) == UInt8[27, 91, 55, 109, 97, 27, 91, 48, 109, 7, 8, 12, 11, 39] && long_text == "\x1b[1ma'\n" && '\e' == '\x1b' && repr(text) == "\"\\e[7ma\\e[0m\\a\\b\\f\\v'\""
+end
+
 # The lines of a long text lose their common spaces, and the lines of a value keep theirs.
 function test_language_run_values_in_long_text()
     name = "a\n    b"

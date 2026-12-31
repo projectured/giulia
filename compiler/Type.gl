@@ -939,9 +939,9 @@ function get_symbol_text(part_text::String)
     return get_text_part(part_text, ncodeunits(SYMBOL_PART_START) + 1, ncodeunits(part_text) - 2)
 end
 
-# The short form of a symbol, such as `:name` or `:+`. Julia reads `:==` as another sign, so a sign with a `=` at its start is in parentheses.
+# The short form of a symbol, such as `:name` or `:+`. Julia reads `:==` and `:::` as other signs, so a sign with a `=` or a `:` at its start is in parentheses.
 function make_symbol_form(name::String)
-    if ncodeunits(name) > 0 && get_byte(name, 1) == 61
+    if ncodeunits(name) > 0 && (get_byte(name, 1) == 61 || get_byte(name, 1) == 58)
         return combine_texts([":(", name, ")"])
     end
     return combine_texts([":", name])
