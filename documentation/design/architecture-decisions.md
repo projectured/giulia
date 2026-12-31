@@ -4415,7 +4415,7 @@ assistant** in the work: the points below. [language.md](../package/compiler/lan
   `select f(T)`, and of the block and the entries behind it, waits for the first run that needs it. **Rejected:** this question for each type and each name. In a program of 23 MB with 1,380 own methods
   of `getproperty`, the first check then needs 40 % more instructions. **Rejected:** the code of each such slot at each edit. In a JSON editor with 3.4 MB of text, the first check then writes 16 % more answers into the store, and in a program of 23 MB it takes 30 % more time. The walk can
   find more slots than the program needs, but no error of a slot that the program needs can be missing.
-- **An error counts only when a definition of now needs its slot** (`is_needed_slot` in [ShowAnswer.gl](../../server/ShowAnswer.gl)). An edit can leave an older code in the store. The search follows the
+- **An error counts only when a definition of now needs its slot** (`is_needed_slot` in [NeededSlots.gl](../../compiler/NeededSlots.gl)). An edit can leave an older code in the store. The search follows the
   called slots of each definition, as the server in Julia does (`get_made_slots`). The list of the errors and the count of the blocked functions use the same slots, so an answer that counts a blocked function
   names an error.
 - **Rejected: each use of a function as a value needs its general code.** A test that can run is then blocked.
@@ -4720,6 +4720,10 @@ and that a `rename` runs the tests when the program finds fields by their names.
 - **The binder keeps the names,** and not the types: for each name of a field, the things whose content uses it without a number. The name is in the content, so the table `field_users` needs no answer of the compiler.
 - **A query checks these things again.** The check gives the type of the object of each use. The use is in the list when a value of this type can be a `Label`.
 - **A method with type parameters** has a check for each exact code that a call reaches, and these types count. Without such a code, the limit of the type parameter counts.
+- **The general code of such a method counts too when the program needs it.** Its object has an open type, so each use in it can mean `Label`. A call can reach the method only as a value, as in `call_with(get_size, item)`.
+  No kept question then leads from the general code back to a definition, so the search goes forward from each definition ([NeededSlots.gl](../../compiler/NeededSlots.gl)), and only when the way back finds nothing.
+  The rule is that of the errors of such a code ([decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)). So the list can have a use that no run comes to: the compiler does not know which call gets a value from an open place.
+  The facts of a method and the uses that an edit loses follow the same rule.
 - **An object without a type** has an error, or its code never runs. Such a use is under `unbound`, because the agent must look at it and the compiler can say nothing about it.
 - **`rename`, `set` and `merge` list the open uses** of each name that a struct loses. A use that the check reports is in `errors` or `warnings` already, so the list does not have it.
   When a function has an error, or calls one with an error, the check knows no type from there on, and the answer names no other use in it. So the list has each use there without a type.
@@ -4740,7 +4744,8 @@ and that a `rename` runs the tests when the program finds fields by their names.
   never runs asks nothing. The check must then ask more, and each edit pays for it.
 - **Rejected:** the names in the table `users`. Each edit of a function with `.size` then reads all other definitions with `.size`.
 - **Cost:** one check for each definition with the name, only in the request that asks. An edit writes one row for each new name in a definition.
-- **Shown by:** "the uses of a field that only the run finds" in [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl), the comparison `queries`, which finds the types a second time in the questions of the compiler, and the comparison `field-renames`, where each test that a new name
+- **Shown by:** "the uses of a field that only the run finds" in [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl), "a method that a call reaches only as a value" in
+  [GeneralAnswerServerTest.jl](../../test/GeneralAnswerServerTest.jl), the comparison `queries`, which finds the types a second time in the questions of the compiler, and the comparison `field-renames`, where each test that a new name
   breaks used a definition of the lists.
 
 ## 185. The signs of `div` and `rem` are other names of these functions
@@ -5301,7 +5306,7 @@ files. The limit of the jobs is **built** in step 2 ([share-work.jl](../../.gith
   `JULIA_CPU_TARGET` to `x86-64-v3`, which each machine of GitHub has. The machine code of Giulia has the processor in its key, so a job on another processor makes it again. **Rejected:** the prepared store in this build. Only one job uses it, and all others wait a minute more.
 - **The test files come first, and the first red job ends the land.** **The owner**, on 2026-12-30: "yes, test files first and stop at the first red job". In nine of 15 red runs the first red job had test files, and a land waited for the end of the run,
   about 10 minutes after the first red job. The random comparisons wait for the test files, because GitHub starts the jobs of a run in an order of its own. The comparisons with stock Julia by commands use no build, so they run beside it. The price: the
-  run of an entry shows only its first fault. In the run of a branch `queue/test-<name>`, which never lands, a red work does not end the other works of its job, and a red job does not end the others of its group. A round has 18 jobs, and not 20: with 20, one job waited for a machine that another repository used, and all jobs of the next round waited for this job. **Rejected:** the workflow stops its own run. It then needs the right to change all runs of the repository, and code of a test could use it. So [land.sh](../../.github/land.sh)
+  run of an entry shows only its first fault. In the run of a branch `queue/test-<name>`, which never lands, a red work does not end the other works of its job, a red job does not end the others of its group, and the random comparisons start also after a red test file. A round has 18 jobs, and not 20: with 20, one job waited for a machine that another repository used, and all jobs of the next round waited for this job. **Rejected:** the workflow stops its own run. It then needs the right to change all runs of the repository, and code of a test could use it. So [land.sh](../../.github/land.sh)
   stops the run. It takes the login of the owner of the repository from `gh` for this one command. **The owner** allowed it on 2026-12-30. Without this login, the jobs that work go on to their end, and no job starts new work.
 - **The sum stays in the table of the check and in each finding,** so that a jump is seen, such as a file that costs two times more after one land.
 - **A finding names each comparison that makes fewer rounds before a land** than at the last finding. A smaller count is allowed, but it makes the check before a land weaker.
@@ -5740,12 +5745,16 @@ the work. The points about the made slots and about the order of the methods are
   call with values ([decision 131](#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)). A call in such a tree that gives no value never comes back, so it is no error, and its code ends there: `take(items...)`
   as a statement is right when the method `take()` only throws.
   A default value can select another method: `pick()` of `pick(size = 5)` calls `pick(5)`. So a method with a default value counts as one that never comes back only when each method that this call can select never comes back.
+- **An operator with a list whose count only the run knows is a loop.** `|(flags...)` is `(a | b) | c`, as Julia joins the values of `+`, `*`, `|`, `&` and `xor`. The made tree has one `|` for the first two values and one in a loop over the others, so
+  each step selects its method for two values. A choice of the assistant.
+- **`string`, `error`, `print` and `println` with such a list are a loop of prints.** `string` prints into an `IOBuffer`, and `error` takes the text of `string`. So each value has the text of a call with this value alone, and the four functions
+  need no form with an open count in the machine code. A choice of the assistant.
 - **Rejected:** a block and a selection in the run process for a list. It needs a second form of the rows, of the texts of errors and of the record of a test.
 - **Rejected:** a code for each list of types, as Julia makes up to a limit. A call with lists of random types then compiles without an end.
 - **Cost:** a call with a list whose count only the run knows makes a tuple of all values and one of the rest, and tests the count and the types. With three values it needs about 510 ns. The same call with written values needs 41 ns, and
   the call with the list needs 33 ns in Julia, which compiles a code for the types of the list. The number of the methods of the function changes little. The walk over the list for one tuple needs about 130 ns of this.
 - **Shown by:** [ListArgumentTest.jl](../../test/ListArgumentTest.jl), [ListConstructorTest.jl](../../test/ListConstructorTest.jl) and [ListArrayTest.jl](../../test/ListArrayTest.jl), which compare each rule with stock
-  Julia, the random comparison `list-arguments`, and the random programs of the language. [ListCallServerTest.jl](../../test/ListCallServerTest.jl) has the edits, for both servers.
+  Julia, [LanguageListTest.jl](../../test/LanguageListTest.jl) for the functions of the language, the random comparison `list-arguments`, and the random programs of the language. [ListCallServerTest.jl](../../test/ListCallServerTest.jl) has the edits, for both servers.
 
 ## 249. A list of keywords is one tuple with names, and the method opens it
 
@@ -6615,7 +6624,7 @@ end
   ([decision 39](#39-a-comment-stands-beside-the-tree)). **Rejected: a list of comments beside the tree,** because `Code` then needs its place in the text, and a name or a number as a statement has no `Code`.
 - **A statement that is not in the language is its text in the written tree,** a `Code` with the head `:error`. **The owner** chose this on 2026-12-29. The parser learns none of these forms. **Rejected: an error for the whole text,** because one
   `using Dates` then hides each other statement from the reader of the file.
-- **Cost:** a program that takes the parser gets 1,536 definitions, and its executable gets 705,088 bytes larger when it calls `parse_code`, or 746,752 bytes when it calls `parse_written_code`. A program without it has no cost.
+- **Cost:** a program that takes the parser gets 1,703 definitions, and its executable gets 759,680 bytes larger when it calls `parse_code`, or 800,512 bytes when it calls `parse_written_code`. A program without it has no cost.
 - **Shown by:** [MacroTest.gl](../../test/MacroTest.gl), [MacroCallTest.gl](../../test/MacroCallTest.gl), [MacroServerTest.jl](../../test/MacroServerTest.jl), [ParseCodeTest.jl](../../test/ParseCodeTest.jl), [WrittenCodeTest.jl](../../test/WrittenCodeTest.jl), and random programs with
   macros in [LanguageComparison.jl](../../test/LanguageComparison.jl), which the parser of Julia reads too.
 
@@ -8170,3 +8179,70 @@ Any[1 2; 3 4]                         # Base._join_typed_rows(Any, …)
 - **Rejected: a node of its own in the tree** for each form, for the reason of decision 353.
 - **Left out:** `[a b;; c d]` and three loops with a `,`, which make an array with three dimensions; `...` in a matrix with two rows; and a rule without brackets, such as `sum(f(r, c) for r in a, c in b)`. No use in the editor needs them. The compiler names each one in its message.
 - **Shown by:** [MatrixFormTest.jl](../../test/MatrixFormTest.jl) for the loops, [CartesianIndexTest.jl](../../test/CartesianIndexTest.jl) for the places and [MatrixRowTest.jl](../../test/MatrixRowTest.jl) for the rows, all beside stock Julia, and the texts in [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl).
+
+## 365. A closure can stand before the first value of its variable
+
+**Built** in [Reader.gl](../../compiler/Reader.gl), [Closure.gl](../../compiler/Closure.gl), [Checker.gl](../../compiler/Checker.gl) and [LlvmText.gl](../../compiler/LlvmText.gl) by the plan
+[the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md), for the conversion of ProjecturEd, where 45 functions have this form. The points below are proposals of the assistant.
+
+```julia
+read = () -> count + 1         # `count` has no value yet
+count = 4
+read()                         # 5
+```
+
+- **Only the reader knows whether a variable has a value at a place,** because it follows the paths of the text. So it marks each read of a closure that can come too early, and the other parts of the compiler use this mark. A read behind the first value has
+  no mark and no test.
+- **The variable is there from the start of its scope,** as if `local count` stood there. The function makes its box at this place already, so the check only adds the variable earlier. The first pass of the check finds the closures, and the
+  next one has the variable.
+- **The box says whether the variable has a value.** No value of a number is free for this, and one rule for all types is simpler than an empty address for some of them. A box that no closure reads too early keeps one field, so other programs pay nothing.
+- **A read without a value throws an `UndefRefError`.** Julia throws an `UndefVarError`. This exception needs a number of its own in the compiler and in the machine, and so a new seed. **Open for the next seed.**
+- **A `local` behind the closure stays refused,** because the check finds the variables of a `local` at its place in the text.
+- **Rejected: `count = nothing` before the closure,** which the converter wrote. The variable then has the type `Union{Nothing,Int}`, and each use of it needs a test.
+- **Shown by:** [LateVariableTest.gl](../../test/LateVariableTest.gl), which stock Julia runs too, and by random closures in the comparison `library` (`make_late_body` of [CollectionComparison.jl](../../test/CollectionComparison.jl)).
+
+## 366. A function that takes no own method is a value, such as `string`
+
+**Built** in [Reader.gl](../../compiler/Reader.gl) (`is_fixed_function`), [ClosureCheck.gl](../../compiler/ClosureCheck.gl), [SelectionCode.gl](../../compiler/SelectionCode.gl) and [ListCall.gl](../../compiler/ListCall.gl) by the plan
+[the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md), for the conversion of ProjecturEd, where 18 places have this form. The points below are proposals of the assistant.
+
+```julia
+map(string, items)
+sort!(items; by = string)
+Feed(; now = time) = Feed(now)
+string(parts...)               # the count of `parts` is known only in the run
+```
+
+- **The rule of [decision 359](#359---isa-and--are-values-and-take-no-method-of-a-program) holds for these functions too.** Each of them is a function whose methods only the language has: one for each count of values, with the call by the name as its body. So the
+  print, the type and `===` of the value are those of Julia, and no edit of a program changes a call.
+- **When the compiler knows the function, the call is the call by the name.** So `map(string, items)` with a `Vector{Int}` needs no selection in the run. `repr` and `println` are the exception: the check changes the values of their call by the name, so the code calls the method
+  of the language for values of the type `Any`.
+- **`string`, `print`, `println` and `error` take a list whose count only the run knows.** The code of such a list writes one value after the other. The entry of these functions for each count of values uses this code, so `f(a, b, c)` with `f = string` needs no entry of its own.
+- **`print` as a value has only this entry,** because `print(io, value)` and `print(value, other)` have the same count.
+- **A function that needs a value of an exact type stays out,** such as `wait` and `parse`: its call by the name with a value of the type `Any` is refused, so its method would have no body. **Open.**
+- **Rejected: the reader changes `string` as a value to a closure `value -> string(value)`.** Decision 359 has the reasons.
+- **Shown by:** [FunctionValueTest.gl](../../test/FunctionValueTest.gl), which stock Julia runs too, and by random calls in the comparison `library` (`make_function_body` of [CollectionComparison.jl](../../test/CollectionComparison.jl)).
+
+## 367. `Vector{T}(items)` selects a method of the library, and `Vector{T}(undef, count)` stays a form of the language
+
+**Built** in [Reader.gl](../../compiler/Reader.gl) (`check_value_call!`, `makes_undefined_array`), [ClosureCheck.gl](../../compiler/ClosureCheck.gl) and [TypeCall.gl](../../compiler/TypeCall.gl) on the branch `late-first-values`, step 4, part 4.6. **The owner** said on 2026-12-31 that
+Giulia learns the small forms of Julia, so that a converted text keeps its form. The rest is a proposal of the assistant.
+
+```julia
+values = Vector{Any}(items)
+rows = Vector{Vector{Int}}()
+marks = Vector{Union{Int,Nothing}}(nothing, 3)
+lists = map(Vector{Any}, rows)
+```
+
+- **The calls are methods of the library,** as `Matrix{T}(items)` of [decision 327](#327-arraytn-is-a-struct-that-the-compiler-defines-and-all-its-functions-are-in-the-library): `Base.Vector{T}(items::A) where {T, A<:AbstractVector}`, `Base.Vector{T}()` and `Base.Vector(items)` in
+  [array.gl](../../library/library/array.gl). A program can write a method for its own type.
+- **`Base.Vector{T}` and `Base.Array{T,1}` are one name,** and the program shows the first one, as it shows `Base.Matrix{T}` for `Base.Array{T,2}`.
+- **`Vector{T}(undef, count)` stays a form of the language,** because the compiler counts its bytes and the library needs it for its own arrays. The reader knows it by the name `undef` and two values. Each other call has a tree of its own: the call of the type as a value.
+- **One block for the calls of all array types.** The description of a type names the block with its constructors, so that `kind(items)` finds them. An array type is in nearly each description. With a block for each type, the server compiled a code for each pair of an
+  array type and a list, and it went over its limit of memory. The shared block gives the type to the selection, as the block for the types that only the run makes.
+- **An error in such a method blocks each test that has an array in the place of an open type,** because a call of a type that only the run knows can reach it.
+- **Open: the call of an array type that only the run makes,** as `Vector{typeof(value)}(items)`. It ends the run with the reason that Giulia has no such call yet.
+- **Rejected: `Vector{T}(items)` as a form of the language, as `T[items...]`.** A program could then write no method for its own type, and Julia lets it do so.
+- **Shown by:** [ArrayMethodTest.gl](../../test/ArrayMethodTest.gl), which stock Julia runs too, `test_checker_checks_a_call_of_an_array_type` of [CheckerTest.gl](../../test/CheckerTest.gl), and random calls in the comparison `library` (`make_vector_body` of
+  [CollectionComparison.jl](../../test/CollectionComparison.jl)).

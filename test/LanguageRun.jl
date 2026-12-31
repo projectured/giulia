@@ -159,11 +159,17 @@ load_helpers("ArenaUse")
 "The functions `run_1(String)`, `run_splits(String)` and so on, for the `starts` of `compile_program`."
 const RUN_FUNCTIONS = r"^run_\w*\(String\)$"
 
+"The bytes in the region of a program from which `compile_program` moves the program into a region of its own."
+const LARGE_REGION = 2^28
+
 compile_program(text::String; settings...) = compile_program(make_stored_block, text, Dict{String,Int}(); settings...)
 compile_program(program::Compiler.Program; is_direct = false, starts = nothing) = compile_program(make_stored_block, program, Dict{String,Int}(); is_direct, starts)
 function compile_program(get_block::Function, text::String, slot_numbers::Dict{String,Int}; is_direct = false, starts = nothing, settings...)
     haskey(ENV, "GIULIA_TEST_ARENAS") && (text = put_program_in_arenas(text; settings...))
-    return compile_program(get_block, ask_about(text; settings...), slot_numbers; is_direct, starts, is_owner = true)
+    program = ask_about(text; settings...)
+    # The check of a program with the library leaves 1.2 GB in its region, where 16 MB are alive, and the code of its functions then needs 2 GB more.
+    Giulia.CompilerMemory.get_used_size(Giulia.CompilerMemory.get_region(program)) > LARGE_REGION && (program = move_program!(program))
+    return compile_program(get_block, program, slot_numbers; is_direct, starts)
 end
 
 """
@@ -174,10 +180,8 @@ process for the method.
 A program has a block with the constructors of each type that is a value somewhere. With `starts`, only the functions whose slots match it start a run, and the program has these blocks only
 when such a run can call a type that it does not know, as in a server and in an executable. The library needs this: it calls a value in `|>`, so without `starts` a program with the library has the
 constructors of 90 types, which are a sixth of its functions.
-
-With `is_owner`, the caller has no value of the program. So the program moves out of the memory that the compiler left, when this is more than 1 GB: 4,500 functions leave 2.4 GB.
 """
-function compile_program(get_block::Function, program::Compiler.Program, slot_numbers::Dict{String,Int}; is_direct = false, starts = nothing, is_owner = false)
+function compile_program(get_block::Function, program::Compiler.Program, slot_numbers::Dict{String,Int}; is_direct = false, starts = nothing)
     errors = find_errors(program)
     isempty(errors) || error(join(("$slot, line $line: $message" for (slot, line, message) in errors), '\n'))
     number_slot!(slot) = get!(() -> length(slot_numbers) + 1, slot_numbers, slot)
@@ -191,7 +195,6 @@ function compile_program(get_block::Function, program::Compiler.Program, slot_nu
         functions = filter(endswith(')'), get_slots(program))
         slots = [functions; TEXT_SLOT]
         for slot in slots
-            is_owner && Giulia.CompilerMemory.get_used_size(Giulia.CompilerMemory.get_region(program)) > 2^30 && (program = move_program!(program))
             kind = is_direct && startswith(slot, "select ") ? Compiler.ASK_DIRECT_CODE : Compiler.ASK_CODE
             code_text = get_answer(program, kind, slot)
             if code_text == ""

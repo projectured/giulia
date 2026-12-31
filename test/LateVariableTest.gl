@@ -1,0 +1,171 @@
+# Tests of a closure that stands before the first value of a variable that it uses. Stock Julia runs the same tests (`compare_language_tests` of the folder `comparison`). There, the read of a
+# variable without a value throws an exception of another type, so a test only asks whether there is one.
+
+mutable struct LateTimer
+    callback::Function
+    count::Int
+end
+
+function fire_late(timer::LateTimer)
+    timer.count = timer.count + 1
+    return timer.callback()
+end
+
+# Whether the call of a function throws an exception.
+function stops_late(read)::Bool
+    try
+        read()
+    catch
+        return true
+    end
+    return false
+end
+
+function test_late_variable_of_a_number()
+    read = () -> count + 1
+    is_early = stops_late(read)
+    count = 4
+    first = read()
+    count = 7
+    return is_early && first == 5 && read() == 8
+end
+
+function test_late_variable_of_a_text()
+    read = () -> combine_texts(["<", name, ">"])
+    is_early = stops_late(read)
+    name = "one"
+    return is_early && read() == "<one>"
+end
+
+# The value holds the closure that reads the variable.
+function test_late_variable_that_holds_its_closure()
+    timer = LateTimer(() -> handle.count, 0)
+    is_early = stops_late(timer.callback)
+    handle = timer
+    fire_late(timer)
+    return is_early && fire_late(timer) == 2
+end
+
+function test_late_variable_with_a_written_type()
+    read = () -> size
+    is_early = stops_late(read)
+    size::Float64 = 3
+    return is_early && read() === 3.0
+end
+
+function test_late_variable_of_an_open_type()
+    read = () -> value
+    value::Any = 1
+    first = read()
+    value = "two"
+    return first === 1 && read() == "two"
+end
+
+function test_late_variable_after_a_local()
+    local item
+    read = () -> item
+    is_early = stops_late(read)
+    item = nothing
+    return is_early && read() === nothing
+end
+
+# Each pass of a loop has a new variable, which has no value at the start of the pass.
+function test_late_variable_of_a_loop()
+    total = 0
+    early_count = 0
+    reads = Any[]
+    for index in 1:3
+        read = () -> twice
+        if stops_late(read)
+            early_count = early_count + 1
+        end
+        twice = index * 2
+        push!(reads, read)
+    end
+    for read in reads
+        total = total * 10 + read()::Int
+    end
+    return early_count == 3 && total == 246
+end
+
+# Only one path gives the variable a value before the closure.
+function test_late_variable_of_a_branch()
+    results = Bool[]
+    for is_given in [true, false]
+        if is_given
+            size = 1
+        end
+        push!(results, stops_late(() -> size))
+        size = 2
+    end
+    return results == [false, true]
+end
+
+function test_late_variable_of_a_try()
+    is_early = false
+    result = 0
+    try
+        read = () -> made
+        is_early = stops_late(read)
+        made = 4
+        result = read()
+    catch
+        return false
+    end
+    return is_early && result == 4
+end
+
+function test_late_variable_of_a_closure_in_a_closure()
+    outer = () -> begin
+        inner = () -> begin
+            next = total + step
+            return () -> next + total
+        end
+        step = 1
+        return inner()()
+    end
+    is_early = stops_late(outer)
+    total = 20
+    return is_early && outer() == 41
+end
+
+# A closure assigns the variable first, and then the function.
+function test_late_variable_that_a_closure_assigns()
+    give = () -> begin
+        value = 1
+        return value
+    end
+    value = give() + 5
+    before = value
+    give()
+    return before == 6 && value == 1
+end
+
+# Two local functions call each other.
+function test_late_variable_of_a_local_function()
+    is_even_count(count)::Bool = count == 0 || is_odd_count(count - 1)
+    is_odd_count(count)::Bool = count != 0 && is_even_count(count - 1)
+    return is_even_count(10) && is_odd_count(7) && !is_even_count(3)
+end
+
+function test_late_variables_of_a_tuple()
+    read = () -> (left, right)
+    is_early = stops_late(read)
+    left, right = 1, "r"
+    return is_early && read() == (1, "r")
+end
+
+# The search for free memory runs while the box of the variable has no value, and after it got one.
+function test_late_variable_and_the_search_for_memory()
+    read = () -> kept
+    arrays = [Int[]]
+    for index in 1:20000
+        push!(arrays, [index, index + 1])
+    end
+    is_early = stops_late(read)
+    kept = [arrays[20001][2]]
+    for index in 1:20000
+        arrays[index] = [index]
+    end
+    return is_early && read()[1] == 20001 && arrays[3][1] == 3
+end

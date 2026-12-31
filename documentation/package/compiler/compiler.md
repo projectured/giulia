@@ -66,7 +66,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 
 | File | What it does |
 | --- | --- |
-| [Text.gl](../../../compiler/Text.gl), [TextTable.gl](../../../compiler/TextTable.gl), [NumberMap.gl](../../../compiler/NumberMap.gl) | texts as bytes; a table that gives each text a number; a table from a number to a number |
+| [Text.gl](../../../compiler/Text.gl), [TextTable.gl](../../../compiler/TextTable.gl), [NumberMap.gl](../../../compiler/NumberMap.gl) | texts as bytes; a table that gives each text a number; a table from a number to a number, and the slots that a program needs now |
 | [FixedNames.gl](../../../compiler/FixedNames.gl) | the names that the compiler knows |
 | [Token.gl](../../../compiler/Token.gl), [Node.gl](../../../compiler/Node.gl), [FloatBits.gl](../../../compiler/FloatBits.gl), [Type.gl](../../../compiler/Type.gl), [Note.gl](../../../compiler/Note.gl), [Parser.gl](../../../compiler/Parser.gl) | a text to tokens; a tree and its text; the bits of a written float, exactly rounded, which the compiler computes with whole numbers; a type as a name, with the arrays and the unions; the comments and the spelling of the numbers, which stand beside the tree; tokens to trees |
 | [JuliaNames.gl](../../../compiler/JuliaNames.gl) | the names of functions, types and macros that Julia has already |
@@ -130,6 +130,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [ShownText.gl](../../../compiler/ShownText.gl) | the names that an agent sees, and the inner methods in the text of a struct |
 | [SavedText.gl](../../../compiler/SavedText.gl) | the text of each thing and of each group, for an agent and for git, which is made again only when a part of it changed |
 | [Query.gl](../../../compiler/Query.gl) | where a thing is used, what the groups hold, where a text stands, and which lines of a text are new |
+| [NeededSlots.gl](../../../compiler/NeededSlots.gl) | which codes that the compiler makes itself the definitions of a program need now, such as the general code of a function that a call reaches only as a value |
 | [ExactMessage.gl](../../../compiler/ExactMessage.gl) | what a server says about the exact codes of the methods with type parameters: a warning at the call that leads to a stop, and an error in the method |
 | [Load.gl](../../../compiler/Load.gl) | the way back from the files to the things |
 | [WholeText.gl](../../../compiler/WholeText.gl) | the text of a whole program with a line for each group, and the edit that makes the program equal to such a text |

@@ -355,107 +355,6 @@ function is_between_functions(names::TextTable, slot::Int)
     return has_made_code(names, slot) || is_closure_slot(names, slot)
 end
 
-# The slots without a definition that the definitions of a program need now, directly or through each other. An edit can leave the answer about another one in the store, with
-# its errors. The memory of the program keeps the slots until an answer of the compiler changes.
-mutable struct NeededSlots
-    change_count::Int
-    slots::NumberMap
-end
-
-function make_needed_slots()
-    return NeededSlots(-1, make_number_map())
-end
-
-# Whether a definition of now needs a slot. The server in Julia keeps the checks of the same slots (`get_made_slots`). A function that has `f` only as a value which no call can
-# reach needs no code of `f`.
-function is_needed_slot(bound::BoundProgram, slot::Int)
-    program = bound.program
-    if !is_made_slot(program.names, slot)
-        return true
-    end
-    needed = program.store.needed_slots
-    if needed.change_count != program.change_count
-        # Most codes with an error have a caller that names them. The search looks at each function of the program, so it starts only for another code.
-        if is_selected_in_run(bound, slot)
-            return true
-        end
-        needed.slots = find_needed_slots!(program)
-        # The search can answer questions too, but it changes no answer that it read.
-        needed.change_count = program.change_count
-    end
-    return find_value(needed.slots, slot) != 0
-end
-
-function find_needed_slots!(program::Program)
-    names = program.names
-    needed = make_number_map()
-    waiting = Int[]
-    for group in read_lines(program, ask(program, ASK_METHOD_GROUPS, NAME_MODULE))
-        # The methods that give the values of the constants stand here too. The compiler makes them, and the program needs each one, also when no function reads the constant.
-        for method in read_lines(program, ask(program, ASK_GROUP_METHODS, group))
-            set_value!(needed, method, 1)
-            push!(waiting, method)
-        end
-    end
-    # A program without a call of a type that only the run knows needs no constructor of a type that it only has as a value.
-    blocks = make_type_blocks()
-    while length(waiting) > 0
-        slot = pop!(waiting)
-        for called in list_needed_made_slots(program, slot)
-            if find_value(needed, called) == 0 && !keep_type_block!(blocks, names, slot, called)
-                set_value!(needed, called, 1)
-                if !is_c_slot(names, called)
-                    push!(waiting, called)
-                end
-            end
-        end
-        if length(waiting) == 0
-            release_type_blocks!(blocks, names, needed, waiting)
-        end
-    end
-    return needed
-end
-
-# The slots without a definition that a slot needs: those that its function calls, the trees of the comparisons that it has as values, and the exact code that blocks it. No
-# called slot names this code when it is behind another exact code whose method has an error.
-function list_needed_made_slots(program::Program, slot::Int)
-    names = program.names
-    needed = Int[]
-    if has_made_code(names, slot)
-        text = find_question_text!(program, ASK_CODE, slot)
-        called_slots = read_code_slots(program, text)
-        if text == "" && has_slot_start(names, slot, SELECT_SLOT_START)
-            # A method with an error leaves the call without a code. The call still needs the codes of its other methods, and these can have errors of their own.
-            called_slots = find_possible_codes(program, get_inner_slot(names, slot))
-        end
-        for called in called_slots
-            if is_made_slot(names, called)
-                push!(needed, called)
-            end
-        end
-        return needed
-    end
-    text = find_question_text!(program, ASK_FUNCTION, slot)
-    if text == ""
-        return needed
-    end
-    answer = read_function_answer(program, text)
-    for called in answer.called_slots
-        if is_made_slot(names, called)
-            push!(needed, called)
-        end
-    end
-    for value in answer.value_slots
-        if has_made_tree(names, value)
-            push!(needed, value)
-        end
-    end
-    if answer.obstacle != 0 && is_exact_slot(names, answer.obstacle)
-        push!(needed, answer.obstacle)
-    end
-    return needed
-end
-
 # The functions that reach a slot through slots whose code the compiler makes and through their closures.
 function list_made_callers(made::MadeCallers, names::TextTable, slot::Int)
     callers = Int[]
@@ -609,7 +508,7 @@ function constructs_called_type(bound::BoundProgram, slot::Int)
     end
     type = get_type_name(names, name)
     index = find_known_thing!(bound, type)
-    return makes_language_value(type) || index != 0 && is_type_thing(load_thing!(bound, index))
+    return makes_language_value(type) || is_array_name(type) || index != 0 && is_type_thing(load_thing!(bound, index))
 end
 
 # Add the functions whose answer names a slot, when the answer is one of `readers`. `seen` holds the functions of the list. The search can know more functions that name the slot,

@@ -89,6 +89,7 @@ compiler/Edit.gl
 compiler/ShownText.gl
 compiler/SavedText.gl
 compiler/Query.gl
+compiler/NeededSlots.gl
 compiler/ExactMessage.gl
 compiler/Load.gl
 compiler/WholeText.gl
@@ -123,6 +124,7 @@ server/WaitingCalls.gl
 server/ProgramOutput.gl
 server/AnswerList.gl
 server/TestRun.gl
+server/PatternCheck.gl
 server/ShowAnswer.gl
 server/VersionAnswer.gl
 server/EditAnswer.gl

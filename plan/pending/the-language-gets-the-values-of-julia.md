@@ -1823,6 +1823,15 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   2026-12-23, and the owner approved it on this day.
 - [ ] **Part 4.5: the rest,** after the JSON editor: regular expressions, `f.(items)`, and matrices. If the report of the converter for the thin chain names one of them, it comes before.
   The regular expressions have [a design](#the-design-of-the-regular-expressions-part-45) since 2026-12-27.
+- [ ] **Part 4.6: the small forms that the conversion of ProjecturEd meets.** *Done when* each form reads, prints and runs as in stock Julia, and the converter no longer writes another text for it. The numbers of the functions in ProjecturEd are from the converter.
+  - [x] A closure that stands before the first value of its variable (45 functions), [decision 365](../../documentation/design/architecture-decisions.md#365-a-closure-can-stand-before-the-first-value-of-its-variable). **Open for the next seed:** the exception is an
+    `UndefRefError`, and Julia throws an `UndefVarError`.
+  - [x] A function of the language as a value, as in `map(string, items)`, for the functions whose calls take a value of an open type (18 places), and `string(parts...)` with a list whose count only the run knows,
+    [decision 366](../../documentation/design/architecture-decisions.md#366-a-function-that-takes-no-own-method-is-a-value-such-as-string).
+  - [x] `Vector{T}(items)`, `Vector{T}()`, `Vector(items)` and `Vector{T}(nothing, count)`, also with the type as a value,
+    [decision 367](../../documentation/design/architecture-decisions.md#367-vectortitems-selects-a-method-of-the-library-and-vectortundef-count-stays-a-form-of-the-language).
+  - [x] `invokelatest(f, values...; options...)` in the library, which is the call `f(values...; options...)` (105 calls in ProjecturEd, 13 of them with keywords). **The owner** agreed to it on 2026-12-31.
+  - [ ] The functions that need a value of an exact type, such as `wait` in `foreach(wait, tasks)` (1 place). Each one first needs a call with a value of the type `Any`.
 
 **Step 5: the library**
 
@@ -3229,6 +3238,13 @@ new type too, without a rule of its own. Only these parts know the difference:
 
 **The fourth join, `joined-language-4`.** It stands on `joined-language-3` and lands after it, with one save of the library and one seed. On 2026-12-31 at 08:00 the join takes what is green, and after that only repairs. The other parts wait for the next join.
 
+**The memory of IteratorSizeTest (2026-12-31).** The test compiles one program with 93 calls and the library, two times. One run of a probe on 1d739fb70 gave these numbers for the first time: the process has
+430 MB at its start, the region of the program has 1,222 MB after the check and 3,157 MB after the code of the functions, and the process then has 3,679 MB. Only 16 MB are alive after the check, and 31 MB after the code.
+The join is not the cause: on its own branch 0440906b4 the region has 3,041 MB, and the join has 4 % more. With the move after the check, the largest memory of the process goes from 3,810 to 2,509 MB. The move takes
+0.2 s, and the share of the limit of instructions stays the same in the near files. The other way, two test files, was not taken: each program of a test with the library has this garbage, and the limit of the memory stays. MatrixPlaceTest was over the
+memory limit on this join too. With the move it passed with 100 % of its limit of instructions, because the library that it compiles has 9 % more text than on the third join. It had two programs for one way only because of the memory. With one
+program for each way it needs 79 %.
+
 | part | commit | session | state on 2026-12-31, 08:00 |
 | --- | --- | --- | --- |
 | the third join | 8c1c1d833 (`joined-language-3-next`) | Giulia compatibility | merged with its library and its seed; the save and the seed of this join replace them |
@@ -3242,6 +3258,8 @@ new type too, without a rule of its own. Only these parts know the difference:
 | `iterators-for-the-parser`: ranges of each type of whole numbers, `reverse_iterator`, `truncate` of a buffer, the type of an item of `1:count` | d65910049, 5470f88cb and 37d41eb05 | Giulia update struct | merged and saved in the library here; green, with LibraryFunctionTest |
 | `questions-green-2`: `applicable`, `hasmethod` and `which` in the language, `which(f, Tuple{T...})`, faults 460, 462, 467 and 485 | 7a483ac20 | Giulia operation functions | merged and saved in the library here; its near files are green on its branch |
 | `iterator-size`: `IteratorSize` and `IteratorEltype`, and the right answer for each collection of the library | 0440906b4 and 6064370f3 | Giulia update struct | merged; the near files are green here and on its branch |
+| the memory of IteratorSizeTest, which was over 3,500 MB | on this branch | Giulia compatibility | green; `compile_program` of the tests moves a large program into a region of its own before its functions get their code |
+| the message about the top level with `primitive type` in four test files and two documents, and `server/PatternCheck.gl` in the list `program-groups` | ce9eabdb5 | Giulia server | merged; ServerProgramTest is green |
 | `read-a-character`: `read(io, Char)`, `peek(io, Char)` | f30a4d960 | Giulia text and number | merged and saved in the library here; green |
 | `random-number-of-a-type`: `rand(T)` | eb72f7bde | Giulia text and number | merged; `rand(random, T)`, `rand(T, n)` and the matrix forms go into the next join |
 | `comparisons-of-the-night`: the comparisons `patterns` and `orders` (fault 457) | db435dd8e | Giulia CI | merged; only tests and one document |

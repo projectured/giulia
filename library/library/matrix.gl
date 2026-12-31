@@ -973,3 +973,12 @@ end
 function add_part!₂₀₉₂₈(joined::J, part::A)::Nothing where {J, A<:AbstractMatrix}
     stop_at_missing_form("a matrix as a part of `[a; b]` is not in the library yet; make the matrix with a loop over its rows")
 end
+
+# The call of a type as a value, such as `kind(undef, count)`. `Vector{T}(undef, count)` is a form of the language.
+function Base.Vector{T}(::UndefInitializer, count::Int) where {T}
+    return Vector{T}(undef, count)
+end
+
+function Base.Vector(::UndefInitializer, count::Int)
+    return Vector{Any}(undef, count)
+end

@@ -52,7 +52,9 @@ function gets_return(text, value)
     end
     is_block = kind(value) == "block" && !JuliaSyntax.has_flags(JuliaSyntax.head(value), JuliaSyntax.PARENS_FLAG)
     (is_block || kind(value) in ("if", "let", "try")) && return false
-    return !is_only_statement(Meta.parse(String(codeunits(text)[JuliaSyntax.byte_range(value)]); raise = false))
+    tree = Meta.parse(String(codeunits(text)[JuliaSyntax.byte_range(value)]); raise = false)
+    # An assignment gives its value, as in `x -> (z = x)`. A short method such as `f(x) = x` is a definition.
+    return Meta.isexpr(tree, (:(=), keys(JuliaReader.UPDATES)...)) && !JuliaReader.is_short_method(tree) || !is_only_statement(tree)
 end
 
 is_only_statement(value) = Meta.isexpr(value, :if, 3) ? all(is_only_statement, value.args[2:3]) :

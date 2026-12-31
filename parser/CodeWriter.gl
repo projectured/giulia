@@ -50,16 +50,6 @@ function is_written_name(writer::CodeWriter, text::String)
     return length(tokens) == 2 && tokens[1].kind == TOKEN_NAME && tokens[1].first == 1 && tokens[1].last == ncodeunits(text)
 end
 
-function is_operator_name(text::String)
-    for operator in ["isa", "in", "+", "-", "*", "/", "^", "%", "!", "~", "&", "|", "==", "!=", "<", ">", "<=", ">=", "===", "!==", "<:", "<<", ">>", ">>>", ":", "=>", "÷", "⊻", "≡", "≢", "|>",
-                     "//", "∘", "√", "∈", "∉"]
-        if text == operator
-            return true
-        end
-    end
-    return false
-end
-
 function write_code_name!(writer::CodeWriter, value::Any)
     if value isa Code && value.head == Symbol("\$") && length(value.args) == 1
         write_code_form!(writer, value)

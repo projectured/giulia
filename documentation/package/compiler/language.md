@@ -529,6 +529,9 @@ sizes = [sum(matrix[row, :]) for row in axes(matrix, 1)]
   `fieldcount(Matrix{Int})` is 2, and `propertynames(matrix)` is empty, as in Julia. `fieldnames` has no answer, because Julia has the elements in a field `ref`.
 - **A program can say how a value of its own becomes a matrix,** as in Julia. `Base.Matrix{T}(rows::Rows) where {T}` is the method for `Matrix{Int}(rows)`, and `Base.Matrix(rows::Rows)` the one for `Matrix(rows)`.
   `Base.Array{T,2}(rows::Rows)` is another text for the first method, and the program shows it as `Base.Matrix{T}`. `Base.Array(rows::Rows)` and `Base.Array{T}(rows::Rows)` are methods of their own.
+- **A call such as `Vector{Any}(items)` selects a method too.** `Base.Vector{T}(row::Row) where {T}` is the method of a program for `Vector{Int}(row)`, and `Base.Vector(row::Row)` the one for `Vector(row)`. The program shows
+  `Base.Array{T,1}(row::Row)` as `Base.Vector{T}`. [The library](../library/library.md#the-functions-for-arrays) has the methods for a list, for no value, and for `nothing` or `missing` with a count.
+- **An array type is a value that a program can call:** `map(Vector{Any}, lists)`, and `make(::Type{V}, items) where {V} = V(items)`. A type that the program makes in the run, as `Vector{typeof(value)}` in place of a name in the text, can not be called yet.
 - **`undef` is a value of the library.** `Vector{T}(undef, count)` is a form of the language and needs no library.
 - **A list with two arrays** follows the rule of two vectors: a list with a `Vector{Int}` and a `Matrix{Int}` is a `Vector{Array{Int}}`. For a `Matrix{Int}` and a `Matrix{Float64}`, Julia changes the first one, and the language refuses the list, as it does for two vectors.
 - **A list from a rule over a matrix** is a matrix in Julia, and the language does not have it yet. So `[x + 1 for x in matrix]` is an error, and it ends the run when only the run knows that the values are a matrix. `collect(x + 1 for x in matrix)` of the library gives the matrix.
@@ -666,7 +669,7 @@ end
 | a question about the type of a value | `ismutable(value)`, `isbits(value)` ([below](#the-two-questions-about-the-type-of-a-value)) |
 | a question about a type | `nameof(T)`, `nameof(f)`, `supertype(T)`, `get_type_without_braces(T)`, `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`, `ismutabletype(T)`, `isbitstype(T)`, `promote_type(S, T)`, `subtypes(T)`, `uniontypes(T)`, `list_argument_types(f, place)` ([below](#the-questions-about-a-type)) |
 | the question for a method | `hasmethod(f, Tuple{T...})`, `hasmethod(f, Tuple{T...}, names)`, `applicable(f, values...)` and `which(f, Tuple{T...})` ([below](#the-questions-about-the-methods-of-a-function)) |
-| a call of the method of some types | `invoke(f, Tuple{T...}, values...)` with the function and the types of a `hasmethod`, and with keywords after a `;` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)) |
+| a call of the method of some types | `invoke(f, Tuple{T...}, values...)` with the function and the types of a `hasmethod`, and with keywords after a `;` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)). Of the functions of the language it takes `invoke(hash, Tuple{Any,UInt64}, value, seed)` ([below](#a-key-isequal-and-hash)) |
 | a field | `value.field` |
 | a field by its name | `getfield(value, name)` and `getfield(value, 1)`, `setfield!(value, name, other)`, `isdefined(value, name)`, `hasfield(T, name)`, `fieldtype(T, name)`, `fieldnames(T)`, `fieldcount(T)` ([below](#the-functions-that-find-a-field-by-its-name)) |
 | a property | `getproperty(value, name)`, `setproperty!(value, name, other)`, `hasproperty(value, name)`, `propertynames(value)` ([below](#the-functions-that-find-a-property)) |
@@ -676,7 +679,7 @@ end
 | a list from a rule | `[f(x) for x in items if test]` and `T[f(x) for x in items]`, with one `for` or more, one after the other ([below](#a-list-from-a-rule)) |
 | a rule without a list | `sum(f(x) for x in items if test)` and `rule = (f(x) for x in items)` ([below](#a-rule-without-brackets)) |
 | the last index | `end` in an index, as in `values[end]` and `values[end - 1]`: the count of the elements of an array, the first byte of the last character of a text, and the count of the parts of a tuple. For a value of the program, it is a call of [`lastindex`](#the-last-index-of-a-value-of-the-program) |
-| a new array | `Vector{T}(undef, count)`, with `count` elements without a value ([below](#the-cases-where-the-result-of-julia-needs-care)) |
+| a new array | `Vector{T}(undef, count)`, with `count` elements without a value ([below](#the-cases-where-the-result-of-julia-needs-care)). `Vector{T}(items)` and `Vector{T}()` call a [method](#an-array-with-two-dimensions) of the library |
 | a text | `length`, which counts the characters and so reads the whole text, `codeunit`, `ncodeunits`, which gives the count of the bytes at once, `==`, `String(bytes)`, which takes the bytes out of the array, `String(copy(bytes))`, `String(text)`, which is the text itself, `String(value)` of another value ([below](#the-methods-of-string)), `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
 | a text from values | `"$name of $(count + 1)"` and `string(a, b, …)` ([below](#a-text-from-values)); `string(number; base = 16, pad = 2)` ([below](#a-number-with-a-base-and-a-count-of-digits)) |
 | a print | `print(a, b, …)` and `println(a, b, …)`, which give no value ([below](#a-print)) |
@@ -881,6 +884,8 @@ end
   end
   ```
 
+- **The second value of `&&` or `||` can give a variable its value.** The variable has a value where the test says that this second value ran: in the first block of `if is_open && (size = find_size(items); size > 0)`, in the second block of
+  `if is_closed || (size = find_size(items); size > 0)`, and in the block of a `while` with such a test. A read at another place is the error for a path without a value.
 - **A closure can give such a variable its first value.** The variable then has the type of the values that the closures give it, and each closure can read it behind its own assignment. A read behind the closure in the function itself
   is the error `a path reads file before it has a value`, because the check does not know whether the closure ran. Julia takes this read. Write a first value there, as in `file = ""`.
 
@@ -1550,6 +1555,7 @@ end
 - **An own `hash` has two arguments:** the value, and the seed with the type `UInt64`. `hash(x)` always calls `hash(x, seed)` with one fixed number, and so does Julia. With an own `hash(name::Name)`, a value has two hashes in Julia: one alone, and another one in an array.
 - **A method with a type parameter,** such as `==(a::Box{T}, b::Box{T}) where {T}`, works as each other method. For a value of an open type, the run finds the types and selects it, for `a == b`, for `isequal(a, b)`, which
   calls it, and for `hash(a)`, which asks whether the value has its own equality.
+- **`invoke(hash, Tuple{Any,UInt64}, value, seed)` is the hash of the object,** as in Julia: `hash(objectid(value), seed)`, also for a value whose type has an own `hash` or an own `==`. An own `hash` uses it when its `==` compares a field with `===`.
 - **The seed joins hashes:** `hash(point.x, hash(point.y, seed))` is the hash of two parts, and their order counts.
 - **Each method of `hash` gives a `UInt64`, and each method of `isequal` with two values a `Bool`.** The compiler knows this before the body, so a method can call the function for a field of an open type, also when this call can select the method again. An own
   `==` needs a written result type there.
@@ -1789,7 +1795,7 @@ A new line ends the value before it, so `where = 3` in the next line is an assig
 | --- | --- |
 | a closure | `x -> value`, `(x, y::Int) -> value`, `() -> value`, `function (x)` … `end`, `x -> begin` … `end` |
 | a closure as the first value of a call | `each(items) do item` … `end` |
-| a function as a value | `width`, where no variable has this name. A function of the language with own methods is one too: `length` in `map(length, items)`, and `+` in `reduce(+, items)`. A `:` alone is the function `:`, as in `matrix[:, 1]` and `view(matrix, :, 1)`. Its type is `Colon`, and `(:)(1, 3)` is `1:3`. `===`, `!==`, `isa` and `<:` are values too, as in `run(isa, value, Int)`. |
+| a function as a value | `width`, where no variable has this name. A function of the language with own methods is one too: `length` in `map(length, items)`, and `+` in `reduce(+, items)`. A `:` alone is the function `:`, as in `matrix[:, 1]` and `view(matrix, :, 1)`. Its type is `Colon`, and `(:)(1, 3)` is `1:3`. `===`, `!==`, `isa` and `<:` are values too, as in `run(isa, value, Int)`, and so are [functions that take no own method](#a-function-of-the-language-as-a-value), such as `string` and `typeof`. |
 | a call of a value | `action(x)` where `action` is a variable, `cell.compute(x)`, `make(1)(2)` |
 | the type of a value | `value::Type` |
 | a local function | `name(x) = value` or `function name(x)` … `end` inside a function, as a statement |
@@ -1807,8 +1813,20 @@ A new line ends the value before it, so `where = 3` in the next line is an assig
 - **The closures of all passes of a loop share a variable of the function,** so each of them sees its last value. Julia gives another value in some forms, such as an argument that only the loop writes.
 - **A variable that belongs to a pass of a loop** is a new one in each pass, and so is the variable of the loop. The closures of one pass share it.
 - **A shared variable keeps the type of all its values**, also behind a test with `isa`, because each call can change it. Copy it into another
-  variable and test this one: `found = box`, then `if found !== nothing`. A shared variable has a value on each path to the closure. Julia also takes
-  a closure whose variable gets its first value later.
+  variable and test this one: `found = box`, then `if found !== nothing`.
+- **A closure can stand before the first value of a variable that it uses,** as in Julia. The closure reads the value that the variable has when it runs:
+
+  ```julia
+  function count_ticks(start!)
+      stop_at = () -> timer.count >= 10    # `timer` has no value here
+      timer = start!(stop_at)
+      return timer
+  end
+  ```
+
+  A closure that runs too early throws an `UndefRefError`, and the reason of a run that it ends names the variable: ``a closure reads the variable `timer` before its first write``. Julia throws an `UndefVarError` there. When the type of
+  the value needs that of the closure, as here, the closure reads a value of the type `Any`. Write the type at the first value to give it another one: `timer::Timer = start!(stop_at)`.
+  Two local functions can call each other in the same way.
 - **A local function** is a closure with a name. It has one method, and its uses stand after it. When it calls itself, it needs a written result
   type, as each method does: `function walk(part::Part)::Int`.
 - **An argument** is `name`, `name::Type` or `::Type`. Without a type it is `Any`. Only the variable of [a rule without brackets](#a-rule-without-brackets) has the type of the items.
@@ -1821,6 +1839,32 @@ A new line ends the value before it, so `where = 3` in the next line is an assig
   the closure is the first value of a call, and else it is `function (x)` … `end`. A local function is
   `name(x) = value` or `function name(x)` … `end` by the same rule. A comment behind the head of a local function stands behind the statement `name(x) = value`. In a value such as
   `(function name(x) … end;)`, it keeps the function in its lines. In [code for a macro](#macros), each function keeps the form of its text.
+
+### A function of the language as a value
+
+These functions take no method of a program, and each of them is a value, as in Julia:
+
+| Functions | The values of a call |
+| --- | --- |
+| `string`, `println`, `error` | each count |
+| `repr`, `typeof`, `objectid`, `ismutable`, `isbits`, `throw` | 1 |
+| `nameof`, `supertype`, `isabstracttype`, `isconcretetype`, `isstructtype`, `ismutabletype`, `isbitstype`, `subtypes`, `uniontypes`, `fieldnames`, `fieldcount` | 1 |
+| `getfield`, `isdefined`, `hasfield`, `fieldtype` | 2 |
+| `setfield!` | 3 |
+| `time`, `time_ns`, `yield`, `current_task` | 0 |
+| `promote_type` | 1 to 4 |
+
+```julia
+names = map(string, items)
+sort!(items; by = string)
+make_feed(; now = time) = Feed(now)
+```
+
+- **The call of such a value is the call of the function by its name,** with the same result and the same exceptions. A method such as `call(change, item) = change(item)` takes it, and so does a field `now::Function`.
+- **Another count of values** is an error of the edit when the compiler knows the function, as in ``f = typeof`` and then `f(1, 2)`. Else the call throws a `MethodError`. For `typeof`, `throw`, `getfield`, `setfield!` and `isdefined`, Julia throws an `ArgumentError` there.
+- **The call of such a value takes no keyword.** `string(number; base = 16)` and `repr(value; context = io)` need the name of the function.
+- **A function that needs a value of an exact type is no value yet:** `wait`, `fetch`, `notify`, `schedule`, `sleep`, `errormonitor`, `rand`, `parse`, `tryparse`, `reinterpret`, `with`, `hasmethod`, `invoke`, and the functions for the memory of C. Write a closure, such as `task -> wait(task)`
+  or `text -> parse(Int, text)`.
 
 **The types.** Each closure and each function has a type of its own below `Function`, and `Function` is below `Any`. A field, an argument or an
 array takes any function with `Function`, `Vector{Function}` or `Union{Nothing, Function}`. A message names the type of a closure as
@@ -2117,6 +2161,7 @@ end
 | Construct | Form |
 | --- | --- |
 | a method that takes each number of values | `cells::Cell...` or `cells...` as the last argument before the `;`. In the body, `cells` is a tuple. |
+| the same method with a name for the count | `cells::Vararg{Cell,N}` with `where {N}`. In the body, `N` is the count of the values. `cells::Vararg{Cell}` is `cells::Cell...`. No other type and no condition can name `N` yet. |
 | the same with a type parameter | `items::T...` with `where {T}`: all values have one type |
 | an array with the elements of a list | `[title, row...]` or `Cell[cell, row...]`, with a list at each place |
 | a call with the elements of a list | `count_cells(title, row...)`, `f(first..., 1, second...; width = 40)`, with a list at each place before the `;`. `+(pair...)` and `(+)(pair...)` are the same call, and `show` writes the second one. `===`, `!==`, `isa` and `<:` take no list. |
@@ -2139,11 +2184,15 @@ end
   needs a written result type, because this call can select the method again. The call gives no value, unless an own method surely takes the list. A list without a value changes no array, and
   for another first value it throws a `MethodError`. A `Vector{Int}` gets no value when one of them is no `Int`. When only the run knows the type of the array, it gets the values before the wrong one. Of a list that no method takes whole, Julia gives
   the first two values to one `push!`. So a list of three values or more ends the run when its first value has an own `push!` for two values, or one whose types do not take each value.
+- **`|(flags...)` puts the operator between the values from left to right,** as in Julia, so three flags give `(a | b) | c`. The operators `+`, `*`, `|`, `&` and `xor` can stand there, with `(&)(flags...)` for `&` as in Julia, and each step selects its method for two values. A list of
+  one number gives this number, and `*` takes one text too. A list without a value throws a `MethodError`. One value of another type, such as an array, ends the run.
+- **`string(values...)`, `error("no row ", texts...)`, `print(io, values...)` and `println(io, values...)` write each value,** one after the other. The first value of `print(values...)` can be the
+  output, as in Julia.
 - **A function with `...` can be a value,** and each call of the value can have another number of values. [A closure and a local function](#closures-and-functions-as-values) can have an argument with `...` too.
 - **An array with a list takes each element as an array without one does.** `Cell[cell, row...]` changes each value into a `Cell`, or throws the `MethodError` of Julia. Without a written type, the elements give the type: `[1, row...]` is a
   `Vector{Int}` for a `row::Vector{Int}`. When a list can be empty and no other element is there, the array has the open type `Vector`, because `[row...]` is `Any[]` for an empty list, as in Julia. A run that meets elements of two
   types, which are not both numbers, ends with a message, because the common type of Julia is not in the language.
-- **Not in the language yet:** `items[places...]`, `new(items...)`, `items::Cell... = ()`, and `Vararg{Cell,3}`. A list whose count only the run knows can not go to a function of the language, except to `iterate` and `push!`. A function or a type in a
+- **Not in the language yet:** `items[places...]`, `new(items...)`, `items::Cell... = ()`, and `Vararg{Cell,3}`. A list whose count only the run knows can not go to a function of the language, except to `iterate`, `push!`, the five operators and the four functions above. A function or a type in a
   variable takes such a list with 12 values or fewer, as in `action(items...)`. The list can not go to a method with `where` or with an argument `::Type{Int}`. `f(a::T, b::T, items::Vector{T}...)` is refused, because a call without `items` has no `Vector{T}`.
 
 ## Keywords from a value
@@ -2728,6 +2777,7 @@ end
 | `subtypes(T)` | a new `Vector{Any}` with the types right below an abstract type of the program, in the order of their names |
 | `uniontypes(T)` | a new `Vector{Any}` with the members of a union, or with `T` itself. In Julia, a program writes `Base.uniontypes(T)`. |
 | `list_argument_types(f, place)` | a new `Vector{DataType}` with the types that the methods of `f` have at a place, each one once, in the order of their names |
+| `T.parameters` | a tuple with the types and the values in the braces of `T`, or with the types of the parts of a tuple type: `Dict{Int,String}.parameters` is `(Int, String)`, and `Label.parameters` is `()` |
 
 - **Each answer is the one of Julia,** for a type in the text and for a type that only the run knows. Two of the functions are none of Julia: `list_argument_types` gives the methods that the program wrote, and
   `get_type_without_braces(T)` gives what `Base.typename(T).wrapper` gives in Julia for a struct, for an abstract type and for a tuple: `Tuple` or `NamedTuple`. So two values are of one struct when
@@ -2745,6 +2795,10 @@ end
 - **A union can print its members in another order than Julia:** `Nothing` is the first one here, and the others have the order of their names. A tuple with names has its place at `NamedTuple`, and each other tuple at `Tuple`. A new name of a struct can change this order. `Union{Box{Int},Float64}` is `Union{Float64, Box{Int64}}` in Julia.
   `uniontypes(T)` has the order of Julia, because a program can depend on it: first the types with one value, then those whose values are only bits, then the other ones, and last the types with a type parameter. In each group, `Missing` stands first, then the other types of the language, and last those of the library and of the program, and then the names decide.
 - **In a method with type parameters,** `T` can also be the type of a function, and `T <: Number` has its answer in each exact code. The branch for the other types is no code there. In the general code, the run gives the answer.
+- **`T.parameters` is a tuple,** and a `Core.SimpleVector` in Julia. Both have the same elements, and a loop, `length`, an index, `only` and `isempty` give the same. `T` has the type `DataType` or `Type`, as behind `T isa DataType ||
+  return`. Only a `DataType` has the field, so `Box.parameters` and a union throw a `FieldError`, as in Julia. `typeof(name).parameters` with `name::Val` has the value in the braces of the `Val`: `(:size,)` for `Val(:size)`.
+  The run ends, and no `catch` takes the end, for a type whose parameters the language does not have: `Tuple` and a tuple type with a `Vararg`, a tuple with names, a closure with variables, a `Ptr`, an `IOBuffer`, an `IOContext`,
+  a `Base.Condition`, a `Base.CodePointError` and a `Base.InvalidCharError`.
 - **`nameof(T)` gives the name of now.** After a new name of `Label`, a test that asked for this name runs again, and no function compiles.
 - **`nameof(typeof(f))` has a `#` before the name of the function,** as in Julia: `Symbol("#width")` for `width`. For a closure, it has the number of the closure in its method and the name of the function that holds it.
 
@@ -2827,8 +2881,8 @@ which(draw, Tuple{Int}).sig                         # Tuple{typeof(draw), Int64}
 - **The answers are those of Julia,** also for a type parameter, an argument with a default value, a method with `values...` and two methods without a winner.
 - **The default constructor of a struct takes each value,** because it changes the value into the type of the field. So `applicable(Label, 1)` is `true`, and `Label(1)` throws a `MethodError`, as in Julia.
 - **For a question with written types about the name of a function,** the answer is a constant of the code. In each other case, the run gives the answer. A new method changes it, and a test that asked the question runs again.
-- **`Tuple{typeof(make),Type{Label}}` is a type that stands only as a value.** It is the signature of a method `make(::Type{Label})`. `==`, `===` and `<:` compare it as Julia does, and no value has it as its type. `(make, Label) isa T` with
-  this type in `T` ends the run with a message, because Julia has two answers: `false` for a type that only the run knows, and `true` for a constant in compiled code.
+- **`Tuple{typeof(make),Type{Label}}` is a type that stands only as a value.** It is the signature of a method `make(::Type{Label})`. `==`, `===` and `<:` compare it as Julia does, and no value has it as its type: `(make, Label) isa T` with
+  this type in `T` is `false`, because the type of the tuple is `Tuple{typeof(make),DataType}`.
 - **What the language does not know ends the run,** and no `catch` takes this end: whether a function of the language, such as `sqrt`, takes a value for which the program has no method, and whether a closure takes a value for an argument with a
   tuple type or a `Type{…}`.
 
@@ -3012,7 +3066,7 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 | a number that does not fit into a type | `InexactError` | `func`: `:convert` when both types have the same number of bits, else `:trunc`, and for a float or for the type `Bool` the name of the type, such as `:Int8`; `args`: the type and the number, such as `(Int8, 300)` |
 | `sqrt` of a negative number, a negative exponent of a whole number | `DomainError` | `val`, `msg` |
 | `pop!` and `popfirst!` of an empty array, `Symbol` of a text with a byte 0, a loop with the step 0, a new array with a negative count, `fieldnames` and `fieldcount` of an abstract type | `ArgumentError` | `msg` |
-| a read of an element without a value, in an array that `Vector{T}(undef, count)` made; a read of [a field without a value](#a-field-without-a-value) | `UndefRefError` | |
+| a read of an element without a value, in an array that `Vector{T}(undef, count)` made; a read of [a field without a value](#a-field-without-a-value); a closure that reads a variable before its first value | `UndefRefError` | |
 | `Char(n)` of a number that is no code point | `Base.CodePointError{UInt32}` | a program can not name this type |
 | `Int(c)` of a character whose bytes are not UTF-8 | `Base.InvalidCharError{Char}` | a program can not name this type |
 | a call that selects its method and finds none, or two without a winner; a keyword that the selected method does not have | `MethodError` | `args`: the values of the call |
@@ -3361,7 +3415,7 @@ end
 | ``the keys of an `IOContext` are pairs, as in `:limit => true`, or those of another `IO`, the value gives Int`` | a second value of `IOContext` that is no `IO` |
 | `` `repr` takes only the keyword `context`, as in `repr(value; context = io)` `` | another keyword of `repr` |
 | ``the `context` of a `repr` is an `IO`, as in …, or `nothing`, the value gives Bool`` | another value of this keyword |
-| ``` `print` as a value takes an `IO` and one value, as in `print(io, value)`, and the call gives 3 values``` | another count of values in a call of `show`, `print` or `showerror` as a value |
+| ``` `show` as a value takes an `IO` and one value, as in `show(io, value)`, and the call gives 3 values``` | another count of values in a call of `show` or `showerror` as a value |
 | ``the second argument of a method of `Base.show` needs a struct or an abstract type of the program, …`` | a type of the language, `Function`, or a union with one of them at the second place |
 | `` `println` has an effect outside of the program, and the method declares `no_outside_effect` `` | a print in a method that declares `no_outside_effect` or `same_result`; a call of a method that prints gets the error of a call of a method with an effect |
 | ``a `requires` keeps `no_outside_effect` of `condition`, and `println` has an effect outside of the program`` | a print in a condition |
@@ -3371,7 +3425,6 @@ end
 | ``a character has the form `'a'`, with one letter, with one of …`` | another form of character, such as `''`, `'ab'`, `'\0'` or `'\ud800'` |
 | ``write an index as `values[index]`, …`` | another form of index, such as `values[1:2]` and `values[begin]` |
 | ``a value in the braces of a new array is not in the language yet; write a function such as …`` | `Vector{typeof(a)}(undef, count)`, and `Vector{type}(undef, count)` with a variable `type` |
-| ``write `Vector{T}(undef, count)` for an array with `count` elements, …`` | another form of a new array, and `undef` in another place |
 | `` `end` is the last index of the array or of the text right before the `[`, and …`` | an `end` in a closure in an index, or in `T[…]` |
 | ``this array needs Int, "a" gives String`` | a value in `T[…]` that no number change and no [method of `convert`](#an-own-method-of-convert) brings to `T` |
 | ``there is no method convert(Type{Label}, Int); the language changes only numbers, characters and values that have the type, …`` | a written call of `convert` that no method takes |
@@ -3436,7 +3489,7 @@ end
 | ``Julia gives this `$` to a `quote` that the `:` starts; write the symbol outside of the `quote`, and put it in with a `$` `` | `:$name` in a `quote` |
 | ``a new line is missing before this `$` `` | a `$` behind the head of a construct in the same line, as in `if a $b`. Julia reads it as an operator. |
 | ``a macro can not have the name @show, because Julia uses it`` | `macro show(value) … end` |
-| ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro `` | another construct at the top level |
+| ``the top level holds only `struct`, `abstract type`, `primitive type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro `` | another construct at the top level |
 | ``write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, …`` | another form of struct |
 | ``write an abstract type as `abstract type Name end`, …`` | another form of abstract type |
 | ``the type Type{Int} is not in the language yet: step 4 of …`` | each use of `Val{:dark}` or `Type{T}` at another place than [an argument](#a-type-that-selects-a-method), and of `Val`, or a type with a limit in its braces as a value. The definition is right, and the checker does not know it yet. |
@@ -3483,7 +3536,7 @@ end
 | ``write each type in the braces of `new` as a type or as `typeof` of a variable, as in `new{T, typeof(value)}(value)` `` | `new{typeof(1)}(1)`, `new{string(value)}(value)` |
 | `` `typeof` of a variable is a type only in the braces of a call, such as `Box{typeof(value)}(value)`, and in the `Tuple{...}` of a `hasmethod`, an `invoke` or a `which`; …`` | `other::typeof(value)` in a body, with a variable `value` |
 | ``T is a type parameter, and `typeof(T)` as a type names a function`` | `f(a::T, ::typeof(T)) where {T}` |
-| `` `typeof` at the place of a type takes the name of a function, and Point is a type; …``, ``… LIMIT is another value; …``, ``… string is a function of the language that is no value`` | `::typeof(Point)`, `::typeof(LIMIT)`, `::typeof(string)` |
+| `` `typeof` at the place of a type takes the name of a function, and Point is a type; …``, ``… LIMIT is another value; …``, ``… sleep is a function of the language that is no value`` | `::typeof(Point)`, `::typeof(LIMIT)`, `::typeof(sleep)` |
 | ``there is no function first; no type sees an argument, and `first::T, second::T` with `where {T}` takes two values of one type`` | `f(first, second::typeof(first))` |
 | ``a `try` needs a `catch` or a `finally` `` | a `try` with neither, which Julia does not read either |
 | ``an `else` of a `try` is not in the language`` | `try` … `catch` … `else` … `end` |
@@ -3674,7 +3727,7 @@ end
 | ``a method can only give its other keywords to a call, …`` | another use of `options` in the body of `f(; options...)`, such as `options[1]` or a loop over it |
 | ``write the value before `...` in parentheses, …`` | `f(a == b...)`, where Julia reads `a == (b...)` |
 | ``an index with the elements of a list, such as `items[places...]`, …`` | `items[places...]` |
-| … ``with a list whose count only the run knows is not in the language yet`` | `string(items...)`, and `f(items...)` where a method of `f` has a type parameter |
+| … ``with a list whose count only the run knows is not in the language yet`` | `div(items...)` and `-(items...)`, and `f(items...)` where a method of `f` has a type parameter |
 | ``the call of `new` with a list is not in the language yet; give it each value`` | `new(values...)`, `hasmethod(values...)`, `invoke(values...)`, `applicable(values...)`, `enumerate(values...)`, `zip(values...)` `===(values...)`, and the same for `!==`, `isa` and `<:` |
 | ``a list fits rate(Any, Vararg{Int}) and rate(Int, Vararg{Any}), …`` | the end of a run of `rate(items...)` for `[1, 2]` |
 | ``write the arguments with a default value after the others`` | an argument without a default value after one with a default value, as in `f(a::Int = 1, b::Int)` and `f(a::Int = 1, ::Int)` |
@@ -3684,8 +3737,8 @@ end
 | ``write the keywords of a call after its other values`` | a value after a keyword, as in `f(b = 1, a)` |
 | ``g calls itself and has no written result type`` | a local function that uses its own name, such as `g(n) = g(n - 1)` |
 | ``…; a closure can change it at each call, so copy it into another variable, …`` | a use of a shared variable of an open type, also behind a test with `isa` |
-| ``the closure uses word, and the function gives it its first value only behind the closure; …`` | `word = item` in a closure and `word = "end"` behind it, with no value of `word` before the closure |
-| ``string is a function of the language, which is no value; …`` | a function of the language that takes no own method, in the place of a value |
+| ``sleep is a function of the language, which is no value; …`` | a function of the language that needs a value of an exact type, in the place of a value |
+| `` `typeof` as a value takes no 2 values`` | `kind = typeof` and then `kind(item, other)` |
 | ``getindex is no value; write a closure with an index, …`` | the function of an index in the place of a value |
 | ``the operator `+` as a value takes no 3 values in the language yet`` | a call of an operator as a value with a count of values that only Julia takes, or that no operator takes |
 | ``a call needs a function, size gives Int`` | a call of a value that is never a function |
@@ -3857,8 +3910,12 @@ Each of them has a plan:
 
 ## Limits of today
 
-- In a call that selects its method in the run, a type parameter is a value only in an assignment, in a `return`, in `===` and `<:`, in [a question about a type](#the-questions-about-a-type), and as an argument of a function of the program.
-  `string(T)`, `typeof(T)`, `T isa DataType` and `Any[T]` end the run there, and no `catch` takes this end. In a call whose types the compiler knows, each of them has its value.
+- In a call that selects its method in the run, only the run knows the type of a type parameter `T`. `T` is a value there, as in `(T, 1)`, `Any[T]`, `string(T)` and `T(size)`. These forms end the run there, and no `catch` takes this end:
+  - a function that reads the type itself: `parse(T, text)`, `tryparse(T, text)`, `reinterpret(T, number)`, `round(T, number)`, `number % T`, `rand(T)`, and an `unsafe_load` of a `Ptr{T}`;
+  - a closure with `T` as the type of an argument or of its result, or in a default value, and a `local name::T`;
+  - `fieldtype(Box{T}, :value)` with the symbol in the text, and `invoke(f, Tuple{T}, value)`.
+
+  In a call whose types the compiler knows, each of them has its value.
 - The value of a keyword gives a type parameter no type. In Julia it does.
 - When a limit leaves only `Union{}` for a type parameter, the parameter has no type, and its use is an error. Julia gives `Union{}`, for example for the `T` of `f(::Type{Union{Missing,T}}) where {T<:Item}` in the call `f(Missing)`.
 - The types of an exact code have at most 8 types inside each other. A call above this limit stops the run. Without the limit, a method that calls itself with `Box(x)` needs codes without end.
@@ -3905,6 +3962,7 @@ Each of them has a plan:
 - An `if`, a `try`, a `let` and a `begin` block behind the `->` of a closure or the `=` of a short function give no value without a `return`, also in parentheses and with a mark before them. In Julia, they do.
 - [`test ? 1 : "a"`](#a-block-with-a-value) is refused, where Julia gives the value of the path with its own type.
 - Two `local` with one name in one block, and a `local` with the name of a variable that has a value there, are refused. Julia takes the first form, and the second one in some places.
+- A closure that reads a variable before its first value throws an `UndefRefError`, where Julia throws an `UndefVarError`. A closure can not stand before the `local` of its variable in the same block, which Julia takes.
 - A read of a variable that only a closure gave a value is refused in the function that has the variable. Julia takes it, and it throws an `UndefVarError` when the closure did not run.
 - A text and a character have no `\0`, `\e`, `\a`, `\b`, `\f`, `\v`, no number with the base 8, such as `\101`, and no `\` before the end of a line. A text can not hold the character 0. A character has at most one byte by its
   number, so `'\xc3\xa9'` is refused. Julia reads all of them.
@@ -3928,8 +3986,8 @@ Each of them has a plan:
 - `IOBuffer` takes no keyword, such as `read` or `sizehint`.
 - `repr(value; context = :limit => true)` is refused, because the `context` of `repr` is an `IO`. A program writes `context = IOContext(IOBuffer(), :limit => true)`, or `sprint(show, value; context = :limit => true)`. In the same way, `IOContext(io, pair)` and `with(f, pair)` need the sign `=>` in their brackets.
   When only the run knows that a value is a pair, `IOContext(io, value)` ends the run.
-- `print` as a value takes an output and one value, so `f(io, 1, 2)` with `f = print` is refused. When only the run knows that `f` is `print`, such a call ends the run, and no `catch` takes this end. The same holds for `show` with one value.
-  `println` is no value.
+- `show` as a value takes an output and one value, so `f(value)` with `f = show` is refused. When only the run knows that `f` is `show`, such a call ends the run, and no `catch` takes this end.
+- `print` and `println` as values give no value, as each call of them. So `map(println, items)` ends the run, where Julia gives a list of `nothing`. Write `foreach(println, items)`.
 - An own method of `showerror` has two arguments. Julia also takes one with a third argument for the calls that waited.
 - The print of a struct below `Integer`, `AbstractString` or `AbstractChar` works, where that of Julia stops ([The print of a value](#the-print-of-a-value)).
 - For an own type of `IO` with a method for a `String` and none for a byte, `print(io, 'a', 1.5)` calls this method. Julia writes a character and a float byte for byte, so it throws there.

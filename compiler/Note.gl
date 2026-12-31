@@ -735,7 +735,13 @@ function collect_long_closures!(reader::NoteReader, closures::Vector{Node}, node
         add_long_part!(closures, node)
         return
     elseif node.kind == NODE_QUOTE && is_code_construct(node)
-        add_long_part!(closures, node)
+        code = node.children[1]
+        if has_mark(reader.text, code)
+            # `:(@inbounds begin … end)` keeps its block, because `quote … end` has no place for the mark.
+            add_long_part!(closures, code)
+        else
+            add_long_part!(closures, node)
+        end
         return
     elseif node.kind == NODE_MACRO_CALL
         collect_long_parts!(reader, closures, node)

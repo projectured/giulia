@@ -542,6 +542,17 @@ function make_dotted_assignment_code(maker::MeaningMaker, call::Node)
     return make_code(".=", make_codes(maker, call.children))
 end
 
+# Whether a text is the name of an operator that is a sign or a word of the language.
+function is_operator_name(text::String)
+    for operator in ["isa", "in", "+", "-", "*", "/", "^", "%", "!", "~", "&", "|", "==", "!=", "<", ">", "<=", ">=", "===", "!==", "<:", "<<", ">>", ">>>", ":", "=>", "÷", "⊻", "≡", "≢", "|>",
+                     "//", "∘", "√", "∈", "∉"]
+        if text == operator
+            return true
+        end
+    end
+    return false
+end
+
 # Whether a text is a sign that only `parse_written_code` keeps. For the other functions, `a ≤ b` is `a <= b`.
 function is_letter_comparison(text::String)
     return text == "≤" || text == "≥" || text == "≠"

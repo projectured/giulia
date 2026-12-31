@@ -30,6 +30,10 @@ const RUN_CODE_THINGS = """
         return x * 2
     end
 
+    function point_of(deep)
+        return deep.value.value
+    end
+
     function ignore(x)
         return
     end
@@ -156,7 +160,7 @@ const GIVEN_NAMES = """(; rho = 0.8, small = 1.5f0, count = 3, byte = UInt8(200)
     deep = hide(hide(Point{Float64}(1.5, 2.0))), list = [1.5, 2.5], mixed = Any[1, "b", 'c'], pair = (1, "b"), named = (; size = 2, tag = "x"), triple = double, closure = x -> x + 1, value = Val(3), pi = 3,
     LIMIT2 = 1, given_values = 7, shout = x -> println("<", x, ">"), scale = make_scale(3), functions = Any[double, ignore], throw_text = () -> error("own"), numbers = Int[],
     print = x -> println("[", x, "]"), sleep = x -> x * 2, length = 5, tools = (; double, greet),
-    make = Point{Int}, say = greet, shade = make_shade(5))"""
+    make = Point{Int}, say = greet, Family = Point, Maybe = Union{Int,Nothing}, Row = @NamedTuple{size::Int}, hidden_type = typeof(hide(Point{Float64}(1.5, 2.0))), shade = make_shade(5))"""
 
 """
 A program that reads texts, each with a byte 4 behind it, and writes for each one what it gives, or the type of the exception and its text. A text with a byte 5 at its start is one of Julia,

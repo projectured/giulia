@@ -551,6 +551,7 @@ function check_request_once!(checker::FunctionChecker)
     for argument in tree.children[1].children
         add_argument!(checker, argument.name, find_type!(checker, argument.children[1].name, argument))
     end
+    add_early_variables!(checker, checker.base_scope)
     block = tree.children[3]
     count = length(block.children)
     reaches_last = true

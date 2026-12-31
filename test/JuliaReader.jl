@@ -393,8 +393,41 @@ has_count(expression, name) = expression isa Expr && (Meta.isexpr(expression, :c
 remove_count(expression, name) = !(expression isa Expr) ? expression : Meta.isexpr(expression, :curly, 3) && expression.args[1:2] == [:NTuple, name] ?
                                  Expr(:curly, :Tuple, Expr(:curly, :Vararg, expression.args[3])) : Expr(expression.head, map(part -> remove_count(part, name), expression.args)...)
 
+"The call in the head of a method, without its `where` and its result type."
+get_head_call(head) = (signature = first(split_where(head)); Meta.isexpr(signature, :(::), 2) ? signature.args[1] : signature)
+
+is_repeated_argument(part, count) = Meta.isexpr(part, :(::)) && Meta.isexpr(part.args[end], :curly, count + 2) && part.args[end].args[1] === :Vararg
+names_in_braces(expression, name) = expression isa Expr && (expression.head === :curly && name in expression.args || any(part -> names_in_braces(part, name), expression.args))
+
 """
-The two parts of a method and its type parameters, without each one that only says how many parts a tuple has: `f(x::NTuple{N,Int}) where {N}` is `f(x::Tuple{Vararg{Int}})`.
+The two parts of a method with the argument `x::Int...` in the place of `x::Vararg{Int,N}`, or `nothing`. A body with the value `N` starts with `N = length(x)` behind its conditions.
+"""
+function write_counted_argument(args, name)
+    Meta.isexpr(get_head_call(args[1]), :call) || return nothing
+    head, body = deepcopy(args[1]), deepcopy(args[2])
+    call = get_head_call(head)
+    place = findfirst(part -> is_repeated_argument(part, 1) && part.args[end].args[3] === name, call.args)
+    (place === nothing || count_name(head, name) != 2 || names_in_braces(body, name)) && return nothing
+    argument = call.args[place]
+    call.args[place] = Expr(:..., Expr(:(::), argument.args[1:(end - 1)]..., argument.args[end].args[2]))
+    if count_name(body, name) > 0
+        length(argument.args) == 2 || return nothing
+        first_statement = something(findfirst(part -> !(part isa LineNumberNode || is_condition(part)), body.args), length(body.args) + 1)
+        count_name(Expr(:block, body.args[1:(first_statement - 1)]...), name) == 0 || return nothing
+        insert!(body.args, first_statement, :($name = length($(argument.args[1]))))
+    end
+    return [head, body]
+end
+
+"The arguments of a method with `x::Int...` in the place of `x::Vararg{Int}`, and `x::Any...` in the place of `x::Vararg`."
+write_repeated_arguments(arguments) = map(arguments) do part
+    is_repeated_argument(part, 0) && return Expr(:..., Expr(:(::), part.args[1:(end - 1)]..., part.args[end].args[2]))
+    return Meta.isexpr(part, :(::)) && part.args[end] === :Vararg ? Expr(:..., Expr(:(::), part.args[1:(end - 1)]..., :Any)) : part
+end
+
+"""
+The two parts of a method and its type parameters, without each one that only says how many parts a tuple has: `f(x::NTuple{N,Int}) where {N}` is `f(x::Tuple{Vararg{Int}})`. The count of the values
+of an argument leaves the method too.
 """
 function remove_counts(args)
     parameters = last(split_where(args[1]))
@@ -403,7 +436,9 @@ function remove_counts(args)
         name = Meta.isexpr(parameter, :(<:), 2) && parameter.args[2] === :Any ? parameter.args[1] : parameter
         is_count = name isa Symbol && sum(part -> count_name(part, name), args) == 2 && any(part -> has_count(part, name), args)
         is_count && (args = map(part -> remove_count(part, name), args))
-        return !is_count
+        counted = is_count || !(name isa Symbol) ? nothing : write_counted_argument(args, name)
+        counted === nothing || (args = counted)
+        return !is_count && counted === nothing
     end
     return args, isempty(left) && !isempty(parameters) ? nothing : left
 end
@@ -482,6 +517,7 @@ function describe_definition(expression; has_values = false)
         signature, result_type = Meta.isexpr(signature, :(::), 2) ? signature.args : (signature, nothing)
         check(Meta.isexpr(signature, :call))
         positional, keywords = split_keywords(signature.args[2:end])
+        positional = write_repeated_arguments(positional)
         first_default = findfirst(argument -> Meta.isexpr(argument, :kw), positional)
         # An argument with `...` is the last one, also behind the default values.
         repeated = findfirst(argument -> Meta.isexpr(argument, :...), positional)
@@ -706,6 +742,7 @@ end
 
 "An argument is a variable, so its name is no part of a type. An argument with a default value is `(name type value)`."
 function describe_argument(expression)
+    expression = only(write_repeated_arguments([expression]))
     if Meta.isexpr(expression, :kw, 2)
         typed, value = expression.args
         check(typed isa Symbol || Meta.isexpr(typed, :(::), 2))
@@ -1376,8 +1413,11 @@ function describe_value(value)
         # `ScopedValue{T}(value)` is the call with a value that has a type.
         family === :ScopedValue && return describe_typed_scoped_value(args)
         if family === :Vector && !(HAS_RUN_BRACES[] && can_be_run_type(args[1]))
-            check(length(args) == 3 && args[2] === :undef && !Meta.isexpr(args[3], :kw) && !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
-            return join_parts(describe_type(args[1]), "undef", describe_value(args[3]))
+            check(!any(part -> Meta.isexpr(part, :(<:)), args[1].args))
+            if length(args) == 3 && args[2] === :undef && !Meta.isexpr(args[3], (:kw, :parameters, :...))
+                return join_parts(describe_type(args[1]), "undef", describe_value(args[3]))
+            end
+            return describe_call("call", args; has_keywords = true)
         end
         family === :NamedTuple && return describe_computed_names(args)
         # The reader takes `Ptr{T}(address = 1)` too, with one value. The check of the types refuses the keyword.
@@ -1416,7 +1456,7 @@ function describe_value(value)
     values = map(describe_value, args[2:end])
     # The language has `a + b + c` as `(a + b) + c`.
     args[1] in (:+, :*) && length(values) > 2 && return foldl((left, right) -> join_parts(args[1], left, right), values)
-    check(args[1] in OPERATORS || is_name(args[1]) && !(args[1] in (:Vector, :Type, :Ptr, :Nothing, :DataType, :Any, :Union, :Tuple, :NTuple, :NamedTuple, :nothing, :Cvoid, :begin, :end)))
+    check(args[1] in OPERATORS || is_name(args[1]) && !(args[1] in (:Type, :Ptr, :Nothing, :DataType, :Any, :Union, :Tuple, :NTuple, :NamedTuple, :nothing, :Cvoid, :begin, :end)))
     check(args[1] !== :+ || length(values) == 2)                 # the language has no `+x`
     return join_parts(get(C_TYPES, args[1], args[1]), values...)
 end
@@ -1636,6 +1676,8 @@ function describe_invoke(args)
     has_parameters = length(args) > 1 && Meta.isexpr(args[2], :parameters)
     parts = has_parameters ? [args[1]; args[3:end]] : args
     check(length(parts) >= 3)
+    # The method of `hash` for each value.
+    parts[2:3] == [:hash, :(Tuple{Any,UInt64})] && length(parts) == 5 && !has_parameters && return describe_value(:(hash(objectid($(parts[4])), $(parts[5]))))
     types = describe_question_types(parts)
     return join_parts("invoke", describe_value(Expr(:call, parts[2], (has_parameters ? args[2:2] : [])..., parts[4:end]...)), types)
 end

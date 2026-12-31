@@ -424,6 +424,7 @@ const RULE_TEXTS = ["1 2 3 4 5", "3", "", "9 1 4 2"]
         differences = find_differences(program, TEXT_FUNCTIONS * RULE_PROGRAM, calls)
         @test map(difference -> (difference[1], difference[2][2], difference[3].text), differences) == []
         @test split(only(run_calls(program, ["run_empty_open" => ""])).text, "; ") == last.(EMPTY_LISTS)
+        free_program!(program.questions)
     end
 end
 
