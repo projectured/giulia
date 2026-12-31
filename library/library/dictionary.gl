@@ -853,5 +853,22 @@ function check_entry_count₈₉₅₂(converted::D, entries::E)::D where {D<:Ab
 end
 
 function make_dictionary₈₃₄₃(first::F, entries::T)::Dict where {F, T<:Tuple}
-    return Dict(item for item in entries)
+    return Dict(take_two_items(item) for item in entries)
+end
+
+# As in Julia, each value that gives two items to a loop is an entry, such as `"ab"` and `[1, 2]`.
+function take_two_items₂₉₀₀₅(entry)
+    if entry isa Pair || entry isa Tuple{Any,Any}
+        return entry
+    end
+    try
+        next = iterate(entry)
+        later = iterate(entry, next[2])
+        if iterate(entry, later[2]) === nothing
+            return (next[1], later[1])
+        end
+    catch
+        # A value without two items is no entry, also when it has no loop.
+    end
+    throw(ArgumentError("AbstractDict(kv): kv needs to be an iterator of 2-tuples or pairs"))
 end
