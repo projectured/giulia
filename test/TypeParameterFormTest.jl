@@ -1086,7 +1086,7 @@ const STOP_BODIES = [
 # that only the compiler or its printer makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.
 # A call with a dot needs the methods of the library, and `DottedCallTest` has it.
 const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_ATOMIC, :NODE_BRACES, :NODE_CHAIN, :NODE_CHAIN_PART, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONSTANT_READ, :NODE_CONTINUE, :NODE_DECLARES, :NODE_DIGITS, :NODE_DOTTED_CALL, :NODE_END, :NODE_FACT, :NODE_FUNCTION_NAME,
-                            :NODE_KEEPS, :NODE_LIST_ARRAY, :NODE_MACRO, :NODE_MACRO_CALL, :NODE_MARK, :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PATTERN, :NODE_PRODUCT, :NODE_PROVIDES, :NODE_QUOTE, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STEPS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
+                            :NODE_GLOBAL, :NODE_INSIDE, :NODE_KEEPS, :NODE_LIST_ARRAY, :NODE_MACRO, :NODE_MACRO_CALL, :NODE_MARK, :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PATTERN, :NODE_PRODUCT, :NODE_PROVIDES, :NODE_QUOTE, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STEPS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
                             :NODE_TYPED_ARRAY]
 # `(f(x) for x in items)`, its test and its second loop need the methods of the library. `ListRuleTest` and the kind `list-rules` have them.
 const NAMES_WITHOUT_BODY = [:NAME_APPEND_TEXT, :NAME_APPLICABLE, :NAME_ASK, :NAME_BRACES, :NAME_CALL_NAME, :NAME_CATCH_BACKTRACE, :NAME_CHANGE, :NAME_CMD_GEN, :NAME_CONVERTED, :NAME_DROP, :NAME_END_TEXT, :NAME_FILTER, :NAME_FIX_ADDRESS,

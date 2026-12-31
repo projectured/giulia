@@ -417,7 +417,9 @@ function fits_dotted_count₂₁₀₄₅(shape::GridShape, other::GridShape)::B
 end
 
 function Base.dotview(matrix::A, rows::I, columns::J) where {A<:AbstractMatrix, I, J}
-    return view(matrix, rows, columns)
+    index = (rows, columns)
+    return view(matrix, find_dotted_places(matrix, rows, index, 1),
+                find_dotted_places(matrix, columns, index, 2))
 end
 
 # `items .= value` for a value that is no call with a dot. The result is the list.
@@ -451,4 +453,17 @@ end
 
 function Base.dotview(matrix::A, row::I, column::J) where {A<:AbstractMatrix, I<:Number, J<:Number}
     return matrix[row, column]
+end
+
+# The rows or the columns of a matrix that `matrix[rows, columns] .= value` changes. Flags stand for the places that they name.
+function find_dotted_places₅₅₄₁₀(matrix::A, places::P, index::X, dimension::Int)::P where {A, P, X}
+    return places
+end
+
+function find_dotted_places₅₅₄₁₀(matrix::A, flags::F, index::X,
+                                 dimension::Int)::Vector{Int} where {A, F<:AbstractVector{Bool}, X}
+    if length(flags) != size(matrix, dimension)
+        throw(BoundsError(matrix, index))
+    end
+    return Int[place for place in 1:length(flags) if flags[place]]
 end

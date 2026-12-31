@@ -148,13 +148,21 @@ const DOTTED_USES = """
         grid = make_grid(2, 3)
         grid[grid .> 3] .= 0
         append!(parts, [describe(grid), describe(collect(view(items, items .> 5))), describe(items[hide([true, false, true, false])])])
+        # Flags for the rows or for the columns of a matrix.
+        table = make_grid(2, 3)
+        table[[true, false], 1] .= 7
+        table[:, [false, true, true]] .= [1, 2]
+        table[table[:, 1] .> 5, [3, 1]] .= 4
+        table[[false, true], hide([true, false, true])] .= 8
+        push!(parts, describe(table))
         return join_texts(parts, "; ")
     end
     function run_element_errors(text::String)
         items = [1, 2, 3]
         parts = String[]
         for call in (() -> items[1] .= 2, () -> ["a"][1] .= "b", () -> Any[nothing][1] .= 1, () -> items[4] .= 9, () -> [[1], [2]][3] .= 9, () -> [[1, 2]][1] .= [1, 2, 3], () -> items[[true, false]] .= 9,
-                     () -> items[items .> 1] .= [7, 8, 9], () -> make_grid(1, 2)[1, 2] .= 5)
+                     () -> items[items .> 1] .= [7, 8, 9], () -> make_grid(1, 2)[1, 2] .= 5,
+                     () -> make_grid(2, 2)[[true], 1] .= 0, () -> make_grid(2, 2)[2, [true, false, true]] .= 0)
             try
                 push!(parts, describe(call()))
             catch exception
