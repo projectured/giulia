@@ -232,12 +232,12 @@ function list_made_field_types(program::Program, type::Int)
         return Int[]
     elseif is_own_type(names, type) && !is_function_type(names, type) && is_open_type(program, type)
         # The name of a struct with type parameters. The program makes the value of a field with such a type before it makes the struct.
-        return list_field_types(ask_tree(program, type))
+        return list_memory_types(ask_tree(program, type))
     end
     kind = get_value_kind(program, type)
     if kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE
         return [get_form_type(names, type)]
-    elseif kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION
+    elseif kind == VALUE_STRUCT || kind == VALUE_PRIMITIVE || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION
         return copy(ask_layout(program, type).field_types)
     end
     return Int[]

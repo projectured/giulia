@@ -94,7 +94,7 @@ static void walk_fields(OldSearch *search, const PartStep *outer, int64_t type, 
 }
 
 // Whether a value of a kind lies in the place that holds it, and has parts.
-static bool has_inner_parts(int64_t kind) { return kind == VALUE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE; }
+static bool has_inner_parts(int64_t kind) { return is_fixed_struct_kind(kind) || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE; }
 
 // Walks through what lies in a place of a type.
 static void walk_place(OldSearch *search, const PartStep *step, int64_t type, const char *place) {

@@ -355,7 +355,7 @@ function find_type_answer(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_ISBITSTYPE
         return make_type_answer(is_bits_type(checker, type))
     elseif node.name == NAME_ISSTRUCTTYPE
-        return make_type_answer(!has_abstract_definition(program, type) && !is_union_type(program.names, type) && !is_real_type(type) && type != NAME_CHAR &&
+        return make_type_answer(!has_abstract_definition(program, type) && !is_primitive_definition(program, type) && !is_union_type(program.names, type) && !is_real_type(type) && type != NAME_CHAR &&
                                 !is_address_type(program.names, type))
     end
     if leaves_part_open(program, type)
@@ -370,6 +370,12 @@ function has_abstract_definition(program::Program, type::Int)
         return get_definition_kind(program, type) == NODE_ABSTRACT_TYPE
     end
     return type == NAME_ANY || type != NAME_NAMED_TUPLE && !holds_tuples(program.names, type) && is_abstract_type(program, type)
+end
+
+# Whether a type is a `primitive type` of the program, also without its types in braces.
+function is_primitive_definition(program::Program, type::Int)
+    return is_own_type(program.names, type) && ask_tree_kind(program, get_type_name(program.names, type)) == NODE_STRUCT &&
+           is_primitive_type(ask_tree(program, get_type_name(program.names, type)))
 end
 
 # The kind of the definition of a type without its types in braces. Julia defines `Vector` as a struct that can change.

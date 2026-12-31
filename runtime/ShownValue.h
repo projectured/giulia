@@ -63,7 +63,7 @@ static enum ValueForm get_value_form(char **table, const TypeDescription *descri
     const JuliaPart *part = find_julia_part(description);
     switch ((enum ValueKind)part->kind) {
     case VALUE_ARRAY: return FORM_ARRAY;
-    case VALUE_STRUCT: case VALUE_MUTABLE_STRUCT:
+    case VALUE_STRUCT: case VALUE_PRIMITIVE: case VALUE_MUTABLE_STRUCT:
         if (is_own_list(table, description)) return FORM_LIST;
         return has_plain_fields(table, part) ? FORM_PLAIN_STRUCT : FORM_STRUCT;
     case VALUE_FUNCTION: return FORM_FUNCTION;
@@ -80,7 +80,7 @@ static bool is_assigned(char **table, int64_t type, const char *place) {
     switch ((enum ValueKind)part->kind) {
     case VALUE_TEXT: case VALUE_SYMBOL: case VALUE_ARRAY: case VALUE_MUTABLE_STRUCT: case VALUE_DATA_TYPE: case VALUE_OPEN: case VALUE_OPEN_TUPLE: case VALUE_VAL:
         return *(char *const *)place != NULL;
-    case VALUE_STRUCT: case VALUE_FUNCTION: case VALUE_TUPLE: case VALUE_NAMED_TUPLE:
+    case VALUE_STRUCT: case VALUE_PRIMITIVE: case VALUE_FUNCTION: case VALUE_TUPLE: case VALUE_NAMED_TUPLE:
         for (int64_t index = 0; index < part->count; index++)
             if (!is_assigned(table, part->fields[2 * index + 1], place + part->fields[2 * index])) return false;
         return true;

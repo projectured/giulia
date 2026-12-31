@@ -77,6 +77,7 @@ const VALUE_TUPLE = 23                       # a tuple in a field, in an array o
 const VALUE_OPEN_TUPLE = 24                  # a tuple in the place of an open type, with the types of its parts in it
 const VALUE_NAMED_TUPLE = 25                 # as `VALUE_TUPLE`, for a tuple with names: the names follow the fields
 const VALUE_VAL = 26                         # a `Val`: the type numbers of `Symbol`, `Int` and `Bool` follow the count 0
+const VALUE_PRIMITIVE = 27                   # a value of a `primitive type`: a struct that can not change with one field, its bits, which Julia does not have
 
 # Whether a slot is that of a type, such as `type State`.
 function is_type_slot(names::TextTable, slot::Int)
@@ -501,7 +502,7 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int})
     end
     if kind == VALUE_ARRAY
         push!(part, add_type_slot!(names, slots, get_element_type(names, type)))
-    elseif kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE
+    elseif kind == VALUE_STRUCT || kind == VALUE_PRIMITIVE || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE
         layout = ask_layout(program, type)
         count = count_shown_fields(type, count_closure_fields(names, layout))
         push!(part, make_number_text(count))
@@ -514,7 +515,7 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int})
         end
         if kind == VALUE_FUNCTION && has_closure_place(names, type)
             add_closure_place!(program, type, slots, part)
-        elseif kind == VALUE_STRUCT && names_placed_closure(names, type)
+        elseif (kind == VALUE_STRUCT || kind == VALUE_PRIMITIVE) && names_placed_closure(names, type)
             part[3] = add_type_slot!(names, slots, get_type_name(names, type))
         elseif kind == VALUE_NAMED_TUPLE
             push!(part, add_type_slot!(names, slots, NAME_SYMBOL))
@@ -527,6 +528,8 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int})
         end
     elseif type == NAME_UNION_ALL || type == NAME_UNION || type == NAME_TYPE_TYPE
         push!(part, "1")
+    elseif leaves_part_open(program, type) && is_primitive_type(ask_tree(program, get_type_name(names, type)))
+        push!(part, "4")
     elseif leaves_part_open(program, type) && get_definition_kind(program, type) == NODE_STRUCT
         push!(part, "2")
     elseif leaves_part_open(program, type) && get_definition_kind(program, type) == NODE_MUTABLE_STRUCT
@@ -650,8 +653,12 @@ function get_value_kind(program::Program, type::Int)
         return VALUE_NAMED_TUPLE
     elseif is_tuple_type(program.names, type)
         return VALUE_TUPLE
-    elseif ask_layout(program, type).is_mutable
+    end
+    layout = ask_layout(program, type)
+    if layout.is_mutable
         return VALUE_MUTABLE_STRUCT
+    elseif is_primitive_layout(program.names, layout)
+        return VALUE_PRIMITIVE
     end
     return VALUE_STRUCT
 end

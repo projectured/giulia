@@ -51,7 +51,7 @@ typedef struct {
     bool is_signed, is_float;
     int8_t type;                        // an `enum LanguageType`
 } NumberKind;
-static const NumberKind number_kinds[VALUE_VAL + 1] = {
+static const NumberKind number_kinds[VALUE_PRIMITIVE + 1] = {
     [VALUE_INT] = {64, true, false, TYPE_INT},        [VALUE_UINT8] = {8, false, false, TYPE_UINT8},     [VALUE_INT32] = {32, true, false, TYPE_INT32},
     [VALUE_UINT32] = {32, false, false, TYPE_UINT32}, [VALUE_UINT64] = {64, false, false, TYPE_UINT64},  [VALUE_INT8] = {8, true, false, TYPE_INT8},
     [VALUE_INT16] = {16, true, false, TYPE_INT16},    [VALUE_UINT16] = {16, false, false, TYPE_UINT16},  [VALUE_FLOAT64] = {64, true, true, TYPE_FLOAT64},
@@ -81,7 +81,7 @@ static bool is_number_kind(int64_t kind) { return number_kinds[kind].bits != 0; 
 static bool is_whole_kind(int64_t kind) { return is_number_kind(kind) && !number_kinds[kind].is_float; }
 static bool is_float_kind(int64_t kind) { return number_kinds[kind].is_float; }
 
-static bool is_struct_kind(int64_t kind) { return kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT; }
+static bool is_struct_kind(int64_t kind) { return is_fixed_struct_kind(kind) || kind == VALUE_MUTABLE_STRUCT; }
 
 // Whether the type of a value can stand in the types of a method of the program. The exceptions are structs too, and the table of selections then finds no
 // method for them.

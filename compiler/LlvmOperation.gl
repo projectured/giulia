@@ -899,11 +899,35 @@ function write_language_call!(writer::LlvmWriter, node::Node)
     elseif is_parse_name(node.name)
         return write_parse!(writer, node)
     elseif node.name == NAME_REINTERPRET
-        value = write_value!(writer, node.children[2])
-        return add_value!(writer, ["bitcast ", get_value_type(writer, node.children[2]), " ", value, " to ", get_value_type(writer, node)])
+        return write_reinterpret!(writer, node)
     end
     text = write_value!(writer, node.children[1])
     return add_value!(writer, ["load i64, ptr ", text])
+end
+
+# The type of LLVM for the bits of a number or of a value of a `primitive type`, which is a struct with one number.
+function get_bits_llvm_type(writer::LlvmWriter, type::Int)
+    if is_plain_type(type)
+        return get_llvm_type!(writer.checker, type)
+    end
+    return get_plain_llvm_type(get_layout!(writer.checker, type).field_types[1])
+end
+
+function write_reinterpret!(writer::LlvmWriter, node::Node)
+    source = node.children[2].type
+    value = write_value!(writer, node.children[2])
+    bits_type = get_bits_llvm_type(writer, source)
+    made_type = get_bits_llvm_type(writer, node.type)
+    if !is_plain_type(source)
+        value = add_value!(writer, ["extractvalue ", get_llvm_type!(writer.checker, source), " ", value, ", 0"])
+    end
+    if made_type != bits_type
+        value = add_value!(writer, ["bitcast ", bits_type, " ", value, " to ", made_type])
+    end
+    if !is_plain_type(node.type)
+        value = add_value!(writer, ["insertvalue ", get_llvm_type!(writer.checker, node.type), " poison, ", made_type, " ", value, ", 0"])
+    end
+    return value
 end
 
 # `hasmethod(f, Tuple{T...})`. The run process answers with the block of `has f(T)` when a value of `typeof(x)` has an open type: it gets
