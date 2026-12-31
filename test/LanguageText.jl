@@ -728,6 +728,21 @@ function make_random_command(random)
     return "`" * join(make_part() for _ in 1:rand(random, 0:12)) * "`"
 end
 
+# The parts of the text of a pattern, which has no `$` with a value and no sign after a `\\` but the `"`, and some that the language or stock Julia refuses.
+const LITERAL_PARTS = ["a", "word", "[a-z]", "\\w", "\\d+", "(b|c)", "(?<n>x)", "\\1", "\\g<n>", ".", "*", "?", "^", "\$", "\$a", "\$(", "\$(a)", ")", "]", "{", " ", "\t", "é", "😀", "'", "`", "#", "\\\"", "\\\\", "\\\\\\\"", "\\"]
+const REFUSED_LITERAL_PARTS = ["\"", "\n", "\r\n", "\\\n", "\"\"\"", "\\\\\""]
+const LITERAL_FLAGS = ["", "", "", "", "i", "m", "ims", "x", "q", "in", "do", "end", "2", "I", "i2", "é", " i", "(a)", "[1]", ".pattern", "i.pattern", "\"a\""]
+const LITERAL_PLACES = ["x = VALUE", "return VALUE", "return match(VALUE, a)", "return replace(a, VALUE => VALUE)", "return [VALUE, VALUE]", "return f(x -> VALUE; b = VALUE)", "return a == VALUE && b", "return \"\$(VALUE) \$a\"",
+                        "return (VALUE).pattern", "return a isa Int ? VALUE : b", "for y in eachmatch(VALUE, a)\n  g(y)\n end", "return 2VALUE", "return -VALUE", "return (VALUE, a = VALUE)", "return :(VALUE)", "return VALUE # VALUE"]
+
+"A function with random patterns in it. The language refuses some of them, and Julia too."
+function make_literal_text(random)
+    make_part() = rand(random, rand(random) < 0.02 ? REFUSED_LITERAL_PARTS : LITERAL_PARTS)
+    make_literal(_) = string(rand(random) < 0.02 ? rand(random, ("raw", "b", "x", "r ", "Base.r", "R")) : rand(random, ("r", "r", "s")), "\"", (make_part() for _ in 1:rand(random, 0:6))..., "\"",
+                             rand(random) < 0.5 ? "" : rand(random, LITERAL_FLAGS))
+    return "function f(a, b)\n $(replace(rand(random, LITERAL_PLACES), "VALUE" => make_literal))\nend"
+end
+
 "The text of each definition of the compiler."
 function read_compiler_definitions()
     texts = String[]

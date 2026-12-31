@@ -27,6 +27,7 @@ compiler/CMemory.gl
 compiler/ScopedValue.gl
 compiler/ComputedConstant.gl
 compiler/Command.gl
+compiler/PatternLiteral.gl
 compiler/Request.gl
 compiler/Place.gl
 compiler/Use.gl

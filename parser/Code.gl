@@ -229,6 +229,8 @@ function make_node_code(maker::M, node::Node)::Any where {M<:CodeMaker}
         return make_joined_code(maker, node)
     elseif kind == NODE_COMMAND
         return make_command_code(maker, node)
+    elseif kind == NODE_PATTERN
+        return make_pattern_code(maker, node)
     elseif kind == NODE_C_CALL
         return make_c_call_code(maker, node)
     elseif is_definition_node(node)
@@ -360,6 +362,20 @@ function make_command_code(maker::MeaningMaker, node::Node)
         end
     end
     return make_code("macrocall", Any[Symbol("@cmd"), make_text(bytes)])
+end
+
+# A pattern is a call of the macro `@r_str`, and the text of a change one of `@s_str`, as in Julia. The parts are the text and the flags, when there are some.
+function make_pattern_code(maker::M, node::Node) where {M<:CodeMaker}
+    literal = get_text(maker.names, node.name)
+    values = Any[Symbol("@r_str"), read_pattern_text(literal)]
+    if get_byte(literal, 1) == 115
+        values[1] = Symbol("@s_str")
+    end
+    flags = get_pattern_flags(literal)
+    if flags != ""
+        push!(values, flags)
+    end
+    return make_code("macrocall", values)
 end
 
 # A text with values in it. The tree has a fixed text on both sides of each value, and an empty one is no part of the code.

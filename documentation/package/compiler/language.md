@@ -921,6 +921,29 @@ tens or hundreds for a count below 0. `round(x; sigdigits = 3)` keeps the first 
 - **A letter outside of ASCII is a part of a word.** A control byte and a wide space are errors, because nobody sees them in the text. Give such a letter as a value.
 - **The store keeps the quotes and the `\` of the text.** Only the space between two words changes: it is one space in the printed form, also for a new line or a tab.
 
+## A pattern
+
+```julia
+const WORD = r"\w+"
+
+function list_words(line::String)
+    return [found.match for found in eachmatch(WORD, replace(line, r"([a-z])([A-Z])" => s"\1 \2"))]
+end
+```
+
+`r"[a-z]+"i` is a [regular expression](../library/library.md#regular-expressions) with the flag `i`, and `s"\1 \2"` is the text that `replace` puts in the place of a match. Both are literals, as in Julia
+([decision 270](../../design/architecture-decisions.md#270-regular-expressions-have-an-own-engine-and-a-literal-has-machine-code-of-its-own)).
+
+- **Each sign stands for itself between the quotes,** also `\` and `$`. Only `\"` is a `"`. A `\` before the last quote needs a second one: `r"\\"` finds one `\`.
+- **A literal is a constant without a name.** The program computes it at the first use, one time in each process, as [a computed constant](#constants). So a literal in a loop costs only one read.
+- **Two literals with the same text and the same flags are one value,** so `r"a" === r"a"` is `true`. In Julia it is `false`, and `==` gives `true` in both.
+- **The literal calls `Base.r_str` or `Base.s_str`,** as a command calls `Base.cmd_gen`. The library has both. No other code can call them.
+- **The flags are the letters of `Regex(text, flags)`:** `i`, `m`, `s` and `x`. The text of a change has no flags.
+- **A wrong pattern is known at the edit.** Only the library can say that `r"[a-z"` is wrong, so a process of the tests reads each new pattern one time ([PatternCheck.gl](../../../server/PatternCheck.gl)). The answer of the edit has
+  the literal in [`wrong_patterns`](../../guide/command-reference.md#faults-and-warnings), and `giulia build` refuses the program. In Julia, the macro `@r_str` throws the same reason when it reads the file.
+- **A literal has one line.** Two forms of Julia are not in the language: a pattern between `"""` and one with a new line in it. Write `\n` for a new line.
+- **The other texts with a name before them,** such as `raw"…"` and `b"…"`, are not in the language.
+
 ## A print
 
 `println("count: ", count)` writes the text of its values and a new line, and `print` writes no new line. The values are those of [a text](#a-text-from-values), and so are their
@@ -2933,6 +2956,10 @@ end
 | ``the code of a value in a command has no backtick; …`` | a command in `$(…)` of a command |
 | ``write one `\` before a backtick in a command`` | another count of `\` there, because Julia reads them in another way |
 | ``a command has one backtick on each side`` | a command between three backticks |
+| ``write a pattern in one line between two `"`, …`` | `r"""a"""`, or a new line in a pattern |
+| ``the flags of a pattern are letters behind the text, …``, ``the text of a change, such as `s"\1"`, has no flags`` | `r"a"I`, `r"a"2`, `s"a"i` |
+| ``write a pattern as `r"[a-z]+"i` for `r_str` ``, ``write the text of a change as `s"\1"` for `s_str` `` | a call of the function of a literal |
+| ``a pattern needs the method `Base.r_str(pattern::String, flags::String)`, …`` | a literal in a program without the library |
 | `` `show` needs an `IO` first, as in `show(io, value)`, x gives Int`` | a value as the first value of `show` |
 | ``a method of `Base.show` has two arguments, as in `Base.show(io::IO, label::Label)` `` | another count of arguments, or a keyword, in an own method of `show`, `print` or `showerror` |
 | `` `showerror` needs 2 or 3 values, as in `showerror(io, exception)` and …`` | another count of values |
@@ -3291,6 +3318,7 @@ difference, and "no decision yet" stands where nobody accepted it.
 | A `Dict`, an `IdDict` and a `Set` give their entries in the order in which the program put them in. Julia has the order of the hashes. | [library.md, the dictionaries](../library/library.md#the-dictionaries) | [52](../../design/architecture-decisions.md#52-a-dictionary-gives-its-entries-in-the-order-of-the-program) |
 | `hash(x)` gives other numbers than Julia. | [A key: `isequal` and `hash`](#a-key-isequal-and-hash) | [190](../../design/architecture-decisions.md#190-hash-and-isequal-are-functions-of-the-language-and-a-struct-with-its-own-equality-has-no-hash) |
 | `objectid(x)` gives other numbers than Julia. | [decision 98](../../design/architecture-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask) | [98](../../design/architecture-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask) |
+| `r"a" === r"a"` is `true`, because two equal literals are one value. Julia gives `false`. | [A pattern](#a-pattern) | [270](../../design/architecture-decisions.md#270-regular-expressions-have-an-own-engine-and-a-literal-has-machine-code-of-its-own) |
 | A `NaN` can have other bits. | [The cases where the result of Julia needs care](#the-cases-where-the-result-of-julia-needs-care) | [58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia) |
 | The sum of 16 floats or more can have other last bits. | [library.md, the sum, the smallest item and the places](../library/library.md#the-sum-the-smallest-item-and-the-places) | [58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia) |
 | `x ^ y` with a float as the exponent has the bits of Julia on a processor that multiplies and adds in one operation, also on a processor without it. | [The cases where the result of Julia needs care](#the-cases-where-the-result-of-julia-needs-care) | [255](../../design/architecture-decisions.md#255-a-power-with-a-float-as-the-exponent-is-a-method-of-the-library) |

@@ -152,10 +152,11 @@ function compare_random_texts(random, count)
     programs = compare_readers(make_random_program(random) for _ in 1:count)
     macros = compare_readers(make_macro_text(random) for _ in 1:count)
     macros.accepted >= 0.9count || println("The readers accept only $(macros.accepted) of $count programs with macros")
+    literals = compare_readers(make_literal_text(random) for _ in 1:count)
     long_definitions = filter(text -> ncodeunits(text) > 200 && !startswith(text, "const"), read_compiler_definitions())
     sources = [split_tokens(text) for text in [split(EXAMPLE, "\n\n"); long_definitions; repeat([split_definitions(CLOSURE_PROGRAM); split_definitions(TUPLE_PROGRAM); split_definitions(TYPE_PARAMETER_PROGRAM); split_definitions(JOINED_TEXT_PROGRAM); split_definitions(TASK_PROGRAM); split_definitions(MAINTAINED_PROGRAM); split_definitions(MACRO_PROGRAM); split_definitions(COMMAND_PROGRAM)], 10)]]
     (; accepted, rejected, stricter, different) = compare_readers(mutate(random, rand(random, sources); extra_tokens = JULIA_TOKENS) for _ in 1:10count)
-    return (; accepted, rejected, stricter, different = different + count - programs.accepted + macros.different + (macros.accepted < 0.9count), macros = macros.accepted)
+    return (; accepted, rejected, stricter, different = different + count - programs.accepted + macros.different + (macros.accepted < 0.9count) + literals.different, macros = macros.accepted, literals = literals.accepted)
 end
 
 "A reading as values that Julia compares: the comment of the text, and each definition with its notes."

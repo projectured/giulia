@@ -896,12 +896,12 @@ function is_operator_count(name::Int, count::Int)
 end
 
 # Whether the language gives the call of an operator with `count` values no meaning, so that only a method of the program can take it: `==(x)`, `isequal(x)`,
-# `f ∘ g`, `x |> f`, `item in items`, `a => b`, `lastindex(items)`, `first:last`, `eachindex(items)`, `enumerate(items)`, `zip(items, others)`, the `cmd_gen` of a command and
-# the calls of `(f(x) for x in items)`. An `end` in an index of an array, of a text or of a tuple needs no such call, and neither does a `for` over `enumerate(items)` or `zip(items, others)`,
+# `f ∘ g`, `x |> f`, `item in items`, `a => b`, `lastindex(items)`, `first:last`, `eachindex(items)`, `enumerate(items)`, `zip(items, others)`, the function of a literal such
+# as a command and the calls of `(f(x) for x in items)`. An `end` in an index of an array, of a text or of a tuple needs no such call, and neither does a `for` over `enumerate(items)` or `zip(items, others)`,
 # or over `first:last` or `eachindex(items)` when it only counts (`is_counted`).
 function needs_program_method(name::Int, count::Int)
     return name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || name == NAME_PAIR || name == NAME_LASTINDEX || name == NAME_COLON || name == NAME_EACHINDEX ||
-           name == NAME_ENUMERATE || name == NAME_ZIP || name == NAME_CMD_GEN || is_rule_name(name) || count == 1 && compares_with_one(name)
+           name == NAME_ENUMERATE || name == NAME_ZIP || is_literal_function(name) || is_rule_name(name) || count == 1 && compares_with_one(name)
 end
 
 # Whether the language writes a value into an output with one of its own methods (`WRITE_METHODS`): a text, a byte or an array of bytes into an `IO`. `firsts` and `seconds` have the types
@@ -1061,7 +1061,12 @@ function takes_methods(name::Int)
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
            name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_CONVERT || is_wait_name(name) || name == NAME_MAINTAINS || name == NAME_PRECOMPILE ||
-           name == NAME_WRITE || name == NAME_IO_BUFFER || name == NAME_EACHINDEX || name == NAME_ENUMERATE || name == NAME_ZIP || name == NAME_CMD_GEN || is_rule_name(name) || is_shown_name(name) || is_property_name(name) || lists_properties(name)
+           name == NAME_WRITE || name == NAME_IO_BUFFER || name == NAME_EACHINDEX || name == NAME_ENUMERATE || name == NAME_ZIP || is_literal_function(name) || is_rule_name(name) || is_shown_name(name) || is_property_name(name) || lists_properties(name)
+end
+
+# Whether a function gives the value of a literal: of a command, of a pattern, or of the text of a change. Only the literal calls it.
+function is_literal_function(name::Int)
+    return name == NAME_CMD_GEN || name == NAME_R_STR || name == NAME_S_STR
 end
 
 # Whether a name is `getproperty` or `setproperty!`, whose own methods say what `x.name` and `x.name = value` mean for a struct.
@@ -1099,7 +1104,7 @@ end
 # call of `getindex`, as `limit(5)` is of `::` and a command is of `cmd_gen`. `iterate` and the functions of the tasks need the exact type of their value, so they are no values.
 function is_value_function(name::Int)
     return name >= FIRST_FUNCTION && takes_methods(name) && name != NAME_GETINDEX && name != NAME_SETINDEX && name != NAME_DECLARE &&
-           name != NAME_ITERATE && name != NAME_CMD_GEN && !is_wait_name(name) && !is_property_name(name) && !lists_properties(name)
+           name != NAME_ITERATE && !is_literal_function(name) && !is_wait_name(name) && !is_property_name(name) && !lists_properties(name)
 end
 
 # Without a written supertype, it is `Any`, so `<: Any` is the same definition.
@@ -2613,7 +2618,7 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
             check_expression!(reader, part.children[1], assigned)
         end
     elseif node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_TUPLE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_SPLAT ||
-           node.kind == NODE_JOINED_TEXT || node.kind == NODE_COMMAND || node.kind == NODE_KEPT
+           node.kind == NODE_JOINED_TEXT || node.kind == NODE_COMMAND || node.kind == NODE_PATTERN || node.kind == NODE_KEPT
         for value in node.children
             check_expression!(reader, value, assigned)
         end
@@ -3157,6 +3162,10 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
         add_code_error!(reader.reading, node, "write `object[index]` for `getindex`, and `object[index] = value` for `setindex!`")
     elseif node.name == NAME_CMD_GEN
         add_code_error!(reader.reading, node, "write a command in backticks, as `git log \$name`, for `cmd_gen`")
+    elseif node.name == NAME_R_STR
+        add_code_error!(reader.reading, node, "write a pattern as `r\"[a-z]+\"i` for `r_str`")
+    elseif node.name == NAME_S_STR
+        add_code_error!(reader.reading, node, "write the text of a change as `s\"\\1\"` for `s_str`")
     elseif node.name == NAME_SCOPED_VALUE
         add_code_error!(reader.reading, node, SCOPED_VALUE_FORM)
     elseif node.name == NAME_NAMED_TUPLE && length(node.children) == 0
