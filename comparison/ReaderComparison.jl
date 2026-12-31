@@ -53,4 +53,8 @@ end
 
 find_slot(signature) = only(ask_compiler("slots", ["function $signature\n return 1\nend"]))
 
-compare_chosen_readers() = load_test_definitions("ReaderComparisonTest", "the reader agrees with the parser of Julia", "two methods with type parameters have one slot when their types are equal in Julia")
+function compare_chosen_readers()
+    load_test_definitions("ReaderComparisonTest", "the reader agrees with the parser of Julia")
+    load_test_definitions("RandomReaderTest", "two methods with type parameters have one slot when their types are equal in Julia")
+    return nothing
+end
