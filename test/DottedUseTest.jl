@@ -112,6 +112,58 @@ const DOTTED_USES = """
         push!(parts, describe(items))
         return join_texts(parts, "; ")
     end
+    # An element that is a list itself gets the values, and flags select places in a list and in a matrix.
+    function run_elements(text::String)
+        lists = [collect(1:length(text)), [3]]
+        lists[1] .= 2
+        lists[end] .+= 5
+        parts = [describe(lists[1]), describe(lists[2])]
+        table = Dict("a" => [1, 2])
+        table["a"] .= length(text)
+        push!(parts, describe(table["a"]))
+        mixed = Any[[1.5, 2.5], 3]
+        mixed[1] .= 0
+        push!(parts, describe(mixed[1]))
+        pair = (lists[1], 1)
+        pair[1] .*= 3
+        push!(parts, describe(lists[1]))
+        grid = make_grid(2, 3)
+        grid[:] .= 1:6
+        grid[2:3] .= 0
+        push!(parts, describe(grid))
+        return join_texts(parts, "; ")
+    end
+    function run_flags(text::String)
+        items = [1, 2, 3, 4]
+        items[items .> length(text)] .= 9
+        parts = [describe(items)]
+        items[items .< 3] .+= 10
+        push!(parts, describe(items))
+        items[items .> 10] .= [7, 8]
+        push!(parts, describe(items))
+        items[[true, false, false, true]] = [5, 6]
+        push!(parts, describe(items))
+        items[items .> 90] .= 0
+        push!(parts, describe(items))
+        grid = make_grid(2, 3)
+        grid[grid .> 3] .= 0
+        append!(parts, [describe(grid), describe(collect(view(items, items .> 5))), describe(items[hide([true, false, true, false])])])
+        return join_texts(parts, "; ")
+    end
+    function run_element_errors(text::String)
+        items = [1, 2, 3]
+        parts = String[]
+        for call in (() -> items[1] .= 2, () -> ["a"][1] .= "b", () -> Any[nothing][1] .= 1, () -> items[4] .= 9, () -> [[1], [2]][3] .= 9, () -> [[1, 2]][1] .= [1, 2, 3], () -> items[[true, false]] .= 9,
+                     () -> items[items .> 1] .= [7, 8, 9], () -> make_grid(1, 2)[1, 2] .= 5)
+            try
+                push!(parts, describe(call()))
+            catch exception
+                push!(parts, sprint(showerror, exception))
+            end
+        end
+        push!(parts, describe(items))
+        return join_texts(parts, "; ")
+    end
     function run_unfinished_write(text::String)
         items = [0, 0, 0, 0]
         failed = describe_try(() -> items .= stop_at_three.([1, 2, 3, 4]))
@@ -140,7 +192,7 @@ const DOTTED_USES = """
     """
 
 @testset "a call with a dot stands in each place of a value, and an own type has its method of broadcastable" begin
-    calls = [name => text for name in ("run_order", "run_points", "run_texts", "run_places", "run_ranges", "run_errors", "run_writes", "run_shared", "run_unfinished_write") for text in ("abc", "xbyz")]
+    calls = [name => text for name in ("run_order", "run_points", "run_texts", "run_places", "run_ranges", "run_errors", "run_writes", "run_shared", "run_elements", "run_flags", "run_element_errors", "run_unfinished_write") for text in ("abc", "xbyz")]
     for is_direct in (false, true)
         program = compile_program(DOTTED_LIBRARY * DOTTED_PROGRAM * DOTTED_USES; is_direct, starts = RUN_FUNCTIONS)
         @test find_differences(program, DOTTED_PROGRAM * DOTTED_USES, calls) == []

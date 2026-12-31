@@ -346,30 +346,20 @@ function Base._find_dotted_range(sign::typeof(/), range::R,
     stop_at_missing_form(DOTTED_RANGE_FORM)
 end
 
-# ------------------------------------------------------------------------------------------------------------- the elements of a list that exists
-#
-# `items .= value` for a value that is no call with a dot. The result is the list.
-function Base._assign_dotted!(items::A, value::X)::A where {A<:Union{AbstractMatrix,AbstractVector},
-        X}
-    source = Base._take_dotted_value(items, Base.broadcastable(value))
-    shape = Base._find_stored_shape(Base._get_dotted_shape(items), source)
-    for place in 1:length(shape)
-        items[place] = Base._get_dotted_item(source, shape, place)
-    end
-    return items
-end
-
 # A write into a list changes the elements of its views, so a view gets a list of its own before the first write. So does the list of a view that gets the elements.
 function Base._take_dotted_value(items::A, value::X)::X where {A, X}
+    check_dotted_target(items)
     return value
 end
 
 function Base._take_dotted_value(items::A, value::SubArray{T,P,I})::Vector{T} where {A, T, P, I}
+    check_dotted_target(items)
     return collect(value)
 end
 
 function Base._take_dotted_value(items::A, value::SubMatrix{T,P,I,J})::Matrix{T} where {A, T, P, I,
         J}
+    check_dotted_target(items)
     return collect(value)
 end
 
@@ -426,11 +416,39 @@ function fits_dotted_count₂₁₀₄₅(shape::GridShape, other::GridShape)::B
            (other.width == 1 || other.width == shape.width)
 end
 
-# The part of a list that `items[2:3] .= value` writes.
-function Base.dotview(items::A, places::I) where {A<:AbstractVector, I}
+function Base.dotview(matrix::A, rows::I, columns::J) where {A<:AbstractMatrix, I, J}
+    return view(matrix, rows, columns)
+end
+
+# `items .= value` for a value that is no call with a dot. The result is the list.
+function Base._assign_dotted!(items::A, value::X)::A where {A, X}
+    source = Base._take_dotted_value(items, Base.broadcastable(value))
+    shape = Base._find_stored_shape(Base._get_dotted_shape(items), source)
+    for place in 1:length(shape)
+        items[place] = Base._get_dotted_item(source, shape, place)
+    end
+    return items
+end
+
+# Check that a value can get the elements of another one, as a list and a matrix can. In `items[1] .= value`, an element of the list gets them. For a value that is none of these, such as a tuple,
+# the call is a `MethodError`, as in Julia.
+function check_dotted_target₂₁₀₆₀(items::A)::Nothing where {A<:AbstractArray}
+    return nothing
+end
+
+function check_dotted_target₂₁₀₆₀(target::X)::Nothing where {X<:Union{Missing,Nothing,AbstractString,Char,Function,IO,Number,Pair,Regex,Symbol}}
+    throw(ArgumentError(string("cannot broadcast-assign (`.=`) into a value of type ", X)))
+end
+
+# What `items[place] .= value` writes: an element that is a list itself, or a part of the list without a copy.
+function Base.dotview(items::A, place::I) where {A, I}
+    return items[place]
+end
+
+function Base.dotview(items::A, places::I) where {A<:AbstractArray, I<:Union{AbstractArray,Colon}}
     return view(items, places)
 end
 
-function Base.dotview(matrix::A, rows::I, columns::J) where {A<:AbstractMatrix, I, J}
-    return view(matrix, rows, columns)
+function Base.dotview(matrix::A, row::I, column::J) where {A<:AbstractMatrix, I<:Number, J<:Number}
+    return matrix[row, column]
 end
