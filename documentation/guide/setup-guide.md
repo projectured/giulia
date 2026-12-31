@@ -110,6 +110,7 @@ Move disk 2 from B to C
 Move disk 1 from A to C
 ```
 
+- Both scripts print each command that they run and what it is for.
 - `build.sh` puts the program into a new branch, builds the executable, and deletes the branch. So the programs in one store do not affect each other, and each one can have its own `main()`.
   The branch starts with the program of the branch `main`, so a program can use what you merged into `main`, such as [the library](#add-the-library).
 - The function that you pass to `giulia build` receives the command line arguments as a `Vector{String}`.

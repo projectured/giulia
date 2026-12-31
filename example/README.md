@@ -31,6 +31,25 @@ sh build.sh ~/store hello.gl ~/hello
 ~/hello
 ```
 
+Both scripts print each command that they run and what it is for, so you can see how Giulia works and run the same commands yourself:
+
+```
+# Make a branch for this program, so that the store can hold many programs. It starts with the program of the branch main:
+$ ~/store/giulia branch build-4711 main
+
+# Send the file to the branch. The number 1 names the program that the branch has now:
+$ ~/store/giulia set build-4711 --from 1 < hello.gl
+
+# Compile the function main() and all that it calls, and write the executable:
+$ ~/store/giulia build build-4711 'main()' ~/hello
+{"program": 3, "file": "/home/…/hello", "functions": 3, "compiled": 3, "size": 344466, "libraries": [], "safety": 2, "processor": "znver5"}
+
+# Delete the branch, because only this build needs it:
+$ ~/store/giulia delete-branch build-4711
+```
+
+[The commands](../documentation/guide/command-reference.md) describes all commands of `giulia`.
+
 `build.sh` takes the store, the program and the name of the executable. It uses the function `main()` as the start function. For a program with another start function, name it as the
 last argument:
 
