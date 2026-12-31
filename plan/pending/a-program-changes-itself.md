@@ -5,7 +5,7 @@
 > **Step 1 has its results** ([section 6.1](#61-the-results-of-step-1)). Its code is a probe on the local branch `program-changes-probe`, and nothing of it is on `main`.
 > **Step 2 has its results too** ([section 6.3](#63-the-results-of-step-2)). It started on 2026-12-30 with a word of the owner, and it lands after the branch with `run_code`.
 > **The steps 3 and 4 started on 2026-12-31** with the word of the owner for that night, on a branch. Step 3 has its results, and step 4 has all but the code tool of the editor ([section 6.5](#65-the-results-of-the-steps-3-and-4)).
-> An edit in the complete editor is too slow now (fault 481).
+> The repair of the slow edit in the complete editor (fault 481) is on the branch `errors-of-an-edit`.
 
 ## 1. The goal
 
@@ -462,13 +462,33 @@ These points came up while step 2 was built. None of them is decided, and none o
 - **Each refused edit or change** gives a message, and the window goes on: a call with the wrong count of values, a text with an error, an unknown name, a function that waits, and a version that does not exist.
 - **The first call of a function with a large result crashed.** The entry of a function that waits took the address of the result as its table. The repair and its check are with step 2.
 
-**An edit is too slow (fault 481).** It needs 4.5 to 8.5 s in this program, and step 2 measured 45 to 103 ms. The window stands still in this time, and each edit pays it, also one with an error in its text.
+**An edit was too slow (fault 481).** It needed 4.5 to 8.5 s in this program. The window stands still in this time.
+The repair is on the branch `errors-of-an-edit`, commits b9a2f6b1a to 758dfe357. It waits for its land.
 
-- The edit itself needs about 0.3 s. The list of the definitions with an error needs 3.9 s before the edit and 1.1 s after it.
-- The program has 8 errors in functions that the compiler made for the constructors of five types. The program has these types only as values. It needs the constructors only when it calls a type that only the run knows, and
-  `is_needed_slot` walks over the whole program to find that out. Without such an error, no edit walks.
-- The idea of the repair: such an error counts only when the edit makes the function needed, and each new way to it goes over a call that the edit adds. So a walk from the added calls is enough, and only when it meets an error or a
-  call of a type that only the run knows, the full walk decides.
+- **The cause:** the program has 10 errors in code that the compiler made for types that are values. Such an error counts only when the program needs the code. To find that out, the server searched the whole program, before the
+  edit and after it. An edit with an error started the same search for each function with keywords that waited for the function with the error.
+- **The repair:** three short questions answer these cases without the search. Is there a caller that still names the code, also through a call that selects its method in the run? Does each call of the code have the error itself?
+  And the list of the errors asks nothing about code that only waits for a function with an error.
+- **Another fault stood in the old short question:** its answer depended on the order of the questions. An older version of a program could leave a wrong error, also in the answer of `giulia set`. Now each short answer is also the
+  answer of the search.
+- **Rejected: a rule of its own for an edit from inside,** which walks only from the changed answers (0f693367f, 180 lines). For `_render_circle!` it went to 98,394 slots and needed more than 5 s.
+
+The times in the window of the complete editor, on 2026-12-31. The time of an edit is that of `edit_program`, with its machine code. For a refused edit, it is the time until the answer.
+
+| Edit | Before | After |
+|---|---|---|
+| a new color in `_render_circle!` | 4.5 to 8.5 s | 0.45 s for the first one, then 0.17 s |
+| a new function | not measured | 0.30 to 0.35 s |
+| a wrong call in `_render_circle!` | 40 to 46 s, measured with the first part of the repair | 0.20 to 0.28 s |
+| a wrong call in `_dispatch_render_elem!`, which has keywords | not measured | 0.23 s |
+| a wrong call in a closure of `open_pane!` | not measured | 0.22 s |
+| a name that nothing has, or a text with an error | not measured | 0.06 to 0.10 s |
+| an unknown field in `getindex` of `ImmutableList` | not measured | 4.2 s |
+
+- **The proof:** the file `test/EditErrorsTest.gl` on that branch compares random edits with a search of the whole program for each question, and it checks that an edit behind keywords starts no search. 2,608 random
+  edits on the code of 758dfe357 had no difference, and 402 of the last 2,237 brought an error. The test agent of step 4 gets the same picture as before.
+- **What is still slow:** an edit of a function that very many functions use, because the check looks at its callers again. `getindex` of `ImmutableList` needs 4.2 s, and a new field of `GraphicsCircle` needs 27 s in the
+  store of the editor. Also, code with an error that no definition needs any more starts the search at each edit after it. The complete editor has no such code now.
 
 ## 7. Not in this plan
 
