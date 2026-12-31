@@ -126,6 +126,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `view(matrix, :, column)`, `view(matrix, row, :)`, `view(matrix, rows, columns)`, `view(matrix, places)` | a matrix, with a range or a list of places for each `:` |
 | | `Matrix{T}(matrix)`, `convert(Matrix{T}, matrix)` | a matrix. A field, an array and a dictionary with the type `Matrix{T}` convert a matrix with another type too. |
 | | `permute!` | each list, with a list of places. It changes the list. It stands here, because its `DimensionMismatch` does. |
+| [library/cartesian.gl](../../../library/library/cartesian.gl) | `CartesianIndex`, `CartesianIndices`, `checkbounds`, `map(f, matrix)`, `first(matrix)`, `last(matrix)`, `keys(matrix)` | [the places of a matrix](#the-places-of-a-matrix) |
 | [library/flags.gl](../../../library/library/flags.gl) | `falses`, `trues` | a count. They give a [`BitVector`](#a-list-of-true-and-false), which `push!`, `fill!`, `copy` and `flags[place] = flag` take too. |
 | [library/iterator.gl](../../../library/library/iterator.gl) | `take`, `drop`, `flatten`, `countfrom`, `partition` | [a collection with a loop](#loops-over-another-collection), for `partition` a list. Julia has them in the module `Base.Iterators`. |
 | | `enumerate` | [a collection with a loop](#loops-over-another-collection). The loop `for (place, item) in enumerate(items)` needs no library. |
@@ -450,7 +451,28 @@ reduce(hcat, [[1, 2], [3, 4]])        # each list is a column
 - **`collect(x + 1 for x in matrix)` gives a matrix** with the size of the first one, as in Julia.
 - **A view of a column or of a row** is a `SubArray` with the places of its elements in the matrix. A view of rows and columns is a `SubMatrix`. Julia has the name `SubArray` for both, so the text of `typeof(view(…))` differs.
 - **The `BoundsError` of a `BitMatrix` and of a view** has no size in its text.
-- **What is missing:** a list of the type `Bool` as an index of a matrix, `matrix[1, 2, 1]`, `CartesianIndices`, `matrix .= value`, `reshape`, `matrix'`, `sum(matrix; dims = 1)`, `vcat` and `hcat` of matrices, and a matrix with `[1 2; 3 4]`.
+- **What is missing:** a list of the type `Bool` as an index of a matrix, `matrix[1, 2, 1]`, `matrix .= value`, `reshape`, `matrix'`, `sum(matrix; dims = 1)`, `hcat` of matrices, `vcat` of more than three matrices, and an array with three dimensions. `[first second]` puts two matrices beside each other.
+
+[A matrix in brackets](../compiler/language.md#a-matrix-in-brackets) and [a list with two loops](../compiler/language.md#a-list-from-a-rule) call functions of this group. These functions have names such as `Base._join_rows`, and no program calls them by their names.
+
+### The places of a matrix
+
+`CartesianIndex(row, column)` is one place of a matrix, and `CartesianIndices(matrix)` is the matrix of all its places, column after column:
+
+```julia
+for place in CartesianIndices(matrix)
+    matrix[place] += place[1]                      # `place[1]` is the row, and `place[2]` the column
+end
+[place for place in CartesianIndices(matrix) if matrix[place] > 5]
+place + CartesianIndex(0, 1)                       # the next column
+view(matrix, CartesianIndex(1, 1):CartesianIndex(2, 3))
+```
+
+- **`+`, `-`, `min`, `max`, `==`, `isless` and `first:last`** work part by part, as in Julia. In the order of the places, the column decides first.
+- **`checkbounds(Bool, matrix, place)`** says whether a place is in a matrix, and `checkbounds(matrix, place)` throws a `BoundsError`. Both also take a row and a column.
+- **`first`, `last`, `keys` and `map`** take a matrix too. `map` gives a matrix.
+- **A place has one, two or three parts,** and `CartesianIndices` takes a list, a matrix, one or two counts, or one or two ranges.
+- **One difference from Julia:** a loop over a place gives its parts. Julia throws an exception there.
 
 ## A list of `true` and `false`
 
@@ -748,7 +770,7 @@ end
   this only with `identity`, `abs` and `abs2` as its function. Each other call throws the `ArgumentError` of Julia. A program can add methods to `reduce_empty` and `mapreduce_empty`, which give these values.
 - **A type is a function here,** as in Julia: `foldr(Path, steps; init = nothing)`, `sum(Float64, items)` and `"a" |> Label`. `withenv`, `lock`, `acquire`, `timedwait` and `accept` take only a function, and Julia takes a type there too.
   `Bool` can not stand there, because the language has no `Bool(x)`.
-- **What is missing:** a matrix as a part of `vcat`; `foldr` for a set or a dictionary; and the empty text for a join of the parts of `eachsplit` when there is no part, which is a `MethodError` here.
+- **What is missing:** a matrix and a list as parts of the same `vcat`; `foldr` for a set or a dictionary; and the empty text for a join of the parts of `eachsplit` when there is no part, which is a `MethodError` here.
 
 ## A function from functions
 
@@ -1510,11 +1532,12 @@ function, and with the variable `GIULIA_SMALL_FUNCTION_TEXTS` set to 100 it has 
 [CollectionFunctionTest.jl](../../../test/CollectionFunctionTest.jl) calls the functions that take values of many types: `join`, `split`, `lpad`, `summary`, `issubset`, `allunique`, `checkbounds`, `isapprox`, `isinteger` and `Dict` with pairs.
 [SmallFunctionUse.jl](../../../test/SmallFunctionUse.jl) has what the four tests use. [PowerTest.jl](../../../test/PowerTest.jl) compares the bits of `x ^ y`, `log10` and `exp10`.
 
-Twenty-two tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [NumberFunctionTest.jl](../../../test/NumberFunctionTest.jl) for `digits`, `nextfloat`, `signed`, `isprimitivetype`, `circshift`, `permute!` and `isdisjoint`,
+Twenty-four tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [NumberFunctionTest.jl](../../../test/NumberFunctionTest.jl) for `digits`, `nextfloat`, `signed`, `isprimitivetype`, `circshift`, `permute!` and `isdisjoint`,
 [UnionMemberTest.jl](../../../test/UnionMemberTest.jl) for `issingletontype`, `nonnothingtype` and `uniontypes`, [CharacterCategoryTest.jl](../../../test/CharacterCategoryTest.jl) for the category of each character, for `isidentifier` of each character at the start of a name and behind it, and for `unsafe_wrap`,
 [TextFunctionTest.jl](../../../test/TextFunctionTest.jl) for the bytes, the lines and the parts of a text,
 [JoinedTextTest.jl](../../../test/JoinedTextTest.jl) for the text that `error` and `Symbol` make from many values,
-[JoinedListTest.jl](../../../test/JoinedListTest.jl) for `[a; b]`, [ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [MatrixLibraryTest.jl](../../../test/MatrixLibraryTest.jl) for the matrices, [MatrixPlaceTest.jl](../../../test/MatrixPlaceTest.jl) for the reads and the writes of many places of a matrix, [MatrixRandomTest.jl](../../../test/MatrixRandomTest.jl) for 2,000 random reads and writes of matrices,
+[JoinedListTest.jl](../../../test/JoinedListTest.jl) for `[a; b]`, [MatrixRowTest.jl](../../../test/MatrixRowTest.jl) for `[a b; c d]`,
+[MatrixFormTest.jl](../../../test/MatrixFormTest.jl) for `[f(r, c) for r in a, c in b]` and the places of a matrix, [ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [MatrixLibraryTest.jl](../../../test/MatrixLibraryTest.jl) for the matrices, [MatrixPlaceTest.jl](../../../test/MatrixPlaceTest.jl) for the reads and the writes of many places of a matrix, [MatrixRandomTest.jl](../../../test/MatrixRandomTest.jl) for 2,000 random reads and writes of matrices,
 [IteratorFunctionTest.jl](../../../test/IteratorFunctionTest.jl) for the loops over another collection,
 [AddedItemsTest.jl](../../../test/AddedItemsTest.jl) and [PrependedItemsTest.jl](../../../test/PrependedItemsTest.jl) for the items of each collection that `append!` and `prepend!` add,
 [SeveralAddedItemsTest.jl](../../../test/SeveralAddedItemsTest.jl) for several collections and items in one call of `append!`, `prepend!` and `pushfirst!`,

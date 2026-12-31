@@ -415,7 +415,29 @@ Any[first_step; steps]               # a list with a written type
 - **The items have the type of `[x, y]`** for an item `x` of `a` and an item `y` of `b`, by the table above. The compiler knows this type for at most four parts whose types it knows. With more parts, only the run knows it.
 - **A tuple, a text and a set are one item.** Write `[items...; b]` for their elements.
 - **When the first part is a `BitVector`** and each item is a `Bool`, the result is a `BitVector`, as in Julia.
-- **Not in the language:** a matrix, as `[1 2; 3 4]`, `[a b]` and `[a;; b]`, and a matrix as a part. An assignment as a part needs its `;`, as `[(a = 1;); b]`.
+- **A matrix as a part** stands above or below the others, as in Julia: `[matrix; other]` for two or three matrices.
+- **Not in the language:** `[a;; b]`. An assignment as a part needs its `;`, as `[(a = 1;); b]`.
+
+### A matrix in brackets
+
+`[a b; c d]` is a matrix, as in Julia ([decision 364](../../design/architecture-decisions.md#364-a-matrix-in-brackets-and-a-list-with-two-loops-are-calls-of-the-library)). A space divides two values of a row, and a `;` or a new line divides two rows:
+
+```julia
+[1 2; 3 4]                           # a `Matrix{Int}`
+["name" "age"
+ "Alice" 30]                         # a `Matrix{Any}`
+Any[1 2; 3 4]                        # a matrix with a written type
+[column other]                       # two lists are two columns
+[1 -2; 3 - 1 4]                      # a sign directly before a value starts this value: 1, -2, 2 and 4
+```
+
+- **The elements have the type of `[x, y]`** for an element `x` of the first value and an element `y` of the second one, by the table of [an array without a written type](#an-array-without-a-written-type).
+- **A list is a column, and a matrix gives its rows and its columns.** Each other value is one element. The values of a row must have the same count of rows, and the rows the same count of columns. Else the run throws a `DimensionMismatch` with the text of Julia.
+- **When the first value is a `BitVector` or a `BitMatrix`** and each element is a `Bool`, the result is a `BitMatrix`, as in Julia.
+- **`[items... x]` takes the items as values of the row.** A matrix with two rows takes no `...`, because the count of the values in each row must stand in the text.
+- **One row needs no `;` behind it:** write `[1 2]` and not `[1 2;]`.
+- **The methods are in the library,** so a program with this form needs the group `library/matrix.gl`. No program calls or changes them. The store keeps the form that you wrote.
+- **Not in the language:** `[a b;; c d]`, which has three dimensions in Julia.
 
 A struct that can not change lies inside the value that holds it. A struct that can change, an array and a text is an address. A value in a
 place of an open type is an address also, and a number there gets a box
@@ -480,8 +502,8 @@ sizes = [sum(matrix[row, :]) for row in axes(matrix, 1)]
 - **`undef` is a value of the library.** `Vector{T}(undef, count)` is a form of the language and needs no library.
 - **A list with two arrays** follows the rule of two vectors: a list with a `Vector{Int}` and a `Matrix{Int}` is a `Vector{Array{Int}}`. For a `Matrix{Int}` and a `Matrix{Float64}`, Julia changes the first one, and the language refuses the list, as it does for two vectors.
 - **A list from a rule over a matrix** is a matrix in Julia, and the language does not have it yet. So `[x + 1 for x in matrix]` is an error, and it ends the run when only the run knows that the values are a matrix. `collect(x + 1 for x in matrix)` of the library gives the matrix.
-  A rule with an `if` or with two loops gives a list, as in Julia.
-- **`Array{Int,3}` is a type,** and no function makes an array with three dimensions yet. The form `[1 2; 3 4]` is not in the language yet.
+  A rule with an `if` or with a second `for` gives a list, as in Julia. [A `,` between two loops](#a-list-from-a-rule) gives a matrix.
+- **`Array{Int,3}` is a type,** and no function makes an array with three dimensions yet.
 
 ### The last index of a value of the program
 
@@ -840,9 +862,13 @@ end
 [string(x) for x in items]                      # a `Vector{String}`
 Any[x for x in items if x !== nothing]          # the written type of the elements
 [(x, y) for x in items for y in 1:x if y != 2]  # the second loop runs for each pass of the first one
+[r * c for r in 1:2, c in 1:3]                  # a matrix with 2 rows and 3 columns
 ```
 
-- **Each loop is a `for`** with each form of values that a `for` takes, and with `(a, b)` for the parts of an element. Behind each one can stand an `if`. A `,` between two loops makes a matrix in Julia, and the language refuses it.
+- **Each loop is a `for`** with each form of values that a `for` takes, and with `(a, b)` for the parts of an element. Behind each one can stand an `if`.
+- **A `,` between the first two loops makes a matrix,** as in Julia ([decision 364](../../design/architecture-decisions.md#364-a-matrix-in-brackets-and-a-list-with-two-loops-are-calls-of-the-library)). The first loop gives the rows, the second one the columns, and the first variable moves fastest.
+  The values of both loops come one time, before the first element, so they do not see the variable of the other loop. With an `if` or with a `for` behind the two loops, the result is a list. It is also a list when a loop over a value finds the count only at its end, as for `eachsplit(text)`.
+  Such a rule needs the group `library/matrix.gl`. Three loops with a `,` and no `if` make an array with three dimensions in Julia, and the language refuses them. Without brackets, as in `sum(r * c for r in 1:2, c in 1:3)`, the language refuses the `,`: write `sum([r * c for r in 1:2, c in 1:3])`.
 - **The variables of the loops are new ones.** A variable around the list with the same name keeps its value. The values of the first loop see the variables around the list, so `[x + 1 for x in x]` reads the outer `x`, and the values of
   each other loop see the variables of the loops before it.
 - **Only the element can change a variable of the list, and only the last one** ([decision 350](../../design/architecture-decisions.md#350-only-the-element-changes-a-variable-of-a-list-and-only-the-last-one)).
@@ -893,7 +919,7 @@ join((string(x) for x in items if x > 1), ", ")
 
 - **It is a call of a method,** as in Julia: `Base.Generator(x -> x * x, items)`, with `Base.Filter(x -> x > 1, items)` around `items` for an `if`, and with `Base.Flatten` for a second `for`. The structs and their functions stand in
   [the library](../library/library.md#the-rules-without-brackets), so a program with such a rule needs the group `library/generator.gl`. `(x for x in items)` calls no function for its elements.
-- **The forms are those of [a list from a rule](#a-list-from-a-rule):** more than one `for`, an `if` behind each one, and `(a, b)` for the parts of an element. The language refuses a `,` between two loops here too, a `return`, a `break` or a `continue` that leaves the rule, and a new
+- **The forms are those of [a list from a rule](#a-list-from-a-rule):** more than one `for`, an `if` behind each one, and `(a, b)` for the parts of an element. The language refuses a `,` between two loops here, a `return`, a `break` or a `continue` that leaves the rule, and a new
   value for a variable of the rule at each place but one: the element can change the last variable.
 - **`f(x) for x in items` stands in parentheses, or as an argument of a call.** `f(a, x for x in items)` has a rule as its second argument, and `f(x for x in items; key = 1)` a keyword behind it. `[a, x for x in items]` is an array
   with two elements, of which the second one is a rule.
@@ -3354,7 +3380,15 @@ end
 | ``no part of the tuple has the name depth, its names are width,height`` | the reason of a run that ended at `options.depth` or at `getfield(size, name)` |
 | ``a part with the type Tuple{Int,Any} in the type of a tuple with names is not in the language yet; …`` | `@NamedTuple{pair::Tuple{Int,Any}}`, `@NamedTuple{size::NamedTuple}` |
 | ``an array without a written type, such as `Any[...]`, for values of the types Pair{Int,String} and Pair{Int,Int} is not in the language yet`` | a message of the run: `[x for x in items]` with these two elements; `Any[x for x in items]` has the type |
-| ``a `,` between two loops of a list makes a matrix, …`` | `[x + y for x in items, y in others]` |
+| ``a `,` between three loops of a list makes an array with three dimensions, …`` | `[f(x, y, z) for x in a, y in b, z in c]` |
+| ``a `,` between two loops needs a list in brackets, …`` | `sum(x + y for x in items, y in others)` |
+| ``a `,` between two loops of a list can stand only behind the first `for`; …`` | `[z for x in a for y in b, z in c]` |
+| ``the values behind a `,` come before the first element, …`` | `[y for x in lists, y in x]` |
+| ``the values behind a `,` give a variable a value; …`` | `[x for x in a, y in (b = c;)]` |
+| ``two loops with a `,` between them have the same variable; …`` | `[x for x in a, x in b]` |
+| ``a matrix with one row needs no `;` behind the row`` | `[1 2;]` |
+| ``` `...` can stand in `[a b]` only when the matrix has one row; …``` | `[items... 1; 2 3]` |
+| ``` `end` is a place only in an index, as in `items[end]` ``` | `Int[1; end]`, `items[1 end]` |
 | `` `...` can not stand behind the element of a list from a rule; …`` | `[x... for x in lists]` |
 | ``a space must stand before the `for` of a list from a rule`` | `[1for x in items]` |
 | ``no value can stand behind a list from a rule; …`` | `f(x for x in items if x > 1, y)` |

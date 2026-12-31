@@ -7585,6 +7585,7 @@ end
 - **`undef` is a value of the library,** `UndefInitializer()`, as in Julia. `Vector{T}(undef, count)` stays a form of the language.
 - **`:` alone is the function `:`,** with the type `Colon`. So `matrix[:, 1]` is `getindex(matrix, :, 1)`, and a program can write a method with `rows::Colon`.
 - **Not in this step:** a function that makes an array with three or more dimensions, and a list from a rule over a matrix, as `[x + 1 for x in matrix]`. The type `Array{Int,3}` is known. The list would be a `Vector` where Julia makes a matrix, so the compiler refuses it, and the run stops there when it alone knows the type.
+  [Decision 364](#364-a-matrix-in-brackets-and-a-list-with-two-loops-are-calls-of-the-library) has `[1 2; 3 4]` and a list with two loops.
 - **Shown by:** the comparison of the calls with stock Julia in [MatrixLibraryTest.jl](../../test/MatrixLibraryTest.jl), [MatrixPlaceTest.jl](../../test/MatrixPlaceTest.jl) and [MatrixRandomTest.jl](../../test/MatrixRandomTest.jl).
 
 ## 328. A function in code for a macro keeps its written form
@@ -7955,3 +7956,27 @@ run(isa, (1, Int), ())     # true
 - **`&&`, `||` and `::` stay out,** because they are no functions in Julia.
 - **Rejected: the reader changes `===` as a value to a closure `(a, b) -> a === b`.** The print, the type and `===` of the value would then differ from Julia.
 - **Shown by:** [OperatorValueTest.jl](../../test/OperatorValueTest.jl), whose calls have the results and the exceptions of stock Julia.
+
+## 364. A matrix in brackets and a list with two loops are calls of the library
+
+**Built** ([Parser.gl](../../compiler/Parser.gl), [Printer.gl](../../compiler/Printer.gl), `matrix.gl` and `cartesian.gl` of the library). The coordinator of the sessions gave the work in the night of 2026-12-31. The design is a proposal of the assistant, and it follows Julia.
+
+```julia
+["name" "age"; "Alice" 30]            # Base._join_rows(…) with the values and the count of values of each row
+Any[1 2; 3 4]                         # Base._join_typed_rows(Any, …)
+[f(r, c) for r in a, c in b]          # a list from a rule, and Base._shape_rule_items gives it the shape
+```
+
+- **The parser makes the calls,** as for `[a; b]` ([decision 353](#353-a-joined-list-is-a-call-of-the-library-and-promote_type-is-a-function-of-the-language)). The checker, the machine code and an instance have no case for the two forms. A note keeps the written text, and the code for a macro has the heads of Julia:
+  `:hcat`, `:vcat` with `:row`, and their two forms with a type.
+- **Five functions have one name in each program,** `Base._join_rows`, `Base._join_typed_rows`, `Base._find_rule_shape`, `Base._shape_rule_items` and `Base._find_zip_places`. A store gives each other function of the library a number in its name, and the text of the form has no place for a number.
+  The `_` says that no program calls them by their names.
+- **The values of both loops come before the first element,** as in Julia. The loops are then the loops of a list with two `for`, in the other order, because the first variable moves fastest. After the last element, the library puts the items into a matrix without a copy.
+- **The library decides between a matrix and a list** with a method of `find_item_shape` for each kind of value. `eachsplit`, `eachmatch`, `skipmissing`, `eachline` and a `Channel` know no count before their end, so the result is a list, as in Julia. A new kind of value without a method has the shape of a list with its `length`.
+- **The rows are one list of values and one count for each row.** So one method takes each size, and a call needs no type for the shape. The type of the elements is the rule of `[x, y]`, as in decision 353.
+- **`CartesianIndex{N}` is a struct of the library** with a tuple of `N` numbers, and `CartesianIndices{N}` one with the ranges. A loop over the places of a matrix keeps two numbers, so it needs no memory for a place whose type is known.
+- **`end` in a row belongs to the index around the brackets,** as in `items[[1 end]]`. Without an index, the reader refuses it.
+- **Rejected: the library makes the matrix first and the loops fill it.** The type of the elements is known only after the last one, so an element with another type would need a new matrix.
+- **Rejected: a node of its own in the tree** for each form, for the reason of decision 353.
+- **Left out:** `[a b;; c d]` and three loops with a `,`, which make an array with three dimensions; `...` in a matrix with two rows; and a rule without brackets, such as `sum(f(r, c) for r in a, c in b)`. No use in the editor needs them. The compiler names each one in its message.
+- **Shown by:** [MatrixFormTest.jl](../../test/MatrixFormTest.jl) for the loops and the places and [MatrixRowTest.jl](../../test/MatrixRowTest.jl) for the rows, both beside stock Julia, and the texts in [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl).
