@@ -1565,12 +1565,12 @@ end
 function parse_operation!(parser::Parser, lowest::Int)::Node
     start = get_token(parser)
     left = parse_prefix!(parser)
-    if lowest < RANK_POWER && is_sign(get_token(parser), NAME_WHERE) && !parser.is_in_limit
-        left = parse_type_with_where!(parser, start, left)
-    end
     is_comparison = false
     is_range = false
     while true
+        if lowest < RANK_POWER && is_sign(get_token(parser), NAME_WHERE) && !parser.is_in_limit
+            left = parse_type_with_where!(parser, start, left)
+        end
         token = get_token(parser)
         if is_sign(token, NAME_DOTS)
             next = parser.tokens[parser.place + 1]

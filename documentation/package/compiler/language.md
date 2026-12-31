@@ -147,6 +147,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 - **One type has one text.** `Vector{<:Any}` is `Vector`, `Pair{Int,<:Any}` is `Pair{Int}`, `T<:Any` is `T`, and `where {S<:T} where {T}` is `where {T, S<:T}`.
 - **A type can have a `where` of its own,** at each place of a type and as a value: `Vector{T} where {T<:Item}` is `Vector{<:Item}`, and `Tuple{typeof(make),Type{T}} where {T}` is `Tuple{typeof(make),Type}`. Each type parameter must stand one
   time, directly in the braces, or in those of a part of a `Tuple`. Another type, such as `Vector{Box{T}} where {T}`, has no other text and is refused. `==` and `<:` see no difference between the two texts in Julia, and `===` does for the second one.
+  The `where` has the place of Julia: in `x::Vector{T} where {T}` and in `x == Vector{T} where {T}` it belongs to the type, and `-Vector{T} where {T}` is an error.
 - **A type with other types in its braces is another type,** as in Julia: `Box{Int}` is below `Box` and `Box{<:Real}`, and it is not below `Box{Real}` or `Box{Any}`.
 - **A method has one slot, also when it has type parameters.** `f(a::Item)` and `f(a::A) where {A<:Item}` accept the same calls, so they are one method with the slot `f(Item)`. A parameter
   that a type of the text can not replace gets a number: `f(a::A, b::A) where {A<:Item}` has the slot `f(#1<:Item, #1)`, and a command can name the method by it.

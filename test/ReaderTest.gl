@@ -1338,6 +1338,20 @@ function test_reader_opens_the_type_parameters_of_a_type()
         "function f(x::", ")\n return x\nend", "function f(x::", ")\n    return x\nend\n") == ""
 end
 
+# As in Julia, the `where` belongs to the type of `x::Type`, to each side of a comparison, and to the whole value with the operators before it and with its factors.
+function test_reader_gives_the_where_of_a_type_the_place_of_julia()
+    return find_wrong_form([
+        ExpectedText("x::Vector{T} where {T<:Item}", "x::Vector{<:Item}"), ExpectedText("g(x)::Vector{T} where {T}", "g(x)::Vector"),
+        ExpectedText("x == Vector{T} where {T<:Item}", "x == Vector{<:Item}"), ExpectedText("g(Vector{T} where {T<:Item}, x)", "g(Vector{<:Item}, x)"),
+        ExpectedText("(Vector{T} where T)", "Vector")],
+        "function f(x)\n return ", "\nend", "function f(x)\n    return ", "\nend\n") == "" &&
+        are_refused([
+            RefusedText("function f(x)\n return -Vector{T} where {T}\nend", 2, "only a method has a `where`"),
+            RefusedText("function f(x)\n return 2Vector{T} where {T}\nend", 2, "only a method has a `where`"),
+            RefusedText("function f(x)\n return x^Vector{T} where {T}\nend", 2, "only a method has a `where`"),
+            RefusedText("function f(x)\n return Vector{T} where {T} -> 1\nend", 2, "the `where` of a type takes only")])
+end
+
 function test_reader_refuses_a_union_with_a_type_parameter_as_a_limit()
     return are_refused([
         RefusedText("function f(x::Vector{S}) where {T, S<:Union{Nothing,T}}\n return x\nend", 1,
