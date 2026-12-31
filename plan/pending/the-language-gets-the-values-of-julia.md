@@ -3238,7 +3238,7 @@ new type too, without a rule of its own. Only these parts know the difference:
 | `versions-name-a-program-that-has-them` (fault 455) | d620c97fe | Giulia CI | merged |
 | `julia-forms` (fault 456, and the elements of `String[part for part in parts]`) | 62ebece8b | Giulia bootstrap | merged; fault 456 was repaired here already with fault 424 |
 | `version-number` | 9fd593912 | Giulia compatibility | merged and saved in the library here; green |
-| `zip-values`: `zip` as a value, `Iterators.product`, the literals `r"…"` and `s"…"`, `Dict` with pairs of different types | c6809e179 | Giulia bootstrap | merged; eight near files are green on its branch, and the others and its comparisons run |
+| `zip-values`: `zip` as a value, `Iterators.product`, the literals `r"…"` and `s"…"`, `Dict` with pairs of different types | 757cbfbc7 | Giulia bootstrap | merged and saved in the library here; 19 near files and the comparisons `reader` and `printer` are green on its branch; `library`, GuideTest and PatternTest run |
 | `iterators-for-the-parser`: ranges of each type of whole numbers, `reverse_iterator`, `truncate` of a buffer, the type of an item of `1:count` | d65910049, 5470f88cb and 37d41eb05 | Giulia update struct | merged and saved in the library here; green, with LibraryFunctionTest |
 | `questions-green-2`: `applicable`, `hasmethod` and `which` in the language, `which(f, Tuple{T...})`, faults 460, 462 and 467 | 43bbeb41c | Giulia operation functions | merged and saved in the library here; its 20 near files are green on its branch |
 | `iterator-size`: `IteratorSize` and `IteratorEltype` | 0440906b4 | Giulia update struct | merged; ten near files are green on its branch |
