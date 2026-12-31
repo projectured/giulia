@@ -14,6 +14,14 @@ const RUN_CODE_THINGS = """
         value::T
     end
 
+    primitive type Shade 16 end
+
+    primitive type Stamp{T} 64 end
+
+    function make_shade(number::Int)
+        return reinterpret(Shade, UInt16(number))
+    end
+
     # The type of the result is one that only the run makes, when the type of the value is one.
     function hide(value::T) where {T}
         return Hidden{T}(value)
@@ -149,7 +157,7 @@ const GIVEN_NAMES = """(; rho = 0.8, small = 1.5f0, count = 3, byte = UInt8(200)
     deep = hide(hide(Point{Float64}(1.5, 2.0))), list = [1.5, 2.5], mixed = Any[1, "b", 'c'], pair = (1, "b"), named = (; size = 2, tag = "x"), triple = double, closure = x -> x + 1, value = Val(3), pi = 3,
     LIMIT2 = 1, given_values = 7, shout = x -> println("<", x, ">"), scale = make_scale(3), functions = Any[double, ignore], throw_text = () -> error("own"), numbers = Int[],
     print = x -> println("[", x, "]"), sleep = x -> x * 2, length = 5, tools = (; double, greet),
-    make = Point{Int}, say = greet)"""
+    make = Point{Int}, say = greet, shade = make_shade(5))"""
 
 """
 A program that reads texts, each with a byte 4 behind it, and writes for each one what it gives, or the type of the exception and its text. A text with a byte 5 at its start is one of Julia,
@@ -275,6 +283,9 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     "make(3, 4)", "make(count, 4).y", "T(3.0) + 1", "point isa make", "say(name)", "[make(x, x) for x in 1:2]", "begin\n    make = 3\n    make + 1\nend",
     # A type that only a value holds, so the file does not have the list of its constructors.
     "typeof(Any[point][1])(3, 4)", "typeof(mixed[1])(2.0)", "typeof(Any[deep.value][1])(Point{Float64}(1.0, 2.0)).value.x", "begin\n    kind = Any[Hidden][1]\n    kind{Int}(3).value\nend",
+    # A value of a `primitive type`, also of one that no finished code names.
+    "shade", "reinterpret(UInt16, shade) + 0x0001", "reinterpret(Shade, 0x0007)", "reinterpret(Shade, 0x0005) === shade", "(shade == make_shade(5), shade == make_shade(6))", "[shade, make_shade(2)]", "hide(shade).value === shade", "typeof(shade)",
+    "shade isa Shade", "hash(shade) == hash(make_shade(5))", "Any[shade, 0x0005]", "reinterpret(Stamp{Int}, 7)", "reinterpret(Float64, reinterpret(Stamp{Shade}, 1.5))", "typeof(reinterpret(Stamp{Point{Int}}, 7))",
     # A `return` ends the code, and its value is the value of the code.
     "return count", "begin\n    count > 5 && return \"early\"\n    name\nend", "count > 5 && return 1", "if flag\n    return name\nelse\n    return count\nend", "try\n    return throw_text()\ncatch\n    return name\nend", "x = 1\nx > count && return x\nx = \"a\"\nx", "begin\n    for i in list\n        i > 1 && return i * 2\n    end\n    name\nend",
     "begin\n    try\n        flag && return (count, name)\n    finally\n        println(name)\n    end\n    0\nend", "begin\n    if flag\n        return\n    end\n    count\nend", "while true\n    flag || return 1\n    return [x * 2 for x in list]\nend",
@@ -313,6 +324,7 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
     "show(count)" => "! CodeException CodeException(1, \"`show(count)`: `show` needs 2 values", "x -> begin\n    y = x + 1\n    y * y\nend" => "! CodeException CodeException(1, \"`y * y`: nothing uses this value",
     "x -> begin\n    count\nend" => "! CodeException CodeException(1, \"`count`: nothing uses this value",
     "1 + shout(count)" => "! CodeException CodeException(1, \"closure ", "begin\n    greet(string(count))\n    count = \"a\"\nend" => "! CodeException ",
+    "Shade(5)" => "! CodeException CodeException(1, \"Shade has no method; `reinterpret(Shade, number)` makes a value of this primitive type\")", "reinterpret(Shade, count)" => "! CodeException CodeException(1, \"`reinterpret` needs a number with the size of Shade, count gives Int\")",
     "make(1)" => "! MethodError MethodError: no method matching Point{Int64}(::Int64)", "make[point]" => "! CodeException CodeException(1, \"an index needs an array or a text, make gives DataType\")",
     # Only the run finds the function here.
     "1 + functions[2](count)" => "! MissingFormError the called function gives no value, and the place of its call needs one",
