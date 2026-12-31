@@ -599,3 +599,21 @@ function Base.convert(::Type{StepRange{Int,Int}},
                       range::R)::StepRange{Int,Int} where {R<:AbstractUnitRange{Int}}
     return StepRange(first(range), 1, last(range))
 end
+
+# The state of a loop over a range is the item of the last pass. The methods for `Int` name their type, so an instance also knows it for a range whose type only the run knows.
+function Base.iterate(range::R)::Union{Nothing,Tuple{Int,Int}} where {R<:OrdinalRange{Int,Int}}
+    if isempty(range)
+        return nothing
+    end
+    item = first(range)::Int
+    return (item, item)
+end
+
+function Base.iterate(range::R,
+                      item::Int)::Union{Nothing,Tuple{Int,Int}} where {R<:OrdinalRange{Int,Int}}
+    if item == last(range)
+        return nothing
+    end
+    next = item + step(range)::Int
+    return (next, next)
+end

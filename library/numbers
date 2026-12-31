@@ -249,6 +249,8 @@ iterate(7152{<:7140}, Tuple) kulmenw4ca
 iterate(7195{String}, Int) x0knq5u9lv
 iterate(7206{#1,Int}, #1) h6ww490wpf
 iterate(7206{<:Any,Int}) v07d825pys
+iterate(7206{Int,Int}) w2zn1ce714
+iterate(7206{Int,Int}, Int) v6oej5h76z
 iterate(7207{Int32}) x5vp7olff5
 iterate(7207{Int32}, Int32) ri3lonfeqv
 iterate(7207{UInt8}) mjcjjx65dx
