@@ -326,18 +326,20 @@ end
 const OPEN_TYPES = ["A1", "A2", "A3", "S1", "S2", "S3", "S4"]
 const PROPERTY_HEADS = ["getproperty(value::#, name::Symbol)", "setproperty!(value::#, name::Symbol, other)", "hasproperty(value::#, name::Symbol)", "propertynames(value::#)"]
 # Heads of methods whose first type is more than the name of a type, or whose value has a type of the program. `Known` is a name for a type, so its method can take a tuple or a type as a value.
+# `Named` can be a name for `Known`.
 const WIDE_PROPERTY_HEADS = ["getproperty(value::S4{Int}, name::Symbol)", "getproperty(value::S3{Known}, name::Symbol)", "getproperty(value::Union{S1,A3}, name::Symbol)", "getproperty(value::T, name::Symbol) where {T<:A2}",
-                             "getproperty(value::S3{T}, name::Symbol) where {T}", "getproperty(value::S3{T}, name::Symbol) where {T<:A1}", "getproperty(value::Known, name::Symbol)",
+                             "getproperty(value::S3{T}, name::Symbol) where {T}", "getproperty(value::S3{T}, name::Symbol) where {T<:A1}", "getproperty(value::Known, name::Symbol)", "getproperty(value::Named, name::Symbol)", "setproperty!(value::Named, name::Symbol, other)",
                              "setproperty!(value::S1, name::Symbol, other::S2)", "setproperty!(value::S1, name::Symbol, other::Known)", "setproperty!(value::S2, name::Symbol, other::Type{Int})",
                              "setproperty!(value::Known, name::Symbol, other)", "hasproperty(value::Known, name::Symbol)", "hasproperty(value::Union{S1,S2}, name::Symbol)", "propertynames(value::Known)",
                              "propertynames(value::S2, private::Bool = false)"]
 const ASKED_TYPES = [OPEN_TYPES; "S3{Int}"; "S4{S1}"; "S4{Int}"; "Any"; "Int"; "Nothing"; "Exception"; "Union{S1,A2}"; "Union{Nothing,S3}"; "Type{S1}"; "Tuple{S1,Int}"; "Vector{S1}"]
+const TYPE_NAMES = ["Known", "Named"]
 const KNOWN_MEANINGS = ["S1", "A2", "S4{Int}", "Union{S2,A3}", "Type{S1}", "Tuple{S1,Int}"]
 
-"A random definition of a type: its abstract type is one before it, and a struct can have a type parameter with a limit."
+"A random definition of a type: its abstract type is one before it or a name for a type, and a struct can have a type parameter with a limit."
 function write_open_type(random, name)
     place = findfirst(==(name), OPEN_TYPES)
-    base = rand(random, ["", (" <: $other" for other in OPEN_TYPES[1:min(place - 1, 3)])...])
+    base = rand(random) < 0.05 ? " <: $(rand(random, TYPE_NAMES))" : rand(random, ["", (" <: $other" for other in OPEN_TYPES[1:min(place - 1, 3)])...])
     startswith(name, 'A') && return "abstract type $name$base end\n"
     parameter = rand(random, ["", "{T}", "{T<:$(rand(random, OPEN_TYPES[1:3]))}"])
     return "mutable struct $name$parameter$base\n    size::$(parameter == "" ? "Any" : rand(random, ("T", "Any")))\nend\n"
@@ -373,8 +375,8 @@ function find_lost_selections(program)
 end
 
 """
-The differences after random edits of `count` programs where only the run knows the struct of each use: a type gets another abstract type, another type parameter or another limit, and an own method for properties comes or
-goes, which can take an abstract type.
+The differences after random edits of `count` programs where only the run knows the struct of each use: a type gets another abstract type, another type parameter or another limit, a name for a type comes or goes, and an own
+method for properties comes or goes, which can take an abstract type.
 """
 function compare_open_property_edits(random, count, edit_count)
     uses = map([OPEN_TYPES; "Any"; "Union{S1,A2}"; "Union{A3,Int}"]) do type
@@ -391,7 +393,8 @@ function compare_open_property_edits(random, count, edit_count)
                 name, head = rand(random) < 0.6 ? (rand(random, OPEN_TYPES), rand(random, PROPERTY_HEADS)) : ("", rand(random, WIDE_PROPERTY_HEADS))
                 choice = rand(random)
                 if choice < 0.1
-                    haskey(types, "Known") ? delete!(types, "Known") : (types["Known"] = "const Known = $(rand(random, KNOWN_MEANINGS))\n")
+                    named = rand(random, TYPE_NAMES)
+                    haskey(types, named) ? delete!(types, named) : (types[named] = "const $named = $(rand(random, named == "Named" ? [KNOWN_MEANINGS; "Known"] : KNOWN_MEANINGS))\n")
                 elseif choice < 0.4 && name != ""
                     types[name] = write_open_type(random, name)
                 else
