@@ -74,7 +74,7 @@ static RequestHeader header;
 static SideInput inputs[2];
 static Program program;
 static int answer_file;                 // the number of the file of the answer
-static Side sides[2];                   // the run of the old program and that of the new one
+static LARGE_TABLE(sides) Side sides[2];   // the run of the old program and that of the new one
 static jmp_buf main_place;              // where the process goes on when a run stops
 static Side *volatile current;          // the run that has the processor, or NULL
 static volatile bool is_new_run_over_time;      // the run of the new program did not end in its time
@@ -90,14 +90,14 @@ static struct {
     const Call *receiver;
 } open_difference;
 
-static Description place, old_value, new_value;
-static CallList difference_calls, fault_calls;
+static LARGE_TABLE(new_value) Description place, old_value, new_value;
+static LARGE_TABLE(difference_calls) CallList difference_calls, fault_calls;
 
 // The calls of the test itself, when its run is alone. The call number `n` from 0 on has the place `n % CALL_LIMIT`.
-static CallList last_calls;
+static LARGE_TABLE(last_calls) CallList last_calls;
 static Call no_call;                    // a run that awaits this call stops only at its own end
 static bool is_alone;
-static KeptOutput output, error_output; // what the run of the new program printed, and its text for `stderr`
+static LARGE_TABLE(output) KeptOutput output, error_output; // what the run of the new program printed, and its text for `stderr`
 
 // ------------------------------------------------------------------------------------------------------------------------ the runs
 

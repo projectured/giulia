@@ -32,7 +32,7 @@ static Machine machine;                 // that of the normal runs
 static bool is_region_kept;             // an instance keeps what its requests made
 static bool has_kept_run;               // and its first run started with a free region
 static char fault_text[400];
-static Fault fault;                     // why the last run ended
+static LARGE_TABLE(fault) Fault fault;  // why the last run ended
 static char *printed_value;             // the text of the value of a broken condition, which `fault` points to
 static PrintValue *print_value;         // the print of a value in the reason of the end of a run, which the process gives
 
@@ -520,7 +520,7 @@ typedef struct {
     size_t size;
     char bytes[4000];
 } MethodText;
-static MethodText method_text;          // of the last fault
+static LARGE_TABLE(method_text) MethodText method_text;     // of the last fault
 
 static RARE void add_method_text(MethodText *text, const char *format, ...) {
     va_list arguments;
@@ -1709,7 +1709,7 @@ static const Text **find_symbol_place(const char *bytes, int64_t count) {
 // The symbols that the code asked for last, each one at the place that the address of its text gives. Most symbols are constants of the code, so the
 // address of the text finds the symbol with no hash. A text with another content can come to the same address, so the content decides.
 enum { RECENT_SYMBOL_ROOM = 1024 };
-static const Text *recent_symbols[RECENT_SYMBOL_ROOM];
+static LARGE_TABLE(recent_symbols) const Text *recent_symbols[RECENT_SYMBOL_ROOM];
 
 static const Text *find_symbol(char **table, const Text *text) {
     const Text **recent = &recent_symbols[(uintptr_t)text / 8 % RECENT_SYMBOL_ROOM];
@@ -4853,7 +4853,7 @@ typedef struct {
 } FoundType;
 
 enum { FOUND_PLACE_COUNT = 1 << 8 };
-static FoundType found_types[FOUND_PLACE_COUNT][2];
+static LARGE_TABLE(found_types) FoundType found_types[FOUND_PLACE_COUNT][2];
 
 static bool is_found_type(const FoundType *found, const int64_t *form, const int64_t *types, int64_t count) {
     if (found->form != form || found->count != count) return false;
@@ -4898,7 +4898,7 @@ typedef struct {
     int64_t type;
 } FormResult;
 
-static FormResult form_results[FOUND_PLACE_COUNT][2];
+static LARGE_TABLE(form_results) FormResult form_results[FOUND_PLACE_COUNT][2];
 
 static int64_t make_type(char **table, const int64_t *form, const int64_t *selected) {
     FormResult *found = form_results[((uint64_t)form * 31 + (uint64_t)selected) * 0x9E3779B97F4A7C15 >> 56];
@@ -5195,7 +5195,7 @@ typedef struct {
     uint8_t state;
 } MemoryRecord;
 
-static MemoryRecord memory_records[MEMORY_COUNT];
+static LARGE_TABLE(memory_records) MemoryRecord memory_records[MEMORY_COUNT];
 
 typedef struct {
     bool is_used;                       // the runs of `call_function` keep their values in pages
@@ -5480,7 +5480,7 @@ typedef struct {
     _Alignas(128) _Atomic int64_t shared_count;
     char *shared[SHARED_VALUES];
 } SearchThread;
-static SearchThread search_threads[MOST_THREADS];
+static LARGE_TABLE(search_threads) SearchThread search_threads[MOST_THREADS];
 
 // The functions with `is_alone` have two forms in the machine code: for a search on one thread, without atomic operations, and for one with helpers.
 

@@ -30,7 +30,7 @@ typedef struct {
 static ServerHeader header;
 static Program program;
 enum { PATH_SIZE = 4200 };
-static char code_folder[PATH_SIZE];     // with a `/` at its end
+static LARGE_TABLE(code_folder) char code_folder[PATH_SIZE];     // with a `/` at its end
 
 // The address of the marks of the functions of the compiler. The function `n` has the slot `part_count + 1 - n`, so its mark is the
 // byte `n` at this address.

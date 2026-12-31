@@ -34,7 +34,7 @@ static volatile bool is_sampled;
 static int64_t start_time;              // the processor time after the last sample, or at the start of the run
 static int64_t next_time;               // no sample comes before this processor time
 static int64_t run_start_time, run_start_clock;
-static SampledCalls calls;
+static LARGE_TABLE(calls) SampledCalls calls;
 
 static int64_t read_clock_time(clockid_t clock) {
     struct timespec now;
