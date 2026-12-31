@@ -635,7 +635,7 @@ end
 | a scoped value | `DEPTH[]`, and `with(DEPTH => 1) do` … `end` or `with(f, DEPTH => 1)` ([below](#scoped-values)) |
 | a task | `@async value`, `Task(f)`, `schedule(task)`, `wait(task)`, `fetch(task)`, `yield()`, `current_task()` ([below](#tasks)) |
 | the clock | `sleep(seconds)`, `time()`, `time_ns()` ([below](#the-clock)) |
-| random numbers | `rand()`, `rand(count)`, `rand(first:last)`, `rand(values)`, `Random.seed!(number)` ([below](#random-numbers)) |
+| random numbers | `rand()`, `rand(count)`, `rand(first:last)`, `rand(values)`, `rand(UInt32)`, `Random.seed!(number)` ([below](#random-numbers)) |
 | a function of Linux for files | `call_system(:mkdir, path, mode)` ([below](#a-call-of-the-system)). A program uses the functions of the library, such as `mkdir(path)`. |
 | a call that a stop does not end | `disable_sigint(f)` and `disable_sigint() do … end` ([below](#the-stop-by-a-person)) |
 | a condition on which tasks wait | `Base.Condition()`, `wait(condition)`, `notify(condition)`, `Base.isempty(condition)` |
@@ -2202,6 +2202,7 @@ rand()               # a Float64 from 0 to below 1
 rand(3)              # a Vector{Float64} with 3 of them
 rand(1:6)            # an Int from 1 to 6
 rand(names)          # an element of an array
+rand(UInt32)         # a number of a type, or a Bool
 rand(1:6, 3)         # a Vector{Int} with 3 numbers
 rand(names, 3)       # an array with 3 elements
 Random.seed!(1234)   # starts the numbers again, and gives no value
@@ -2213,7 +2214,7 @@ Random.seed!(1234)   # starts the numbers again, and gives no value
   for the later requests too.
 - **The facts of a method.** A random number is no effect outside of the program. But each one is another one, so a method with `rand` or `Random.seed!` can keep neither `reads_only` nor `same_result`.
 
-**Differences from Julia.** The numbers of a range have the type `Int`, and the range has no step. There is no `rand(Bool)`, `randn`, `shuffle` or `Xoshiro`, and `Random.seed!` needs a number. A program writes no `using Random`.
+**Differences from Julia.** The numbers of a range have the type `Int`, and the range has no step. `rand(T)` takes each type of numbers and `Bool`, but no count behind it. There is no `randn`, `shuffle` or `Xoshiro`, and `Random.seed!` needs a number. A program writes no `using Random`.
 
 ### A call of the system
 
