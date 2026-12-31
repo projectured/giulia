@@ -776,6 +776,8 @@ function test_reader_takes_a_block_in_each_place_of_a_value()
            are_read_in_places(["x = [VALUE, 2]", "a[VALUE] = 1"], short) && are_read_in_places(["x = [VALUE, 2]", "a[VALUE] = 1"], blocks) && are_read_in_places(["x = [VALUE, 2]", "a[VALUE] = 1"], lets) &&
            are_read_in_places(["x = Int[(VALUE) for i in a if (VALUE) == 1]"], ["a ? 1 : 2", "a ? (c = 1) : 2", "c = a; b", "if a\n 1\nelseif b\n c = 2\n c\nelse\n error(a)\nend", "try f(a) catch; 0 end"]) &&
            are_read_in_places(["f(x -> VALUE)", "g(x) = VALUE"], short) &&
+           are_read_in_places(["f(x -> VALUE)", "f(x -> (VALUE))", "g(x) = VALUE", "g(x) = (VALUE)", "a && return VALUE", "a && return (VALUE)"], ["c = 1", "c::Int = 1", "(c, d) = f(a)", "c = d = 1", "a.size = 1", "a[1] += 1", "a.size = d = 1"]) &&
+           are_read_in_places(["a && return VALUE", "f(x -> return VALUE)"], ["c, d = f(a)"]) &&
            are_read_in_places(["x = VALUE"], ["1 + (c = 1)", "-(c = 1)", "b == (c = 1)", "(c = f(a)) === nothing || (c = 2)", "f(a; b = (c = 1))", "(b = (c = 1),)", "[(c = i) for i in a]", "\"\$(c = 1)\"", "\"\$((c = 1))\"", "f(a)[1:(c = 1)]", "(c = 1)::Int"])
 end
 

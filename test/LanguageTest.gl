@@ -1008,6 +1008,31 @@ function test_language_run_names_in_names()
            text == "xy1 zw1 zw2 " && open_total == 31
 end
 
+mutable struct CountedPlace
+    count::Int
+    text::Any
+end
+
+set_count!(place) = (place.count = 3)
+add_count!(place) = (place.count += 4)
+set_text!(place, text) = place.text = text
+set_item!(items, index) = (items[index] = 9)
+get_typed(value) = (number::Int = value)
+get_swapped(first, second) = ((first, second) = (second, first))
+
+# An assignment behind the `=` of a method, behind an `->` and behind a `return` gives the value behind its own `=`.
+function test_language_run_an_assignment_as_the_value_of_a_function()
+    place = CountedPlace(1, nothing)
+    items = [1, 2, 3]
+    last = 0
+    keep = x -> last = x
+    set = x -> (place.count = x)
+    get_count = () -> return number::Int = place.count + 1
+    keep_both(x) = (last = place.text = x)
+    return set_count!(place) == 3 && add_count!(place) == 7 && place.count == 7 && set_text!(place, "a") == "a" && set_item!(items, 2) == 9 && items == [1, 9, 3] && get_typed(5) == 5 &&
+           get_swapped(1, 2) == (2, 1) && keep(4) == 4 && last == 4 && set(6) == 6 && get_count() == 7 && keep_both(8) == 8 && (last, place.text, place.count) == (8, 8, 6)
+end
+
 function test_language_run_signs_for_a_terminal()
     name = "a"
     text = "\e[7m$name\e[0m\a\b\f\v\'"

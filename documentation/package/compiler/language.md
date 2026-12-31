@@ -1573,8 +1573,9 @@ A new line ends the value before it, so `where = 3` in the next line is an assig
 | a local function | `name(x) = value` or `function name(x)` … `end` inside a function, as a statement |
 
 - **The value.** The value after `->` is the value of the closure. A block with lines of its own gives a value only with `return`, as a method does. A [`?` and `(a; b)`](#a-block-with-a-value) behind the `->` give their value.
-- **What stands after `->`.** An assignment, an `if`, a loop, a `try` and a call of a function without a value, such as `push!(values, x)`,
-  are statements. A closure with such a statement gives no value. So does `x -> show!(x)` when no method of `show!` gives a value.
+- **What stands after `->`.** An assignment gives the value behind its `=`, as in `x -> cell.count = x` and `set_count!(cell, x) = (cell.count = x)`.
+  An `if`, a loop, a `try` and a call of a function without a value, such as `push!(values, x)`, are statements. A closure with such a statement gives no value.
+  So does `x -> show!(x)` when no method of `show!` gives a value.
 - **The variables.** A name that the function around the closure gives a value is that variable. Each other name that the closure assigns is a variable of the
   closure. A closure reads only variables that have a value on each path to it, and it gives a value only to those that have one before it in the text.
 - **The result type** is the type of all values that the closure gives, and `Any` when no exact type joins them. As in Julia, a closure can not write it:

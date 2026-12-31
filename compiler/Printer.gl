@@ -695,7 +695,7 @@ function print_short_function!(printer::Printer, node::Node, rest::Int)
     print_function_name!(printer, node)
     print_signature_rest!(printer, node, 2)
     statement = node.children[3].children[1]
-    if statement.kind == NODE_RETURN && find_note(printer, statement, NOTE_MARK) == ""
+    if statement.kind == NODE_RETURN && !gives_assignment(statement) && find_note(printer, statement, NOTE_MARK) == ""
         print_assigned_value!(printer, statement.children[1], rest)
     else
         print!(printer, " = ")
@@ -1701,17 +1701,22 @@ end
 function print_short_body!(printer::Printer, statement::Node, rest::Int)
     if statement.kind == NODE_RETURN && find_note(printer, statement, NOTE_MARK) != ""
         print_simple_statement!(printer, statement, rest)
+    elseif gives_assignment(statement)
+        print_enclosed_statement!(printer, statement.children[1], rest)
     elseif statement.kind == NODE_RETURN
         print_value!(printer, statement.children[1], false, rest)
     elseif is_guard(statement)
         print_mark!(printer, statement)
         print_guard!(printer, statement, rest)
-    elseif statement.kind == NODE_ASSIGNMENT
-        print_enclosed_statement!(printer, statement, rest)
     else
         print_mark!(printer, statement)
         print_value!(printer, statement, false, rest)
     end
+end
+
+# Whether a statement returns the value of an assignment.
+function gives_assignment(statement::Node)
+    return statement.kind == NODE_RETURN && length(statement.children) == 1 && statement.children[1].kind == NODE_ASSIGNMENT
 end
 
 # Whether the text of a method is `name(x) = value`, because it was written so. Julia has no such form for a method with a result type and type parameters.

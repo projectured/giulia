@@ -6376,6 +6376,7 @@ answer was: "Yes, I agree with the proposed return rule".
 ```julia
 double(count) = 2 * count                       # one expression gives its value
 name_size(count) = count > 9 ? "many" : "few"
+set_count!(box, count) = (box.count = count)    # an assignment gives the value behind its `=`
 add_line = line -> (push!(lines, line); length(lines))
 
 area(box) = let width = box.width               # a block of lines needs a `return`

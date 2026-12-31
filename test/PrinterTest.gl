@@ -643,7 +643,9 @@ function test_printer_keeps_the_short_form_of_a_method()
         FormPair("Base.:(==)(x::Box, y::Box)::Bool = x === y", "function Base.:(==)(x::Box, y::Box)::Bool\n return x === y\nend"),
         FormPair("(box::Box)(x) = x", "function (box::Box)(x)\n return x\nend"),
         FormPair("@noinline area(box) = 1", "@noinline function area(box)\n return 1\nend"),
-        FormPair("set!(box) = (box.width = 1)", "function set!(box)\n box.width = 1\nend"),
+        FormPair("set!(box) = (box.width = 1)", "function set!(box)\n return box.width = 1\nend"),
+        FormPair("add!(box) = (box.width += 1)", "function add!(box)\n return box.width += 1\nend"),
+        FormPair("get(x) = (y::Int = x)", "function get(x)\n return y::Int = x\nend"),
         FormPair("add!(list) = push!(list, 1)", "function add!(list)\n push!(list, 1)\nend"),
         FormPair("add!(list) = is_open(list) && push!(list, 1)", "function add!(list)\n is_open(list) && push!(list, 1)\nend"),
         FormPair("get_end(x) = (x, the_end)", "function get_end(x)\n return (x, the_end)\nend"),
@@ -944,6 +946,7 @@ function test_printer_writes_a_short_method_in_one_form()
     return print_text("area( box ,other::Int )=# why\n  (box.width) ;@noinline Base.:+(x::Box,y::Box)=x,y # two") ==
            "# why\narea(box, other::Int) = box.width\n\n@noinline Base.:(+)(x::Box, y::Box) = (x, y) # two\n" &&
            print_text("set!(x) = x.count = 1; get_end(x) = (the_end)") == "set!(x) = (x.count = 1)\n\nget_end(x) = the_end\n" &&
+           print_text("function set!(x)\n x.count = 1\nend") == "function set!(x)\n    x.count = 1\nend\n" &&
            print_text("# why\n\n# more\narea(box) = return 1 # one") == "# why\n\n# more\narea(box) = 1                                # one\n"
 end
 

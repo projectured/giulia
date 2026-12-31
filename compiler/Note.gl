@@ -490,8 +490,8 @@ function has_short_text(reader::NoteReader, node::Node)
     return length(block.children) > 0 && block.last == node.last || !has_text_at(reader.text, node.last - 2, "end")
 end
 
-# Whether a block has one statement that can stand behind the `=` of a method or behind the `->` of a closure: a `return` with a value, an assignment, or a call of
-# the language that gives no value. Each other call would become the value there. An `if` or an assignment that a `return` gives would become a statement there.
+# Whether a block has one statement that can stand behind the `=` of a method or behind the `->` of a closure: a `return` with a value, a guard, or a call of the language that gives no
+# value. Each other call and an assignment would become the value there. An `if` that a `return` gives would become a statement there.
 function has_short_statement(block::Node)
     if length(block.children) != 1
         return false
@@ -501,6 +501,8 @@ function has_short_statement(block::Node)
         return length(statement.children) == 1 && !is_statement_behind_arrow(statement.children[1])
     elseif is_conditional(statement)
         return is_statement(statement)
+    elseif statement.kind == NODE_ASSIGNMENT
+        return false
     end
     while is_guard(statement)
         statement = get_guarded_statement(statement)
@@ -527,7 +529,7 @@ function is_statement_behind_arrow(value::Node)::Bool
     if value.kind == NODE_MARK
         return is_statement_behind_arrow(value.children[1])
     end
-    return value.kind == NODE_ASSIGNMENT || has_own_lines(value) || is_enclosed_assignment(value) || is_conditional(value) && is_statement(value)
+    return has_own_lines(value) || is_enclosed_assignment(value) || is_conditional(value) && is_statement(value)
 end
 
 # The place after the last comment before `limit` in the line of some code, whose last byte is at `last`. Without such a comment, it is `last`. The comments are in
