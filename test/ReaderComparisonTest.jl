@@ -64,6 +64,11 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
         @test JuliaReader.describe_definitions(make_text(1, "\$a,\$name")) != JuliaReader.describe_definitions(make_text(1, "\$a,\$b"))
     end
+    @testset "the type of a type in braces is a value, and no type of a function" begin
+        texts = ["function f(x)\n return $value\nend" for value in ("Box{typeof(NTuple{4,Int})}(x)", "Box{typeof(NTuple{4,Int})}(!) isa Box{<:typeof(f)}", "hasmethod(f, Tuple{typeof(NTuple{4,Int})})", "Box{typeof(x)}(x)", "Box{typeof(f)}(f)")]
+        @test compare_readers(texts).different == 0
+        @test compare_readers(texts[[1, 2, 4, 5]]) == (; accepted = 4, rejected = 0, stricter = 0, different = 0)
+    end
     @testset "a return, a break and a continue end with their line, also in parentheses" begin
         places = ["a || (@)", "(@)", "g = y -> (@)", "x = [@]", "x = f(@)", "x = b ? (@) : a", "x = :(@)", "x = :(a || (@))"]
         jumps = ["return b", "return", "return b, a", "return f(b)", "return b + a", "break", "continue"]
