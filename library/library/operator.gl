@@ -1,4 +1,4 @@
-# The operators of the parser of Julia: which names are one, and how strong each one binds.
+# The operators of the parser of Julia: which names are one, how strong each one binds, and the text of the functions that `∘` and `!` make.
 
 # The class of the operators of one character that is not ASCII. An entry has 5 digits for a code point and a digit for the class of the characters from there on, or `0` for no operator.
 # `test/make-character-tables.jl` writes the table from the answers of Julia.
@@ -81,4 +81,44 @@ function operator_precedence₈₉₅₁(name::Symbol)::Int
         end
     end
     return find_operator_class(text)
+end
+
+# `uppercase ∘ first`, as Julia writes the function. A `!` on the left side stands before the other function, as in `!isnan`.
+function Base.show(io::IO, composed::ComposedFunction{O,I})::Nothing where {O, I}
+    if composed.outer isa typeof(!)
+        print(io, '!')
+    else
+        if composed.outer isa ComposedFunction
+            show(io, composed.outer)
+        else
+            show_composed_part(io, composed.outer)
+        end
+        print(io, " ∘ ")
+    end
+    show_composed_part(io, composed.inner)
+    return nothing
+end
+
+function Base.show(io::IO, opposite::OppositeFunction{F})::Nothing where {F}
+    print(io, '!')
+    show_composed_part(io, opposite.test)
+    return nothing
+end
+
+# One side of a `∘`, or what stands behind a `!`. An operator has parentheses, as in `(-) ∘ sin`, and so has a function from two functions.
+function show_composed_part₂₀₉₆₆(io::IO, part::F)::Nothing where {F}
+    if part isa ComposedFunction
+        has_parentheses = !(part.outer isa typeof(!))
+    else
+        has_parentheses = part isa Function && !(part isa OppositeFunction) &&
+                          isoperator(string(part))
+    end
+    if has_parentheses
+        print(io, '(')
+    end
+    show(io, part)
+    if has_parentheses
+        print(io, ')')
+    end
+    return nothing
 end

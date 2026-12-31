@@ -818,6 +818,7 @@ end
 
 - **`f ∘ g` is a `ComposedFunction`** with the fields `outer` and `inner`, as in Julia. The result of its call is open, because `f` can be a closure of the caller. So write its type, as in `(f ∘ g)(value)::Int`.
 - **`!test` is an `OppositeFunction`,** and its result is a `Bool`. It costs about 2 ns for a call, and a `ComposedFunction` with `!` costs 34 ns, because each open result needs a box. `!(!test)` is `test` again.
+- **Their text is that of Julia:** `uppercase ∘ first`, `(-) ∘ sin`, `!isnan` and `!(cos ∘ !sin)`. The methods of `show` are in the group `library/operator.gl`, because an operator gets parentheses.
 
 A function of the language that is no value, such as `string`, needs a closure: `(text -> string(text)) ∘ uppercase`.
 
@@ -1594,7 +1595,7 @@ function, and with the variable `GIULIA_SMALL_FUNCTION_TEXTS` set to 100 it has 
 [CollectionFunctionTest.jl](../../../test/CollectionFunctionTest.jl) calls the functions that take values of many types: `join`, `split`, `lpad`, `summary`, `issubset`, `allunique`, `checkbounds`, `isapprox`, `isinteger` and `Dict` with pairs.
 [SmallFunctionUse.jl](../../../test/SmallFunctionUse.jl) has what the four tests use. [PowerTest.jl](../../../test/PowerTest.jl) compares the bits of `x ^ y`, `log10` and `exp10`.
 
-Twenty-two tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [NumberFunctionTest.jl](../../../test/NumberFunctionTest.jl) for `digits`, `nextfloat`, `signed`, `isprimitivetype`, `circshift`, `permute!` and `isdisjoint`,
+Twenty-three tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [NumberFunctionTest.jl](../../../test/NumberFunctionTest.jl) for `digits`, `nextfloat`, `signed`, `isprimitivetype`, `circshift`, `permute!` and `isdisjoint`,
 [UnionMemberTest.jl](../../../test/UnionMemberTest.jl) for `issingletontype`, `nonnothingtype` and `uniontypes`, [CharacterCategoryTest.jl](../../../test/CharacterCategoryTest.jl) for the category of each character, for `isidentifier` of each character at the start of a name and behind it, and for `unsafe_wrap`,
 [TextFunctionTest.jl](../../../test/TextFunctionTest.jl) for the bytes, the lines and the parts of a text,
 [JoinedTextTest.jl](../../../test/JoinedTextTest.jl) for the text that `error` and `Symbol` make from many values,
@@ -1604,7 +1605,7 @@ Twenty-two tests run the same calls in Giulia and in stock Julia, with [LibraryC
 [AddedItemsTest.jl](../../../test/AddedItemsTest.jl) and [PrependedItemsTest.jl](../../../test/PrependedItemsTest.jl) for the items of each collection that `append!` and `prepend!` add,
 [SeveralAddedItemsTest.jl](../../../test/SeveralAddedItemsTest.jl) for several collections and items in one call of `append!`, `prepend!` and `pushfirst!`,
 [DeepCopyTest.jl](../../../test/DeepCopyTest.jl) and [DeepCopyStructTest.jl](../../../test/DeepCopyStructTest.jl) for copies, [EncodingFunctionTest.jl](../../../test/EncodingFunctionTest.jl) for bytes and texts in another form,
-[EscapeFunctionTest.jl](../../../test/EscapeFunctionTest.jl) for the marks before the special characters of a text, [OperatorFunctionTest.jl](../../../test/OperatorFunctionTest.jl) for the operators and their classes, [ClockTest.jl](../../../test/ClockTest.jl) for `strftime` in three time zones, [DateTest.jl](../../../test/DateTest.jl) for days and moments, and [AngleFunctionTest.jl](../../../test/AngleFunctionTest.jl), which also has 20,000 random
+[EscapeFunctionTest.jl](../../../test/EscapeFunctionTest.jl) for the marks before the special characters of a text, [OperatorFunctionTest.jl](../../../test/OperatorFunctionTest.jl) for the operators and their classes, [ComposedPrintTest.jl](../../../test/ComposedPrintTest.jl) for the text of `f ∘ g` and `!f`, [ClockTest.jl](../../../test/ClockTest.jl) for `strftime` in three time zones, [DateTest.jl](../../../test/DateTest.jl) for days and moments, and [AngleFunctionTest.jl](../../../test/AngleFunctionTest.jl), which also has 20,000 random
 values for each function of an angle.
 
 [PatternTest.jl](../../../test/PatternTest.jl) compares the regular expressions with stock Julia: 100 patterns of the editor with 102 texts each, 4,000 random patterns with 8 texts each, and wrong patterns.
