@@ -3379,8 +3379,21 @@ static RARE bool is_same_placed(char **table, const char *value, const char *oth
     return is_same_part(table, type, value, other_type, other, only_types);
 }
 
+// Whether two values at one address are the same, or with `only_types` whether Julia gives them one type. Each closure without a variable has the address of one constant for its type, so
+// two of them can use two types.
+static RARE bool is_same_empty(char **table, const char *value, bool only_types) {
+    int64_t type = get_type(value);
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    if (description->size > 0 || find_identity(description)[0] != IDENTITY_FIELDS) return true;
+    return is_same_part(table, type, value, type, value, only_types);
+}
+
+static bool is_same_address(char **table, const char *value, bool only_types) {
+    return !value || !has_placed_closure((const TypeDescription *)table[get_type(value)]) || is_same_empty(table, value, only_types);
+}
+
 static bool is_same_value(char **table, const char *value, const char *other) {
-    if (value == other) return true;
+    if (value == other) return is_same_address(table, value, false);
     int32_t type = get_type(value), other_type = get_type(other);
     if (type != other_type) {
         bool has_closure = has_placed_closure((const TypeDescription *)table[type]) || has_placed_closure((const TypeDescription *)table[other_type]);
@@ -3400,7 +3413,7 @@ static bool is_same_value(char **table, const char *value, const char *other) {
 
 // `typeof(value) === typeof(other)`.
 static RARE bool have_same_type(char **table, const char *value, const char *other) {
-    if (value == other) return true;
+    if (value == other) return is_same_address(table, value, true);
     int64_t type = get_type(value), other_type = get_type(other);
     if (type == other_type && is_tuple(table, value)) return have_same_parts(table, (const Tuple *)value, (const Tuple *)other, true);
     bool has_closure = has_placed_closure((const TypeDescription *)table[type]) || has_placed_closure((const TypeDescription *)table[other_type]);

@@ -7315,6 +7315,12 @@ The type of a closure names the machine code that makes it, so the two calls giv
 - **Two closures that are not the same can have one `objectid` and one `hash`,** when only a closure in the type of a type parameter tells them apart. The number of such a type comes from the place of its closure alone, because one code can
   know a type of a variable that another code does not know. Two closures that are the same always have one number.
 - **`typeof(a) === typeof(b)`** has the two values, so it gives the answer of Julia. When a program compares only two types and a variable has an open type, no answer is right for each value. Then the run ends with a message, as `isbitstype` does. It never gives a wrong answer in silence.
+- **A closure can use the type of another closure,** as `() -> T[]` does in `make_typed(hold(1.5, 1))` with `hold(value, size::S) where {S} = () -> value`. Julia has another `T` for `hold(nothing, 1)`, and the type here is the same one. Then `===`, `==`, `isequal` and
+  `typeof(a) === typeof(b)` of two such closures end the run with the message too.
+  - **Price:** `f === f` ends the run for such a closure `f` without a variable, where Julia gives `true`. Each value of its type has one address, so nothing says that the two are one value. With a variable, a value of an open type at one address is
+    itself. A closure that does not use the type parameter is not concerned.
+- **A closure of a method without type parameters has no mark of its place,** because one machine code makes it. When a variable has an open type, Julia still gives two values two types. The type here is one, and `typeof(a) === typeof(b)` gives `true`
+  in silence (fault 452). `===` of two values of `struct Tag{F} end` with such a type for `F` does this too, because no field holds the closure. A mark for these closures gives the answer of Julia there, and it ends the run at each `S === T` and each `Dict` with such a type as a key. So it needs a count in the programs that people run first.
 - **Values that are no closures keep their way.** The new comparison starts only after two type numbers differ and both descriptions have the mark for such a closure.
 - **A method with one type parameter for two arguments still sees two types.** `f(a::F, b::F) where {F}` takes no two closures that two codes made, because the selection of a method reads the type numbers. `value isa F`, `S <: T` and the type of `[a, b]` read them too, so they give another answer than Julia
   ([language.md](../package/compiler/language.md#closures-and-functions-as-values)).
@@ -7823,6 +7829,29 @@ Before, only an own `show` could read the key, and `print(IOContext(io, :compact
 - **Rejected: the result of Julia.** The compiler then makes a copy of each changed variable, for the element and for each test. The estimate is 60 to 100 lines, for forms that no program has.
 - **Shown by:** `test_reader_refuses_a_new_value_for_a_variable_of_a_list_in_another_place` and the test before it in [ReaderTest.gl](../../test/ReaderTest.gl), and beside stock Julia `run_changes` in [ListRuleTest.jl](../../test/ListRuleTest.jl) and six
   calls in [GeneratorUse.jl](../../test/GeneratorUse.jl).
+
+## 353. A joined list is a call of the library, and `promote_type` is a function of the language
+
+**Built** ([Parser.gl](../../compiler/Parser.gl), [TypeQuestion.gl](../../compiler/TypeQuestion.gl), `array.gl` of the library). The coordinator of the sessions gave the work in the night of 2026-12-31. The design is a proposal of the assistant.
+
+`[a; b]` stands 38 times in the editor and 791 times in the packages. The library had a `vcat` for two to four lists, but only when the items of one list could hold those of the other: `vcat([1], 2.5)` had no method.
+
+```julia
+[[1, 2]; 3.5]          # vcat([1, 2], 3.5): a Vector{Float64}
+Any[first; rest]       # typed_vcat(Any, first, rest)
+promote_type(S, T)     # the type of the items of `[x, y]`
+```
+
+- **The parser makes the call,** as Julia does. So an own method of `vcat` works for the brackets, and the check, the machine code and an instance need nothing new for the form. A note of the store keeps the text with the brackets.
+- **`promote_type` is a question about types,** as `supertype` is. Its answer is the rule of `[a, b]` ([285](#285-the-array-and-the-variable-whose-values-have-two-types)): the compiler gives it for types that it knows, and the function of the run
+  that finds the type of `[a, b]` gives it for each other type. One rule stands in one place, and a test compares both answers with stock Julia for 1,800 pairs of types.
+- **A call with a `promote_type(S, T)` that the compiler knows selects a method as a type in the text does.** So `typed_vcat(promote_type(Q, R), first, second)` runs the exact code for the type of the items, and a caller of `[items; 3]` knows `Vector{Int}`.
+- **The methods for one to four parts have the exact type, and the one for more parts an open type.** A call with many parts in a tuple has no type parameter for each part. No use in the editor has more than four parts.
+- **Rejected: a node of its own in the tree.** Each step of the compiler then needs a case for it, and a macro still sees no expression of Julia.
+- **Rejected: more methods in the library, one for each pair of types.** A method can not name the type for an `Int` and a `Float64`, so numbers of two types stay without a list.
+- **Price:** in the code for a macro, `[a; b]` is a call of `vcat`, where Julia has the expression `:vcat`.
+- **Shown by:** [JoinedListTest.jl](../../test/JoinedListTest.jl) with random parts of known and of open types beside stock Julia, the pairs of types in [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl), and 10,644 forms of the text in
+  [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl).
 
 ## 354. A computed first value of a scoped value is the value of a constant
 

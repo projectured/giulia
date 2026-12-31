@@ -1045,7 +1045,7 @@ const STOP_BODIES = [
     "label = Label(1)\n count = getfield(V, :size)", "slot = Slot(1, Int[])\n setfield!(slot, :value, V)", "setfield!(Slot(N, Int[]), :value, V)", "test = isdefined(Label(V), :size)",
     "count = getproperty(V, :size)", "slot = Slot(1, Int[])\n setproperty!(slot, :value, V)", "setproperty!(Slot(N, Int[]), :value, V)", "test = hasproperty(V, :size)", "names = propertynames(V)",
     "count = getfield((N, 2), V)", "test = hasfield(typeof(V), :size)", "type = fieldtype(typeof(V), :size)", "names = fieldnames(typeof(V))", "count = fieldcount(typeof(V))",
-    "name = nameof(typeof(V))", "name = nameof([Label][V])", "type = supertype(typeof(V))", "type = supertype([Label][V])", "type = get_type_without_braces([Label][V])", "test = typeof(N) <: typeof(V)", "test = [Int][N] <: [Label][V]",
+    "name = nameof(typeof(V))", "name = nameof([Label][V])", "type = supertype(typeof(V))", "type = supertype([Label][V])", "type = get_type_without_braces([Label][V])", "type = promote_type(typeof(N), [Label][V])", "type = promote_type([Int][N], [Label][V], [Int][V])", "test = typeof(N) <: typeof(V)", "test = [Int][N] <: [Label][V]",
     "test = isabstracttype(typeof(V))", "test = isconcretetype([Label][V])", "test = isstructtype(typeof(V))", "test = ismutabletype([Label][V])", "test = isbitstype([Label][V])", "types = subtypes([Exception][V])",
     "context = IOContext(IOBuffer(), :compact => V == 1)", "context = IOContext(IOBuffer(), :compact => N == 1, :limit => V == 1)", "context = IOContext(V, :compact => true)",
     "output = IOBuffer()\n write(output, string(V))", "output = IOBuffer()\n show(output, V)", "output = IOBuffer()\n showerror(output, ArgumentError(string(V)))", "text = repr(V)",
@@ -1084,7 +1084,7 @@ const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_BRACES, :NODE_CHAIN, :NOD
 # `(f(x) for x in items)`, its test and its second loop need the methods of the library. `ListRuleTest` and the kind `list-rules` have them.
 const NAMES_WITHOUT_BODY = [:NAME_APPEND_TEXT, :NAME_ASK, :NAME_BRACES, :NAME_CALL_NAME, :NAME_CATCH_BACKTRACE, :NAME_CHANGE, :NAME_CMD_GEN, :NAME_CONVERTED, :NAME_DROP, :NAME_END_TEXT, :NAME_FILTER, :NAME_FIX_ADDRESS, :NAME_FLATTEN, :NAME_FREE_ADDRESS,
                             :NAME_GENERATOR, :NAME_GETINDEX, :NAME_HASMETHOD, :NAME_LIST_ARGUMENT_TYPES, :NAME_NEEDED_TYPE, :NAME_NEW, :NAME_NEW_STRUCT, :NAME_PART, :NAME_PART_NAME, :NAME_PART_TYPE, :NAME_PLACED, :NAME_RETHROW, :NAME_SCOPED_VALUE,
-                            :NAME_SETINDEX, :NAME_SHORT, :NAME_SHOWN, :NAME_TEXT, :NAME_TIME, :NAME_TIME_NS, :NAME_TYPE_NAME, :NAME_YIELD]
+                            :NAME_SETINDEX, :NAME_SHORT, :NAME_SHOWN, :NAME_TEXT, :NAME_TIME, :NAME_TIME_NS, :NAME_TYPE_NAME, :NAME_UNIONTYPES, :NAME_YIELD]
 
 fill_body(body) = replace(body, r"\bV\b" => STOPPED, r"\bN\b" => NOTED)
 

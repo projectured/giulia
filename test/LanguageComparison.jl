@@ -169,6 +169,9 @@ read_text(text) = Compiler.read_definitions(text, Compiler.make_names())
 # A new line is possible after these tokens.
 const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>", ">>>", "÷", "%", "∘", "|>", "->"]
 
+# The kinds of the token at each end of a text.
+const QUOTES = ("\"", "\"\"\"")
+
 "The tokens of a text, each with its kind as a text, such as `Comment`, `String`, `(` or `\"`."
 split_kinds(text) = [(String(codeunits(text)[token.range]), string(JuliaSyntax.kind(token))) for token in JuliaSyntax.tokenize(text)]
 
@@ -182,14 +185,14 @@ function find_wrong_lines(text)
     open_signs = String[]                    # the quotes and the parentheses around the token
     for (token, kind) in [split_kinds(text); ("\n", "NewlineWs")]
         kind == "Comment" && continue
-        has_place = token != "in" && (has_place || previous in BREAK_TOKENS && token == " " && !("\"" in open_signs))
+        has_place = token != "in" && (has_place || previous in BREAK_TOKENS && token == " " && !any(in(QUOTES), open_signs))
         previous = token
         if kind == "=" && isempty(open_signs) && length(line) <= Compiler.LINE_LIMIT
             has_place = false
         end
-        if kind == "\"" && !isempty(open_signs) && last(open_signs) == "\"" || kind == ")" && !isempty(open_signs)
+        if kind in QUOTES && !isempty(open_signs) && last(open_signs) == kind || kind == ")" && !isempty(open_signs)
             pop!(open_signs)
-        elseif kind in ("\"", "(")
+        elseif kind in QUOTES || kind == "("
             push!(open_signs, kind)
         end
         parts = split(token, '\n')
@@ -392,6 +395,8 @@ function is_missing_operation(program_module, reason::AbstractString)
     found === nothing || return has_method(getglobal(Base, Symbol(found[1])), fill(Any, parse(Int, found[2]))...)
     # Two methods can differ in the types of the parts of a tuple, and only the run knows the type of a part.
     contains(reason, r"^the selection of .+ for a value of the type (Named)?Tuple\{.+\} is not in the language yet: a later part of step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs\.md gives it$") && return true
+    # The type parameter `T` of `first_type(pair::Tuple{T,Int}) where {T}` for `((1, 2), 3)` (language.md, "Tuples").
+    reason == "a type parameter as a type, when its value is a tuple in the place of an open type, is not in the language yet" && return true
     found = match(r"^Giulia has no `([^`]+)` of `([^`]+)`(?: and `([^`]+)`)?( with \d+ values?)? yet, and Julia has one$", reason)
     found === nothing && return false
     function_value = get_type(found[1] == "Symbol" ? "Symbol" : "Base.:($(found[1]))")

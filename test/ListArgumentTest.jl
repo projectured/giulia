@@ -365,7 +365,7 @@ const SPREAD_ERRORS = [
     "return draw((1,)...; j = 1)" => "draw(Any) has no keyword j",
     "return same((1, \"a\")...)" => "there is no same(Int, String); same exists as same(#1, #1)",
     "return Point((1,)...)" => "Point has 2 fields, it gets 1 values",
-    "error((\"a\", 1)...)" => "`error` needs 1 values",
+    "throw((\"a\", 1)...)" => "`throw` needs 1 values",
     "return (+)((1,)...)" => "`+` needs two values",
     "return (+)([1, 2]...)" => "the call of `+` with a list whose count only the run knows is not in the language yet",
     "return +([1, 2]...)" => "the call of `+` with a list whose count only the run knows is not in the language yet",
@@ -617,6 +617,19 @@ const UNION_ORDERS = """
     function wide(items::Union{Int,String,Nothing}...)
         return 2
     end
+    # A type parameter without a limit counts as `Any` in a method where no part repeats.
+    function free(first::A, second::B) where {A, B}
+        return 1
+    end
+    function free(first::Int, rest::Int...)
+        return 2
+    end
+    function half(first::A, second::Int) where {A}
+        return 1
+    end
+    function half(items::Int...)
+        return 2
+    end
     # `Box` is below a member of the union, and `Score` has the name `AbstractVector` above it. Julia has no winner.
     function draw(first, rest::Box...)
         return 1
@@ -631,7 +644,7 @@ const UNION_ORDERS = """
         return 2
     end
     """
-const UNION_ORDER_NAMES = ["name", "grow", "meet", "pair", "wide"]
+const UNION_ORDER_NAMES = ["name", "grow", "meet", "pair", "wide", "free", "half"]
 const NO_ORDER_NAMES = ["draw", "list"]
 const UNION_ORDER_VALUES = ["1", "1, 2", "1, 2, 3", "\"a\"", "\"a\", \"b\"", "1, \"b\"", "\"a\", 2", "nothing", "nothing, 1", "1, nothing", "1, nothing, 2", "Box(1)", "Box(1), Box(2)", "Box(1), Ring(2)",
                             "nothing, Box(1)", "1, Score(1)", "'a', 1", "'a', \"b\""]
@@ -659,7 +672,7 @@ make_open_callers(names) = join("""
     differences = find_call_differences(methods, make_calls(NO_ORDER_NAMES))
     @test filter(((_, expected, result),) -> expected[2] != "MethodError" || !is_no_winner(result.text), differences) == []
     # The compiler knows each type, and the call has a winner.
-    exact = ["name(1)", "name(\"a\")", "name(\"a\", \"b\")", "name(\"a\", 2)", "grow(1)", "grow(1, 2)", "meet(1, nothing)", "meet(nothing, 1, 2)", "pair(1, 2)", "pair(1, 2, 3)", "wide(1)", "wide(1, \"b\")"]
+    exact = ["name(1)", "name(\"a\")", "name(\"a\", \"b\")", "name(\"a\", 2)", "grow(1)", "grow(1, 2)", "meet(1, nothing)", "meet(nothing, 1, 2)", "pair(1, 2)", "pair(1, 2, 3)", "wide(1)", "wide(1, \"b\")", "free(1, 2)", "free(1, \"b\")", "half(1, 2)", "half(\"a\", 2)"]
     @test find_call_differences(UNION_ORDERS, exact) == []
 end
 

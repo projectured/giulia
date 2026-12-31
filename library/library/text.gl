@@ -626,3 +626,9 @@ end
 function repeat₂₀(character::Char, count::N)::String where {N<:Integer}
     return repeat(character, Int(count))
 end
+
+# Whether a character is one of Unicode. The bytes of a text can give a character without a code point, the half of a pair of UTF-16, a code point that is too large, and more bytes than the code point needs.
+function isvalid₈₈₆₀(character::Char)::Bool
+    code = get_code_point(character)
+    return (0 <= code <= 0xd7ff || 0xe000 <= code <= 0x10ffff) && Char(code) == character
+end

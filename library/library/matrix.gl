@@ -954,3 +954,22 @@ function Base.getindex(flags::BitMatrix,
     check_array_places(flags, find_places(length(flags), places))
     return BitVector(flags.held[places])
 end
+
+# Put the items in another order: the item at each place is then the one that was at `places[place]`. As in Julia, one place alone gives its item to all places, and a wrong place throws before
+# an item moves.
+function permute!₂₀₉₂₃(items::A, places::P)::A where {T, A<:AbstractVector{T},
+        P<:AbstractVector{Int}}
+    moved = items[places]
+    if length(moved) != length(items) && length(moved) != 1
+        throw(DimensionMismatch("array could not be broadcast to match destination"))
+    end
+    for place in 1:length(items)
+        items[place] = moved[min(place, length(moved))]
+    end
+    return items
+end
+
+# In Julia, a matrix as a part of `[a; b]` puts its rows below each other.
+function add_part!₂₀₉₂₈(joined::J, part::A)::Nothing where {J, A<:AbstractMatrix}
+    stop_at_missing_form("a matrix as a part of `[a; b]` is not in the library yet; make the matrix with a loop over its rows")
+end

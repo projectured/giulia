@@ -373,16 +373,6 @@ function put_slot_name!(program::Program, slot::Int, tree::Node)
     return true
 end
 
-# Whether a `let` or a `local` makes a variable with a name.
-function makes_variable(names::TextTable, node::Node, name::Int)
-    for variable in get_new_variables(node)
-        if has_number(list_new_names(names, variable), name)
-            return true
-        end
-    end
-    return false
-end
-
 # Whether a node gives the variable with a name a value, or has another variable with this name.
 function gives_name(names::TextTable, node::Node, name::Int)::Bool
     if node.kind == NODE_ASSIGNMENT && has_number(list_given_names(names, node), name) || (node.kind == NODE_LET || node.kind == NODE_LOCAL) && makes_variable(names, node, name)
@@ -1448,6 +1438,18 @@ function is_free_parameter(signature::MethodSignature, type::Int)
     return false
 end
 
+# Whether a type of a signature is a type parameter without a limit that no other argument has.
+function is_single_parameter(names::TextTable, signature::MethodSignature, type::Int)
+    if !is_free_parameter(signature, type)
+        return false
+    end
+    count = 0
+    for argument in signature.types
+        count = count + count_uses(names, argument, type, USE_AT_EACH_PLACE)
+    end
+    return count == 1
+end
+
 # Whether the second value of a signature has the type `Any`, or a type parameter without a limit that the first type does not name.
 function takes_each_second_value(program::Program, signature::MethodSignature)
     type = signature.types[2]
@@ -1462,6 +1464,7 @@ end
 # - When both have a part that repeats, the types there matter behind a place that decides only when Julia prefers the type of the other method. So `f(::Union{Int,String}...)` wins against
 #   `f(::Any, ::String...)` for `f("a")`.
 # - The method whose arguments end first wins, also when the types at all places are the same, and so does the one with more arguments before two parts that repeat.
+# - A type parameter without a limit that stands in one argument counts as `Any` in a method where no part repeats. So `f(::Int, ::Int...)` wins against `f(::A, ::B) where {A, B}`.
 # - A method with type parameters and a part that repeats loses against one with `Any` at each place when it takes each value there too (`takes_each_value_at_places`), and wins when it does not.
 #
 # Julia has more rules, for unions and for type parameters. Where one of them can decide, the answer is `false`.
@@ -1487,6 +1490,9 @@ function is_preferred(program::Program, signature::MethodSignature, other::Metho
         end
         type = get_value_type(names, signature.types, index)
         other_type = get_value_type(names, other.types, index)
+        if repeated != 0 && other_repeated == 0 && is_single_parameter(names, other, other_type)
+            other_type = NAME_ANY
+        end
         if uses_own_parameter(program, type, signature) || uses_own_parameter(program, other_type, other)
             return false
         elseif is_subtype(program, type, other_type)

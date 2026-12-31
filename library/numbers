@@ -1830,18 +1830,12 @@ write(String, Vector{UInt8}) bppop5584i
 8291(AbstractVector) kudgbjd46s
 8291(Tuple) uwtlo264g6
 8292 yh5w2pr5wu
-8292(#1, AbstractVector{#1}) u11aculj50
-8292(AbstractVector, AbstractVector{Any}) gopst5pod4
-8292(AbstractVector{#1}, #1) ht564ogza4
-8292(AbstractVector{#1}, AbstractVector{#1}) vf8vhih8uq
-8292(AbstractVector{#1}, AbstractVector{#1}, AbstractVector{#1}) ma5tsydx1o
-8292(AbstractVector{#1}, AbstractVector{#1}, AbstractVector{#1}, AbstractVector{#1}) t0bsz5hihw
-8292(AbstractVector{#1}, AbstractVector{<:#1}) unst3kopch
-8292(AbstractVector{<:#1}, AbstractVector{#1}) jcetqmcek4
-8292(AbstractVector{Any}, AbstractVector) t0ohdkj4yh
-8292(AbstractVector{Any}, AbstractVector{Any}) p04cpz1v5n
+8292() n5aqb5iwxa
+8292(Any) wwbzy1okpm
+8292(Any, Any) nop4b0h9q5
 8292(Any, Any, Any) lsntl4d8hx
 8292(Any, Any, Any, Any) yef2og2luq
+8292(Any, Any, Any, Any, Vararg{Any}) buusp7ip8w
 8294 sk937cwxrq
 8294(7208{Int}) pxv9ya5gqc
 8294(AbstractVector) hb0437dnc1
@@ -2813,6 +2807,7 @@ write(String, Vector{UInt8}) bppop5584i
 8860 wfq4tbj7em
 8860(AbstractString) glo9bl5r2t
 8860(AbstractString, Int) vdj0e7tb81
+8860(Char) mkllflc76m
 8860(Type{Char}, Int) itamik5ida
 8860(Type{Char}, Union{Int32,UInt32,UInt8}) axzxby29oj
 8861 qb8nvsnn3c
@@ -4092,3 +4087,39 @@ write(String, Vector{UInt8}) bppop5584i
 20916 iinblcbq4g
 20917 ty6vqg5xgy
 20917(9108) tl3b7y0620
+20922 v992tumdns
+20922(Any) g341hj1ocs
+20923 vklhfh4ygu
+20923(AbstractVector, AbstractVector{Int}) ok8wwh0vul
+20924 o2zgp25k0l
+20925 t09vqnj1xy
+20925(AbstractVector) bxre1yg2eu
+20925(Any) yarkmde457
+20926 t8v7mjc590
+20926(20924) vge6ldahce
+20927 ikeqgnjyi1
+20927(Type, Any) vb5li8ynw1
+20927(Type{Bool}, 8819) lz27iyj56i
+20928 xhxvbzrzjs
+20928(8819, AbstractVector) l6j545ou8t
+20928(Any, AbstractMatrix) ii9562x6xc
+20928(Any, AbstractVector) j1oqe4s87u
+20928(Any, Any) r7iwl7sbi4
+20929 kia5c0sm9u
+20929(Type, Any) douo4fpkc5
+20929(Type, Any, Any) i56rszeq23
+20929(Type, Any, Any, Any) n00iodbfvk
+20929(Type, Any, Any, Any, Any) k2f557uu83
+20929(Type, Any, Any, Any, Any, Vararg{Any}) mf0q53soc5
+20930 s3u2uhag9g
+20930(20924, Any) dvjkwvodo0
+20931 fgdcsav7sk
+20931(20924, 20924, Any, Any) kwpxsrw9t4
+20932 ea5g7kajos
+20932(20924, 20924, 20924, Any, Any, Any) yfw6mjlmpi
+20933 ewqelbao63
+20933(20924, 20924, 20924, 20924, Any, Any, Any, Any) as6hhhbboe
+20934 sbgzvniwkh
+20934(Tuple) sv5p9gdqve
+20935 b0yf4l0q1h
+20935(Type, Tuple) ppcqgyo9di

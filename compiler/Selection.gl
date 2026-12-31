@@ -359,14 +359,14 @@ function count_new_values(names::TextTable, node::Node, count::Int)::Int
 end
 
 # The tree of the default constructor in a slot `new Row(String, Int)`, or of the second one in `new Row(Any, Any)`. The arguments have the names of the fields. A
-# kept program can still ask about the slot after an edit took the struct away, or gave a type parameter a limit that the type in the braces does not fit. The slot
-# then has no tree.
+# kept program can still ask about the slot after an edit took the struct away, gave it another count of type parameters, or gave a type parameter a limit that the type in the braces does
+# not fit. The slot then has no tree.
 function make_constructor_tree(program::Program, slot::Int)
     names = program.names
     call = get_inner_slot(names, slot)
     name = find_function_name(program, call)
     if is_general_code(names, slot) || is_braces_constructor(names, slot)
-        return make_general_constructor_tree(program, name)
+        return make_general_constructor_tree(program, slot, name)
     elseif !has_layout(program, name) || describe_parts_fault(program, name) != ""
         return make_node(NODE_NONE, 0, Node[])
     end
@@ -393,10 +393,10 @@ end
 
 # The tree of `new Box(Any) where {*}`: the general code of the default constructor of a struct with type parameters, as that of `Box(value::T) where {T}` with the body
 # `return new{T}(value)`. The tree of `new Box{#1}(Any) where {*}` is that of `Box{T}(value) where {T}` with this body.
-function make_general_constructor_tree(program::Program, name::Int)
+function make_general_constructor_tree(program::Program, slot::Int, name::Int)
     names = program.names
     definition = ask_tree(program, get_type_name(names, name))
-    if !is_struct(definition) || !has_type_parameters(definition)
+    if !is_struct(definition) || !has_type_parameters(definition) || !fits_general_constructor(program, slot, definition)
         return make_node(NODE_NONE, 0, Node[])
     end
     parameters = get_type_parameters(definition)
@@ -413,6 +413,16 @@ function make_general_constructor_tree(program::Program, name::Int)
         end
     end
     return make_constructor(name, arguments, make_braces_type(names, NAME_NEW, list_unknown_types(names, parameters)), values)
+end
+
+# Whether the slot of a general constructor is that of the struct as `definition` has it: with the same count of type parameters and of fields.
+function fits_general_constructor(program::Program, slot::Int, definition::Node)
+    names = program.names
+    call = get_general_slot(names, get_inner_slot(names, slot))
+    if is_braces_constructor(names, slot)
+        return call == find_general_method(program, get_type_family(names, find_function_name(program, call)))
+    end
+    return length(get_exact_types(names, slot)) == length(get_type_parameters(definition)) && length(get_slot_types(names, call)) == length(list_field_types(definition))
 end
 
 # ------------------------------------------------------------------------------------------------------------- the methods of default values

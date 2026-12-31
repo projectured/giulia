@@ -241,7 +241,7 @@ function test_language_run_address_places()
 end
 
 function test_language_run_c_types()
-    return run_c_types("") == "yes yes yes yes yes yes yes yes yes yes yes yes yes yes"
+    return run_c_types("") == "yes yes yes yes yes yes yes yes yes yes yes yes yes yes yes yes yes yes"
 end
 
 function test_language_run_c_arrays()

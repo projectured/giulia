@@ -22,9 +22,9 @@ join_parts(parts...) = string("(", join(parts, ' '), ")")
 is_line(value) = value isa LineNumberNode
 get_parts(block) = filter(!is_line, block.args)
 
-# The names of the types of C, and the types that they mean in the language.
+# The names of the types of C and `UInt`, and the types that they mean in the language.
 const C_TYPES = Dict(name => (type = getfield(Base, name); type === Int ? "Int" : string(type))
-                     for name in (:Cint, :Cuint, :Cshort, :Cushort, :Clong, :Culong, :Clonglong, :Culonglong, :Cchar, :Cuchar, :Csize_t, :Cssize_t, :Cfloat, :Cdouble))
+                     for name in (:Cint, :Cuint, :Cshort, :Cushort, :Clong, :Culong, :Clonglong, :Culonglong, :Cchar, :Cuchar, :Csize_t, :Cssize_t, :Cfloat, :Cdouble, :UInt))
 
 "The definitions of a text, or `nothing` when the text holds anything else."
 function describe_definitions(text::String; has_values = false, has_run_braces = false)
@@ -745,10 +745,10 @@ end
 # the caller says it.
 const HAS_RUN_BRACES = Ref(false)
 
-"Whether only the run can know a type in braces: it holds a value, or the type of a name that can be a variable."
+"Whether only the run can know a type in braces: it holds a value, or the type of a name that can be a variable, or a name with a small first letter, which no type of the tests has."
 function can_be_run_type(type)
     description = find_description(describe_type, type)
-    return description === nothing || occursin("Typeof {", description)
+    return description === nothing || occursin("Typeof {", description) || occursin(r"[{,]\p{Ll}", description)
 end
 
 "A type in braces that stands as a value or before the values of a call."
@@ -1155,6 +1155,10 @@ function describe_value(value)
     elseif head === :vect
         isempty(args) && return join_parts("empty", "Any")
         return join_parts("array", map(describe_call_value, args)...)
+    elseif head in (:vcat, :typed_vcat)
+        # `[a; b]` is a call of a function of the library in the tree of Giulia. `[;]` has no part, and `[a b; c d]` has rows.
+        check(length(args) > (head === :typed_vcat) && !any(part -> Meta.isexpr(part, (:row, :parameters, :(=), :kw)), args))
+        return describe_value(Expr(:call, head, args...))
     elseif head === :comprehension
         return join_parts("rule", "-", describe_rule(only(args)))
     elseif head === :typed_comprehension
