@@ -3181,7 +3181,7 @@ executable.
 
 ### A type as a number of bits: `primitive type`
 
-A `primitive type` stopped 164 of the 567 definitions of the package JuliaSyntax, whose `Kind` is one, and a type of the package JSON. The coordinator of the sessions gave this step on 2026-12-31, after the order of the owner that the
+The missing `primitive type` stopped 184 of the 567 definitions of the package JuliaSyntax 1.0.2, whose `Kind` is one, and for 164 of them it was the only cause. The package JSON has such a type too. The coordinator of the sessions gave this step on 2026-12-31, after the order of the owner that the
 conversion of ProjecturEd comes first. The branch is `primitive-type`, and its land needs a question of its own. The design below is one of the assistant
 ([decision 357](../../documentation/design/architecture-decisions.md#357-a-primitive-type-is-a-struct-with-hidden-bits)).
 
@@ -3211,12 +3211,15 @@ new type too, without a rule of its own. Only these parts know the difference:
 
 - [x] The parser, the printer and the code values.
 - [x] The compiler and the run process. The refusals have a test in [CheckerTest.gl](../../test/CheckerTest.gl).
-- [x] The library and the server. The library needed no change: `sort`, `minimum`, `Dict`, `Set`, `unique`, `in`, `Ref`, `fill`, `copy` and `isprimitivetype` take the new types and give the results of stock Julia.
+- [x] The library and the server. `sort`, `minimum`, `Dict`, `Set`, `unique`, `in`, `Ref`, `fill`, `copy` and `isprimitivetype` take the new types and give the results of stock Julia without a change.
+- [x] The two functions that the constructor of `Kind` in JuliaSyntax calls: `typemax` and `typemin` of each type of a number, `Bool` and `Char`, and `bitcast` in the library. `reinterpret` takes a `Char` for them, and a type parameter as its type.
+  `typemax(Char)` has each bit set, as in Julia. JuliaSyntax uses it as the mark of the end of a text.
 - [ ] The documents, and the comparison with stock Julia.
 
 **What the work showed:**
 
+- **The count of JuliaSyntax 1.0.2:** the converter gives 502 of its 568 definitions a text with the first commits of this step, and 328 of 567 before it. The session with the conversion of the editor made both counts.
 - **A `maintains` of a primitive type is refused.** A constructor checks the condition of a struct, and `reinterpret` is no constructor. An open struct with type parameters gets its parameters before this check, so a primitive type stays out of that step too.
 - **`reinterpret(Place{T}, number)` is an error in a call that selects its method in the run,** as each other use of `T` there that makes a value.
-- **JuliaSyntax also writes forms that are not part of this step.** Its constructor `Kind(x::Integer)` has `typemax(UInt16)` and `Base.bitcast(Kind, number)`, so it still has an error without them. `Base.string(x::Kind)` is refused, because `string` takes
+- **JuliaSyntax also writes forms that are not part of this step.** `Base.string(x::Kind)` is refused, because `string` takes
   no method of a program. `reinterpret.(Kind, range)` stands in its tokenizer. `sizeof` knows no type of a program, neither a struct nor a primitive type.

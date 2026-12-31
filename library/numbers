@@ -1417,13 +1417,31 @@ write(String, Vector{UInt8}) bppop5584i
 7188 q48i35xozc library/conversion.gl
 7189 swf8jdbxte library/type.gl
 7190 qkf1v2uhgl
+7190(Type{Bool}) dv4iq4qc37
+7190(Type{Char}) z1u59tf8tk
+7190(Type{Float32}) qktps5oqiy
 7190(Type{Float64}) hi1zojqulx
+7190(Type{Int16}) m3ay1vf7i3
 7190(Type{Int32}) alph65e449
+7190(Type{Int8}) m1zyyn1b1z
 7190(Type{Int}) gfvqorlbs2
+7190(Type{UInt16}) q39o7hcpf2
+7190(Type{UInt32}) rg3y7curpu
+7190(Type{UInt64}) k9l7fjdkpe
+7190(Type{UInt8}) p73q9r41el
 7191 sh5ecbaimz
+7191(Type{Bool}) ox54yr4udq
+7191(Type{Char}) wt1ys29ojy
+7191(Type{Float32}) q3j1vh2op5
 7191(Type{Float64}) s4b3me5zv2
+7191(Type{Int16}) the8i9v13z
 7191(Type{Int32}) gaijy58nsm
+7191(Type{Int8}) v8r7rekfw1
 7191(Type{Int}) z3b09al4ui
+7191(Type{UInt16}) k3i4yn968q
+7191(Type{UInt32}) i98ll9c0re
+7191(Type{UInt64}) mz0hnn1b6m
+7191(Type{UInt8}) cny51jfa5h
 7192 n4wpudc686
 7192(Bool) lg3nh9ev68
 7192(Number) nuybagn4ug
@@ -3841,3 +3859,5 @@ write(String, Vector{UInt8}) bppop5584i
 9692 ujmwd75hxc
 9692(Function, String) uzdelxbj2m
 9692(String) vuoqjooumq
+9693 uxibeyqd2z
+9693(Type, Any) ps1m0lb4pu
