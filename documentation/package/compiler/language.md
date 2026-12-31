@@ -413,7 +413,8 @@ Any[first_step; steps]               # a list with a written type
  rows]                               # a new line divides two parts as a `;` does
 ```
 
-- **It is a call of the library.** `[a; b]` is `vcat(a, b)`, and `T[a; b]` is `typed_vcat(T, a, b)`. A method of `vcat` of the program takes the brackets too, as in Julia. The store keeps the form that you wrote.
+- **It is a call.** `[a; b]` is `vcat(a, b)`, and `T[a; b]` is `Base.typed_vcat(T, a, b)`. Both are functions with a `Base.` before the name, and the library has their methods. An own method has the name `Base.vcat` and takes the brackets too, as in Julia. The store
+  keeps the form that you wrote.
 - **The items have the type of `[x, y]`** for an item `x` of `a` and an item `y` of `b`, by the table above. The compiler knows this type for at most four parts whose types it knows. With more parts, only the run knows it.
 - **A tuple, a text and a set are one item.** Write `[items...; b]` for their elements.
 - **When the first part is a `BitVector`** and each item is a `Bool`, the result is a `BitVector`, as in Julia.
@@ -3210,6 +3211,7 @@ end
 | `` `parse` needs a type of numbers first, such as `parse(Int, x)` `` | another type, such as `Char`, a variable or a value as the first value of `parse` or `tryparse` |
 | ``a character has the form `'a'`, with one letter, with one of …`` | another form of character, such as `''`, `'ab'`, `'\0'` or `'\ud800'` |
 | ``write an index as `values[index]`, …`` | another form of index, such as `values[1:2]` and `values[begin]` |
+| ``a value in the braces of a new array is not in the language yet; write a function such as …`` | `Vector{typeof(a)}(undef, count)`, and `Vector{type}(undef, count)` with a variable `type` |
 | ``write `Vector{T}(undef, count)` for an array with `count` elements, …`` | another form of a new array, and `undef` in another place |
 | `` `end` is the last index of the array or of the text right before the `[`, and …`` | an `end` in a closure in an index, or in `T[…]` |
 | ``this array needs Int, "a" gives String`` | a value in `T[…]` that no number change and no [method of `convert`](#an-own-method-of-convert) brings to `T` |
@@ -3219,7 +3221,7 @@ end
 | ``a symbol has the form `:name`, `:+` or `:(=)`, or `Symbol(text)` for each other text`` | another form of symbol, such as `:≤`, `:(.=)` or `:1` |
 | ``the name of a field is no keyword and no sign: …`` | `getfield(value, :end)`, `setfield!(value, :+, 1)` |
 | ``only a variable, a field or an element can get a value, as `name = value` `` | another place of an assignment or of an update, such as `f(a) += 1` and `(a, b) += (1, 2)` |
-| ``write an assignment that gives its value here as `(name = value;)`, with a `;` `` | `f((a = 1))`, `[a = 1]` and `items[(a = 1)]` |
+| ``write an assignment that gives its value here as `(name = value;)`, with a `;` `` | `f((a = 1))`, `[a = 1]`, `items[(a = 1)]` and `x = (a = 1), 2` |
 | ``write `test ? value : other` with a space before and after the `?` and the `:` `` | `a? b : c` and `a ? b: c`, which Julia refuses too |
 | ``the `:` of a `?` is missing`` | `a ? b` |
 | ``one path gives Int, the other one gives String; …`` | `size = many ? 1 : "a"` |

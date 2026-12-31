@@ -104,7 +104,7 @@ end
 
 # A dictionary from entries of different types. A list from a rule has the nearest type above its elements, and this is the type that Julia gives the keys and the values here:
 # `Dict(1 => 2, 1.5 => 3)` is a `Dict{Real,Int}`. It changes no number, as `[1 => 2, 1.5 => 3]` does.
-function make_joined_dictionary₂₀₉₇₀(entries::I) where {I}
+function make_joined_dictionary₂₀₉₉₀(entries::I) where {I}
     return make_dictionary([get_entry_key(entry) for entry in entries],
                            [get_entry_value(entry) for entry in entries])
 end
@@ -118,22 +118,22 @@ function make_dictionary₈₃₄₃(keys::Vector{K}, values::Vector{V})::Dict{K
 end
 
 # The two parts of an entry of a list.
-function get_entry_key₂₀₉₇₁(entry::Pair{K,V})::K where {K, V}
+function get_entry_key₂₀₉₉₁(entry::Pair{K,V})::K where {K, V}
     return entry.first
 end
 
-function get_entry_key₂₀₉₇₁(entry)
+function get_entry_key₂₀₉₉₁(entry)
     if !(entry isa Union{Tuple,Vector}) || length(entry) != 2
         throw(ArgumentError("AbstractDict(kv): kv needs to be an iterator of 2-tuples or pairs"))
     end
     return entry[1]
 end
 
-function get_entry_value₂₀₉₇₂(entry::Pair{K,V})::V where {K, V}
+function get_entry_value₂₀₉₉₂(entry::Pair{K,V})::V where {K, V}
     return entry.second
 end
 
-function get_entry_value₂₀₉₇₂(entry)
+function get_entry_value₂₀₉₉₂(entry)
     return entry[2]
 end
 

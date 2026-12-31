@@ -990,14 +990,20 @@ function is_bits_type(checker::FunctionChecker, type::Int)::Bool
     return true
 end
 
-# Whether a value of a type is a pointer or has one inside.
-function has_pointer(program::Program, type::Int)
-    if is_pointer_type(program, type)
+# Whether a value of a type is a pointer or has one inside. The type can name a closure of the method that the checker checks, and only the checker knows the
+# variables of this closure.
+function has_pointer(checker::FunctionChecker, type::Int)::Bool
+    if is_pointer_type(checker.program, type)
         return true
+    elseif is_plain_or_address(checker.program.names, type)
+        return false
     end
-    places = String[]
-    add_places!(program, places, type, "", "")
-    return length(places) > 0
+    for field_type in get_layout!(checker, type).field_types
+        if has_pointer(checker, field_type)
+            return true
+        end
+    end
+    return false
 end
 
 # Add the place and the size of each part of the fields of a struct that can not change, where a part is a number, a `Bool` or an address of C.

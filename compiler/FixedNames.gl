@@ -272,8 +272,8 @@ const NAME_KEEPS = 259                      # the restrictions that a method kee
 const NAME_RESTRICTIONS = 260               # a named set of restrictions, as the value of a constant
 const NAME_MAINTAINS = 261                 # the condition that each value of a struct keeps, as a definition of its own
 const NAME_PRECOMPILE = 262                # the types for which a method has a code of its own before the program starts, as a definition of its own
-const NAME_JOIN_LISTS = 263               # `[a; b]`, whose method the library has
-const NAME_JOIN_TYPED_LISTS = 264         # `T[a; b]`
+const NAME_JOIN_LISTS = 263               # `Base.vcat(a, b)`, which `[a; b]` calls; the library has the methods
+const NAME_JOIN_TYPED_LISTS = 264         # `Base.typed_vcat(T, a, b)`, which `T[a; b]` calls
 
 const FIRST_SIGN = 265
 const NAME_ASSIGN = 265

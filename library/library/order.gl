@@ -180,10 +180,10 @@ function is_usual_order₉₆₆₇(lt, by, order::Ordering)::Bool
 end
 
 # The way of a sort that keeps the places of two items that are equal in the order. Each sort here is one, so the value changes nothing.
-struct MergeSortAlg₂₀₉₆₄
+struct MergeSortAlg₂₀₉₉₆
 end
 
-const MergeSort₂₀₉₆₅ = MergeSortAlg()
+const MergeSort₂₀₉₉₇ = MergeSortAlg()
 
 # Sort an array. Two items that are equal in the order keep their places to each other, as in Julia.
 function sort!₆₈₇₇(items::Vector{T}; lt = isless, by = identity, rev::Union{Nothing,Bool} = nothing,
