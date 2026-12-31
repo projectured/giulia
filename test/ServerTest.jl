@@ -139,7 +139,7 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
                 throw(value)
             end
             function leave(value::Exception)
-                declares(throws, Shape)
+                declares(throws(Shape))
                 throw_value(value)
             end
             function is_known(value::Exception)

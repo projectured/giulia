@@ -553,6 +553,11 @@ function check_definition_parts!(reading::Reading, node::Node)
     elseif is_type_definition(node)
         check_supertype!(reading, node)
     end
+    if is_restriction_set(node)
+        for restriction in node.children[1].children
+            check_not_word!(reading, restriction)
+        end
+    end
     if has_field_lines(node)
         check_struct_fields!(reading, node)
     elseif node.kind == NODE_FUNCTION || is_computed_constant(node)
@@ -1617,8 +1622,28 @@ end
 function check_function_set!(reading::Reading, node::Node)
     if has_function_set(node)
         for restriction in node.children[1].children
-            check_name!(reading, restriction.name, restriction.line)
+            check_restriction_name!(reading, restriction)
         end
+    end
+end
+
+# Check a name in a `keeps` or in a set.
+function check_restriction_name!(reading::Reading, restriction::Node)
+    check_name!(reading, restriction.name, restriction.line)
+    check_not_word!(reading, restriction)
+end
+
+# Whether a word of a fact has a `!` before it. The names of the operators `!`, `!=` and `!==` are no such words.
+function is_not_word(word::String)
+    return ncodeunits(word) > 1 && codeunit(word, 1) == 33 && codeunit(word, 2) != 61
+end
+
+# Check the word of a fact: a `!` stands only before a word that names what a call can do.
+function check_not_word!(reading::Reading, node::Node)
+    word = get_text(reading.names, node.name)
+    if is_not_word(word) && !is_effect_word(get_text_part(word, 2, ncodeunits(word)))
+        add_error!(reading, node.line, combine_texts(["`", word, "`: a `!` says that something can not happen, so it stands only before `", OUTSIDE_EFFECT_WORD, "`, `", WRITES_WORD, "`, `", THROWS_WORD,
+                                                      "` and `", MAKES_WORD, "`"]))
     end
 end
 
@@ -1765,7 +1790,7 @@ function check_conditions!(reader::PathReader, block::Node, assigned::Vector{Boo
         if has_restrictions
             add_code_error!(reader.reading, statement, describe_condition_place(NAME_KEEPS))
         elseif statement.kind == NODE_DECLARES
-            check_declared_values!(reader, statement, assigned)
+            check_declared_facts!(reader, statement, assigned)
         elseif statement.kind == NODE_KEEPS
             check_kept_names!(reader, statement)
         else
@@ -1780,7 +1805,7 @@ end
 # A word of the language is a restriction here, also when a variable has its name.
 function check_kept_names!(reader::PathReader, statement::Node)
     for restriction in statement.children
-        check_name!(reader.reading, restriction.name, restriction.line)
+        check_restriction_name!(reader.reading, restriction)
         if !is_restriction_word(get_text(reader.reading.names, restriction.name))
             check_not_variable!(reader, restriction.name, restriction)
             if has_number(reader.reading.type_parameters, restriction.name)
@@ -1790,12 +1815,16 @@ function check_kept_names!(reader::PathReader, statement::Node)
     end
 end
 
-function check_declared_values!(reader::PathReader, statement::Node, assigned::Vector{Bool})
-    for value in statement.children
-        if value.kind != NODE_KEYWORD && get_text(reader.reading.names, statement.name) == THROWS_WORD
-            check_inner_type!(reader, value)
-        else
-            check_expression!(reader, get_argument(value), assigned)
+# Check the words of the facts in a `declares`, and their values, which read the arguments.
+function check_declared_facts!(reader::PathReader, statement::Node, assigned::Vector{Bool})
+    for fact in statement.children
+        check_not_word!(reader.reading, fact)
+        for value in fact.children
+            if value.kind != NODE_KEYWORD && get_text(reader.reading.names, fact.name) == THROWS_WORD
+                check_inner_type!(reader, value)
+            else
+                check_expression!(reader, get_argument(value), assigned)
+            end
         end
     end
     check_no_closure!(reader, statement)
@@ -2250,7 +2279,7 @@ function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
     first = 1
     if has_loop_measure(node)
         # The measure reads the variables that have a value at the start of each pass.
-        check_declared_values!(reader, node.children[2].children[1], body_assigned)
+        check_declared_facts!(reader, node.children[2].children[1], body_assigned)
         first = 2
     end
     reader.loops = reader.loops + 1

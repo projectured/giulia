@@ -91,7 +91,7 @@ const FAULT_PLACES = """
         return Int(ccall((:getppid, LIBC), Int32, ()))
     end
     @noinline function run_quiet(work::Function)::Int
-        declares(no_outside_effect)
+        declares(!outside_effect)
         return work()::Int + 1
     end
     @noinline function read_number(text::String)::Int

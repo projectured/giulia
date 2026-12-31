@@ -188,7 +188,7 @@ const READ_ITEMS_PROGRAM = """
         return 2
     end
     function read_items(items::Vector{T})::Int where {T}
-        declares(reads_only)
+        declares(!writes)
         return change(items)
     end
     function test_texts()

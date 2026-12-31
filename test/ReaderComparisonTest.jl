@@ -37,10 +37,10 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     end
     @testset "Julia reads the wrong form of a condition, a declaration or a restriction as a call" begin
         make_text(statement) = "function f(x)\n $statement\n return x\nend"
-        parts = ["keeps(f(x))", "keeps(1)", "keeps()", "declares(f(x))", "declares(writes, x; y = 1)", "declares(writes, f(x); y = 1)", "requires(x, )"]
+        parts = ["keeps(f(x))", "keeps(1)", "keeps()", "declares(f())", "declares(f(x) + 1)", "declares(writes(x; y = 1))", "declares(writes(f(x); y = 1))", "requires(x, )"]
         @test compare_readers(make_text.(parts)) == (; accepted = 0, rejected = 0, stricter = length(parts), different = 0)
         # The reader of the tests refuses these forms too, so the comparison needs no rule for them.
-        others = [make_text.(["requires()", "requires(x, 1, 2)", "declares(writes, x y)"]); "keeps(area, f(x))"; "const A = restrictions(f(x))"; "precompile(f)"; "maintains(List)"]
+        others = [make_text.(["requires()", "requires(x, 1, 2)", "declares(writes(x y))"]); "keeps(area, f(x))"; "const A = restrictions(f(x))"; "precompile(f)"; "maintains(List)"]
         @test compare_readers(others) == (; accepted = 0, rejected = length(others), stricter = 0, different = 0)
     end
     @testset "`...` has no gap in it, and a letter in quotes ends in its line" begin
@@ -219,7 +219,7 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     forms = ["const A = ScopedValue(f(1), 2)", "const A = ScopedValue(x = 1)", "const A::Int = ScopedValue(1)", "const A = restrictions(f(1))", "const (A = 1)", "const A, B = 1, 2"]
     @test compare_readers(forms) == (; accepted = 0, rejected = length(forms), stricter = 0, different = 0)
     @test compare_readers(["const A = begin\n 1\nend", "const A = b ? 1 : 2", "const A = B = 1"]) == (; accepted = 2, rejected = 0, stricter = 1, different = 0)
-    rules = ["function f(x)\n return !where(x)\nend", "struct Box\n value:: # the value\n return end", "function f(x)\n declares(g(x))\n return x\nend", "@document struct\n Box\n make(x) = 1\n value::Int = 1\nend"]
+    rules = ["function f(x)\n return !where(x)\nend", "struct Box\n value:: # the value\n return end", "function f(x)\n declares(g())\n return x\nend", "@document struct\n Box\n make(x) = 1\n value::Int = 1\nend"]
     @test compare_readers(rules) == (; accepted = 1, rejected = 0, stricter = 3, different = 0)
     # The type behind an `isa` can have a part that only the run knows.
     @test compare_statements("c = a isa $type" for type in ("Box{f(x)}", "Box{Int<:Real}", "Point{Int,push!(x, 1)}")) == (; accepted = 3, rejected = 0, stricter = 0, different = 0)

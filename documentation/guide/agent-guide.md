@@ -176,13 +176,13 @@ The language is a subset of Julia, so some Julia code does not work. The error m
   `Channel(8)`. `fetch` and `take!` return the type `Any`, so write the type that you need. `Threads.@spawn` is the same as `@async` here. There is no `Channel{Int}(8)`, `@lock` or `@sync`: use `lock(owned) do` … `end`, and
   call `wait` for every task.
 - Random numbers are the same as in Julia for the same seed: `rand()`, `rand(3)`, `rand(1:6)`, `rand(names)`, `rand(UInt32)`, `rand(1:6, 3)` and `Random.seed!(1234)`, without `using Random`. A test always starts with the same numbers.
-- A method can start with conditions that are checked as it runs: `requires(count >= 0)` for what it needs, and `provides(result -> result > 0)` for what it guarantees. `declares(makes_nothing)` states a fact about the method
-  that is checked by the compiler or at run time ([the list of the facts](../package/compiler/language.md)). All of them are optional.
+- A method can start with conditions that are checked as it runs: `requires(count >= 0)` for what it needs, and `provides(result -> result > 0)` for what it guarantees. `declares(!writes, throws(NotFound))` states facts about the method
+  that are checked by the compiler or at run time ([the list of the facts](../package/compiler/language.md)). A `!` before a fact means "can not happen". All of them are optional.
 - A struct can have a condition that all its values keep: `maintains(List, list -> list.count <= length(list.items))`, a definition of its own next to the struct. A method may break it temporarily. The run
   stops if the condition is false when the method ends, or when the method passes the value to another method. After a `catch` has caught this error, the value is not checked again until a method
   changes it.
 - `precompile(peek, (Cell{Any},))`, a definition of its own, names the types for which a method gets code of its own. Calls whose types are only known when the program runs are then faster. It never changes a result, and no program needs it.
-- `keeps(reads_only, ends)` at the start of a method forbids any code for which the compiler cannot prove these facts. `keeps(area, reads_only)` outside a function does the same for every method of
+- `keeps(!writes, ends)` at the start of a method forbids any code for which the compiler cannot prove these facts. `keeps(area, !writes)` outside a function does the same for every method of
   `area`, including later ones. If your edit breaks such a rule, you get an error: change your code, not the rule. `keeps(condition)` means that conditions may call the method.
 - To call a C library, write `ccall((:strlen, LIBC), Csize_t, (Ptr{UInt8},), text)`, where `const LIBC = "libc.so.6"` names the library. `unsafe_load`, `unsafe_store!` and
   `unsafe_string` read and write C memory, and a wrong address stops the run. A test that writes there needs `declares(outside_effect)`.

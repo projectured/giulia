@@ -40,7 +40,7 @@ end
 mutable struct WritesCheck
     address::String                          # the address of the word of the machine for this declaration, or "" for a method without the check
     outer::String                            # the value that the word had at the start of the method
-    statements::Vector{Node}                 # each `declares` of the method that names this fact
+    statements::Vector{Node}                 # each declaration of the method that names this fact
     values::Vector{String}                   # for each argument that the method keeps and that can hold a value which can change: its memory,
     types::Vector{Int}                       # its type,
     places::Vector{Int}                      # its place among the arguments,
@@ -508,7 +508,7 @@ function write_end!(writer::LlvmWriter, type::Int, value::String)
 end
 
 # The fact whose declaration the run checks for the method of a tree in a slot, or 0. This is only at the safety level 2: `FACT_SAME_RESULT` for a
-# method that declares `same_result`, and `FACT_NO_OUTSIDE_EFFECT` for a method that declares only `no_outside_effect` and for a test that does not
+# method that declares `same_result`, and `FACT_NO_OUTSIDE_EFFECT` for a method that declares only `!outside_effect` and for a test that does not
 # declare `outside_effect`. The answer comes from the text of the method and from the role of its name. It does not come from the facts of the
 # method, because the facts read the calls of this code.
 function find_active_declaration(program::Program, slot::Int, tree::Node)
@@ -525,7 +525,7 @@ function find_active_declaration(program::Program, slot::Int, tree::Node)
     return 0
 end
 
-# Tell the run that the declaration `no_outside_effect` or `same_result` of the method is active: the word of the machine gets the slot of the method
+# Tell the run that the declaration `!outside_effect` or `same_result` of the method is active: the word of the machine gets the slot of the method
 # with the number of the fact. Each end of the function writes back the value that the word had, so the declaration of a method that called this one is
 # active again. The code of a C function without the pure declaration reads the word, and so do `objectid` of a value that can change and the read of
 # the value of a `WeakRef`, which only `same_result` forbids. So the word keeps a `same_result` of a method that called this one, because it is the stronger declaration.
@@ -641,8 +641,8 @@ function write_measure_start!(writer::LlvmWriter)
     add_line!(writer, ["store ptr ", writer.measure_record, ", ptr ", writer.measure_address])
 end
 
-# Whether the run checks which exceptions leave the method of a tree: at the safety level 2, for a method that declares `throws_nothing` or
-# `throws`. Each exception can leave a method that declares `throws, Any`. The answer comes from the text of the method, as that of
+# Whether the run checks which exceptions leave the method of a tree: at the safety level 2, for a method that declares `!throws` or
+# `throws`. Each exception can leave a method that declares `throws(Any)`. The answer comes from the text of the method, as that of
 # `find_active_declaration`.
 function has_active_throws(program::Program, tree::Node)
     requires(tree.kind == NODE_FUNCTION)
@@ -742,7 +742,7 @@ end
 # measure of the pass before minus 1. The run ends when the measure is above the limit, and when it is less than 0.
 function write_loop_measure!(writer::LlvmWriter, loop::Node, place::Int)
     measure = write_value!(writer, get_loop_measure(loop))
-    note_node!(writer, loop.children[2].children[1])
+    note_node!(writer, loop.children[2].children[1].children[1])
     number = make_label_number!(writer)
     limit = add_value!(writer, ["load i64, ptr ", get_loop_limit(loop)])
     is_smaller = add_value!(writer, ["icmp sle i64 ", measure, ", ", limit])
@@ -759,7 +759,7 @@ function write_loop_measure!(writer::LlvmWriter, loop::Node, place::Int)
     add_line!(writer, ["store i64 ", next, ", ptr ", get_loop_limit(loop)])
 end
 
-# Whether the run checks what the method of a tree makes: at the safety level 2, for a method that declares `makes_nothing` or `makes`. The answer comes from
+# Whether the run checks what the method of a tree makes: at the safety level 2, for a method that declares `!makes` or `makes`. The answer comes from
 # the text of the method, as that of `find_active_declaration`.
 function has_active_makes(program::Program, tree::Node)
     requires(tree.kind == NODE_FUNCTION)
@@ -788,7 +788,7 @@ function write_memory_limit!(writer::LlvmWriter)
     end
 end
 
-# At an end of a method that declares `makes_nothing` or `makes`: end the run when it took more memory for its values since the start of the method.
+# At an end of a method that declares `!makes` or `makes`: end the run when it took more memory for its values since the start of the method.
 function write_memory_end!(writer::LlvmWriter)
     if writer.start_memory == ""
         return
@@ -808,7 +808,7 @@ function write_memory_end!(writer::LlvmWriter)
     add_label!(writer, "memory_kept", number)
 end
 
-# Whether the run checks what the method of a tree declares to change: at the safety level 2, for a method that declares `reads_only` or `writes`.
+# Whether the run checks what the method of a tree declares to change: at the safety level 2, for a method that declares `!writes` or `writes`.
 # The answer comes from the text of the method, as that of `find_active_declaration`.
 function has_active_writes_declaration(program::Program, tree::Node)
     requires(tree.kind == NODE_FUNCTION)
@@ -850,10 +850,10 @@ function write_writes_start!(writer::LlvmWriter)
     add_line!(writer, ["store i64 ", own, ", ptr ", check.address])
     declared = Int[]                         # the places of the arguments that the declaration names
     pairs = String[]                         # for each field that it names: the number of the type of the struct, and the place of the field from 0
-    for statement in tree.children[3].children
-        if statement.kind == NODE_DECLARES && find_declared_fact(get_text(program.names, statement.name)) == FACT_READS_ONLY
-            push!(check.statements, statement)
-            for value in statement.children
+    for fact in list_declared_facts(tree.children[3])
+        if find_declared_fact(get_text(program.names, fact.name)) == FACT_READS_ONLY
+            push!(check.statements, fact)
+            for value in fact.children
                 if value.kind == NODE_NAME && value.target >= 1 && !has_number(declared, value.target)
                     push!(declared, value.target)
                 elseif value.kind == NODE_FIELD

@@ -1082,7 +1082,7 @@ const STOP_BODIES = [
 
 # The bodies have each kind of node and each function of the language, but not these: definitions and the parts of a definition, nodes and calls that hold no value, those
 # that only the compiler or its printer makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.
-const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_ATOMIC, :NODE_BRACES, :NODE_CHAIN, :NODE_CHAIN_PART, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONSTANT_READ, :NODE_CONTINUE, :NODE_DECLARES, :NODE_DIGITS, :NODE_END, :NODE_FUNCTION_NAME,
+const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_ATOMIC, :NODE_BRACES, :NODE_CHAIN, :NODE_CHAIN_PART, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONSTANT_READ, :NODE_CONTINUE, :NODE_DECLARES, :NODE_DIGITS, :NODE_END, :NODE_FACT, :NODE_FUNCTION_NAME,
                             :NODE_KEEPS, :NODE_LIST_ARRAY, :NODE_MACRO, :NODE_MACRO_CALL, :NODE_MARK, :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PATTERN, :NODE_PRODUCT, :NODE_PROVIDES, :NODE_QUOTE, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STEPS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
                             :NODE_TYPED_ARRAY]
 # `(f(x) for x in items)`, its test and its second loop need the methods of the library. `ListRuleTest` and the kind `list-rules` have them.
@@ -1392,16 +1392,16 @@ const CONDITION_PROGRAM = TEXT_FUNCTIONS * """
         return values[index]
     end
     function read_all(text::String, values::Vector{String}, value::T) where {T}
-        declares(reads_only)
+        declares(!writes)
         return act!(find_action(text), values)
     end
     function change_one!(text::String, values::Vector{String}, others::Vector{T}) where {T}
-        declares(writes, others)
+        declares(writes(others))
         push!(others, others[1])
         return act!(find_action(text), values) + length(others)
     end
     function count_down(values::Vector{T}, count::Int)::Int where {T}
-        declares(ends, measure = count)
+        declares(ends(measure = count))
         if count == 7
             return count_down(values, 7)
         elseif count <= 0
@@ -1439,14 +1439,14 @@ const CONDITION_PROGRAM = TEXT_FUNCTIONS * """
     end
     # A measure and a depth count for each exact code: a call with another type starts again.
     function count_again(value::T, count::Int)::Int where {T}
-        declares(ends, measure = 1)
+        declares(ends(measure = 1))
         if count == 0
             return 1
         end
         return count_again("b", 0)
     end
     function count_parts(value::T, count::Int)::Int where {T}
-        declares(ends, depth = 2)
+        declares(ends(depth = 2))
         if count == 0
             return 1
         elseif count == 2
@@ -1471,7 +1471,7 @@ const CONDITION_PROGRAM = TEXT_FUNCTIONS * """
            "the caller broke `length(queue.values) + count <= queue.size` of `put!(Queue{T}, T, Int) with T = Int`",
            "`put!(Queue{T}, T, Int) with T = Int` broke its `length(result) <= 3`, with result = [1, 2, 3, 3]",
            "`get_last(Vector{T}, Int) with T = String` broke its `length(values) == index`, with result = \"abc\"",
-           "`read_all(String, Vector{String}, T) with T = Float64` declares `reads_only`, and its run changed the argument `values`",
+           "`read_all(String, Vector{String}, T) with T = Float64` declares `!writes`, and its run changed the argument `values`",
            "`change_one!(String, Vector{String}, Vector{T}) with T = Int` declares `writes`, and its run changed the argument `values` at a place that the declaration does not name",
            "`count_down(Vector{T}, Int) with T = Int` declares `ends`, and its measure is not smaller than the measure of the call of " *
            "`count_down(Vector{T}, Int) with T = Int` that it runs in", "2",
@@ -1518,7 +1518,7 @@ end
 
 # The error stands at the exact code that breaks the word. The default value counts for a call that leaves the argument out, also when `S` then has no type.
 @testset "a method with type parameters keeps the words of the set of its function" begin
-    head = "keeps(measure, reads_only)\nfunction change!(values::Vector{Int})::Int\n push!(values, 1)\n return 1\nend\nfunction change!(values::Vector{String})::Int\n return 2\nend\n"
+    head = "keeps(measure, !writes)\nfunction change!(values::Vector{Int})::Int\n push!(values, 1)\n return 1\nend\nfunction change!(values::Vector{String})::Int\n return 2\nend\n"
     use(value) = "function use()\n return measure([$value])\nend\n"
     good = "function measure(value::Bool)\n return 1\nend\n"
     direct = "function measure(values::Vector{T}) where {T}\n return change!(values)\nend\n"
@@ -1533,6 +1533,6 @@ end
                                        (by_keyword, "Vector; count::Int", "", "in the default value of `count`, "))
         @test find_messages(head * good * text * use("\"x\""), "measure($part) where {String$types}") == []
         @test find_messages(head * good * text * use("1"), "measure($part) where {Int$types}") ==
-              ["`measure($(first(split(part, ';'))))` keeps `reads_only`, which the function `measure` keeps, and $(place)this call can change values: in change!(Vector{Int}), `push!` changes a value"]
+              ["`measure($(first(split(part, ';'))))` keeps `!writes`, which the function `measure` keeps, and $(place)this call can change values: in change!(Vector{Int}), `push!` changes a value"]
     end
 end

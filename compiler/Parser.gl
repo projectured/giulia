@@ -20,7 +20,7 @@ const FUNCTION_KEEPS_FORM = "write the restrictions of a function as `keeps(area
 const KEEPS_FORM = "write the restrictions of a method as `keeps(Algorithm, ends)`, with words of the language and names of sets"
 const MAINTAINS_FORM = "write what each value of a struct keeps as `maintains(List, list -> list.count <= length(list.items))`, with the struct and one condition"
 const PRECOMPILE_FORM = "write the types for which a method has a code of its own as `precompile(peek, (Cell{Int},))`: the function, and the types in parentheses with a `,` after a single one"
-const RESTRICTIONS_FORM = "write a set of restrictions as `const Algorithm = restrictions(no_outside_effect, exact_types)`, with words of the language and names of other sets"
+const RESTRICTIONS_FORM = "write a set of restrictions as `const Algorithm = restrictions(!outside_effect, exact_types)`, with words of the language and names of other sets"
 const SCOPED_VALUE_FORM = "write a scoped value as `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`"
 const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with one of `\\n`, `\\t`, `\\r`, `\\e`, `\\a`, `\\b`, `\\f`, `\\v`, `\\\\`, `\\'`, `\\\"` and `\\\$`, or with its number, as `\\x41` or `\\u00e9`"
 const SYMBOL_FORM = "a symbol has the form `:name`, `:+` or `:(=)`, or `Symbol(text)` for each other text"
@@ -830,14 +830,18 @@ function make_kept_restrictions(parser::Parser, node::Node)
     return make_restrictions(parser, node, NODE_KEEPS, KEEPS_FORM)
 end
 
-# A node with the names in the parentheses of a call. A call without a name, or with another value, does not have the form `form`.
+# A node with the names in the parentheses of a call. A name can have a `!` before it, as `!writes`. A call without a name, or with another value, does not have the form `form`.
 function make_restrictions(parser::Parser, call::Node, kind::Int, form::String)
-    is_good = length(call.children) > 0
+    words = Node[]
     for child in call.children
-        is_good = is_good && child.kind == NODE_NAME
+        if child.kind == NODE_NAME
+            push!(words, child)
+        elseif child.kind == NODE_CALL && child.name == NAME_NOT && length(child.children) == 1 && child.children[1].kind == NODE_NAME
+            push!(words, Node(NODE_NAME, make_not_word!(parser.names, child.children[1].name), Node[], child.first, child.last, child.line, 0, 0, 0))
+        end
     end
-    if is_good
-        return Node(kind, 0, call.children, call.first, call.last, call.line, 0, 0, 0)
+    if length(words) > 0 && length(words) == length(call.children)
+        return Node(kind, 0, words, call.first, call.last, call.line, 0, 0, 0)
     end
     return Node(NODE_OTHER, get_number!(parser.names, form), Node[], call.first, call.last, call.line, 0, 0, 0)
 end
@@ -1011,53 +1015,96 @@ function is_declaration_start(parser::Parser)
     return start.kind == TOKEN_NAME && start.name == NAME_DECLARES && is_sign(next, NAME_LEFT_PARENTHESIS) && start.last + 1 == next.first
 end
 
-const FACT_FORM = "a `declares` starts with the name of a fact, as in `declares(terminates)`"
+const FACT_FORM = "a `declares` holds facts, and the values of a fact stand in parentheses after it, as in `declares(!outside_effect, throws(NotFound), ends(measure = count))`"
 
-# A fact that a method declares, as `declares(terminates)`. The values of the fact follow its name: first each value without a name, as in
-# `declares(writes, counter)`, and then each value with a name of its own, as in `declares(terminates, decreases = depth)`.
+# The facts that a method declares in one line, as `declares(!outside_effect, throws(NotFound), ends(measure = count))`.
 function parse_declaration!(parser::Parser)::Node
     start = take_token!(parser)
-    take_token!(parser)
     was_in_question = parser.is_in_question
     was_in_brackets = parser.is_in_brackets
     parser.is_in_question = false
     parser.is_in_brackets = false
     parser.parentheses = parser.parentheses + 1
-    fact = get_token(parser)
-    if fact.kind != TOKEN_NAME
+    facts = Node[]
+    while length(facts) == 0 || is_sign(get_token(parser), NAME_COMMA)
+        # The `(` before the first fact, or the comma before another one.
+        take_token!(parser)
+        push!(facts, parse_fact!(parser))
+    end
+    next = get_token(parser)
+    if next.kind == TOKEN_SIGN && !is_sign(next, NAME_RIGHT_PARENTHESIS)
+        # An operation, such as `declares(a < b)`, or a value outside of the parentheses of its fact.
+        return fail!(parser, FACT_FORM)
+    elseif !is_sign(next, NAME_RIGHT_PARENTHESIS)
+        return fail!(parser, MISSING_FACT_END)
+    end
+    take_token!(parser)
+    parser.parentheses = parser.parentheses - 1
+    parser.is_in_question = was_in_question
+    parser.is_in_brackets = was_in_brackets
+    return finish_node(parser, start, NODE_DECLARES, 0, facts)
+end
+
+const MISSING_FACT_END = "`,` or `)` is missing in a `declares`"
+
+# A fact of a `declares`: its word, which can have a `!` before it, and then its values in parentheses.
+function parse_fact!(parser::Parser)::Node
+    start = get_token(parser)
+    if is_sign(start, NAME_NOT)
+        take_token!(parser)
+    end
+    word = get_token(parser)
+    if word.kind != TOKEN_NAME
         return fail!(parser, FACT_FORM)
     end
     take_token!(parser)
-    next = get_token(parser)
-    if next.kind == TOKEN_SIGN && !is_sign(next, NAME_COMMA) && !is_sign(next, NAME_RIGHT_PARENTHESIS)
-        # A call or an operation, such as `declares(is_positive(a))`.
-        return fail!(parser, FACT_FORM)
+    name = word.name
+    if is_sign(start, NAME_NOT)
+        name = make_not_word!(parser.names, name)
     end
-    children = Node[]
+    values = Node[]
+    next = get_token(parser)
+    if is_sign(next, NAME_LEFT_PARENTHESIS) && word.last + 1 == next.first
+        values = parse_fact_values!(parser)
+    end
+    return finish_node(parser, start, NODE_FACT, name, values)
+end
+
+# The word of a fact or of a restriction with a `!` before it, as `!writes`.
+function make_not_word!(names::TextTable, name::Int)
+    return get_number!(names, combine_texts(["!", get_text(names, name)]))
+end
+
+# The values of a fact in their parentheses: first each value without a name, as in `writes(counter)`, and then each value with a name, as in `ends(measure = count)`.
+function parse_fact_values!(parser::Parser)::Vector{Node}
+    values = Node[]
     has_named_value = false
-    while is_sign(get_token(parser), NAME_COMMA)
+    if is_sign(parser.tokens[parser.place + 1], NAME_RIGHT_PARENTHESIS)
+        fail!(parser, "a fact without a value has no parentheses, as in `declares(!writes)`")
+        return values
+    end
+    while length(values) == 0 || is_sign(get_token(parser), NAME_COMMA)
         take_token!(parser)
         key = get_token(parser)
         if key.kind == TOKEN_NAME && is_sign(parser.tokens[parser.place + 1], NAME_ASSIGN)
             take_token!(parser)
             take_token!(parser)
             value = parse_expression!(parser, false)
-            push!(children, finish_node(parser, key, NODE_KEYWORD, key.name, [value]))
+            push!(values, finish_node(parser, key, NODE_KEYWORD, key.name, [value]))
             has_named_value = true
         elseif has_named_value
-            return fail!(parser, "a value of a `declares` without a name stands before each value with a name, as in `declares(writes, counter)`")
+            fail!(parser, "a value of a fact without a name stands before each value with a name, as in `declares(writes(counter))`")
+            return values
         else
-            push!(children, parse_expression!(parser, false))
+            push!(values, parse_expression!(parser, false))
         end
     end
-    if !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
-        return fail!(parser, "`,` or `)` is missing in a `declares`")
+    if is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
+        take_token!(parser)
+    else
+        fail!(parser, MISSING_FACT_END)
     end
-    take_token!(parser)
-    parser.parentheses = parser.parentheses - 1
-    parser.is_in_question = was_in_question
-    parser.is_in_brackets = was_in_brackets
-    return finish_node(parser, start, NODE_DECLARES, fact.name, children)
+    return values
 end
 
 # The level of a condition that its text does not give: 1 for a `requires`, and 2 for a `provides`.
@@ -4112,7 +4159,7 @@ end
 
 # The line `keeps(area, Algorithm)` outside of a function is the line `function area end` with the set of the function `area`.
 function make_function_set(parser::Parser, start::Token, node::Node)
-    if node.kind != NODE_KEEPS || length(node.children) < 2
+    if node.kind != NODE_KEEPS || length(node.children) < 2 || is_not_word(get_text(parser.names, node.children[1].name))
         return finish_other(parser, start, FUNCTION_KEEPS_FORM)
     end
     names = Node[]

@@ -200,20 +200,20 @@ const DECLARED_METHODS = """
         return Change()
     end
     function read_lists(action::Action, lists::Vector{Int}...)
-        declares(reads_only)
+        declares(!writes)
         return act!(action, lists[2])
     end
     function count_lists!(action::Action, counter::Counter, lists...)
-        declares(writes, counter)
+        declares(writes(counter))
         counter.total = length(lists)
         return act!(action, [1])
     end
     function change_lists!(action::Action, lists::Vector{Int}...)
-        declares(writes, lists)
+        declares(writes(lists))
         return act!(action, lists[1])
     end
     function read_unnamed(action::Action, count::Int, ::Vector{Int}...)
-        declares(reads_only)
+        declares(!writes)
         return act!(action, [count])
     end
     function add_positive(first::Int, others::Int...)

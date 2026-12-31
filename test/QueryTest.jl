@@ -241,7 +241,7 @@ end
 
                 function make_in_measure(count::Int)
                     while count > 0
-                        declares(ends, measure = Order(count, true).count)
+                        declares(ends(measure = Order(count, true).count))
                         count = count - 1
                     end
                     return count

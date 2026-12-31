@@ -110,8 +110,8 @@ end
 
 @testset "the facts of a function say that `String(bytes)` changes the array" begin
     find_messages(declared, body) = last.(find_errors(ask_about("function f(bytes::Vector{UInt8})\n declares($declared)\n return $body\nend")))
-    @test only(find_messages("reads_only", "String(bytes)")) |> contains("reads_only")
-    @test find_messages("reads_only", "String(copy(bytes))") == []
+    @test only(find_messages("!writes", "String(bytes)")) |> contains("!writes")
+    @test find_messages("!writes", "String(copy(bytes))") == []
     # A condition of a struct holds again after its array changed.
     program = compile_program("""
         struct Word
