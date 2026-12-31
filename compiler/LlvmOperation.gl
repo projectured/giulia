@@ -1420,7 +1420,7 @@ function write_pop!(writer::LlvmWriter, node::Node)
     write_defined_check!(writer, element, node.type)
     write_count!(writer, array, place)
     note_write!(writer, node.children[1].type, array, "0")
-    if has_pointer(writer.checker.program, node.type)
+    if has_pointer(writer.checker, node.type)
         add_line!(writer, ["store ", type, " zeroinitializer, ptr ", address, ELEMENT_KIND])
     end
     return element
@@ -1454,7 +1454,7 @@ function write_popfirst!(writer::LlvmWriter, node::Node)
     value = add_value!(writer, ["load ", type, ", ptr ", first, ELEMENT_KIND])
     write_defined_check!(writer, value, node.type)
     write_count!(writer, array, place)
-    if has_pointer(writer.checker.program, node.type)
+    if has_pointer(writer.checker, node.type)
         add_line!(writer, ["store ", type, " zeroinitializer, ptr ", first, ELEMENT_KIND])
     end
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_DROP_FIRST), "(ptr %table, ptr ", array, ", i64 ", get_size(type), ")"])
