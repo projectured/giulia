@@ -8115,3 +8115,23 @@ answers only a `hasmethod` with the name of a function in the text.
 - **Rejected: a `Method` with the fields `name`, `file`, `line` and `module` now.** No program that Giulia converts reads them from a `which`. They can come later and change no text.
 - **Cost:** `which` is a name of the language, so a program can add methods to it only as `Base.which`. `which(name)` for the path of a program is a method of this function.
 - **Shown by:** [MethodQuestionTest.jl](../../test/MethodQuestionTest.jl): each question beside stock Julia, an edit of the methods in a server, and an executable. [RandomMethodTest.jl](../../test/RandomMethodTest.jl): random methods.
+
+## 372. A program writes its own executable with `build_program`
+
+**Built** on the branch `build-from-inside` ([ProgramBuild.gl](../../parser/ProgramBuild.gl), [program-build.md](../package/parser/program-build.md)). **The user** decided on 2026-12-31 that the function exists: "first, add the
+build_program function". The use is a program that edits itself, writes its new version into its own file, and is another program at its next start. The points below are **proposals** of the assistant.
+
+```julia
+edit = edit_program("function get_number()\n    return 1\nend")
+build_program(edit.branch, "main()", "/home/me/counter")
+```
+
+- **The function does the work of `giulia build`** and gives the same bytes. It takes a branch, so a program can build only what a person can build too.
+- **A build that fails throws a `BuildException`** with the answer of `giulia build` as its message, as an `EditException` has the one of `giulia set`. The old file stays as it was.
+- **The new file takes the part of `giulia` from the file that runs.** This part stands before the program in the file. **Rejected:** the program `giulia` of the store. It can have another version than the compiler of the program.
+- **The new file names the store of the old one.** So the next version can edit itself too, and the working folder of the process does not count.
+- **An unfinished file has the number of its process in its name,** also in `giulia build`. Two processes of one program can write the same path at the same time, and with one name for both, a start could find a file with the bytes of both.
+- **Rejected: the options of `giulia build`** for the size, the safety level and the processor. No program needs them now, and they can come later as keywords.
+- **Rejected: the number of a version in place of the branch.** `giulia build` takes a branch, and one form for both is enough.
+- **Cost:** a build from inside does not use the parts that the last build of a server kept, so it looks at each function of the program again.
+- **Shown by:** [ProgramBuildTest.jl](../../test/ProgramBuildTest.jl).

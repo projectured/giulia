@@ -11,7 +11,7 @@ edit.branch         # "gradient"
 ```
 
 The compiler of the process checks the definitions and all their callers before it writes. Then `giulia show`, `compare` and `build` work with the new version as with each other one.
-**The process goes on with its old code** until it calls [`change_program(edit.version)`](program-change.md). An executable of the new version comes from `giulia build gradient`.
+**The process goes on with its old code** until it calls [`change_program(edit.version)`](program-change.md). An executable of the new version comes from `giulia build gradient`, or from [`build_program`](program-build.md) in the program itself.
 
 This document says where the version goes, what happens when others edit the same branch, and when an edit is refused.
 

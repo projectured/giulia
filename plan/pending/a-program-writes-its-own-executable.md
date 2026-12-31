@@ -1,6 +1,6 @@
 # A program writes its own executable
 
-> **Kind:** plan · **Branch:** `build-from-inside`, on `joined-language-4` e35a1f05a · **State on 2026-12-31:** the design; nothing is built
+> **Kind:** plan · **Branch:** `build-from-inside`, on `joined-language-4` e35a1f05a · **State on 2026-12-31:** sections 1 to 5 are built (`build_program`); section 6 is decided and comes next. Local, not pushed
 
 The user asked on 2026-12-31: "first, add the build_program function". A program that changed itself writes the executable of its new version from the store that built it, without a server. The first
 use is an example: the first run prints 0 and changes `get_number`, and the next run prints 1.
@@ -40,11 +40,19 @@ no more, or the file can not be written.
 | File | Change |
 | --- | --- |
 | `parser/ProgramBuild.gl` (new) | `build_program` and `BuildException`, with a connection to the store as in `edit_program` |
-| `server/Build.gl` | the common part of `answer_build` and `build_program` is a function of its own; the folder of the store |
+| `server/Build.gl` | `write_build!`, the common part of `answer_build` and `build_program`; the folder of the store; a name of its own for each unfinished file |
 | `server/OwnStoreBuild.gl` | the run process of an executable ends where its program starts |
-| `server/ParserBranch.gl`, `parser/compiler-groups`, `test/server-groups` | the two names, and the new file |
+| `server/ParserBranch.gl`, `parser/compiler-groups` | the two names, and the new file |
 | `documentation/` | a document beside `program-edit.md`, the names in `run-code.md`, and one decision |
 | `test/` | the tests of section 5 |
+
+**Found while it was built:**
+
+- **The build makes copies of the process** for the machine code that the store does not have. An exception in such a copy, also that of Ctrl-C, would go to a `catch` of the program, and the copy would go on as a second program.
+  So `build_program` ends a copy with an exception itself.
+- **Two processes can write one path at the same time.** Both wrote into `<path>.new` before, also two requests of `giulia build`, so a file could get the bytes of both. The unfinished file now has the number of its process in its name.
+- **A build from inside does not keep its parts** for the next build (`keep_build_parts!`), because they hold only for the server that made them.
+- **The path in the store is whole,** because `collect` looks from the folder of the store whether the file is there.
 
 The seed does not change here. The fourth join gets its seed one time, later.
 
