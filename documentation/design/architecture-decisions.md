@@ -8072,7 +8072,7 @@ sizes = measure.(texts, 2) .^ base
 - **An own `Base.broadcasted` or `Base.BroadcastStyle` is refused,** because the loop would not ask it. No use is in the editor.
 - **Rejected: the steps of Julia,** where `broadcasted` makes a tree of objects, and `materialize` runs it. Each step needs exact code for types that name the whole expression, and the compiler can not run a method that makes the code of such a loop.
 - **Rejected: the parser writes the list from a rule.** The number of the elements needs the types of the values, which the parser does not know.
-- **Shown by:** [DottedCallTest.jl](../../test/DottedCallTest.jl), with random calls of known and of open types beside stock Julia, and the forms of the text in [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl).
+- **Shown by:** [DottedCallTest.jl](../../test/DottedCallTest.jl), with random calls of known and of open types beside stock Julia, [DottedUseTest.jl](../../test/DottedUseTest.jl) with the places, the ranges and the writes, and the forms of the text in [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl).
 
 ## 357. A primitive type is a struct with hidden bits
 
