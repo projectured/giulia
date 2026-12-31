@@ -1030,6 +1030,9 @@ end
 
 # Whether no call in a made tree comes back. `answer` is the answer about its body, which gives no value.
 function is_spread_without_end(program::Program, tree::Node, answer::FunctionAnswer)
+    if length(tree.children[3].children) == 0
+        return false                         # `push!(list, ()...)` adds nothing
+    end
     statement = tree.children[3].children[1]
     if is_throw(statement)
         return true
