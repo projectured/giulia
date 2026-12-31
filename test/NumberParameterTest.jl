@@ -129,6 +129,12 @@ const NUMBER_TYPES_PROGRAM = """
     function count_parts(parts::NTuple{N,T}) where {N,T}
         return N
     end
+    function count_all(parts::NTuple{N,Any}) where {N}
+        return N
+    end
+    function count_all(other)
+        return -1
+    end
     function count_rest(parts::Tuple{String,Vararg{Int,N}}) where {N}
         return N
     end
@@ -169,11 +175,11 @@ const NUMBER_TYPE_CALLS = [
     ["add_parts(Point((1, 2, 3)))", "add_parts(Point{0,Int}(()))", "count_both(Point((1, 2)), Point((3, 4)))", "count_both(Point((1, 2)), Point((3,)))", "count_both(Point((1, 2)), Point((1.5, 2.5)))",
      "get_counts(Two((1,), (2, 3)))", "get_counts(Two((), (2, 3)))"]]
 # The same for tuples: the count and the types of their parts.
-const HIDDEN_TUPLE_CALLS = ["count_parts(hide(()))", "count_parts(hide((1, 2)))", "count_parts(hide((\"a\", \"b\", \"c\")))", "count_rest(hide((\"a\",)))", "count_rest(hide((\"a\", 1, 2, 3)))",
+const HIDDEN_TUPLE_CALLS = ["count_parts(hide(()))", "count_all(hide(()))", "count_all(hide((1, \"a\", 2.5)))", "count_all(hide([1]))", "count_all((hide(1), 2))", "count_parts(hide((1, 2)))", "count_parts(hide((\"a\", \"b\", \"c\")))", "count_rest(hide((\"a\",)))", "count_rest(hide((\"a\", 1, 2, 3)))",
                             "count_equal(hide((1, 2)), hide((3, 4)))", "count_equal((1, 2), hide((3, 4)))", "make_like(Point((1, 2)), hide((3, 4)))", "make_like(hide(Point((1, 2))), hide((3, 4)))",
                             "name_failure(() -> count_parts(hide((1, \"a\"))))", "name_failure(() -> count_rest(hide((1, 2))))", "name_failure(() -> count_equal(hide((1, 2)), hide((3,))))",
                             "name_failure(() -> make_like(hide(Point((1, 2))), hide((3, 4, 5))))", "name_failure(() -> make_like(hide(Point((1, 2))), hide((3.5, 4.5))))"]
-const TUPLE_CALLS = ["count_parts(())", "count_parts((1, 2))", "count_parts((\"a\", \"b\", \"c\"))", "count_rest((\"a\",))", "count_rest((\"a\", 1, 2, 3))", "count_equal((1, 2), (3, 4))",
+const TUPLE_CALLS = ["count_parts(())", "count_all(())", "count_all((1, \"a\", 2.5))", "count_parts((1, 2))", "count_parts((\"a\", \"b\", \"c\"))", "count_rest((\"a\",))", "count_rest((\"a\", 1, 2, 3))", "count_equal((1, 2), (3, 4))",
                      "make_like(Point((1, 2)), (3, 4))", "count_element_parts([(1, 2), (3, 4)])", "count_dimensions([1, 2])", "Mixed(1, (2, 3))", "Mixed{2,Int}(1, (2, 3))", "Mixed(1.5, ())",
                      "Same((1, 2), (3, 4))", "Same{0}((), ())", "Counter{4}(3).count", "Holder(1)", "Holder{Int}(nothing)", "Point{2,Int}(hide((1, 2)))", "Point{0,Int}(hide(()))",
                      # The types in the text of the program.
