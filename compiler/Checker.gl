@@ -1239,16 +1239,18 @@ end
 
 # The call or the type at a node waits for a slot without an answer. An obstacle is a definition: for a slot that the compiler makes, the definitions that block it. The
 # lines of a function have an order, so only its first such node counts. The methods of a call and the members of a union have none, so the function names each one that this node
-# waits for. While a function waits for an answer, the compiler checks it again later, so the slot stays.
+# waits for, and so does a made tree whose calls stand for the methods of one call. While a function waits for an answer, the compiler checks it again later, so the slot stays.
 function add_obstacle!(checker::FunctionChecker, slot::Int, node::Node)
     add_obstacles!(checker, [slot], node)
 end
 
 function add_obstacles!(checker::FunctionChecker, slots::Vector{Int}, node::Node)
     program = checker.program
-    if length(checker.obstacles) > 0 && checker.obstacle_node != node.number
+    has_each = stands_for_one_call(checker)
+    if length(checker.obstacles) > 0 && checker.obstacle_node != node.number && !has_each
         return
     end
+    circle_count = length(program.worker.circle)
     known = make_number_map()                # a call can have thousands of methods
     for obstacle in checker.obstacles
         set_value!(known, obstacle, 1)
@@ -1257,7 +1259,13 @@ function add_obstacles!(checker::FunctionChecker, slots::Vector{Int}, node::Node
         if checker.hides_types && find_unknown_name(get_text(program.names, slot), 1) != 0
             continue
         end
-        checker.obstacle_node = node.number
+        if length(checker.obstacles) == 0
+            checker.obstacle_node = node.number
+        end
+        if has_each && circle_count > 0 && find_value(program.worker.circle_places, slot) == 0
+            # In a circle, whether this method has its answer depends on the order of the work.
+            continue
+        end
         definitions = Int[]
         if program.worker.needed == 0
             definitions = list_blocking_methods(program, slot)
@@ -5115,10 +5123,10 @@ function find_slot_call_type!(checker::FunctionChecker, node::Node)
     add_call!(checker, node, node.name)
     if has_slot_start(program.names, node.name, METHODS_SLOT_START)
         return NAME_METHOD_ERROR
-    elseif length(checker.obstacles) > 0
+    elseif asks_no_other_call(checker)
         return 0
     end
-    result = ask(program, ASK_RESULT_TYPE, node.name)
+    result = ask_call_result(checker, node.name)
     if result == ""
         add_obstacle!(checker, node.name, node)
         return 0
@@ -5189,7 +5197,7 @@ end
 function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
     program = checker.program
     select = make_selection_slot(program.names, SELECT_SLOT_START, call)
-    if length(checker.obstacles) > 0
+    if asks_no_other_call(checker)
         if !has_possible_method(program, call)
             add_missing_function!(checker, node, get_positional_slot(program.names, get_shown_call(program.names, call)))
         else
@@ -5197,7 +5205,7 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
         end
         return 0
     end
-    result = ask(program, ASK_RESULT_TYPE, select)
+    result = ask_call_result(checker, select)
     if result == NO_FUNCTION
         add_missing_function!(checker, node, get_positional_slot(program.names, get_shown_call(program.names, call)))
         return 0
@@ -6201,12 +6209,31 @@ function find_address_conversion_type!(checker::FunctionChecker, node::Node)
     return find_type!(checker, node.name, node)
 end
 
+# Whether the calls of a function stand for the methods that one call can select, as those in the made tree of a call with a list (`ListCall.gl`). The numbers of the things give the order
+# of two such methods.
+function stands_for_one_call(checker::FunctionChecker)::Bool
+    return is_in_list_tree(checker) || is_in_certain_tree(checker)
+end
+
+# Whether a function asks for no other result type. The lines of a function have an order, so after its first obstacle it waits for no other call. A made tree waits for each of its calls.
+function asks_no_other_call(checker::FunctionChecker)::Bool
+    return length(checker.obstacles) > 0 && !stands_for_one_call(checker)
+end
+
+# The answer about the result type of the function that a call calls. A made tree also asks for it after a missing answer, so a circle has each of the methods.
+function ask_call_result(checker::FunctionChecker, slot::Int)::String
+    program = checker.program
+    if program.worker.needed != 0 && stands_for_one_call(checker)
+        return ask_also(program, ASK_RESULT_TYPE, slot)
+    end
+    return ask(program, ASK_RESULT_TYPE, slot)
+end
+
 # A call calls the method with the types of its slot when there is one, and else the method that the selection gives. So a new method
-# changes only the calls where it wins. After its first obstacle, a function asks for no other result type. So a function waits for one
-# other function at most.
+# changes only the calls where it wins.
 function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
     program = checker.program
-    if length(checker.obstacles) > 0
+    if asks_no_other_call(checker)
         method = slot
         if !has_number(ask_methods(program, node.name), slot) || ask(program, ASK_SIGNATURE, slot) != ""
             method = select_method!(checker, node, slot)
@@ -6217,7 +6244,7 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
         return 0
     end
     method = slot
-    result = ask(program, ASK_RESULT_TYPE, slot)
+    result = ask_call_result(checker, slot)
     if result == NO_FUNCTION
         method = select_method!(checker, node, slot)
         if method == 0
@@ -6233,18 +6260,18 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
             end
             return find_struct_type!(checker, node, made, get_slot_types(program.names, slot))
         end
-        result = ask(program, ASK_RESULT_TYPE, method)
+        result = ask_call_result(checker, method)
     end
     return use_method!(checker, node, method, result)
 end
 
 # The type of a call of a function of the language that calls the method in a slot.
 function find_method_result_type!(checker::FunctionChecker, node::Node, method::Int)
-    if length(checker.obstacles) > 0
+    if asks_no_other_call(checker)
         add_call!(checker, node, method)
         return 0
     end
-    return use_method!(checker, node, method, ask(checker.program, ASK_RESULT_TYPE, method))
+    return use_method!(checker, node, method, ask_call_result(checker, method))
 end
 
 # Let a node call a method, and find its type from `result`, the answer about the result type of the method.
