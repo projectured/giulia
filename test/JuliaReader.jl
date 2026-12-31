@@ -1234,7 +1234,7 @@ function describe_value(value)
         check(length(args) == 3)
         # A type that only the run knows is a value, as in `x isa typeof(y)`.
         is_written = args[3] isa Symbol || Meta.isexpr(args[3], :curly) || is_condition_type(args[3]) || is_named_tuple_type(args[3])
-        return join_parts("isa", describe_value(args[2]), is_written ? describe_type(args[3]) : describe_value(args[3]))
+        return join_parts("isa", describe_value(args[2]), is_written ? describe_value_type(args[3]) : describe_value(args[3]))
     end
     args[1] === :Tuple && return describe_tuple_call(args)
     # `(<:)(a, b)` is `a <: b`.

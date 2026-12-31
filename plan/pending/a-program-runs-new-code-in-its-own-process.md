@@ -576,7 +576,7 @@ conditions as the other branches?" The conditions:
 5. The coordinator reads the last commit before the land.
 
 In the night of 2026-12-31, the owner said: "I approve all landings and repairs during the night." And: "Typical losses which are acceptable but a bit higher can go in." So in this night, a measure can be up to 5 % worse when the
-record names the reason. The other conditions stay. The branches `types-and-invoke` and `open-field-names` stand in this branch, and the three land together.
+record names the reason. The other conditions stay. The seven records of this land are the values of the exact run on 48fd36f09. The land has five more lines in `compiler/SelectionCode.gl`, which came after this run, so the next exact run on `main` checks them. The branches `types-and-invoke` and `open-field-names` stand in this branch, and the three land together.
 
 If one of them does not hold, the land goes back to the owner with the numbers. Step 4 and the land of step 6 in the editor need a word of their own.
 
@@ -675,6 +675,10 @@ Six sets outside of the 109 have a test that does the same. The session of the c
 - [ ] **Later: the tests of new code are tests in Giulia.** `RunCodeTest.jl` and `NewValueTest.jl` are in Julia. The server of a test in Giulia has no branch `giulia-compiler` and no hash of its compiler, and a test can use 1 second of processor time,
   where the merge and the build of a program with the compiler need about 25 seconds. The way: a prepared store that has the branch and the machine code of such a program, for all tests of new code. The texts of both files can then move without a
   change. This step waits for a word.
+- [ ] **Later: `compare_readers` stands one time.** The test has it in `test/LanguageComparison.jl`, and the comparison has it in `comparison/ReaderComparison.jl`. A change of the first one did not reach
+  the second one, and only the comparison `reader` showed it. One of the two must use the other. A choice of the assistant: only the step that asks the compiler stays apart.
+- [ ] **Later: the message about code that never runs names the text of the person.** A `try` whose two blocks end with `return`, or an `error` in place of one, never continues. A last value behind it, such as
+  `"behind"`, is refused, which is right. But the message names `given_values[1] = nothing`, a statement that the program wrote. It must name `"behind"`, as the message behind a plain `return` does.
 
 Steps 5 and 6 can go in any order.
 
