@@ -3225,3 +3225,18 @@ new type too, without a rule of its own. Only these parts know the difference:
 - **`reinterpret(Place{T}, number)` is an error in a call that selects its method in the run,** as each other use of `T` there that makes a value.
 - **JuliaSyntax also writes forms that are not part of this step.** `Base.string(x::Kind)` is refused, because `string` takes
   no method of a program. `reinterpret.(Kind, range)` stands in its tokenizer. `sizeof` knows no type of a program, neither a struct nor a primitive type.
+
+**The fourth join, `joined-language-4`.** It stands on `joined-language-3` and lands after it, with one save of the library and one seed. A part that is not green at that time waits for the next join.
+
+| part | commit | session | state on 2026-12-31, 04:52 |
+| --- | --- | --- | --- |
+| the third join | 7fe46c10e | Giulia compatibility | merged; `main` with its two lands and the last seed still come |
+| `primitive-type` | 9a8d4d742 | Giulia values | merged |
+| `types-as-values-and-questions` | 85ec08cf0 | Giulia operation functions | merged, without the refusal of `Vector{typeof(a)}(undef, count)`, which the third join takes |
+| `versions-name-a-program-that-has-them` (fault 455) | d620c97fe | Giulia CI | merged |
+| `julia-forms` (fault 456, and the elements of `String[part for part in parts]`) | 62ebece8b | Giulia bootstrap | merged; fault 456 was repaired here already with fault 424 |
+| `VersionNumber` | | Giulia compatibility | one more run waits |
+| `zip-values` | | Giulia bootstrap | not green yet |
+| the iterators and `is_preferred` | | Giulia update struct | not green yet |
+| `questions-about-methods` | | Giulia operation functions | not green yet |
+| `read(io, Char)` | | Giulia text and number | not green yet |
