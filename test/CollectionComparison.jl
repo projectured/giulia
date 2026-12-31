@@ -251,7 +251,7 @@ const TYPE_FUNCTIONS = ["nameof", "supertype", "isabstracttype", "isconcretetype
 const ASKED_TYPES = ["Int", "Any", "Number", "String", "Symbol", "Nothing", "Function", "Bool", "UInt8"]
 const JOINED_VALUES = ["1", "\"a b\"", ":c", "'d'", "2.5", "nothing", "(1, \"x\")", "[1, 2]", "Any[:a]", "Int", "1 => 2", "string", "true"]
 const VALUE_USES = ["map(change, items)", "[change(item) for item in items]", "map(item -> open_value(change)(item), items)", "[item |> change for item in items]", "join(map(string ∘ change, items), \" \")",
-                    "(text = IOBuffer(); foreach(item -> print(text, change(item)), items); String(take!(text)))"]
+                    "(writer = IOBuffer(); foreach(item -> print(writer, change(item)), items); String(take!(writer)))"]
 const JOINED_USES = ["change(items...)", "change(\"<\", items..., \">\")", "open_value(change)(items...)", "change(open_value(items)...)", "string(map(change, items)...)"]
 const PRINTED_USES = ["sprint(change, items[1])", "sprint(io -> change(io, items...))", "sprint(io -> change(io, \"<\", open_value(items)..., 1))", "sprint(io -> foreach(item -> change(io, item), items))"]
 

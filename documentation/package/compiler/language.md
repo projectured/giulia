@@ -418,7 +418,56 @@ Any[first_step; steps]               # a list with a written type
 - **The items have the type of `[x, y]`** for an item `x` of `a` and an item `y` of `b`, by the table above. The compiler knows this type for at most four parts whose types it knows. With more parts, only the run knows it.
 - **A tuple, a text and a set are one item.** Write `[items...; b]` for their elements.
 - **When the first part is a `BitVector`** and each item is a `Bool`, the result is a `BitVector`, as in Julia.
-- **Not in the language:** a matrix, as `[1 2; 3 4]`, `[a b]` and `[a;; b]`, and a matrix as a part. An assignment as a part needs its `;`, as `[(a = 1;); b]`.
+- **A matrix as a part** stands above or below the others, as in Julia: `[matrix; other]` for two or three parts, of which each is a matrix or a list. A list is a matrix with one column there, so `[matrix; list]` needs a matrix with one column.
+- **Not in the language:** `[a;; b]`. An assignment as a part needs its `;`, as `[(a = 1;); b]`.
+
+### A matrix in brackets
+
+`[a b; c d]` is a matrix, as in Julia ([decision 364](../../design/architecture-decisions.md#364-a-matrix-in-brackets-and-a-list-with-two-loops-are-calls-of-the-library)). A space divides two values of a row, and a `;` or a new line divides two rows:
+
+```julia
+[1 2; 3 4]                           # a `Matrix{Int}`
+["name" "age"
+ "Alice" 30]                         # a `Matrix{Any}`
+Any[1 2; 3 4]                        # a matrix with a written type
+[column other]                       # two lists are two columns
+[1 -2; 3 - 1 4]                      # a sign directly before a value starts this value: 1, -2, 2 and 4
+```
+
+- **The elements have the type of `[x, y]`** for an element `x` of the first value and an element `y` of the second one, by the table of [an array without a written type](#an-array-without-a-written-type).
+- **A list is a column, and a matrix gives its rows and its columns.** Each other value is one element. The values of a row must have the same count of rows, and the rows the same count of columns. Else the run throws a `DimensionMismatch` with the text of Julia.
+- **When the first value is a `BitVector` or a `BitMatrix`** and each element is a `Bool`, the result is a `BitMatrix`, as in Julia.
+- **`[items... x]` takes the items as values of the row.** A matrix with two rows takes no `...`, because the count of the values in each row must stand in the text.
+- **One row needs no `;` behind it:** write `[1 2]` and not `[1 2;]`.
+- **The methods are in the library,** so a program with this form needs the group `library/matrix.gl`. No program calls or changes them. The store keeps the form that you wrote.
+- **Not in the language:** `[a b;; c d]`, which has three dimensions in Julia.
+
+### A call with a dot
+
+`f.(items)` calls `f` for each element of `items`, and `a .+ b` adds each two elements, as in Julia ([decision 356](../../design/architecture-decisions.md#356-a-call-with-a-dot-is-one-loop-whose-parts-stand-in-the-library)):
+
+```julia
+uppercase.(names)                    # a new list with the result for each name
+round.(offsets; digits = 2)          # a keyword has one value for all elements
+"- " .* lines                        # a text is one value, which stands beside each line
+in.(names, Ref(known_names))         # `Ref` makes a list one value
+sizes .* 2 .+ 1                      # one loop, which makes one list
+```
+
+- **The calls with a dot that stand in each other are one loop,** as in Julia. The program computes each value without a dot one time before the loop. `f.(g.(items))` calls `g` and then `f` for the first element, and so on.
+- **What gives elements:** a list, a range, a tuple, a matrix, a set, and the value in a `Ref`. A number, a character, a text, a symbol, `nothing`, `missing`, a pair, a function and a type are one value for all elements. A dictionary and a tuple with names
+  throw an `ArgumentError`, as in Julia. For an own type, write a method such as `Base.broadcastable(point::Point) = Ref(point)`.
+- **The shapes must fit.** A list with one element gives it for each place, and so does a matrix with one row or one column. Else the call throws a `DimensionMismatch`.
+- **The result** is a new list, a tuple when each value is a tuple or a single value, a matrix when one is a matrix, and one value when no value has elements. When each element is a `Bool`, it is a `BitVector` or a `BitMatrix`. The type of the elements is
+  the one of a [list from a rule](#a-list-from-a-rule).
+- **Ranges stay ranges** for `.+` and `.-` with an `Int`, as `(1:3) .+ 1`, which is `2:4`. Some other operations with a range and a number, as `(1:3) .* 2` and `(1:3) .+ 0.5`, give a range in Julia that the language has not yet. There the run stops with this
+  reason; write `collect(1:3) .* 2`.
+- **`a .+ b` alone on a line is an error,** because nothing uses its value. `f.(items)` can stand there. It makes the list all the same, so a `for` is faster.
+- **`items .= value` writes into a list that exists,** and gives this list. `items[2:3] .= 0` writes two elements of `items`, and `matrix[1:2, :] .= values` a part of a matrix. `items .+= 1` is `items .= items .+ 1`. For a call with a dot behind the `.=`,
+  one loop computes each element and writes it at once, without a new list, as in Julia. A value with one element gives it for each place, and a value with another shape throws a `DimensionMismatch`.
+- **Not in the language:** `@.`, `a .&& b` and `a .|| b`, a chain of comparisons such as `1 .< a .< 3`, `.+` as a value, a `...` or a `do` in a call with a dot, and own methods of `Base.broadcasted` and
+  `Base.BroadcastStyle`.
+- **The methods are in the library,** so a program with this form needs the group `library/dotted.gl`. The store keeps the form that you wrote.
 
 A struct that can not change lies inside the value that holds it. A struct that can change, an array and a text is an address. A value in a
 place of an open type is an address also, and a number there gets a box
@@ -486,8 +535,8 @@ sizes = [sum(matrix[row, :]) for row in axes(matrix, 1)]
 - **`undef` is a value of the library.** `Vector{T}(undef, count)` is a form of the language and needs no library.
 - **A list with two arrays** follows the rule of two vectors: a list with a `Vector{Int}` and a `Matrix{Int}` is a `Vector{Array{Int}}`. For a `Matrix{Int}` and a `Matrix{Float64}`, Julia changes the first one, and the language refuses the list, as it does for two vectors.
 - **A list from a rule over a matrix** is a matrix in Julia, and the language does not have it yet. So `[x + 1 for x in matrix]` is an error, and it ends the run when only the run knows that the values are a matrix. `collect(x + 1 for x in matrix)` of the library gives the matrix.
-  A rule with an `if` or with two loops gives a list, as in Julia.
-- **`Array{Int,3}` is a type,** and no function makes an array with three dimensions yet. The form `[1 2; 3 4]` is not in the language yet.
+  A rule with an `if` or with a second `for` gives a list, as in Julia. [A `,` between two loops](#a-list-from-a-rule) gives a matrix.
+- **`Array{Int,3}` is a type,** and no function makes an array with three dimensions yet.
 
 ### The last index of a value of the program
 
@@ -850,9 +899,13 @@ end
 [string(x) for x in items]                      # a `Vector{String}`
 Any[x for x in items if x !== nothing]          # the written type of the elements
 [(x, y) for x in items for y in 1:x if y != 2]  # the second loop runs for each pass of the first one
+[r * c for r in 1:2, c in 1:3]                  # a matrix with 2 rows and 3 columns
 ```
 
-- **Each loop is a `for`** with each form of values that a `for` takes, and with `(a, b)` for the parts of an element. Behind each one can stand an `if`. A `,` between two loops makes a matrix in Julia, and the language refuses it.
+- **Each loop is a `for`** with each form of values that a `for` takes, and with `(a, b)` for the parts of an element. Behind each one can stand an `if`.
+- **A `,` between the first two loops makes a matrix,** as in Julia ([decision 364](../../design/architecture-decisions.md#364-a-matrix-in-brackets-and-a-list-with-two-loops-are-calls-of-the-library)). The first loop gives the rows, the second one the columns, and the first variable moves fastest.
+  The values of both loops come one time, before the first element, so they do not see the variable of the other loop. With an `if` or with a `for` behind the two loops, the result is a list. It is also a list when a loop over a value finds the count only at its end, as for `eachsplit(text)`.
+  Such a rule needs the group `library/matrix.gl`. Three loops with a `,` and no `if` make an array with three dimensions in Julia, and the language refuses them. Without brackets, as in `sum(r * c for r in 1:2, c in 1:3)`, the language refuses the `,`: write `sum([r * c for r in 1:2, c in 1:3])`.
 - **The variables of the loops are new ones.** A variable around the list with the same name keeps its value. The values of the first loop see the variables around the list, so `[x + 1 for x in x]` reads the outer `x`, and the values of
   each other loop see the variables of the loops before it.
 - **Only the element can change a variable of the list, and only the last one** ([decision 350](../../design/architecture-decisions.md#350-only-the-element-changes-a-variable-of-a-list-and-only-the-last-one)).
@@ -903,7 +956,7 @@ join((string(x) for x in items if x > 1), ", ")
 
 - **It is a call of a method,** as in Julia: `Base.Generator(x -> x * x, items)`, with `Base.Filter(x -> x > 1, items)` around `items` for an `if`, and with `Base.Flatten` for a second `for`. The structs and their functions stand in
   [the library](../library/library.md#the-rules-without-brackets), so a program with such a rule needs the group `library/generator.gl`. `(x for x in items)` calls no function for its elements.
-- **The forms are those of [a list from a rule](#a-list-from-a-rule):** more than one `for`, an `if` behind each one, and `(a, b)` for the parts of an element. The language refuses a `,` between two loops here too, a `return`, a `break` or a `continue` that leaves the rule, and a new
+- **The forms are those of [a list from a rule](#a-list-from-a-rule):** more than one `for`, an `if` behind each one, and `(a, b)` for the parts of an element. The language refuses a `,` between two loops here, a `return`, a `break` or a `continue` that leaves the rule, and a new
   value for a variable of the rule at each place but one: the element can change the last variable.
 - **`f(x) for x in items` stands in parentheses, or as an argument of a call.** `f(a, x for x in items)` has a rule as its second argument, and `f(x for x in items; key = 1)` a keyword behind it. `[a, x for x in items]` is an array
   with two elements, of which the second one is a rule.
@@ -1299,8 +1352,8 @@ Stacktrace:
 ## A number from a text
 
 `parse(T, text)` gives the number in a text, and `tryparse(T, text)` gives the same number, or `nothing` when `parse` throws
-([decision 176](../../design/architecture-decisions.md#176-the-run-process-reads-a-number-from-a-text-as-julia-does)). `T` is a written type: one of the eight types of whole numbers,
-`Float64`, `Float32` or `Bool`. Both read the text as Julia does:
+([decision 176](../../design/architecture-decisions.md#176-the-run-process-reads-a-number-from-a-text-as-julia-does)). `T` is one of the eight types of whole numbers,
+`Float64`, `Float32` or `Bool`, or [a type with a method of its own](#a-number-from-a-text-of-an-open-type). Both read the text as Julia does:
 
 | Text | `parse(Int, text)` |
 | --- | --- |
@@ -1330,6 +1383,30 @@ Stacktrace:
 - **The facts.** Both have no effect, change no value, and give the same result for the same text. `parse` can throw an `ArgumentError`, and for a whole number an `OverflowError`.
   `tryparse` throws nothing, but it makes a value, because its number needs a box beside `nothing`.
 - **Without a `catch`,** the reason of the run is the message of the exception, such as `invalid base 10 digit 'x' in "3x"`.
+
+### A number from a text of an open type
+
+When the compiler does not know the type or does not know that the value is a text, the run selects a method of `Base.parse` or `Base.tryparse`, as in Julia. The library has these methods in the group `library/parse.gl`:
+
+```julia
+read_number(value) = tryparse(UInt64, value)     # a text, or a `MethodError` for another value such as `nothing`
+
+function read_kind(::Type{T}, text) where {T}    # each type that has a method
+    return tryparse(T, text)
+end
+```
+
+- **`parse(Int, 'a')`** with a character gives its digit, so `parse(Int, '7')` is 7. Another character throws an `ArgumentError`. `tryparse` takes no character.
+- **`parse(Int, "ff"; base = 16)`** reads digits with a base from 2 to 62, and so does `tryparse(Int, "ff"; base = 16)`. A text with a base has no `0x`. Another base throws an `ArgumentError`, also in `tryparse`. These calls need the same group.
+- **A program writes the method for its own type:**
+
+  ```julia
+  function Base.parse(::Type{Level}, text::AbstractString)::Level
+      return Level(parse(Int, text))
+  end
+  ```
+
+  `parse(Level, "3")` then calls it. A call with known types that no method takes is an error before the run.
 
 ## The own methods of an operation
 
@@ -1862,9 +1939,11 @@ wrap(Box, 1)                                        # Box{Int64}(1)
 - **The constructors and the exceptions are those of the call by the name:** an own constructor, the default one with its change of a value into the type of the field, the `MethodError` and the `InexactError`.
 - **A type is no `Function`.** An argument `action::Function` refuses it, as in Julia, and an argument without a type takes it.
 - **`kind{V}` is a type whose parts only the run knows.** Before the braces stands a variable, a type parameter or a type of the program. In them stand types, variables and other expressions, such as `typeof(value)`. It is a value, so
-  `kind{V}(value)`, `value isa kind{V}` and `type = kind{V}` work. The type before the braces needs all its types there.
+  `kind{V}(value)`, `value isa kind{V}` and `type = kind{V}` work. The braces can leave out the last types, as in `Grid{typeof(value)}(value)` for a `Grid{T,C}`, but not when the limit of a type that they leave out names one of
+  those in them, as in `struct Row{S,T<:Vector{S}}`.
 - **Not in the language yet:** the call of an array type, of a union and of a tuple type, such as `type(undef, 3)` with `type = Vector{Int}`; `Tuple`, `Union`, `NamedTuple` and `Val` in the variable `kind` of `kind{V}`;
-  a list `values...` with more than 12 values in the call of a type or a function that only the run knows; and each constructor that the call by the
+  a list `values...` with more than 12 values in the call of a type or a function that only the run knows; a constructor of `kind{V}` with a keyword or
+  with an argument such as `rest...`, when no text of the program names this type; and each constructor that the call by the
   name does not have, such as `Bool(2)`. The run stops there with a message.
 
 ## A struct that is a function
@@ -3347,7 +3426,7 @@ end
 | ``a `requires` keeps `no_outside_effect` of `condition`, and `println` has an effect outside of the program`` | a print in a condition |
 | `` `print` gives no value, and another path or the type of the result needs one`` | `return print(…)` in a function that gives a value |
 | `` `IOBuffer` takes a text or an array of bytes and no keyword `` | a keyword or two values in `IOBuffer(…)` |
-| `` `parse` needs a type of numbers first, such as `parse(Int, x)` `` | another type, such as `Char`, a variable or a value as the first value of `parse` or `tryparse` |
+| `` `parse` needs a type of numbers first, such as `parse(Int, x)` `` | another type, such as `Char`, a variable or a value as the first value of `parse` or `tryparse` in a program without the group `library/parse.gl` |
 | ``a character has the form `'a'`, with one letter, with one of …`` | another form of character, such as `''`, `'ab'`, `'\0'` or `'\ud800'` |
 | ``write an index as `values[index]`, …`` | another form of index, such as `values[1:2]` and `values[begin]` |
 | ``a value in the braces of a new array is not in the language yet; write a function such as …`` | `Vector{typeof(a)}(undef, count)`, and `Vector{type}(undef, count)` with a variable `type` |
@@ -3613,7 +3692,15 @@ end
 | ``no part of the tuple has the name depth, its names are width,height`` | the reason of a run that ended at `options.depth` or at `getfield(size, name)` |
 | ``a part with the type Tuple{Int,Any} in the type of a tuple with names is not in the language yet; …`` | `@NamedTuple{pair::Tuple{Int,Any}}`, `@NamedTuple{size::NamedTuple}` |
 | ``an array without a written type, such as `Any[...]`, for values of the types Pair{Int,String} and Pair{Int,Int} is not in the language yet`` | a message of the run: `[x for x in items]` with these two elements; `Any[x for x in items]` has the type |
-| ``a `,` between two loops of a list makes a matrix, …`` | `[x + y for x in items, y in others]` |
+| ``a `,` between three loops of a list makes an array with three dimensions, …`` | `[f(x, y, z) for x in a, y in b, z in c]` |
+| ``a `,` between two loops needs a list in brackets, …`` | `sum(x + y for x in items, y in others)` |
+| ``a `,` between two loops of a list can stand only behind the first `for`; …`` | `[z for x in a for y in b, z in c]` |
+| ``the values behind a `,` come before the first element, …`` | `[y for x in lists, y in x]` |
+| ``the values behind a `,` give a variable a value; …`` | `[x for x in a, y in (b = c;)]` |
+| ``two loops with a `,` between them have the same variable; …`` | `[x for x in a, x in b]` |
+| ``a matrix with one row needs no `;` behind the row`` | `[1 2;]` |
+| ``` `...` can stand in `[a b]` only when the matrix has one row; …``` | `[items... 1; 2 3]` |
+| ``` `end` is a place only in an index, as in `items[end]` ``` | `Int[1; end]`, `items[1 end]` |
 | `` `...` can not stand behind the element of a list from a rule; …`` | `[x... for x in lists]` |
 | ``a space must stand before the `for` of a list from a rule`` | `[1for x in items]` |
 | ``no value can stand behind a list from a rule; …`` | `f(x for x in items if x > 1, y)` |
@@ -3897,9 +3984,7 @@ Each of them has a plan:
   [code for a macro](#macros).
 - `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, and a comment in `$(…)` are refused, and
   Julia reads them. A program writes `"$(a)é"`.
-- A program can write no method of `string`, `repr`, `println`, `parse` or `tryparse`. In Julia, a method of `print` is the way to all of them.
-- `parse` and `tryparse` take no `base`, and their type is written, not a variable. They take no text that can be `nothing`, such as `found[1]` of a match: write `parse(Int, String(found[1]))`. In Julia, `parse(Int, found[1])` throws a
-  `MethodError` when the group has no match.
+- A program can write no method of `string`, `repr` or `println`. In Julia, a method of `print` is the way to all of them.
 - `x = println(a)` is refused, where Julia gives `nothing`.
 - `print(a, b)` and `println(a, b)` without an output write all texts in one piece. So when an own `show` throws, nothing of the call goes out, and when it prints a line itself, this line comes before the
   whole text. Julia writes one value after the other. A `print(io, a, b)` does this too.

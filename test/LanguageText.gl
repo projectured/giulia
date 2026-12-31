@@ -630,7 +630,7 @@ function make_pieces()::Vector{String}
         "x -> begin f(x) end", "x -> begin\n y = x\n return y\nend", "::Int -> 1", "x::Int -> x",
         "(x)::Int -> x", "((x)) -> x", "((x, y)) -> x", "(x,) -> x", "(x; y) -> x", "(; y) -> x",
         "(x = 1) -> x", "(x...) -> x", "x -> y = 1", "x -> y::Int = 1", "x -> (y::Int = 1)", "x -> x.y += 1", "x -> y = z = 1", "x -> y -> x", "x -> x, y", "x -> (x; y)",
-        "x ->\n x", "(x)\n-> x", "x -> return", "x -> return x", "x -> x || return 1",
+        "x ->\n x", "(x)\n-> x", "x -> return", "x -> return x", "x -> return print(x)", "x -> return x && show(x)", "x -> x || return 1",
         "x -> push!(x, 1)", "x -> x && push!(x, 1)", "x -> if x return 1 end",
         "x -> for y in x f(y) end", "x -> while x end", "x -> try f(x) catch end", "-x -> x",
         "!x -> x", "x.y -> x", "f(x) -> x", "x + y -> y", "x -> x + 1", "(x -> x)(1)", "(x -> x).y",

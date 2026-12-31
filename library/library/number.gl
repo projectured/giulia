@@ -4,6 +4,8 @@
 const LIBM₂₁ = "libm.so.6"
 const LIBM_fmod_is_pure₂₂ = true
 
+function max₂₃ end
+
 function max₂₃(a::Int, b::Int)
     if a < b
         return b
@@ -30,6 +32,8 @@ end
 function max₂₃(a::Float64, b::Float64, c::Float64)
     return max(max(a, b), c)
 end
+
+function min₂₄ end
 
 function min₂₄(a::Int, b::Int)
     if b < a

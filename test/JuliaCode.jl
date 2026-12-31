@@ -89,6 +89,15 @@ function change_code(value::Expr)
         return Expr(head === :macro ? :macro : :function, change_signature(JuliaReader.remove_argument_marks(args[1])), change_code(args[2]))
     elseif head === :enclosed
         return change_code(only(args))
+    elseif head in (:vcat, :typed_vcat) && !any(part -> Meta.isexpr(part, :row), args)
+        # `[a; b]` is the short form of `vcat(a, b)`.
+        return change_code(Expr(:call, head, args...))
+    elseif head === :dotted && Meta.isexpr(only(args), :call, 3) && only(args).args[1] === :(=)
+        return Expr(:.=, map(change_code, only(args).args[2:3])...)
+    elseif head === :dotted
+        # An operator with a dot is a call, and a function with a dot is a `.` with a tuple.
+        called, values... = change_code(only(args)).args
+        return called isa Symbol && Base.isoperator(called) ? Expr(:call, Symbol(:., called), values...) : Expr(:., called, Expr(:tuple, values...))
     elseif head in (:if, :elseif) && Meta.isexpr(args[2], :block)
         condition = head === :elseif && Meta.isexpr(args[1], :block) ? last(args[1].args) : args[1]
         others = length(args) == 2 ? Expr(:block) : Meta.isexpr(args[3], :elseif) ? Expr(:block, change_code(args[3])) : change_code(args[3])

@@ -207,6 +207,7 @@ static int64_t fill_braces(char **table, int64_t family, const Array *values) {
     const BracesPart *braces = find_braces_part(description);
     bool is_array = braces && braces->family == FAMILY_VECTOR && part->kind != VALUE_ARRAY;
     int64_t forms_slot = 0, count = 1;
+    const int64_t *partial_calls = NULL;
     const int64_t *calls = find_kept_block(table, description->constructors);
     if (!is_array && calls) {
         forms_slot = calls[2 + 2 * calls[0]];
@@ -215,13 +216,24 @@ static int64_t fill_braces(char **table, int64_t family, const Array *values) {
         if (!forms) fail("a type in braces does not have the block of the type before them");
         // The kind and the slot of the calls, and then the list of the calls of a value with the slot of the questions about them.
         count = forms[4 + 2 * forms[2]];
+        partial_calls = forms + 5 + 2 * forms[2];
     } else if (!is_array) {
         stop_field(table, "types in the braces of %s, when only the run knows this name, are not in the language yet", name_type(table, family));
     }
     if (values->count > count) stop_field(table, "too many parameters for type `%s`: expected %" PRId64 ", got %" PRId64, name_type(table, family), count, values->count);
-    if (values->count < count) stop_field(table, "%s with fewer types in its braces than it takes, when only the run knows them, is not in the language yet", name_type(table, family));
+    if (values->count == 0) return (int64_t)description;
+    if (values->count < count && partial_calls[values->count - 1] < 0)
+        stop_field(table, "%s with fewer types in its braces than it takes is not in the language yet when a limit names one of them and only the run knows them", name_type(table, family));
     FormTypes parts = {0};
-    for (int64_t index = 0; index < count; index++) add_form_type(&parts, false, read_braces_value(table, ((const char *const *)values->elements)[index]));
+    for (int64_t index = 0; index < values->count; index++) add_form_type(&parts, false, read_braces_value(table, ((const char *const *)values->elements)[index]));
+    // `Grid{Int}` for a `Grid{T,C}` is the type `Grid{Int,<:Limit}`, whose name leaves out the limit. No limit behind the given types names one of them, and it can name an open one.
+    if (values->count < count) {
+        const int64_t *form = partial_calls + count - 1;
+        for (int64_t index = 0; index < count; index++) {
+            if (index < values->count) form = skip_made_form(form);
+            else add_form_type(&parts, true, read_type_form(table, &form, parts.items).type);
+        }
+    }
     if (is_array && is_part_value(parts.items[0].type)) stop_value_as_type(table, parts.items[0].type);
     int64_t type = find_braces_type(table, is_array ? FAMILY_VECTOR : family, forms_slot, &parts, false).type;
     if (ready_count < made_count) complete_new_types(table);

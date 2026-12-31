@@ -592,7 +592,7 @@ end
 
 # The name of a function in the definition of a method: `Base.length` and `Base.:(==)` for a function of the language, as in Julia.
 function get_method_name(names::TextTable, name::Int)
-    if !has_base_methods(name) || name == NAME_DECLARE || name == NAME_MAINTAINS || name == NAME_PRECOMPILE || is_rule_name(name)
+    if !has_base_methods(name) || name == NAME_DECLARE || name == NAME_MAINTAINS || name == NAME_PRECOMPILE || is_rule_name(name) || is_form_name(name) && name != NAME_JOIN_LISTS && name != NAME_JOIN_TYPED_LISTS
         return get_printed_name(names, name)
     elseif name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_IN
         return combine_texts(["Base.:(", get_text(names, name), ")"])
@@ -600,7 +600,7 @@ function get_method_name(names::TextTable, name::Int)
     return combine_texts(["Base.", get_text(names, name)])
 end
 
-const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `eachindex`, `getproperty`, `setproperty!`, `hasproperty`, `propertynames`, `isless`, `isequal`, `hash`, `iterate`, `lastindex`, `convert`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `vcat`, `wait`, `fetch`, `notify`, `write`, `show`, `print`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol`, `String`, `Array` and `Matrix`"
+const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `eachindex`, `getproperty`, `setproperty!`, `hasproperty`, `propertynames`, `isless`, `isequal`, `hash`, `iterate`, `lastindex`, `convert`, `parse`, `tryparse`, `broadcastable`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `vcat`, `wait`, `fetch`, `notify`, `write`, `show`, `print`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol`, `String`, `Array` and `Matrix`"
 
 # A condition names a struct of the program. Only the checker knows whether the name is one.
 function check_maintained_type!(reading::Reading, node::Node)
@@ -1081,10 +1081,26 @@ function takes_methods(name::Int)
            name == NAME_WRITE || name == NAME_IO_BUFFER || is_array_name(name) || name == NAME_EACHINDEX || name == NAME_ENUMERATE || name == NAME_ZIP || is_literal_function(name) || name == NAME_WHICH || is_rule_name(name) || is_shown_name(name) || is_property_name(name) || lists_properties(name)
 end
 
-# Whether a name is a function that a form of the text calls and whose methods the library has: `vcat` and `typed_vcat` for `[a; b]` and `T[a; b]`. For a check and for the machine code, it is a
-# function as each one of a program. In a store, it has no number in its name, because the form has no place for a number.
+# Whether a name is a function that a form of the text calls and whose methods the library has: `vcat` and `typed_vcat` for `[a; b]` and `T[a; b]`, and the functions of a matrix from values, as
+# `[a b; c d]` and `[f(r, c) for r in rows, c in columns]`, `parse` and `tryparse` of a type or of a value that the compiler does not know, and the functions of a call with a dot, as `f.(items)`. For a
+# check and for the machine code, it is a function as each one of a program. In a store, it has no number in its name, because the form has no place for a number.
 function is_form_name(name::Int)
-    return name == NAME_JOIN_LISTS || name == NAME_JOIN_TYPED_LISTS
+    return name >= NAME_JOIN_LISTS && name <= NAME_STORED_SHAPE
+end
+
+# Whether a name is a function of the library that a call with a dot or an assignment with a dot calls. The library calls it by its name too.
+function is_dotted_form_name(name::Int)
+    return name >= NAME_BROADCASTABLE && name <= NAME_STORED_SHAPE
+end
+
+# Whether a name is `Base.parse` or `Base.tryparse`, whose methods a call of `parse` or `tryparse` selects.
+function is_open_parse_name(name::Int)
+    return name == NAME_OPEN_PARSE || name == NAME_OPEN_TRYPARSE
+end
+
+# Whether only a form of the text can call the function: the text of its name starts with `Base._`.
+function is_matrix_form_name(name::Int)
+    return name >= NAME_FIND_RULE_SHAPE && name <= NAME_JOIN_TYPED_ROWS
 end
 
 # Whether the methods of a function have a `Base.` before the name, which is then the same in each program: a function of the language that takes methods, or the function of a form.
@@ -1507,6 +1523,11 @@ end
 
 # The type of the function that a node names, for `typeof(increase)`. Only the checker knows whether the name is one of a function. `typeof(÷)` is the type of `div`.
 function read_function_type!(reading::Reading, node::Node)
+    if has_braces(reading.names, node.name)
+        # The parser reads `NTuple{4,Int}` as the name of a type, which is no function.
+        add_code_error!(reading, node, get_form_message(reading, node, TYPES_ARE))
+        return 0
+    end
     check_used_name!(reading, node.name, node.line)
     check_condition_name!(reading, node.name, node.line)
     if has_number(reading.type_parameters, node.name)
@@ -1935,6 +1956,8 @@ function check_no_closure!(reader::PathReader, statement::Node)
         add_code_error!(reader.reading, statement, "a condition and a `declares` hold no closure; write a function, and call it there")
     elseif has_node_kind(statement, NODE_LIST_RULE)
         add_code_error!(reader.reading, statement, "a condition and a `declares` hold no list from a rule; write a function, and call it there")
+    elseif has_node_kind(statement, NODE_DOTTED_CALL)
+        add_code_error!(reader.reading, statement, "a condition and a `declares` hold no call with a dot; write a function, and call it there")
     elseif has_node_kind(statement, NODE_BLOCK)
         add_code_error!(reader.reading, statement, "a condition and a `declares` hold no block and no `?`; write a function, and call it there")
     end
@@ -2197,12 +2220,14 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
     elseif node.kind == NODE_VALUE_CALL
         check_value_call!(reader, node, assigned)
         drop_made_tuple!(reader.reading, node)
-    elseif is_semicolon_list(reader.reading.text, node) && !reader.reading.is_in_code
-        # As `[a, b]`, `[a; b]` is only a value.
+    elseif !reader.reading.is_in_code && (is_joined_text(reader.reading.text, node) || is_dotted_value(node))
+        # As `[a, b]` and `a + b`, `[a; b]` and `a .+ b` are only values.
         add_code_error!(reader.reading, node, UNUSED_VALUE)
     elseif node.kind == NODE_LIST_CALL
         check_list_call!(reader, node, assigned)
         return !is_throw(node)
+    elseif node.kind == NODE_DOTTED_CALL
+        check_dotted_call!(reader, node, assigned)
     elseif node.kind == NODE_C_CALL || node.kind == NODE_MACRO_CALL || node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY && !is_untyped_list(reader.reading.text, node)
         # Only the checker knows whether an index calls a method of the program, and refuses each other one.
         check_expression!(reader, node, assigned)
@@ -2922,6 +2947,8 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         check_value_call!(reader, node, assigned)
     elseif node.kind == NODE_LIST_CALL
         check_list_call!(reader, node, assigned)
+    elseif node.kind == NODE_DOTTED_CALL
+        check_dotted_call!(reader, node, assigned)
     elseif node.kind == NODE_CLOSURE && node.name != 0
         add_code_error!(reader.reading, node, "a function with a name is a statement; write it in lines of its own, or write it without its name")
     elseif node.kind == NODE_CLOSURE
@@ -2957,6 +2984,23 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
     end
 end
 
+# A call with a dot, such as `f.(items)` or `a .+ b`. A function without a value gives `nothing` for each element, so its call is right here.
+function check_dotted_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    call = node.children[1]
+    if is_dotted_assignment(node)
+        check_expression!(reader, call.children[1], assigned)
+        check_expression!(reader, call.children[2], assigned)
+        return
+    elseif call.kind == NODE_VALUE_CALL
+        check_value_call!(reader, call, assigned)
+    else
+        check_call!(reader, call, assigned)
+    end
+    if !reader.reading.is_in_code && (call.kind != NODE_CALL && call.kind != NODE_VALUE_CALL && call.kind != NODE_SPLAT_TUPLE || call.kind == NODE_CALL && (calls_first_value(call.name) || call.name == NAME_HASMETHOD))
+        add_code_error!(reader.reading, node, DOTTED_CALL_FORM)
+    end
+end
+
 # The keywords of a call: `size = 14` and `; size = 14` are the keyword `size` with the value 14, and `; size` has the value `size`. They
 # come after the other values, and only a method of the program, a `schedule` and a `notify` take them.
 function read_call_keywords!(reading::Reading, node::Node)
@@ -2979,7 +3023,7 @@ function read_call_keywords!(reading::Reading, node::Node)
                 add_code_error!(reading, child, "write a keyword of a call as `name = value`")
             elseif is_list_of_names(child) && is_language_name(node.name)
                 add_code_error!(reading, child, combine_texts(["the call of `", get_text(reading.names, node.name), "` with keywords from a value is not in the language yet; write each keyword"]))
-            elseif takes_no_keyword(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_RUN_IN_ARENA && node.name != NAME_REPR && node.name != NAME_STRING_CALL || is_name_of_new(reading.names, node.name)
+            elseif takes_no_keyword(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_RUN_IN_ARENA && node.name != NAME_REPR && node.name != NAME_STRING_CALL && !is_parse_name(node.name) || is_name_of_new(reading.names, node.name)
                 add_code_error!(reading, child, combine_texts(["`", get_text(reading.names, node.name), "` takes no keyword"]))
             end
             for other in 1:(index - 1)
@@ -2997,7 +3041,8 @@ function read_call_keywords!(reading::Reading, node::Node)
     end
 end
 
-# Whether a function belongs to the language and no own method of it can have a keyword. `schedule`, `repr` and `string` have keywords of the language, which only a call by the name takes.
+# Whether a function belongs to the language and no own method of it can have a keyword. `schedule`, `repr`, `string`, `parse` and `tryparse` have keywords of the language, which only a call by the name
+# takes.
 function takes_no_keyword(name::Int)
     return is_language_name(name) && (!takes_methods(name) || name >= FIRST_SIGN || is_shown_name(name) || is_property_name(name) || lists_properties(name))
 end
@@ -3435,7 +3480,7 @@ end
 
 # Whether a node in a body is the type of a function, as `typeof(increase)` without a variable `increase`.
 function is_function_type_node(reader::PathReader, node::Node)
-    return is_type_of_name(node) && find_variable(reader, node.children[1].name) == 0
+    return is_type_of_name(node) && !has_braces(reader.reading.names, node.children[1].name) && find_variable(reader, node.children[1].name) == 0
 end
 
 # Check `new{typeof(a), T}(a, b)`. The types in the braces stay parts of the tree, because `typeof(a)` names a variable.
@@ -3588,6 +3633,10 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
         end
         if !is_known
             add_code_error!(reader.reading, node, "`string` takes only the keywords `base` and `pad` with one value, as in `string(number; base = 16, pad = 2)`")
+        end
+    elseif is_parse_name(node.name) && length(node.children) > 0 && node.children[length(node.children)].kind == NODE_KEYWORD
+        if length(node.children) != 3 || get_text(reader.reading.names, node.children[3].name) != "base"
+            add_code_error!(reader.reading, node, combine_texts(["`", name, "` takes only the keyword `base`, as in `", name, "(Int, text; base = 16)`"]))
         end
     elseif takes_methods(node.name) && node.name != NAME_PRINT && !is_property_name(node.name) && !lists_properties(node.name)
         # A method of the program can take other values, so the checker counts them. It knows their types. `Vector()` is an empty array.

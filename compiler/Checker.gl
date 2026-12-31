@@ -719,6 +719,9 @@ function check_tree(program::Program, slot::Int, tree::Node, is_request::Bool, h
         count = change_request_value!(program.names, tree.children[3])
     end
     can_have_steps = change_block_values!(program.names, tree, count) > 0 || is_closure_slot(program.names, slot)
+    if change_dotted_calls!(program, tree, is_request)
+        can_have_steps = true
+    end
     checker = make_checker(program, slot, tree, is_request, has_unknown_types, Int[])
     checker.can_have_steps = can_have_steps
     if !is_request && is_general_code(program.names, slot)
@@ -3219,7 +3222,7 @@ end
 
 function describe_value(checker::FunctionChecker, node::Node)::String
     if node.kind == NODE_NAME && is_hidden_name(checker.program.names, node.name)
-        return "this part"
+        return "this value"
     elseif node.kind == NODE_NAME || node.kind == NODE_CONSTANT_READ
         return get_text(checker.program.names, node.name)
     elseif node.kind == NODE_INVOKE
@@ -5925,18 +5928,26 @@ function find_number_type_argument!(checker::FunctionChecker, value::Node, user:
 end
 
 # `parse(T, text)` gives a number of the type `T` or a `Bool`, and `tryparse(T, text)` such a number or `nothing`. The run process writes the number into the room for
-# the parts of a text.
+# the parts of a text. Another type, a type or a text that the compiler does not know, and a `base` need a method of `Base.parse` or `Base.tryparse`.
 function find_parsed_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
-    user = get_text(names, node.name)
     first = node.children[1]
+    text_type = find_value_type!(checker, node.children[2])
     type = NAME_BOOL
-    if first.kind == NODE_NAME && first.name == NAME_BOOL
+    has_base = length(node.children) == 3
+    if first.kind == NODE_NAME && names_unknown_type(names, first.name) && !is_run_type(checker, first.name)
+        # A type parameter such as `T` in the own check of a method. Each exact code has the type.
+        first.type = NAME_DATA_TYPE
+        return 0
+    elseif has_base || needs_parse_method(checker.program, first, text_type) && length(ask_methods(checker.program, get_open_parse_name(node.name))) > 0
+        node.name = get_open_parse_name(node.name)
+        return find_call_type!(checker, node)
+    elseif first.kind == NODE_NAME && first.name == NAME_BOOL
         first.type = NAME_DATA_TYPE
     else
-        type = find_number_type_argument!(checker, first, user, true)
+        type = find_number_type_argument!(checker, first, get_text(names, node.name), true)
     end
-    check_parsed_text!(checker, node, user)
+    check_parsed_text!(checker, node, text_type)
     if checker.text_size == 0
         checker.text_size = 1
     end
@@ -5946,12 +5957,17 @@ function find_parsed_type!(checker::FunctionChecker, node::Node)
     return type
 end
 
+# Whether only a method of the library or of the program can take the values of a `parse`: the type is no type of numbers in the text and no `Bool`, or the value can be another one than a text.
+# `type` is the type of the value, or 0 when a type parameter gives it.
+function needs_parse_method(program::Program, first::Node, type::Int)
+    return type == 0 || first.kind != NODE_NAME || !is_number_type(first.name) && first.name != NAME_BOOL || !is_subtype(program, type, NAME_ABSTRACT_STRING)
+end
+
 # The run process reads the bytes of a `String`. Another text, such as a `SubString{String}`, becomes one in a call of `String` around the value.
-function check_parsed_text!(checker::FunctionChecker, node::Node, user::String)
+function check_parsed_text!(checker::FunctionChecker, node::Node, type::Int)
     value = node.children[2]
-    type = find_value_type!(checker, value)
     if type == 0 || type == NAME_STRING || !is_subtype(checker.program, type, NAME_ABSTRACT_STRING)
-        check_found_type!(checker, value, type, NAME_STRING, user)
+        check_found_type!(checker, value, type, NAME_STRING, get_text(checker.program.names, node.name))
         return
     end
     text = make_inner_node(value, NODE_CALL, NAME_STRING, [value])

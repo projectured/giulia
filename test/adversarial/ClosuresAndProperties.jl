@@ -436,4 +436,34 @@ end
     end
 end
 
+# ReturnOfPrintInClosure
+#
+# The only line of a closure or of an inner function is a `return` with a call that gives no value. The store keeps this `return`, because `x -> print(io, x)` is a closure without it.
+
+const RETURN_FORMS = ["return x -> (BODY)", "return x -> begin\n        BODY\n    end", "return function (x)\n        BODY\n    end", "function act(x)\n        BODY\n    end\n    return act",
+                      "return keep_action() do x\n        BODY\n    end"]
+
+@testset "a closure whose only line returns the call of a function without a value" begin
+    with_case("ReturnOfPrintInClosure") do send, _
+        parts = [replace("""
+            function make_action_$index(io::IOBuffer)
+                FORM
+            end
+
+            function test_action_$index()
+                io = IOBuffer()
+                action = make_action_$index(io)
+                action(3)
+                return String(Base.take!(io)) == RESULT
+            end
+
+            """, "FORM" => replace(form, "BODY" => body), "RESULT" => repr(result))
+                 for (index, (form, (body, result))) in enumerate(Iterators.product(RETURN_FORMS, ("return print(io, x)" => "3", "return println(io, x)" => "3\n", "return show(io, x)" => "3", "print(io, x)" => "3")))]
+        code, answer = send("set", "main", "--all"; input = "function keep_action(action)\n    return action\nend\n\n" * join(parts))
+        @test (code, contains(answer, "a fault in Giulia"), contains(answer, "\"errors\": []")) == (0, false, true)
+        _, answer = send("test", "main", "--all")
+        @test contains(answer, "\"passed\": $(length(parts))")
+    end
+end
+
 close_case_server()

@@ -46,6 +46,7 @@ typedef struct {
     int64_t constructors;               // the slot of the block with the calls of the type itself, or 0
     const int64_t *calls;               // the list of the calls of a value in this block, or NULL
     const int64_t *limits;              // the forms of the limits of the type parameters in this block, or NULL
+    const int64_t *partial_calls;       // the slot of the block with the calls of `Box{A}`, of `Box{A,B}` and so on in this block, for a type with more types in its braces, or NULL
     const JuliaPart *names;             // the part for Julia of a tuple type with the same names, or NULL
     bool has_open_part;                 // of a tuple with names, as `has_parts_limit` says
     bool is_open_tuple;                 // whether it is a type such as `Tuple{Int,Vararg{String}}`: the types of its parts are in `above`, and the last one repeats
@@ -463,8 +464,8 @@ static FormType find_braces_type(char **table, int64_t family, int64_t forms_slo
     int64_t kind = *word++, constructors = *word++;
     const int64_t *calls = word;
     word += 2 + 2 * calls[0];           // the slot of the questions about the calls stands behind them
-    // The limits stand behind the number of the type parameters.
-    MadeType made = {.kind = leaves_open ? VALUE_OPEN : kind, .family = family, .forms_slot = forms_slot, .constructors = constructors, .calls = calls, .limits = word + 1, .parts = *parts};
+    // Behind the number of the type parameters stand the slots of the calls of each type that gives only its first types, and then the limits.
+    MadeType made = {.kind = leaves_open ? VALUE_OPEN : kind, .family = family, .forms_slot = forms_slot, .constructors = constructors, .calls = calls, .limits = word + word[0], .partial_calls = word + 1, .parts = *parts};
     if (leaves_open && kind != VALUE_OPEN) made.open_struct = kind == VALUE_STRUCT ? OPEN_STRUCT : kind == VALUE_PRIMITIVE ? OPEN_PRIMITIVE : OPEN_MUTABLE_STRUCT;
     int64_t type = find_or_add_type(table, &made, &is_new);
     if (!is_new) return (FormType){is_open, type};
@@ -477,7 +478,7 @@ static FormType find_braces_type(char **table, int64_t family, int64_t forms_slo
 // Reads the types above a type with braces and the types of its fields from the block of its name.
 static void read_type_parts(char **table, MadeType *made, int64_t type) {
     const int64_t *word = made->limits;
-    for (int64_t index = 0; index < made->limits[-1]; index++) word = skip_made_form(word);
+    for (int64_t index = 0; index < made->parts.count; index++) word = skip_made_form(word);
     for (int64_t count = *word++; count > 0; count--) {
         FormType above = read_type_form(table, &word, made->parts.items);
         // The type `AbstractBox` with each part open is the name alone, which stands behind it in the list.
@@ -867,6 +868,26 @@ static void check_name_room(char **table, const FormTypes *parts) {
     stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
 }
 
+// How many types the braces of a type have before the type parameters at the end that are open for each type of their limit. `Pair{T}` and `Pair{T,<:Item}` are one type in the run when `Item` is
+// the limit in the definition.
+static int64_t count_given_parts(char **table, const MadeType *type) {
+    const FormType *parts = type->parts.items;
+    int64_t count = type->parts.count;
+    if (type->kind != VALUE_OPEN) return count;
+    const BracesPart *limits = type->family > FAMILY_VECTOR ? find_braces_part((const TypeDescription *)table[type->family]) : NULL;
+    while (count > 0 && parts[count - 1].is_open && (is_any_type(table, parts[count - 1].type) || (limits && limits->parts[count - 1].type == parts[count - 1].type))) count--;
+    return count;
+}
+
+// The slot of the block with the calls of a made type itself, or 0. A type that leaves a part open has one when it gives only its first types, such as `Grid{Int}` for a `Grid{T,C}`.
+static int64_t find_constructors(char **table, const MadeType *type) {
+    if (type->kind != VALUE_OPEN) return type->constructors;
+    int64_t given = type->partial_calls ? count_given_parts(table, type) : 0;
+    bool is_partial = given > 0 && given < type->parts.count;
+    for (int64_t index = 0; is_partial && index < given; index++) is_partial = !type->parts.items[index].is_open;
+    return is_partial && type->partial_calls[given - 1] > 0 ? type->partial_calls[given - 1] : 0;
+}
+
 // The name that `get_julia_type_name` of the compiler gives a type.
 static Text *write_made_name(char **table, const MadeType *type) {
     check_type_stack(table);
@@ -884,12 +905,9 @@ static Text *write_made_name(char **table, const MadeType *type) {
     } else if (is_tuple || type->is_open_tuple) {
         append_tuple_name(&bytes, names, parts, type->is_open_tuple);
     } else {
-        // As in the compiler, the type parameters at the end that are open for each type are not written, and `Box` alone has none. `Pair{T}` and `Pair{T,<:Item}` are one type in the run
-        // when `Item` is the limit in the definition. It has the name of the first one, because only that one is a value.
-        int64_t count = parts->count;
-        const BracesPart *limits = type->family > FAMILY_VECTOR ? find_braces_part((const TypeDescription *)table[type->family]) : NULL;
-        while (type->kind == VALUE_OPEN && !has_members && count > 0 && parts->items[count - 1].is_open &&
-               (has_text(names[parts->items[count - 1].type], "Any") || (limits && limits->parts[count - 1].type == parts->items[count - 1].type))) count--;
+        // As in the compiler, the type parameters at the end that are open for each type are not written, and `Box` alone has none. `Pair{T}` has this name and not that of `Pair{T,<:Item}`, because
+        // only the first one is a value.
+        int64_t count = has_members || type->kind != VALUE_OPEN ? parts->count : count_given_parts(table, type);
         const char *family = has_members ? "Union" : "Vector";
         bool is_array = is_array_family_number(table, type->family);
         if (type->family == FAMILY_ABSTRACT_ARRAY || is_array) {
@@ -961,8 +979,7 @@ static void write_description_words(char **table, int64_t number, const MadeType
         size = (size + alignment - 1) / alignment * alignment;
         if (type->kind == VALUE_MUTABLE_STRUCT) parts.count = 0;
     }
-    // A type that leaves a part open has no constructor of its own.
-    add_word(words, kind | (type->kind == VALUE_OPEN ? 0 : type->constructors << 32));
+    add_word(words, kind | find_constructors(table, type) << 32);
     add_word(words, size);
     add_word(words, 0);
     add_word(words, places.count);

@@ -2262,11 +2262,15 @@ void write_task_failure(char **table, const Task *task) {
     free(text);
 }
 
-// The entry of a value for a count of values or for a `CallMark`, or NULL.
+// The entry of a value for a count of values or for a `CallMark`, or NULL. A mark with the slot 0 is a constructor of a type that only the run makes, which the language can not call yet.
 static char *find_marked_entry(char **table, const char *called, int64_t count) {
     const int64_t *calls = find_call_list(table, called);
-    for (int64_t index = 0; calls && index < calls[0]; index++)
-        if (calls[1 + 2 * index] == count) return table[calls[2 + 2 * index]];
+    for (int64_t index = 0; calls && index < calls[0]; index++) {
+        if (calls[1 + 2 * index] != count) continue;
+        if (calls[2 + 2 * index]) return table[calls[2 + 2 * index]];
+        snprintf(fault_text, sizeof fault_text, "a call of a type that only the run knows is not in the language yet when its constructor takes %s", count == CALL_WITH_NAMES ? "a keyword" : "any number of values");
+        stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+    }
     return NULL;
 }
 
@@ -6408,6 +6412,19 @@ static int64_t read_free_memory(void) {
         if (rest < free) free = rest > 0 ? rest : 0;
     }
     return free;
+}
+
+// How many processes the system ended in the control group of this process because its memory was full, or because that of a group above it was. A process
+// that such an end hits gets no word of it, so another process of the group compares two counts. 0 when the system does not say it.
+int64_t count_memory_kills(void) {
+    char text[4096], groups[4200], path[4300];
+    read_system_file("/proc/self/cgroup", groups, sizeof groups);
+    const char *group = strstr(groups, "0::/");
+    if (group == NULL) return 0;
+    group += strlen("0::");
+    snprintf(path, sizeof path, "/sys/fs/cgroup%.*s/memory.events", (int)strcspn(group, "\n"), group);
+    read_system_file(path, text, sizeof text);
+    return find_count(text, "\noom_kill ");
 }
 
 static bool has_delay_reserve(void) { return memory.is_delayed && memory.read_free_memory() >= memory.delay_reserve; }

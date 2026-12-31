@@ -64,6 +64,11 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
         @test JuliaReader.describe_definitions(make_text(1, "\$a,\$name")) != JuliaReader.describe_definitions(make_text(1, "\$a,\$b"))
     end
+    @testset "the type of a type in braces is a value, and no type of a function" begin
+        texts = ["function f(x)\n return $value\nend" for value in ("Box{typeof(NTuple{4,Int})}(x)", "Box{typeof(NTuple{4,Int})}(!) isa Box{<:typeof(f)}", "hasmethod(f, Tuple{typeof(NTuple{4,Int})})", "Box{typeof(x)}(x)", "Box{typeof(f)}(f)")]
+        @test compare_readers(texts).different == 0
+        @test compare_readers(texts[[1, 2, 4, 5]]) == (; accepted = 4, rejected = 0, stricter = 0, different = 0)
+    end
     @testset "a return, a break and a continue end with their line, also in parentheses" begin
         places = ["a || (@)", "(@)", "g = y -> (@)", "x = [@]", "x = f(@)", "x = b ? (@) : a", "x = :(@)", "x = :(a || (@))"]
         jumps = ["return b", "return", "return b, a", "return f(b)", "return b + a", "break", "continue"]
@@ -128,13 +133,23 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     minus = filter(contains(r"[ \n]-c"), later_values)
     @test compare_readers(minus) == (; accepted = length(minus), rejected = 0, stricter = 0, different = 0)
     @test compare_readers(make_lists(["[a|b]", "[a|b, c]", "[a, [b|c]]", "a[b|c]", "[[a, b]|c]", "[f(a, b)|c, a]"])).different == 0
-    # `[a; b]` joins its parts, and a new line divides two of them as a `;` does. Two `;` side by side and two values without a sign between them make a matrix, which the language does not write so.
+    # `[a; b]` joins its parts, and a new line divides two of them as a `;` does. A space divides two values of a row. Two `;` side by side make an array that the language does not write so.
     starts, gaps = ("", "Vector{Int}", "a", "f(a)"), (";", "; ", " ;\n", "\n", "\n\n # c\n", "; # c\n", "\n;", ";;", "; ;", " ", ",", ";,", ",;")
     parts = ("b", "f(c)", "c...", "-c", " -c", "[b; c]", "(b, c)", "x -> x", "b => c", "a ? b : c", "b = c", "(b = c)", "b += c", "b[1] = c", "@m(b)", "\"a\"", "x for x in b")
-    lists = ["function f(a, b, c)\n x = $start[$first$gap$second$rest]\n return x\nend" for start in starts for first in ("a", "a...", "a = 1") for gap in gaps for second in parts for rest in ("", ";", "; a", "\n a")]
-    lists = [lists; ["function f(a, b, c)\n x = $start[$value]\n return x\nend" for start in starts for value in ("a;", "a...;", "a;\n", "a\n;", ";", "a;;", "; a", "\n a; b", "a; b; c; a")]]
+    lists = ["function f(a, b, c)\n x = $start[$first$gap$second$rest]\n return x\nend" for start in starts for first in ("a", "a...", "a = 1") for gap in gaps for second in parts for rest in ("", ";", "; a", "\n a", " a", " -a")]
+    lists = [lists; ["function f(a, b, c)\n x = $start[$value]\n return x\nend" for start in starts for value in ("a;", "a...;", "a;\n", "a\n;", ";", "a;;", "; a", "\n a; b", "a; b; c; a", "a b; c a; b b", "a b\n c a", "a [b] (c)", "a b # c\n c a", "a -b; c 1", "a :b", "a : b c", "a 'b' \"c\"", "a\tb", "a b;\n\n c a\n", "\n a b", "a b \n", "a b \n;", "b[a[end b]]", "b[a[end end; 1 end]]", "a[1 end]", "a[1; end]")]]
     result = compare_readers(lists)
-    @test result.different == 0 && result.accepted > 2000
+    @test result.different == 0 && result.accepted > 3500
+    # A dot makes one call for each element. An operator with a dot has the rank of the one without it.
+    signs = ("+", "-", "*", "/", "÷", "%", "^", "==", "!=", "<", "<=", "≤", "≥", "≠", "===", "!==", "<:", ">:", "&", "|", "⊻", "=>", "<<", ">>", ">>>", "//", "\\", "|>", "∘", "&&", "||", "=", "+=", "in", "isa", ":", "...")
+    first_parts = ["a $(first_sign) b.$(second_sign)$(gap)c" for first_sign in ("+", ".+", "^", ".^", "==", ".==", "&&", ":", "=>", ".=>") for second_sign in signs for gap in ("", " ")]
+    second_parts = ["$before.$sign$after" for before in ("a ", "a", "2", "2 ", "1.5", "", "(a)", "-a ", "!a ", ".-a ") for sign in signs for after in ("b", " b", "-b", " -b", ".-b", "(b, c)", "(b)", " (b) .^ 2", "(b)^2", "\nb", "2", "")]
+    third_parts = ["$called.($values)$rest" for called in ("f", "a.f", "f(a)", "(x -> x)", "Int", "ccall", "f ", "[a, b]", "\"a\"", "f.(a)", "@m") for values in ("", "a", "a, b", "a, b = c", "a; b = c", "a; b", "a...", "a..., b", "x for x in a", "a = 1", "a; b...", "a,", "(a, b)", "f.(a)", ":a", "Int")
+                   for rest in ("", ".b", "[1]", "(c)", ".(c)", " .+ 1", " do x\n x\nend", "...", "^2", ".^2", "::Int")]
+    dotted = ["function f(a, b, c)\n x = $part\n return x\nend" for part in [first_parts; second_parts; third_parts]]
+    dotted = [dotted; ["function f(a, b, c)\n x = $part\n return x\nend" for sign in ("+", "-", "*", "<", "&", "^") for part in ("[a .$(sign)b]", "[a .$sign b]", "[a, .$(sign)b]", "[a.$(sign)b, c]", "(.$sign)(a, b)", "f(.$sign, a)", "f(a .$sign b, c)", "f(a .$sign b; c)", ":(a .$sign b)", "a[b .$sign c]", "b ? a .$sign b : c", "\"\$(a .$sign b)\"")]]
+    result = compare_readers(dotted)
+    @test result.different == 0 && result.accepted > 1000
     # The same for a task without parentheses, whose value ends at a space before the first comma and behind it.
     tasks = make_lists(["[@async b|c]", "[@async b|c, a]", "[a, @async b|c]", "[a, @async b|c, a]", "[a, @async(b)|c]", "[a, (@async b)|c]", "[a, @async f(b|c)]", "[a, @async [b|c]]", "[a, @async [b, b|c]]", "f(a, @async b|c)",
                         "[@async[b]|c]", "[a, @async[b]|c]", "[a, @async[b]|c, a]", "f(a, @async[b, b]|c)", "[@async[b|c], a]"])

@@ -112,7 +112,7 @@ end
             @test only(errors_of("z = $name(Int, x)")) == (2, "$name needs String, x gives Int")
             @test first(only(errors_of("z = $name(Int, y)"))) == 2
             @test_throws "`$name` needs 2 values" errors_of("z = $name(text)")
-            @test_throws "`$name` takes no keyword" errors_of("z = $name(Int, text; base = 16)")
+            @test contains(last(only(errors_of("z = $name(Int, text; base = 16)"))), "needs the group `library/parse.gl` of the library")
             @test_throws "$name is a function of the language" ask_about("function $name(x::Int)\n return x\nend")
         end
         @test errors_of("z = parse(Int, text) + 1") == []

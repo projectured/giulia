@@ -57,6 +57,7 @@ compiler/CMemory.gl
 compiler/ScopedValue.gl
 compiler/PlacedValue.gl
 compiler/BlockValue.gl
+compiler/DottedCall.gl
 compiler/Command.gl
 compiler/PatternLiteral.gl
 compiler/Description.gl

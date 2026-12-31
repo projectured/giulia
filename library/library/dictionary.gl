@@ -504,6 +504,8 @@ struct ValueIterator₇₁₅₂{D<:AbstractDict}
     dict₇₁₆₇::D
 end
 
+function keys₇₁₅₃ end
+
 function keys₇₁₅₃(dictionary::D)::KeySet{K,D} where {K, V, D<:AbstractDict{K,V}}
     return KeySet{K,D}(dictionary)
 end

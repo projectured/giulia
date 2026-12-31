@@ -562,6 +562,26 @@ struct Fault
 end
 
 function list_faults(bound::BoundProgram)
+    return select_counted_faults(bound, false)
+end
+
+# Only the definitions with an error. This list does not ask whether the program needs the other code, which can start a search over the whole program.
+function list_error_faults(bound::BoundProgram)
+    return select_counted_faults(bound, true)
+end
+
+function select_counted_faults(bound::BoundProgram, only_errors::Bool)
+    faults = Fault[]
+    for fault in list_known_faults(bound)
+        if (fault.has_errors || !only_errors) && (!fault.is_function || is_needed_slot(bound, fault.slot))
+            push!(faults, fault)
+        end
+    end
+    return faults
+end
+
+# The same definitions, and also the code that the compiler made and that no definition of now needs.
+function list_known_faults(bound::BoundProgram)
     program = bound.program
     link = program.store
     faults = Fault[]
@@ -578,9 +598,7 @@ function list_faults(bound::BoundProgram)
                 # definition that it makes the slot from, when they are not its own.
                 if !has_errors || !has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
                     has_own = has_errors && (find_made_definition(program, slot) == 0 || has_own_errors(program, slot) || has_slot_start(program.names, slot, CONSTANT_SLOT_START))
-                    if !is_function || is_needed_slot(bound, slot)
-                        push!(faults, Fault(slot, is_function, has_own))
-                    end
+                    push!(faults, Fault(slot, is_function, has_own))
                 end
             end
         end
@@ -817,8 +835,8 @@ end
 function add_made_errors!(errors::Vector{ShownError}, bound::BoundProgram, method::Int)
     found = ShownError[]
     keys = String[]
-    for fault in list_faults(bound)
-        if fault.has_errors && fault.is_function && has_own_errors(bound.program, fault.slot) && find_message_definition(bound.program, fault.slot) == method
+    for fault in list_error_faults(bound)
+        if fault.is_function && has_own_errors(bound.program, fault.slot) && find_message_definition(bound.program, fault.slot) == method
             for error in list_errors(bound, fault.slot, true)
                 push!(found, error)
                 push!(keys, make_error_key(error))

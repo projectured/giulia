@@ -788,6 +788,8 @@ function get_call_head(program::Program, slot::Int)
     name = get_number!(names, head)
     if is_plain_type(name) || is_vector_type(names, name) || has_braces(names, name) && find_byte(head, UNKNOWN_TYPE_START) == 0
         return get_julia_type_name(program, name)        # `Int64()` and `Box{Int64}(::String)`
+    elseif is_open_parse_name(name)
+        return get_text_part(head, ncodeunits("Base.") + 1, ncodeunits(head))
     elseif name == NAME_VECTOR || name == NAME_MATRIX
         return combine_texts(["(", head, ")"])           # Julia writes a name for a type of `Array` without its parts so
     end

@@ -57,6 +57,7 @@ compiler/CMemory.gl
 compiler/ScopedValue.gl
 compiler/PlacedValue.gl
 compiler/BlockValue.gl
+compiler/DottedCall.gl
 compiler/Command.gl
 compiler/PatternLiteral.gl
 compiler/Description.gl
@@ -167,6 +168,7 @@ test/Explaining.gl
 test/GitUse.gl
 test/StoreUse.gl
 test/ProcessUse.gl
+test/EditRules.gl
 test/WholeServerTest.gl
 test/ScopedValueServerTest.gl
 test/FunctionTypeServerTest.gl
@@ -179,6 +181,7 @@ test/TestRunTest.gl
 test/SafetyTest.gl
 test/KeptResultTest.gl
 test/EditAnswerTest.gl
+test/EditErrorsTest.gl
 test/DeclarationServerTest.gl
 test/FactsServerTest.gl
 test/LevelServerTest.gl

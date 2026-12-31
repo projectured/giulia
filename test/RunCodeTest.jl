@@ -1,6 +1,6 @@
-# `run_code` runs a `Code` in the process of a program, and each text gives what stock Julia gives. `RunCodeProgramTest` has the errors, and what new code and the program do to each other.
+# `run_code` runs a `Code` in the process of a program, and each text gives what stock Julia gives. `RunCodeStoreTest` has the errors and the hook, and `RunCodeProgramTest` the way of a program to `run_code`.
 
-load_helpers("RunCodePrograms")
+load_helpers("PreparedRunCode")
 
 # Each text runs one time, so an interpreter needs fewer instructions than a compile.
 module RunCodeInJulia
@@ -27,7 +27,7 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     "begin\n    x = 5\n    x * count\nend", "if count > 5\n    \"large\"\nelse\n    \"small\"\nend", "if count > 5\n    \"large\"\nend", "if count > 1\n    \"large\"\nend", "if count > 1\n    println(count)\nelse\n    count + 1\nend",
     "for i in 1:3\n    println(i)\nend", "while true\n    x = 1\n    break\nend", "try\n    error(\"no\")\ncatch e\n    e.msg\nend", "try\n    count\nfinally\n    println(name)\nend", "(count, name)", "(; count, b = 2)", "[1, 2, count]",
     "nil === nothing", "list[2]", "list[end]", "mixed[2]", "mixed[1] = 7", "point === Point{Int}(1, 2)", ":size", "count > 1 && count < 4", "flag || error(\"no\")", "flag && println(name)", "flag && name", "count > 5 && name", "\"count is \$count\"", "pair[2]", "named.size", "value", "given_values + 1",
-    "(a, b) = (1, 2)", "begin\n    greet(name)\n    greet(\"b\")\nend", "typeof(rho)", "get_text(Node(name), count)", "Node(\"a\")", "point isa Point{Int}", "'a'", "-count",
+    "(a, b) = (1, 2)", "begin\n    greet(name)\n    greet(\"b\")\nend", "typeof(rho)", "point isa Point{Int}", "'a'", "-count",
     # Functions as values. `shout` gives no value in Giulia.
     "scale(count)", "scale(count) + 1", "[closure(x) for x in list if count > 5]", "shout(count)", "if count > 1\n    shout(name)\nend", "try\n    shout(name)\nfinally\n    shout(count)\nend", "sum_with(scale, 3)", "sum_with(x -> scale(x) * rho, 3)", "apply_all(closure, list)",
     "[scale(1), closure(2)]", "functions[1](4)", "begin\n    add = x -> x + count\n    add(add(3))\nend", "apply_all(x -> begin\n    y = x + 1\n    return y * y\nend, [1, 2])", "count = \"a\"",
@@ -82,7 +82,7 @@ const JULIA_TEXTS = ["1 < count < 4", "count + 1 + count", "count * 2 * rho + 1"
     "begin\n    count > 5 || return \"small\"\n    name\nend"]
 
 @testset "run_code" begin
-    with_run_code_program() do ask, _, _
+    with_run_code_program() do ask, _
         @testset "a text gives what stock Julia gives" begin
             for text in SAME_TEXTS
                 text == "x -> x" && continue
