@@ -14,10 +14,10 @@ const TEST_FILES = ["CloneTest", "LanguageTest", "TestProgramTest", "ServerProgr
 const ADVERSARIAL_FILES = "adversarial/" .* chopsuffix.(filter(endswith(".jl"), readdir(joinpath(@__DIR__, "adversarial"))), ".jl")
 append!(TEST_FILES, ADVERSARIAL_FILES)
 
-# These tests say which functions an edit compiles. They hold when no function is copied into another. `RunCodeTest`, `RunCodeProgramTest`, `RunCodeStoreTest` and `NewValueTest` compile most of the compiler as a program under test. Without
+# These tests say which functions an edit compiles. They hold when no function is copied into another. `RunCodeProgramTest` and `NewValueTest` compile most of the compiler as a program under test. Without
 # copies, LLVM needs fewer instructions for them, and what the tests check does not change.
 const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest", "CodeTest", "CollectTest", "ManyAgentsTest", "MergeTest",
-                              "NewValueTest", "ProgramRunTest", "ProofTest", "RunCodeProgramTest", "RunCodeStoreTest", "RunCodeTest", "ServerTest", "StoreTest", "TestRunTest"]
+                              "NewValueTest", "ProgramRunTest", "ProofTest", "RunCodeProgramTest", "ServerTest", "StoreTest", "TestRunTest"]
 
 # A run without a name and without a part leaves these files to GitHub, which runs all files at each land. They cost much, and most of them test a part
 # that few branches change. The testing guide says which branch runs one of them by its name before its land.
