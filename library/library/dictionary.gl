@@ -259,6 +259,10 @@ function take_key₇₁₄₆(dictionary::Dict{K,V}, key::S)::K where {S, K, V}
 end
 
 function take_key₇₁₄₆(dictionary::IdDict{K,V}, key::S)::K where {S, K, V}
+    if !(key isa K)
+        type = K
+        throw(TypeError(Symbol("dict key"), "", type, key))
+    end
     return key::K
 end
 

@@ -71,5 +71,6 @@ const CHANGE_CALLS = [
     ["splice!(items, 2, [5, 6])", "copyto!(items, [9, 8])", "copyto!(items, Int[])", "copyto!(items, [1.0, 2.0])", "copyto!(items, [1, 2, 3, 4])", "copyto!(items, Any[1, 2, 3, 4, 5])", "append!(items, [2], [3, 4])", "append!(items, [2], (3, 4), [5])", "empty(items)", "empty(Dict(1 => \"a\"))"]]
 
 @testset "a list gets other items in the place of some" begin
-    @test compare_bodies(CALL_LIBRARY, "", ["items = [1, 2, 3]\nresult = $call\nreturn string(result, \" \", items)" for call in CHANGE_CALLS]) == []
+    calls = [CHANGE_CALLS; "copymutable(2:4)"; "copymutable(items) === items"; "ifelse(items[1] > 1, nothing, items)"]
+    @test compare_bodies(CALL_LIBRARY, "", ["items = [1, 2, 3]\nresult = $call\nreturn string(result, \" \", typeof(result), items)" for call in calls]; julia_head = "using Base: copymutable\n") == []
 end

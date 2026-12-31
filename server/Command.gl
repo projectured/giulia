@@ -73,7 +73,17 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         return answer_branch_settings(store, parameters[1], get_texts_behind(parameters, 1))
     elseif command == "show" && count >= 1
         words = get_texts_behind(parameters, 1)
+        taken = take_option(words, VERSION_OPTION)
+        if !taken.is_whole || length(taken.values) > 0
+            version = read_program_number(get_parameter(taken.values, 1, ""))
+            if version == 0 || length(taken.values) > 1 || length(taken.parameters) != 1
+                refuse_request(store, "the option --version takes the number of a version of one definition")
+            end
+            return answer_show_version(store, holder, parameters[1], taken.parameters[1], version)
+        end
         return answer_show(store, holder, parameters[1], remove_text(words, "--numbers"), has_text(words, "--numbers"))
+    elseif command == "versions" && length(remove_text(parameters, "--all")) == 2
+        return answer_versions(store, holder, parameters[1], remove_text(parameters, "--all")[2], read_answer_limit(parameters))
     elseif command == "test" && length(remove_text(parameters, "--all")) == 1
         return answer_tests(store, holder, remove_text(parameters, "--all")[1], level, read_answer_limit(parameters))
     elseif command == "test" && has_text(parameters, OLD_AGAIN_OPTION) && length(remove_text(remove_text(parameters, "--all"), OLD_AGAIN_OPTION)) == 1

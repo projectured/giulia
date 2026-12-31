@@ -908,7 +908,7 @@ end
     calls = ["$name(hide(Amount($value)), hide(Amount(2)))" for name in ("add_same", "add_other") for value in ("1", "2.5")]
     text, runs = make_form_program(program, calls)
     @test find_errors(ask_about(text)) == []
-    @test [(result.outcome, endswith(result.text, "Julia can prefer one of them, and the language does not know which one")) for (_, _, result) in find_differences(text, runs[[1, 3]])] == [(Giulia.stopped, true), (Giulia.stopped, true)]
+    @test [(result.outcome, is_no_winner(result.text)) for (_, _, result) in find_differences(text, runs[[1, 3]])] == [(Giulia.stopped, true), (Giulia.stopped, true)]
     @test find_differences(text, runs[[2, 4]]) == []
 end
 

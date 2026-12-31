@@ -135,8 +135,12 @@ function find_run_entries(bound::BoundProgram, state_type::String)
         if reason != ""
             return RunEntries(reason, 0, 0, "")
         end
-        state_type = get_text(program.names, ask_function_answer(bound, first_slot).result_type)
+        first_type = ask_function_answer(bound, first_slot).result_type
+        state_type = get_text(program.names, first_type)
         reason = check_state_type(program, state_type)
+        if reason != "" && is_open_type(program, first_type)
+            reason = combine_texts([reason, "; write the type of the state behind the arguments of `make_state()`"])
+        end
         if reason != ""
             return RunEntries(reason, 0, 0, "")
         end
@@ -150,9 +154,13 @@ function find_run_entries(bound::BoundProgram, state_type::String)
     if reason != ""
         return RunEntries(reason, 0, 0, "")
     end
-    result_type = get_text(program.names, ask_function_answer(bound, advance_slot).result_type)
-    if result_type != state_type
-        return RunEntries(combine_texts([get_text(program.names, advance_slot), " gives ", result_type, " and not ", state_type]), 0, 0, "")
+    next_type = ask_function_answer(bound, advance_slot).result_type
+    if get_text(program.names, next_type) != state_type
+        advice = ""
+        if is_open_type(program, next_type)
+            advice = combine_texts(["; write `::", state_type, "` behind its arguments"])
+        end
+        return RunEntries(combine_texts([get_text(program.names, advance_slot), " gives ", get_text(program.names, next_type), " and not ", state_type, advice]), 0, 0, "")
     end
     return RunEntries("", first_slot, advance_slot, state_type)
 end

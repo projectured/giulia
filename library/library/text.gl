@@ -193,6 +193,15 @@ function occursin₁₅(character::Char, text::String)
     return false
 end
 
+# `'a' in "plan"`. A character has itself as its one item.
+function Base.in(character::Char, text::S)::Bool where {S<:AbstractString}
+    return occursin(character, text)
+end
+
+function Base.in(character::Char, other::Char)::Bool
+    return character == other
+end
+
 function join₁₇(texts::Vector{S})::String where {S<:AbstractString}
     return join(texts, "", "")
 end

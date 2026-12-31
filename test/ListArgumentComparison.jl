@@ -92,7 +92,7 @@ function compare_list_calls(random, count)
     isempty(differences) || return (; report_list_differences(differences)..., compared = 0)
     for ((name, _), _, result) in find_differences(write_program(kept), ["run_$index" => "" for index in kept])
         index = parse(Int, chopprefix(name, "run_"))
-        contains(result.text, "Julia can prefer one of them") ? (counts["no winner"] += 1) : show_difference(index, result.text)
+        is_no_winner(result.text) ? (counts["no winner"] += 1) : show_difference(index, result.text)
     end
     return (; report_list_differences(differences)..., compared = length(kept), no_method = counts["no method"], no_winner = counts["no winner"], not_yet = counts["not yet"])
 end

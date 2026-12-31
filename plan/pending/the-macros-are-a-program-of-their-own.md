@@ -195,6 +195,9 @@ compiler still starts after the last call.
   compiler and the macros share this form and nothing else. So a new compiler needs no change of a macro program.
 - **The arguments are the parts of the call, as they are written.** When an argument contains another macro call, the
   macro gets this call and not its result.
+- **A macro gets the tree of the parser of Giulia, with the rules of Giulia, and gives such a tree back.** The owner, 2026-12-30: "The rules of return in Giulia is simple, ignore Julia for the
+  implementation of the parser and the macro and the compiler. Make it simple and straightforward. The conversion to and from Julia is a different problem and it needs the rules for return
+  handling." So the body of `x -> g(x)` is `return g(x)` for a macro too. A macro that comes from Julia is the work of the converter.
 - **A macro can ask two questions** about the main program. Both give only what agents wrote. The count in section 9 found
   no macro that needs more:
 
@@ -687,7 +690,13 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
 
   **None of them gives a wrong result.** 76 calls with the compiler of `main` (046972585) showed it: the checker refuses all 18 with `with`, `hasmethod` and `invoke`. It takes 40 calls of an operator: 39 give the value or the
   exception of Julia, and one stops at a limit that `a * b` has too. So `(+)(values...)` stays in the language.
-  **A proposal, not built:** the parser also takes `+(values...)`, which has the same tree in Julia. `main` refuses it with a message.
+  **Built on 2026-12-30, on the word of the owner:** the parser also takes `+(values...)`, which has the same tree in Julia. `show` writes `(+)(values...)` for both. `&(values...)` stays refused, because Julia reads it as `&` before a value.
+- **Fault 327 is repaired on the same day, on the word of the owner.** The printer wrote `@wrap g(x) = begin … end` as `@wrap (function g(x) … end)`. Both are the same local function for Giulia, but Julia gives a macro another tree. A note now keeps the
+  form in all code for a macro, in both directions. A script printed 15 forms of a function at 11 places: 150 of the 165 texts keep their form and their tree, and the language refuses the other 15.
+- **Fault 383 is the same for a function without a name, and the owner chose on 2026-12-30 that it keeps its form too:** `->`, `function` or `do` ([decision 328](../../documentation/design/architecture-decisions.md#328-a-function-in-code-for-a-macro-keeps-its-written-form)).
+  A script printed about 300 closures at 43 places. The reader accepts 13,173 of these texts. After the print, 13,167 have the same notes and the same tree in Julia. The other six are `@async` before a function with a name (fault 390).
+- **Fault 390 is open: some other forms do not stay as they were written,** such as `f(x::Any)` and `f(a, k = 1)`. The trees of 11,504 random texts were compared, and 334 differ. **Proposal of the assistant:** they stay a known difference, and step 3
+  decides whether each one gets a note, because step 3 fixes which tree a macro gets.
 - **A definition in a call inside of a function** is an error, because a function can not define things of the program.
 - **29 of the 32 real macros go through the reader and the printer** in their new form. Two wait for the simple forms of the other branch: `gesture_case` and `reference_case`. The new form of the last one,
   `reference_pattern_str`, is a call of the function `parse_reference_pattern` and no macro.

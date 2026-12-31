@@ -123,11 +123,12 @@ function start_small_merge(store::Store, bound::BoundProgram, source::String, ta
     else
         add_named_things!(things, bound, source_bound, bases, source, options.only)
     end
-    merge = SmallMerge(source, target, source_number, source_bound, bases, is_known, changed, things, length(things.numbers), make_number_map())
+    merge = SmallMerge(source, target, source_number, source_bound, bases, is_known, changed, things, length(things.numbers), make_number_map(), make_used_things())
     if options.is_replaced
         take_named_things!(merge, bound)
         add_double_methods!(merge, bound, doubles, true)
     end
+    keep_reached_definitions!(merge, bound)
     if options.has_used
         take_used_things!(merge, bound)
     end
@@ -187,7 +188,7 @@ function store_merge!(holder::Holder, branch::String, bound::BoundProgram, merge
     move_short_numbers!(bound, last_number)
     changed = list_edited_things(bound, changes, given)
     describe_move!(store, bound, changed)
-    number = write_program!(bound, state, [known], changes)
+    number = write_program!(bound, state, [known], changes, [source_bound])
     for definition in definitions
         add_origin!(store, number, source, definition)
     end
@@ -471,6 +472,7 @@ function take_used_things!(merge::SmallMerge, bound::BoundProgram)
             add_missing_things!(missing_things, bound, source_bound, bound, target, "")
         end
     end
+    add_reached_definitions!(missing_things, merge, bound, merge.reached_definitions)
     for index in list_needed_things(bound, source_bound, missing_things.things)
         take_definition!(merge, index)
     end

@@ -75,7 +75,7 @@ run `julia --project=comparison comparison/compare.jl compiler` first: it compar
 ## The land
 
 When the owner approved the land of a branch, run `.github/land.sh <branch> --compare <kind>,<kind>` in the checkout of `main`. It merges the branch with `main`, GitHub runs
-all test files and the named comparisons with the official Julia, and `main` moves to exactly this commit when all are green. This takes about 5 minutes, and about one
+all test files and the named comparisons with the official Julia, and `main` moves to exactly this commit when all are green. This takes about 28 minutes with all comparisons, about 14 with nine of them, and about one
 minute for a branch that changes only documents. The exit code is 0 after the land, and 1 with the lines of the tests that did not pass. GitHub refuses each other push to
 `main`, so do not commit on `main` and do not merge a branch by hand. A branch that must land with a new seed, or that has a conflict with `main`, gets the merge with `main` first
 ([the land on GitHub](documentation/guide/testing-guide.md#the-land-on-github)). An open issue with the label `night` is a fault of

@@ -1,4 +1,4 @@
-# The end of a program: `atexit(action)` and `exit(code)`. Each case runs as an executable and as a script of stock Julia. The other processes that run functions of a program are here
+# The end of a program: `atexit(action)`, `exit(code)` and the signal `SIGTERM`. Each case runs as an executable and as a script of stock Julia. The other processes that run functions of a program are here
 # too: a test, a program of `giulia run-functions` and an instance.
 
 load_helpers("NewServerUse", "InstanceUse", "StreamComparison")
@@ -149,8 +149,14 @@ const END_PROGRAM = """
             exit_in_arena(20)
         elseif kind == "named function"
             atexit(hide(print_end))
+        elseif kind == "function that only throws"
+            atexit(throw_end)
+            atexit(() -> throw_end())
         end
         return nothing
+    end
+    function throw_end()
+        throw(NoLabel("c"))
     end
     function print_end()
         println("named")
@@ -198,7 +204,7 @@ const END_PROGRAM = """
     """
 
 const END_KINDS = ["order", "exception", "exit", "exit without a code", "exit of actions", "exit of one action", "error", "full stack", "action in an action", "values", "wait",
-                   "exit in a task", "exit in arenas", "exit deep in an arena", "named function"]
+                   "exit in a task", "exit in arenas", "exit deep in an arena", "named function", "function that only throws"]
 
 "The exit code, the output and the error output of a command."
 function run_end(command)
@@ -231,6 +237,7 @@ end
             end
             get_errors(kind) = results[findfirst(==([kind, "0"]), cases)][1][3]
             @test get_errors("exception") == "there is no label a\n"
+            @test get_errors("function that only throws") == "there is no label c\n"^2
             @test startswith(get_errors("error"), "ends: there is no label b\n")
 
             @testset "a test and an instance" begin
@@ -249,6 +256,154 @@ end
                 @test ask_json(send, "evaluate", "instance", "count_forever()", "--time", "1")["outcome"] == "time_over"
                 send("stop", "instance")
                 @test timedwait(() -> ispath(path) && read(path, String) == "the end", 10) == :ok
+            end
+
+            @testset "a C function that ends the process in a function of `atexit` ends the test" begin
+                exit_program = """
+                    const EXIT_LIBC = "libc.so.6"
+                    function end_process_by_c()
+                        ccall((:exit, EXIT_LIBC), Int32, (Int32,), Int32(0))
+                        return nothing
+                    end
+                    function test_c_exit()
+                        declares(outside_effect)
+                        atexit(end_process_by_c)
+                        return true
+                    end
+                    """
+                send("set", "main"; input = exit_program)
+                problem = only(filter(problem -> problem["test"] == "test_c_exit()", ask_json(send, "test", "main")["problems"]))
+                @test (problem["outcome"], problem["reason"]) == ("stopped", "a C function ended the process of the test with the status 0")
+            end
+        end
+    end
+end
+
+# Each kind waits for the signal in another way, or has another function of `atexit`.
+const SIGNAL_PROGRAM = """
+    function say(text::String)
+        println(text)
+        flush(stdout)
+        return nothing
+    end
+    function compute_forever()
+        count = 1
+        while true
+            count = xor(3 * count, 1)
+        end
+    end
+    function wait_forever(kind::String)
+        if kind == "loop"
+            compute_forever()
+        elseif kind == "catch"
+            try
+                sleep(1000)
+            catch
+                say("catch")
+            finally
+                say("finally")
+            end
+        elseif kind == "finally in a loop"
+            try
+                compute_forever()
+            finally
+                say("finally")
+            end
+        elseif kind == "delayed stop"
+            disable_sigint(() -> sleep(1000))
+        elseif kind == "loop in a task"
+            wait(@async compute_forever())
+        elseif kind == "C function"
+            # The second lock of a folder waits for the first one, which the same process holds.
+            for _ in 1:2
+                file = ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32), ".", Int32(0))
+                ccall((:flock, LIBC), Int32, (Int32, Int32), file, Int32(2))
+            end
+        else
+            sleep(1000)
+        end
+        say("not here")
+        return nothing
+    end
+    function add_action(kind::String)
+        if kind == "slow action" || kind == "signal in an action"
+            atexit(() -> begin
+                say("starts")
+                sleep(1000)
+            end)
+        elseif kind == "endless action"
+            atexit(() -> begin
+                say("starts")
+                compute_forever()
+            end)
+        elseif kind == "exit of an action"
+            atexit(() -> exit(5))
+        elseif kind == "exception of an action"
+            atexit(() -> throw(ErrorException("no label")))
+        elseif kind == "action in an action"
+            atexit(() -> atexit(() -> println("inner")))
+        elseif kind == "task in an action"
+            atexit(() -> begin
+                wait(@async begin
+                    sleep(0.05)
+                    println("task")
+                end)
+            end)
+        end
+        return nothing
+    end
+    function wait_for_signal(arguments::Vector{String})
+        kind = arguments[1]
+        atexit(() -> println("first"))
+        add_action(kind)
+        atexit(() -> println("last"))
+        say("ready")
+        if kind != "signal in an action"
+            wait_forever(kind)
+        end
+        return 0
+    end
+    """
+
+# After which lines of its output each program gets the signal.
+const SIGNAL_CASES = [[kind => ["ready"] for kind in ("sleep", "loop", "catch", "finally in a loop", "delayed stop", "loop in a task", "C function", "exit of an action",
+                                                      "exception of an action", "action in an action", "task in an action")];
+                      ["slow action" => ["ready", "starts"], "endless action" => ["ready", "starts"], "signal in an action" => ["starts"]]]
+
+"""
+The exit code, or the number of the signal as a negative number, and the output of a command that gets `SIGTERM` after some lines of its output. Stock Julia needs a `pause` before the
+signal, because it prints a part of the line again when the signal comes in its write.
+"""
+function run_until_signals(command, lines; pause = 0.1)
+    process = open(pipeline(ignorestatus(command); stderr = devnull))
+    output = String[]
+    for line in lines
+        while (push!(output, readline(process)); last(output) != line && !eof(process)) end
+        sleep(pause)
+        kill(process, Base.SIGTERM)
+    end
+    append!(output, readlines(process))
+    wait(process)
+    return process.termsignal != 0 ? -process.termsignal : process.exitcode, output
+end
+
+@testset "the end of a program by `SIGTERM`" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            code, answer = send("set", "main"; input = join((END_LIBRARY, "# group use.gl\n", SIGNAL_PROGRAM), "\n"))
+            @test (code, code == 0 || answer) == (0, true)
+            path, script = joinpath(folder, "signals"), joinpath(folder, "signals.jl")
+            code, answer = send("build", "main", "wait_for_signal(Vector{String})", path)
+            @test (code, code == 0 || answer) == (0, true)
+            write(script, "const LIBC = \"libc.so.6\"\n", SIGNAL_PROGRAM, "exit(wait_for_signal(ARGS))\n")
+            julia = `$(Base.julia_cmd()) --startup-file=no -O0 $script`
+            results = asyncmap(((kind, lines),) -> (run_until_signals(Cmd(`$path $kind`; dir = folder), lines), run_until_signals(Cmd(`$julia $kind`; dir = folder), lines)), SIGNAL_CASES; ntasks = 2)
+            @testset "$kind" for ((kind, _), (result, expected)) in zip(SIGNAL_CASES, results)
+                @test result == expected
+            end
+            # The signal can come between the read and the write of the word of a check, so these run many times.
+            for kind in ("loop", "loop in a task", "sleep"), _ in 1:20
+                @test run_until_signals(`$path $kind`, ["ready"]; pause = 0) == (-Base.SIGTERM, ["ready", "last", "first"])
             end
         end
     end

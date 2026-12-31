@@ -16,6 +16,7 @@
 #include "Samples.h"
 #include <errno.h>
 #include <signal.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
@@ -50,7 +51,7 @@ enum { EXACT_BYTES = 4 << 20 };         // when a run takes at most so many byte
 enum { RESULT_ROOM = 8 << 20 };         // a result lies on the stack of its caller first, and no stack is larger
 
 // The copies share the samples and the fault with this process.
-typedef struct { int64_t kind, first, second, size; WaitingCalls calls; char bytes[FAULT_TEXT_LIMIT]; } SharedFault;
+typedef struct { bool has_end, has_failed; int64_t kind, first, second, size; WaitingCalls calls; char bytes[FAULT_TEXT_LIMIT]; } SharedFault;
 
 static RequestHeader header;
 static Program program;
@@ -58,6 +59,7 @@ static Program program;
 _Noreturn static void run_copy(SharedFault *shared, void *result, int64_t time_limit) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);   // the copy ends with the run process
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
+    mark_failure(&shared->has_failed);
     use_test_clock(header.has_test_clock);
     enum Outcome outcome = call_function(&program, header.caller_offset, header.slot, result, NULL, time_limit);
     const Fault *fault = get_fault();
@@ -70,6 +72,7 @@ _Noreturn static void run_copy(SharedFault *shared, void *result, int64_t time_l
         memcpy(shared->bytes, fault->text, shared->size);
     }
     call_end_functions(true);
+    shared->has_end = true;
     _exit(outcome);
 }
 
@@ -104,6 +107,7 @@ static void write_answer(int file, AnswerHeader *answer, const SharedFault *faul
 
 // Runs the function in a new copy, and gives how the copy ended. A copy that a signal ended gives `CRASHED`, and `signal` gets its number.
 static enum Outcome run_in_copy(int answer_file, SharedFault *fault, void *result, int64_t time_limit, int64_t *signal) {
+    fault->has_end = false;
     pid_t process = make_copy();
     if (process == 0) {
         close(answer_file);
@@ -116,8 +120,14 @@ static enum Outcome run_in_copy(int answer_file, SharedFault *fault, void *resul
         *signal = WTERMSIG(status);
         return CRASHED;
     }
-    if (WEXITSTATUS(status) >= CRASHED) fail("a copy could not run the function");
-    return WEXITSTATUS(status);
+    if (fault->has_failed) fail("a copy could not run the function");
+    if (fault->has_end) return WEXITSTATUS(status);
+    // The status is that of a C function such as `exit`.
+    if (!fault->kind) {
+        fault->kind = FAULT_FILE;
+        fault->size = snprintf(fault->bytes, FAULT_TEXT_LIMIT, "a C function ended the process of the run with the status %d", WEXITSTATUS(status));
+    }
+    return STOPPED;
 }
 
 static Samples *map_samples(void) { return map_memory(sizeof(Samples), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_NORESERVE); }

@@ -3,7 +3,9 @@
 #
 # The queue is a chain of branches `queue/<number>-<branch>` on GitHub. Each entry is a merge of a branch with the entry before it, or with `main`.
 # GitHub tests each entry, and `main` moves forward to an entry when it and all entries before it are green. So nothing else holds the state of the
-# queue, and the script of any entry can land the entries before its own. The testing guide describes the queue.
+# queue, and the script of any entry can land the entries before its own. The testing guide describes the queue. A branch `queue/test-<name>` of test-branch.sh is no entry.
+#
+# The first job that does not pass ends this command, which prints the failure. The command also stops the run of its entry when the entry leaves the queue.
 #
 # `--compare` names the short random comparisons that GitHub also runs. `--pause <seconds>` is the time between two looks, and `--patience <seconds>`
 # the time in which GitHub must give a result. The exit code is 0 after the land, 1 when the tests did not pass, 2 when the branch can not
@@ -34,22 +36,27 @@ if [ -n "$kinds" ] && [ -n "$known" ] && unknown=$(grep -vxF "$known" <<< "${kin
   fail 2 "there is no comparison $(paste -sd' ' <<< "$unknown"). The comparisons are $(sort <<< "$known" | paste -sd' ')"
 fi
 
+# The entries, also of a branch with a `/` in its name. A script lands each green entry, so no branch without a number is one: nobody approved the land of a branch that is there only for its tests.
+entries_of_queue=('refs/remotes/origin/queue/[0-9]*-*' 'refs/remotes/origin/queue/[0-9]*-*/**')
+
 # One script at a time looks at the queue and changes it.
 exec 9> "$(git rev-parse --git-common-dir)/land.lock"
 
 # Reads `main`, the entries and their results, and fails without an answer of GitHub, such as in a gap of the network. An entry without a result for
 # too long counts as red, because its script can be gone.
-declare -A results places
+# `runs` has the numbers of the runs that did not end.
+declare -A results runs
 read_queue() {
   git fetch -q --prune origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/queue/*:refs/remotes/origin/queue/*' || return 1
-  local list commit result
-  list=$(gh run list --workflow tests.yml --limit 100 --json headSha,status,conclusion \
-           --jq '.[] | "\(.headSha) \(if .status != "completed" then "waiting" elif .conclusion == "success" then "green" else "red" end)"') || return 1
-  results=()
-  while read -r commit result; do
+  local list commit result run
+  list=$(gh run list --workflow tests.yml --limit 100 --json headSha,status,conclusion,databaseId \
+           --jq '.[] | "\(.headSha) \(if .status != "completed" then "waiting" elif .conclusion == "success" then "green" else "red" end) \(.databaseId)"') || return 1
+  results=() runs=()
+  while read -r commit result run; do
     [ -n "$commit" ] || continue
     # A commit can have more than one run, and one green run is enough.
     [ "${results[$commit]-}" = green ] || results[$commit]=$result
+    [ "$result" != waiting ] || runs[$commit]=$run
   done <<< "$list"
 }
 
@@ -57,6 +64,20 @@ get_result() {
   local result=${results[$1]-waiting}
   if [ "$result" = waiting ] && (( $(date +%s) - $(git log -1 --format=%ct "$1") > patience )); then result=late; fi
   echo "$result"
+}
+
+has_red_job() {
+  [ "$(gh api "repos/{owner}/{repo}/actions/runs/${runs[$1]}/jobs?per_page=100" --jq 'any(.jobs[]; .conclusion == "failure" or .conclusion == "timed_out")')" = true ]
+}
+
+# Ends the run of an entry that left the queue, so its machines are free. GitHub refuses this for a login that can only read. So this command, and no other one here, takes the login of the
+# owner of the repository when `gh` has it on this computer. The owner allowed it for this use only.
+stop_run() {
+  local owner token
+  [ -n "${runs[$1]-}" ] || return 0
+  owner=$(gh repo view --json owner --jq .owner.login) || owner=
+  token=$(gh auth token -u "$owner" 2> /dev/null) || token=
+  GH_TOKEN=$token gh run cancel "${runs[$1]}" > /dev/null || echo "GitHub did not stop the run ${runs[$1]}, so its jobs that work now go on to their end"
 }
 
 # Follows the entries from `main`: `chain` has their commits, and `green` the last commit before the first one that is not green. A red
@@ -71,14 +92,14 @@ find_chain() {
         result=$(get_result "$commit")
         case $result in green | waiting) found=$commit; break ;; esac
       fi
-    done < <(git for-each-ref --format='%(objectname) %(parent)' refs/remotes/origin/queue | cut -d' ' -f1,2)
+    done < <(git for-each-ref --format='%(objectname) %(parent)' "${entries_of_queue[@]}" | cut -d' ' -f1,2)
     [ -n "$found" ] || return 0
     chain+=("$found") end=$found
     if $is_green && [ "$result" = green ]; then green=$found; else is_green=false; fi
   done
 }
 
-name_entry() { git for-each-ref --points-at "$1" --format='%(refname:lstrip=3)' refs/remotes/origin/queue | head -1; }
+name_entry() { git for-each-ref --points-at "$1" --format='%(refname:lstrip=3)' "${entries_of_queue[@]}" | head -1; }
 
 remove_entry() { git push -q origin ":refs/heads/$1" 2> /dev/null || true; }
 
@@ -105,7 +126,7 @@ add_entry() {
 land_green_entries() {
   local entries name folder
   [ "$green" != "$(git rev-parse origin/main)" ] || return 0
-  entries=$(git for-each-ref --merged "$green" --no-merged origin/main --format='%(refname:lstrip=3)' refs/remotes/origin/queue)
+  entries=$(git for-each-ref --merged "$green" --no-merged origin/main --format='%(refname:lstrip=3)' "${entries_of_queue[@]}")
   git push -q origin "$green:refs/heads/main" || return 0
   git fetch -q origin '+refs/heads/main:refs/remotes/origin/main' || true
   for name in $entries; do echo "landed $name"; remove_entry "$name"; done
@@ -153,17 +174,28 @@ while true; do
     (( $(date +%s) - $(git log -1 --format=%ct "$commit") <= patience )) || fail 3 "GitHub gives no answer, and $entry stays in the queue"
     continue
   fi
+  # A red job decides the result before the end of the run.
+  if [ -n "${runs[$commit]-}" ] && [ "${results[$commit]}" = waiting ] && has_red_job "$commit"; then results[$commit]=red; fi
   find_chain
   land_green_entries
   if git merge-base --is-ancestor "$commit" origin/main; then echo "main is $(git rev-parse origin/main)"; exit 0; fi
   if ! is_in_chain "$commit"; then
     result=$(get_result "$commit") parent=$(git rev-parse "$commit^1")
+    before=
+    if is_in_chain "$parent" && [ "$parent" != "$green" ]; then before=$(name_entry "$parent"); fi
     remove_entry "$entry"
-    # The entries before this one are on `main`, or they are green, so the fault is in this branch.
-    if [ "$parent" = "$green" ] || [ "$parent" = "$(git rev-parse origin/main)" ]; then
-      [ "$result" != late ] || fail 3 "GitHub gave no result for $entry in $patience s"
-      if [ "$result" = red ]; then echo "the tests of $entry did not pass"; show_failure "$commit"; exit 1; fi
+    # The entries before this one are on `main`, or they are green, so the fault is in this branch. An entry before it without a result began earlier, so its test files probably passed.
+    if [ -n "$before" ] || [ "$parent" = "$green" ] || [ "$parent" = "$(git rev-parse origin/main)" ]; then
+      if [ "$result" = red ]; then
+        echo "the tests of $entry did not pass"
+        [ -z "$before" ] || echo "$before before it has no result yet. When it does not pass, the fault can be there: then start this command again"
+        show_failure "$commit"
+        stop_run "$commit"
+        exit 1
+      fi
+      [ -n "$before" ] || [ "$result" != late ] || fail 3 "GitHub gave no result for $entry in $patience s"
     fi
+    stop_run "$commit"
     check_commits_of_others
     echo "an entry before $entry left the queue, or main moved, so $branch enters again"
     add_entry

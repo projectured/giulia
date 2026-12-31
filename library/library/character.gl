@@ -230,3 +230,36 @@ function isprint₈₉₃₄(character::Char)::Bool
     shown = Char(code)
     return shown == '\\' || shown == '\'' || codeunit(repr(shown), 2) != UInt8(92)
 end
+
+# Whether the bytes of a character have no form of UTF-8, as a byte that starts no character.
+function ismalformed₉₆₂₆(character::Char)::Bool
+    return !is_whole_form(string(character))
+end
+
+function is_whole_form₉₆₂₇(text::String)::Bool
+    count = ncodeunits(text)
+    first = Int(codeunit(text, 1))
+    if first < 128
+        return count == 1
+    elseif first < 192 || first >= 248
+        return false
+    elseif first < 224
+        return count == 2
+    elseif first < 240
+        return count == 3
+    end
+    return count == 4
+end
+
+# Whether a character has more bytes than its code point needs.
+function isoverlong₉₆₂₈(character::Char)::Bool
+    text = string(character)
+    count = ncodeunits(text)
+    first = codeunit(text, 1)
+    if count == 1
+        return first == 0xc0 || first == 0xc1
+    end
+    second = codeunit(text, 2)
+    return first == 0xc0 || first == 0xc1 || first == 0xe0 && second < 0xa0 ||
+           first == 0xf0 && second < 0x90
+end

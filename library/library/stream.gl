@@ -7,6 +7,7 @@ const MORE_THAN_ALL₈₃₄₈ = 4611686018427387904
 const CLOSED_FILE₇₀₂₄ = 9
 const IS_FOLDER₇₀₂₅ = 21
 const NO_PLACE₇₀₂₆ = 29
+const NAME_IS_TAKEN₉₆₉₁ = 17
 
 # A stream that a program reads. Its own methods of `has_byte!`, `move_bytes!` and `read_up_to!` take the bytes, and all other reads are made from these three.
 abstract type InputStream₈₃₄₉ <: IO end
@@ -120,6 +121,35 @@ function open₇₀₂₈(action::Function, path::String; read::Union{Nothing,Bo
         return action(stream)
     finally
         close(stream)
+    end
+end
+
+# A new file that only this user can read, and its stream for reads and writes. The system makes the file only when no other one has the name.
+function mktemp₉₆₉₂(parent::String = tempdir(); cleanup::Bool = true)::Tuple{String,IOStream}
+    while true
+        path = string(joinpath(parent, "jl_"), first(draw_letters(), 6))
+        # The flags for reads and writes and for a new file, and the permission `0o600`.
+        file = call_system(:open, path, 2 + OPEN_CREATE + OPEN_NEW, 384)
+        if file >= 0
+            stream = IOStream(path, file, true, true)
+            stream.name = string("<fd ", file, ">")
+            return (path, stream)
+        elseif file == NAME_WITH_ZERO
+            throw_file_error("mktemp", file, joinpath(parent, "jl_XXXXXX"))
+        elseif file != -INTERRUPTED && file != -NAME_IS_TAKEN
+            throw(SystemError("mktemp", Int32(-file), nothing))
+        end
+    end
+end
+
+# The same file for the time of a call.
+function mktemp₉₆₉₂(action::Function, parent::String = tempdir())
+    path, stream = mktemp(parent)
+    try
+        return action(path, stream)
+    finally
+        close(stream)
+        rm(path; force = true)
     end
 end
 

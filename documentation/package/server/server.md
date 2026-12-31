@@ -182,6 +182,7 @@ this program, and reads from the store only what the holder does not have.
 | Command | How it works | File |
 | --- | --- | --- |
 | `uses`, `list`, `compare` | read the things of the programs from the store | [QueryAnswer.gl](../../../server/QueryAnswer.gl) |
+| `versions`, `show --version` | follow the versions of a definition through the origins of its programs; merge an older version into the program of the branch, only in the memory of the request ([store.md](store.md#the-versions-of-the-definitions)) | [VersionAnswer.gl](../../../server/VersionAnswer.gl) |
 | `merge` | reads the programs behind both branches with one query of SQLite, finds the last common programs of each definition, and merges the things that changed since them. With `--only`, it merges the things of the named definitions, and with `--known` those that both programs have. The answer of these two says what they left out. | [MergeAnswer.gl](../../../server/MergeAnswer.gl), [MergeReport.gl](../../../server/MergeReport.gl), [OriginGraph.gl](../../../server/OriginGraph.gl) |
 | `run` | The request stays with its client. It waits with `poll` for the client and for a change of the file `news`, and sends each new program of the branch. A request that adds or moves a branch writes one byte into `news` after its commit. A copy of the request makes each message, so a fault in it gives a refused line, and the program runs on. A run holds a shared lock of a file for its branch in `runs/`, so `delete-branch` refuses while a program runs with the branch ([decision 79](../../design/architecture-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)). | [ProgramRun.gl](../../../server/ProgramRun.gl) |
 | `explain` | makes the traced code of the functions that changed, and runs `giulia compare-test-runs` | [Explanation.gl](../../../server/Explanation.gl) |
@@ -395,6 +396,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [ProgramStore.gl](../../../server/ProgramStore.gl) | a program in the store, as the compiler uses it, and the lines of the programs and the checks |
 | [StoredQuestion.gl](../../../server/StoredQuestion.gl), [StoredThing.gl](../../../server/StoredThing.gl) | the questions and the things of a program in the store, which a request reads at the first ask |
 | [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change, with the answers of the slots with keywords and of default values that its functions call |
+| [Version.gl](../../../server/Version.gl) | the versions of the definitions: which ones an edit changes, and their numbers |
 | [StateOrder.gl](../../../server/StateOrder.gl) | the order in which a check writes its states |
 | [OpenProgram.gl](../../../server/OpenProgram.gl) | makes the store ready when the server starts, and opens a program of it for a request |
 | [Library.gl](../../../server/Library.gl) | the libraries of C that a program calls, and their versions |
@@ -403,6 +405,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [WaitingCalls.gl](../../../server/WaitingCalls.gl) | the calls that waited when a run ended, with the expression of each one, for the answers |
 | [TestRun.gl](../../../server/TestRun.gl) | runs the tests of a program with the run process, and keeps their results |
 | [ShowAnswer.gl](../../../server/ShowAnswer.gl) | what the answers say about the definitions of a program: their names, their errors, what calls them, and which can not run |
+| [VersionAnswer.gl](../../../server/VersionAnswer.gl) | the versions in the changes of an answer; `versions`; `show --version` |
 | [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |
 | [EditAnswer.gl](../../../server/EditAnswer.gl), [MergeAnswer.gl](../../../server/MergeAnswer.gl), [MergeReport.gl](../../../server/MergeReport.gl) | the edits of a branch; `merge` |
 | [QueryPart.gl](../../../server/QueryPart.gl), [QueryAnswer.gl](../../../server/QueryAnswer.gl) | the part of a program that a query is about: names, groups, and what a definition reaches; the answers of `uses`, `list` and `compare` |
@@ -432,6 +435,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [HolderTest.jl](../../../test/HolderTest.jl) | the path of each command through a holder, the next holder of a `test`, the pause and the number of the holders, the end of a holder at each place, and an answer that the command gets in parts |
 | [RequestEndTest.jl](../../../test/RequestEndTest.jl) | each agent gets an answer when the system gives the server no process or no file, and when the error output of the server is closed or full |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands of the instances, and the code that reads and changes the program |
+| [HashTest.gl](../../../test/HashTest.gl) | SHA-256 and SHA-1 of the texts of the standard, and of one list of bytes for each length from 0 to 200, with the answers of stock Julia |
 | [GitBranchTest.jl](../../../test/GitBranchTest.jl) | a git branch that follows: the commits of 16 agents, another writer, faults of git, and kills of git and of the server |
 | [CollectBesideRunTest.jl](../../../test/CollectBesideRunTest.jl) | `build`, `test`, `profile` and `explain` give the right answer when a `collect` ends in the middle of them, and the store keeps no wrong result |
 | [BranchRuleTest.jl](../../../test/BranchRuleTest.jl) | the setting `tests`: each command that moves a branch with an edit that passes and one that is refused, what the program before decides, and other requests, a `collect` and the end of the server during the tests |

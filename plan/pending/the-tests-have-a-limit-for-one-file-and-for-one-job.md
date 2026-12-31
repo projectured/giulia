@@ -94,8 +94,9 @@ The plan has five steps, and no step adds another one.
     jobs set `JULIA_CPU_TARGET` to one general x86-64 processor. When a machine does not accept the files, it builds again, and the plan gets the reason. This part saves about 30 minutes of machine time, so other entries
     wait less. It does not make one entry shorter, because all jobs wait for the build.
   - [x] **Part 3: the limits P2 and P3.** At most 40 jobs with tests. A program plans a job with up to 520 s in place of 450 s, and it takes the seconds of each work from the last runs.
+  - [x] **Part 4: a failure shows early.** The test files run first, and the first red job ends the land. The owner asked for it on 2026-12-30.
 
-  *Done when* five entries with all kinds have at most 40 jobs with tests, no job needs more than 10 minutes with the medians of these entries, and the machine time outside of the tests is at most 20 minutes for each entry. Without part 2 this
+  *Done when* five entries with all kinds have at most 40 jobs with tests, no job but `library` needs more than 10 minutes with the medians of these entries, and the machine time outside of the tests is at most 20 minutes for each entry. Without part 2 this
   last number is 40 minutes.
 - [ ] **Step 3: the probe of equal functions.** It changes nothing on `main`. Most of a test file with a program is the work of LLVM, and some files compile the same functions many times: in `ArrayLibraryTest` of the branch `array-functions`,
   four programs share their base, and 22 of 24 s are the compile. A process keeps each compiled function by its text for LLVM (`CODE_BLOCKS` in [LanguageRun.jl](../../test/LanguageRun.jl)). But the text has the numbers of the
@@ -282,6 +283,82 @@ the same run has 40 jobs, and the longest one has 629 s. A recorded time always 
 
 **The owner approved the land and the push** on 2026-12-30: "Yes to all 3", with 363 against 310 machine minutes and the condition that the run at GitHub is green. The step is done when five entries with all kinds keep the measures of
 section 5.
+
+**A failure shows early.** The owner, on 2026-12-30: "Can't we make the tests faster on CI? It takes too long to get a failure or pass. Perhaps make it more parallel?" The last 57 runs of the queue say where the time goes:
+
+- GitHub gives the account 20 machines at a time, and an entry with all kinds already has 40 jobs. So more jobs do not help. The plan Pro of GitHub has 40 machines.
+- 15 entries were red by a test. The first red job ended after 16.6 minutes as the median, and the land command waited for the end of the run, after 26.7 minutes. In nine of them the first red job had test files.
+- 43 % of the machine time went to red runs, while other entries waited.
+- GitHub does not start the older job first: of two jobs that waited, the one that waited 1 to 5 minutes longer began first in only 14 % of 108 cases.
+
+The owner chose: "yes, test files first and stop at the first red job". So the jobs have three groups. The ten kinds of `compare.jl` use no build and run beside the job `build`, where 19 machines had no work for 4 minutes. The test
+files come next, and the random comparisons start when all test files passed. [land.sh](../../.github/land.sh) looks at the jobs of its run. At the first red one it prints the failure and ends. It also asks GitHub to stop
+the run, and the run of an entry that left the queue. GitHub refuses this for the login that `gh` uses on this computer, because it can only read. The owner answered "Yes" to
+"Can the land command use your login `projectured` to stop the GitHub run of an entry that is red or that left the queue?" So the command takes this login for the stop, and for nothing else. With all kinds, 8 jobs are early, 12 have the test files, and 20 follow. An estimate for an entry alone: a fault in a test file shows after about 11 minutes in place of 27, and all
+is green after about 22 minutes in place of 26. The price is that a run shows only its first fault.
+
+**The first run with the new order,** of the change itself, on 2026-12-30, with all kinds and no other land beside it. All 43 jobs were green:
+
+| | Estimate | Real |
+|---|---|---|
+| the last test file | 11 min | 14.7 min, and 11 of the 12 jobs with test files at 11.6 min |
+| the end | 22 min | 28.9 min |
+| all jobs together | | 308 min |
+
+Only 19 machines worked for the run, because ProjecturEd used one. So one job of each round waited, and the next round waited for it. In the first round it was the job with the prepared store, the second longest one. A calculation with 19 machines and
+the recorded seconds gives 29.2 minutes, so it fits the real run. With 18 jobs for each round it gives 24.6 minutes with 18 machines and 24.3 minutes with 19 or 20. So a round has 18 jobs, and an entry at most 36, which is less than the
+40 of the owner. The warning still comes at 312 minutes of tests, which is now the time of all 36 jobs. The owner, on the same day: "yes, land
+two-places-stay-free with the next complete land".
+
+**What grew, and the room that is left.** All kinds need 285 minutes of tests on 2026-12-30, so 27 minutes are left before the warning. The first column has the medians of nine runs before, and the second one those of three runs with recorded times:
+
+| | Before | On 2026-12-30 |
+|---|---|---|
+| all test files, the seconds of a machine | 2,732 | 3,172 |
+| `reader` | 442 | 591 |
+| `questions` | 875 | 1,007 |
+| `printer` | 358 | 471 |
+| `code` | 359 | 457 |
+| `commands` | 268 | 350 |
+| `library` | 582 | 661 |
+| `tasks` | 153 | 220 |
+| `harmless` | 220 | 285 |
+
+- **The test files grow by new files.** From the evening of 2026-12-29 to the next afternoon, 206 files became 238. The 32 new ones need 1,638 s of 11,065 s. The most expensive of them: `ComputedItemsTest` 120 s, `GeneratorValueTest` 118 s,
+  `ServerSaveProgramTest` 108 s, `ClosurePlaceTest` 104 s and `DateTest` 99 s. The files that existed before need less than before. A machine runs four files at the same time.
+- **An estimate:** a new file needs 51 s in the mean, so 74 more files need about 16 minutes of a machine. With them, 11 minutes are left.
+- **The most expensive files now:** `NewServerTest` 200 s, `ReaderComparisonTest` 171 s, `MadeTypeTest` 170 s, `KeptAnswerTest` 145 s and `GeneralCodeTest` 143 s.
+- The machines of GitHub differ by up to 1.6 times, so the change of one kind is certain only from about 30 %: `reader`, `printer`, `commands`, `tasks`, `harmless`.
+
+**"Done when" of step 2:** four of the five entries with all kinds ran, and the medians of five entries decide:
+
+| Entry | Jobs with tests | Outside of the tests | Jobs over 10 minutes | The longest one |
+|---|---|---|---|---|
+| `jobs-share-one-build` | 40 | 33 min | 2 | `library`, 709 s |
+| `test-files-go-first` | 40 | 23 min | 7 | `types names`, 693 s |
+| `ten-repairs`, the first one with 18 jobs for each round | 36 | 22 min | 7 | `library`, 765 s |
+| `definition-versions` | 36 | 23 min | 7 | `compiler names`, 729 s |
+
+`ten-repairs` needed 38.7 minutes, because the CI of ProjecturEd and another entry had machines at the same time. With the length of its jobs and a free machine for each one, it is 23.5 minutes, and the last test file ends after 11.7.
+`definition-versions` had a free machine for each job, and needed 28.2 minutes. The last test file ended after 15.4.
+
+With the medians of these four entries, only `library` needs more than 10 minutes: 701 s. `language` has 532 s. All kinds together need 267 minutes, so 45 minutes are left before the warning.
+
+**`library` stays whole, and can need more than 10 minutes.** The owner decided it on 2026-12-30: "Yes" to the question that said what a split gives. `library` runs beside the test files, and nothing waits for its end. With two jobs of about
+450 s, a complete entry does not get faster: 23 to 25 minutes in place of 22 by a calculation, and 3 minutes more of a machine, because each job starts three servers again. A fault in `library` shows about 3 minutes earlier. The split comes when
+`library` ends an entry as the last job, or when its median is over 900 s. The local branch `library-in-two-parts` (26e6a2456) has it, with its tests.
+
+**The machines make a job long, and not the parts.** In the four entries, the parts of one kind were not equally long, up to 1.6 times the mean. But no part was the long one each time: `proof:1/2` had 1.12, 0.76, 1.00 and 0.69 of the mean. And in a slow job, all works
+are slow together: `proof:2/2 conditions exchange` needed 1.38, 1.32 and 1.28 times the usual seconds. So another division of the parts gives nothing. The slowest machine of each round decides when an entry ends. In
+`definition-versions`, the longest job of the test files needed 10.8 minutes and the mean one 6.7, and in the second round it was 12.5 against 9.1.
+
+**A branch gets the tests of GitHub before its land, and does not land.** On 2026-12-30, "Giulia macro" found that [land.sh](../../.github/land.sh) took each branch below `queue/` as an entry when its first parent was the newest `main`. So a green
+`queue/test-<name>` could land without the word of the owner. No branch landed in this way. The land command takes only the names with a number now, and [test-branch.sh](../../.github/test-branch.sh) pushes the merge for the tests alone. The owner approved the land with the
+push on 2026-12-31: "Yes to all".
+
+**Later, when the tests are written in Giulia.** The owner, on the same day: "Later when the tests are bootstrapped we can do only tests based on what changed and run the full tests after the land to detect incremental testing
+issues". So a land then runs only the tests that its change reaches, and all tests run on `main` after it. A test that is red only there shows a fault in the choice of the tests. This is no step of this plan. It changes the answer of the owner
+from the same morning that no test leaves the check before a land, so it needs a plan of its own.
 
 **The libraries.** [install-libraries.sh](../../.github/install-libraries.sh) gives a try of the download 60 s, and the next try goes on with the files that are complete.
 

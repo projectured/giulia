@@ -574,7 +574,7 @@ function compare_run_selections(random, count; takes_types = false)
     runs = [index for index in eachindex(calls) if !(index in known)]
     for ((name, _), (_, expected, _), result) in find_differences(string(text, run_texts[runs]...), ["run_$index" => "" for index in runs])
         index = parse(Int, chopprefix(name, "run_"))
-        if endswith(result.text, "Julia can prefer one of them, and the language does not know which one") && contains(get(refused, "exact_$index()", ""), "none of them accepts fewer types")
+        if is_no_winner(result.text) && contains(get(refused, "exact_$index()", ""), "none of them accepts fewer types")
             counts["no winner"] += 1
         else
             heads = families[match(r"^f\d+", calls[index]).match]
@@ -1220,7 +1220,7 @@ function compare_value_selections(random, count, definitions, argument_types, ma
         end
     end
     for ((name, _), (_, expected, _), result) in find_differences(string(text, run_texts[runs]...), ["run_$index" => "" for index in runs])
-        if endswith(result.text, "Julia can prefer one of them, and the language does not know which one")
+        if is_no_winner(result.text)
             counts["no winner in the run"] += 1
         elseif startswith(result.text, "a type parameter as a type, when its value is a tuple in the place of an open type,")
             counts["a tuple in a tuple"] += 1
@@ -1341,7 +1341,7 @@ function compare_type_parameters(random, count)
     lost_tuple_differences, _ = compare_sure_losses(random, count ÷ 3; make_head = make_tuple_head)
     differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences; value_differences; run_value_differences;
                           run_type_differences; empty_differences; sure_differences; apart_differences; val_differences; function_differences;
-                          number_differences; tuple_differences])
+                          number_differences; tuple_differences; open_tuple_differences; lost_tuple_differences])
     foreach(println, differences)
     return (; different = length(differences), types = 10count, tested = count * count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
             no_winner = selections["a winner only in Julia"] + made["a winner only in Julia"], equal = equal_count, made = made["a method"],

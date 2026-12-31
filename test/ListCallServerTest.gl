@@ -190,6 +190,25 @@ function test_list_with_a_default_value_of_another_method()
         combine_texts([maker, "function call(make, names::NamedTuple)\n    make(\"a\"; names...)\n    return 5\nend\n\nfunction test_call()\n    return call(Maker(1), (;)) == 5\nend\n"])]) == ""
 end
 
+# An empty list of keywords is a call without keywords, also when a default value is left out: `pick("a"; names...)` is then `pick("a", 5)`, where a method without keywords can win. With a keyword,
+# only a method that takes one can win, as in Julia.
+function test_empty_names_beside_a_default_value()
+    declares(outside_effect)
+    pick = combine_texts(["function pick(text::String, size::Real = 5; scale::Int = 1)\n    return string(\"wide\", scale)\nend\n\n",
+                          "function pick(text::String, size::Int)\n    return \"small\"\nend\n\n"])
+    maker = combine_texts(["struct Maker\n    size::Int\nend\n\nfunction (maker::Maker)(text::String, size::Real = 5; scale::Int = 1)\n    return string(\"wide\", scale)\nend\n\n",
+                           "function (maker::Maker)(text::String, size::Int)\n    return \"small\"\nend\n\n"])
+    far = combine_texts(["function pick(text::String, size::Real = 5, more::Real = 2; scale::Int = 1)\n    return string(\"wide\", scale)\nend\n\n",
+                         "function pick(text::String, size::Int, more::Int)\n    return \"small\"\nend\n\n"])
+    test = "function test_call()\n    return call(\"a\", (;)) == \"small\" && call(\"a\", (scale = 2,)) == \"wide2\"\nend\n"
+    return find_wrong_list_program([
+        combine_texts([pick, "function call(text::String, names::NamedTuple)\n    return pick(text; names...)\nend\n\n", test]),
+        combine_texts([pick, "function call(text, names::NamedTuple)\n    return pick(text; names...)\nend\n\n", test]),
+        combine_texts([pick, "function call(text, names::NamedTuple)\n    items = Any[text]\n    return pick(items...; names...)\nend\n\n", test]),
+        combine_texts([maker, "function call(text::String, names::NamedTuple)\n    return Maker(1)(text; names...)\nend\n\n", test]),
+        combine_texts([far, "function call(text::String, names::NamedTuple)\n    return pick(text; names...)\nend\n\n", test])]) == ""
+end
+
 # A function that calls itself with a list of keywords needs a written result type.
 function test_message_of_recursion_with_list()
     declares(outside_effect)

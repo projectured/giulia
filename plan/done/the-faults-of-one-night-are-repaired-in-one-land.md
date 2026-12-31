@@ -1,6 +1,6 @@
 # The faults of one night are repaired in one land
 
-> **Status (2026-12-30):** the repairs are built and have their tests. Ten are of the faults that the night of 2026-12-30 and the tests of the converted programs found. The repairs of the faults 100, 381 and 57 joined later. The land waits for the branches before it. The user approved the repairs, the land and the push, with the conditions of section 1.
+> **Status (2026-12-30):** the repairs are built and have their tests. Nine are of the faults that the night of 2026-12-30 and the tests of the converted programs found; the repair of a tenth one, 368, is not in this land. The repairs of the faults 100, 381 and 57 joined later. All checks before the land passed. The user approved the repairs, the land and the push, with the conditions of section 1.
 
 ## 1. The words of the user
 
@@ -35,7 +35,6 @@ Each repair is one commit with a test that fails without it.
 | 353 | after a start of the server, a field that a struct got did not reach the open uses of its name: a correct program had an error | `update_field_structs!` asks for the uses in the store too |
 | 355 | an edit stopped with "the index 0 is outside" when a function took the long number of a struct, and its method that of a field | `remove_links!` compares only slots that are there |
 | 362 | `Union{Nothing,Box{<:Item}}` won against `Box{<:Union{Item,String}}`, where Julia has no winner | `is_preferred_union` looks into the braces of each type, and not only into those of `Type{…}` |
-| 368 | `show` named a caller that lost its last call | `find_method_callers!` leaves out a made code that no definition needs now |
 | 369 | `C{Vector{Int}}` was a function value when `C` has no type parameters and a constructor `C{P}(x)`. A test then ended with "a fault in the server". | the value has an error that names the reason |
 | 374 | a call with a list had no value when a method of another callable struct only throws | the made tree counts a method that never comes back as one with a value |
 | 377 | a refused method for `Type{Int}` did not block the call `registry[Int]`, which then ran another method | a refused method that can take the values blocks the call |
@@ -44,7 +43,7 @@ Each repair is one commit with a test that fails without it.
 
 ## 3. The checks
 
-- [x] Each test fails without its repair (345, 352, 353, 355, 362, 368, 369).
+- [x] Each test fails without its repair (345, 352, 353, 355, 362, 369).
 - [x] The 20 rounds of the random comparisons that found the faults in the night: 19 have no difference. `forms` 202612300008 has 2, and the base has the same two: `compare --names` calls a definition changed that
   the full answer calls bound. It is not one of the ten faults.
 - [x] The rule of 362 against `Base.morespecific` of stock Julia: 1,164 pairs of a union and a type, all equal.
@@ -60,6 +59,23 @@ Each repair is one commit with a test that fails without it.
 - [x] The commit 433507abf, which holds `edit-own-program` and `choose-by-tuple-parts` as they go to `main`, and the new records of `choose-by-tuple-parts` are merged. The one conflict was the repair of 381, which both sides had: `server/QueryAnswer.gl` and `test/CompareTest.jl` are those of `main`.
 - [x] `CloneTest` uses 96 % of its limit of 490 G instructions, and 94 % on `main` 008e6057b. The part that grew is the compile of the whole server in the two rounds of the clone. `choose-by-tuple-parts` alone uses 96 % too, so the growth comes from it, and these repairs add less than 1 %. A branch above this one that comes over 98 % needs a look first.
 - [x] A new seed on this state, the same in two rounds (code 5,642,628 bytes). `jobs-share-one-build` is merged above it; it changes no file of the compiler or of the server.
-- [ ] One seed on `main` with the branches before this land, all tests, and the exact measures against the record of `main`.
+- [x] The first complete exact run had three rows that were more than 2 % worse than their records. `main` was within 0.7 % of the records, so these repairs added the rest. Two searches in the server did needless work, and they are shorter now:
+
+  | Row, in instructions | `main` | before | now |
+  |---|---|---|---|
+  | an edit beside an error that stops 2000 functions | 0.41 % worse | 5.36 % worse | 0.66 % worse |
+  | a new method of a function with 300 methods that have an error | 0.66 % worse | 2.38 % worse | 0.36 % better |
+  | `show main wrap State work_1`, 10000 functions | 0.19 % worse | 2.88 % worse | 1.27 % better |
+
+  The search for the functions that an error stops (fault 57) looked at a function again for each method with the error that it calls, and it walked from a function to its own error.
+- [x] The end of the entries before this land, 82ac155c5, is merged, and the seed is new again, the same in two rounds (code 5,643,908 bytes).
+- [x] **The repair of fault 368 is not in this land.** The fault: after an edit, `show` can name a caller whose last call went away, because the store keeps the code of the caller. Two forms of the repair were on this branch, and both are out:
+  - The first form looked at each function of the program after some edits. In a program of 10,000 functions, such an edit had 187,253,464 instructions, and `main` has 4,317,861.
+  - Both forms lost a caller that `main` names: a method with an error that stands in the default value of a keyword. In 272 new random programs, 80 answers differed from `main`. A caller too few is worse than a caller too many.
+  - The local branch `callers-without-old-codes` keeps the second form, its measure, its tests, two random tests of the callers, and a plan with the steps that are open.
+  - The tests of the callers that `main` passes stay in `test/GeneralAnswerServerTest.jl`: 17 kinds of use, and the default value of a keyword.
+- [x] The last seed is the same in two rounds (code 5,643,972 bytes), on `main` 1ed322adf. On this state:
+  - The test files near the change pass: 19 files with 5,700 checks. In 349 new random programs, the callers of 2,774 methods are those of `main`.
+  - In the complete exact run, no row is worse than its record by more than its step. The ring of 300 functions is 1.0 % better in three runs, and it has a new record. The row of an edit with one edit by others is 3.5 % better in this run and equal to its record in the run before, so it keeps its record.
 - [x] The converted ProjecturEd and IDE: `main` and this branch both load the text with 0 errors and 0 blocked calls, and the 5,469 warnings about two methods that fit are equal line for line. So the repairs of 362, 374 and 377 stop
   no call there. The converter already wrote other forms for the calls that an older Giulia refused, so this program does not show such calls.

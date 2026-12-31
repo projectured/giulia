@@ -688,7 +688,7 @@ const TAKE_NAMES = ["take_two", "take_three", "take_places", "take_typed", "take
         for (word, reason) in ("ends" => "the compiler can not say that this call ends", "reads_only" => "the compiler can not say what this call changes")
             # The own `iterate` can also change the array of the loop.
             word == "ends" && startswith(body, "for") && (@test contains(last(only(keep(word, pop_first))), "can change the array of the loop"); continue)
-            @test keep(word, pop_first) == [("check($type)", 3, "`check($type)` keeps `$word`, and $reason: it takes the elements with `iterate`, which selects its method when the program runs; test each value of an open type with `isa` first")]
+            @test keep(word, pop_first) == [("check($type)", 3, "`check($type)` keeps `$word`, and $reason: it takes the elements with `iterate`, which selects its method when the program runs; test each value of an open type with `isa` first, or write its type behind it")]
         end
     end
     keep(word) = last(only(find_errors(ask_about(types * pop_first * "function check(items)\n    keeps($word)\n    return length((items..., 1))\nend\n"))))

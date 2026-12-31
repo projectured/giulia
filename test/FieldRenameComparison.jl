@@ -170,7 +170,7 @@ function compare_field_renames(random)
                 words = arguments[1] in ("branch", "delete-branch", "show") ? arguments : (arguments..., "--all")
                 expected = ask_server(server, words...; input)
                 code, text = send(words...; input)
-                compare_results("in the answer to $(join(arguments, ' '))", string(code == 0, text), string(expected.is_good, expected.text)) || (counts[:different] += 1)
+                compare_results("in the answer to $(join(arguments, ' '))", string(code == 0, remove_versions(text)), string(expected.is_good, expected.text)) || (counts[:different] += 1)
                 return read_json_answer((code, text))
             end
             text, general_field = make_field_program(random)

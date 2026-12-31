@@ -234,13 +234,15 @@ function store_edit!(store::Store, holder::Holder, branch::String, edited::Bound
             move_short_numbers!(bound, last_number)
             describe_move!(store, bound, list_edited_things(bound, changes, given))
             origins = [known]
+            origin_programs = BoundProgram[]
             own_number = kept_number
             # After a `collect`, the numbers in the memory of the edited program do not fit to the store.
             if kept_number != known && is_program_current(edited)
                 own_number = store_own_program!(edited, bound, number, last_number)
                 push!(origins, own_number)
+                push!(origin_programs, edited)
             end
-            new_number = write_program!(bound, state, origins, changes)
+            new_number = write_program!(bound, state, origins, changes, origin_programs)
             if kept_number == known
                 own_number = new_number
             end
@@ -265,10 +267,11 @@ function store_edit!(store::Store, holder::Holder, branch::String, edited::Bound
 end
 
 # Store the program `number` with the edit of an agent alone, before the merged program `bound`, which has the same edit. Return its number. The new things have the same
-# short numbers in both. The merged program then finds in the store each text and each record that this one brought.
+# short numbers in both. The merged program then finds in the store each text, each record and each version of a definition that this one brought.
 function store_own_program!(edited::BoundProgram, bound::BoundProgram, number::Int, last_number::Int)
     move_short_numbers!(edited, last_number)
-    own_number = store_program!(edited, [number], list_changes(edited))
+    own_number = store_program!(edited, [number], list_changes(edited), BoundProgram[])
+    keep_written_parts!(edited, own_number)
     take_new_text_numbers!(bound.program)
     return own_number
 end
@@ -644,6 +647,7 @@ function describe_shown_change(bound::BoundProgram, changed::ChangedThings, call
     open_object!(entry)
     write_text_field!(entry, "slot", slot)
     write_text_field!(entry, "change", kind.change)
+    write_versions!(entry, bound, changed, kind.place, kind.change)
     write_change!(entry, bound, changed, callers, kind, has_callers)
     close_object!(entry)
     return entry
@@ -861,7 +865,7 @@ function write_change!(writer::JsonWriter, bound::BoundProgram, changed::Changed
             end
         end
         if slot != 0
-            for caller in find_method_callers!(bound, read_callers.after, slot).definitions
+            for caller in find_method_callers!(read_callers.after, slot).definitions
                 add_number!(callers, caller)
             end
         end

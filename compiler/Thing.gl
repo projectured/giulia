@@ -33,6 +33,7 @@ mutable struct Thing
     open_names::Vector{Int}                  # the names in the content that no thing has, without those of fields
     open_fields::Vector{Int}                 # the names of the fields that the content uses without a number, each one time; `getfield` is a mark, as `load_name_value_users!` says
     is_changed::Bool                         # it is in `changed_things`
+    tree_key::UInt64                         # the key of the tree that the reader makes of its text, or 0 before `set_definition_tree!` read this text (`compute_tree_key`)
 end
 
 # What has a name, or wants it.
@@ -124,7 +125,7 @@ end
 function get_thing!(bound::BoundProgram, number::Int)
     index = get_entry(bound.thing_places, number)
     if index == 0
-        push!(bound.things, Thing(number, 0, 0, 0, "", "", "", "", "", "", KIND_NONE, 0, Int[], 0, Int[], Int[], Int[], Int[], false))
+        push!(bound.things, Thing(number, 0, 0, 0, "", "", "", "", "", "", KIND_NONE, 0, Int[], 0, Int[], Int[], Int[], Int[], false, UInt64(0)))
         index = length(bound.things)
         if takes_methods(number)
             bound.things[index].name = number
@@ -560,9 +561,81 @@ function set_content!(bound::BoundProgram, index::Int, content::String)
     set_definition_parts!(bound, index, DefinitionParts(content, "", "", "", ""))
 end
 
-# Give a thing the definition of a tree, with each side statement in its part.
+# Give a thing the definition of a tree, with each side statement in its part. The store keeps the text of the parts. When this text gives another tree, the printer or the reader has a fault. The
+# program would then mean something else than its text says, so the edit is refused. The text is not read again when an earlier edit read it already and it gave this tree: a whole text has each
+# definition of the program, and few of them changed.
 function set_definition_tree!(bound::BoundProgram, index::Int, tree::Node, notes::Vector{Note})
-    set_definition_parts!(bound, index, split_definition(bound.program.names, tree, notes))
+    names = bound.program.names
+    parts = split_definition(names, tree, notes)
+    thing = load_thing!(bound, index)
+    is_kept = has_definition_parts(thing, parts)
+    key = compute_tree_key(tree)
+    if is_kept && thing.tree_key == key
+        return
+    end
+    reading = read_definitions(join_definition(names, parts), names)
+    can_be_read = length(reading.definitions) == 1 && length(reading.error_lines) == 0
+    if !can_be_read || !is_same_tree(tree, reading.definitions[1].tree)
+        different = tree
+        if can_be_read
+            different = find_different_node(tree, reading.definitions[1].tree)
+        end
+        # A new definition has no name and no number yet.
+        line = different.line
+        definition = "the text that came in"
+        if thing.content != ""
+            line = different.line - tree.line + 1
+            definition = get_exact_name(bound, index)
+        end
+        refuse!(bound, combine_texts(["a fault in Giulia: the text that the store would keep means something else than line ", make_number_text(line), " of ", definition,
+            "; nothing has changed; report the line, and write it in another form"]))
+        return
+    elseif !is_kept
+        change_definition!(bound, index, parts, reading.definitions)
+    end
+    thing.tree_key = key
+end
+
+# The key of all that `is_same_tree` compares: the hash of Fowler, Noll and Vo over the numbers of the nodes. Two trees with a difference in only one of these numbers have two keys.
+function compute_tree_key(tree::Node)
+    return add_tree_to_key(UInt64(1469598103934665603), tree)
+end
+
+function add_tree_to_key(key::UInt64, tree::Node)::UInt64
+    key = add_to_key(add_to_key(add_to_key(key, tree.kind), tree.name), length(tree.children))
+    for child in tree.children
+        key = add_tree_to_key(key, child)
+    end
+    return key
+end
+
+function add_to_key(key::UInt64, number::Int)
+    return xor(key, reinterpret(UInt64, number)) * UInt64(1099511628211)
+end
+
+# Whether two trees have the same kinds and names of nodes. The places in the text, and what a check writes into a node, can differ.
+function is_same_tree(tree::Node, other::Node)::Bool
+    if tree.kind != other.kind || tree.name != other.name || length(tree.children) != length(other.children)
+        return false
+    end
+    for index in 1:length(tree.children)
+        if !is_same_tree(tree.children[index], other.children[index])
+            return false
+        end
+    end
+    return true
+end
+
+# The innermost node that holds the first difference of a tree from another one.
+function find_different_node(tree::Node, other::Node)::Node
+    if tree.kind == other.kind && tree.name == other.name && length(tree.children) == length(other.children)
+        for index in 1:length(tree.children)
+            if !is_same_tree(tree.children[index], other.children[index])
+                return find_different_node(tree.children[index], other.children[index])
+            end
+        end
+    end
+    return tree
 end
 
 # Whether a thing has the content and the side parts of some parts.
@@ -577,15 +650,24 @@ end
 
 # Give a thing another content and other side parts.
 function set_definition_parts!(bound::BoundProgram, index::Int, parts::DefinitionParts)
+    thing = load_thing!(bound, index)
+    if !has_definition_parts(thing, parts)
+        definitions = Definition[]
+        if parts.content != "" && !is_group_content(parts.content)
+            push!(definitions, read_content_text(bound, join_definition(bound.program.names, parts)))
+        end
+        change_definition!(bound, index, parts, definitions)
+    elseif parts.content == "" && !is_defined_in_call(thing)
+        # A refused edit can end between the kind of a thing and its content.
+        set_kind!(bound, index, KIND_NONE)
+    end
+end
+
+# Put other parts into a thing. `definitions` holds the definition of the parts, or nothing for the content "" and for that of a group.
+function change_definition!(bound::BoundProgram, index::Int, parts::DefinitionParts, definitions::Vector{Definition})
+    requires(length(definitions) <= 1)
     content = parts.content
     thing = load_thing!(bound, index)
-    if has_definition_parts(thing, parts)
-        # A refused edit can end between the kind of a thing and its content.
-        if content == "" && !is_defined_in_call(thing)
-            set_kind!(bound, index, KIND_NONE)
-        end
-        return
-    end
     # The store gives the methods only of a thing that can have them. So they come before the thing can be of another kind.
     if can_have_methods(thing)
         load_members!(bound, index)
@@ -602,16 +684,17 @@ function set_definition_parts!(bound::BoundProgram, index::Int, parts::Definitio
     thing.provides = parts.provides
     thing.declares = parts.declares
     thing.keeps = parts.keeps
+    thing.tree_key = UInt64(0)
     mark_changed!(bound, index)
     if content == ""
         set_kind!(bound, index, KIND_NONE)
         if call != index
             restore_defined_thing!(bound, index, call)
         end
-    elseif is_group_content(content)
+    elseif length(definitions) == 0
         set_kind!(bound, index, KIND_GROUP)
     else
-        add_links!(bound, index, read_content(bound, index))
+        add_links!(bound, index, definitions[1])
     end
     for member in old_members
         give_name!(bound, member)

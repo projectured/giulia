@@ -8,8 +8,11 @@ Whether the store keeps the result of a test: the test came to an end of its own
 and of the memory, a crash, and a C function that the system does not have come from the machine. A test whose stack was full depends on the size of the frames in its code, and
 on a function that could not start, which has no mark.
 """
-is_kept(result::TestResult) = result.validity != result_for_one_run &&
-    (result.outcome in (passed, failed) || result.outcome == stopped && !(result.fault.kind in (Compiler.FAULT_MEMORY, Compiler.FAULT_C_FUNCTION)))
+is_kept(result::TestResult) = has_own_end(result) && result.validity in (result_stays, result_can_be_old)
+
+"Whether the program ended the test, and not a limit or a fault of the machine."
+has_own_end(result::TestResult) =
+    result.outcome in (passed, failed) || result.outcome == stopped && !(result.fault.kind in (Compiler.FAULT_MEMORY, Compiler.FAULT_C_FUNCTION))
 
 "The text that the store keeps of the end of a test that an error stopped: the parts of its fault, the calls that waited, and the tasks, each in a line."
 function write_end_text(result::TestResult)

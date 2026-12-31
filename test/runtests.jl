@@ -30,12 +30,13 @@ end
 
 const NAME_WIDTH = maximum(textwidth ∘ basename, CHOSEN_FILES) + 2
 
-"Print one line for a file that passed, and the tests that it skipped. For each other one, print also what it printed."
-function show_result((; job, fault, places, output, time, instructions))
+"Print one line for a file that passed, why it ran more than one time, and the tests that it skipped. For each other one, print also what it printed."
+function show_result((; job, fault, places, output, time, instructions, old_faults))
     checks, test = read_report(job.name)
     text = isempty(fault) ? "$(lpad(format_number(checks), 7)) checks" : fault
     share = instructions === nothing ? "" : lpad(format_share(job.name, instructions), 20)
     println(rpad(basename(job.name), NAME_WIDTH), rpad(text, 20), lpad(round(time; digits = 1), 6), " s", share)
+    foreach(((number, old_fault),) -> println("  the file ran again, because the try $number $old_fault"), enumerate(old_faults))
     isempty(fault) && return foreach(println, filter(startswith(SKIP_MARK), split(output, '\n')))
     checks === nothing && println("  in the test: $test")
     isempty(places) || println("  at: ", join(places, ", "))
@@ -54,5 +55,5 @@ println(FAULT_COUNT == 0 ? "$(length(RESULTS)) files passed" : "$FAULT_COUNT of 
         round(TIME; digits = 1), " s", describe_sum(RESULTS))
 any(result -> result.instructions === nothing, RESULTS) && println("this machine can not count instructions, so no file has a limit for them")
 IS_STORE_WITHIN_LIMIT || println("the store with the server did not pass: it is over the limit of $(format_instructions(STORE_INSTRUCTION_LIMIT))")
-CHOSEN_FILES == LOCAL_FILES && println("GitHub runs $(join(FILES_ONLY_ON_GITHUB, ", ", " and ")) at each land, and this run did not. `--part 1/1` runs all files")
+CHOSEN_FILES == LOCAL_FILES && println("GitHub runs $(join(setdiff(FILES_ONLY_ON_GITHUB, ADVERSARIAL_FILES), ", ")) and the files of test/adversarial at each land, and this run did not. `--part 1/1` runs all files")
 exit(FAULT_COUNT == 0 && IS_STORE_WITHIN_LIMIT ? 0 : 1)

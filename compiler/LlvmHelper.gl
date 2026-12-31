@@ -90,7 +90,7 @@
 #   112    compute_float_rest(table, x, y)               the exact rest of a division of two `Float64`
 # The use of a field that the run process finds by its name uses the next three. `slot` is the slot `field X` of the name:
 #   113    find_field(table, slot, value)                gives the address of the field in a value of an open type, or throws a `FieldError`
-#   114    read_field(table, slot, value, takes_part)    gives the value of the field, in a box when its type needs one. With `takes_part`, a tuple with names gives its part
+#   114    read_field(table, slot, value)                gives the value of the field, in a box when its type needs one. A tuple with names gives its part
 #   115    write_field(table, slot, value, new_value, types)   writes a value of an open type into the field, as a value of the type of the field, and gives this value
 # The read of a part by its name uses the next one, where only the run knows the names or the name:
 #   116    take_named_part(table, tuple, name)           gives the part of an open tuple with the symbol `name`, as a value of an open type, or ends the run
@@ -264,7 +264,7 @@ const FAULT_NO_NUMBER = 36                   # a text that is no number of the t
 const FAULT_OVERFLOW = 37                    # a text with a number that does not fit into the type of a `parse`: the same
 const FAULT_FIELD_BOUNDS = 38                # the number of a field that a value does not have: this number, and the address of the value
 const FAULT_KIND_COUNT = 38                  # of the kinds that can be an exception
-const FAULT_FILE = 39                        # a test that did with a file what no test can do: 0 and 0, because the machine has the text. It is no exception
+const FAULT_FILE = 39                        # a test that did with a file what no test can do, an `exit`, or a C function that ended the process: 0 and 0, because the machine has the text. It is no exception
 const FAULT_CONSTANT = 40                    # what a run can not do with a computed constant: the slot of its method, and a number of `enum ConstantFault`. It is no exception
 
 const OPERATION_PLACE = 133                  # the first of the three functions for operations on values of open types
@@ -717,8 +717,9 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_FIND_FIELD
         return write_field_helper("@find_field", 113)
     elseif helper == HELPER_READ_FIELD
-        return combine_texts(["define internal ptr @read_field(ptr %table, i64 %slot, ptr %value, i64 %takes_part) alwaysinline #0 {\n", read_machine(114),
-            "  %field = call ptr %f(ptr %table, i64 %slot, ptr %value, i64 %takes_part)\n  ret ptr %field\n}\n"])
+        # A function that only gives the value of a field, such as `read_size(item) = item.size`, keeps its place in the list of the calls that wait.
+        return combine_texts(["define internal ptr @read_field(ptr %table, i64 %slot, ptr %value) alwaysinline #0 {\n", read_machine(114),
+            "  %field = notail call ptr %f(ptr %table, i64 %slot, ptr %value)\n  ret ptr %field\n}\n"])
     elseif helper == HELPER_WRITE_FIELD
         return combine_texts(["define internal ptr @write_field(ptr %table, i64 %slot, ptr %value, ptr %new_value, ptr %types) alwaysinline #0 {\n", read_machine(115),
             "  %written = call ptr %f(ptr %table, i64 %slot, ptr %value, ptr %new_value, ptr %types)\n  ret ptr %written\n}\n"])

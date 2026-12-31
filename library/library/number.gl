@@ -171,6 +171,11 @@ function mod1₃₃(number::Int, divisor::Int)
     return rest
 end
 
+# The quotient that belongs to `mod1`: the places from 1 to the divisor have the quotient 1.
+function fld1₉₆₂₅(number::Int, divisor::Int)::Int
+    return cld(number, divisor)
+end
+
 function isodd₃₄(number::Int)
     return (number & 1) == 1
 end
@@ -246,6 +251,147 @@ function ndigits₈₂₈₁(number::Int)::Int
         rest = rest ÷ 10
     end
     return count
+end
+
+# The digits of a whole number in a base, the last digit first: `digits(123)` is `[3, 2, 1]`. Zeros follow up to `pad` digits. The digits of a negative number are 0 or negative. With a
+# base below 0 no digit is negative, as in Julia: `digits(5; base = -2)` is `[1, 0, 1]`.
+function digits₉₆₇₉(number::N; base::Int = 10, pad::Int = 1)::Vector{Int} where {N<:Integer}
+    return list_digits(number, base, pad)
+end
+
+function digits₉₆₇₉(::Type{T}, number::N; base::Int = 10,
+                    pad::Int = 1)::Vector{T} where {T<:Integer, N<:Integer}
+    found = list_digits(number, base, pad)
+    if abs(base) - 1 > find_largest(T)
+        throw(ArgumentError(string("type ", T, " too small for base ", base)))
+    end
+    result = T[]
+    for digit in found
+        push!(result, convert(T, digit))
+    end
+    return result
+end
+
+# The largest number of a type of whole numbers, and that of `Int` for a type with more numbers. This group uses no name of `type.gl`, such as `typemax`.
+function find_largest₈₃₀₇(::Type{T})::Int where {T<:Integer}
+    if T === Bool
+        return 1
+    elseif T === Int8
+        return 127
+    elseif T === UInt8
+        return 255
+    elseif T === Int16
+        return 32767
+    elseif T === UInt16
+        return 65535
+    elseif T === Int32
+        return 2147483647
+    elseif T === UInt32
+        return 4294967295
+    end
+    return 9223372036854775807
+end
+
+function list_digits₉₆₈₀(number::N, base::Int, pad::Int)::Vector{Int} where {N<:Integer}
+    return list_digits(Int(number), base, pad)
+end
+
+function list_digits₉₆₈₀(number::Int, base::Int, pad::Int)::Vector{Int}
+    check_base(base)
+    return add_zeros!(add_digits!(Int[], number, base), pad)
+end
+
+# A number that is too large for an `Int` has no such digits after the first one.
+function list_digits₉₆₈₀(number::UInt64, base::Int, pad::Int)::Vector{Int}
+    if number <= UInt64(9223372036854775807)
+        return list_digits(Int(number), base, pad)
+    end
+    check_base(base)
+    size = UInt64(abs(base))
+    rest = Int(number ÷ size)
+    if base < 0
+        rest = -rest
+    end
+    return add_zeros!(add_digits!(Int[Int(number % size)], rest, base), pad)
+end
+
+function check_base₉₆₈₁(base::Int)
+    if -1 <= base <= 1
+        throw(DomainError(base, "The base must not be in `[-1, 0, 1]`."))
+    elseif abs(base) < 0
+        # The smallest `Int` has no positive number of the same size.
+        throw(DomainError(base, "base must be ≥ 2 or ≤ -2"))
+    end
+end
+
+function add_digits!₉₆₈₂(found::Vector{Int}, number::Int, base::Int)::Vector{Int}
+    rest = number
+    while rest != 0
+        if base > 0
+            next = rest ÷ base
+            push!(found, rest - next * base)
+            rest = next
+        else
+            push!(found, mod(rest, -base))
+            rest = -fld(rest, -base)
+        end
+    end
+    return found
+end
+
+function add_zeros!₉₆₈₃(found::Vector{Int}, count::Int)::Vector{Int}
+    while length(found) < count
+        push!(found, 0)
+    end
+    return found
+end
+
+# The float that stands `count` places after a number, and before it with a count below 0. After `Inf` and before `-Inf` there is no other one. A zero that a step
+# reaches keeps the sign of the number before it, as in Julia.
+function nextfloat₉₆₈₄(number::Float64, count::Int = 1)::Float64
+    if isnan(number)
+        return number
+    end
+    place = reinterpret(Int, abs(number))
+    if signbit(number)
+        place = -place
+    end
+    wanted = find_float_place(place, count, reinterpret(Int, Inf))
+    result = reinterpret(Float64, abs(wanted))
+    if wanted < 0 || wanted == 0 && signbit(number)
+        return -result
+    end
+    return result
+end
+
+function nextfloat₉₆₈₄(number::Float32, count::Int = 1)::Float32
+    if isnan(number)
+        return number
+    end
+    place = Int(reinterpret(Int32, number) & Int32(2147483647))
+    if signbit(Float64(number))
+        place = -place
+    end
+    wanted = find_float_place(place, count, Int(reinterpret(Int32, Inf32)))
+    result = reinterpret(Float32, Int32(abs(wanted)))
+    if wanted < 0 || wanted == 0 && signbit(Float64(number))
+        return -result
+    end
+    return result
+end
+
+function prevfloat₉₆₈₅(number::F, count::Int = 1)::F where {F<:Union{Float32,Float64}}
+    return -nextfloat(-number, count)
+end
+
+# The floats from `-Inf` to `Inf` have whole numbers as their places, and 0.0 has the place 0. This is the place after `count` steps, and `largest` is that of `Inf`.
+function find_float_place₉₆₈₆(place::Int, count::Int, largest::Int)::Int
+    if place >= 0 && count > largest - place
+        return largest
+    elseif place <= 0 && count < -largest - place
+        return -largest
+    end
+    return clamp(place + count, -largest, largest)
 end
 
 # The larger one of two numbers with two types is a float, as in Julia.

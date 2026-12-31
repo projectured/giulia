@@ -557,6 +557,11 @@ function relpath₆₈₁₁(path::String, start::String = ".")::String
     return join(way, "/")
 end
 
+# Two texts of any kind. One text alone must be a `String`, as in Julia.
+function relpath₆₈₁₁(path::S, start::T)::String where {S<:AbstractString, T<:AbstractString}
+    return relpath(get_string(path), get_string(start))
+end
+
 # The names in a folder in the order of their bytes, also with `sort = false`, where Julia gives any order.
 function readdir₆₈₁₂(path::S; join::Bool = false,
                      sort::Bool = true)::Vector{String} where {S<:AbstractString}

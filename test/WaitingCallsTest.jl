@@ -394,7 +394,7 @@ const WAITING_PROGRAM = """
     end
 
     function read_size(item)
-        return item.size
+        return item.size + 1
     end
 
     function call_field(text::String)

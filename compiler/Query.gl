@@ -294,34 +294,30 @@ function has_selecting_call(program::Program, method::Int, caller::Int)
 end
 
 # Note that the code of a slot calls one of the slots of a method. The code of a slot that the compiler makes from a definition does what the text of this
-# definition says. Only the small code before the body of the method itself calls the body, and the text has no such call. A code that an edit left in the store is no caller.
-function note_caller!(callers::MethodCallers, bound::BoundProgram, caller::Int)
-    program = bound.program
-    is_made = is_made_slot(program.names, caller)
-    definition = caller
-    is_selecting = false
-    if is_made
-        definition = find_made_method(program, caller)
-        is_selecting = has_selecting_call(program, callers.method, caller)
-    end
-    is_known = !is_selecting && has_number(callers.definitions, definition)
-    if is_known || is_made && !is_needed_slot(bound, caller)
+# definition says. Only the small code before the body of the method itself calls the body, and the text has no such call.
+function note_caller!(callers::MethodCallers, program::Program, caller::Int)
+    if has_selecting_call(program, callers.method, caller)
+        add_number!(callers.slots, caller)
         return
     end
-    if is_selecting || definition == 0 && has_made_tree(program.names, caller)
+    definition = find_made_method(program, caller)
+    if definition == 0 && !is_made_slot(program.names, caller)
+        definition = caller
+    end
+    if definition == 0 && has_made_tree(program.names, caller)
         add_number!(callers.slots, caller)
     elseif definition != 0 && (definition != callers.method || find_code_definition(program, caller) != 0)
-        push!(callers.definitions, definition)
+        add_number!(callers.definitions, definition)
     end
 end
 
 # The callers of a method now. A function that selects the method only when it runs is no caller.
-function find_method_callers!(bound::BoundProgram, reached::ReachedLists, method::Int)
+function find_method_callers!(reached::ReachedLists, method::Int)
     callers = make_method_callers!(reached, method)
     place = 1
     while place <= length(callers.slots)
         for caller in list_callers!(reached, callers.slots[place])
-            note_caller!(callers, bound, caller)
+            note_caller!(callers, reached.program, caller)
         end
         place = place + 1
     end
@@ -331,7 +327,7 @@ end
 # The definitions that call a method of a function of the language. A content does not name such a method, as in `a + b`, so the answers of the compiler
 # about the callers find them. The steps that can break the condition of a struct call the condition, as `maintains(List)`.
 function find_method_uses(bound::BoundProgram, index::Int, part::SearchedPart, size_limit::Int)
-    callers = find_method_callers!(bound, make_reached_lists(bound.program), load_thing!(bound, index).slot)
+    callers = find_method_callers!(make_reached_lists(bound.program), load_thing!(bound, index).slot)
     users = Int[]
     for caller in callers.definitions
         if find_slot_thing(bound, caller) != 0

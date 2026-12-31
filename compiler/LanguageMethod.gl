@@ -517,6 +517,8 @@ function make_language_tree(program::Program, slot::Int)
         return read_language_tree(program, name, source)
     elseif is_shown_name(name) || name == NAME_TEXT || name == NAME_REPR || name == NAME_END_TEXT
         return make_print_tree(program, name, types)
+    elseif get_text(names, name) == ADD_OPEN_KEYS
+        return make_open_keys_tree(program, name, length(types))
     end
     head = "(a::Int, b::Int)"
     if length(types) == 1

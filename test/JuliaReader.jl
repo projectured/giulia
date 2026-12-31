@@ -8,6 +8,7 @@ module JuliaReader
 
 # The compiler as the module around this one sees it. The folder `comparison` has another module of this name.
 import ..Compiler
+using Base.JuliaSyntax: JuliaSyntax, @K_str, @KSet_str
 
 "What stands before the one statement of a method without `function`."
 const VALUE_MARK = "=value"
@@ -25,11 +26,12 @@ get_parts(block) = filter(!is_line, block.args)
 const C_TYPES = Dict(name => (type = getfield(Base, name); type === Int ? "Int" : string(type))
                      for name in (:Cint, :Cuint, :Cshort, :Cushort, :Clong, :Culong, :Clonglong, :Culonglong, :Cchar, :Cuchar, :Csize_t, :Cssize_t, :Cfloat, :Cdouble))
 
-"The definitions of a text, or `nothing` when the text holds anything else. For `has_local_functions`, look at `HAS_LOCAL_FUNCTIONS`."
-function describe_definitions(text::String; has_values = false, has_local_functions = false)
-    HAS_LOCAL_FUNCTIONS[] = has_local_functions
+"The definitions of a text, or `nothing` when the text holds anything else."
+function describe_definitions(text::String; has_values = false)
+    HAS_VALUES[] = has_values
     try
-        return map(definition -> describe_definition(definition; has_values), mapreduce(split_struct, vcat, map(write_long_forms ∘ remove_method_marks ∘ remove_description, collect_definitions(Meta.parseall(text))); init = []))
+        definitions = map(write_long_forms ∘ remove_method_marks ∘ remove_description, collect_definitions(Meta.parseall(mark_local_functions(text))))
+        return map(definition -> number_kept_values(replace(describe_definition(definition; has_values), LOCAL_MARK => "")), mapreduce(split_struct, vcat, definitions; init = []))
     catch exception
         exception isa NotInLanguageException && return nothing
         # The parser of Julia stops with such errors for some wrong texts, such as `.:=`.
@@ -37,6 +39,18 @@ function describe_definitions(text::String; has_values = false, has_local_functi
         rethrow()
     end
 end
+
+"""
+A description whose kept values have their numbers in the order of the description. A reader can meet them in another order: it reads the second loop of a list from a rule before the
+first one, or behind it.
+"""
+function number_kept_values(description)
+    numbers = Dict{String,Int}()
+    return replace(description, r"(?<=\(kept )\d+" => number -> string(get!(numbers, number, length(numbers) + 1)))
+end
+
+"The same for the code of a `quote`, which counts its kept values for itself. Their other name keeps them apart from those of the code around the `quote`."
+number_quoted_values(description) = replace(number_kept_values(description), "(kept " => "(quoted ")
 
 "The definitions of a text. Those with a `;` between them are a list in the list."
 collect_definitions(expression) = Meta.isexpr(expression, :toplevel) ? mapreduce(collect_definitions, vcat, get_parts(expression); init = []) : [expression]
@@ -522,6 +536,11 @@ statement here, as in a closure, with a mark that `describe_like` finds.
 """
 describe_value_block(block) = length(get_parts(block)) == 1 ? join_parts(VALUE_MARK, describe_closure_block(block)) : describe_block(block; gives_value = true)
 
+"""
+Whether the last line of each method is its value, as in Julia. The printer writes a line `Tuple(x)` as `_ = Tuple(x)`, and as the last line both give the tuple.
+"""
+const HAS_VALUES = Ref(false)
+
 "The last statement of a block that gives its value, and the one that stands where the value of a closure stands. A guard is an operation here."
 function describe_last_statement(statement)
     statement isa Expr || return describe_value(statement)
@@ -531,6 +550,7 @@ function describe_last_statement(statement)
     head in (:if, :elseif) && return describe_if(statement; gives_value = true)
     head === :try && return describe_try(args; gives_value = true)
     head === :let && return describe_let(args; gives_value = true)
+    HAS_VALUES[] && head === :(=) && args[1] === :_ && Meta.isexpr(args[2], :call) && is_tuple_call(args[2].args) && return describe_value(args[2])
     return Meta.isexpr(statement, (:(=), :while, :for, :return, :break, :continue, :local)) || is_named_function(statement) ? describe_statement(statement) : describe_value(statement)
 end
 
@@ -773,7 +793,7 @@ function describe_statement(statement)
         place = args[1] isa Symbol && is_unused_name(args[1]) ? string(args[1]) : describe_place(args[1])
         return join_parts("=", place, describe_value(args[2]))
     elseif head === :block
-        return IS_IN_CODE[] ? describe_code_part(statement) : describe_block(statement)
+        return describe_block(statement)
     elseif head in (:if, :elseif)
         return describe_if(statement)
     elseif head === :while
@@ -805,8 +825,14 @@ function describe_statement(statement)
         return head === :&& ? join_parts("if", describe_value(condition), block, "(block)") : join_parts("if", describe_value(condition), "(block)", block)
     end
     check(head in (:call, :do) || is_async(statement) || is_macro_call(statement))
-    return describe_value(statement)
+    value = describe_value(statement)
+    # A tuple that nobody uses is the value of `_`. In code for a macro, the call stays a call.
+    return !IS_IN_CODE[] && head === :call && is_tuple_call(args) ? join_parts("=", "_", value) : value
 end
+
+"Whether a call makes a tuple: `NamedTuple()`, `NamedTuple{names}(values)` or `Tuple(items)`. A call with a list, as `Tuple(items...)`, is another form."
+is_tuple_call(args) = args == [:NamedTuple] || Meta.isexpr(args[1], :curly) && args[1].args[1] === :NamedTuple ||
+                      args[1] === :Tuple && !any(argument -> Meta.isexpr(argument, :...), args)
 
 is_async(value) = Meta.isexpr(value, :macrocall) && value.args[1] === Symbol("@async")
 
@@ -902,7 +928,7 @@ end
 
 "A part of a macro call, or the code of a `quote`."
 function describe_code_part(part)
-    Meta.isexpr(part, :block) && return join_parts("block", (describe_code_statement(statement; is_in_block = true) for statement in get_parts(part))...)
+    Meta.isexpr(part, :block) && return join_parts("block", (describe_code_statement(statement) for statement in get_parts(part))...)
     Meta.isexpr(part, :..., 1) && return describe_call_value(part)
     Meta.isexpr(part, (:&&, :||)) && !ends_with_statement(part) && return describe_value(part)
     return describe_code_statement(part)
@@ -926,14 +952,51 @@ is_statement(value) = Meta.isexpr(value, (:(=), :block, :if, :elseif, :while, :f
 is_definition(value) = Meta.isexpr(value, (:struct, :abstract, :const)) || Meta.isexpr(value, :function) && !Meta.isexpr(value.args[1], (:tuple, :...)) || find_noinline_method(value) !== nothing
 
 """
-Whether a `function` with a name in a block of the code for a macro is a local function. Julia has one tree for `(a; b)` and for `begin a; b end`. In the language, the
-first one is a value with a local function, and the second one holds a definition of the program.
+What stands behind the name of a function that is a value, as `g` in `@n (function g(x) … end)`. In the language, a `function` with a name directly in the code for a macro is a definition of the
+program, and one in parentheses is a function in another one. The tree of Julia has no parentheses, so the name gets this mark before Julia reads the text.
 """
-const HAS_LOCAL_FUNCTIONS = Ref(false)
+const LOCAL_MARK = "__local"
 
-function describe_code_statement(statement; is_in_block = false)
+"The text with a mark behind the name of each `function` in parentheses. It stands there alone, or as a statement of `(a; b)` or of `(begin a; b end)`."
+function mark_local_functions(text)
+    occursin("function", text) || return text
+    ends = find_local_functions!(Int[], JuliaSyntax.parseall(JuliaSyntax.SyntaxNode, text; keep_parens = true, ignore_errors = true), false)
+    bytes = codeunits(text)
+    parts = [String(bytes[first+1:last]) for (first, last) in zip([0; ends], [ends; length(bytes)])]
+    return join(parts, LOCAL_MARK)
+end
+
+"The last bytes of the names of these functions, in the order of the text. `is_enclosed` is whether the node is a value in parentheses, or a statement of such a block."
+function find_local_functions!(ends, node, is_enclosed)
+    kind = JuliaSyntax.kind(node)
+    if kind == K"function" && is_enclosed
+        name = first(JuliaSyntax.children(node))
+        while JuliaSyntax.kind(name) in KSet"where :: call"
+            name = first(JuliaSyntax.children(name))
+        end
+        JuliaSyntax.kind(name) == K"Identifier" && push!(ends, JuliaSyntax.last_byte(name))
+    end
+    # A mark such as `@inline` can stand before the function, in the parentheses or before them.
+    can_hold_function = kind == K"block" || kind == K"macrocall" && endswith(JuliaSyntax.sourcetext(first(JuliaSyntax.children(node))), r"inline|inbounds")
+    are_enclosed = kind == K"parens" || can_hold_function && (is_enclosed || JuliaSyntax.has_flags(node, JuliaSyntax.PARENS_FLAG))
+    for child in something(JuliaSyntax.children(node), ())
+        # The parentheses of `:(…)` are no part of its code.
+        parts = kind == K"quote" && JuliaSyntax.kind(child) == K"parens" ? JuliaSyntax.children(child) : (child,)
+        foreach(part -> find_local_functions!(ends, part, are_enclosed), parts)
+    end
+    return ends
+end
+
+function is_local_function(statement)
+    is_named_function(statement) || return false
+    name = first(split_where(statement.args[1]))
+    name = Meta.isexpr(name, :(::), 2) ? name.args[1] : name
+    return endswith(string(name.args[1]), LOCAL_MARK)
+end
+
+function describe_code_statement(statement)
     check(!Meta.isexpr(statement, :macro))
-    return is_definition(statement) && !(is_in_block && HAS_LOCAL_FUNCTIONS[] && is_named_function(statement)) ? describe_definition(remove_method_marks(statement)) : describe_statement(statement)
+    return is_definition(statement) && !is_local_function(statement) ? describe_definition(remove_method_marks(statement)) : describe_statement(statement)
 end
 
 "A part of a struct: a field, which can have a default value in code for a macro, a text about the next field, or a method."
@@ -963,7 +1026,7 @@ function describe_quote(code)
     finally
         IS_IN_QUOTE[] = false
     end
-    return join_parts("quote", fill_values(text, values))
+    return join_parts("quote", fill_values(number_quoted_values(text), values))
 end
 
 const IS_IN_QUOTE = Ref(false)
@@ -1018,10 +1081,6 @@ function describe_value(value)
         return join_parts(args[1], map(describe_value, args[2:end])...)
     elseif head === :string
         return describe_text(args)
-    elseif head === :block && IS_IN_CODE[]
-        parts = get_parts(value)
-        return join_parts("block", (index == length(parts) && !is_definition(part) ? describe_last_statement(part) : describe_code_statement(part; is_in_block = true) for
-                                    (index, part) in enumerate(parts))...)
     elseif head === :enclosed
         return describe_last_statement(only(args))
     elseif head in (:block, :if, :try, :let, :(=)) || is_named_function(value)
@@ -1158,7 +1217,7 @@ end
 "A value of a call, of an array or of a tuple, or a list whose elements are such values."
 describe_call_value(value) = Meta.isexpr(value, :..., 1) ? join_parts("...", describe_value(only(value.args))) : describe_value(value)
 
-"`f(title, row...)` or `(+)(pair...)`. The parser of Julia gives `+(pair...)` the same tree, and the language refuses this form."
+"`f(title, row...)`, `(+)(pair...)` or `+(pair...)`."
 function describe_list_call(args)
     is_operator = args[1] in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, args[1])
     check(is_operator || is_name(args[1]) && !(args[1] in OPERATORS))
@@ -1328,7 +1387,7 @@ end
 "The trees of the compiler. Where the parser of Julia gives a method the one statement of its block as a value, the method has it here too."
 function describe_trees(names, trees, expected)
     has_value(index) = expected !== nothing && length(expected) == length(trees) && has_value_mark(expected[index])
-    return [describe_node(names, tree; has_value = has_value(index)) for (index, tree) in enumerate(trees)]
+    return [JuliaReader.number_kept_values(describe_node(names, tree; has_value = has_value(index))) for (index, tree) in enumerate(trees)]
 end
 
 function describe_node(names, node; has_value = false)
@@ -1356,7 +1415,7 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_MACRO_CALL && return join_parts(name, parts...)
     if kind == Compiler.NODE_QUOTE
         # The names of the values are `$11`, `$12` and so on, and `$210` for the tenth one.
-        code = replace(parts[1], r"(?<!\\)\$\d(\d+)" => s"$\1")
+        code = JuliaReader.number_quoted_values(replace(parts[1], r"(?<!\\)\$\d(\d+)" => s"$\1"))
         return join_parts("quote", JuliaReader.fill_values(code, [join_parts("\$", part) for part in parts[2:end]]))
     end
     kind == Compiler.NODE_FUNCTION_NAME && return join_parts("function", name)
@@ -1418,7 +1477,8 @@ function describe_node(names, node; has_value = false)
         children = Compiler.open_keywords(Compiler.list_given_values(node))
         parts = [describe_last_statement(names, child) for child in children]
     end
-    kind == Compiler.NODE_LIST_CALL && name != "" && return join_parts(name, parts...)
+    # The call `÷(pair...)` keeps its sign in the tree, and the function of the sign is `div`.
+    kind == Compiler.NODE_LIST_CALL && name != "" && return join_parts(string(JuliaReader.get_sign_function(Symbol(name))), parts...)
     kind in (Compiler.NODE_VALUE_CALL, Compiler.NODE_LIST_CALL) && return children[1].kind == Compiler.NODE_NAME ? join_parts(parts...) : join_parts("call", parts...)
     kind == Compiler.NODE_TYPED_VALUE && return join_parts("::", parts...)
     kind in (Compiler.NODE_NAMED_TUPLE, Compiler.NODE_SPLAT_NAMED_TUPLE) && return join_parts("named", parts...)

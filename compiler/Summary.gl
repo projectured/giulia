@@ -5216,7 +5216,10 @@ function add_cause_error!(checker::FunctionChecker, fact::Int, step::Int, ending
         elseif is_make_step(facts.kinds[step])
             name = get_number!(names, facts.fields[step])
             cause = describe_make(names, facts.kinds[step], name)
-            if !is_language_function(name)
+            if name == NAME_GETFIELD
+                cause = describe_open_read(checker, node)
+                ending = combine_texts([ending, describe_object_advice(checker, node)])
+            elseif !is_language_function(name)
                 cause = combine_texts(["this ", cause])
             end
         elseif facts.slots[step] != 0
@@ -5250,6 +5253,8 @@ function describe_make(names::TextTable, kind::Int, name::Int)
     requires(is_make_step(kind))
     if is_waiting_name(name) || name == NAME_CALL_SYSTEM
         return combine_texts(["other tasks can make values while `", get_text(names, name), "` waits"])
+    elseif name == NAME_GETFIELD
+        return "the read of a field can take memory, because the exact type of its object is not known"
     elseif is_language_function(name)
         return combine_texts(["`", get_text(names, name), "` takes memory"])
     elseif is_shared_type(names, name)
@@ -5258,6 +5263,45 @@ function describe_make(names::TextTable, kind::Int, name::Int)
         return combine_texts(["puts a value of the type `", get_text(names, name), "` into a box, because its place has an open type"])
     end
     return combine_texts(["makes a value of the type `", get_text(names, name), "`"])
+end
+
+# The same for a read of a field in the checked method. `node` is the read, a `value.name` or a call such as `getfield(value, :name)`.
+function describe_open_read(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    field = "a field"
+    if node.kind == NODE_FIELD
+        field = combine_texts(["the field `", get_text(names, node.name), "`"])
+    end
+    object = make_short_text(names, node.children[1])
+    if object == ""
+        return combine_texts(["the read of ", field, " can take memory, because the exact type of its object is not known"])
+    end
+    return combine_texts(["the read of ", field, " can take memory, because the exact type of `", object, "` is not known"])
+end
+
+# What a person can write for such a read. A type behind the read does not help, because the read makes the value first.
+function describe_object_advice(checker::FunctionChecker, node::Node)
+    object = make_short_text(checker.program.names, node.children[1])
+    if object == ""
+        return "; write the type of the object"
+    end
+    return combine_texts(["; write the type of `", object, "`"])
+end
+
+# What a person can write when the result of an open type can be an object of an argument. `node` is the `return`. A variable gets no advice, because its value can be such an object.
+function describe_result_advice(checker::FunctionChecker, node::Node)
+    if node.kind != NODE_RETURN || length(node.children) == 0
+        return ""
+    end
+    value = node.children[1]
+    if value.kind == NODE_NAME || value.type == 0 || !is_open_type(checker.program, value.type) || !can_meet(checker.program, value.type, NAME_INT)
+        return ""
+    end
+    text = make_short_text(checker.program.names, value)
+    if text == ""
+        text = "(…)"
+    end
+    return combine_texts(["; when it is a number, write its type, as in `", text, "::Int`"])
 end
 
 function is_language_function(name::Int)
