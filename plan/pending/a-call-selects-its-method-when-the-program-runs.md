@@ -3916,6 +3916,8 @@ pair of them is a value in a box: 462,000 characters, 446,000 numbers and 197,00
   refuses `take(; steps::Tuple = (), first::Any = steps[1])` with "`()` has no part", and `take(; n::Union{Nothing,Int} = nothing, m::Int = n + 1)`, also when each call gives the first keyword. Stock Julia takes both
   methods, and only a call without the first keyword throws. The repair needs a code for the default values that knows the written types of the keywords, or an error of the run in place of the refusal: a design step.
   The random programs do not read a keyword with an open tuple type in a later default value (`make_arguments_text` in `test/RandomLanguageProgram.jl`).
+- **The values of a tuple in a call of a type in braces, in a general code.** `Grid{T}(rows::Rows, others::Tuple{Int,Int}) where {T} = Grid{T,2}(rows, others...)` works when the call knows the type of `rows`. When only the
+  run knows it, the run stops with "the type T in a call that selects its method in the run is not in the language yet". The same call with the values one by one works.
 
 ## 20. What the design of step 5 starts from
 

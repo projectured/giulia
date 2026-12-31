@@ -229,6 +229,8 @@ function find_other_supertype(program::Program, type::Int)
     names = program.names
     if get_type_name(names, type) == NAME_VECTOR
         return "a `DenseVector`"
+    elseif get_type_name(names, type) == NAME_ARRAY
+        return "a `DenseArray`"
     elseif is_address_type(names, type)
         return "a `Ref`"
     elseif type == NAME_IO_CONTEXT

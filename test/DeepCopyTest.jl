@@ -19,10 +19,15 @@ const COPY_BODIES = [
     "old = Thing([1], 2)\nnew = deepcopy([old, old])\npush!(old.items, 2)\nreturn string(new[1].items, new[1] === new[2], new[1].size)",
     "old = Any[Thing([1], 2)]\nnew = deepcopy(old)\npush!(old[1].items, 2)\nreturn string(new[1].items, length(new))",
     "old = (1, [2])\nnew = deepcopy(old)\npush!(old[2], 3)\nreturn string(new, new isa Tuple{Int,Vector{Int}}, deepcopy(open_value(old)), deepcopy([(1, 2)]), deepcopy(Dict(:a => (1, \"b\"))))",
+    "old = fill([1], 1, 2)\nnew = deepcopy(old)\npush!(old[1], 2)\nreturn string(old, new, new[1, 1] === new[1, 2], new === old)",
+    "part = zeros(Int, 1, 2)\nnew = deepcopy(Any[part, part])\npart[1] = 5\nreturn string(part, new, new[1] === new[2])",
+    "old = Matrix{Any}(undef, 1, 2)\nold[1] = 1\nold[2] = old\nnew = deepcopy(old)\nreturn string(new[2] === new, new === old, new[1])",
+    "old = falses(1, 2)\nnew = deepcopy(Any[old, old])\nold[1] = true\nreturn string(old, new, new[1] === new[2])",
     ["return string(deepcopy($value), deepcopy(open_value($value)))" for value in ("1", "2.5", "true", "\"a\"", "'c'", ":s", "nothing", "1:3", "UInt8(3)", "SubString(\"abc\", 2)", "[1.5]", "()")]...]
 
 @testset "a copy has all that the value holds" begin
-    @test compare_bodies(COPY_LIBRARY, COPY_TYPES, COPY_BODIES; julia_head = "import Base: deepcopy_internal\n") == []
+    matrix_groups = read_groups("fold.gl", "flags.gl", "iterator.gl", "generator.gl", "matrix.gl")
+    @test compare_bodies(string(COPY_LIBRARY, "\n", matrix_groups), COPY_TYPES, COPY_BODIES; julia_head = "import Base: deepcopy_internal\n") == []
 end
 
 @testset "an `IdSet` finds its keys in the copy" begin

@@ -358,6 +358,19 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("(-)(a)", "-a"),
         PrintedText("(!)(a)", "!a"),
         PrintedText("(+)(a...)", "(+)(a...)"),
+        PrintedText("m[:, 1]", "m[:, 1]"),
+        PrintedText("m[1, (:)]", "m[1, :]"),
+        PrintedText("m[ : ]", "m[:]"),
+        PrintedText("f(:)", "f(:)"),
+        PrintedText("f(:; key = :)", "f(:; key = (:))"),
+        PrintedText("(:, 1)", "(:, 1)"),
+        PrintedText("(:)", "(:)"),
+        PrintedText("x === (:)", "x === (:)"),
+        PrintedText("x ? (:) : 1", "x ? (:) : 1"),
+        PrintedText("(:)(1, 3)", "1:3"),
+        PrintedText("m[:a, :]", "m[:a, :]"),
+        PrintedText("x isa typeof(:)", "x isa typeof(:)"),
+        PrintedText("x::typeof(:)", "x::Colon"),
         PrintedText("(-)(1, a..., b).c", "(-)(1, a..., b).c"),
         PrintedText("Tuple( a )[1]", "Tuple(a)[1]"),
         PrintedText("Tuple(x+1 for x in a if x>b)", "Tuple(x + 1 for x in a if x > b)"),
@@ -1250,6 +1263,21 @@ function test_printer_keeps_a_method_of_a_type_in_braces()
     made = "@noinline function Box{Vector{T},S}(x::T; y::Int = 1)::Box{T,S} where {T<:Item, S} # why\n    return new(x)\nend\n"
     return print_text(made) == made &&
            print_text("function Box{ T , Int }( x ) where T\n return x;end") == "function Box{T,Int}(x) where {T}\n    return x\nend\n"
+end
+
+function test_printer_keeps_a_method_of_the_type_array()
+    made = "function Base.Array{T,2}(matrix::A) where {T, A<:AbstractMatrix}\n    return Array{T,2}(undef, size(matrix))\nend\n"
+    text = print_text(made)
+    if text != "function Base.Matrix{T}(matrix::A) where {T, A<:AbstractMatrix}\n    return Matrix{T}(undef, size(matrix))\nend\n" || print_text(text) != text
+        return false
+    end
+    for start in ["Base.Matrix{Int}(grid::Grid)", "Base.Matrix(grid::Grid)", "Base.Array{T,1}(grid::Grid) where {T}", "Base.Array{T,N}(grid::Grid{T,N}) where {T, N}", "Base.Array(grid::Grid)"]
+        kept = combine_texts(["function ", start, "\n    return grid.items\nend\n"])
+        if print_text(kept) != kept
+            return false
+        end
+    end
+    return true
 end
 
 # A long signature with type parameters has a place for a new line, and no line is too long. Each test takes a part of the counts of

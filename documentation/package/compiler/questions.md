@@ -257,7 +257,7 @@ reader: the stored answers read the value that the process has
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `copy limit` | 20 | A function is small when its tree has at most this many nodes. A caller holds a copy of each small function that it calls ([decision 18](../../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). With `copy limit=0`, no function holds a copy of another one, so a test can see which functions an edit alone compiles. |
+| `copy limit` | 20 | A function is small when its tree has at most this many nodes. A caller holds a copy of each small function that it calls ([decision 18](../../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). With `copy limit=0`, no function holds a copy of another one, so a test can see which functions an edit alone compiles. Without the setting, the limit is 64 for the read and the write of one item of an array ([decision 343](../../design/architecture-decisions.md#343-a-loop-over-an-array-holds-a-copy-of-the-read-and-of-the-write-of-an-item)). |
 | `safety level` | 2 | The checks of the conditions that the code has: at 2 each one, at 1 each one with the level 1, and at 0 none. A method with a condition reads it: `write_conditions!` for its checks, and `compute_copy`, which does not count the nodes of a side statement without code. So a method at level 0 has the code of the same method without its conditions. At level 2, the run also checks the declaration `no_outside_effect` ([machine-code.md](machine-code.md#the-declaration-that-is-active)): a method that declares it, a test and a C function without the pure declaration read the setting for this code. |
 
 ## The files

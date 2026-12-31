@@ -30,7 +30,7 @@
 #              library, each one for 4 texts: the values, the type of the list and the exceptions are those of stock Julia
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
 #              the limits of each type among them
-#   prints     200 values of random types, some with own methods of `show` and `print`: `show`, `print`, `repr` and `string` give the texts of stock Julia, and
+#   prints     200 values of random types, some with own methods of `show` and `print`: `show`, `print`, `repr` and `string` give the texts of stock Julia, also with `:compact`, and
 #              `ismutable` and `isbits` its answers; and for 50 pairs of random types, `<:`, `nameof`, `supertype`, the five tests such as `isabstracttype`,
 #              `subtypes` and `list_argument_types` too
 #   patterns   3,000 random regular expressions with 8 texts each, some with bytes that belong to no character: the matches, their prints and the errors are those of stock Julia

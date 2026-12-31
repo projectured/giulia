@@ -148,7 +148,7 @@ end
 
 # Whether a call asks for the properties of an array. Julia hides its fields there, so it has none.
 function hides_fields(names::TextTable, name::Int, type::Int)
-    return (name == NAME_HASPROPERTY || name == NAME_PROPERTYNAMES) && type != 0 && is_vector_type(names, type)
+    return (name == NAME_HASPROPERTY || name == NAME_PROPERTYNAMES) && type != 0 && (is_vector_type(names, type) || get_type_name(names, type) == NAME_ARRAY)
 end
 
 # The type whose fields a call asks for, or 0 when only the run knows it. A checked call has it from a type in the text, from `typeof` of a value with an

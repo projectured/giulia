@@ -1380,35 +1380,92 @@ function is_inserted_value(parser::Parser, node::Node)
     return parser.is_in_quote && node.kind == NODE_NAME && is_value_mark(get_text(parser.names, node.name))
 end
 
-# Refuse each statement that gives a value to the variable of a loop that has another one behind it. In `for i in 1:2, j in 1:2`, Julia gives `i` its value again for each `j`, and a loop
-# in a loop does not.
+# Refuse each statement that gives a value to the variable of a loop that has another one behind it, also `catch i`. In `for i in 1:2, j in 1:2`, Julia gives `i` its value again for each
+# `j`, and a loop in a loop does not.
 function refuse_changed_variables!(parser::Parser, loops::Vector{Node}, block::Node)
     for index in 1:(length(loops) - 1)
-        if loops[index].name != 0
-            refuse_assignments!(parser, loops[index].name, block)
-        else
-            for variable in loops[index].children[3].children
-                refuse_assignments!(parser, variable.name, block)
-            end
+        for name in get_loop_names(loops[index])
+            refuse_assignments!(parser, name, block, false)
         end
     end
 end
 
-function refuse_assignments!(parser::Parser, variable::Int, node::Node)
-    if makes_variable(node, variable) || node.kind == NODE_QUOTE
-        return
-    end
-    for child in node.children
-        # In a call, `name = value` gives a name to a value.
-        if (node.kind == NODE_BLOCK || node.kind == NODE_ASSIGNMENT || node.kind == NODE_RETURN) && child.kind == NODE_ASSIGNMENT && changes_variable(child, variable)
-            name = get_text(parser.names, variable)
-            child.kind = NODE_OTHER
-            child.name = get_number!(parser.names, combine_texts(["a loop with more than one variable gives `", name, "` its value again in each pass; write a loop in a loop to change it"]))
-            child.children = Node[]
-        else
-            refuse_assignments!(parser, variable, child)
+# Refuse each part of a list that gives a variable of the list a new value, except the last variable in the element. Julia gives each variable its value again for the next element and for
+# the next test, and one variable in a loop does not. The result is the element.
+function refuse_changed_items!(parser::Parser, loops::Vector{Node}, element::Node)::Node
+    whole = make_inner_statement(element, NODE_LIST, [element])
+    for index in 1:length(loops)
+        for name in get_loop_names(loops[index])
+            place = index
+            while place <= length(loops) && (place == index || !has_own_variable(parser.names, loops[place], name))
+                test = make_inner_statement(loops[place], NODE_LIST, [loops[place].children[2]])
+                refuse_assignments!(parser, name, test, true)
+                loops[place].children[2] = test.children[1]
+                place = place + 1
+            end
+            if place > length(loops) && index < length(loops)
+                refuse_assignments!(parser, name, whole, true)
+            end
         end
     end
+    return whole.children[1]
+end
+
+# The names of the variables of a loop.
+function get_loop_names(loop::Node)::Vector{Int}
+    if loop.name != 0
+        return [loop.name]
+    end
+    names = Int[]
+    for variable in loop.children[3].children
+        push!(names, variable.name)
+    end
+    return names
+end
+
+# Refuse each assignment and each `catch` below a node that gives a value to a variable of a list, or else of a loop with more than one variable.
+function refuse_assignments!(parser::Parser, variable::Int, node::Node, is_list::Bool)
+    found = find_assignment(parser.names, variable, node)
+    while found.kind != NODE_NONE
+        found.kind = NODE_OTHER
+        found.name = get_number!(parser.names, make_change_form(get_text(parser.names, variable), is_list))
+        found.children = Node[]
+        found = find_assignment(parser.names, variable, node)
+    end
+end
+
+# The first assignment or `try` below a node that gives a value to a variable which exists around the node, also in a closure and in a list, or a `NODE_NONE`.
+function find_assignment(names::TextTable, variable::Int, node::Node)::Node
+    count = length(node.children)
+    if is_unused_name(names, variable) || node.kind == NODE_QUOTE
+        count = 0
+    elseif has_own_variable(names, node, variable)
+        # The items of a loop come before its variable.
+        count = 0
+        if node.kind == NODE_FOR
+            count = 1
+        end
+    end
+    for index in 1:count
+        child = node.children[index]
+        # In a call, `name = value` gives a name to a value.
+        is_assignment = (node.kind == NODE_BLOCK || node.kind == NODE_ASSIGNMENT || node.kind == NODE_RETURN) && child.kind == NODE_ASSIGNMENT
+        if is_assignment && changes_variable(child, variable) || child.kind == NODE_TRY && child.name == variable
+            return child
+        end
+        found = find_assignment(names, variable, child)
+        if found.kind != NODE_NONE
+            return found
+        end
+    end
+    return make_node(NODE_NONE, 0, Node[])
+end
+
+function make_change_form(name::String, is_list::Bool)::String
+    if is_list
+        return combine_texts(["only the element of a list can change a variable of the list, and only the last one; give the new value of `", name, "` another name"])
+    end
+    return combine_texts(["a loop with more than one variable gives `", name, "` its value again in each pass; write a loop in a loop to change it"])
 end
 
 # Whether an assignment gives a value to a variable, also as one of two or more.
@@ -1417,12 +1474,18 @@ function changes_variable(assignment::Node, variable::Int)
     return place.kind == NODE_NAME && place.name == variable || has_only_names(place) && has_name(place.children, variable)
 end
 
-# Whether a loop, a `catch` or a closure has a variable of its own with a name.
-function makes_variable(node::Node, name::Int)
+# Whether a loop, a closure, a `let` or a block with a `local` has a variable of its own with a name. A `catch` has none: it gives the variable around the `try` its value.
+function has_own_variable(names::TextTable, node::Node, name::Int)
     if node.kind == NODE_FOR && node.name == 0
         return has_name(node.children[3].children, name)
-    elseif node.kind == NODE_FOR || node.kind == NODE_TRY
+    elseif node.kind == NODE_FOR
         return node.name == name
+    elseif node.kind == NODE_LET
+        return makes_variable(names, node, name)
+    elseif node.kind == NODE_BLOCK
+        found = Int[]
+        collect_names!(found, names, node, LOCAL_NAMES)
+        return has_number(found, name)
     end
     return node.kind == NODE_CLOSURE && has_name(node.children[1].children, name)
 end
@@ -2241,14 +2304,15 @@ end
 # The loops of a list in brackets, which start here. The result is the outermost loop, and its innermost block adds the element, whose text stands before the loops.
 function parse_rule!(parser::Parser, element::Node)::Node
     loops = parse_rule_loops!(parser, element)
-    inner = make_inner_statement(element, NODE_ADD, [element])
     index = length(loops)
     if loops[index].kind != NODE_FOR
         return loops[index]
     end
+    added = refuse_changed_items!(parser, loops, element)
+    inner = make_inner_statement(added, NODE_ADD, [added])
     while index > 0
         loop = loops[index]
-        condition = loop.children[2]
+        condition = make_own_test(parser, loop.children[2])
         if condition.kind != NODE_NONE
             inner = make_inner_statement(condition, NODE_IF, [condition, make_inner_statement(inner, NODE_BLOCK, [inner]), make_node(NODE_BLOCK, 0, Node[])])
         end
@@ -2257,6 +2321,18 @@ function parse_rule!(parser::Parser, element::Node)::Node
         index = index - 1
     end
     return inner
+end
+
+# The test of a list. Julia makes a function of it, so no other part of the list sees a variable that the test makes. Such a test stands in a `let` with the name `if`, which the text does
+# not have. In code for a macro, the test keeps its form.
+function make_own_test(parser::Parser, test::Node)::Node
+    names = Int[]
+    collect_names!(names, parser.names, test, SCOPE_NAMES)
+    if parser.is_in_quote || length(names) == 0
+        return test
+    end
+    block = make_inner_statement(test, NODE_BLOCK, [test])
+    return Node(NODE_LET, NAME_IF, [make_inner_statement(test, NODE_LIST, Node[]), block], test.first, test.last, test.line, 0, 0, 0)
 end
 
 # The loops of a list without brackets, which start here. As the one of Julia, the parser makes calls: `(f(x) for x in items if test(x))` is
@@ -2268,7 +2344,7 @@ function parse_generator!(parser::Parser, start::Token, element::Node)::Node
     if loops[index].kind != NODE_FOR
         return loops[index]
     end
-    value = element
+    value = refuse_changed_items!(parser, loops, element)
     while index > 0
         loop = loops[index]
         values = loop.children[1]
@@ -2774,7 +2850,11 @@ function parse_sign_value!(parser::Parser)::Node
         return parse_macro_call!(parser)
     elseif start.name == NAME_COLON
         take_token!(parser)
-        if is_adjacent(parser) && is_sign(get_token(parser), NAME_LEFT_PARENTHESIS) && !has_only_sign(parser, get_token(parser))
+        next = get_token(parser)
+        if is_sign(next, NAME_COMMA) || is_sign(next, NAME_RIGHT_PARENTHESIS) || is_sign(next, NAME_RIGHT_BRACKET) || is_sign(next, NAME_SEMICOLON)
+            # `:` alone is the function, as in `matrix[:, 1]` and `(:)`.
+            return finish_node(parser, start, NODE_NAME, NAME_COLON, Node[])
+        elseif is_adjacent(parser) && is_sign(next, NAME_LEFT_PARENTHESIS) && !has_only_sign(parser, get_token(parser))
             return parse_quoted_value!(parser, start)
         elseif is_adjacent(parser)
             node = parse_symbol!(parser, start)
@@ -3986,7 +4066,8 @@ function is_short_method_start(parser::Parser, first::Int)
         place = first + 1
         if is_sign(tokens[place], NAME_DOT)
             place = find_language_name_end(parser, place + 1)
-        elseif is_sign(tokens[place], NAME_LEFT_BRACE)
+        end
+        if place > first && is_sign(tokens[place], NAME_LEFT_BRACE)
             place = find_place_after_bracket(parser, place)
         end
     elseif is_sign(tokens[first], NAME_LEFT_PARENTHESIS)
@@ -4087,6 +4168,7 @@ function parse_short_method!(parser::Parser)::Node
             form = METHOD_FORM
             is_language_name = get_text(parser.names, start.name) == "Base" && is_adjacent(parser)
             function_name = parse_language_name!(parser)
+            braces = parse_method_braces!(parser, is_array_name(function_name))
         elseif is_sign(get_token(parser), NAME_LEFT_BRACE)
             form = BRACES_OF_METHOD
             braces = parse_method_braces!(parser, true)
@@ -4140,6 +4222,10 @@ function finish_named_method(parser::Parser, start::Token, name::Int, is_languag
         return finish_other(parser, start, combine_texts(["`", get_text(parser.names, name), "` of Julia takes no method of a program here; ", LANGUAGE_METHODS_ARE]))
     elseif !is_language_name && takes_methods(name)
         return finish_other(parser, start, describe_language_name(parser.names, name))
+    elseif name == NAME_MATRIX && braces.kind != NODE_NONE
+        # `Base.Matrix{T}(…)` is a method of `Base.Array{T,2}`. One tree for both texts keeps a program from a second definition of the same method.
+        push!(braces.children, Node(NODE_INTEGER, 2, Node[], braces.first, braces.last, braces.line, 0, 0, 0))
+        return finish_node(parser, start, NODE_FUNCTION, NAME_ARRAY, children)
     end
     return finish_node(parser, start, NODE_FUNCTION, name, children)
 end
@@ -4171,7 +4257,7 @@ function parse_function!(parser::Parser)::Node
     elseif name.kind == TOKEN_NAME
         function_name = name.name
     end
-    braces = parse_method_braces!(parser, !is_method && function_name != 0)
+    braces = parse_method_braces!(parser, !is_method && function_name != 0 || is_array_name(function_name))
     if function_name != 0 && braces.kind != NODE_OTHER && is_sign(get_token(parser), NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
         children = parse_signature_and_block!(parser, start)
         if length(children) > 0

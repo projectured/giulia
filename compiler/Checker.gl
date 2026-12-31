@@ -5,6 +5,8 @@
 # number from 0 on, the start of the scope with this number.
 const NO_BOX = -1
 const GIVEN_BOX = -2
+# The entry in `whole_reads` of a variable that had no type when a closure took its box: only the closure gives it a value, or its other values stand in code that never runs.
+const WITHOUT_TYPE = -1
 
 # The entry in `written_types` of a variable that starts with a value, such as an argument or the variable of a `for`: it has no place for `name::Type = value`.
 const HAS_FIRST_VALUE = -1
@@ -26,7 +28,7 @@ mutable struct FunctionChecker
     known_types::Vector{Int}                 # the whole types that the last pass of the check found, which the variables with a name start with
     named_variables::Vector{Int}             # the place of each variable with a name. Each pass makes the same ones in the same order, also for code that never runs. The
                                              # others belong to a value or to a loop, and a pass that finds that the code runs makes more of them.
-    whole_reads::Vector{Int}                 # the whole type of a variable when the check first read it, or 0
+    whole_reads::Vector{Int}                 # the whole type of a variable when the check first read it, or `WITHOUT_TYPE`, or 0
     box_scopes::Vector{Int}                  # who makes the box of each variable: `NO_BOX`, `GIVEN_BOX`, or the number of its scope, which is `base_scope` for
                                              # the function
     layout_names::Vector{Int}                # the structs that the function already asked for
@@ -751,7 +753,7 @@ function check_passes!(first::FunctionChecker)
     check_tree_once!(checker)
     shared_count = 0
     before = String[]
-    while has_grown_type(checker) || shared_count != length(checker.shared_names) || has_changed_closure(checker, before)
+    while has_grown_type(checker) || shared_count != length(checker.shared_names) || has_changed_closure(checker, before) || open_empty_boxes!(checker)
         shared_count = length(checker.shared_names)
         before = list_closure_texts(checker)
         last = checker
@@ -776,11 +778,23 @@ end
 # Whether the whole type of a variable grew after the check read it.
 function has_grown_type(checker::FunctionChecker)
     for index in 1:length(checker.whole_reads)
-        if checker.whole_reads[index] != 0 && checker.whole_reads[index] != checker.variable_types[index]
+        if checker.whole_reads[index] != 0 && checker.whole_reads[index] != checker.variable_types[index] && checker.variable_types[index] != 0
             return true
         end
     end
     return false
+end
+
+# Give each box that gets no value in code that can run the type `Any`, when the check found no error. Return whether there is one. The box of a closure belongs to the code around it.
+function open_empty_boxes!(checker::FunctionChecker)::Bool
+    is_changed = false
+    for index in 1:length(checker.whole_reads)
+        if checker.whole_reads[index] == WITHOUT_TYPE && checker.variable_types[index] == 0 && checker.box_scopes[index] != GIVEN_BOX && length(checker.error_nodes) == 0
+            checker.variable_types[index] = NAME_ANY
+            is_changed = true
+        end
+    end
+    return is_changed
 end
 
 function check_tree_once!(checker::FunctionChecker)
@@ -962,15 +976,22 @@ function check_default_methods!(checker::FunctionChecker, tree::Node)
     end
 end
 
-# Add a variable with its whole type. When the last pass knew more values of it, it has their type. Return its place.
+# Add a variable with its whole type. When the last pass knew more values of it, it has their type too. The type of this pass can be the larger one: that of a loop variable grows with the
+# type of the items. Return its place.
 function add_variable!(checker::FunctionChecker, name::Int, type::Int)
     index = length(checker.variables) + 1
     whole = type
     if name != 0
         push!(checker.named_variables, index)
         place = length(checker.named_variables)
-        if place <= length(checker.known_types) && checker.known_types[place] != 0
+        if place <= length(checker.known_types) && checker.known_types[place] != 0 && checker.known_types[place] != type
             whole = checker.known_types[place]
+            if type != 0
+                whole = join_value_types(checker, whole, type)
+            end
+            if whole == 0
+                whole = type                 # the two types have an error where the variable gets its other value
+            end
         end
     end
     push!(checker.variables, name)
@@ -3569,6 +3590,25 @@ end
 # The type of the statement that adds an element, while no pass came to it.
 const UNSEEN_ELEMENT = -1
 
+const MATRIX_LIST_FORM = "a list from a rule with the elements of a matrix is a matrix in Julia, and this is not in the language yet; write a loop that fills a `Matrix{T}(undef, size(matrix))`"
+
+# In Julia, `[f(x) for x in matrix]` has the rows and the columns of the matrix, and an `if` or a second `for` makes a list. The run tests a value whose type it alone knows.
+function check_rule_shape!(checker::FunctionChecker, node::Node)
+    loop = node.children[2]
+    statements = loop.children[2].children
+    if loop.kind != NODE_FOR || length(statements) != 1 || statements[1].kind != NODE_ADD
+        return
+    end
+    type = get_walked_value(loop).type
+    if type == 0 || type == NEVER || is_unknown_type(checker.program.names, type)
+        return
+    elseif is_subtype(checker.program, type, NAME_ABSTRACT_MATRIX)
+        add_check_error!(checker, node, MATRIX_LIST_FORM)
+    elseif is_open_type(checker.program, type) && can_meet(checker.program, type, NAME_ABSTRACT_MATRIX)
+        loop.type = NAME_ABSTRACT_MATRIX
+    end
+end
+
 # The type of a list from a rule. The hidden variable of the list exists around the loops, and each pass adds an element to the list. The elements have the written type, or the exact type
 # that the rule gives. Julia finds another type for a rule with more than one: the nearest type of the elements that the run makes.
 function find_list_rule_type!(checker::FunctionChecker, node::Node)
@@ -3599,6 +3639,7 @@ function find_list_rule_type!(checker::FunctionChecker, node::Node)
         value = added.children[1]
     end
     check_for!(checker, loop)
+    check_rule_shape!(checker, node)
     is_unseen = added.kind == NODE_ADD && added.type == UNSEEN_ELEMENT
     if is_unseen
         added.type = 0
@@ -3873,8 +3914,7 @@ function find_open_method_type!(checker::FunctionChecker, node::Node, name::Int,
     program = checker.program
     names = program.names
     slot = get_slot!(names, name, types)
-    if name == NAME_POWER && node.children[2].target == 1
-        # The mark says that the exponent stands in the text as a number.
+    if name == NAME_POWER && is_written_exponent(node.children[2])
         slot = get_number!(names, combine_texts(["^(", get_text(names, types[1]), ", ", WRITTEN_TYPE_START, get_text(names, types[2]), ")"]))
     elseif name == NAME_LENGTH && has_slot_start(names, checker.slot, LANGUAGE_SLOT_START) && !reads_own_lists(names, checker.slot)
         # The tree of `==` counts and reads two arrays or two tuples as the language does. No method for a type of the program takes a written `Any`.
@@ -4051,7 +4091,7 @@ function find_operation_type!(checker::FunctionChecker, node::Node)
         return find_identity_type!(checker, node)
     end
     if node.name == NAME_POWER && node.children[2].kind == NODE_INTEGER
-        # `find_power_type!` reads the mark. The checker sets it before a constant becomes its value.
+        # `is_written_exponent` reads the mark. The checker sets it before a constant becomes its value.
         node.children[2].target = 1
     end
     return find_operator_type!(checker, node)
@@ -4065,7 +4105,7 @@ function find_operator_type!(checker::FunctionChecker, node::Node)
         return 0
     elseif type == NO_METHOD
         return find_language_operation_type!(checker, node, types)
-    elseif types[1] != 0 && node.name == NAME_POWER && node.children[2].target == 1 && node.children[2].name < 0
+    elseif types[1] != 0 && node.name == NAME_POWER && is_written_exponent(node.children[2]) && node.children[2].name < 0
         message = "Julia calls `inv` for a written exponent below 0, and `inv` is not in the language"
         if is_open_type(checker.program, types[1])
             message = combine_texts([message, "; write the type of the value, such as `(x::Float64) ^ -1`"])
@@ -4211,6 +4251,11 @@ function get_float_literal_type(names::TextTable, text_name::Int)
     return NAME_FLOAT64
 end
 
+# Whether an exponent stands in the text as a number, and is not the value of a constant. The `target` of a node of another kind is no mark: that of a variable is its number.
+function is_written_exponent(exponent::Node)
+    return exponent.kind == NODE_INTEGER && exponent.target == 1
+end
+
 # `x ^ n` has the type of the number `x`, and the exponent is a whole number. Julia computes a power with an exponent that is written as a number by the
 # rules of `literal_pow`, and such an exponent below 0 gives a `Float64` for a whole number. So the checker marks such an exponent with the target 1
 # before a constant becomes its value.
@@ -4231,7 +4276,7 @@ function find_power_type!(checker::FunctionChecker, node::Node, type::Int, expon
     elseif !is_real_type(type)
         add_check_error!(checker, node, combine_texts(["`^` needs a number, it gets ", get_text(checker.program.names, type)]))
         return 0
-    elseif is_integer_type(type) && exponent.target == 1 && exponent.name < 0
+    elseif is_integer_type(type) && is_written_exponent(exponent) && exponent.name < 0
         return NAME_FLOAT64
     end
     return type
@@ -4521,8 +4566,8 @@ function get_filled_type(program::Program, node::Node)
     return fill_open_parts(program, node.children[1].type)
 end
 
-# The field of a use whose object is of one struct that can change, when only the run knows its type parameters and the field has one place in memory for all of them. The type of
-# the field can have an unknown type, as `Vector{#1 {Any}}`. The type is 0 for each other use: the run process finds its field.
+# The field of a use whose object is of one struct that can change, or a `Matrix`, when only the run knows its type parameters and the field has one place in memory for all of them. The type
+# of the field can have an unknown type, as `Vector{#1 {Any}}`. The type is 0 for each other use: the run process finds its field.
 function find_fixed_place(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
@@ -4536,7 +4581,7 @@ function find_fixed_place(checker::FunctionChecker, node::Node)
         return none
     end
     layout = get_layout!(checker, filled)
-    if !layout.is_mutable || !is_layout_valid(layout)
+    if !layout.is_mutable && get_type_name(names, filled) != NAME_ARRAY || !is_layout_valid(layout)
         return none
     end
     found = ask_field(program, node.name, filled)
@@ -4605,7 +4650,7 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
         return find_convert_type!(checker, node)
     elseif is_placed_call(node)
         return find_value_type!(checker, node.children[2])       # `place_child!` decides again whether the value needs this call
-    elseif takes_methods(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && node.name != NAME_IO_BUFFER
+    elseif takes_methods(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && node.name != NAME_IO_BUFFER && !is_array_name(node.name)
         return find_language_method_type!(checker, node)
     elseif is_task_name(node.name)
         return find_task_call_type!(checker, node)
@@ -5235,14 +5280,14 @@ function find_joined_text_type!(checker::FunctionChecker, node::Node)
 end
 
 # `show(io, x)` of a plain value is a call of `write(io, text)`, and that of each other value calls the method that `ASK_SELECTION` names. The node becomes this
-# call without its result. A `Bool` and a `Float32` show their type only where it is not known, so their print is a call too.
+# call without its result. A `Bool` and a `Float32` show their type only where it is not known, so their print is a call too, and so is that of a float to an output that can have the key `:compact`.
 function find_show_type!(checker::FunctionChecker, node::Node)
     types = find_argument_types!(checker, node)
     if has_number(types, 0) || !check_output!(checker, node.children[1], types[1], "`show` needs an `IO` first, as in `show(io, value)`, ")
         return NAME_NOTHING
     end
     part = make_shown_part(checker, node.children[2], types[2])
-    if part.kind == NODE_NONE || types[2] == NAME_BOOL || types[2] == NAME_FLOAT32
+    if part.kind == NODE_NONE || types[2] == NAME_BOOL || types[2] == NAME_FLOAT32 || types[2] == NAME_FLOAT64 && can_meet(checker.program, types[1], NAME_IO_CONTEXT)
         call = make_inner_node(node, NODE_CALL, NAME_SHOW, node.children)
         keep_call_type!(call, find_print_method_type!(checker, call, types))
     else
@@ -5605,11 +5650,12 @@ function find_print_type!(checker::FunctionChecker, node::Node)
         push!(part_types, NAME_STRING)
     end
     is_plain = is_subtype(checker.program, types[1], NAME_IO)
+    has_keys = can_meet(checker.program, types[1], NAME_IO_CONTEXT)
     for type in part_types
         if type == 0
             return NAME_NOTHING
         end
-        is_plain = is_plain && is_text_part(type)
+        is_plain = is_plain && is_text_part(type) && !(is_float_type(type) && has_keys)
     end
     if !is_plain
         values = [node.children[1]]
@@ -6325,11 +6371,25 @@ function check_empty_fields!(checker::FunctionChecker, node::Node, name::Int, la
     return true
 end
 
+# Whether the text of `new` in a method of `Array` says a number of dimensions whose arrays are structs. An array with one dimension is a `Vector`, which has no fields.
+function check_new_dimensions!(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    type = find_new_name(checker, node)
+    if !is_array_type(names, type) && (get_type_name(names, type) != NAME_ARRAY || !has_open_dimensions(names, type) && !names_unknown_type(names, get_type_arguments(names, type)[2]))
+        return true
+    end
+    add_check_error!(checker, node, "`new` in a method of `Array` needs a whole number other than 1 for the dimensions, as in `new{T,2}(items, size)`; `Vector{T}(undef, count)` makes an array with one dimension")
+    return false
+end
+
 # `new(...)` in a method of a struct makes a value of the struct from its fields, and `new{T}(...)` a value of `Box{T}` in a method of `Box`. It can leave the last fields
 # empty.
 function find_new_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
+    if !checker.is_request && checker.tree.name != 0 && !check_new_dimensions!(checker, node)
+        return 0
+    end
     if !checker.is_request && checker.tree.name != 0 && is_struct(ask_tree(program, checker.tree.name)) && is_run_type(checker, find_new_name(checker, node))
         return find_run_struct_type!(checker, node, find_new_name(checker, node))
     end

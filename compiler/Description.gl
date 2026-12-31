@@ -12,7 +12,7 @@
 # The upper half of the word with the place of the list of calls is the place in bytes of the types in the braces, or 0. A type of the program with type
 # parameters has them, each type of an array that leaves its elements open, such as `Vector{<:Item}`, and each abstract type of the arrays, such as `AbstractVector{Item}`: the type
 # number of the name, or 0 for `Vector` and -3 for `AbstractArray`, the number of the types, and for each one a 1 when it is a limit and else a 0, and its type number. The lowest bit of
-# this half is `PLACED_CLOSURE_MARK`. A number of dimensions has the word of `make_value_word` in its place. The run process compares them to say whether a type is below another one.
+# this half is `PLACED_CLOSURE_MARK`, and the next one is `ARRAY_MARK`. A number of dimensions has the word of `make_value_word` in its place. The run process compares them to say whether a type is below another one.
 # A struct that leaves a type parameter open has the number of its fields behind them, and the type of each one, for `fieldtype(Box, name)`.
 # `runtime/Runtime.h` has the same numbers, and the search for free memory reads only the parts before the supertypes.
 #
@@ -48,6 +48,9 @@ const TYPE_PART_SIZE = -8                    # the size of a part that is a type
 
 # Added to the place of the types in the braces for a type that names a closure with a place in the text (`names_placed_closure`). Two such types can be one type in Julia.
 const PLACED_CLOSURE_MARK = 1
+
+# The mark in this half for `Array` and for each type of it, such as `Matrix{Int}`: the run process finds with it that a `Vector{Int}` is an `Array{Int,1}`.
+const ARRAY_MARK = 2
 
 # The kinds of a value for the print and for `objectid`. `runtime/Runtime.h` has the same numbers. A plain type has its place in the list of
 # `get_value_kind`.
@@ -248,6 +251,9 @@ function compute_description(program::Program, slot::Int)
     if names_placed_closure(names, type)
         braces_place = braces_place | PLACED_CLOSURE_MARK
     end
+    if get_type_name(names, type) == NAME_ARRAY
+        braces_place = braces_place | ARRAY_MARK
+    end
     if is_open_struct(program, type)
         add_open_field_types!(program, type, slots, julia)
     end
@@ -315,13 +321,13 @@ function add_open_field_types!(program::Program, type::Int, slots::Vector{Int}, 
     end
 end
 
-# Whether the description of a type has the types in its braces: a type of the program with type parameters, a type of an array that leaves its elements open, or an abstract
-# type of the arrays.
+# Whether the description of a type has the types in its braces: a type of the program with type parameters, a type of an array that leaves its elements open, an abstract
+# type of the arrays, or an `Array`.
 function has_described_braces(program::Program, type::Int)
     names = program.names
     if get_type_name(names, type) == NAME_VECTOR
         return !is_vector_type(names, type)
-    elseif get_type_name(names, type) == NAME_ABSTRACT_ARRAY
+    elseif get_type_name(names, type) == NAME_ABSTRACT_ARRAY || get_type_name(names, type) == NAME_ARRAY
         return true
     end
     return is_own_type(names, type) && !is_union_type(names, type) && !is_function_type(names, type) && takes_type_parts(program, get_type_name(names, type))
@@ -909,9 +915,9 @@ function is_pointer_type(program::Program, type::Int)
     return ask_stored_layout(program, type).is_mutable
 end
 
-# Whether Julia gives a value of an exact type an identity, so that `ismutable` is true for it: a struct that can change, an array, a text, a symbol and a type.
+# Whether Julia gives a value of an exact type an identity, so that `ismutable` is true for it: a struct that can change, an array, a text, a symbol and a type. An `Array{T,N}` is a struct here, whose fields never change.
 function has_own_identity(program::Program, type::Int)
-    return type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_pointer_type(program, type) && !is_fixed_in_julia(type)
+    return type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_pointer_type(program, type) && !is_fixed_in_julia(type) || get_type_name(program.names, type) == NAME_ARRAY
 end
 
 # Whether the parts of a value have in Julia the types of their values, and not the types that the program wrote: a tuple and the variables of a closure.

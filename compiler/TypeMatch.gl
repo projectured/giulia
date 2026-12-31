@@ -668,15 +668,30 @@ function find_exact_called_type(program::Program, slot::Int)
     return replace_parameters(names, get_made_type(names, signature), signature.parameters, list_found_types(signature.parameters, types))
 end
 
-# Whether a call of `name` can go to a method, by the type in braces that both name. An unknown type can be each type.
+# Whether a call of `name` can go to a method, by the type in braces that both name. An unknown part can be each type, but each known part must fit the part of the method, and
+# a call of `Box{T,2}` never goes to a method of `Box{T}`.
 function fits_called_type(program::Program, name::Int, method::Int)
     names = program.names
-    if !has_braces(names, name) || names_unknown_type(names, name)
+    if !has_braces(names, name)
         return true
     end
     signature = ask_signature(program, method)
     made = signature.types[length(signature.types)]
-    return fits_signature(program, [get_vector_type(names, name)], MethodSignature([made], signature.parameters), Int[], false)
+    if !names_unknown_type(names, name)
+        return fits_signature(program, [get_vector_type(names, name)], MethodSignature([made], signature.parameters), Int[], false)
+    end
+    parts = get_type_arguments(names, name)
+    made_parts = get_type_arguments(names, get_element_type(names, made))
+    if length(parts) != length(made_parts)
+        return false
+    end
+    for index in 1:length(parts)
+        made_part = MethodSignature([get_vector_type(names, made_parts[index])], signature.parameters)
+        if !names_unknown_type(names, parts[index]) && !fits_signature(program, [get_vector_type(names, parts[index])], made_part, Int[], false)
+            return false
+        end
+    end
+    return true
 end
 
 # Whether the types in the slot of a method have a number for a type parameter, as `f(#1<:Item, #1)`.
@@ -943,7 +958,7 @@ function fit_type!(match::TypeMatch, type::Int, other::Int)::Bool
     if above == 0
         return false
     end
-    parts = get_type_parts(names, above)
+    parts = get_parts_above(names, above, get_type_family(names, other))
     other_parts = get_type_arguments(names, other)
     if length(parts) < length(other_parts)
         # The type of the method has more types in its braces than its definition takes, which is an error of the method.

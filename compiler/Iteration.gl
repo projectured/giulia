@@ -382,6 +382,9 @@ function write_iteration!(writer::LlvmWriter, loop::Node)
     values = get_walked_value(loop)
     given = write_value!(writer, values)
     write_given_value!(writer, list.target, given, values.type)
+    if loop.type == NAME_ABSTRACT_MATRIX
+        write_shape_test!(writer, given)
+    end
     if has_passes(loop) && gives_open_elements(writer.checker.program, values.type)
         write_mixed_iteration!(writer, loop, given)
         return
@@ -414,6 +417,16 @@ function write_iteration!(writer::LlvmWriter, loop::Node)
     add_line!(writer, ["br i1 ", is_full, ", label %check", number, ", label %loop", number])
     write_block_check!(writer, number)
     add_label!(writer, "end", number)
+end
+
+# End the run when the values of a list from a rule are a matrix (`check_rule_shape!`).
+function write_shape_test!(writer::LlvmWriter, given::String)
+    is_matrix = write_type_test!(writer, given, NAME_ABSTRACT_MATRIX)
+    number = make_label_number!(writer)
+    add_line!(writer, ["br i1 ", is_matrix, ", label %matrix", number, ", label %list", number])
+    add_label!(writer, "matrix", number)
+    write_limit_stop!(writer, MATRIX_LIST_FORM)
+    add_label!(writer, "list", number)
 end
 
 # A loop that calls `iterate` for a value of the program and that walks through a value of the language, when only the run knows which one it has. The walk makes no tuple and no state
