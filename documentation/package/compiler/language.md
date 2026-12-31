@@ -2611,8 +2611,8 @@ which(draw, Tuple{Int}).sig                         # Tuple{typeof(draw), Int64}
 - **The answers are those of Julia,** also for a type parameter, an argument with a default value, a method with `values...` and two methods without a winner.
 - **The default constructor of a struct takes each value,** because it changes the value into the type of the field. So `applicable(Label, 1)` is `true`, and `Label(1)` throws a `MethodError`, as in Julia.
 - **For a question with written types about the name of a function,** the answer is a constant of the code. In each other case, the run gives the answer. A new method changes it, and a test that asked the question runs again.
-- **`Tuple{typeof(make),Type{Label}}` is a type that stands only as a value.** It is the signature of a method `make(::Type{Label})`. `==`, `===` and `<:` compare it as Julia does, and no value has it as its type. `(make, Label) isa T` with
-  this type in `T` ends the run with a message, because Julia has two answers: `false` for a type that only the run knows, and `true` for a constant in compiled code.
+- **`Tuple{typeof(make),Type{Label}}` is a type that stands only as a value.** It is the signature of a method `make(::Type{Label})`. `==`, `===` and `<:` compare it as Julia does, and no value has it as its type: `(make, Label) isa T` with
+  this type in `T` is `false`, because the type of the tuple is `Tuple{typeof(make),DataType}`.
 - **What the language does not know ends the run,** and no `catch` takes this end: whether a function of the language, such as `sqrt`, takes a value for which the program has no method, and whether a closure takes a value for an argument with a
   tuple type or a `Type{…}`.
 
