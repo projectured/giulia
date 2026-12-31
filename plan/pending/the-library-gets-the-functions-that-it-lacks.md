@@ -58,7 +58,7 @@ The sessions "Giulia projectured" and "Giulia converter 2" sent these rows on 20
 | --- | --- |
 | `text ^ count` with an open text | a person who saves an `.rst` file ends the program |
 | `nonmissingtype(type)` with a type that only the run knows | the pages "Open files" and "Workflows"; the branch `missing-and-empty-union` has the function |
-| `applicable(action, value)` with an open function | the page "Tasks" |
+| `applicable(action, value)` with an open function ([the design](#applicable-hasmethod-and-which-of-a-function-value)) | the page "Tasks" |
 | `Matrix{T}(undef, 0, 0)`, `Array`, `CartesianIndices` | "Cell matrix"; the design of the matrices has them |
 | `Dates` | a chart with an axis of time |
 | `skip(io, count)` for an `IOBuffer` or an open `IO` | the size of a GIF or a JPEG |
@@ -66,6 +66,31 @@ The sessions "Giulia projectured" and "Giulia converter 2" sent these rows on 20
 | `atexit(action)` | the end of a program in a terminal |
 | `isassigned(items, place)` of a view, a matrix and an own list; the library has it only for `Vector{T}` | the walk over a document; 6 test sets of the window stopped there, and the converter has a support function for it |
 | the lines `@debug`, `@info`, `@warn` and `@error` as macros; [the log](#the-log) has the function that each one calls | the message log of the editor |
+
+## `applicable`, `hasmethod` and `which` of a function value
+
+Status on 2026-12-31: **a design, nothing is built.** The coordinator ordered the three functions for the conversion of the editor. The work starts when `new-code-land` is on `main`. It needs a new seed.
+
+- **The problem.** `hasmethod(f, Tuple{T...})` works only when the text names `f`, and it gives only `true` or `false`. Five texts of the editor need more:
+
+  | Text | What it needs |
+  | --- | --- |
+  | `applicable(action, editor)` in `_make_action_button` and in the operation of a button | `action` is a value: a closure, a function or a struct with a call |
+  | `which(apply_settings!, Tuple{typeof(target), typeof(group)}).sig != Tuple{typeof(apply_settings!), Any, SettingsGroup}` | the signature of the method that wins, and a signature in the text as a value |
+  | `which(make_insertion_document, Tuple{Type{T}}).sig != (Tuple{typeof(make_insertion_document), Type{T}} where {T})` | the same with a `where` |
+  | `hasmethod(T, Tuple{}, names)` in `make_pred_document` | `T` is a type that only the run knows, and `names` are the names of keywords |
+
+- **One question answers all of them:** which method does a function value select for a list of types? `applicable` and `hasmethod` ask whether there is one, and `which` gives it. So the compiler gets one function, and the library writes the three on top of it.
+- **The block `asks f`.** The number of this slot stands in the first word of the description of a function, a closure or a type, where the description of a type has the number of `calls Label` today. The block has, for each number of arguments, the
+  slot `has f(Any, …)` that `hasmethod` has already, and for each method of it the signature and the names of its keywords. The run process selects a row as `hasmethod` does, and the entry of the row is the number of the method.
+- **The block enters a program only with a question.** A code that asks a function value names a fourth mark, `asks of functions`, beside the three marks of the calls of types. So a program without such a question keeps its size.
+- **A signature is a value.** `Tuple{typeof(f), Any, Group}` and the form with a `where` get a type name of their own, whose text is the signature with numbers for its type parameters. Then two equal signatures have one description, and `==` compares two
+  addresses. `Type{Label}` in a signature needs no description, because the text of the signature has it ([decision 227](../../documentation/design/architecture-decisions.md#227-a-type-in-the-text-of-a-call-has-the-type-typelabel-and-only-a-function-with-such-a-method-selects-by-a-type-in-the-run)).
+- **`which` gives a `Method`,** a struct of the library with the field `sig`. The library uses the name `which` for `Sys.which`, so that one needs another name first. Two values of the same method are `===`.
+- **`applicable` asks with the values and `hasmethod` with the types,** as in Julia: a value `Label` counts as `Type{Label}` in `applicable`, and `typeof(Label)` is `DataType` in `hasmethod`.
+- **`hasmethod(f, types, names)`** gives `true` when the method that wins has each name as a keyword or has `keywords...`, as in Julia.
+- **The steps:** first a signature as a value, then the question with `applicable` and `hasmethod`, then `which`, then the names of the keywords. *Done when* random methods and questions give the answers of stock Julia, for each of the four kinds of
+  function values.
 
 ## `range` and `Fix1`
 
