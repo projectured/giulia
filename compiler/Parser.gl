@@ -2332,7 +2332,8 @@ function make_own_test(parser::Parser, test::Node)::Node
         return test
     end
     block = make_inner_statement(test, NODE_BLOCK, [test])
-    return Node(NODE_LET, NAME_IF, [make_inner_statement(test, NODE_LIST, Node[]), block], test.first, test.last, test.line, 0, 0, 0)
+    # The list of the variables is not in the text, so it has no place there. With the place of the test, it takes the mark of the test.
+    return Node(NODE_LET, NAME_IF, [make_node(NODE_LIST, 0, Node[]), block], test.first, test.last, test.line, 0, 0, 0)
 end
 
 # The loops of a list without brackets, which start here. As the one of Julia, the parser makes calls: `(f(x) for x in items if test(x))` is
@@ -2486,7 +2487,7 @@ function parse_c_name!(parser::Parser, children::Vector{Node})
     if is_sign(get_token(parser), NAME_COLON)
         take_token!(parser)
         word = get_token(parser)
-        if word.kind != TOKEN_NAME || get_text(parser.names, word.name) != "jl_set_task_tid"
+        if word.kind != TOKEN_NAME || !is_adjacent(parser) || get_text(parser.names, word.name) != "jl_set_task_tid"
             return 0
         end
         push!(children, make_node(NODE_NONE, 0, Node[]))
