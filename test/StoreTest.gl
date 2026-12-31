@@ -134,3 +134,34 @@ function test_transaction_with_fault()
     end_test_server(server)
     return true
 end
+
+# C finds the places of the marks. A loop gives the same places, for lists of each length up to 40, with the marks at each distance up to 9 and at each first place.
+function test_places_of_marks()
+    declares(outside_effect)
+    for size in 0:40
+        for distance in 1:9
+            for first in 1:distance
+                marks = UInt8[]
+                places = Int[]
+                for index in 1:size
+                    if index >= first && (index - first) % distance == 0
+                        push!(marks, UInt8(1))
+                        push!(places, index)
+                    else
+                        push!(marks, UInt8(0))
+                    end
+                end
+                found = list_marked_places(marks)
+                if length(found) != length(places)
+                    return false
+                end
+                for index in 1:length(places)
+                    if found[index] != places[index]
+                        return false
+                    end
+                end
+            end
+        end
+    end
+    return length(list_marked_places([UInt8(0), UInt8(0)])) == 0
+end
