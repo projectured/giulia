@@ -360,6 +360,7 @@ end
 
 const PAIR_LIST_SIZE = 1048576               # a write of the states sorts and writes this many pairs at a time, which need 32 MB of memory
 const SMALLEST_SORTED_LIST = 50000           # the sort of fewer pairs costs more than it saves, because SQLite keeps their pages in its memory
+const PAIRS_IN_STATEMENT = 16                # one statement writes so many pairs, because SQLite then keeps its place in the table; a pair of a sorted list then needs half the work
 
 # One write of the states of a check. A new answer is in the state of its question and in the records of its readers, so the write stores its text one time and keeps the number. The numbers end with
 # the write: the store has these texts only when the write ends.
@@ -705,7 +706,12 @@ function write_pairs!(write::StateWrite, store::Store)
         end
         pairs = sort_pairs!(write.pairs, write.spare_pairs, write.pair_count)
     end
-    for index in 1:write.pair_count
+    place = 1
+    while place + PAIRS_IN_STATEMENT - 1 <= write.pair_count
+        write_pair_group!(store, write.check == 0, pairs, place)
+        place = place + PAIRS_IN_STATEMENT
+    end
+    for index in place:write.pair_count
         if write.check == 0
             write_build_reader!(store, pairs[index].question, pairs[index].reader)
         else
@@ -713,6 +719,22 @@ function write_pairs!(write::StateWrite, store::Store)
         end
     end
     write.pair_count = 0
+end
+
+# Write `PAIRS_IN_STATEMENT` pairs of a list, from the one at `first`.
+function write_pair_group!(store::Store, is_build::Bool, pairs::Vector{ReaderPair}, first::Int)
+    statement = 0
+    if is_build
+        statement = prepare_query!(store, QUERY_ADD_BUILD_READER_GROUP, "INSERT OR IGNORE INTO build_readers VALUES (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?)")
+    else
+        statement = prepare_query!(store, QUERY_ADD_READER_GROUP, "INSERT OR IGNORE INTO readers VALUES (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?)")
+    end
+    for index in 0:(PAIRS_IN_STATEMENT - 1)
+        pair = pairs[first + index]
+        bind_number!(statement, 2 * index + 1, pair.question)
+        bind_number!(statement, 2 * index + 2, pair.reader)
+    end
+    run_statement!(statement)
 end
 
 # Whether a pair comes before another one in their table.
