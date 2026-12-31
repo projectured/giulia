@@ -309,7 +309,7 @@ const AREA_PROGRAM = """
         value::T
     end
     struct Broken
-        part::Missing
+        part::Absent
     end
     function has_area(value)
         return hasmethod(area, Tuple{typeof(value)}) || hasmethod(area, Tuple{typeof(value),Int})

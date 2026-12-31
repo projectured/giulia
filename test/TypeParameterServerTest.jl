@@ -1408,7 +1408,7 @@ end
         # The error of a struct, and one of a function with a later name.
         ("Case", """
             struct Case
-                size::Missing
+                size::Absent
             end
             function make_case()::Int
                 return length(Case[])

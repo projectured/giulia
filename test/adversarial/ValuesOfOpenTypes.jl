@@ -521,7 +521,7 @@ end
         end
         """
     equality = """
-        function Base.:(==)(a::Missing, b::Missing)
+        function Base.:(==)(a::Absent, b::Absent)
             return true
         end
         """
@@ -530,7 +530,7 @@ end
         send("set", "main"; input = without_key)
         _, answer = send("set", "main"; input = equality)
         @test !contains(answer, "a fault in the server")
-        @test contains(answer, "there is no type Missing")
+        @test contains(answer, "there is no type Absent")
     end
 end
 

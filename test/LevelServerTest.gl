@@ -396,9 +396,9 @@ function test_new_names_in_reason_of_throws()
     change_good(server, "main", "set", String[], THROWS_OTHERS)
     ask_tests(server)
     change_good(server, "main", "rename", ["get_half", "take_half"], "")
-    change_good(server, "main", "rename", ["NotFound", "Missing"], "")
+    change_good(server, "main", "rename", ["NotFound", "Absent"], "")
     change_good(server, "main", "rename", ["Refused", "Rejected"], "")
-    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_half()\", \"outcome\": \"stopped\", \"reason\": \"`take_half(Vector{Int}, Int)` declares `throws, Missing`, and its run threw `BoundsError`\", \"used\": [\"find_part(Vector{Int}, Int)\", \"take_half(Vector{Int}, Int)\", \"test_half()\"]}, {\"test\": \"test_missing()\", \"outcome\": \"stopped\", \"reason\": \"`take_half(Vector{Int}, Int)` declares `throws, Missing`, and its run threw `Rejected`\", \"used\": [\"find_part(Vector{Int}, Int)\", \"take_half(Vector{Int}, Int)\", \"test_missing()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": [\"test_missing()\"]}\n")
+    check_text(ask_tests(server), "{\"passed\": 0, \"problems\": [{\"test\": \"test_half()\", \"outcome\": \"stopped\", \"reason\": \"`take_half(Vector{Int}, Int)` declares `throws, Absent`, and its run threw `BoundsError`\", \"used\": [\"find_part(Vector{Int}, Int)\", \"take_half(Vector{Int}, Int)\", \"test_half()\"]}, {\"test\": \"test_missing()\", \"outcome\": \"stopped\", \"reason\": \"`take_half(Vector{Int}, Int)` declares `throws, Absent`, and its run threw `Rejected`\", \"used\": [\"find_part(Vector{Int}, Int)\", \"take_half(Vector{Int}, Int)\", \"test_missing()\"]}], \"blocked\": [], \"compiled\": [], \"ran\": [\"test_missing()\"]}\n")
     end_test_server(server)
     return true
 end
