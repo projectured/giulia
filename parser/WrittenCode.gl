@@ -554,9 +554,9 @@ function make_unmarked_code(maker::WrittenMaker, node::Node)::Any
     kind = node.kind
     if (kind == NODE_CALL || kind == NODE_LIST_CALL || kind == NODE_VALUE_CALL) && find_do_block(maker, node) != 0
         return make_do_code(maker, node)
-    elseif is_joined_text(maker.reader, node) && node.name == NAME_JOIN_TYPED_LISTS
+    elseif is_semicolon_list(maker.reader.text, node) && node.name == NAME_JOIN_TYPED_LISTS
         return make_code("typed_vcat", make_codes(maker, node.children))
-    elseif is_joined_text(maker.reader, node)
+    elseif is_semicolon_list(maker.reader.text, node)
         return make_code("vcat", make_codes(maker, node.children))
     elseif is_chain(node)
         return make_chain_code(maker, node)
