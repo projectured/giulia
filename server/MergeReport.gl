@@ -25,6 +25,28 @@ struct KnownUses
     lists::Vector{Vector{Int}}
     code_places::NumberMap                   # the place in `codes` of the uses of a code
     codes::Vector{CodeUses}
+    calls::KnownCalls
+end
+
+# What the slots of a program call, each list from the first question about its slot. Most definitions with an open call reach the same blocks, such as the one of `iterate(Any)`, and
+# such a block has a part for each method.
+struct KnownCalls
+    bound::BoundProgram
+    places::NumberMap                        # the place in `lists` of the parts of a slot
+    lists::Vector{Vector{CalledPart}}
+end
+
+# One slot that a slot calls, for the search of `list_called_things!`.
+struct CalledPart
+    slot::Int
+    method::Int                              # the method from which the compiler makes the slot, or 0
+    thing::Int                               # the definition that the call uses, or 0
+    is_followed::Bool                        # the search goes on in the slot
+    is_code::Bool                            # the slot goes to the codes of the search
+end
+
+function make_known_calls(bound::BoundProgram)
+    return KnownCalls(bound, make_number_map(), Vector{CalledPart}[])
 end
 
 # What a code uses and the method that it is made from does not.
@@ -34,7 +56,7 @@ struct CodeUses
 end
 
 function make_known_uses(bound::BoundProgram)
-    return KnownUses(bound, make_number_map(), Vector{Int}[], make_number_map(), CodeUses[])
+    return KnownUses(bound, make_number_map(), Vector{Int}[], make_number_map(), CodeUses[], make_known_calls(bound))
 end
 
 # Whether a program has a thing with a number in the store.
@@ -109,7 +131,7 @@ function list_used_things!(known::KnownUses, index::Int)
     end
     codes = make_distinct_numbers()
     found = make_distinct_numbers()
-    for used in list_direct_uses!(codes, known.bound, index)
+    for used in list_direct_uses!(codes, known.calls, index)
         add_number!(found, used)
     end
     place = 1
@@ -140,11 +162,11 @@ function list_code_uses!(known::KnownUses, code::Int)
     method_codes = make_distinct_numbers()
     method_uses = Int[]
     if method != 0
-        method_uses = list_direct_uses!(method_codes, known.bound, method)
+        method_uses = list_direct_uses!(method_codes, known.calls, method)
     end
     uses = CodeUses(Int[], Int[])
     called_codes = make_distinct_numbers()
-    for used in list_called_things!(called_codes, known.bound, code)
+    for used in list_called_things!(called_codes, known.calls, code)
         if !has_number(method_uses, used)
             push!(uses.things, used)
         end
@@ -169,10 +191,11 @@ function find_code_method(bound::BoundProgram, code::Int)
 end
 
 # These things, without what the codes of other methods call. Each such code goes to the end of `codes`.
-function list_direct_uses!(codes::DistinctNumbers, bound::BoundProgram, index::Int)
+function list_direct_uses!(codes::DistinctNumbers, calls::KnownCalls, index::Int)
+    bound = calls.bound
     called_things = Int[]
     if find_thing_code(bound, index) != 0
-        called_things = list_called_things!(codes, bound, find_thing_code(bound, index))
+        called_things = list_called_things!(codes, calls, find_thing_code(bound, index))
     end
     found = make_distinct_numbers()
     for used in load_thing!(bound, index).uses
@@ -215,7 +238,8 @@ end
 # `a != b` goes to a slot of the language that calls the method of `==`, and a call with a list goes to a slot that calls the methods for its values. A function of the language as a
 # value, as in `apply(length, x)`, can call each of its methods. A slot that is made from another method for the types of a call goes to the end of `codes`, and also the slot of
 # each type whose values a run can have in the place of an open type.
-function list_called_things!(codes::DistinctNumbers, bound::BoundProgram, slot::Int)
+function list_called_things!(codes::DistinctNumbers, calls::KnownCalls, slot::Int)
+    bound = calls.bound
     program = bound.program
     names = program.names
     things = make_distinct_numbers()
@@ -228,28 +252,15 @@ function list_called_things!(codes::DistinctNumbers, bound::BoundProgram, slot::
     end
     place = 1
     while place <= length(slots.numbers)
-        for called in list_reached_slots(bound, slots.numbers[place])
-            method = find_made_method(program, called)
-            function_name = get_language_value(names, called)
-            if function_name != 0
-                for index in load_members!(bound, get_thing!(bound, function_name))
-                    add_number!(things, index)
-                end
-            elseif is_type_slot(names, called)
-                add_number!(codes, called)
-            elseif has_slot_start(names, called, BELOW_SLOT_START)
-                add_types_below!(things, bound, get_inner_slot(names, called))
-            elseif method == slot || has_made_code(names, called) || has_slot_start(names, called, LANGUAGE_SLOT_START) || has_slot_start(names, called, SPREAD_SLOT_START)
-                add_number!(slots, called)
+        for part in list_called_parts!(calls, slots.numbers[place])
+            if part.is_followed || part.method == slot
+                add_number!(slots, part.slot)
             else
-                if method == 0
-                    method = called
-                elseif !has_slot_start(names, called, CONSTANT_SLOT_START)
-                    add_number!(codes, called)
+                if part.is_code
+                    add_number!(codes, part.slot)
                 end
-                index = find_slot_thing(bound, method)
-                if index != 0 && load_thing!(bound, index).kind == NODE_FUNCTION
-                    add_number!(things, index)
+                if part.thing != 0
+                    add_number!(things, part.thing)
                 end
             end
         end
@@ -258,8 +269,48 @@ function list_called_things!(codes::DistinctNumbers, bound::BoundProgram, slot::
     return things.numbers
 end
 
-# Add the types of the program below a type, which `subtypes(T)` gives to a run.
-function add_types_below!(found::DistinctNumbers, bound::BoundProgram, type::Int)
+function list_called_parts!(calls::KnownCalls, slot::Int)
+    known_place = find_value(calls.places, slot)
+    if known_place != 0
+        return calls.lists[known_place]
+    end
+    bound = calls.bound
+    program = bound.program
+    names = program.names
+    parts = CalledPart[]
+    for called in list_reached_slots(bound, slot)
+        function_name = get_language_value(names, called)
+        if function_name != 0
+            for index in load_members!(bound, get_thing!(bound, function_name))
+                push!(parts, CalledPart(called, 0, index, false, false))
+            end
+        elseif is_type_slot(names, called)
+            push!(parts, CalledPart(called, 0, 0, false, true))
+        elseif has_slot_start(names, called, BELOW_SLOT_START)
+            for index in list_types_below(bound, get_inner_slot(names, called))
+                push!(parts, CalledPart(called, 0, index, false, false))
+            end
+        else
+            method = find_made_method(program, called)
+            is_followed = has_made_code(names, called) || has_slot_start(names, called, LANGUAGE_SLOT_START) || has_slot_start(names, called, SPREAD_SLOT_START)
+            thing = 0
+            if !is_followed
+                index = method == 0 ? find_slot_thing(bound, called) : find_slot_thing(bound, method)
+                if index != 0 && load_thing!(bound, index).kind == NODE_FUNCTION
+                    thing = index
+                end
+            end
+            push!(parts, CalledPart(called, method, thing, is_followed, method != 0 && !has_slot_start(names, called, CONSTANT_SLOT_START)))
+        end
+    end
+    push!(calls.lists, parts)
+    set_value!(calls.places, slot, length(calls.lists))
+    return parts
+end
+
+# The types of the program below a type, which `subtypes(T)` gives to a run.
+function list_types_below(bound::BoundProgram, type::Int)
+    found = make_distinct_numbers()
     waiting = [type]
     place = 1
     while place <= length(waiting)
@@ -272,6 +323,7 @@ function add_types_below!(found::DistinctNumbers, bound::BoundProgram, type::Int
         end
         place = place + 1
     end
+    return found.numbers
 end
 
 # The slots that the function in a slot calls, those that its closures call, and the slot of each function that it has as a value. The slot of a type calls the code that a call of a

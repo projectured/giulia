@@ -123,10 +123,11 @@ mutable struct ReachedParts
     waiting_methods::DistinctNumbers
     open_methods::NumberMap                  # the waiting methods that a call with values of any type can select
     waiting_codes::Vector{Int}               # the codes of waiting methods
+    calls::KnownCalls
 end
 
 function make_reached_parts(bound::BoundProgram, has_waiting::Bool)
-    return ReachedParts(bound, make_distinct_numbers(), make_distinct_numbers(), has_waiting, 0, make_number_map(), make_distinct_numbers(), make_distinct_numbers(), make_number_map(), Int[])
+    return ReachedParts(bound, make_distinct_numbers(), make_distinct_numbers(), has_waiting, 0, make_number_map(), make_distinct_numbers(), make_distinct_numbers(), make_number_map(), Int[], make_known_calls(bound))
 end
 
 # The definitions that some definitions reach: these, what they use, what this uses, and so on. `list_direct_uses!` says what a definition uses. No definition that a run
@@ -174,7 +175,7 @@ function follow_uses!(reached::ReachedParts)
             for defined in list_defined_things(bound, index)
                 add_reached_thing!(reached, defined)
             end
-            for used in list_direct_uses!(codes, bound, index)
+            for used in list_direct_uses!(codes, reached.calls, index)
                 thing = load_thing!(bound, used)
                 if is_live(thing) && !is_field(thing)
                     add_reached_thing!(reached, used)
@@ -193,7 +194,7 @@ function follow_uses!(reached::ReachedParts)
                 index = 0
             else
                 reached.user = index
-                for used in list_called_things!(codes, bound, code)
+                for used in list_called_things!(codes, reached.calls, code)
                     add_reached_thing!(reached, used)
                 end
             end
