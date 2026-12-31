@@ -1605,10 +1605,10 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         print_call_values!(printer, node.children, 1, rest)
     elseif find_note(printer, node, NOTE_FORM) == ";"
         print_joined_list!(printer, node, node.children, rest)
-    elseif node.name == NAME_MINUS && length(node.children) == 1
+    elseif (node.name == NAME_MINUS || node.name == NAME_PLUS) && length(node.children) == 1
         # `-1` is a number, and `-(1)` is the minus before a number.
         value = node.children[1]
-        print!(printer, "-")
+        print_name!(printer, node.name)
         print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || starts_with_comparison(printer, value) || starts_with_list(printer, value), rest)
     elseif is_operation(node)
         print_operation!(printer, node, rest)
@@ -1640,6 +1640,10 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         print!(printer, "(")
         print_generator!(printer, node, rest + 1)
         print!(printer, ")")
+    elseif node.name == NAME_AMPERSAND
+        # `&(x)` is no call in Julia.
+        print!(printer, "(&)")
+        print_call_values!(printer, node.children, 1, rest)
     else
         print_name!(printer, node.name)
         print_call_values!(printer, node.children, 1, rest)
@@ -2354,9 +2358,9 @@ function is_operation(node::Node)
     return get_function_sign(node.name) == node.name || length(node.children) == 2 && node.children[2].kind != NODE_KEYWORD
 end
 
-# Whether a node is the call of a comparison or of `in` with one value, such as `==(x)` and `in(items)`.
+# Whether a node is the call of an operator between two values with only one value, such as `==(x)`, `in(items)` and `|(x)`.
 function is_test_call(node::Node)
-    return node.kind == NODE_CALL && length(node.children) == 1 && (is_comparison_name(node.name) || node.name == NAME_IN)
+    return node.kind == NODE_CALL && length(node.children) == 1 && (is_comparison_name(node.name) || node.name == NAME_IN || node.name != NAME_PLUS && joins_values(node.name))
 end
 
 # Whether the text of a value starts with the text of its first child, as `items[1]`, `items.size` and `items[1; 2]`.

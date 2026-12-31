@@ -1,19 +1,27 @@
 !(8320) c3jc2d3anv
 !(Function) lqdflpq9su
 !=(Any) fjv1tmyt3w
+&(Union{Missing,Integer}) nc2rqi0u3h
 *(7195{String}, 7195{String}) cdq1tqkh9t
 *(7195{String}, Char) x36gont43j
 *(7195{String}, String) yz9vontyf6
 *(8963{Float64}, Int) xb1m2a7i9l
+*(AbstractMatrix{<:Number}) r15evi5dak
 *(Char, 7195{String}) a8on4hijve
 *(Char, Char) wbc5rd8qgc
 *(Char, String) lgy4am5dcy
 *(String, 7195{String}) fqysiaoopp
 *(String, Char) x0acv89a2g
 *(String, String) pm6yj5weew
+*(Union{AbstractChar,AbstractString}) yuermc1ung
+*(Union{Missing,Number}) rybrijlltj
 +(8963{Float64}, 8963{Float64}) kz4guwyvlq
 +(9481, 9493) tttoeswtaw
 +(9493, 9481) uvx3bnalih
++(AbstractMatrix{<:Number}) w6lm7p01q0
++(AbstractVector{<:Number}) cffooxgxjg
++(Bool) oed2dx7o7r
++(Union{Missing,Number}) bmcsips4bp
 -(8963{Float64}) vhhiaz9e5y
 -(9493, 9481) fjkcab5b43
 -(9495, 9495) pmxzjwmtf7
@@ -504,9 +512,11 @@ write(IO, Union{Float32,Float64,Int,Int16,Int32,Int8,UInt16,UInt32,UInt64}) wdlc
 write(IO, Union{Vector{Float32},Vector{Float64},Vector{Int16},Vector{Int32},Vector{Int8},Vector{Int},Vector{UInt16},Vector{UInt32},Vector{UInt64}}) c6vgtf8qt6
 write(String, String) q6pywtwscs
 write(String, Vector{UInt8}) bppop5584i
+xor(Union{Missing,Integer}) rv0mvii4ax
 zip(Any, Any) p28pkybk63
 zip(Any, Any, Any) in7jtsh2i4
 |(9091, 9091) hzg46kpmm3
+|(Union{Missing,Integer}) zkucxqjtp1
 |>(Any, Any) aurd8t4tj8
 ∘(Any, Any) pi7yg02g7s
 1 ki9946mk5h library/text.gl

@@ -4465,10 +4465,22 @@ function add_missing_operator!(checker::FunctionChecker, node::Node, types::Vect
         other = "; `zip(items, others)` as a value needs a method of the program, such as `function Base.zip(items::I, others::J) where {I, J}`, which the library has for two and three values"
     elseif node.name == NAME_POWER
         other = "; `x ^ y` with a float as the exponent needs a method of the program, such as `function Base.:(^)(x::Float64, y::Float64)`, which the library has"
+    elseif joins_values(node.name) && length(types) == 1
+        other = combine_texts(["; `", name, "` of one value needs a method of the program, such as `function Base.:(", name, ")(x::Integer)`, which the library has for ", list_single_values(node.name)])
     elseif is_rule_name(node.name)
         other = "; a list from a rule without brackets, such as `(f(x) for x in items)`, needs the methods of the library for `Base.Generator`, `Base.Filter` and `Base.Flatten`"
     end
     add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, get_slot!(names, node.name, types)), other]))
+end
+
+# The values that Julia gives back for a call such as `+(x)`.
+function list_single_values(name::Int)
+    if name == NAME_PLUS
+        return "numbers, arrays of numbers and `missing`"
+    elseif name == NAME_TIMES
+        return "numbers, texts, characters and `missing`"
+    end
+    return "whole numbers and `missing`"
 end
 
 # `+` and `-` of two numbers, or of an address and a whole number, which counts bytes for each type of address, as in Julia.

@@ -1006,7 +1006,7 @@ function lacks_operation(checker::FunctionChecker, name::Int, types::Vector{Int}
     names = program.names
     if length(types) == 0 || name == NAME_EQUAL || name == NAME_NOT_EQUAL || name == NAME_IDENTICAL || name == NAME_NOT_IDENTICAL || name == NAME_AND || name == NAME_OR || name == NAME_ISA || name == NAME_SUBTYPE
         return false
-    elseif needs_program_method(name, length(types))
+    elseif needs_program_method(name, length(types)) && !joins_values(name)
         return false                         # `f ∘ g`, `x |> f`, `x in items`, `a => b` and `<(x)` take all values in Julia
     elseif gives_missing(name, types)
         return false                         # `"a" < missing` and `(1, 2) < missing` are `missing` in Julia
@@ -1016,8 +1016,10 @@ function lacks_operation(checker::FunctionChecker, name::Int, types::Vector{Int}
         return false
     elseif name == NAME_NOT
         return types[1] != NAME_BOOL && !is_subtype(program, types[1], NAME_FUNCTION_TYPE)
+    elseif length(types) == 1 && (name == NAME_BAR || name == NAME_AMPERSAND || name == NAME_XOR)
+        return !is_integer_type(types[1]) && types[1] != NAME_MISSING
     elseif length(types) == 1 && types[1] == NAME_STRING
-        return true
+        return name != NAME_TIMES
     end
     for type in types
         if lacks_methods(program, type) && !(type == NAME_SYMBOL && name >= NAME_LESS && name <= NAME_GREATER_EQUAL)

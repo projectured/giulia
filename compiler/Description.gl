@@ -433,9 +433,9 @@ function takes_keywords(program::Program, name::Int, first::Vector{Int})
     return false
 end
 
-# Whether a function has a method with `...`, or takes each count as `string` does, whose first arguments can have the types `first`.
+# Whether a function has a method with `...`, or takes each count as `string` and `+` do, whose first arguments can have the types `first`.
 function takes_each_count(program::Program, name::Int, first::Vector{Int})
-    if writes_values(name) || name == NAME_PROMOTE_TYPE
+    if writes_values(name) || joins_values(name) || name == NAME_PROMOTE_TYPE
         return true
     end
     for method in ask_methods(program, name)

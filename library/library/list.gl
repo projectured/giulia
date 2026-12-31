@@ -141,3 +141,8 @@ function Base.getindex(items::A)::T where {T, A<:AbstractVector{T}}
     end
     return items[1]
 end
+
+# `+items` is the array itself.
+function Base.:(+)(items::A)::A where {A<:AbstractVector{<:Number}}
+    return items
+end

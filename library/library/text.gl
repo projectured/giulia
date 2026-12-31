@@ -672,3 +672,8 @@ function isvalid₈₈₆₀(character::Char)::Bool
     code = get_code_point(character)
     return (0 <= code <= 0xd7ff || 0xe000 <= code <= 0x10ffff) && Char(code) == character
 end
+
+# One text or one character gives a text.
+function Base.:(*)(text::S)::String where {S<:Union{AbstractChar,AbstractString}}
+    return string(text)
+end

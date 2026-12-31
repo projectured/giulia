@@ -1058,3 +1058,11 @@ end
 function Base.Vector(::UndefInitializer, count::Int)
     return Vector{Any}(undef, count)
 end
+
+function Base.:(+)(matrix::A)::A where {A<:AbstractMatrix{<:Number}}
+    return matrix
+end
+
+function Base.:(*)(matrix::A)::A where {A<:AbstractMatrix{<:Number}}
+    return matrix
+end
