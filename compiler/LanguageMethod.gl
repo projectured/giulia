@@ -346,6 +346,15 @@ function is_map_name(program::Program, name::Int)::Bool
     return !is_language_name(name) && ask_shown_name(program, name) == "map"
 end
 
+# Whether a call is one of the type `Set` or `Dict`. Julia has more constructors for them than the library, such as the one of `Set("aba")`.
+function has_fewer_constructors(program::Program, slot::Int)::Bool
+    if !calls_type(program, slot)
+        return false
+    end
+    name = ask_shown_name(program, find_function_name(program, slot))
+    return name == "Set" || name == "Dict"
+end
+
 # The body of `map(a, b)` for a tuple whose names only the run knows.
 const MAP_OPEN_BODY = "results = Any[]\nindex = 1\nwhile index <= length(b)\npush!(results, a(b[index]))\nindex = index + 1\nend\nreturn NamedTuple{fieldnames(typeof(b))::Tuple}((results...,))"
 

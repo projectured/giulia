@@ -2367,6 +2367,8 @@ static const int64_t EXACT_CODES_MARK = (int64_t)1 << 39;
 // The bit for an `invoke` whose method can have type parameters. The first half of the types of the call are the written types, which select the method. The second half are the types of
 // the values, which give the type parameters.
 static const int64_t WRITTEN_MARK = (int64_t)1 << 40;
+// The bit for a call of a type with the name `Set` or `Dict`. Julia has more constructors for them than the library.
+static const int64_t FEWER_MARK = (int64_t)1 << 41;
 
 // The number of the places of a call with `count` types.
 static int64_t count_places(const int64_t *methods, int64_t count) { return methods[0] & WRITTEN_MARK ? count / 2 : count; }
@@ -2845,9 +2847,9 @@ static RARE void write_selection_reason(char **table, int64_t methods_slot, cons
     int call_size, first_size, second_size;
     const char *call = find_selection_name(names, 0, &call_size);
     if (first < 0 && strncmp(call, "print(", 6) == 0) stop(table, write_output_reason(), 0, 0);
-    if (first < 0 && (strncmp(call, "Set(", 4) == 0 || strncmp(call, "Dict(", 5) == 0)) {
-        // The library has these constructors for a part of the values that Julia takes. The run does not know the methods of Julia, so the reason says no more.
-        snprintf(fault_text, sizeof fault_text, "Giulia has no call of %s with these values yet, and Julia can have one", call[0] == 'S' ? "Set" : "Dict");
+    if (first < 0 && ((const int64_t *)table[methods_slot])[0] & FEWER_MARK) {
+        // The run does not know the methods of Julia, so the reason says no more.
+        snprintf(fault_text, sizeof fault_text, "Giulia has no call of this type with these values yet, and Julia can have one");
         stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
     }
     if (first < 0 && count == 2 && is_named_tuple_key(table, types[1]))

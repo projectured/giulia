@@ -171,6 +171,12 @@ end
     # `argmin` gives a place, and `missing` is less than each other value there. An order by `isless` has `missing` as the largest value.
     values = ["argmin([1, missing])", "argmin([missing, 1, missing])", "argmin([1.5, NaN, missing])", "argmin([NaN, missing, NaN])", "argmin([1.5, NaN, 2.5])", "argmin(x -> x, Any[2, missing, 1])", "argmin((3, missing))", "sort([missing, 2, 1])",
               "sort(Union{}[])", "min(missing, missing)", "min(Int8(1), UInt8(2))", "max(1, 2.5)", "min(\"a\", \"b\")", "minimum([missing])"]
+    # Julia knows no first number for the type `Union{}`, but it does for the type of each other list without items.
+    for list in ("Union{}[]", "hide(Union{}[])", "Any[]", "Int[]", "hide(Bool[])")
+        append!(values, ["$call$list)" for call in ("sum(", "sum(identity, ", "sum(abs, ", "reduce(+, ", "reduce(*, ", "foldl(+, ", "foldr(+, ", "mapreduce(abs, +, ", "mapreduce(abs, max, ", "mapreduce(identity, *, ", "maximum(", "reduce(min, ")])
+    end
+    append!(values, ["prod(Union{}[])", "prod(Int[])", "sum(x for x in Union{}[] if true)", "sum(Set(Union{}[]))", "sum(view(Union{}[], 1:0))", "sum(values(Dict{Int,Union{}}()))", "sum(Union{}[]; init = 0)", "any(Union{}[])", "all(Union{}[])",
+                     "count(isodd, Union{}[])", "first(Union{}[])", "last(Union{}[])", "only(Union{}[])", "join(Union{}[], \", \")"])
     texts = [ends; values]
     program = functions * join("function run_$index(text::String)::String\n    return show_result(() -> $text)\nend\n" for (index, text) in enumerate(texts))
     results = run_calls(compile_program(MISSING_LIBRARY * join(map(read_library_group, ["range.gl", "sum.gl", "iterator.gl", "generator.gl", "fold.gl", "some.gl", "power.gl", "search.gl", "trim.gl", "view.gl", "conversion.gl"]), "\n") * program), ["run_$index" => "" for index in eachindex(texts)])

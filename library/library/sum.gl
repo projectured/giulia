@@ -94,6 +94,9 @@ end
 
 # The number 0 with exactly this type, where `find_zero` gives the type of a sum. A type that is no number has it only when the program writes a method, so the run looks for the method, and a missing one is a `MethodError`.
 function find_exact_zero₉₆₃₅(::Type{N}) where {N<:Number}
+    if N === Union{}
+        check_not_empty(0)
+    end
     return zero(N)
 end
 
@@ -135,9 +138,11 @@ function widen_number₈₂₆₆(number::Union{UInt16,UInt32,UInt8})::UInt64
     return UInt64(number)
 end
 
-# The sum of no items with the type `T`. The sum of small whole numbers is an `Int` or a `UInt64`.
+# The sum of no items with the type `T`. The sum of small whole numbers is an `Int` or a `UInt64`. No number has the type `Union{}`, which stands below each type here.
 function find_zero₉₄₅₂(::Type{T})::Any where {T}
-    if T === Float32
+    if T === Union{}
+        check_not_empty(0)
+    elseif T === Float32
         return 0.0f0
     elseif T <: AbstractFloat
         return 0.0
@@ -235,9 +240,12 @@ function add_rows₈₂₇₀(items::Vector{Float64}, first::Int, last::Int)::Fl
     return total
 end
 
-# The product of whole numbers. A product of small whole numbers is an `Int` or a `UInt64`, and one of the type `Bool` stays a `Bool`, as in Julia. A list without items gives 1.
+# The product of whole numbers. A product of small whole numbers is an `Int` or a `UInt64`, and one of the type `Bool` stays a `Bool`, as in Julia. A list without items gives 1, but not a `Union{}[]`.
 function prod₉₄₄₆(items::A)::Any where {N<:Integer, A<:AbstractVector{N}}
     if length(items) == 0
+        if N === Union{}
+            check_not_empty(0)
+        end
         return widen_factor(convert(N, 1))
     elseif length(items) == 1
         return widen_factor(items[1])

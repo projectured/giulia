@@ -214,6 +214,9 @@ function reduce_empty₉₆₄₂(join::typeof(+), ::Type{Bool})::Int
 end
 
 function reduce_empty₉₆₄₂(join::typeof(*), ::Type{T}) where {T<:Union{AbstractString,Number}}
+    if T === Union{}
+        check_not_empty(0)
+    end
     return one(T)
 end
 

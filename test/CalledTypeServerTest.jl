@@ -66,6 +66,39 @@ list_failed_tests(answer) = sort([String(match[1]) for match in eachmatch(r"\"te
 "How many tests an edit ran."
 count_run_tests(answer) = parse(Int, match(r"\"ran_count\": (\d+)", answer)[1])
 
+# In a store, the text of the library has the long number of each thing in the place of its name. So only this test shows that the names `Set` and `Dict` have their effect in a program of a person.
+@testset "a call that Julia has and Giulia does not have ends the run in a store with the library, and no `catch` takes the end" begin
+    callers = """
+        struct Label
+            text::String
+        end
+
+        function open_value(value)::Any
+            return value
+        end
+
+        function make(type, value)
+            return type(value)
+        end
+
+        function make_list(type, values...)
+            return type(values...)
+        end
+
+        """
+    values = ["Symbol, \"a\", 1", "Symbol, :a, \"b\", 'c'", "Symbol", "Dict, 1 => 2, \"a\" => 4.5", "Dict, 5", "Set, \"aba\"", "Set, 1"]
+    ends = [["make_list($(is_hidden ? replace(list, r"^\w+" => s"open_value(\0)") : list))" for list in values for is_hidden in (false, true)]; "make(Set, \"aba\")"; "make(open_value(Dict), 5)"; "Set(open_value(\"aba\"))"]
+    others = ["make_list(Label, 1, 2)", "make(Label, 1)", "make(open_value(Label), 'a')"]        # Julia has no method for these either
+    write_test(index, call) = "function test_$index()\n    try\n        $call\n    catch exception\n        return exception isa MethodError\n    end\n    return false\nend\n"
+    with_library_case("CallsOfJulia") do send, _
+        answer = read_json_answer(send("set", "main", "--all"; input = callers * join(write_test(index, call) for (index, call) in enumerate([ends; others])), limit = 120))
+        @test haskey(answer, "tests") && answer["tests"]["blocked"] == [] && answer["tests"]["passed"] == length(others)
+        found = Dict(hide_numbers(item["test"]) => string(item["outcome"], ": ", get(item, "reason", "")) for item in answer["tests"]["problems"])
+        is_end(text) = contains(text, r"^stopped: .*Giulia has no call of this type (that only the run knows yet, and Julia has one|with these values yet, and Julia can have one)")
+        @test [call => get(found, "test_$index()", "passed") for (index, call) in enumerate(ends) if !is_end(get(found, "test_$index()", "passed"))] == []
+    end
+end
+
 @testset "an edit of a constructor runs the tests that call the type" begin
     with_both_servers() do ask
         set(input) = ask("set"; input)

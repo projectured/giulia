@@ -158,6 +158,9 @@ proposal is to leave it out until a program needs it.
     - Fault 505: `Union{}[] == Int[]` was a fault in the server, because the code that selects a method for an element of the type `Union{}` had no instruction in it, and LLVM refuses such a function. No call has a value of this type, so the code
       is a stop now, as the one of the read of an element without a value.
     - A change of a value into `Union{}`, as in `push!(Union{}[], 1)`, threw a `MethodError`. It throws the `ArgumentError` of Julia now, `cannot convert a value to Union{} for assignment`, in the open code and in the exact code.
+    - `sum(Union{}[])` was `0.0`, because `Union{}` stands below each type of numbers. `sum`, `prod`, `reduce`, `foldl`, `foldr` and `mapreduce` throw the `ArgumentError` of Julia now. 82 calls with `Union{}[]` and `Any[]`, with known and with open
+      types, give what Julia gives, or the run ends. Four small differences stay: the text of the exception of `zero(Union{})`, the end of `one(Union{})`, the type of the empty list that `findall` gives, and `maximum(abs, Any[])`, which throws an
+      `ArgumentError` where Julia throws a `MethodError`.
     - `"a" < missing` in the exact code of a method with type parameters threw a `MethodError`, which a `catch` takes. It ends the run now, as the same comparison in an open method.
     - `map` over two matrices or two characters gave a flat list too. Julia gives an array with their shape. The library has no such `map` yet, so the run ends and says it.
     - The random comparisons `library` and `operations` have `missing`, `Union{}[]`, and `map` over tuples with names, numbers, characters and matrices now, so they find such a value themselves.
@@ -165,7 +168,9 @@ proposal is to leave it out until a program needs it.
   - [x] Twelve calls of fault 510 end the run, on 2026-12-31. A join of two changes brought them: a called type that only the run knows finds its constructors, and the call of `Symbol`, `Set` or `Dict` with values that only Julia takes threw a
     `MethodError`, which a `catch` takes. For example, `make(Symbol, "a", 1)`, `make(Set, "aba")` and `make(Dict, 1 => 2, "a" => 4.5)`. They end the run now, as each other form that Giulia does not have.
     - The run knows `Symbol` by its kind, and `Set` and `Dict` by their names, because they are types of the library. So `Set(value)` by its name ends the run too when only the run knows the type of the value and the library has no constructor for it.
-    - The price is 288 bytes of code in `giulia` and 224 bytes in the run process of an executable. No file on the disk gets larger.
+    - In a store, the long number of a thing stands in the place of its name, so the run process can not compare names. The compiler gives the block of methods a mark, as it does for `map`. The first form of this work compared the names in the run
+      process, so it had no effect in a store. The test runs in a store with the library now.
+    - The price is less than 400 bytes of code in `giulia` and in the run process of an executable.
     - Not chosen: the constructors that are missing, such as `Symbol(values...)` and a `Dict` from pairs of more than one type. They are the better answer and belong to the plan of fault 510.
   - [ ] The records of the exact measures. On 4f694f170, 38 rows are worse than their records by more than their step, and two are better. Three rows of them are more than 2 % worse than the record of the base:
     `DictionaryCopies` with 14.0 % (fault 489, by chance), the largest memory of the compiler as a file with 3.1 %, and one of the two rows for an edit of an older program with 3.9 %. This last measure has two values, about 157 and 163 million
