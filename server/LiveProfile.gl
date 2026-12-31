@@ -212,7 +212,7 @@ function answer_held_values(store::Store, name::String, has_all::Bool)
     end
     bytes = UInt8[]
     append_word!(bytes, INSTANCE_LIVE)
-    append_entries!(bytes, store, program, state, reached, use, Int[], SlotNames(Int[], String[]))
+    append_entries!(bytes, store, program, state, reached, use, Int[], Int[], SlotNames(Int[], String[]))
     append_variables!(bytes, program, state, reached, length(state.names))
     reader = InstanceReader(ask_instance(instance.connection, bytes), 0)
     close_file(instance.connection)

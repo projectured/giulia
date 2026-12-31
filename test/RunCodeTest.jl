@@ -206,6 +206,10 @@ const RUN_CODE_PROGRAM = """
                 catch exception
                     println(describe_exception(exception))
                 end
+            elseif text == "arena"
+                sum = run_in_arena(() -> run_code(parse_code("count + 1"), (; count = 3)))
+                items = run_in_arena(() -> run_code(parse_code("[hide(string(count, name)), 2]"), names))::Vector{Any}
+                println(repr(sum), " ", repr(items))
             elseif text == "hook"
                 for code in ["while true\\n    x = 1\\nend", "try\\n    count_up(place)\\nfinally\\n    println(name)\\nend", "begin\\n    count = 0\\n    while count < 10\\n        count = count + 1\\n    end\\n    count\\nend"]
                     calls = Any[]
@@ -328,6 +332,10 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
 
             program = open(`$path`, "r+")
             ask(text) = (write(program, text, '\x04'); flush(program); chop(with_time_limit(() -> readuntil(program, '\x04'; keep = true), program)))
+            # Each later text uses the compiler that this one starts, after the end of the arena.
+            @testset "the compiler can start in an arena" begin
+                @test ask("arena") == "4 Any[Hidden{String}(\"3pipe\"), 2]\n"
+            end
             @testset "a text gives what stock Julia gives" begin
                 for text in SAME_TEXTS
                     text == "x -> x" && continue
