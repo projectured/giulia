@@ -30,11 +30,11 @@ function edit_program(text::String; branch::String = "", from::Int = 0, hook::An
     new_code = get_new_code()
     refuse_in_hook(new_code, "edit the program")
     own = new_code.own
-    reason = start_reading_own_store!(own)
+    reason = start_own_reading!(own)
     if reason != ""
         throw(EditException(reason))
     end
-    end_reading_own_store!(own)
+    end_own_reading!(own)
     reason = describe_missing_readers(own)
     if reason != ""
         throw(EditException(reason))

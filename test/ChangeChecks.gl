@@ -379,6 +379,24 @@ function check_closure_of_new_code()
     return check_text(call_cell(cells[1]), "a is hidden") && check_text(call_cell(cells[2]), "covered 3")
 end
 
+# The first call of a function with a large result: the call gives the address of the result before the table. An old closure makes this call with the table of its version.
+function check_large_result_of_new_code()
+    first = get_first_version()
+    cells = Cell[]
+    check_text(run_text("push!(cells, Cell(() -> measure_hidden(2).sixth)); push!(cells, Cell(() -> measure_hidden(3).fifth)); length(cells)", cells, 0), "2")
+    check_text(call_cell(cells[1]), "12")
+    change_to_text("""
+        @noinline function measure_hidden(count::Int)
+            return HiddenSizes(0, 0, 0, 0, 0, 100 + count)
+        end
+        """)
+    check_text(run_text("measure_hidden(4).sixth", cells, 0), "104")
+    check_text(call_cell(cells[2]), "15")
+    change_and_check(first)
+    check_text(run_text("measure_hidden(4).sixth", cells, 0), "24")
+    return check_text(call_cell(cells[1]), "12") && check_text(call_cell(cells[2]), "15")
+end
+
 # The process keeps a struct that new code brought, so no version with other fields can run after it.
 function check_struct_of_new_code()
     first = get_first_version()
@@ -546,6 +564,29 @@ function check_hook_of_edit()
     return calls.count == count && check_text(draw_picture(), MANY_PICTURE)
 end
 
+# A function that waits for its first call can not get its machine code in a hook, and the edit goes on.
+function check_first_call_in_hook()
+    cells = Cell[]
+    check_text(run_text("push!(cells, Cell(() -> describe_hidden(2))); length(cells)", cells, 0), "1")
+    calls = HookCalls(0, 0, false, 0, String[])
+    edit = edit_program(MANY_FUNCTIONS; hook = () -> note_first_call(calls, cells[1]))
+    if calls.count == 0
+        return check_text("no hook ran", "")
+    end
+    check_parts(calls.messages[1], ["the function describe_hidden(Int) needs its machine code while the compiler works"])
+    change_and_check(edit.version)
+    check_text(call_cell(cells[1]), "Hidden(2)")
+    return check_text(draw_picture(), MANY_PICTURE)
+end
+
+@noinline function note_first_call(calls::HookCalls, cell::Cell)
+    calls.count = calls.count + 1
+    if calls.count == 1
+        push!(calls.messages, call_cell(cell))
+    end
+    return
+end
+
 # Stop an edit at its first call of the hook, then at the second one, and so on, until the edit comes to its end. Each stop leaves the store and the program as before. Return the count of the stops.
 @noinline function stop_at_each_call(text::String)::Int
     branch = get_new_code().branch
@@ -699,8 +740,8 @@ const CHANGE_CHECKS = Any[check_change_of_function, check_comparison_of_codes,
                           check_change_of_copied_function, check_change_of_constant, check_change_of_struct, check_change_to_same_version, check_closure_of_version,
                           check_constant_of_old_closure, check_same_closure, check_scoped_value, check_deleted_function, check_counts_of_function, check_call_of_type, check_task_that_starts_later,
                           check_first_call_after_change, check_new_code_and_changes, check_new_code_and_closures, check_change_from_new_code, check_closure_of_new_code,
-                          check_struct_of_new_code, check_function_that_waits, check_tasks_that_wait, check_struct_that_changed, check_version_of_other_branch, check_hook_of_edit,
-                          check_stop_of_edit, check_stop_after_store, check_version_of_other_agent, check_stop_after_edit_of_agent]
+                          check_large_result_of_new_code, check_struct_of_new_code, check_function_that_waits, check_tasks_that_wait, check_struct_that_changed, check_version_of_other_branch,
+                          check_hook_of_edit, check_first_call_in_hook, check_stop_of_edit, check_stop_after_store, check_version_of_other_agent, check_stop_after_edit_of_agent]
 
 # Run each check in a copy of this process, and print one line for each one, such as `check_same_closure passed`.
 function run_change_checks()

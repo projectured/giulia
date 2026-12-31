@@ -133,6 +133,20 @@ end
     return string(make_hidden(count))
 end
 
+# A result with so many fields has a place in the memory of the caller, so the call gives the address of this place before its other arguments.
+struct HiddenSizes
+    first::Int
+    second::Int
+    third::Int
+    fourth::Int
+    fifth::Int
+    sixth::Int
+end
+
+@noinline function measure_hidden(count::Int)
+    return HiddenSizes(count, 2 * count, 3 * count, 4 * count, 5 * count, 6 * count)
+end
+
 @noinline function make_hidden_cell(title::String)
     return Cell(() -> string(title, " is hidden"))
 end
