@@ -229,7 +229,7 @@ A branch can get the run of an entry before the owner approves its land, for exa
 
 - **Nothing lands.** [test-branch.sh](../../.github/test-branch.sh) pushes the merge of the branch with `main` as `queue/test-facts`. The land command takes only the names with a number, such as `queue/5986-facts`. Never push a branch `queue/<number>-<name>`
   by hand: when its run is green, the next land command moves `main` to it.
-- **A red job does not end the other jobs of its group,** so one run shows the red jobs of the whole group. The random comparisons of the group `second` still wait until all test files passed.
+- **A red job does not end the other jobs of its group, and a red work does not end the other works of its job.** So one run shows the red works of the whole group. The random comparisons of the group `second` still wait until all test files passed.
 - **One such branch is there at a time,** because its run uses the machines of the lands. The command refuses a second one.
 - **The command does not wait for the result.** Look at it with `gh run list --branch queue/test-facts`. When the run ended, or when you do not need it, remove the branch with `git push origin :queue/test-facts`. Without the branch, each job that did not start ends at its first step.
 - The land still tests the branch again, because `main` moves only to a commit that is in the queue.
@@ -247,7 +247,7 @@ the server one time ([prepare-build.jl](../../test/prepare-build.jl)), and the o
 | `first` | the test files, because most faults are there | after the job `build` |
 | `second` | the random comparisons | when all test files passed |
 
-When an entry has at most 18 jobs, the random comparisons are in the group `first` too, and nothing waits. A job that does not pass ends the other jobs of its group, but not in the run of a branch `queue/test-<name>`.
+When an entry has at most 18 jobs, the random comparisons are in the group `first` too, and nothing waits. The first work that does not pass ends its job and the other jobs of its group, but not in the run of a branch `queue/test-<name>`.
 
 **A job has at most 10 minutes of tests.** [share-work.jl](../../.github/share-work.jl) shares the test files and the comparisons between the jobs. The name of a job says what it runs: `test-files:2/10` is the
 second of ten parts of the test files, and `proof:1/2 closures` is the first half of the rounds of `proof` and all of `closures`.
