@@ -333,9 +333,6 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         end
         add_block_names!(inner, names, part.children[1])
         collect_block_uses!(uses, names, part.children[1], inner)
-        for index in 3:length(node.children)
-            push!(uses, make_use(node.children[index], USE_NAME))
-        end
         return
     elseif node.kind == NODE_NAME
         if has_braces(names, node.name)

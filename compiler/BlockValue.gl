@@ -231,11 +231,11 @@ end
 #
 #     [f(r, c) for r in rows, c in 1:count]
 #
-#     STEPS[A = rows, B = count, S = find_rule_shape(A, 1:B), shape_rule_items([f(r, c) for c in 1:B for r in A], S)]
+#     STEPS[A = rows, B = count, S = Base._find_rule_shape(A, 1:B), Base._shape_rule_items([f(r, c) for c in 1:B for r in A], S)]
 #
 # `A`, `B` and `S` are hidden variables. As in Julia, the values of all these loops come one time, before the first element, and the first variable moves fastest. The two functions are in the
 # library (`library/matrix.gl`). The shape has the count of the rows and that of the columns, or it is `nothing` when a value finds its count only with a loop, and then the result is a list.
-# With a test or a later `for`, the result is always a list. The tree of such a rule has no names of the two functions. `enumerate(items)` has the shape of `items`, and for `zip(items, others)`, which
+# With a test or a later `for`, the result is always a list. `enumerate(items)` has the shape of `items`, and for `zip(items, others)`, which
 # is no value, a third function gives the places of its items.
 function make_shape_steps(names::TextTable, node::Node)
     steps = Node[]
@@ -243,6 +243,8 @@ function make_shape_steps(names::TextTable, node::Node)
     loops = list_joined_loops(node)
     last = length(loops)
     elements = loops[last].children[2].children
+    # Behind a test or another `for`, the items have no shape.
+    has_shape = elements[1].kind == NODE_ADD
     for index in 1:last
         loop = loops[index]
         values = keep_loop_values!(steps, names, node, loop.children[1])
@@ -250,17 +252,17 @@ function make_shape_steps(names::TextTable, node::Node)
         shape_value = make_place_node(values, values.kind, values.name, copy(values.children))
         if is_joined_call(values) && values.name == NAME_ENUMERATE
             shape_value = make_place_node(values.children[1], values.children[1].kind, values.children[1].name, Node[])
-        elseif is_joined_call(values) && length(node.children) > 4
-            shape_value.name = node.children[5].name
+        elseif is_joined_call(values)
+            shape_value.name = NAME_FIND_ZIP_PLACES
         end
         push!(shape_values, shape_value)
         loop.children[2].children = elements
         elements = [loop]
     end
     list = make_place_node(node, NODE_LIST_RULE, 0, [node.children[1], loops[last]])
-    if length(node.children) > 2
-        shape = keep_rule_value!(steps, names, node, make_place_node(node, NODE_CALL, node.children[3].name, shape_values))
-        list = make_place_node(node, NODE_CALL, node.children[4].name, [list, shape])
+    if has_shape
+        shape = keep_rule_value!(steps, names, node, make_place_node(node, NODE_CALL, NAME_FIND_RULE_SHAPE, shape_values))
+        list = make_place_node(node, NODE_CALL, NAME_SHAPE_RULE_ITEMS, [list, shape])
     end
     push!(steps, list)
     return make_place_node(node, NODE_STEPS, 0, steps)

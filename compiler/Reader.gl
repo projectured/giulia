@@ -590,7 +590,7 @@ end
 
 # The name of a function in the definition of a method: `Base.length` and `Base.:(==)` for a function of the language, as in Julia.
 function get_method_name(names::TextTable, name::Int)
-    if !has_base_methods(name) || name == NAME_DECLARE || name == NAME_MAINTAINS || name == NAME_PRECOMPILE || is_rule_name(name)
+    if !has_base_methods(name) || name == NAME_DECLARE || name == NAME_MAINTAINS || name == NAME_PRECOMPILE || is_rule_name(name) || is_matrix_form_name(name)
         return get_printed_name(names, name)
     elseif name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_IN
         return combine_texts(["Base.:(", get_text(names, name), ")"])
@@ -1067,10 +1067,16 @@ function takes_methods(name::Int)
            name == NAME_WRITE || name == NAME_IO_BUFFER || is_array_name(name) || name == NAME_EACHINDEX || name == NAME_ENUMERATE || name == NAME_CMD_GEN || is_rule_name(name) || is_shown_name(name) || is_property_name(name) || lists_properties(name)
 end
 
-# Whether a name is a function that a form of the text calls and whose methods the library has: `vcat` and `typed_vcat` for `[a; b]` and `T[a; b]`. For a check and for the machine code, it is a
-# function as each one of a program. In a store, it has no number in its name, because the form has no place for a number.
+# Whether a name is a function that a form of the text calls and whose methods the library has: `vcat` and `typed_vcat` for `[a; b]` and `T[a; b]`, and the functions of a matrix from values, as
+# `[a b; c d]` and `[f(r, c) for r in rows, c in columns]`. For a check and for the machine code, it is a function as each one of a program. In a store, it has no number in its name, because the form
+# has no place for a number.
 function is_form_name(name::Int)
-    return name == NAME_JOIN_LISTS || name == NAME_JOIN_TYPED_LISTS
+    return name >= NAME_JOIN_LISTS && name <= NAME_JOIN_TYPED_ROWS
+end
+
+# Whether only a form of the text can call the function: the text of its name starts with `Base._`.
+function is_matrix_form_name(name::Int)
+    return name >= NAME_FIND_RULE_SHAPE && name <= NAME_JOIN_TYPED_ROWS
 end
 
 # Whether the methods of a function have a `Base.` before the name, which is then the same in each program: a function of the language that takes methods, or the function of a form.

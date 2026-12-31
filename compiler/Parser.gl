@@ -2235,7 +2235,7 @@ function finish_joined_parts(parser::Parser, start::Token, types::Vector{Node}, 
     return finish_joined_list(parser, start, NAME_JOIN_LISTS, parts)
 end
 
-# `[a b; c d]` is `join_rows((2, 2), (a, b, c, d))`, `[a b]` is `join_rows((), (a, b))`, and with a type before the `[` they are calls of `join_typed_rows`. The tuple of the values has the place of
+# `[a b; c d]` is `Base._join_rows((2, 2), (a, b, c, d))`, `[a b]` is `Base._join_rows((), (a, b))`, and with a type before the `[` they are calls of `Base._join_typed_rows`. The tuple of the values has the place of
 # the brackets, and that of the counts has the place of the `[` alone.
 function finish_matrix(parser::Parser, start::Token, types::Vector{Node}, rows::Vector{Node})::Node
     counts = Node[]
@@ -2265,16 +2265,16 @@ function finish_matrix(parser::Parser, start::Token, types::Vector{Node}, rows::
     elseif has_kind(values, NODE_SPLAT)
         return finish_other(parser, start, ROW_LIST_FORM)
     end
-    name = "join_rows"
+    name = NAME_JOIN_ROWS
     bracket = start.first
     if length(types) > 0
-        name = "join_typed_rows"
+        name = NAME_JOIN_TYPED_ROWS
         bracket = types[1].last + 1
     end
     list = finish_tuple(parser, start, values)
     list.first = bracket
     arguments = join_nodes(types, [Node(NODE_TUPLE, 0, counts, bracket, bracket, start.line, 0, 0, 0), list])
-    return finish_node(parser, start, NODE_CALL, get_number!(parser.names, name), arguments)
+    return finish_node(parser, start, NODE_CALL, name, arguments)
 end
 
 # Whether a `;` is the last sign before the `]` that the parser took. New lines can stand between them.
@@ -2462,26 +2462,11 @@ function parse_rule!(parser::Parser, element::Node)::Node
     return inner
 end
 
-# The list with the outermost loop `loop` and with the type `type` or a `NODE_NONE` before its `[`, whose first token is `start`. A list whose loops have only a `,` between them has a shape, and the
-# names of the functions of the library that give it this shape stand in the tree.
+# The list with the outermost loop `loop` and with the type `type` or a `NODE_NONE` before its `[`, whose first token is `start`.
 function finish_list_rule(parser::Parser, start::Token, type::Node, loop::Node)
     list = finish_node(parser, start, NODE_LIST_RULE, loop.target, [type, loop])
     loop.target = 0
-    if list.name == 2 && list_joined_loops(list)[2].children[2].children[1].kind == NODE_ADD
-        push!(list.children, make_library_name(parser, list, "find_rule_shape"))
-        push!(list.children, make_library_name(parser, list, "shape_rule_items"))
-        for joined in list_joined_loops(list)
-            if is_joined_call(joined.children[1]) && joined.children[1].name == NAME_ZIP && length(list.children) == 4
-                push!(list.children, make_library_name(parser, list, "find_zip_places"))
-            end
-        end
-    end
     return list
-end
-
-# The name of a function of the library that the meaning of a form calls. It has no place in the text, so it stands behind the form.
-function make_library_name(parser::Parser, form::Node, name::String)
-    return Node(NODE_NAME, get_number!(parser.names, name), Node[], form.last, form.last, form.line, 0, 0, 0)
 end
 
 # The test of a list. Julia makes a function of it, so no other part of the list sees a variable that the test makes. Such a test stands in a `let` with the name `if`, which the text does
@@ -4439,8 +4424,8 @@ end
 function parse_language_name!(parser::Parser)
     take_token!(parser)
     token = take_token!(parser)
-    if token.kind == TOKEN_NAME && find_rule_function(parser.names, token.name) != 0
-        return find_rule_function(parser.names, token.name)
+    if token.kind == TOKEN_NAME && find_form_function(parser.names, token.name) != 0
+        return find_form_function(parser.names, token.name)
     elseif token.kind == TOKEN_NAME || is_sign(token, NAME_IN)
         return token.name
     elseif !is_sign(token, NAME_COLON) || !is_adjacent(parser)
@@ -4458,15 +4443,11 @@ function parse_language_name!(parser::Parser)
     return get_symbol_name(parser, token)
 end
 
-# The function of a list from a rule that a name behind `Base.` names, or 0. The library defines its methods, and a program calls it only with a rule such as `(f(x) for x in items)`.
-function find_rule_function(names::TextTable, name::Int)
-    text = get_text(names, name)
-    if text == "Generator"
-        return NAME_GENERATOR
-    elseif text == "Filter"
-        return NAME_FILTER
-    elseif text == "Flatten"
-        return NAME_FLATTEN
+# The function of a form that a name behind `Base.` names, or 0. The library defines its methods, and a program calls it only with the form, such as `(f(x) for x in items)` and `[a b; c d]`.
+function find_form_function(names::TextTable, name::Int)
+    number = find_number(names, combine_texts(["Base.", get_text(names, name)]))
+    if is_rule_name(number) || is_form_name(number)
+        return number
     end
     return 0
 end
