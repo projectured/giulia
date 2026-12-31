@@ -86,9 +86,10 @@ enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 // `Any` at its end, which is the type of each part.
 enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_TUPLE, DESCRIPTION_WEAK,
                        DESCRIPTION_UNION, DESCRIPTION_TASK, DESCRIPTION_REPEATED = 10 };
-// `IDENTITY_FIELDS` is that of a closure of a general code that uses a type parameter, and of a struct with such a closure in a field: the closure has the list of the types that a
-// selection found, and only the types that its text uses count. So `===` walks over the fields. The size of a part that is a type, the address of its description, is `TYPE_PART_SIZE`,
-// because two types at two addresses can be one type in Julia.
+// `IDENTITY_FIELDS` is that of a closure that uses a type parameter which its type does not tell, and of a struct with such a closure in a field. A closure of a general code has the
+// list of the types that a selection found, and only the types that its text uses count. In an exact code, the type can be that of a closure with a variable of an open type. So `===`
+// walks over the fields and over these types. The size of a part that is a type, the address of its description, is `TYPE_PART_SIZE`, because two types at two addresses can be one type
+// in Julia.
 enum { TYPE_PART_SIZE = -8 };
 enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS, IDENTITY_FIELDS };
 typedef struct {
