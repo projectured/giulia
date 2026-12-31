@@ -281,8 +281,8 @@ function eltype₇₁₉₃(pair::Pair{A,B}) where {A, B}
     throw(ArgumentError("`eltype` of a pair is not in the library yet"))
 end
 
-function eltype₇₁₉₃(value::T) where {T}
-    return Any
+function eltype₇₁₉₃(value::T)::Type where {T}
+    return eltype(T)
 end
 
 # Whether a number is the code point of a character.

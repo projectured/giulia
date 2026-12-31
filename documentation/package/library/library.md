@@ -131,6 +131,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/flags.gl](../../../library/library/flags.gl) | `falses`, `trues` | a count. They give a [`BitVector`](#a-list-of-true-and-false), which `push!`, `fill!`, `copy` and `flags[place] = flag` take too. |
 | [library/iterator.gl](../../../library/library/iterator.gl) | `take`, `drop`, `flatten`, `countfrom`, `partition` | [a collection with a loop](#loops-over-another-collection), for `partition` a list. Julia has them in the module `Base.Iterators`. |
 | | `enumerate` | [a collection with a loop](#loops-over-another-collection). The loop `for (place, item) in enumerate(items)` needs no library. |
+| | `IteratorSize`, `IteratorEltype`, `collect`, `length` | [a collection of the program](#what-a-collection-says-about-its-items), `length` also a `take` and a `drop`. Julia has the first two in `Base`. |
 | | `reverse_iterator`, `ReverseIterator` | [a list, a text, a tuple, a range, an `enumerate`, a `zip` or a rule](#a-loop-from-the-last-item), and a value of a program with an own `iterate`. Julia has them as `Iterators.reverse` and `Iterators.Reverse`. |
 | | `map` | [a function and two or three collections](#a-function-for-each-item) |
 | | `union`, `intersect` | [two lists](#the-sets), or a list and a set; `union` also one list, and three or more lists |
@@ -488,8 +489,8 @@ names = map(((place, name),) -> string(place, ". ", name), enumerate(["a", "b"])
 ```
 
 - **A `for` over `enumerate(items)` makes no such value.** It is [a form of the language](../compiler/language.md#the-count-and-the-element-and-two-lists-together), and it is faster.
-- **What differs from Julia:** `eltype(enumerate((1, "a")))` throws, as `eltype` of each tuple does. `collect(enumerate(5))` is an array with one item, which has no dimension in Julia. For another collection than an array, `collect` gives
-  the nearest type above the items, and Julia takes the type of the collection.
+- **What differs from Julia:** `eltype(enumerate((1, "a")))` throws, as `eltype` of each tuple does. `collect(enumerate(5))` is an array with one item, which has no dimension in Julia. For items from a tuple, `collect` gives
+  the nearest type above the items, and Julia takes the type of the tuple.
 
 ## A loop from the last item
 
@@ -506,6 +507,26 @@ end
 - **`Filter(test, items)`** is the value of `Iterators.filter(test, items)`, with the fields `flt` and `itr`. It is also the value of a [rule with an `if`](#the-rules-without-brackets). It can be the value of a field and of a function, and each loop
   computes the items again.
 - **A `zip` with collections of different lengths** throws an `ArgumentError`, as in Julia. A dictionary, a set, a `take` and a `drop` have no last item, so a loop over them is an error. Julia has a loop for a matrix and for a `flatten`, which are missing here.
+
+## What a collection says about its items
+
+`collect(items)` takes each value with an own `iterate`. It asks the type of the collection two questions before the loop, as in Julia, and a program answers them with methods for its own type:
+
+```julia
+function IteratorSize(::Type{<:Lexer})
+    return SizeUnknown()                     # no `length` says how many tokens come
+end
+function eltype(::Type{<:Lexer})
+    return Token                             # so `collect(lexer)` is a `Vector{Token}`
+end
+```
+
+- **The names have no `Base.`,** because they belong to the library: `IteratorSize` with the values `HasLength()`, `HasShape{N}()`, `SizeUnknown()` and `IsInfinite()`, and `IteratorEltype` with `HasEltype()` and `EltypeUnknown()`.
+- **Without a method,** a collection has a `length` and an `eltype`, as in Julia. So `collect` of a type without a method of `length` is an error, until `IteratorSize` says `SizeUnknown()`. `eltype` is then `Any`, and so is the type of the items in the array.
+- **With `EltypeUnknown()`,** the type of the array is the nearest one above the items.
+- **A `take`, a `drop`, an `enumerate`, a `zip`, a `reverse_iterator` and a rule** answer with what the collection says that they take their items from. So `collect(take(lexer, 2))` is a `Vector{Token}` too. `length(take(items, 3))` and `length(drop(items, 3))` give their count.
+- **What differs from Julia:** `IteratorEltype` of a tuple is `EltypeUnknown()`, because the library has no `eltype` of a tuple. A list with a rule in brackets, such as `[f(token) for token in tokens]`, asks nothing, so it needs no `length`. A collection with fewer
+  items than its `length` says gives an array with these items, where Julia has places without a value. `collect(5)` and a collection with more than one dimension that is no matrix are errors.
 
 ## A value without a place
 
@@ -765,7 +786,7 @@ end
 - **`foldr(join, items; init = last)`** joins from the end: `join(items[1], join(items[2], last))`. The result of `foldl`, `foldr` and `reduce` is open. `init` can also be `nothing`.
 - **`reduce` and `mapreduce` join a list with more than 1,024 items in halves** when the call has no `init`, as in Julia.
 - **Each value that a loop takes** goes into `any`, `all`, `count`, `minimum`, `maximum`, `extrema`, `sum`, `foldl`, `reduce` and `mapreduce`: a set, the keys and the values of a dictionary, the parts of `eachsplit`, a range, a rule, and a value of
-  the program that has only a method of `iterate`. The items join from the first one to the last one. `eltype` of a value of the program is `Any`, so `sum` of such a value without items throws a `MethodError`, as in Julia.
+  the program that has only a method of `iterate`. The items join from the first one to the last one. `eltype` of a value of the program is `Any` without a [method of its own](#what-a-collection-says-about-its-items), so `sum` of such a value without items throws a `MethodError`, as in Julia.
 - **A list, a set, a text or the values of a dictionary without items** give the value of Julia: `reduce(+, Int[])` is 0, `foldl(*, Float64[])` is 1.0, `&` gives `true`, `|` gives `false`, and `*` of texts and characters gives the empty text. `mapreduce` does
   this only with `identity`, `abs` and `abs2` as its function. Each other call throws the `ArgumentError` of Julia. A program can add methods to `reduce_empty` and `mapreduce_empty`, which give these values.
 - **A type is a function here,** as in Julia: `foldr(Path, steps; init = nothing)`, `sum(Float64, items)` and `"a" |> Label`. `withenv`, `lock`, `acquire`, `timedwait` and `accept` take only a function, and Julia takes a type there too.
@@ -1539,7 +1560,7 @@ Twenty-two tests run the same calls in Giulia and in stock Julia, with [LibraryC
 [JoinedTextTest.jl](../../../test/JoinedTextTest.jl) for the text that `error` and `Symbol` make from many values,
 [JoinedListTest.jl](../../../test/JoinedListTest.jl) for `[a; b]`, [ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [MatrixLibraryTest.jl](../../../test/MatrixLibraryTest.jl) for the matrices, [MatrixPlaceTest.jl](../../../test/MatrixPlaceTest.jl) for the reads and the writes of many places of a matrix, [MatrixRandomTest.jl](../../../test/MatrixRandomTest.jl) for 2,000 random reads and writes of matrices,
 [IteratorFunctionTest.jl](../../../test/IteratorFunctionTest.jl) for the loops over another collection,
-[ReverseLoopTest.jl](../../../test/ReverseLoopTest.jl) for the loops from the last item and the value of a filter, [NumberRangeTest.jl](../../../test/NumberRangeTest.jl) for the ranges of each type of whole numbers and for the places of a list,
+[ReverseLoopTest.jl](../../../test/ReverseLoopTest.jl) for the loops from the last item and the value of a filter, [IteratorSizeTest.jl](../../../test/IteratorSizeTest.jl) for what a collection says about its items, [NumberRangeTest.jl](../../../test/NumberRangeTest.jl) for the ranges of each type of whole numbers and for the places of a list,
 [AddedItemsTest.jl](../../../test/AddedItemsTest.jl) and [PrependedItemsTest.jl](../../../test/PrependedItemsTest.jl) for the items of each collection that `append!` and `prepend!` add,
 [SeveralAddedItemsTest.jl](../../../test/SeveralAddedItemsTest.jl) for several collections and items in one call of `append!`, `prepend!` and `pushfirst!`,
 [DeepCopyTest.jl](../../../test/DeepCopyTest.jl) and [DeepCopyStructTest.jl](../../../test/DeepCopyStructTest.jl) for copies, [EncodingFunctionTest.jl](../../../test/EncodingFunctionTest.jl) for bytes and texts in another form,

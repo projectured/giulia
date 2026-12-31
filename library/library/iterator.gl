@@ -3,6 +3,100 @@
 # A collection that holds no items: each loop computes them again. In Julia, the types below it have no common type but `Any`.
 abstract type ComputedItems₉₄₅₀ end
 
+# What a collection says about its items before a loop, with the names of Julia. A program can write a method of `IteratorSize` and of `IteratorEltype` for the type of its own collection. The first one says if
+# `length` gives the count of the items, and the second one if `eltype` gives their type.
+abstract type IteratorSize end
+
+struct SizeUnknown <: IteratorSize
+end
+
+struct HasLength <: IteratorSize
+end
+
+struct HasShape{N} <: IteratorSize
+end
+
+struct IsInfinite <: IteratorSize
+end
+
+abstract type IteratorEltype end
+
+struct HasEltype <: IteratorEltype
+end
+
+struct EltypeUnknown <: IteratorEltype
+end
+
+function IteratorSize(items::C)::IteratorSize where {C}
+    return IteratorSize(C)
+end
+
+# A collection has a `length`, when no other method says something else.
+function IteratorSize(::Type{C}) where {C}
+    return HasLength()
+end
+
+function IteratorSize(::Type{Any})
+    return SizeUnknown()
+end
+
+function IteratorSize(::Type{A}) where {T, N, A<:AbstractArray{T,N}}
+    return HasShape{N}()
+end
+
+# A number and a character are the only item of themselves.
+function IteratorSize(::Type{V}) where {V<:Union{Char,Number}}
+    return HasShape{0}()
+end
+
+function IteratorEltype(items::C)::IteratorEltype where {C}
+    return IteratorEltype(C)
+end
+
+function IteratorEltype(::Type{C}) where {C}
+    return HasEltype()
+end
+
+function IteratorEltype(::Type{Any})
+    return EltypeUnknown()
+end
+
+# In Julia, `eltype` gives the nearest type above the parts. The library has no such `eltype` yet.
+function IteratorEltype(::Type{T}) where {T<:Union{NamedTuple,Tuple}}
+    return EltypeUnknown()
+end
+
+# The items of another collection, such as one of the program, in an array. The type of the collection says the type of the array, and if the collection has a `length`. Else, the type of the array is the nearest
+# one above the items.
+function collect₇₁₂₅(items::C)::Vector where {C}
+    count = count_known_items(items, IteratorSize(C))
+    result = IteratorEltype(C) isa HasEltype ? make_list_of(eltype(C), items) : [item for item in items]
+    if count !== nothing && length(result) > count
+        throw(ArgumentError("destination has fewer elements than required"))
+    end
+    return result
+end
+
+function count_known_items(items::C, size::SizeUnknown)::Nothing where {C}
+    return nothing
+end
+
+function count_known_items(items::C, size::Union{HasLength,HasShape{1}})::Int where {C}
+    return length(items)
+end
+
+function count_known_items(items::C, size::IteratorSize)::Int where {C}
+    throw(ArgumentError("a collection without an end, or with no dimension or more than one, has no list of its items here"))
+end
+
+function make_list_of(::Type{T}, items::C)::Vector{T} where {T, C}
+    result = T[]
+    for item in items
+        push!(result, item)
+    end
+    return result
+end
+
 function start_loop₈₈₂₄ end
 
 # The first step of a loop over a collection. A collection of another type can be one of this group, whose loop then calls itself, so the type of its result is written.
@@ -514,6 +608,22 @@ function eltype₇₁₉₃(::Type{Enumerate{I}})::Type where {I}
     return add_count_type(eltype(I))
 end
 
+function eltype₇₁₉₃(::Type{Zip{Tuple{A,B}}})::Type where {A, B}
+    return make_pair_type(eltype(A), eltype(B))
+end
+
+function eltype₇₁₉₃(::Type{Zip{Tuple{A,B,C}}})::Type where {A, B, C}
+    return make_triple_type(eltype(A), eltype(B), eltype(C))
+end
+
+function make_pair_type(::Type{A}, ::Type{B})::Type where {A, B}
+    return Tuple{A,B}
+end
+
+function make_triple_type(::Type{A}, ::Type{B}, ::Type{C})::Type where {A, B, C}
+    return Tuple{A,B,C}
+end
+
 # The type of an item with its count.
 function add_count_type₂₀₉₁₄(::Type{T})::Type where {T}
     return Tuple{Int,T}
@@ -531,31 +641,85 @@ function eltype₇₁₉₃(items::R)::Type where {R<:ComputedItems}
     return eltype(R)
 end
 
-function has_item_type₉₄₅₁ end
+# Whether a collection of this file has a `length` or an end comes from the collection that it takes its items from.
+function IteratorSize(::Type{Take{I}})::IteratorSize where {I}
+    return IteratorSize(I) isa SizeUnknown ? SizeUnknown() : HasLength()
+end
+
+function IteratorSize(::Type{Drop{I}})::IteratorSize where {I}
+    size = IteratorSize(I)
+    return size isa Union{IsInfinite,SizeUnknown} ? size : HasLength()
+end
+
+function IteratorSize(::Type{ReverseIterator{I}})::IteratorSize where {I}
+    return IteratorSize(I)
+end
+
+function IteratorSize(::Type{Enumerate{I}})::IteratorSize where {I}
+    return IteratorSize(I)
+end
+
+function IteratorSize(::Type{Zip{Tuple{A,B}}})::IteratorSize where {A, B}
+    return join_sizes(IteratorSize(A), IteratorSize(B))
+end
+
+function IteratorSize(::Type{Zip{Tuple{A,B,C}}})::IteratorSize where {A, B, C}
+    return join_sizes(IteratorSize(A), join_sizes(IteratorSize(B), IteratorSize(C)))
+end
+
+# The shortest collection ends the loop, so a collection without an end does not count.
+function join_sizes(size::IteratorSize, other::IteratorSize)::IteratorSize
+    if size isa SizeUnknown || other isa SizeUnknown
+        return SizeUnknown()
+    elseif size === other
+        return size
+    end
+    return HasLength()
+end
+
+function IteratorSize(::Type{Flatten{I}})::IteratorSize where {I}
+    return SizeUnknown()
+end
+
+function IteratorSize(::Type{Count})::IteratorSize
+    return IsInfinite()
+end
+
+function Base.length(items::Take{I})::Int where {I}
+    return IteratorSize(I) isa IsInfinite ? items.n : min(length(items.xs), items.n)
+end
+
+function Base.length(items::Drop{I})::Int where {I}
+    return max(length(items.xs) - items.n, 0)
+end
 
 # Whether `eltype` knows the type of the items. As in Julia, a value of a rule and an item of an `Any` have no known type.
-function has_item_type₉₄₅₁(::Type{T})::Bool where {T}
-    return T !== Any
+function IteratorEltype(::Type{Take{I}})::IteratorEltype where {I}
+    return IteratorEltype(I)
 end
 
-function has_item_type₉₄₅₁(::Type{Take{I}})::Bool where {I}
-    return has_item_type(I)
+function IteratorEltype(::Type{Drop{I}})::IteratorEltype where {I}
+    return IteratorEltype(I)
 end
 
-function has_item_type₉₄₅₁(::Type{Drop{I}})::Bool where {I}
-    return has_item_type(I)
+function IteratorEltype(::Type{ReverseIterator{I}})::IteratorEltype where {I}
+    return IteratorEltype(I)
 end
 
-function has_item_type₉₄₅₁(::Type{ReverseIterator{I}})::Bool where {I}
-    return has_item_type(I)
+function IteratorEltype(::Type{Enumerate{I}})::IteratorEltype where {I}
+    return IteratorEltype(I)
 end
 
-function has_item_type₉₄₅₁(::Type{Enumerate{I}})::Bool where {I}
-    return has_item_type(I)
+function IteratorEltype(::Type{Zip{Tuple{A,B}}})::IteratorEltype where {A, B}
+    return IteratorEltype(A) isa HasEltype ? IteratorEltype(B) : EltypeUnknown()
 end
 
-function has_item_type₉₄₅₁(::Type{Flatten{I}})::Bool where {I}
-    return has_item_type(I) && has_item_type(eltype(I))
+function IteratorEltype(::Type{Zip{Tuple{A,B,C}}})::IteratorEltype where {A, B, C}
+    return IteratorEltype(A) isa HasEltype && IteratorEltype(B) isa HasEltype ? IteratorEltype(C) : EltypeUnknown()
+end
+
+function IteratorEltype(::Type{Flatten{I}})::IteratorEltype where {I}
+    return IteratorEltype(I) isa HasEltype ? IteratorEltype(eltype(I)) : EltypeUnknown()
 end
 
 # ------------------------------------------------------------------------------------------------------------------------ the common items of two collections
