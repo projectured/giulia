@@ -1,6 +1,6 @@
 # An instance asks the server for a type that only the run knows
 
-> **Status (2026-12-31):** proposed. Nobody approved the design, and nothing is built. It changes [decision 188](../../documentation/design/architecture-decisions.md#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows).
+> **Status (2026-12-31):** proposed, and it waits. The owner agreed on 2026-12-31 that nobody builds something for it now, because the problem touches only an instance and `giulia run`. Nothing is built, and the design has no approval. It changes [decision 188](../../documentation/design/architecture-decisions.md#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows).
 
 ## 1. The problem
 
