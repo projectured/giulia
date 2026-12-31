@@ -20,6 +20,12 @@ const REACHED_PROGRAMS = [
     ("a closure", "function order(a, b)\n    lt = (x, y) -> isless(x, y)\n    return lt(a, b)\nend\n", ORDERED * make_test("order(Own(3), Own(1))"), "isless(Own, Own)", ""),
     ("a chain of two functions", "function order(a, b)\n    return isless(a, b)\nend\n\nfunction order_items(items::Vector{Any})\n    return order(items[1], items[2])\nend\n",
      ORDERED * make_test("order_items(Any[Own(3), Own(1)])"), "isless(Own, Own)", "order_items(Vector{Any})"),
+    # The own method comes only through `order`, and then it needs definitions that only the source has.
+    ("a method that needs a constant", "function order(a, b)\n    return isless(a, b)\nend\n",
+     "const STEP = 1\n\n" * replace(ORDERED, "b.size" => "b.size + STEP") * make_test("order(Own(3), Own(1)) && !order(Own(2), Own(1))"), "isless(Own, Own)", "order(Any, Any)"),
+    ("a method that needs a chain of three definitions", "function order(a, b)\n    return isless(a, b)\nend\n",
+     replace(ORDERED, "b.size" => "shift(b)") *
+     "const STEP = 1\n\nfunction get_step()::Int\n    return STEP\nend\n\nfunction shift(own::Own)::Int\n    return own.size + get_step()\nend\n\n" * make_test("order(Own(3), Own(1)) && !order(Own(2), Own(1))"), "isless(Own, Own)", "order(Any, Any)"),
     # Without the own method, `==` of the language compares the values, and the test gives another result without an error.
     ("an own `==`", OWN * "function same(a, b; test = ==)\n    return test(a, b)\nend\n", "function Base.:(==)(a::Own, b::Own)::Bool\n    return a.size == b.size + 1\nend\n\n" * make_test("same(Own(2), Own(1))"),
      "==(Own, Own)", ""),
