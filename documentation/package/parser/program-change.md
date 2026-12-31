@@ -72,8 +72,8 @@ A function in the main loop of a program always waits. So a program that changes
 - A constant or a closure that only new code brought is another one in each version that the process prepared before this new code.
 - In rare cases, two old closures of one place and one version are not the same with `===`.
 - The process never loses a struct. So a struct that new code brought refuses a later version where it has other fields, also when no object of it is left.
-- A function that waits for its first call can not get its machine code while the compiler works: in a hook, and in the work on an edit itself. The call throws an exception with the name of the function. So a
-  program that lets new code call `edit_program` or `change_program` names these functions in its own code, and then its file has them.
+- A function that waits for its first call can not get its machine code while the process makes the machine code of other code. This happens in a hook, and in the work on an edit itself. The call throws an exception
+  with the name of the function. So a program that lets new code call `edit_program` or `change_program` names these functions in its own code, and then its file has them.
 
 ## The tests
 

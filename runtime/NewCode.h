@@ -172,15 +172,6 @@ void set_new_name(int64_t place, const char *bytes, int64_t size) {
     machine.field_names = get_called_program()->field_names;
 }
 
-// Copies the name of a slot that the program shows, and gives its size: 0 for a slot without a name. It reads nothing of the compiler, which can be in the middle of its work.
-int64_t copy_slot_name(int64_t slot, char *bytes, int64_t room) {
-    const Program *program = get_called_program();
-    const Text *name = slot < 1 || slot > program->slot_count ? NULL : program->names[slot];
-    if (!name) return 0;
-    memcpy(bytes, name->bytes, name->count < room ? name->count : room);
-    return name->count;
-}
-
 // Runs the code of a request on the stack of its caller, with the given values as its arguments. The search for free memory reads the words of this frame too.
 void run_new_code(int64_t address, int64_t result_size) {
     int64_t result[result_size / 8 + 1];

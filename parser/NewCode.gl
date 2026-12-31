@@ -971,13 +971,6 @@ function get_table_jump!(process::ProcessCode, number::Int, table::Int)
     return add_named_code!(process, name, address, table)
 end
 
-# The name of a slot that the program shows, or "" when the process has none. A hook can call this in the middle of the work of the compiler, so it uses nothing of the compiler.
-function read_shown_name(number::Int)::String
-    bytes = make_bytes(ccall((:copy_slot_name, RUNTIME), Int, (Int, Ptr{UInt8}, Int), number, UInt8[], 0))
-    ccall((:copy_slot_name, RUNTIME), Int, (Int, Ptr{UInt8}, Int), number, bytes, length(bytes))
-    return make_text(bytes)
-end
-
 # Make the machine code of the function whose first call waits. The run process calls this through the code that `make_waiting_answer!` gives it. Without a waiting call, it does nothing, so a
 # program can call it to have it in its file.
 function add_waiting_code!()
@@ -988,8 +981,9 @@ function add_waiting_code!()
     address = ccall((:get_asked_table, RUNTIME), Int, ())
     new_code = get_new_code()
     if new_code.is_reading
-        error(combine_texts(["the function ", read_shown_name(number), " needs its machine code while the compiler works; ",
-                             "a function that the program names in its own code has its machine code from the build"]))
+        place = find_value(new_code.process.slot_places, number)
+        name = place == 0 ? "a function" : combine_texts(["the function ", get_text(new_code.process.slot_texts, place)])
+        error(combine_texts([name, " needs its machine code while the compiler works; a function that the program names in its own code has its machine code from the build"]))
     end
     use_program!(new_code) do
         for table in new_code.process.tables
