@@ -774,6 +774,12 @@ end
 # the caller says it.
 const HAS_RUN_BRACES = Ref(false)
 
+"Whether only the run can know a type in braces: it holds a value, or the type of a name that can be a variable."
+function can_be_run_type(type)
+    description = find_description(describe_type, type)
+    return description === nothing || occursin("Typeof {", description)
+end
+
 "A type in braces that stands as a value or before the values of a call."
 function describe_value_type(type)
     (HAS_RUN_BRACES[] && Meta.isexpr(type, :curly)) || return describe_type(type)
@@ -1234,7 +1240,7 @@ function describe_value(value)
         family = args[1].args[1]
         # `ScopedValue{T}(value)` is the call with a value that has a type.
         family === :ScopedValue && return describe_typed_scoped_value(args)
-        if family === :Vector
+        if family === :Vector && !(HAS_RUN_BRACES[] && can_be_run_type(args[1]))
             check(length(args) == 3 && args[2] === :undef && !Meta.isexpr(args[3], :kw) && !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
             return join_parts(describe_type(args[1]), describe_value(args[3]))
         end
