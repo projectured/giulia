@@ -695,7 +695,7 @@ function check_language_method!(reading::Reading, node::Node)
         end
         add_error!(reading, node.line, combine_texts(["a method of `", name, "` has a struct or an abstract type of the program first, as in ", example,
             "; in Julia, each other form is ambiguous with its own method, or never runs"]))
-    elseif node.name == NAME_ENUMERATE && !takes_each_value(node, parameters)
+    elseif node.name == NAME_ENUMERATE && !has_one_open_argument(node, parameters)
         add_error!(reading, node.line, "a method of `Base.enumerate` has one argument for each value, as in `Base.enumerate(items::I) where {I}` of the library, because a `for` over `enumerate(items)` calls no method")
     elseif is_shown_name(node.name) && (count != 2 || count != length(node.children[1].children))
         add_error!(reading, node.line, combine_texts(["a method of `", name, "` has two arguments, as in `", name, "(io::IO, label::Label)`"]))
@@ -716,7 +716,7 @@ function keeps_method_of_arrays(name::Int)
 end
 
 # Whether a method has one argument, which takes each value: `items`, `items::Any`, or `items::I` with `where {I}`.
-function takes_each_value(node::Node, parameters::Vector{Node})
+function has_one_open_argument(node::Node, parameters::Vector{Node})
     arguments = node.children[1].children
     if length(arguments) != 1 || arguments[1].kind == NODE_NAME
         return length(arguments) == 1
