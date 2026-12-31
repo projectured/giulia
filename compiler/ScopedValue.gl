@@ -139,6 +139,11 @@ end
 # The type of `T[]`, an empty array with elements of the type `T`, or of `DEPTH[]`, the value of a scoped value. The parser does not know which one it is.
 function find_empty_index_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
+    if makes_list_of_value(node)
+        node.kind = NODE_INDEX
+        node.name = 0
+        return find_index_type!(checker, node)
+    end
     name = node.children[1].name
     node.target = 0
     if is_scoped_name(checker.program, name)

@@ -161,11 +161,11 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 | `Box`, `Box{<:Item}`, `Vector`, `Vector{<:Item}`, `AbstractVector{T}` | an open type: each value of a type below it |
 | `Box{Int}(3)`, `T(value)`, `T[]`, `x isa Box{T}` | a type with braces, and a type parameter, in the body of a method |
 | `Box(3)` | a call without braces. The values give the types of the type parameters, so it makes a `Box{Int}`. |
-| `kind{V}`, `Box{typeof(value)}`, `type(value)` | a type with a part that only the run knows, and a type in a variable as a function ([below](#a-type-as-a-function)) |
+| `kind{V}`, `Box{typeof(value)}`, `type(value)`, `type[]` | a type with a part that only the run knows, a type in a variable as a function, and an empty list of such a type ([below](#a-type-as-a-function)) |
 | `new{T}(value)` | the call that makes the object in an inner method of a struct with type parameters |
 | `new{typeof(a), T}(a, b)` | the same with the type of a variable. For a variable of an open type, such as `a::Any`, the run finds the type, and the value has an open type such as `Pair2` for the checker. |
 | `function Box{T}(size::Int) where {T}` … `end` | a method of a type in braces. `Box{Int}(3)` can call it, and `Box(3)` can not. `new(value)` means `new{T}(value)` there. |
-| `const Cell = Box{Any}` | a name for a type. `Bin{String}` is `Slot{Int,String}` for `const Bin = Slot{Int}`. A call such as `Numbers(undef, 3)` needs the type itself, and not a name for `Vector{Int}` |
+| `const Cell = Box{Any}` | a name for a type. `Bin{String}` is `Slot{Int,String}` for `const Bin = Slot{Int}`. `Numbers(undef, 3)` with `const Numbers = Vector{Int}` and `Vector{Numbers}(undef, 3)` make an array. A call such as `Job(f)` needs the type itself, and not a name for `Task` |
 | `f(::Type{Label})`, `f(::Type{<:Item})`, `f(::Type{T}) where {T}` | an argument that takes a type as its value ([below](#a-type-that-selects-a-method)) |
 | `f(::Val{:dark})`, `f(::Val{3})`, `f(::Val{true})`, `f(::Val{K}) where {K}` | an argument that takes a `Val` with this value in its braces ([below](#a-value-that-selects-a-method)) |
 | `f(::typeof(double))` | an argument that takes only the function `double` ([below](#a-function-that-selects-a-method)) |
@@ -1967,7 +1967,9 @@ wrap(Box, 1)                                        # Box{Int64}(1)
 - **`kind{V}` is a type whose parts only the run knows.** Before the braces stands a variable, a type parameter or a type of the program. In them stand types, variables and other expressions, such as `typeof(value)`. It is a value, so
   `kind{V}(value)`, `value isa kind{V}` and `type = kind{V}` work. The braces can leave out the last types, as in `Grid{typeof(value)}(value)` for a `Grid{T,C}`, but not when the limit of a type that they leave out names one of
   those in them, as in `struct Row{S,T<:Vector{S}}`.
-- **Not in the language yet:** the call of an array type, of a union and of a tuple type, such as `type(undef, 3)` with `type = Vector{Int}`; `Tuple`, `Union`, `NamedTuple` and `Val` in the variable `kind` of `kind{V}`;
+- **`type[]` is an empty list with elements of the type,** as in `typeof(node)[]` and `Box{V}[]`. The list is a `Vector` for the compiler, and `push!` changes each new element into the type. For a `value::Any` before the brackets, a
+  method of the library makes the list, `Base.getindex(kind::Type)`.
+- **Not in the language yet:** a list with elements, such as `type[a, b]` or `type[f(x) for x in items]`; the call of a union and of a tuple type, such as `type((1, 2))` with `type = Tuple{Int,Int}`; `Tuple`, `Union`, `NamedTuple` and `Val` in the variable `kind` of `kind{V}`;
   a list `values...` with more than 12 values in the call of a type or a function that only the run knows; a constructor of `kind{V}` with a keyword or
   with an argument such as `rest...`, when no text of the program names this type; and each constructor that the call by the
   name does not have, such as `Bool(2)`. The run stops there with a message.

@@ -4241,6 +4241,13 @@ function find_index_type!(checker::FunctionChecker, node::Node)
         return find_typed_array_type!(checker, node)
     end
     types = find_index_types!(checker, node)
+    if length(types) == 1 && (types[1] == NAME_TYPE_TYPE || is_type_of_types(types[1]))
+        # `kind[]` is an empty list with elements of the type. The next pass of the check takes this back, because the type of the value can grow.
+        node.kind = NODE_EMPTY_ARRAY
+        node.name = NAME_TYPE_TYPE
+        node.target = 0
+        return NAME_VECTOR
+    end
     type = find_method_type!(checker, node, NAME_GETINDEX, types)
     if type != NO_METHOD
         return type
@@ -4264,6 +4271,10 @@ function find_element_index_type!(checker::FunctionChecker, node::Node, types::V
     types[1] = get_checked_type(checker, node.children[1], types[1])
     if types[1] != 0 && holds_tuples(checker.program.names, types[1])
         return find_part_type!(checker, node, types)
+    end
+    if types[1] == NAME_TYPE_TYPE || is_type_of_types(types[1])
+        add_check_error!(checker, node, "`kind[a, b]` with a type that is a value is not in the language yet; make the list with `kind[]` and `push!`")
+        return 0
     end
     type = find_element_of_type!(checker, node.children[1], types[1], "an index", true)
     if type != 0 && length(types) != 2

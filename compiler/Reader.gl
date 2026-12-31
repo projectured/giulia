@@ -2935,9 +2935,10 @@ function read_sign!(reader::PathReader, node::Node)
     node.name = name
 end
 
-# The parser reads `x[]` as an empty array with elements of the type `x`. For a variable `x`, it is an index without a part.
+# The parser reads `x[]` as an empty array with elements of the type `x`. For a variable `x`, and for a type that only the run knows such as `Box{T}` with a variable `T`, it is an index
+# without a part.
 function read_index!(reader::PathReader, node::Node)
-    if node.children[1].kind == NODE_NAME && find_variable(reader, node.children[1].name) != 0
+    if node.children[1].kind == NODE_NAME && find_variable(reader, node.children[1].name) != 0 || has_run_parts(reader, node.children[1])
         node.kind = NODE_INDEX
     end
 end

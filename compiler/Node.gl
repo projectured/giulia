@@ -677,6 +677,11 @@ function is_value_operator(name::Int)
     return name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_PIPE
 end
 
+# Whether a checked node is the empty list `kind[]` of a type that is a value, such as `typeof(item)[]`. The first child is this value, and in each other empty list it is a type.
+function makes_list_of_value(node::Node)
+    return node.kind == NODE_EMPTY_ARRAY && node.name == NAME_TYPE_TYPE
+end
+
 # Whether an operator is a word. With a dot, it stands before its values, as in `in.(items, others)`.
 function is_word_operator(name::Int)
     return name == NAME_IN || name == NAME_ISA

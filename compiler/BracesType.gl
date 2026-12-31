@@ -772,17 +772,34 @@ function put_type_meanings!(program::Program, tree::Node)
     end
 end
 
-# Whether a program can call a type by a name for it. The reader checks the form of a call such as `Vector{Int}(undef, count)`, `Task(f)` and `Ptr{UInt8}(address)`, and
-# it does not know the meaning of a name. So the name stays in the tree, and the checker refuses the call.
-function can_call_meaning(names::TextTable, meaning::Int)
-    return is_own_type(names, meaning) && !is_union_type(names, meaning) || takes_methods(meaning)
+# Whether a program can call a type by a name for it, where `name` is the called type as the text has it. The reader checks the form of a call such as `Vector{Int}(undef, count)`,
+# `Task(f)` and `Ptr{UInt8}(address)`, and it does not know the meaning of a name. So for `const Job = Task`, the name `Job` stays in the tree, and the checker refuses `Job(f)`. In
+# `Vector{Path}(undef, count)`, only a part in the braces is a name for a type, so the reader knows the form of the call.
+function can_call_meaning(names::TextTable, name::Int, meaning::Int)
+    return is_own_type(names, meaning) && !is_union_type(names, meaning) || takes_methods(meaning) || has_braces(names, name) && get_type_family(names, name) == get_type_family(names, meaning)
+end
+
+# Put an array type into a call by a name for it, such as `Path(undef, count)` with `const Path = Vector{Int}`. As in the call by the type itself, the node keeps only the count. Each other
+# call is one of the type as a value.
+function put_array_type!(names::TextTable, node::Node, type::Int)
+    if makes_undefined_array(names, node.children)
+        node.name = type
+        node.children = [node.children[2]]
+        return
+    end
+    called = Node(NODE_NAME, type, Node[], node.first, node.first + ncodeunits(get_text(names, node.name)) - 1, node.line, 0, 0, 0)
+    node.kind = NODE_VALUE_CALL
+    node.name = 0
+    node.children = join_nodes([called], node.children)
 end
 
 function put_node_meanings!(program::Program, node::Node, type_names::Vector{Int})
     if names_type_in_tree(node)
         meaning = put_type_meaning(program, node.name, type_names)
-        if !is_named_call(node) || meaning == node.name || can_call_meaning(program.names, meaning)
+        if !is_named_call(node) || meaning == node.name || can_call_meaning(program.names, node.name, meaning)
             node.name = meaning
+        elseif is_vector_type(program.names, meaning) && node.kind == NODE_CALL
+            put_array_type!(program.names, node, meaning)
         elseif has_braces(program.names, node.name)
             node.name = get_type_family(program.names, node.name)
         end
