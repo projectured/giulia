@@ -245,7 +245,7 @@ change(verb, 4)        # the method for the function in `verb`, which the run fi
   its value.
 - **The types of the arguments see no argument.** So in `named(double, ::typeof(double))`, the second `double` is the function, as in Julia, and `giulia show` writes its number there, as in
   `typeof(double₁₂)`. In a body, a variable with the name of the function hides it, and `typeof(x)` of a variable is a type only in the
-  braces of `new` and in the `Tuple{…}` of `hasmethod` and `invoke`.
+  braces of a call, such as `Box{typeof(x)}(x)`, and in the `Tuple{…}` of `hasmethod`, `invoke` and `which`.
 - **The name is a use of the function.** A new name for the function changes the text and compiles nothing. When the function is deleted, the method stays with the error "`double` was deleted", and `giulia bind` gives it another function. A command names
   the method as `change(typeof(double), Int)`.
 - **In [an own method of an operation](#the-own-methods-of-an-operation),** the type counts as `Function` does. So `Base.:(∘)(::typeof(double), other::Int)` is right.
@@ -3259,7 +3259,7 @@ end
 | ``the `where` of a type takes only a type parameter that stands one time and directly in the braces, …`` | `Vector{Point{T}} where {T}` in the place of a type, or `Pair{T,T} where {T}` |
 | `` `new{T}` takes no keyword`` and `` `new` takes no keyword`` | `new{T}(value; size = 1)` and `new{typeof(value)}(value; size = 1)` |
 | ``write each type in the braces of `new` as a type or as `typeof` of a variable, as in `new{T, typeof(value)}(value)` `` | `new{typeof(1)}(1)`, `new{string(value)}(value)` |
-| `` `typeof` of a variable is a type only in the braces of `new` and in the `Tuple{...}` of a `hasmethod` or an `invoke`; …`` | `other::typeof(value)` in a body, with a variable `value` |
+| `` `typeof` of a variable is a type only in the braces of a call, such as `Box{typeof(value)}(value)`, and in the `Tuple{...}` of a `hasmethod`, an `invoke` or a `which`; …`` | `other::typeof(value)` in a body, with a variable `value` |
 | ``T is a type parameter, and `typeof(T)` as a type names a function`` | `f(a::T, ::typeof(T)) where {T}` |
 | `` `typeof` at the place of a type takes the name of a function, and Point is a type; …``, ``… LIMIT is another value; …``, ``… string is a function of the language that is no value`` | `::typeof(Point)`, `::typeof(LIMIT)`, `::typeof(string)` |
 | ``there is no function first; no type sees an argument, and `first::T, second::T` with `where {T}` takes two values of one type`` | `f(first, second::typeof(first))` |

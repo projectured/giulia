@@ -1135,9 +1135,10 @@ function test_reader_gives_the_slot_of_a_method_that_selects_by_a_function()
 end
 
 function test_reader_refuses_a_bad_type_of_a_function()
-    form = "`typeof` of a variable is a type only in the braces of `new`"
+    form = "`typeof` of a variable is a type only in the braces of a call"
     return are_refused([
         make_refused_return("a::typeof(a)", form), make_refused_return("Union{Int,typeof(b)}[]", form), make_refused_return("a::typeof(1)", "a type is"),
+        make_refused_return("Array{typeof(a),1}(undef, 1)", "of the types of the language, only `Vector` takes `typeof` of a variable in its braces"),
         make_refused_return("a::typeof(f, f)", "a type is"), make_refused_return("a::typeof(Box{Int})", "a type is"), make_refused_return("a::f(1)", "a type is"),
         RefusedText("function f(a::typeof(1))\n return a\nend", 1, "a type is"), RefusedText("function f(a::T, b::typeof(T)) where {T}\n return a\nend", 1, "T is a type parameter, and `typeof(T)` as a type names a function"),
         RefusedText("function (a::typeof(g))(b)\n return b\nend", 1, "a method of the call of a value needs a struct or an abstract type of the program"),

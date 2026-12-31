@@ -1797,7 +1797,7 @@ function stands_for_value(reader::PathReader, node::Node)
     return node.kind == NODE_NAME && has_number(reader.variables, node.name) || node.kind == NODE_CALL || node.kind == NODE_FIELD || node.kind == NODE_INDEX || has_run_parts(reader, node)
 end
 
-const TYPE_OF_VARIABLE_FORM = "`typeof` of a variable is a type only in the braces of `new` and in the `Tuple{...}` of a `hasmethod` or an `invoke`; at each other place of a type it takes the name of a function"
+const TYPE_OF_VARIABLE_FORM = "`typeof` of a variable is a type only in the braces of a call, such as `Box{typeof(value)}(value)`, and in the `Tuple{...}` of a `hasmethod`, an `invoke` or a `which`; at each other place of a type it takes the name of a function"
 
 # Check a type that Julia reads inside a function, where a variable with its name hides it.
 function check_inner_type!(reader::PathReader, node::Node)
@@ -3138,7 +3138,7 @@ end
 function check_computed_new!(reader::PathReader, node::Node, assigned::Vector{Bool})
     type = node.children[1]
     if type.name != NAME_NEW
-        add_code_error!(reader.reading, type, "only `new` takes `typeof` of a variable in its braces, as in `new{typeof(value)}(value)`")
+        add_code_error!(reader.reading, type, "of the types of the language, only `Vector` takes `typeof` of a variable in its braces")
         return
     end
     check_whole_type!(reader.reading, type)
