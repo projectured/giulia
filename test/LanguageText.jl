@@ -299,6 +299,17 @@ const JOINED_TEXT_PROGRAM = """
     "
         return string(text, "\$text", string(), 1.5, :size, "\$(limit)é\$(limit)_\$limit\\\\")
     end
+
+    function write_report(name::String, limit::Int)
+        lines = \"\"\"
+            The list of \$name:
+
+              - \$(f(name, "a")) and "\$limit"
+            \"\"\"
+        return f(lines, \"\"\"\$name has \$(limit)mm\"\"\", \"\"\"\$limit
+              \\\$ \$(f("a \$name"))
+            \$(name)é\"\"\")
+    end
     """
 
 # Each form of a tuple: its types, its values, the places that get its parts, and the names in a loop and in an argument.
@@ -524,6 +535,18 @@ const LIST_CALL_PROGRAM = """
         pick = value -> draw_cells(value; (; others...)...)
         return draw_cells(title; limit = items[1], (; options..., others...)...) +
                draw_cells(title, 1, 2; others..., limit = 4)
+    end
+
+    function pick_cells(items::Vector{Int}, callback)
+        pick = (first::Int, rest::Int...; limit = 3) -> (first, rest, limit)
+        count = (values...) -> length(values)
+        join_rest(title, texts...) = (title, texts)
+        callback() do title, ::Int...
+            count(items...)
+            return title
+        end
+        callback(===, !==, isa, <:)
+        return (pick(items...), join_rest("a", items...))
     end
     """
 

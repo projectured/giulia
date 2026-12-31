@@ -62,6 +62,7 @@ static bool knows_items(char **table, const TypeDescription *known, const TypeDe
 
 static enum ValueForm get_value_form(char **table, const TypeDescription *description, const char *value) {
     const JuliaPart *part = find_julia_part(description);
+    if (description->kind == DESCRIPTION_MISSING) return FORM_PLAIN;
     switch ((enum ValueKind)part->kind) {
     case VALUE_ARRAY: return FORM_ARRAY;
     case VALUE_STRUCT: case VALUE_MUTABLE_STRUCT:
@@ -118,6 +119,8 @@ static bool is_bits_type(char **table, int64_t type) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     const JuliaPart *part = find_julia_part(description);
     mark_type(table, type);
+    // In Julia, the type of `Union{}` is a struct without fields.
+    if (is_type_of_empty_union(part)) return true;
     // The places of the pointers also have those of a field that no print shows.
     if (description->place_count || is_address_kind(part->kind) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE || part->kind == VALUE_OPEN) return false;
     if (!has_inline_parts(part->kind)) return true;
@@ -225,7 +228,7 @@ static char *read_part(char **table, char *value, int64_t index) {
 }
 
 // The type of the elements of an array type or of a list, or that of the part of a tuple type at a place, from 1 on. At the place -1 stands the type itself, or for a union its
-// only type beside `Nothing`.
+// only type beside `Nothing` and `Missing`.
 static const TypeDescription *get_part_type(char **table, const TypeDescription *type, int64_t index) {
     const JuliaPart *part = find_julia_part(type);
     mark_type(table, part->type);

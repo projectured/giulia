@@ -5,7 +5,7 @@
 #     [1, 2.5]                   Vector{Float64}               two types of numbers have the type to which an operation changes them
 #     [[1], [2.5]]               Vector{Vector{Float64}}       so do the elements of two arrays, when one of the arrays has this type already; else the array holds each `Vector`
 #     [:a => 1, :b => "x"]       Vector{Pair{Symbol,Any}}      and the two parts of two pairs
-#     [1, nothing]               Vector{Union{Nothing,Int}}    `Nothing` makes a union
+#     [1, nothing]               Vector{Union{Nothing,Int}}    `Nothing` makes a union, and so does `Missing`
 #     [Circle(1), Square(2)]     Vector{Shape}                 two other types have the nearest type above both, as `typejoin` finds it, which is `Any` for a number and a text
 #     [Box(1), Box("a")]         Vector{Box}
 #     [(1, "a"), (2.5, "b")]     Vector{Tuple{Real,String}}    two tuples join part by part, and no number changes there
@@ -40,14 +40,14 @@ function promote_types(program::Program, type::Int, other::Int, is_limit_type::B
         return type
     end
     members = Int[]
-    has_nothing = false
-    # Julia changes no value for a union of more types beside `Nothing`, which is the type of the elements of another array here.
+    kept = Int[]                             # `Nothing` and `Missing`, which stay beside the type of the other values
+    # Julia changes no value for a union of more types beside them, which is the type of the elements of another array here.
     has_union = false
     for given in [type, other]
         count = length(members)
         for member in list_union_members(names, given)
-            if member == NAME_NOTHING_TYPE
-                has_nothing = true
+            if member == NAME_NOTHING_TYPE || member == NAME_MISSING
+                push!(kept, member)
             else
                 push!(members, member)
             end
@@ -55,12 +55,13 @@ function promote_types(program::Program, type::Int, other::Int, is_limit_type::B
         has_union = has_union || length(members) > count + 1
     end
     if length(members) == 0
-        return NAME_NOTHING_TYPE
+        return make_union_type(names, kept)
     end
-    if has_nothing && has_union && !is_limit_type
+    if length(kept) > 0 && has_union && !is_limit_type
         whole = find_whole_union(program, type, other)
         if whole != 0
-            return make_union_type(names, [whole, NAME_NOTHING_TYPE])
+            push!(kept, whole)
+            return make_union_type(names, kept)
         end
     end
     promoted = members[1]
@@ -74,16 +75,17 @@ function promote_types(program::Program, type::Int, other::Int, is_limit_type::B
             promoted = promote_members(program, promoted, members[index], is_limit_type)
         end
     end
-    if !has_nothing || promoted == NAME_ANY || promoted == NO_ELEMENT_TYPE
+    if length(kept) == 0 || promoted == NAME_ANY || promoted == NO_ELEMENT_TYPE
         return promoted
     end
-    return make_union_type(names, [promoted, NAME_NOTHING_TYPE])
+    push!(kept, promoted)
+    return make_union_type(names, kept)
 end
 
-# One of two types without `Nothing`, when it is above the other one without `Nothing`, or 0. So `Nothing` and `Union{Int,String}` keep all members of the union.
+# One of two types without `Nothing` and `Missing`, when it is above the other one without them, or 0. So `Nothing` and `Union{Int,String}` keep all members of the union.
 function find_whole_union(program::Program, type::Int, other::Int)
-    rest = drop_nothing_member(program.names, type)
-    other_rest = drop_nothing_member(program.names, other)
+    rest = drop_kept_members(program.names, type)
+    other_rest = drop_kept_members(program.names, other)
     if rest == 0 || other_rest != 0 && is_subtype(program, rest, other_rest)
         return other_rest
     elseif other_rest == 0 || is_subtype(program, other_rest, rest)
@@ -92,11 +94,11 @@ function find_whole_union(program::Program, type::Int, other::Int)
     return 0
 end
 
-# A type without the member `Nothing`, or 0 for `Nothing`.
-function drop_nothing_member(names::TextTable, type::Int)
+# The members of a type without `Nothing` and `Missing` as one type, or 0 without a member.
+function drop_kept_members(names::TextTable, type::Int)
     members = Int[]
     for member in list_union_members(names, type)
-        if member != NAME_NOTHING_TYPE
+        if member != NAME_NOTHING_TYPE && member != NAME_MISSING
             push!(members, member)
         end
     end
@@ -337,7 +339,7 @@ function find_joined_limit(program::Program, type::Int)::Int
     names = program.names
     members = Int[]
     for member in list_union_members(names, type)
-        if member != NAME_NOTHING_TYPE
+        if member != NAME_NOTHING_TYPE && member != NAME_MISSING
             push!(members, member)
         end
     end

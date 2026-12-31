@@ -80,7 +80,7 @@ function set_fields_type!(layout::Layout, types::Vector{String})
 end
 
 # The layout of the struct, the abstract type or the set of restrictions with a name, of a name for a type, or of a scoped value, as a text, or "" when there is none. A
-# constant with a value has none: the errors of a computed one are those of its method `value WHITE()`.
+# constant with a value has none: the errors of a computed one are those of its method `value WHITE()`, also when it is the first value of a scoped value.
 function compute_layout(program::Program, name::Int)
     names = program.names
     tree = ask_tree(program, name)
@@ -94,7 +94,7 @@ function compute_layout(program::Program, name::Int)
         layout.is_abstract = true
         check_restriction_set!(program, layout, tree.children[1], 0)
         return write_layout(program, layout)
-    elseif is_scoped_value(tree)
+    elseif is_scoped_value(tree) && !is_computed_constant(tree)
         return write_layout(program, make_scoped_layout(program, tree))
     elseif tree.kind == NODE_MACRO_CALL
         layout = make_layout(false)

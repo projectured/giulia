@@ -1330,6 +1330,10 @@ function add_operation_throws!(facts::LocalFacts, checker::FunctionChecker, node
         if is_integer_type(node.children[1].type) && is_signed(exponent.type) && (exponent.kind != NODE_INTEGER || exponent.target != 1 && exponent.name < 0)
             add_throw!(facts, checker, NAME_DOMAIN_ERROR, node)
         end
+    elseif gives_low_bits(node)
+        if node.children[1].type == NAME_CHAR
+            add_throw!(facts, checker, NAME_INVALID_CHAR_ERROR, node)
+        end
     elseif name == NAME_DIV || name == NAME_REM
         divisor = node.children[2]
         if !is_float_type(node.type) && (divisor.kind != NODE_INTEGER || divisor.name == 0 || divisor.name == -1 && name == NAME_DIV)
@@ -2163,13 +2167,18 @@ function add_scoped_value!(facts::LocalFacts, scoped::String, node::Node)
     return value
 end
 
-# Without a `with`, the read of a scoped value calls the method of its first value. This method does nothing that a fact says no about, unless the first
-# value gets a box.
+# Without a `with`, the read of a scoped value calls the method of its first value. This method does nothing that a fact says no about, unless the program
+# computes the first value, or the first value gets a box or changes into the type of the scoped value.
 function add_first_value_step!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     program = checker.program
     slot = checker.called_slots[node.target]
-    first = get_first_value(ask_tree(program, get_scoped_name(program, slot)))
-    if find_boxed_type(checker, get_literal_type(program.names, first), node.type) != 0
+    tree = ask_tree(program, get_scoped_name(program, slot))
+    is_called = is_computed_constant(tree)
+    if !is_called
+        type = get_literal_type(program.names, get_first_value(tree))
+        is_called = find_boxed_type(checker, type, node.type) != 0 || find_placed_type(program, type, node.type) != 0
+    end
+    if is_called
         source = 0
         if facts.is_leaving
             source = CALL_LEAVES
@@ -2254,7 +2263,7 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         elseif node.target == 0 && node.type == NAME_DATA_TYPE && is_run_type(checker, node.name)
             add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
         elseif node.target == 0 && node.type == NAME_TYPE_TYPE && is_run_type(checker, node.name)
-            # The run process makes the box of the value, because the type of the value is `DataType`, `UnionAll` or `Union`.
+            # The run process makes the box of the value, because the type of the value is `DataType`, `UnionAll`, `Union` or `Core.TypeofBottom`.
             add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
             add_make!(facts, checker, node.type, node)
             return add_new_value!(facts, 0, node)
@@ -2939,7 +2948,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         return value
     elseif lists_types(name)
         add_value_steps!(facts, checker, node.children[1])
-        if name == NAME_SUBTYPES && node.type != 0 && get_question_type(program, node.children[1]) == 0
+        if lists_types_of_type(name) && node.type != 0 && get_question_type(program, node.children[1]) == 0
             add_open_step!(facts, STEP_OPEN_USE, name, node.number)
         end
         add_make!(facts, checker, node.type, node)

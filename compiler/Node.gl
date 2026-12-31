@@ -21,7 +21,8 @@ const NODE_FIELD = 14                        # the object; `name` is the field
 const NODE_OTHER = 15                        # not in the language; `name` is the number of a message
 const NODE_MUTABLE_STRUCT = 16               # as `NODE_STRUCT`
 const NODE_CONSTANT = 17                     # its value, which is a literal, a type or a set of restrictions; for a computed constant, the children of a method without arguments; for a scoped value, a call of
-                                             # `ScopedValue` with a literal or `nothing`, or with a typed value when its type is written
+                                             # `ScopedValue` with a literal or `nothing`, or with a typed value when its type is written, or the
+                                             # children of a computed constant when its first value is no literal (`ScopedValue.gl`)
 const NODE_TEXT = 18                         # `name` is the number of the text itself
 const NODE_ARRAY = 19                        # the elements, at least one; the checker gives `Float64[1, 2]` the name of the type of its elements
 const NODE_EMPTY_ARRAY = 20                  # the type of its elements; or the name of a scoped value, and then `DEPTH[]` is its value and calls a method
@@ -580,9 +581,19 @@ function asks_type(name::Int)
     return name >= NAME_NAMEOF && name <= NAME_ISBITSTYPE
 end
 
-# Whether a name is a function of the language that gives an array of types: `subtypes` or `list_argument_types`.
+# Whether a name is a function of the language that gives an array of types: `subtypes`, `list_argument_types` or `uniontypes`.
 function lists_types(name::Int)
-    return name == NAME_SUBTYPES || name == NAME_LIST_ARGUMENT_TYPES
+    return name >= NAME_SUBTYPES && name <= NAME_UNIONTYPES
+end
+
+# Whether a name is a function that gives an array of the types that belong to one type: `subtypes` or `uniontypes`.
+function lists_types_of_type(name::Int)
+    return name == NAME_SUBTYPES || name == NAME_UNIONTYPES
+end
+
+# Whether a call of `rem` is `x % T` with a type of whole numbers in the text, which gives the low bits of `x` as a number of this type.
+function gives_low_bits(node::Node)
+    return node.name == NAME_REM && length(node.children) == 2 && node.children[2].kind == NODE_NAME && is_integer_type(node.children[2].name)
 end
 
 # Whether a name tests which kind of type a type is, such as `isabstracttype`.

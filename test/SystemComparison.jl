@@ -85,7 +85,7 @@ make_julia_program(program, checks) =
 get_random_key(random, dict) = rand(random, sort!(collect(keys(dict))))
 
 "A run of a function can reach the same function again."
-can_call_itself(checks, slot) = slot in find_reached_slots(checks, values(checks[slot].called_slots))
+can_call_itself(checks, slot) = any(caller -> slot in checks[caller].called_slots, find_reached_slots(checks, [slot]))
 
 """
 The definitions of a program that a random text can use: those without an error in which no name needs the number of a thing, and which need no other struct, also

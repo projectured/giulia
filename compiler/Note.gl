@@ -6,13 +6,14 @@ const NOTE_BEHIND = 2                        # the comment in its line, which is
 const NOTE_LAST = 3                          # the comment in the last lines of a block or of a struct
 const NOTE_DIGITS = 4                        # an integer that is not written in the usual way, such as `1_000`; or the call `UInt8(31)` for `0x1f`
 const NOTE_TEXT = 5                          # a text in `"""…"""`, or a text or a character with a letter by its number, such as `"\x41"`, with its
-                                             # quotes (`get_written_text`)
+                                             # quotes (`get_written_text`); for a `"""…"""` with values in it, only the quotes, and each part has a note of its own
 const NOTE_FORM = 6                          # the short form of a construct, by its sign: `=` for a method without `function` and `end`, and for an update such as `x += 1`;
                                              # in code for a macro, `begin` for a function `name(x) = begin … end` or `x -> begin … end`, `function` or `do` for a function inside another
                                              # one or without a name that starts with this word, `return` for `x -> return value`, and `->` for each other `x -> value`;
                                              # `<` for a chain of comparisons such as `low <= x < high`, at its `&&`; `≤`, `≥` or `≠`
                                              # for a comparison with this sign; a space for a product without a sign, such as `2x`; at a loop, `=` for `for i = 1:3`,
-                                             # and a `,` before it when the head of the loop around it has this loop too, as in `for i in 1:3, j in 1:3`
+                                             # and a `,` before it when the head of the loop around it has this loop too, as in `for i in 1:3, j in 1:3`;
+                                             # `[]` for an empty array of `Any` without the type of its elements
 const NOTE_DESCRIPTION = 7                   # the text above a definition or a field, such as `"The area of a box."`, as it is written, with its quotes
 const NOTE_MARK = 8                          # the words of Julia that stand before the code and that the compiler only keeps: `@inline`, `@inbounds`, `@simd` or `@simd ivdep`,
                                              # the last two also with `@inbounds` before them; `Base.@propagate_inbounds` before a method; `@nospecialize` at an argument
@@ -195,7 +196,10 @@ function read_spellings!(reader::NoteReader, node::Node)
         read_marks!(reader, words, find_mark_start(reader, node))
         push!(reader.notes, Note(node.number, NOTE_MARK, join_texts(words, " ")))
     end
-    if kind == NODE_TEXT || kind == NODE_CHARACTER
+    if kind == NODE_JOINED_TEXT && is_long_text(reader.text, node.first, node.last)
+        read_long_text!(reader, node)
+        return
+    elseif kind == NODE_TEXT || kind == NODE_CHARACTER
         if is_long_text(reader.text, node.first, node.last) || has_numbered_letter(reader.text, node.first, node.last)
             push!(reader.notes, Note(node.number, NOTE_TEXT, get_written_text(reader.text, node.first, node.last)))
         end
@@ -204,7 +208,7 @@ function read_spellings!(reader::NoteReader, node::Node)
         return
     elseif kind == NODE_BREAK
         return                               # its count is not in the text
-    elseif kind == NODE_CALL || kind == NODE_LIST_CALL || kind == NODE_ASSIGNMENT || kind == NODE_FOR || kind == NODE_FUNCTION || kind == NODE_CLOSURE
+    elseif kind == NODE_CALL || kind == NODE_LIST_CALL || kind == NODE_ASSIGNMENT || kind == NODE_FOR || kind == NODE_FUNCTION || kind == NODE_CLOSURE || kind == NODE_EMPTY_ARRAY
         form = get_form(reader, node)
         if form != ""
             push!(reader.notes, Note(node.number, NOTE_FORM, form))
@@ -217,6 +221,20 @@ function read_spellings!(reader::NoteReader, node::Node)
         read_spellings!(reader, node.children[index])
     end
     reader.is_in_macro_code = is_in_macro_code
+end
+
+# The notes of a `"""…"""` with values in it: that of the whole text has its quotes, and that of each part has the part without the common spaces of its lines.
+function read_long_text!(reader::NoteReader, node::Node)
+    push!(reader.notes, Note(node.number, NOTE_TEXT, "\"\"\""))
+    common = count_part_spaces(list_part_texts(reader.text, node.children))
+    for index in 1:length(node.children)
+        part = node.children[index]
+        if index % 2 == 0
+            read_spellings!(reader, part)
+        elseif part.first <= part.last
+            push!(reader.notes, Note(part.number, NOTE_TEXT, get_shifted_text(reader.text, part.first, part.last, common)))
+        end
+    end
 end
 
 # Whether an integer has only digits and no zero before them, so that its text is the usual one.
@@ -245,6 +263,8 @@ function get_form(reader::NoteReader, node::Node)
         return "="
     elseif kind == NODE_FOR
         return get_loop_form(reader, node)
+    elseif kind == NODE_EMPTY_ARRAY && node.children[1].first > 0 && get_byte(reader.text, node.children[1].first) == 91
+        return "[]"
     end
     return ""
 end

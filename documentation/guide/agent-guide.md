@@ -145,7 +145,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - `[size * 2 for size in sizes if size > 1]` makes an array as in Julia, also with a type before the brackets, as in `Any[…]`. `sum(size * 2 for size in sizes)` and `Dict(name => 1 for name in names)` work as in Julia. A `for` over such a rule needs the brackets, as in `for y in [x + 1 for x in items]`. There are no broadcasts, no matrices written as `[1 2; 3 4]` and no modules, and no `using`.
   A program can define macros and hold calls of them, but no macro runs yet, so a function that depends on one is blocked.
 - Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`. With the library, `values[2:end]` makes a new array. The loops are `for value in values`,
-  `for index in 1:length(values)`, `for (index, value) in enumerate(values)`, `for (value, other) in zip(values, others)` and `while`. There is no `map` for arrays.
+  `for index in 1:length(values)`, `for (index, value) in enumerate(values)`, `for (value, other) in zip(values, others)` and `while`. With the library, `map(value -> value + 1, values)` makes a new array.
 - With the library, matrices work as in Julia: `zeros(2, 3)`, `Matrix{Int}(undef, 2, 3)`, `matrix[row, column]`, `matrix[:, column]`, `matrix[1, :] = values`, `size(matrix)`, `axes(matrix, 1)` and `reduce(hcat, columns)`.
 - Build texts with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`. `*` joins texts and characters, as in Julia. `ncodeunits(text)` is the number of bytes, and `length(text)` the number of characters.
   `String(name)` for a symbol comes from the library.
@@ -157,7 +157,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
   `mod`, `floor` and `ceil` for numbers. If `store/giulia list agent-a` does not show the group `library/text.gl`, add the library with two commands, where `<giulia>` is the clone of Giulia that contains this guide:
   `store/giulia load <giulia>/library library`, and then `store/giulia merge library agent-a`. The first command can take one to two minutes, and prints a long list of old commits under `skipped`;
   ignore the list.
-- `split(text, ',')` splits at a character, `split(text, ", ")` at a text, and `split(text)` at spaces. The parts have the type `SubString{String}`. The functions for texts accept such a part too, as in `lowercase(part)`; only `parse` and `tryparse` need `String(part)`.
+- `split(text, ',')` splits at a character, `split(text, ", ")` at a text, and `split(text)` at spaces. The parts have the type `SubString{String}`. The functions for texts accept such a part too, as in `lowercase(part)` and `parse(Int, part)`.
   `strip`, `replace` and `findfirst` work as in Julia.
 - `parse_code(text)` returns the code in a text as a value of the type `Code`, with the fields `head` and `args`. For more than one statement or definition, the head is `:toplevel`. Add it to a branch with `store/giulia merge giulia-parser agent-a --only parse_code --with-used`
 - `parse_written_code(text)` returns the code as a person wrote it, for an editor: `total += 1` has the head `:+=`, and `parse_code` gives `total = total + 1`. The value always has the head `:toplevel`. It has the

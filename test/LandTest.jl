@@ -302,6 +302,13 @@ share_work(works, runs = String[]; messages = devnull) = mktempdir() do folder
     return NamedTuple(Symbol(first(split(line, '='))) => [split(found[1]) for found in eachmatch(r"\"([^\"]*)\"", line)] for line in lines)
 end
 
+@testset "a red job ends the other jobs of its group in an entry, and not in a run that only tests a branch" begin
+    workflow = read(joinpath(dirname(@__DIR__), ".github", "workflows", "tests.yml"), String)
+    groups = [found[1] for found in eachmatch(r"^      matrix:\n        work: \$\{\{ fromJSON\(needs\.documents\.outputs\.(\w+)\) \}\}$"m, workflow)]
+    @test groups == ["early", "first", "second"]
+    @test [found[1] for found in eachmatch(r"^      fail-fast: (.*)$"m, workflow)] == fill("\${{ !startsWith(github.ref, 'refs/heads/queue/test-') }}", length(groups))
+end
+
 @testset "the jobs of an entry make each round of its comparisons one time" begin
     folder = dirname(@__DIR__)
     random_kinds = [found[1] for found in eachmatch(r"^    \"([a-z-]+)\" => \(; helper"m, read(joinpath(folder, "test", "run-comparisons.jl"), String))]

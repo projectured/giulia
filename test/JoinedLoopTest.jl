@@ -146,31 +146,34 @@ end
 end
 
 @testset "the errors about `enumerate` and `zip`" begin
-    enumerate_form = "`enumerate(items)` with one value stands only behind the `in` of a `for`, as in `for (index, item) in enumerate(items)`; it is no value yet"
     zip_form = "`zip(items, others)` with two values or more stands only behind the `in` of a `for`, as in `for (item, other) in zip(items, others)`; it is no value yet"
     in_method(body) = "function f(a, b)\n    $body\n    return 1\nend"
-    for (name, values, form) in (("enumerate", "a", enumerate_form), ("zip", "a, b", zip_form))
-        call = "$name($values)"
-        for body in ("x = $call", "x = f($call, 1)", "x = [$call]", "x = y -> $call", "for i in f($call, 1)\n end", "for i in enumerate($call)\n end", "for i in zip($call, a)\n end", "while $call\n end")
-            @test any(contains(form), find_messages(in_method(body)))
-        end
-        @test only(find_messages("function $name(a::Int)\n return 1\nend")) == "$name is a function of the language"
-        @test only(find_messages("function Base.$name(a::Int)\n return 1\nend")) |> contains("`$name` of Julia takes no method of a program here")
+    list_uses(call) = ("x = $call", "x = f($call, 1)", "x = [$call]", "x = y -> $call", "for i in f($call, 1)\n end", "for i in enumerate($call)\n end", "for i in zip($call, a)\n end", "while $call\n end")
+    for body in list_uses("zip(a, b)")
+        @test any(contains(zip_form), find_messages(in_method(body)))
     end
-    for body in ("for i in enumerate()\n end", "for i in enumerate(a, b)\n end")
-        @test any(contains(enumerate_form), find_messages(in_method(body)))
+    # An `enumerate` is a value, and its method is the one of the library.
+    for body in list_uses("enumerate(a)")
+        @test find_messages(in_method(body)) == []
     end
+    @test only(find_messages(in_method("for i in enumerate()\n end"))) |> contains("`enumerate` needs a value")
+    @test only(find_messages("function zip(a::Int)\n return 1\nend")) == "zip is a function of the language"
+    @test only(find_messages("function enumerate(a::Int)\n return 1\nend")) |> endswith("enumerate is a function of the language; a method of it for a struct has the name `Base.enumerate`")
+    @test only(find_messages("function Base.zip(a::Int)\n return 1\nend")) |> contains("`zip` of Julia takes no method of a program here")
+    @test only(find_messages("function Base.enumerate(a::Int)\n return 1\nend")) |> contains("a method of `Base.enumerate` has one argument for each value")
     for body in ("for i in zip()\n end", "for i in zip(a)\n end")
         @test any(contains(zip_form), find_messages(in_method(body)))
     end
-    for (name, values) in (("enumerate", "a"), ("zip", "a, b"))
-        @test only(find_messages(in_method("for i in $name($values; c = 1)\n end"))) == "`c = 1`: `$name` takes no keyword"
+    @test only(find_messages(in_method("for i in zip(a, b; c = 1)\n end"))) == "`c = 1`: `zip` takes no keyword"
+    for name in ("enumerate", "zip")
         @test only(find_messages(in_method("for i in $name(a...)\n end"))) |> contains("the call of `$name` with a list is not in the language yet; give it each value")
     end
 
     find_first_errors(text) = unique(last.(find_errors(ask_about(JOINED_STRUCTS * text))))
     make_method(values, names = "(index, item)"; arguments = "items") = "function f($arguments)\n    for $names in $values\n    end\n    return 0\nend"
     @test find_first_errors(make_method("enumerate(5)")) == ["`for` needs an array or a text, the value gives Int"]
+    @test only(find_first_errors(make_method("enumerate([1], 2)"))) |> startswith("there is no method enumerate(Vector{Int}, Int); `enumerate(items)` as a value needs a method of the program")
+    @test find_first_errors(make_method("enumerate([1]; c = 1)")) == ["`enumerate` takes a keyword only with a method of the program"]
     @test find_first_errors(make_method("enumerate(Cell(1))")) == ["there is no method iterate(Cell); `for` calls it for the first element, so write `Base.iterate`"]
     @test find_first_errors(make_method("enumerate(missing_name)")) == ["there is no variable or constant missing_name"]
     @test find_first_errors(make_method("enumerate([1])", "(index, item, other)")) == ["each pass of the loop gives Tuple{Int,Int}, which has fewer than 3 parts"]

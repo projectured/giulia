@@ -34,8 +34,7 @@ const REASONS_BY_CODE = [
     (r"^write each argument as", r"^\(", "a tuple in the place of an argument"),
     (r"^only a variable, a field or an element", r"^\w+\{", TYPE_WITH_PARAMETERS),
     (r"^only a variable, a field or an element", r"^\w+::", "a variable with a written type"),
-    (r"^`Val` takes", r"", "a value as a type parameter"),
-    (r"^write the type of the elements before", r"", "an array `[]` without the type of its elements")]
+    (r"^`Val` takes", r"", "a value as a type parameter")]
 
 """
 The reason in a message, without the code of the check. A name of Julia that Giulia does not have is a function, an exception, a type or a value of `Base`,

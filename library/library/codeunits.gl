@@ -20,3 +20,10 @@ end
 function sizeof₈₈₆₁(units::CodeUnits{T,S})::Int where {T, S}
     return ncodeunits(units.s)
 end
+
+# The bytes of a text as an array. In Julia, the array has the memory of the text, so a write into it changes the text. Here it is a copy.
+function unsafe_wrap₁₀₀₇₅(::Type{Vector{UInt8}}, text::String)::Vector{UInt8}
+    bytes = IOBuffer()
+    write(bytes, text)
+    return Base.take!(bytes)
+end

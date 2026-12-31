@@ -268,6 +268,8 @@ const PRINT_FUNCTIONS = """
             write(io, string("Type{", got, "}"))
         elseif got isa Union
             write(io, string("Type{", got, "}"))
+        elseif got === Union{}
+            write(io, "Type{Union{}}")
         else
             write(io, string("a value of type ", type_name(got)))
         end
@@ -1268,6 +1270,10 @@ function add_undefined_lines!(body::PrintBody, index::String)
 end
 
 function add_struct_lines!(body::PrintBody, program::Program, type::Int)
+    if type == NAME_MISSING
+        add_print_text!(body, "missing")
+        return
+    end
     checker = make_slot_checker(program, type)
     push!(body.parts, "type_name(value)")
     add_print_text!(body, "(")
@@ -1350,10 +1356,10 @@ function add_array_lines!(body::PrintBody, program::Program, type::Int)
     add_print_text!(body, "]")
 end
 
-# Whether a type has only one value: `Nothing`, and a struct that can not change, a function or a tuple whose parts all have such types.
+# Whether a type has only one value: `Nothing`, the type of `Union{}`, and a struct that can not change, a function or a tuple whose parts all have such types.
 function has_one_value(program::Program, type::Int)::Bool
     names = program.names
-    if type == NAME_NOTHING_TYPE
+    if type == NAME_NOTHING_TYPE || type == NAME_TYPE_OF_BOTTOM
         return true
     elseif is_basic_type(type) || is_vector_type(names, type) || is_address_type(names, type) || is_open_type(program, type)
         return false
@@ -1543,9 +1549,12 @@ function make_open_keys_tree(program::Program, name::Int, count::Int)
     return tree
 end
 
-# A test for each member of a union, so that each call has a value of an exact type.
+# A test for each member of a union, so that each call has a value of an exact type. No value has the type `Union{}`, so its print has no line.
 function add_member_lines!(body::PrintBody, names::TextTable, type::Int, name::String)
     members = get_member_types(names, type)
+    if length(members) == 0
+        return
+    end
     start = "if"
     for index in 1:(length(members) - 1)
         add_print_line!(body, combine_texts([start, " value isa ", name_print_type!(body, members[index]), "\n", name, "(io, value)"]))

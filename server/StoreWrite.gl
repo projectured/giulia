@@ -441,7 +441,7 @@ end
 # The block with the constructors of a type waits for a call that can reach it (`answer_type_blocks!`).
 function answer_made_slots!(program::Program, order::StateOrder, number::Int, has_own_property::Bool)
     question = program.questions[number]
-    for slot in list_reached_slots!(program, number, has_own_property)
+    for slot in list_reached_slots!(program, order, number, has_own_property)
         if !can_be_type_block(program.names, slot)
             answer_made_slot!(program, slot)
             continue
@@ -479,7 +479,7 @@ end
 
 # The slots that the run can reach because of the answer of a question, or an empty list. A question without a valid answer is one that this program does not need, such as a question that
 # only a record of another program names.
-function list_reached_slots!(program::Program, number::Int, has_own_property::Bool)
+function list_reached_slots!(program::Program, order::StateOrder, number::Int, has_own_property::Bool)
     names = program.names
     question = program.questions[number]
     if get_question_state(program, number) != STATE_VALID
@@ -490,7 +490,7 @@ function list_reached_slots!(program::Program, number::Int, has_own_property::Bo
         end
         return [question.name]
     elseif is_body_kind(question.kind) && has_own_property
-        return list_used_codes(program, question.answer)
+        return list_property_uses!(order, program, question.answer)
     elseif question.kind == ASK_POSSIBLE_METHODS && has_slot_start(names, question.name, "convert(Type, ")
         # The run changes a value for a place in an array of an open type with these methods, and no answer about the call names them (`list_unasked_codes`).
         change = find_change_slot(program, get_slot_types(names, question.name)[2])
@@ -519,11 +519,36 @@ function list_reached_slots!(program::Program, number::Int, has_own_property::Bo
     return Int[]
 end
 
-# The codes that a call with values of open types can run, and that its result type does not ask. It asks each method that can fit, but it stops at the first one without a result. It
-# does not ask the change of a value for a place in an array, because this change says nothing about the result of `push!`.
+# The codes of own methods that the open uses of properties in a function can select, without those that the walk has from another function. The result type of such a use is `Any` without a question
+# about these codes. A large program has thousands of uses, and a use of an open value can select the own method of each struct. The name of a property selects no general code, so the uses of all
+# names in one type share the question about these codes. `answer` is the answer about the body of the function.
+function list_property_uses!(order::StateOrder, program::Program, answer::Int)
+    names = program.names
+    codes = Int[]
+    for slot in read_reached_slots(program, get_answer_text!(program, answer))
+        if has_slot_start(names, slot, SELECT_SLOT_START) && find_value(order.used_properties, slot) == 0
+            set_value!(order.used_properties, slot, 1)
+            call = get_inner_slot(names, slot)
+            if is_property_call(program, call)
+                add_numbers!(codes, list_property_codes(program, call))
+                call = get_general_slot(names, call)
+            elseif find_function_name(program, call) != NAME_PROPERTYNAMES
+                continue
+            end
+            if find_value(order.used_properties, call) == 0
+                set_value!(order.used_properties, call, 1)
+                add_numbers!(codes, find_possible_codes(program, call))
+            end
+        end
+    end
+    return codes
+end
+
+# The codes that a call with values of open types can run, and that its result type does not ask. It asks each method that can fit, but it stops at the first one without a result, and it asks
+# none for `iterate` of an `Any`. It does not ask the change of a value for a place in an array, because this change says nothing about the result of `push!`.
 function list_unasked_codes(program::Program, call::Int, result::String)
     codes = Int[]
-    if result == "" || is_call_error(result)
+    if result == "" || is_call_error(result) || takes_any_items(program, call)
         codes = find_possible_codes(program, call)
     end
     change = find_open_change(program, call)
@@ -543,7 +568,7 @@ end
 
 # The kind of this question, or 0 for a slot that needs none. The function of a tree has the errors of the tree. The code of a type names the entries for the calls of its values, that of
 # `calls Label` names the entries for the calls of the type, that of such an entry names what it calls, and that of a constructor names the methods that change its values. The result type of `select f(T)` asks the codes behind this slot and behind
-# `methods f(T)`, `open f(M)` and `boxed f(M)`. The use of a property has its codes from `list_used_codes`.
+# `methods f(T)`, `open f(M)` and `boxed f(M)`. The use of a property has its codes from `list_property_uses!`.
 function find_leading_kind(program::Program, slot::Int)
     names = program.names
     if has_made_tree(names, slot)

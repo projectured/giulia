@@ -230,6 +230,7 @@ A branch can get the run of an entry before the owner approves its land, for exa
 
 - **Nothing lands.** [test-branch.sh](../../.github/test-branch.sh) pushes the merge of the branch with `main` as `queue/test-facts`. The land command takes only the names with a number, such as `queue/5986-facts`. Never push a branch `queue/<number>-<name>`
   by hand: when its run is green, the next land command moves `main` to it.
+- **A red job does not end the other jobs of its group,** so one run shows the red jobs of the whole group. The random comparisons of the group `second` still wait until all test files passed.
 - **One such branch is there at a time,** because its run uses the machines of the lands. The command refuses a second one.
 - **The command does not wait for the result.** Look at it with `gh run list --branch queue/test-facts`. When the run ended, or when you do not need it, remove the branch with `git push origin :queue/test-facts`. Without the branch, each job that did not start ends at its first step.
 - The land still tests the branch again, because `main` moves only to a commit that is in the queue.
@@ -247,7 +248,7 @@ the server one time ([prepare-build.jl](../../test/prepare-build.jl)), and the o
 | `first` | the test files, because most faults are there | after the job `build` |
 | `second` | the random comparisons | when all test files passed |
 
-When an entry has at most 18 jobs, the random comparisons are in the group `first` too, and nothing waits. A job that does not pass ends the other jobs of its group.
+When an entry has at most 18 jobs, the random comparisons are in the group `first` too, and nothing waits. A job that does not pass ends the other jobs of its group, but not in the run of a branch `queue/test-<name>`.
 
 **A job has at most 10 minutes of tests.** [share-work.jl](../../.github/share-work.jl) shares the test files and the comparisons between the jobs. The name of a job says what it runs: `test-files:2/10` is the
 second of ten parts of the test files, and `proof:1/2 closures` is the first half of the rounds of `proof` and all of `closures`.
@@ -715,7 +716,7 @@ julia --project=comparison comparison/compare.jl julia-tests --only core:3153  #
 | `printer` | the texts of the compiler, of the programs of the language, and of each layout at each place | 60 random programs and 1,260 texts with another layout: the reader and the parser of Julia read the same program from the printed text, and no comment is lost | 6 s |
 | `language` | the tests of the language in Giulia, which stock Julia runs too; each call of the program `LanguageProgram.gl`, in an executable and in an instance; programs with conditions, restrictions and declarations; and the summaries of random programs, also with faults that the check must find | 20 random programs with 6 calls each, 20 programs of objects, some of them with exceptions, `Ref`, scoped values or tasks, and 5 programs with cycles of calls: the results and the exceptions are those of stock Julia, and the compiler selects the method that `which` of stock Julia gives. What the summary of a method says holds in the run of stock Julia, and so do the depth of its calls and the bytes that it makes | 25 s |
 | `tests` | the programs of the tests that [program-groups](../../test/program-groups) names: stock Julia runs their tests, and each one ends as the test in Giulia says | none | |
-| `library` | each character | 1,250 calls of each function of the folder `library`, and 10 random programs that call them: Giulia, stock Julia with the code of the library, and the functions of stock Julia give the same results | 9 s |
+| `library` | each character | 1,250 calls of each function of the folder `library`, and 10 random programs that call them, and 25 random bodies that give them collections and texts of many types: Giulia, stock Julia with the code of the library, and the functions of stock Julia give the same results | 9 s |
 | `types` | programs with branches that never run, with keywords, and with arrays; methods for each value that are ambiguous for an array; and the requests of `RequestTest.jl` | 4,000 random changes of a program: stock Julia finds the same types of the results for each one that the compiler accepts | 1 s |
 | `code` | an example, large structs, and structs without data | 20 random programs: 5 calls of each function give the values of stock Julia, in an executable and in an instance | 6 s |
 | `compiler` | the source of the compiler, the program of the language, and a text with errors | 20 random programs, and 2,000 random changes of definitions of the compiler: the machine code of the compiler and its source in stock Julia read, print and check them in the same way, and make the same text for LLVM | 6 s |

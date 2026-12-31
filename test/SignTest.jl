@@ -330,8 +330,8 @@ end
             write(path, replace(text, "turn ÷ 2" => "div(turn, 2)")), write_hash(clone), commit_folder(clone)
             @test contains(ask("load", clone, "older"), "are no program: another program would come from main.gl")
 
-            answer = ask("set", "main"; input = "function take_low(x::Int)\n    return x % UInt8\nend\n")
-            @test contains(answer, "`rem` takes no type in the language yet; write the low bits of a number with `&`, such as `UInt8(x & 255)`")
+            @test contains(ask("set", "main"; input = "function take_low(x::Int)\n    return rem(x, UInt8)\nend\n"), "\"errors\": []")
+            @test contains(ask("show", "main", "take_low"), "return x % UInt8")
         end
     end
 end

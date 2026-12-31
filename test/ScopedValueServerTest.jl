@@ -243,3 +243,162 @@ const SCOPED_STEP_PROGRAM = """
         end
     end
 end
+
+const COMPUTED_FIRST_PROGRAM = """
+    abstract type Shape end
+
+    struct Box <: Shape
+        size::Int
+    end
+
+    struct State
+        position::Int
+        size::Int
+    end
+
+    const SHAPE = ScopedValue{Shape}(make_box())
+
+    const NAMES = ScopedValue(["a", "b"])
+
+    function make_box()
+        return Box(5)
+    end
+
+    function get_size(box::Box)
+        return box.size
+    end
+
+    function read_size()
+        return get_size(SHAPE[])
+    end
+
+    function add_name!(name::String)
+        push!(NAMES[], name)
+        return length(NAMES[])
+    end
+
+    function make_state()
+        return State(0, 0)
+    end
+
+    function advance(state::State)
+        return State(state.position + read_size(), with(read_size, SHAPE => Box(1)))
+    end
+
+    function count_names(names::Vector{String})::Int
+        for name in names
+            name == "write" && add_name!(name)
+        end
+        return 10 * length(names) + with(() -> add_name!("c"), NAMES => names) + read_size()
+    end
+    """
+
+const COMPUTED_FIRST_TESTS = """
+
+    function test_first()
+        return read_size() == 5
+    end
+
+    function test_with()
+        return with(() -> read_size() + 1, SHAPE => Box(6)) == 7
+    end
+
+    function test_names()
+        return with(() -> add_name!("c"), NAMES => String[]) == 1 && length(NAMES[]) == 2
+    end
+    """
+
+@testset "both servers know a computed first value" begin
+    with_both_servers() do ask
+        find_problems(answer) = [found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]*)\", \"outcome\": \"(\w+)\"", answer)]
+        find_messages_of(answer) = [found[1] => found[2] for found in eachmatch(r"\"slot\": \"([^\"]*)\", \"line\": \d+, \"message\": \"([^\"]*)\"", answer)]
+        count_runs(answer) = parse(Int, match(r"\"ran_count\": (\d+)", answer)[1])
+        text = COMPUTED_FIRST_PROGRAM * COMPUTED_FIRST_TESTS
+        answer = ask("set"; input = text)
+        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 3") && count_runs(answer) == 3
+        @test ask("show", "SHAPE", "NAMES") |> contains("const SHAPE = ScopedValue{Shape}(make_box())")
+        @test ask("uses", "SHAPE") |> contains("""{"slot": "read_size()", "lines": ["return get_size(SHAPE[])"]}""")
+        @test ask("uses", "make_box") |> contains("""{"slot": "SHAPE", "lines": ["const SHAPE = ScopedValue{Shape}(make_box())"]}""")
+        # Only `test_first` reads the first value, also through a function that computes it.
+        answer = ask("set"; input = "function make_box()\n    return Box(6)\nend")
+        @test count_runs(answer) == 1 && find_problems(answer) == ["test_first()" => "failed"]
+        @test ask("explain", "test_first()") |> contains("""{"call": "make_box()", "place": "result.size", "before": "5", "now": "6", "callers": [{"call": "SHAPE", "expression": "make_box()"}""")
+        answer = ask("set"; input = "const SHAPE = ScopedValue{Shape}(Box(2 + 3))")
+        @test count_runs(answer) == 1 && find_problems(answer) == []
+        # From a computed first value to a literal and back, and to a constant.
+        answer = ask("set"; input = "const SHAPE = ScopedValue{Union{Nothing,Shape}}(nothing)")
+        @test find_messages_of(answer) == [] && find_problems(answer) == ["test_first()" => "stopped"]
+        answer = ask("set"; input = "const SHAPE = make_box()")
+        @test find_messages_of(answer) == ["advance(State)" => "SHAPE is no scoped value", "read_size()" => "SHAPE is no type", "test_with()" => "SHAPE is no scoped value"]
+        answer = ask("set"; input = "const SHAPE = ScopedValue{Shape}(3)")
+        @test find_messages_of(answer) == ["SHAPE" => "the scoped value SHAPE needs Shape, its first value gives Int"]
+        answer = ask("set"; input = "const SHAPE = ScopedValue{Shape}(2 + 1)")
+        @test find_messages_of(answer) == ["SHAPE" => "the type of the constant SHAPE is Shape, the value gives Int"]
+        @test ask("show", "SHAPE") |> contains("the type of the constant SHAPE is Shape, the value gives Int")
+        answer = ask("set"; input = "const SHAPE = ScopedValue{Shape}(make_loud())\n\nfunction make_loud()\n    println(1)\n    return Box(5)\nend")
+        @test find_messages_of(answer) == ["SHAPE" => "make_loud() can have an effect outside of the program, and nothing says when a constant computes its value"]
+        ask("delete", "make_loud()")
+        # The report of an exception in the computation.
+        ask("set"; input = replace(text, "return Box(5)" => "return Box([1, 2][length(\"abc\")])"))
+        @test find_problems(ask("test")) == ["test_first()" => "stopped"]
+        @test ask("explain", "test_first()") |> contains("""{"method": "SHAPE", "expression": "make_box()"}, {"method": "read_size()", "expression": "SHAPE[]"}""")
+        # A write into the first value ends the run.
+        answer = ask("set"; input = replace(text, "with(() -> add_name!(\"c\"), NAMES => String[]) == 1" => "add_name!(\"c\") == 3"))
+        @test find_problems(answer) == ["test_names()" => "stopped"]
+        @test ask("explain", "test_names()") |> contains("\"reason\": \"the run changed the value of the constant `NAMES`\"")
+        ask("set"; input = text)
+        ask("rename", "SHAPE", "FORM")
+        text = ask("show")
+        @test all(part -> contains(text, part), ("const FORM = ScopedValue{Shape}(make_box())", "return get_size(FORM[])", "FORM => Box(6)"))
+        @test contains(ask("test"), "\"passed\": 3")
+        @test unique(first.(find_messages_of(ask("delete", "FORM")))) == ["advance(State)", "read_size()", "test_with()"]
+    end
+end
+
+@testset "a program that runs, an instance and an executable have a computed first value" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            set(text) = @test contains(last(send("set", "main"; input = text)), "\"errors\": []")
+            set(COMPUTED_FIRST_PROGRAM)
+            process = open(ignorestatus(`$(joinpath(folder, "giulia")) run main 1`))
+            try
+                readline(process)
+                read_state() = parse.(Int, match(r"\"position\": (\d+), \"size\": (\d+)", (while !is_state((line = readline(process);)) end; line)).captures)
+                @test [read_state() for _ in 1:3] == [[0, 0], [5, 1], [10, 1]]
+                # An edit reaches the first value that needs the changed function.
+                set("function make_box()\n    return Box(100)\nend")
+                last_position, position = 10, first(read_state())
+                while position - last_position == 5
+                    last_position, position = position, first(read_state())
+                end
+                @test position - last_position == 100
+            finally
+                kill(process)
+                wait(process)
+            end
+            set("function make_box()\n    return Box(5)\nend")
+
+            send("start", "main", "a")
+            evaluate(code) = match(r"\"(?:value|message|reason)\": \"((?:[^\"\\]|\\.)*)\"[,}]", last(send("evaluate", "a", "-"; input = code)))[1]
+            @test evaluate("read_size() + 10 * with(read_size, SHAPE => Box(7))") == "75"
+            @test evaluate("names = NAMES[]\nnames === NAMES[]") == "true"
+            @test evaluate("add_name!(\"c\")") == "the run changed the value of the constant `NAMES`"
+            @test evaluate("names === NAMES[] && length(names) == 2") == "true"
+            set("function make_box()\n    return Box(6)\nend")
+            send("update", "a")
+            @test evaluate("read_size()") == "6" && evaluate("names === NAMES[]") == "true"
+            # An update of an instance refuses a first value whose type changed only while a variable has it.
+            set("struct Box <: Shape\n    size::Int\n    more::Int\nend\n\nfunction make_box()\n    return Box(3, 4)\nend\n\n" *
+                "function advance(state::State)\n    return State(state.position + read_size(), with(read_size, SHAPE => Box(1, 2)))\nend")
+            send("update", "a")
+            @test evaluate("read_size()") == "3"
+
+            path = joinpath(folder, "count-names")
+            @test first(send("build", "main", "count_names(Vector{String})", path)) == 0
+            @test [run(ignorestatus(`$path $names`)).exitcode for names in (["a", "b"], ["a"])] == [26, 15]
+            errors = IOBuffer()
+            @test run(pipeline(ignorestatus(`$path write`); stderr = errors)).exitcode != 0
+            @test contains(String(take!(errors)), "the run changed the value of the constant `NAMES`")
+        end
+    end
+end

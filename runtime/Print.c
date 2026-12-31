@@ -932,7 +932,8 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         break;
     case VALUE_ARRAY: show_array(printer, type, (const Array *)read_address(value), typeinfo); break;
     case VALUE_STRUCT:
-        if (count_dimensions(get_description(printer, type)) == 2) show_matrix(printer, type, value, typeinfo);
+        if (get_description(printer, type)->kind == DESCRIPTION_MISSING) put(printer, "missing");
+        else if (count_dimensions(get_description(printer, type)) == 2) show_matrix(printer, type, value, typeinfo);
         else show_struct(printer, type, value, value);
         break;
     case VALUE_MUTABLE_STRUCT: show_struct(printer, type, read_address(value), read_address(value)); break;
