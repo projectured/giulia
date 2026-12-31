@@ -523,7 +523,7 @@ end
 function add_new_code!(new_code::NewCode, key::String, variables::Vector{String}, types::Vector{String}, text::String)
     bound = new_code.bound
     program = bound.program
-    state = InstanceState(0, 0, new_code.own.program, 0, 0, false, 0, 0, "", "", "", variables, types, KeptType[])
+    state = InstanceState(0, 0, new_code.own.program, 0, 0, false, 0, 0, "", "", "", variables, types, KeptType[], Int[])
     bound.fault = ""
     code = bind_request_code!(bound, state, text)
     if bound.fault != ""
