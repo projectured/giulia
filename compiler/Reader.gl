@@ -2365,6 +2365,10 @@ end
 function check_local_function!(reader::PathReader, node::Node, assigned::Vector{Bool})
     reading = reader.reading
     check_name!(reading, node.name, node.line)
+    if is_unused_name(reading.names, node.name)
+        # The name `_` has its error now, and it is no variable.
+        return
+    end
     check_variable_name!(reading, node.name, node.line)
     variable = find_variable(reader, node.name)
     name = get_text(reading.names, node.name)
