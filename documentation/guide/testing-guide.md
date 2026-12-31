@@ -607,7 +607,7 @@ processes. It has four forms, and `--time` ends each of them after some seconds:
 | `julia --project test/run-comparisons.jl proof --part 2/3` | the second of three parts of the short comparison. Together the parts make each of its rounds one time. |
 | `julia --project test/run-comparisons.jl proof --night --time 2700` | the count of a night, or as many of its rounds as end in 2,700 s |
 
-When a command of the server in the language gets no answer in time, the round also prints the state of each thread of the server, two times with 1 s between them. A thread whose time grows works, and one with the state `S` waits.
+When a command of the server in the language gets no answer in time, the round also prints the state of each thread of the server, of the processes that work for its requests and of the client, two times with 1 s between them. A thread whose time grows works, and one with the state `S` waits. A request whose client waits, and which has no process below the server, is lost.
 
 `COMPARISONS` in [run-comparisons.jl](../../test/run-comparisons.jl) has both counts. When a kind gets slower, make its round smaller or its count
 lower, so that the short comparison stays in its 30 s. The second form prints for example:
