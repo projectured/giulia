@@ -1498,13 +1498,31 @@ write(String, Vector{UInt8}) bppop5584i
 7188 q48i35xozc library/conversion.gl
 7189 swf8jdbxte library/type.gl
 7190 qkf1v2uhgl
+7190(Type{Bool}) o58uze1ngv
+7190(Type{Char}) d1nuicf9xr
+7190(Type{Float32}) t5rkazmbd1
 7190(Type{Float64}) hi1zojqulx
+7190(Type{Int16}) mbpwobvxn0
 7190(Type{Int32}) alph65e449
+7190(Type{Int8}) fknpmiyedg
 7190(Type{Int}) gfvqorlbs2
+7190(Type{UInt16}) rou4y3nzm6
+7190(Type{UInt32}) ywlh6l9wjm
+7190(Type{UInt64}) li4n88bpqi
+7190(Type{UInt8}) fq6llw1bf4
 7191 sh5ecbaimz
+7191(Type{Bool}) ta232le84l
+7191(Type{Char}) hb6yecic1a
+7191(Type{Float32}) qrep7vxixu
 7191(Type{Float64}) s4b3me5zv2
+7191(Type{Int16}) d669uytt6w
 7191(Type{Int32}) gaijy58nsm
+7191(Type{Int8}) pnv4qd0y5t
 7191(Type{Int}) z3b09al4ui
+7191(Type{UInt16}) jfb3e6k83c
+7191(Type{UInt32}) tyhi7sdr2a
+7191(Type{UInt64}) ff4h0lp2qg
+7191(Type{UInt8}) a4pyrjnj7x
 7192 n4wpudc686
 7192(Bool) lg3nh9ev68
 7192(Number) nuybagn4ug
@@ -4123,3 +4141,9 @@ write(String, Vector{UInt8}) bppop5584i
 20934(Tuple) sv5p9gdqve
 20935 b0yf4l0q1h
 20935(Type, Tuple) ppcqgyo9di
+20936 uxibeyqd2z
+20936() m1zyyn1b1z
+20937 m3ay1vf7i3
+20937() k9l7fjdkpe
+20938 pmlhpcsmc1
+20938(Type, Any) dl37kh063z
