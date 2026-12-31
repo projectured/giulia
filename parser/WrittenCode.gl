@@ -726,8 +726,16 @@ function make_operation_code(maker::WrittenMaker, node::Node)
         return make_code("call", add_operand_codes!(Any[make_name_code(maker, node.name)], maker, node))
     elseif find_letter_sign(maker.reader, node) != 0
         return make_code("call", Any[Symbol(get_written_sign(maker, node)), make_code(maker, node.children[1]), make_code(maker, node.children[2])])
+    elseif node.name == NAME_SUBTYPE && has_sign_in_parentheses(maker, node)
+        return make_code("call", add_codes!(Any[make_name_code(maker, node.name)], maker, node.children))
     end
     return make_node_code(maker, node)
+end
+
+# Whether a call of `<:` is `(<:)(a, b)`, whose head is `:call` in Julia. `a <: b` has the head `:<:`, also when its first value is in parentheses or is such a call itself.
+function has_sign_in_parentheses(maker::WrittenMaker, node::Node)
+    text = get_code_text(maker)
+    return node.children[1].first != node.first && peek_byte(text, node.first) == 40 && has_text_at(text, find_code_after(text, node.first + 1), "<:")
 end
 
 # Whether a call is `a + b` or `a * b` with the sign between the values. As in Julia, `a + b + c` is one call with three values.
