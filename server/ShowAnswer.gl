@@ -375,9 +375,13 @@ function is_needed_slot(bound::BoundProgram, slot::Int)
     end
     needed = program.store.needed_slots
     if needed.change_count != program.change_count
-        # Most codes with an error have a caller that names them. The search looks at each function of the program, so it starts only for another code.
+        # The search looks at each function of the program. So it starts only for a code that no definition names on a short way, and whose error is not one of each call. Both answers are those of the search, so the
+        # questions before this one do not change the answer.
         if is_named_by_definition(program, slot)
             return true
+        elseif is_call_error(find_question_text!(program, ASK_RESULT_TYPE, slot))
+            # A function that calls `spread draw(Tuple)` has the error itself when `draw` needs a keyword, and code without a tree has a stop there. So no answer names the slot.
+            return false
         end
         needed.slots = find_needed_slots!(program)
         # The search can answer questions too, but it changes no answer that it read.
@@ -386,9 +390,8 @@ function is_needed_slot(bound::BoundProgram, slot::Int)
     return find_value(needed.slots, slot) != 0
 end
 
-# Whether a definition names a slot in its answer, directly or through other slots with a tree. Each step is one that `find_needed_slots!` takes too, so a slot with such a way is always one of its slots, and the answer of
-# `is_needed_slot` does not depend on the questions before it. A function that only read the result type of a code does not count: the check drops the call of `count_down` from `name == :big ? count_down(1) : 2` for
-# another name after it read the type. Without such a way, the program can still need the slot, for example through a value.
+# Whether a definition names a slot in its answer, directly or through other slots with a tree. Each step is one of `find_needed_slots!`. A function that only read the result type of a code does not count: after
+# such a read, the check of `row.items` drops the call in `name == :big ? count_down(1) : getfield(row, name)`. A program can also need a slot without such a way, for example through a value.
 function is_named_by_definition(program::Program, slot::Int)
     slots = [slot]
     reached = make_reached_lists(program)
@@ -687,14 +690,7 @@ function list_faults(bound::BoundProgram)
     return faults
 end
 
-# Whether the error in code that the compiler made is one of each call of it, as that of `spread draw(Tuple)` when `draw` needs a keyword. A function with such a call has the error itself, and code without a tree has a
-# stop there. No answer names the code then, so its own error never counts. A program with a type as a value can have many of them, and to find out for each one that nothing needs it, `is_needed_slot` would look at
-# the whole program.
-function is_error_of_each_call(program::Program, slot::Int)
-    return is_made_slot(program.names, slot) && is_call_error(find_question_text!(program, ASK_RESULT_TYPE, slot))
-end
-
-# The same definitions, and also the code that the compiler made and that no definition of now needs. This list costs little, because it comes from a list in the store.
+# The same definitions, and also the code that the compiler made and that no definition of now needs.
 function list_known_faults(bound::BoundProgram)
     program = bound.program
     link = program.store
@@ -710,7 +706,7 @@ function list_known_faults(bound::BoundProgram)
                 has_errors = count_errors(bound, slot, is_function) > 0
                 # An error in a method of the language is an error of each call. The errors of another slot that the compiler makes are those of the
                 # definition that it makes the slot from, when they are not its own.
-                if !has_errors || !has_slot_start(program.names, slot, LANGUAGE_SLOT_START) && !is_error_of_each_call(program, slot)
+                if !has_errors || !has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
                     has_own = has_errors && (find_made_definition(program, slot) == 0 || has_own_errors(program, slot) || has_slot_start(program.names, slot, CONSTANT_SLOT_START))
                     push!(faults, Fault(slot, is_function, has_own))
                 end
