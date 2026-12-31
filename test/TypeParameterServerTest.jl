@@ -1307,6 +1307,33 @@ end
             end
         end
     end
+    # The server asks one time for the general code of the method, and the two names still give two values.
+    @testset "two names of a type whose method compares the name" begin
+        method = """
+            function Base.getproperty(box::Box{I}, name::Symbol) where {I}
+                if name === :count
+                    return count_items(getfield(box, :items), 0)
+                end
+                return getfield(box, name)
+            end
+            function get_count(value)
+                return value.count
+            end
+            function get_items(value)
+                return value.items
+            end
+            function test_go()
+                box = Box{Node{Vector{Int}}}(Node{Vector{Int}}([1, 2, 3]))
+                return get_items(box).items == [1, 2, 3] && get_count(box) == 4
+            end
+            """
+        with_both_servers() do ask
+            @test contains(ask("set", "--all"; input = types * write_count("") * method), "calls itself and has no written result type")
+            @test contains(ask("test", "--all"), "\"blocked\": [{\"test\": \"test_go()\"")
+            @test contains(ask("set", "--all"; input = write_count("::Int")), "\"errors\": []")
+            @test contains(ask("test", "--all"), "\"passed\": 1")
+        end
+    end
 end
 
 # The store still has the code of the method from before the edit, and no call can select it.
