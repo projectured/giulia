@@ -30,11 +30,11 @@ function check_general_method(program::Program, slot::Int, tree::Node)
     put_unknown_types!(program, tree)
     checker = check_tree(program, slot, tree, false, true)
     for index in 1:length(lost_nodes)
-        add_check_error!(checker, lost_nodes[index], lost_messages[index])
+        insert_check_error!(checker, lost_nodes[index], lost_messages[index])
     end
     parameter = find_hidden_braces(program, ask_signature(program, slot))
     if parameter != 0
-        add_check_error!(checker, tree, combine_texts([get_text(program.names, parameter), " is the type of two arguments, and stands in braces only in an argument with `...`. ",
+        insert_check_error!(checker, tree, combine_texts([get_text(program.names, parameter), " is the type of two arguments, and stands in braces only in an argument with `...`. ",
             "A call without a value there is not in the language yet; write another argument with ", get_text(program.names, parameter), " in braces, or a method for this call"]))
     end
     return checker
