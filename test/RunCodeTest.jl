@@ -270,11 +270,14 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     "0x1f + byte", "1 < 0x02 < count", "begin\n    total = 0\n    for i in 1:2:9\n        total += i\n    end\n    total\nend", "\"\$(\"a\")b\$count\"",
     # A task: its value, its one statement, or its block.
     "fetch(@async(mixed[1]::Int))", "fetch(@async(double(count)::Int))", "fetch(@async(fetch(@async(1 + 2))::Int))", "fetch(@async(flag ? count : 5))", "fetch(@async(2 < count < 10))", "fetch(@async(x -> x + count))(3)", "fetch(@async(flag && count > 1))",
-    "fetch(@async begin\n    x = mixed[1]::Int\n    return x::Int\nend)", "fetch(@async (x = 3; x * count))", "wait(@async begin\n    flag && println(count)\nend)", "wait(@async for i in 1:2\n    println(i)\nend)", "fetch(@async if flag\n    return 1\nelse\n    return 2\nend)",
+    "fetch(@async begin\n    x = mixed[1]::Int\n    return x::Int\nend)", "fetch(@async (x = 3; x * count))", "wait(@async begin\n    flag && println(count)\nend)", "begin\n    task = @async for i in 1:2\n        println(i)\n    end\n    wait(task)\nend", "fetch(@async if flag\n    return 1\nelse\n    return 2\nend)",
     # A given type is a function, and so is a given function with another name.
     "make(3, 4)", "make(count, 4).y", "T(3.0) + 1", "point isa make", "say(name)", "[make(x, x) for x in 1:2]", "begin\n    make = 3\n    make + 1\nend",
     # A type that only a value holds, so the file does not have the list of its constructors.
     "typeof(Any[point][1])(3, 4)", "typeof(mixed[1])(2.0)", "typeof(Any[deep.value][1])(Point{Float64}(1.0, 2.0)).value.x", "begin\n    kind = Any[Hidden][1]\n    kind{Int}(3).value\nend",
+    # A `return` ends the code, and its value is the value of the code.
+    "return count", "begin\n    count > 5 && return \"early\"\n    name\nend", "count > 5 && return 1", "if flag\n    return name\nelse\n    return count\nend", "try\n    return throw_text()\ncatch\n    return name\nend", "x = 1\nx > count && return x\nx = \"a\"\nx", "begin\n    for i in list\n        i > 1 && return i * 2\n    end\n    name\nend",
+    "begin\n    try\n        flag && return (count, name)\n    finally\n        println(name)\n    end\n    0\nend", "begin\n    if flag\n        return\n    end\n    count\nend", "while true\n    flag || return 1\n    return [x * 2 for x in list]\nend",
     # A value that nothing uses.
     "begin\n    count\n    count + 1\n    name\nend", "begin\n    count > 1 && count < 4\n    flag && name\n    if flag\n        count\n    else\n        name\n    end\n    for i in 1:1\n    end\nend", "begin\n    (count, name)\n    double(3)\n    rho * 2\nend",
     # A condition, a block and an assignment as a value, and new variables.
@@ -296,7 +299,8 @@ const JULIA_TEXTS = ["1 < count < 4", "count + 1 + count", "count * 2 * rho + 1"
     "if count > 5\n    1\nelseif count > 2\n    name\nelse\n    3\nend", "sum_with(3) do x\n    x * rho\nend", "0x1f + byte", "1 < next_number(numbers) < 3", "let f(x) = x * 2, y = count\n    f(y)\nend", "flag ? count : name",
     "sum_with(3) do x\n    y = x * rho\n    y + 1\nend", "apply_all(x -> begin\n    y = x + 1\n    y * y\nend, [1, 2])", "begin\n    f = x -> (y = 2x; double(y))\n    f(2)\nend", "apply_all(x -> if x > 1\n    y = x * 2\n    y + 1\nelse\n    0\nend, [1, 2])",
     "let f(x) = begin\n        y = x\n        y * 2\n    end\n    f(count)\nend", "apply_all(x -> try\n    error(\"no\")\ncatch\n    x\nend, [1, 2])", "sum_with(x -> let y = x\n    y * 2\nend, 3)",
-    "let\n    function f(x)\n        y = 2x\n        double(y)\n    end\n    f(2)\nend", "fetch(@async begin\n    x = count\n    x + 1\nend)", "fetch(@async (x = 3; x * count))", "fetch(@async let y = 2\n    y * count\nend)"]
+    "let\n    function f(x)\n        y = 2x\n        double(y)\n    end\n    f(2)\nend", "fetch(@async begin\n    x = count\n    x + 1\nend)", "fetch(@async (x = 3; x * count))", "fetch(@async let y = 2\n    y * count\nend)",
+    "begin\n    count > 5 || return \"small\"\n    name\nend"]
 
 "Texts that throw an exception, and what the program says about it."
 const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTable` not defined", "foo + 1" => "! UndefVarError UndefVarError: `foo` not defined", "foo(count)" => "! UndefVarError UndefVarError: `foo` not defined",
@@ -313,6 +317,8 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
     # Only the run finds the function here.
     "1 + functions[2](count)" => "! MissingFormError the called function gives no value, and the place of its call needs one",
     "greet(count)" => "! CodeException CodeException(1, \"there is no greet(Int); greet exists as greet(String)\")",
+    "x = count > 5 ? 1 : return 3" => "! CodeException CodeException(1, \"`run_code` can not run a `return` in the middle of a value; write it as a statement, such as `x > 3 && return x`\")",
+    "begin\n    return name\n    count\nend" => "! CodeException CodeException(1, \"`count`: this can never run, because no path before it continues\")",
     "function f(x)\n    return x\nend" => "! CodeException CodeException(1, \"`run_code` can not run a definition, and this code has a `function`\")",
     # The top of a request holds no `local`.
     "begin\n    local x = count\n    x + 1\nend" => "! CodeException CodeException(1, \"`x = count`: `local x` makes a new variable of a function, a loop, a `let` or a `try`",
@@ -349,6 +355,7 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
                     @test (text, ask("\x05" * text)) == (text, run_in_julia(text))
                 end
                 @test ask("\x05x = 1; x + count") == "4\n"
+                @test startswith(ask("\x05x = 1\n1 // count"), "! CodeException CodeException(2, \"`1 // count`: ")
             end
             @testset "an empty list from a rule is a known difference from stock Julia" begin
                 for (text, value) in EMPTY_LIST_TEXTS

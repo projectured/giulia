@@ -122,7 +122,10 @@ function write_code_value!(writer::CodeWriter, value::Any)
         return
     end
     add_code_text!(writer, "(")
-    if value isa Code && is_plain_update(writer, value)
+    if has_code_head(value, "macrocall") && ends_with_loop_task(value)
+        task = value::Code
+        write_code_form!(writer, Code(task.head, Any[task.args[1], Code(:block, Any[task.args[2]])]))
+    elseif value isa Code && is_plain_update(writer, value)
         write_code_plain_update!(writer, value)
     else
         write_code_form!(writer, value)
@@ -156,6 +159,8 @@ function can_stand_in_line(statements::Vector{Any})::Bool
             head = string(statement.head)
             if head == "struct" || head == "abstract" || head == "primitive" || head == "const" || head == "macro" || head == "function" && length(statement.args) == 1
                 return false
+            elseif ends_with_loop_task(statement)
+                return false
             elseif head == "function"
                 call = get_signature_call(statement.args[1])
                 for part in call.args
@@ -173,6 +178,28 @@ function can_stand_in_line(statements::Vector{Any})::Bool
         end
     end
     return length(statements) > 0
+end
+
+# Whether a statement ends with `@async for …`, as in `task = @async for i in 1:2 … end`. Between brackets, the text `(@async for i in 1:2 …)` is a rule for a list and no loop.
+function ends_with_loop_task(statement::Any)::Bool
+    if !(statement isa Code) || length(statement.args) == 0
+        return false
+    end
+    last_part = statement.args[length(statement.args)]
+    if statement.head == :macrocall
+        return length(statement.args) == 2 && statement.args[1] == Symbol("@async") && has_code_head(last_part, "for")
+    end
+    return (statement.head == Symbol("=") || statement.head == Symbol("return")) && ends_with_loop_task(last_part)
+end
+
+# Write a value behind which the line ends.
+function write_code_last_value!(writer::CodeWriter, value::Any)
+    if has_code_head(value, "macrocall") && ends_with_loop_task(value)
+        write_code_form!(writer, value)
+    else
+        write_code_value!(writer, value)
+    end
+    return
 end
 
 # The call `f(x)` in the head `f(x)::Int` or `f(x) where {T}` of a function.
@@ -996,7 +1023,7 @@ function write_code_assignment!(writer::CodeWriter, code::Code)
     end
     write_code_argument!(writer, code.args[1])
     add_code_text!(writer, " = ")
-    write_code_value!(writer, code.args[2])
+    write_code_last_value!(writer, code.args[2])
     return
 end
 
@@ -1194,7 +1221,7 @@ function write_code_statement!(writer::CodeWriter, code::Code)
         add_code_text!(writer, "return")
         if code.args[1] !== nothing
             add_code_text!(writer, " ")
-            write_code_value!(writer, code.args[1])
+            write_code_last_value!(writer, code.args[1])
         end
     elseif head == "try" && (count == 3 || count == 4)
         write_code_try!(writer, code)

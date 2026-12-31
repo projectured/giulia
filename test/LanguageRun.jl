@@ -154,40 +154,71 @@ function find_hidden_error(program, slot)
     return exact_slots
 end
 
+"The functions `run_1(String)`, `run_splits(String)` and so on, for the `starts` of `compile_program`."
+const RUN_FUNCTIONS = r"^run_\w*\(String\)$"
+
 compile_program(text::String; settings...) = compile_program(make_stored_block, text, Dict{String,Int}(); settings...)
-compile_program(program::Compiler.Program; is_direct = false) = compile_program(make_stored_block, program, Dict{String,Int}(); is_direct)
-compile_program(get_block::Function, text::String, slot_numbers::Dict{String,Int}; is_direct = false, settings...) = compile_program(get_block, ask_about(text; settings...), slot_numbers; is_direct)
+compile_program(program::Compiler.Program; is_direct = false, starts = nothing) = compile_program(make_stored_block, program, Dict{String,Int}(); is_direct, starts)
+compile_program(get_block::Function, text::String, slot_numbers::Dict{String,Int}; is_direct = false, starts = nothing, settings...) =
+    compile_program(get_block, ask_about(text; settings...), slot_numbers; is_direct, starts)
 
 """
 Compile a program that `ask_about` gave, with the function that gives the block of a text for LLVM. The slots in `slot_numbers` keep their numbers there, and the other slots of the
 program get the next ones. With `is_direct`, the calls with a value of an open type call the methods themselves, as in an executable. A test asks the run
 process for the method.
+
+A program has a block with the constructors of each type that is a value somewhere. With `starts`, only the functions whose slots match it start a run, and the program has these blocks only
+when such a run can call a type that it does not know, as in a server and in an executable. The library needs this: it calls a value in `|>`, so without `starts` a program with the library has the
+constructors of 90 types, which are a sixth of its functions.
 """
-function compile_program(get_block::Function, program::Compiler.Program, slot_numbers::Dict{String,Int}; is_direct = false)
+function compile_program(get_block::Function, program::Compiler.Program, slot_numbers::Dict{String,Int}; is_direct = false, starts = nothing)
     errors = find_errors(program)
     isempty(errors) || error(join(("$slot, line $line: $message" for (slot, line, message) in errors), '\n'))
     number_slot!(slot) = get!(() -> length(slot_numbers) + 1, slot_numbers, slot)
     offsets = Dict{String,Int}()
+    named_slots = Dict{String,Vector{String}}()             # for each slot the names in its code
+    waiting = Pair{String,String}[]                         # a slot, and a block with the constructors of a type that its code names
     code_path = tempname()
     caller_offset = 0
     open(code_path, "w") do file
         # Each argument is a text, so the run process needs the number of its type.
-        slots = [filter(endswith(')'), get_slots(program)); TEXT_SLOT]
+        functions = filter(endswith(')'), get_slots(program))
+        slots = [functions; TEXT_SLOT]
         for slot in slots
             kind = is_direct && startswith(slot, "select ") ? Compiler.ASK_DIRECT_CODE : Compiler.ASK_CODE
             code_text = get_answer(program, kind, slot)
             if code_text == ""
-                append!(slots, setdiff(find_hidden_error(program, slot), slots))
-                continue
+                named_slots[slot] = find_hidden_error(program, slot)
+                append!(slots, setdiff(named_slots[slot], slots))
+            else
+                code = Compiler.read_code(program, code_text)
+                named_slots[slot] = unique(program.names.texts[code.slots])
+                offsets[slot] = append_block!(file, Compiler.fill_slot_numbers(code.text, [number_slot!(program.names.texts[name]) for name in code.slots]), get_block)
+                for name in setdiff(filter(Giulia.is_made_slot, named_slots[slot]), slots)
+                    is_waiting = starts !== nothing && !isempty(Giulia.list_needed_marks(slot, name))
+                    is_waiting ? push!(waiting, slot => name) : push!(slots, name)         # the loop also comes to them
+                end
             end
-            code = Compiler.read_code(program, code_text)
-            numbers = [number_slot!(program.names.texts[name]) for name in code.slots]
-            offsets[slot] = append_block!(file, Compiler.fill_slot_numbers(code.text, numbers), get_block)
-            append!(slots, filter(name -> Giulia.is_made_slot(name) && !(name in slots), unique(program.names.texts[code.slots])))         # the loop also comes to them
+            slot == last(slots) && !isempty(waiting) && append!(slots, find_needed_blocks(named_slots, waiting, filter(contains(starts), functions)))
         end
         caller_offset = append_block!(file, get_answer(program, Compiler.ASK_CALLER, "String\nString"), get_block)
     end
     return CompiledProgram(program, code_path, slot_numbers, offsets, caller_offset)
+end
+
+"The blocks with the constructors of a type that a run from the functions `starts` needs and that have no code yet, because the run reaches a name of the block and the marks for which the block waits."
+function find_needed_blocks(named_slots, waiting, starts)
+    reached = Set{String}(starts)
+    next = collect(reached)
+    while !isempty(next)
+        caller = pop!(next)
+        for slot in get(named_slots, caller, String[])
+            (slot in reached || !haskey(named_slots, slot) && !isempty(Giulia.list_needed_marks(caller, slot))) && continue
+            push!(reached, slot)
+            push!(next, slot)
+        end
+    end
+    return unique(slot for (caller, slot) in waiting if !haskey(named_slots, slot) && caller in reached && issubset(Giulia.list_needed_marks(caller, slot), reached))
 end
 
 """

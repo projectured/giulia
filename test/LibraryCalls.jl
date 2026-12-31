@@ -33,7 +33,7 @@ function compare_bodies(library, text, bodies; julia_head = "", forget = identit
     program = text * write_runs(bodies)
     differences = []
     for is_direct in (false, true)
-        found = find_differences(compile_program(library * "\n" * program; is_direct), julia_head * program, ["run_$index" => "" for index in eachindex(bodies)])
+        found = find_differences(compile_program(library * "\n" * program; is_direct, starts = RUN_FUNCTIONS), julia_head * program, ["run_$index" => "" for index in eachindex(bodies)])
         append!(differences, (bodies[parse(Int, chopprefix(call.first, "run_"))] => (expected, result.outcome, result.text) for (call, expected, result) in found
                               if first(expected) != result.outcome || forget(expected[2]) != forget(result.text)))
     end
