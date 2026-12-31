@@ -469,7 +469,7 @@ The repair is on the branch `errors-of-an-edit`, commits b9a2f6b1a to 758dfe357.
   edit and after it. An edit with an error started the same search for each function with keywords that waited for the function with the error.
 - **The repair:** three short questions answer these cases without the search. Is there a caller that still names the code, also through a call that selects its method in the run? Does each call of the code have the error itself?
   And the list of the errors asks nothing about code that only waits for a function with an error.
-- **Another fault stood in the old short question:** its answer depended on the order of the questions. An older version of a program could leave a wrong error, also in the answer of `giulia set`. Now each short answer is also the
+- **Another fault stood in the old short question (fault 497):** its answer depended on the order of the questions. An older version of a program could leave a wrong error, also in the answer of `giulia set`. Now each short answer is also the
   answer of the search.
 - **Rejected: a rule of its own for an edit from inside,** which walks only from the changed answers (0f693367f, 180 lines). For `_render_circle!` it went to 98,394 slots and needed more than 5 s.
 
@@ -488,7 +488,15 @@ The times in the window of the complete editor, on 2026-12-31. The time of an ed
 - **The proof:** the file `test/EditErrorsTest.gl` on that branch compares random edits with a search of the whole program for each question, and it checks that an edit behind keywords starts no search. 2,608 random
   edits on the code of 758dfe357 had no difference, and 402 of the last 2,237 brought an error. The test agent of step 4 gets the same picture as before.
 - **What is still slow:** an edit of a function that very many functions use, because the check looks at its callers again. `getindex` of `ImmutableList` needs 4.2 s, and a new field of `GraphicsCircle` needs 27 s in the
-  store of the editor. Also, code with an error that no definition needs any more starts the search at each edit after it. The complete editor has no such code now.
+  store of the editor. This is fault 499, and it has no repair yet. The search for the errors itself takes 5 to 13 ms there. The time is in the check of the callers and in the store of their answers.
+  Also, code with an error that no definition needs any more starts the search at each edit after it. The complete editor has no such code now.
+
+**An instance ended without a reason (fault 498).** An answer said only `crashed`. Two causes gave this in the work on fault 481: the system ended the process because the memory of the job was full, and a probe set a limit of
+the processor time for its own process. The variables stayed as before the request.
+
+- **The repair (cd97059a6 on `errors-of-an-edit`):** the field `reason` says that the memory was full when the system counted such an end in the control group during the request. Else it names no cause. A job with 1 GB showed
+  both texts.
+- **Open, for the user:** a full memory in the complete editor. An executable has no copy of itself, so such an end loses the edits that are not saved, and no message tells why. This is from a read of the code, not from a test.
 
 ## 7. Not in this plan
 
