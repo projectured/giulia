@@ -308,7 +308,8 @@ static void follow_live_constants(LiveSearch *search) {
     const ConstantValues *constants = search->walk.constants;
     for (const char *entry = constants->memory; entry < constants->end; entry = ((const ConstantEntry *)entry)->end) {
         const int64_t slot = ((const ConstantEntry *)entry)->slot;
-        follow_live_value(search, START_CONSTANT, slot, constants->values[slot]);
+        const char *value = get_constant_list(search->walk.table)[slot];
+        if (is_constant_value(value)) follow_live_value(search, START_CONSTANT, slot, value);
     }
 }
 

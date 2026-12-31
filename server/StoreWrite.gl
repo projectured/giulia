@@ -352,7 +352,7 @@ function store_answer!(program::Program, answer::Int)
     return store_text!(link.store, get_new_answer_text(program, answer))
 end
 
-# A row of the table `readers`: a question that another one read.
+# A row of the table `readers` or `build_readers`: a question that another one read.
 struct ReaderPair
     question::Int
     reader::Int
@@ -364,7 +364,7 @@ const SMALLEST_SORTED_LIST = 50000           # the sort of fewer pairs costs mor
 # One write of the states of a check. A new answer is in the state of its question and in the records of its readers, so the write stores its text one time and keeps the number. The numbers end with
 # the write: the store has these texts only when the write ends.
 # The rows of `readers` are most of the rows of a large check, and their table is sorted. In the order of the check, SQLite would write the same pages many times. So the write keeps the pairs, and
-# writes many pairs in the order of the table.
+# writes many pairs in the order of the table. The pairs of a write without a check go into `build_readers`.
 mutable struct StateWrite
     check::Int                               # or 0 for records without states
     line::Int                                # of the check
@@ -373,6 +373,11 @@ mutable struct StateWrite
     pairs::Vector{ReaderPair}                # the first `pair_count` are not in the store yet
     spare_pairs::Vector{ReaderPair}          # at least as many when a sort ran, else none
     pair_count::Int
+end
+
+# A write of records without states.
+function make_record_write()
+    return StateWrite(0, 0, false, make_number_map(), ReaderPair[], ReaderPair[], 0)
 end
 
 # As `store_answer!`, for an answer that this write can have stored.
@@ -415,14 +420,22 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
 end
 
 # Write the new records of the answers that the request asked, and of all that these read, without a state. So no check has these answers and no edit looks at them. Another request that asks the
-# same question finds the record and takes its answer when all reads are equal.
-function write_records!(program::Program)
+# same question finds the record and takes its answer when all reads are equal. With `lists_readers`, the table `build_readers` gets the reads of each of these answers, also of one whose record another
+# build wrote, because that build can have left them out.
+function write_records!(program::Program, lists_readers::Bool)
     link = program.store
-    write = StateWrite(0, 0, false, make_number_map(), ReaderPair[], ReaderPair[], 0)
-    for number in order_records!(program)
+    write = make_record_write()
+    for number in order_build_answers!(program, lists_readers)
         question = program.questions[number]
-        store_record!(write, program, number, store_name!(program, question.name) * KIND_ROOM + question.kind, store_written_answer!(write, program, question.answer))
+        if has_new_record(program, number)
+            program.order_marks[number] = UInt8(MARK_RECORDED)
+            store_record!(write, program, number, store_name!(program, question.name) * KIND_ROOM + question.kind, store_written_answer!(write, program, question.answer))
+        end
+        if lists_readers
+            add_read_rows!(write, program, number)
+        end
     end
+    write_pairs!(write, link.store)
     for number in program.answered
         push!(link.unnumbered, number)
     end
@@ -611,10 +624,9 @@ function store_record!(write::StateWrite, program::Program, place::Int, number::
         if stored.record > 0 && stored.answer == answer && (!stored.has_reads || is_same_list(stored.reads, question.reads))
             return stored.record
         end
-        for record in question.records
-            if record.number != 0 && record.answer == question.answer && is_same_list(record.reads, question.reads)
-                return record.number
-            end
+        known = find_known_record(question)
+        if known != 0
+            return known
         end
     end
     reads = Int[]
@@ -661,6 +673,16 @@ function store_record!(write::StateWrite, program::Program, place::Int, number::
     return record
 end
 
+# The number of the record of the store that gives the answer of a question with the same reads, or 0 when the memory knows none.
+function find_known_record(question::Question)
+    for record in question.records
+        if record.number != 0 && record.answer == question.answer && is_same_list(record.reads, question.reads)
+            return record.number
+        end
+    end
+    return 0
+end
+
 # Keep a row of `readers` for the end of the write, or until the list is full.
 function add_pair!(write::StateWrite, store::Store, pair::ReaderPair)
     write.pair_count = write.pair_count + 1
@@ -674,7 +696,7 @@ function add_pair!(write::StateWrite, store::Store, pair::ReaderPair)
     end
 end
 
-# Write the kept rows of `readers`, many of them in the order of the table.
+# Write the kept rows, many of them in the order of the table.
 function write_pairs!(write::StateWrite, store::Store)
     pairs = write.pairs
     if write.pair_count >= SMALLEST_SORTED_LIST
@@ -684,12 +706,16 @@ function write_pairs!(write::StateWrite, store::Store)
         pairs = sort_pairs!(write.pairs, write.spare_pairs, write.pair_count)
     end
     for index in 1:write.pair_count
-        write_reader!(store, pairs[index].question, pairs[index].reader)
+        if write.check == 0
+            write_build_reader!(store, pairs[index].question, pairs[index].reader)
+        else
+            write_reader!(store, pairs[index].question, pairs[index].reader)
+        end
     end
     write.pair_count = 0
 end
 
-# Whether a pair comes before another one in the table `readers`.
+# Whether a pair comes before another one in their table.
 function is_pair_before(pair::ReaderPair, other::ReaderPair)
     if pair.question != other.question
         return pair.question < other.question
@@ -736,6 +762,13 @@ end
 
 function write_reader!(store::Store, question::Int, reader::Int)
     statement = prepare_query!(store, QUERY_ADD_READER, "INSERT OR IGNORE INTO readers VALUES (?, ?)")
+    bind_number!(statement, 1, question)
+    bind_number!(statement, 2, reader)
+    run_statement!(statement)
+end
+
+function write_build_reader!(store::Store, question::Int, reader::Int)
+    statement = prepare_query!(store, QUERY_ADD_BUILD_READER, "INSERT OR IGNORE INTO build_readers VALUES (?, ?)")
     bind_number!(statement, 1, question)
     bind_number!(statement, 2, reader)
     run_statement!(statement)

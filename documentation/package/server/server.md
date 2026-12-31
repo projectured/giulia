@@ -398,6 +398,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change, with the answers of the slots with keywords and of default values that its functions call |
 | [Version.gl](../../../server/Version.gl) | the versions of the definitions: which ones an edit changes, and their numbers |
 | [StateOrder.gl](../../../server/StateOrder.gl) | the order in which a check writes its states |
+| [BuildReaders.gl](../../../server/BuildReaders.gl) | the table `build_readers`: on what the code of a program with the compiler depends |
 | [OpenProgram.gl](../../../server/OpenProgram.gl) | makes the store ready when the server starts, and opens a program of it for a request |
 | [Library.gl](../../../server/Library.gl) | the libraries of C that a program calls, and their versions |
 | [Llvm.gl](../../../server/Llvm.gl), [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl), [FrameSizes.gl](../../../server/FrameSizes.gl), [Code.gl](../../../server/Code.gl) | the library of LLVM; the block of machine code out of an object file; the table of its calls; the sizes of its frames for an executable; the machine code of the functions of a program in the code file |

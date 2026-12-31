@@ -47,17 +47,8 @@ end
 function run_code(code::Any, names::Vector{Symbol}, values::Vector{Any}; hook::Any = nothing)::Any
     if length(names) != length(values)
         error(combine_texts(["new code has ", make_number_text(length(names)), " names and ", make_number_text(length(values)), " values"]))
-    elseif hook === nothing
-        return run_given_code(code, names, values)
     end
-    start_hook!()
-    try
-        return with(CODE_HOOK => hook) do
-            return run_given_code(code, names, values)
-        end
-    finally
-        ccall((:end_code_hook, RUNTIME), Cvoid, ())
-    end
+    return run_with_hook(() -> run_given_code(code, names, values), hook)
 end
 
 function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
@@ -93,9 +84,7 @@ function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{A
     end
     text = make_text(writer.bytes)
     new_code = get_new_code()
-    if new_code.is_reading
-        error("a hook can not run new code while the compiler works on other new code")
-    end
+    refuse_in_hook(new_code, "run new code")
     types = list_given_types(given)
     key = make_known_key(used_names, types, text)
     number = find_number(new_code.known_codes, key)
@@ -130,6 +119,28 @@ function get_new_code()::NewCode
 end
 
 const HOOK_KEY = "hook"                      # each other key has a new line
+
+# Do some work and give its result. The program calls `hook()` about each 10 ms until the end of the work. Without a hook, it is `nothing`.
+function run_with_hook(work::Any, hook::Any)::Any
+    if hook === nothing
+        return work()
+    end
+    start_hook!()
+    try
+        return with(CODE_HOOK => hook) do
+            return work()
+        end
+    finally
+        ccall((:end_code_hook, RUNTIME), Cvoid, ())
+    end
+end
+
+# A hook, or another task, can not use the compiler while it works.
+function refuse_in_hook(new_code::NewCode, action::String)
+    if new_code.is_reading || new_code.is_editing
+        error(combine_texts(["a hook can not ", action, " while the compiler works"]))
+    end
+end
 
 # From now on, the checks of the code call `call_hook`.
 function start_hook!()
@@ -195,24 +206,14 @@ end
 
 # Compile a text with a variable for each given value, and one for their list. The process then has its machine code under `key`.
 function add_given_code!(new_code::NewCode, key::String, variable::String, names::Vector{Symbol}, types::Vector{Int}, text::String)
-    if count_kept_texts!(new_code) > KEPT_TEXT_LIMIT
-        forget_program!(new_code)
-    end
     variables = [variable]
     type_names = ["Vector{Any}"]
-    start_reading_program!(new_code)
-    is_done = false
-    try
+    use_program!(new_code) do
         for index in 1:length(names)
             push!(variables, string(names[index]))
             push!(type_names, find_type_name!(new_code, types[index]))
         end
-        is_done = true
-    finally
-        if !is_done
-            forget_program!(new_code)
-        end
-        end_reading_program!(new_code)
+        return nothing
     end
     text = combine_texts([variable, "[1] = nothing\n", text])
     faults = compile_given_code!(new_code, key, variables, type_names, text)
@@ -230,18 +231,7 @@ function add_given_code!(new_code::NewCode, key::String, variable::String, names
 end
 
 function compile_given_code!(new_code::NewCode, key::String, variables::Vector{String}, types::Vector{String}, text::String)::NewCodeFaults
-    start_reading_program!(new_code)
-    is_done = false
-    try
-        faults = add_new_code!(new_code, key, variables, types, text)
-        is_done = true
-        return faults
-    finally
-        if !is_done
-            forget_program!(new_code)
-        end
-        end_reading_program!(new_code)
-    end
+    return use_program!(() -> add_new_code!(new_code, key, variables, types, text), new_code)::NewCodeFaults
 end
 
 # The text without `given_values[1] = ` in each line whose value the compiler does not find.
@@ -288,7 +278,7 @@ function find_type_name!(new_code::NewCode, number::Int)::String
     if type == 0
         return "Any"
     end
-    name = get_text(new_code.bound.program.names, type)
+    name = get_text(new_code.open.bound.program.names, type)
     if ncodeunits(name) > GIVEN_TYPE_LIMIT
         return "Any"
     end

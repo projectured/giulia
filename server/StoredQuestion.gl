@@ -251,14 +251,13 @@ function find_input(program::Program, kind::Int, name::Int)
     if kind == ASK_LIBRARY
         return find_library_version!(program.store.store, get_text(program.names, name)).version
     elseif kind == ASK_SETTING
-        return find_setting(get_text(program.names, name))
+        return find_setting(program.store.store.settings, get_text(program.names, name))
     end
     return ""
 end
 
-# The variable `GIULIA_SETTINGS` of the environment has the settings of the compiler, such as `copy limit=0`. A `,` is between two.
-function find_setting(name::String)
-    settings = get_environment("GIULIA_SETTINGS")
+# The value of a setting of the compiler, or "". The variable `GIULIA_SETTINGS` of the environment gives a server its settings, such as `copy limit=0`, with a `,` between two.
+function find_setting(settings::String, name::String)
     start = combine_texts([name, "="])
     first = 1
     for index in 1:(ncodeunits(settings) + 1)
@@ -273,26 +272,39 @@ function find_setting(name::String)
     return ""
 end
 
+const WHOLE_COMPILER = 1000000000000000000  # the number of the whole compiler as a part of it, in the place of the number of a name; its version is the hash of the compiler
+
 # The marks of the functions of the compiler are in the memory of the process. The byte `n` is the mark of the function whose name is `program.part_names[n]`.
 function copy_marks(program::Program)
     requires(length(program.part_names) == length(program.store.store.no_marks))
     link = program.store
     marks = copy(link.store.no_marks)
+    if link.store.marks == 0
+        # A program with the compiler does not know which functions of it ran. So each answer counts as one of the whole compiler, the only part that it names.
+        for index in 1:length(marks)
+            marks[index] = UInt8(1)
+        end
+        return marks
+    end
     ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Int, Int), marks, link.store.marks, length(marks))
     return marks
 end
 
 function restore_marks!(program::Program, marks::Vector{UInt8})
     link = program.store
-    ccall((:memcpy, LIBC), Int, (Int, Ptr{UInt8}, Int), link.store.marks, marks, length(marks))
+    if link.store.marks != 0
+        ccall((:memcpy, LIBC), Int, (Int, Ptr{UInt8}, Int), link.store.marks, marks, length(marks))
+    end
 end
 
 function clear_marks!(program::Program)
     link = program.store
-    ccall((:memset, LIBC), Int, (Int, Int32, Int), link.store.marks, Int32(0), length(program.part_names))
+    if link.store.marks != 0
+        ccall((:memset, LIBC), Int, (Int, Int32, Int), link.store.marks, Int32(0), length(program.part_names))
+    end
 end
 
-# The hash of the versions of some functions of the compiler. The name of the question has the numbers of their names.
+# The hash of the versions of some functions of the compiler. The name of the question has the numbers of their names, or `WHOLE_COMPILER` for an answer that a program made.
 function compute_compiler_parts(program::Program, name::Int)
     link = program.store
     text = get_text(program.names, name)

@@ -18,13 +18,13 @@ static size_t round_to_pages(size_t size) {
 }
 
 // The table of a program, and each list with the names of its slots, has a place for each slot that a program can have, and after them for each type that a run can
-// make (`MadeType.h`). Only the pages that a program writes use memory, so a table never moves.
-enum { PLACE_COUNT = SLOT_LIMIT + MADE_TYPE_LIMIT + 1 };
-static const size_t TABLE_SPACE = PLACE_COUNT * sizeof(char *);
+// make (`MadeType.h`). A table then has the value of each constant, at the number of its slot. Only the pages that a program writes use memory, so a table never moves.
+static const size_t NAMES_SPACE = PLACE_COUNT * sizeof(char *);
+static const size_t TABLE_SPACE = (PLACE_COUNT + SLOT_LIMIT + 1) * sizeof(char *);
 
 static size_t compute_marks_space(void) { return round_to_pages(PLACE_COUNT); }
 
-static Text **map_names(void) { return map_memory(TABLE_SPACE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE); }
+static Text **map_names(void) { return map_memory(NAMES_SPACE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE); }
 
 static void set_slot_count(Program *program, int64_t slot_count) {
     program->slot_count = slot_count;
@@ -43,7 +43,14 @@ static void free_table(Program *program) { munmap((char *)program->table - compu
 
 static void free_names(Text **names, int64_t slot_count) {
     for (int64_t slot = 1; slot <= slot_count; slot++) free(names[slot]);
-    munmap(names, TABLE_SPACE);
+    munmap(names, NAMES_SPACE);
+}
+
+// Gives a table the values of the constants that another table has.
+static void copy_constant_list(char **copy, char **table, int64_t slot_count) {
+    char **values = get_constant_list(copy), *const *others = get_constant_list(table);
+    for (int64_t slot = 1; slot <= slot_count; slot++)
+        if (others[slot]) values[slot] = others[slot];
 }
 
 static void copy_names(Text **copy, Text *const *names, int64_t slot_count) {
@@ -85,6 +92,7 @@ void replace_code(Program *program, const char *code_path, int64_t slot_count) {
     Program old = *program;
     *program = open_program(code_path, slot_count);
     munmap((void *)old.code, CODE_SPACE);
+    copy_constant_list(program->table, old.table, old.slot_count < slot_count ? old.slot_count : slot_count);
     free_table(&old);
     free_names(old.names, old.slot_count);
     if (old.field_names) free_names(old.field_names, old.slot_count);
@@ -120,6 +128,16 @@ Program copy_program(const Program *program) {
         copy_names(copy.field_names, program->field_names, program->slot_count);
     }
     return copy;
+}
+
+// The same entries and values of constants in a table of its own, for the slots of the program and for `made_count` types that the run made.
+char **copy_table(const Program *program, int64_t made_count) {
+    char *memory = map_memory(compute_marks_space() + TABLE_SPACE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+    char **table = (char **)(memory + compute_marks_space());
+    memcpy(table, program->table, (program->slot_count + 1) * sizeof(char *));
+    memcpy(table + SLOT_LIMIT + 1, program->table + SLOT_LIMIT + 1, made_count * sizeof(char *));
+    copy_constant_list(table, program->table, program->slot_count);
+    return table;
 }
 
 // Lets the program have more slots.

@@ -99,17 +99,21 @@ function has_type_mark(program::Program, marks::Vector{Int}, index::Int, is_befo
     return false
 end
 
-# The questions with a new record that a build asked, or that an answer for it read, in the order of the names. Most answers of a build come from records of the store, so a build without an edit has
-# none and looks at each answer one time.
-function order_records!(program::Program)::Vector{Int}
+# The answers without a state that a build asked, or that an answer for it read, in the order of the names. Most answers of a build come from records of the store, so a build without an edit has
+# no new one. Then the list is empty, unless the build also needs the answers with a record.
+function order_build_answers!(program::Program, needs_known::Bool)::Vector{Int}
     mix_new_answers!(program)
-    is_found = false
+    is_found = needs_known
     for number in program.answered
         is_found = is_found || has_new_record(program, number)
     end
     if !is_found
         return Int[]
     end
+    return list_build_answers!(program)
+end
+
+function list_build_answers!(program::Program)::Vector{Int}
     found = ReaderPair[]
     mark = start_mark!(program)
     open = Int[]
@@ -118,8 +122,8 @@ function order_records!(program::Program)::Vector{Int}
     end
     while length(open) > 0
         number = pop!(open)
-        if has_new_record(program, number)
-            program.order_marks[number] = UInt8(MARK_RECORDED)
+        kind = program.questions[number].kind
+        if get_question_state(program, number) == STATE_VALID && is_stored(kind) && !is_input(kind)
             push!(found, make_name_pair!(program, number))
         end
         load_reads!(program, number)
@@ -137,7 +141,7 @@ function order_records!(program::Program)::Vector{Int}
     return order
 end
 
-# Let the walk over the new records look at a question later, one time for each question.
+# Let the walk over the answers of a build look at a question later, one time for each question.
 function add_open_question!(open::Vector{Int}, program::Program, number::Int, mark::Int)
     if program.worker.question_marks[number] != mark && needs_place(program.order_marks, number)
         program.worker.question_marks[number] = mark

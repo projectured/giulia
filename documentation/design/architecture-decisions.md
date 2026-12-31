@@ -6981,7 +6981,8 @@ writes each new answer into the table `records`, with what it read. The next bui
 - **What it gives,** for the text of the editor with 132,206 functions in the file: a build after a small change needs 8.0 s and 64 G instructions in place of 22.0 s and 228 G. The times of the edits are the same as before.
 - **Cost:** 36 MB more in the database of this program, 2.8 %. The first build writes the records in one change of the store.
 - **A build with another safety level than the process writes no record.** Its answers read the level as a setting of the request.
-- **`collect` deletes these records,** because no state names them. The next build makes them again, one time.
+- **`collect` deletes these records,** because no state names them. The next build makes them again, one time. The exception is the last build of each file with the compiler
+  ([decision 347](#347-a-program-with-the-compiler-has-a-list-of-what-its-code-read)).
 - **Rejected: a new check of the same program with the states of these answers,** as for a new version of a library. A build needs 6.7 s then. But the holder of the branch reads the program again after each build, so an edit of a body needs 0.36 s in place of 0.10 s, an edit
   with a new method makes the codes of selections that only a build needs, and the database gets 61 MB more.
 - **Shown by:** "a build keeps its answers as records without a state, so the next build makes only those that an edit changed" in [BuildTest.jl](../../test/BuildTest.jl), and the random comparison `builds`.
@@ -7817,6 +7818,41 @@ the result still holds. For this test, the first edit needed 52 s, and each late
 - **Rejected: only the guide names the reasons.** An agent then sees a test in `ran` at each request, and nothing in the answer says why.
 - **Shown by:** "a result stays when its run makes types whose names have 256 KB, and with longer names the test runs again" in [GeneralAnswerServerTest.jl](../../test/GeneralAnswerServerTest.jl), in both servers, with names of 261,969 and 278,338 bytes.
 
+## 346. A program that changes itself keeps one table, and an old closure stays in its version
+
+**Built** on a branch ([ProgramChange.gl](../../parser/ProgramChange.gl), [ProgramVersion.gl](../../parser/ProgramVersion.gl), [program-change.md](../package/parser/program-change.md)). **The owner** asked on 2026-12-30: "in a typical case only one version is enough
+on the memory of the program table because it's always possible to switch back using the store, right?" Before, the owner said "Yes" to the rule that an old closure stays completely in its old version, and "I want to keep replacing the program version simple".
+
+- **The process has one table of functions,** and it keeps its address. A change writes the entries that differ, in one moment and between two calls. A change back is a normal change.
+- **A second table comes only for a version that leaves an old closure behind,** because this closure can run at each moment. All that it calls comes from this table.
+- **A version has only its differences** from the version that it was compared with. So its memory grows with the edit: 50 edits of the complete ProjecturEd need about 9 MB.
+- **The machine code and the values of the constants stay in the process,** because the store has the text of a version and not its data.
+- **A change that does not fit is refused** and names the reason: a function that waits with other code, a struct with other fields, a scoped value of another type.
+- **Rejected: an old closure runs the new code** when its variables still fit. The rule would depend on a detail that nobody sees in the text.
+- **Rejected: the lists of all versions stay in memory.** They would need up to 54 MB for each version of the complete ProjecturEd (computed).
+- **Shown by:** [ChangeChecks.gl](../../test/ChangeChecks.gl) and the comparison `program-changes` of [run-comparisons.jl](../../test/run-comparisons.jl).
+
+## 347. A program with the compiler has a list of what its code read
+
+**Built** on a branch ([BuildReaders.gl](../../server/BuildReaders.gl), [Collect.gl](../../server/Collect.gl)). **The owner** said on 2026-12-30 "I agree, it's way A", to the question how an edit inside of a program finds the code that it changes.
+
+`draw(shape::Shape)` calls `get_size(shape)`. The code of this call in an executable holds a copy of the small method `get_size(circle::Circle)`, so an edit of the method changes that code too. Only a build needs this code. The store keeps it as a record without a state
+([decision 292](#292-a-build-keeps-its-answers-as-records)), and nothing led from the method to it. Now the build of a program with the compiler writes the table `build_readers`: which question each of these answers read.
+
+- **An edit in the server never reads the table,** so its work stays the same. The build of a program without the compiler writes no row.
+- **A build writes the rows of all its answers,** also of one whose record another build wrote. The rows that are there stay.
+- **`collect` keeps the records and the rows of the last build of each file with the compiler.** Without them, a program that runs would find no code to change at its next edit.
+- **A build without the rows says so** in the column `has_readers` of its row in `builds` (a proposal of the assistant). This is a build at another safety level than the process, which writes no record, or a build beside
+  a `collect`. The edit inside of a program refuses such a program, and its text says what the person can do: build the program again, at the safety level of the process and without a `collect` at the same time.
+- **The table also says which closures a code holds** (a proposal of the assistant; step 2 of [the plan](../../plan/pending/a-program-changes-itself.md#6-the-steps) asks for such a list). A changed closure gets another number in the process, because an old closure stays in its
+  old version. So each code that holds the number changes too. In the editor, 8,933 codes hold a closure of another function, and only 393 of them read a question about it, so the reads alone do not find them. There are 24,959 such rows, about 0.4 MB. A closure
+  has 3 codes in the median and 40 at most. A build reads the slots of all its codes for these rows: 0.5 s for 161,179 codes, measured in Giulia.
+- **Rejected: a closure keeps its number when its code changes.** No code would change then, but an old closure would run the new code.
+- **Cost, for the text of the editor:** 163,066 answers with 1,656,079 reads, which need 26.1 MB, 1.7 % of the store. A build with the compiler needs about 1.3 s more (computed with SQLite from Python). `collect` keeps 62 MB more for each such file.
+- **Rejected: each program makes the list in its memory** at its first edit. Each process then needs at least 13 MB more, and reads all records.
+- **Rejected: an edit compares the code of all functions,** as a build does. This needs 8.0 s for the editor.
+- **Shown by:** "the store knows what the code of a program with an own store read" in [OwnStoreTest.jl](../../test/OwnStoreTest.jl).
+
 ## 348. The key `:compact` makes the text of a float short
 
 **Built** ([FloatText.c](../../runtime/FloatText.c), [LanguagePrint.gl](../../compiler/LanguagePrint.gl), [Checker.gl](../../compiler/Checker.gl)). **The owner** said on 2026-12-30 "Yes", to the question whether a float has at most 6 digits when the output asks for `:compact`, as in Julia.
@@ -7831,6 +7867,17 @@ Before, only an own `show` could read the key, and `print(IOContext(io, :compact
 - **Rejected: a refusal of the key.** A package that sets it would then need a change.
 - **Not a part of it:** the key also decides in Julia whether the name of a function has its module, and Julia throws a `TypeError` for a key whose value is no `Bool`.
 - **Shown by:** [CompactPrintTest.jl](../../test/CompactPrintTest.jl) with each kind of value and with random floats, and the random comparison `prints`, both beside stock Julia.
+
+## 349. An edit from inside of a program goes into a branch that its agent can name
+
+**Built** on a branch ([ProgramEdit.gl](../../parser/ProgramEdit.gl), [program-edit.md](../package/parser/program-edit.md)). **The owner** said on 2026-12-30 "The agent can give a name, if not than option A is fine", to the question which name the
+branch of a program gets. Option A is the name of the file with a number.
+
+- **`edit_program(text; branch = "gradient")` makes the branch `gradient`.** Without a name, the branch is `editor-1` for the file `editor`, and `editor-2` for its next process.
+- **A name that a branch has already is refused** (a proposal of the assistant). The process would else add its versions to the work of somebody else because of a wrong name.
+- **The name counts for the first edit** (a proposal of the assistant). A later edit with another name is refused, and the text names the branch of the program. An edit with the same name is good, so an agent can give the name each time.
+- **Rejected: the process gives a random name.** Nobody can say then which program a branch belongs to.
+- **Shown by:** "the branch of a program" in [ProgramEditTest.jl](../../test/ProgramEditTest.jl).
 
 ## 350. Only the element changes a variable of a list, and only the last one
 

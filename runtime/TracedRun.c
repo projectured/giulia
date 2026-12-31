@@ -317,7 +317,7 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.scoped_values = &side->scoped_values;
     machine.touched_values = &side->touched_values;
     machine.constant_values = &side->constant_values;
-    map_constants(&machine, table->slot_count);
+    map_constants(&machine, table->table, table == &side->inner);
     if (side == &sides[1]) {
         machine.take_output = keep_run_output;
         machine.take_error_output = keep_run_error_output;

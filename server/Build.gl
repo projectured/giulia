@@ -79,10 +79,10 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     if executable.fault != ""
         refuse_request(store, executable.fault)
     end
-    keep_build_answers!(bound)
+    has_readers = keep_build_answers!(bound, executable.parts, executable.build != 0)
     write_executable(path, executable.bytes)
     if executable.build != 0
-        keep_build!(store, executable.build, path, number)
+        keep_build!(bound, executable.build, path, number, has_readers)
     end
     keep_build_parts!(bound, branch, executable.start, executable.parts)
     writer = make_json_writer()
@@ -103,24 +103,30 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     return make_answer(true, writer)
 end
 
-# Write the answers that a build made into the store as records, so that the next build makes only those that changed. No check asks for them, so an edit has no work with them.
-function keep_build_answers!(bound::BoundProgram)
+# Write the answers that a build made into the store as records, so that the next build makes only those that changed. No check asks for them, so an edit has no work with them. An edit inside of a
+# program with the compiler must find those that it changes, so with `lists_readers` the store also gets what each one read. Return whether the store has these rows for all answers of the build. A
+# build without new answers has the program of the last build, which wrote the rows: `keep_build_parts!` keeps no build whose rows a `collect` deleted.
+function keep_build_answers!(bound::BoundProgram, build::KeptBuild, lists_readers::Bool)
     program = bound.program
     store = program.store.store
     if program.store.safety_level >= 0
-        return
+        return false
     elseif length(program.answered) == 0
         # The next check has no state for a code only because this build asked it.
         empty_asked!(program)
-        return
+        return lists_readers
     end
     start_writing!(store)
     if !is_program_current(bound)
         cancel_writing!(store)
-        return
+        return false
     end
-    write_records!(program)
+    write_records!(program, lists_readers)
+    if lists_readers
+        write_code_rows!(program, build)
+    end
     end_writing!(store)
+    return lists_readers
 end
 
 function refuse_executable(reason::String)

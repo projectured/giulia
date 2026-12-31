@@ -657,13 +657,13 @@ static int64_t write_output_reason(void) {
 static bool is_called_type(char **table, const char *called) { return find_julia_part((const TypeDescription *)table[get_type(called)])->kind == VALUE_DATA_TYPE; }
 
 // In a program with new code, this function of `NewCode.h` makes the machine code or the block of a slot that waits for its first use.
-static char *(*fill_entry)(int64_t slot);
+static char *(*fill_entry)(int64_t slot, char **table);
 
 // The block of a slot that the code of the run does not always have, such as `calls Label`, or NULL. The table can end before the slot. The mark says that a test read the block.
 static const int64_t *find_kept_block(char **table, int64_t slot) {
     const Machine *run = (const Machine *)table[0];
     if (slot < 1 || slot > run->name_count || !table[slot] || table[slot] == run->missing_entry) return NULL;
-    if (fill_entry) fill_entry(slot);
+    if (fill_entry) fill_entry(slot, table);
     ((char *)table)[-slot] = 1;
     return (const int64_t *)table[slot];
 }
@@ -3168,6 +3168,14 @@ static bool is_same_content(char **table, const TypeDescription *description, co
     return true;
 }
 
+// In a program that changed while it runs, the version of each type of a closure that is not that of now (`NewCode.h`). A closure of another version has another code, so the two are not the same.
+static struct {
+    int32_t *items;
+    int64_t count;
+} closure_versions;
+
+static int32_t get_closure_version(int64_t type) { return type < closure_versions.count ? closure_versions.items[type] : 0; }
+
 // Whether two types differ, but values of them can be the same: they are the types of one closure of the text in two codes of its method, or a struct with such types in its braces.
 static RARE bool have_same_place(char **table, int64_t type, int64_t other_type) {
     const TypeDescription *description = (const TypeDescription *)table[type], *other = (const TypeDescription *)table[other_type];
@@ -3175,6 +3183,7 @@ static RARE bool have_same_place(char **table, int64_t type, int64_t other_type)
     const JuliaPart *part = find_julia_part(description), *other_part = find_julia_part(other);
     if (part->kind != other_part->kind || part->seed != other_part->seed) return false;
     if (part->kind == VALUE_STRUCT) return true;
+    if (get_closure_version(type) != get_closure_version(other_type)) return false;
     const ClosurePlace *place = find_closure_place(part), *other_place = find_closure_place(other_part);
     if (!place || !other_place || place->used_count != other_place->used_count) return false;
     const Text *text = (const Text *)&place->used[place->used_count], *other_text = (const Text *)&other_place->used[other_place->used_count];
@@ -6948,7 +6957,7 @@ void start_run(Program *program, const CallStack *stack) {
     close_arenas(&machine);
     start_tasks(&machine, stack);
     clear_fault();
-    map_constants(&machine, program->slot_count);
+    map_constants(&machine, program->table, 0);
     close_constants(machine.constant_values);
     if (is_region_kept && has_kept_run) return;
     has_kept_run = is_region_kept;
