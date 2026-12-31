@@ -15,11 +15,11 @@ function ask_program(words::Vector{String}; version::Int = 0)::String
     new_code = get_new_code()
     refuse_in_hook(new_code, "ask the program")
     own = new_code.own
-    reason = start_reading_own_store!(own)
+    reason = start_own_reading!(own)
     if reason != ""
         error(reason)
     end
-    end_reading_own_store!(own)
+    end_own_reading!(own)
     if version == 0
         version = new_code.edited
     end

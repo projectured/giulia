@@ -433,7 +433,9 @@ These points came up while step 2 was built. None of them is decided, and none o
   description of this type, and the description keeps this copy. When a later version adds a constructor with another count of values, `Box{T}(first, second)`, then `typeof(box)(first, second)` throws a
   `MethodError`. The call `Box{Vector{Any}}(first, second)` by the name is right. A type of the file gets the added calls from `add_type_calls`. The list of a made type is not in the memory for new code, so its
   distance does not always fit into the description.
-- **A first call in a hook of the compiler.** A hook runs while the compiler works. When it calls a function that has no machine code yet, the program gets no clear message.
+- **A first call while the compiler works.** A function that is only in the store gets its machine code at its first call. This is not possible while the compiler works, so the call throws an exception with the name of the
+  function. It happens in a hook. It also happens when only new code names `edit_program`, because the functions of the edit itself then wait. A program avoids it when its own code names these functions. A better rule can be
+  that the first call of a function of the compiler makes the machine code of all that it calls.
 - **An edit with hundreds of callers** needs 2 to 10 s.
 - **An edit can not delete a definition.** `edit_program` takes only the text of definitions, as `giulia set` does.
 - **A comparison takes the name of a branch.** `ask_program(["compare", …])` can not take the number of a program, but an agent knows its versions by these numbers.
