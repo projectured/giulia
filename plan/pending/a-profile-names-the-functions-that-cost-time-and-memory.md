@@ -576,6 +576,9 @@ The land of this plan with the arenas and the kept answers makes the row "`load`
 
 In normal use, a request searches after 512 MB in place of 1 GB. This load takes a number of bytes between the two, so it has one search in place of none. The owner accepted this row, up to 3.4 %, on 2026-12-30.
 
+**A related fact for a later plan, not a part of this one:** `giulia load <folder> <branch> <commit>` goes through each older commit of the repository, also when the store is new. For this repository, that is 6,600 commits, about six
+minutes and more than 1 GB. A new repository with only the one commit loads in some seconds within 1 GB.
+
 **This work found a fault of the arenas.** A search that gives up left a part of its marks on the new pages, and took the marks of the pages that a search of an arena left. Then a later search ended the process or freed values that
 the program still used. The two rules are in [decision 162](../../documentation/design/architecture-decisions.md). The test "a search that gives up keeps the values of the arenas" in
 [ArenaTest.jl](../../test/ArenaTest.jl) has a program for each rule, and the random comparison `arenas` finds a break of each rule in 24 rounds: 9 rounds fail without the first one and 3 without the second one.
