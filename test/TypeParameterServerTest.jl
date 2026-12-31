@@ -978,22 +978,22 @@ end
 # A struct can name a type with an error, because its field needs only the name of the type. The limit and the type above of such a type can be no type of the program.
 @testset "a struct has a field of a type with type parameters whose limit or whose type above is wrong, in both servers" begin
     refused = "the type Val{:dark} is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
-    missing_type = "there is no type Missing"
+    absent_type = "there is no type Absent"
     # The name of each type gets the number of its form behind it.
-    forms = ["abstract type Shape{T<:Missing} end" => missing_type,
+    forms = ["abstract type Shape{T<:Absent} end" => absent_type,
              "abstract type Shape{T<:find_size} end" => "find_size is no type",
              "abstract type Shape{T<:Val{:dark}} end" => refused,
              "abstract type Shape{S,T<:Vector{Val{:dark}}} end" => refused,
-             "abstract type Shape{T<:Union{Missing,Int}} end" => missing_type,
-             "abstract type Shape{T<:Shape{Missing}} end" => missing_type,
-             "struct Shape{T<:Missing}\n    value::T\nend" => missing_type,
+             "abstract type Shape{T<:Union{Absent,Int}} end" => absent_type,
+             "abstract type Shape{T<:Shape{Absent}} end" => absent_type,
+             "struct Shape{T<:Absent}\n    value::T\nend" => absent_type,
              "struct Shape{T<:Val{:dark}}\n    value::T\nend" => refused,
              "mutable struct Shape{S,T<:Val{:dark}}\n    first::S\n    values::Vector{T}\nend" => refused,
-             "struct Shape{T<:Missing} <: Parent{T}\n    value::T\nend" => missing_type,
+             "struct Shape{T<:Absent} <: Parent{T}\n    value::T\nend" => absent_type,
              "mutable struct Shape{T<:Val{:dark}} <: Parent{T}\n    value::T\nend" => refused,
-             "abstract type Shape <: Parent{Missing} end" => missing_type,
+             "abstract type Shape <: Parent{Absent} end" => absent_type,
              "abstract type Shape{T} <: Parent{Val{:dark}} end" => refused,
-             "abstract type Shape <: AbstractVector{Missing} end" => missing_type,
+             "abstract type Shape <: AbstractVector{Absent} end" => absent_type,
              "abstract type Shape <: NumberParent{String} end" => "T of NumberParent takes only a type below Number, and not String"]
     program = "abstract type Parent{T} end\nabstract type NumberParent{T<:Number} end\nfunction find_size()\n    return 1\nend\nfunction hide(value)::Any\n    return value\nend\n" *
               join("$(replace(shape, "Shape" => "Shape$index"))\nstruct Item$index\n    shape::Shape$index\nend\nfunction test_item_$index()\n    return !(hide(1) isa Item$index)\nend\n"
@@ -1480,7 +1480,7 @@ end
         # The error of a struct, and one of a function with a later name.
         ("Case", """
             struct Case
-                size::Missing
+                size::Absent
             end
             function make_case()::Int
                 return length(Case[])

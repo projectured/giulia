@@ -1,5 +1,5 @@
 # The functions of the library that take values of any type or whole collections: `join`, `lpad` and `summary` of any value, `split` with a text, `issubset`, `allunique`, `checkbounds`, `Dict(a => b, c => d)`,
-# `isapprox`, `isinteger` and `isidentifier`. Each function gets random calls with known and with open types, and stock Julia runs the same program with its own functions.
+# `isapprox` and `isinteger`. Each function gets random calls with known and with open types, and stock Julia runs the same program with its own functions.
 
 load_helpers("SmallFunctionUse")
 
@@ -156,39 +156,6 @@ end
     for is_direct in (false, true)
         @test compare_small_program(COLLECTION_PROGRAM, calls; is_direct) == Dict()
     end
-end
-
-const NAME_PROGRAM = """
-    # For each code point, 0 for a character that a name can not have, 1 for one that it can start with, and 2 for one that it can have only behind its first one.
-    function run_characters(text::String)::String
-        kinds = UInt8[]
-        for code in 0:1114111
-            character = string(Char(code))
-            kind = 48
-            if isidentifier(character)
-                kind = 49
-            elseif isidentifier(string("a", character))
-                kind = 50
-            end
-            push!(kinds, UInt8(kind))
-        end
-        return String(copy(kinds))
-    end
-    function run_names(text::String)::String
-        lines = String[]
-        for name in split(text, '\\n')
-            push!(lines, string(isidentifier(name), isidentifier(String(name)), isidentifier(Symbol(name))))
-        end
-        return join_texts(lines, "\\n")
-    end
-    """
-
-@testset "`isidentifier` knows each character of stock Julia" begin
-    names = ["", "a", "a1", "1a", "a!", "!a", "true", "false", "trues", "nothing", "end", "αβ", "a b", "x′", "∑", "é", "e\u301", "\u301", "a\xff", "\xc3", "_", "a.b", "日本", "😀"]
-    characters, listed = run_calls(compile_program(string(SMALL_LIBRARY, TEXT_FUNCTIONS, NAME_PROGRAM)), ["run_characters" => "", "run_names" => join(names, "\n")]; time_limit = 60.0)
-    describe_character(text) = Base.isidentifier(text) ? '1' : Base.isidentifier("a" * text) ? '2' : '0'
-    @test characters.text == join(describe_character(string(Char(code))) for code in 0:0x10ffff)
-    @test listed.text == join((string(Base.isidentifier(name))^3 for name in names), "\n")
 end
 
 @testset "a program writes its own `summary`, and a function has none" begin

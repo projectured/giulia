@@ -20,6 +20,10 @@ const MEMBER_TYPES = """
     struct Box{T}
         value::T
     end
+    struct Couple{T}
+        value::T
+        other::T
+    end
     struct Tag{K}
     end
     function open_value(value)::Any
@@ -61,11 +65,10 @@ const ONE_TYPES = ["Nothing", "Missing", "Union{}", "Int", "Bool", "Float64", "C
                    "Tuple{Nothing,Empty}", "Tuple", "NamedTuple", "@NamedTuple{a::Nothing}", "@NamedTuple{a::Int}", "DataType", "Tag{1}", "Tag", "typeof(add_one)", "String", "Symbol", "Vector{Int}", "Integer", "Function"]
 # Julia sorts the members: the types with one value, those whose values are only bits, the other ones, and then the types with an open type parameter.
 const UNIONS = ["Union{Nothing,Int}", "Union{Missing,Int}", "Union{Missing,Nothing,String}", "Union{Nothing,Int,String}", "Union{Float64,Float32,Int8}", "Union{String,Vector{Int}}", "Union{Dot,Holder,Nothing,Empty}", "Union{Circle,Dot,Int}", "Union{Circle,Dot,String}", "Union{Shape,Int,Empty}",
-                "Union{Nothing,Box}", "Union{Box,Box2}", "Union{Box{Int},Float64}", "Union{Box{Int},Box{String},Box{Nothing}}", "Union{Symbol,Tuple{Int,String},Bool}", "Union{Tag{1},Nothing}", "Union{Vector{Int},Vector{String}}",
+                "Union{Nothing,Box}", "Union{Box,Couple}", "Union{Box{Int},Float64}", "Union{Box{Int},Box{String},Box{Nothing}}", "Union{Symbol,Tuple{Int,String},Bool}", "Union{Tag{1},Nothing}", "Union{Vector{Int},Vector{String}}",
                 "Union{Open,Circle,Char}", "Union{@NamedTuple{a::Int},Nothing}", "Union{Nothing,Dot}"]
 
 @testset "the questions about the members of a type give the answers of stock Julia" begin
-    text = replace(MEMBER_TYPES, "    struct Tag{K}" => "    struct Box2{T}\n        value::T\n        other::T\n    end\n    struct Tag{K}")
     types = [ONE_TYPES; UNIONS]
     bodies = [["return string(issingletontype($type), issingletontype(open_value($type)))" for type in types];
               ["return describe_members(uniontypes($type)) * list_members($type)" for type in types]; ["return describe_members(uniontypes(open_value($type)))" for type in types];
@@ -73,5 +76,5 @@ const UNIONS = ["Union{Nothing,Int}", "Union{Missing,Int}", "Union{Missing,Nothi
               ["return describe_members(uniontypes(nonnothingtype(open_value($type))))" for type in types];
               ["return describe_members(uniontypes($type))" for type in ("open_value(3)", "open_value(nothing)", "open_value(\"a\")")]; "return string(issingletontype(open_value(3)), issingletontype(open_value(nothing)))";
               "return try_call(() -> nonnothingtype(open_value(3)))"; "return string(typeof(uniontypes(Union{Int,Nothing})))"]
-    @test compare_bodies(CALL_LIBRARY, text, bodies; julia_head = NAMES_OF_JULIA) == []
+    @test compare_bodies(CALL_LIBRARY, MEMBER_TYPES, bodies; julia_head = NAMES_OF_JULIA) == []
 end

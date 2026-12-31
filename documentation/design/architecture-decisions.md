@@ -7873,7 +7873,8 @@ join_all(title, texts::String...) = (title, texts)
 [TypeQuestion.h](../../runtime/TypeQuestion.h), [OpenOperation.h](../../runtime/OpenOperation.h)). The user gave the conversion the first place on 2026-12-31. The points below are proposals of the assistant.
 
 - **`x % T` is an operation of the compiler,** with the type `T` for its value. It cuts or widens the bits of the number, so it needs one instruction. A character gives the bits of its code point, and a character without one throws an `InvalidCharError`.
-- **An own method counts first.** `Base.rem(number::Int, ::Type{Level})` of a program takes `5 % Level`, and for two values of open types the run asks the methods of the program before it takes the bits.
+- **An own method counts first.** For two values of open types, the run asks the methods of the program, such as `Base.rem(number::Int, level::Level)`, before it takes the bits. An own method for `Type{Level}` is still refused, as for each
+  function of the language.
 - **`uniontypes(T)` is a question about a type,** beside `subtypes`. The members of a union are in its description, so the run process makes the list, and the code of the program names no type.
 - **The order of the members is the one of Julia,** which sorts them when it makes the union: the types with one value, those whose values are only bits, the other ones, and last the types with a type parameter. The names decide in each group.
   The description keeps its own order, so the text of a union can still have another order than in Julia.
