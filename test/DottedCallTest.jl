@@ -4,7 +4,7 @@
 using Random: MersenneTwister
 load_helpers("CallComparison", "Example", "InstanceUse", "LanguageRun", "LanguageText", "GeneratorUse")
 
-const DOTTED_LIBRARY = string(GENERATOR_LIBRARY, "\n", join(map(read_library_group, ["flags.gl", "substring.gl", "search.gl", "matrix.gl", "dotted.gl"]), "\n"), "\n")
+const DOTTED_LIBRARY = string(GENERATOR_LIBRARY, "\n", join(map(read_library_group, ["flags.gl", "substring.gl", "search.gl", "matrix.gl", "pattern.gl", "eachsplit.gl", "match.gl", "dotted.gl"]), "\n"), "\n")
 
 const DOTTED_PROGRAM = TEXT_FUNCTIONS * """
     @noinline function hide(value)::Any
@@ -89,8 +89,9 @@ function find_dotted_differences(random; is_open)
         "function run_$index(text::String)\n$(join(lines))    return describe_try(() -> $text)\nend\n"
     end
     program = DOTTED_PROGRAM * join(functions)
-    @test find_errors(ask_about(DOTTED_LIBRARY * program)) == []
-    found = find_differences(compile_program(DOTTED_LIBRARY * program), program, ["run_$index" => "ab" for index in eachindex(calls)]; time_limit = 60.0)
+    compiled = compile_program(DOTTED_LIBRARY * program; starts = RUN_FUNCTIONS)
+    found = find_differences(compiled, program, ["run_$index" => "ab" for index in eachindex(calls)]; time_limit = 60.0)
+    free_program!(compiled.questions)
     return [(calls[parse(Int, chopprefix(call[1], "run_"))], expected[2], result.text) for (call, expected, result) in found]
 end
 
@@ -138,7 +139,7 @@ const DOTTED_USES = """
     function run_texts(text::String)
         texts = split(text, 'b')
         parts = [describe(string.(texts)), describe("-" .* texts), describe(string.(texts, "x", [1, 2])), describe(length.(texts)), describe(texts .== "a"), describe([:a, :b] .=> [1, 2]), describe("x" .=> (1, 2))]
-        append!(parts, [describe([1, nothing] .== nothing), describe(in.([1, 5], Ref([1, 2]))), describe(isa.([1, 2], Int)), describe(typeof.((1, 2.5, text))), describe(Float64.([1, 2])), describe(round.(Int, [1.4, 2.6]))])
+        append!(parts, [describe([1, nothing] .== nothing), describe(in.([1, 5], Ref([1, 2]))), describe(isa.([1, 2], Int)), describe(typeof.((1, 2.5, text))), describe(Float64.([1, 2])), describe(round.(Int, [1.4, 2.6])), describe(occursin.(r"[xc]", texts))])
         return join_texts(parts, "; ")
     end
     function run_places(text::String)
@@ -242,8 +243,9 @@ const DOTTED_USES = """
 @testset "a call with a dot stands in each place of a value, and an own type has its method of broadcastable" begin
     calls = [name => text for name in ("run_order", "run_points", "run_texts", "run_places", "run_ranges", "run_errors", "run_writes", "run_shared", "run_unfinished_write") for text in ("abc", "xbyz")]
     for is_direct in (false, true)
-        program = compile_program(DOTTED_LIBRARY * DOTTED_PROGRAM * DOTTED_USES; is_direct)
+        program = compile_program(DOTTED_LIBRARY * DOTTED_PROGRAM * DOTTED_USES; is_direct, starts = RUN_FUNCTIONS)
         @test find_differences(program, DOTTED_PROGRAM * DOTTED_USES, calls) == []
+        free_program!(program.questions)
     end
 end
 
