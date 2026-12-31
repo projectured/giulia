@@ -299,6 +299,17 @@ const JOINED_TEXT_PROGRAM = """
     "
         return string(text, "\$text", string(), 1.5, :size, "\$(limit)é\$(limit)_\$limit\\\\")
     end
+
+    function write_report(name::String, limit::Int)
+        lines = \"\"\"
+            The list of \$name:
+
+              - \$(f(name, "a")) and "\$limit"
+            \"\"\"
+        return f(lines, \"\"\"\$name has \$(limit)mm\"\"\", \"\"\"\$limit
+              \\\$ \$(f("a \$name"))
+            \$(name)é\"\"\")
+    end
     """
 
 # Each form of a tuple: its types, its values, the places that get its parts, and the names in a loop and in an argument.

@@ -1428,7 +1428,7 @@ function make_text_value(generator, make_value_part)
     return type == "Nothing" ? "nothing" : make_value_part(type)
 end
 
-"A text with one to three values in it. A name of a variable stands with and without parentheses, also before a letter."
+"A text with one to three values in it, some of them in `\"\"\"…\"\"\"`. A name of a variable stands with and without parentheses, also before a letter."
 function make_joined_text(generator, make_value_part)
     text = choose(generator, ("", "a", "é ", "\\\$"))
     for _ in 1:choose(generator, 1:3)
@@ -1436,7 +1436,8 @@ function make_joined_text(generator, make_value_part)
         is_name = occursin(r"^[a-zA-Z_]\w*$", value) && has_chance(generator, 0.5)
         text *= is_name ? "\$" * value * choose(generator, ("", " ", ".x", "[1]", "(", "-")) : "\$($value)" * choose(generator, ("", " ", "b", "1", "!", "é", "\\n"))
     end
-    return "\"$text\""
+    # The length decides, so the other choices of the generator stay the same.
+    return ncodeunits(text) % 3 == 0 ? "\"\"\"\n    $text\n      \"\"\"" : "\"$text\""
 end
 
 "A text for `parse` and `tryparse`. Most often, it has a number of the type."

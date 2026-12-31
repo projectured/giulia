@@ -3325,8 +3325,8 @@ function find_name_type!(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_GETINDEX || node.name == NAME_SETINDEX
         add_check_error!(checker, node, combine_texts([get_text(program.names, node.name), " is no value; write a closure with an index, such as `(object, index) -> object[index]`"]))
         return 0
-    elseif node.name == NAME_ENUMERATE || node.name == NAME_ZIP
-        add_check_error!(checker, node, get_joined_form(node.name))
+    elseif node.name == NAME_ZIP
+        add_check_error!(checker, node, ZIP_FORM)
         return 0
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         name = get_text(program.names, node.name)
@@ -4228,6 +4228,8 @@ function add_missing_operator!(checker::FunctionChecker, node::Node, types::Vect
         other = "; `first:last` as a value needs a method of the program, such as `function Base.:(:)(first::Int, last::Int)`, which the library has for numbers of the type Int and for characters"
     elseif node.name == NAME_EACHINDEX
         other = "; `eachindex(items)` as a value needs a method of the program, such as `function Base.eachindex(items::A) where {A<:AbstractVector}`, which the library has"
+    elseif node.name == NAME_ENUMERATE
+        other = "; `enumerate(items)` as a value needs a method of the program, such as `function Base.enumerate(items::I) where {I}`, which the library has"
     elseif node.name == NAME_POWER
         other = "; `x ^ y` with a float as the exponent needs a method of the program, such as `function Base.:(^)(x::Float64, y::Float64)`, which the library has"
     elseif is_rule_name(node.name)
@@ -5091,7 +5093,7 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_ITERATE
         add_iterate_error!(checker, node, types)
         return 0
-    elseif node.name == NAME_LASTINDEX || node.name == NAME_EACHINDEX || is_rule_name(node.name)
+    elseif node.name == NAME_LASTINDEX || node.name == NAME_EACHINDEX || node.name == NAME_ENUMERATE || is_rule_name(node.name)
         add_missing_operator!(checker, node, types)
         return 0
     elseif node.name == NAME_ISEQUAL && length(types) == 2
@@ -5728,7 +5730,7 @@ function find_parsed_type!(checker::FunctionChecker, node::Node)
     else
         type = find_number_type_argument!(checker, first, user, true)
     end
-    check_type_of!(checker, node.children[2], NAME_STRING, user)
+    check_parsed_text!(checker, node, user)
     if checker.text_size == 0
         checker.text_size = 1
     end
@@ -5736,6 +5738,20 @@ function find_parsed_type!(checker::FunctionChecker, node::Node)
         return make_union_type(names, [NAME_NOTHING_TYPE, type])
     end
     return type
+end
+
+# The run process reads the bytes of a `String`. Another text, such as a `SubString{String}`, becomes one in a call of `String` around the value.
+function check_parsed_text!(checker::FunctionChecker, node::Node, user::String)
+    value = node.children[2]
+    type = find_value_type!(checker, value)
+    if type == 0 || type == NAME_STRING || !is_subtype(checker.program, type, NAME_ABSTRACT_STRING)
+        check_found_type!(checker, value, type, NAME_STRING, user)
+        return
+    end
+    text = make_inner_node(value, NODE_CALL, NAME_STRING, [value])
+    keep_call_type!(text, find_selected_type!(checker, text, [type]))
+    node.children[2] = text
+    return
 end
 
 # `reinterpret(T, x)` gives the bits of the number `x` as a number of the type `T`, which has the same size.

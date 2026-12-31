@@ -314,12 +314,20 @@ function make_tuple_hash_body(names::TextTable, type::Int)
 end
 
 # Whether a call is `map(f, size)` for a tuple with names that no method of the program takes. The language has this method, because only the compiler can write a tuple with the
-# same names. The methods for the other types stand in the library, so the compiler finds the function by its name of now.
+# same names. The methods for the other types stand in the library, so the compiler finds the function by its name of now. A method that also takes other values leaves the tuple to the language
+# (`leaves_named_tuple`).
 function maps_named_tuple(program::Program, call::Int, types::Vector{Int})::Bool
-    if length(types) != 2 || types[2] != NAME_NAMED_TUPLE && !is_named_tuple_type(program.names, types[2])
-        return false
-    end
-    return has_map_name(program, call) && length(find_possible_methods(program, call)) == 0
+    return has_mapped_tuple(program, find_function_name(program, call), types) && length(find_possible_methods(program, call)) == 0
+end
+
+# Whether a method of a function `map` for two values leaves a tuple with names to the language: it takes other values too. In Julia, the method of `Base` for a `NamedTuple` accepts fewer types.
+function leaves_named_tuple(program::Program, method::Int)::Bool
+    return !is_subtype(program, find_widest_types(program, method)[2], NAME_NAMED_TUPLE)
+end
+
+# Whether the types of a call of a function, or those before its `;`, are those of a `map(f, size)` for a tuple with names.
+function has_mapped_tuple(program::Program, name::Int, types::Vector{Int})::Bool
+    return length(types) == 2 && (types[2] == NAME_NAMED_TUPLE || is_named_tuple_type(program.names, types[2])) && is_map_name(program, name)
 end
 
 # Whether a call can be `map(f, size)` for a value of an open type that is a tuple with names. The selection has only the methods of the program, so a run that finds no method for such values ends.
@@ -330,7 +338,10 @@ end
 
 # Whether the function of a slot has the name `map` now.
 function has_map_name(program::Program, slot::Int)::Bool
-    name = find_function_name(program, slot)
+    return is_map_name(program, find_function_name(program, slot))
+end
+
+function is_map_name(program::Program, name::Int)::Bool
     return !is_language_name(name) && ask_shown_name(program, name) == "map"
 end
 

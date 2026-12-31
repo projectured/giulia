@@ -104,6 +104,24 @@ function test_checker_finds_no_method_for_the_types_of_a_call()
         make_error_case("function g()\n return f(true)\nend", "g()", 2, "there is no function or struct f")]) == ""
 end
 
+# The language has only the loop over `enumerate(items)`, and the library has the value.
+function test_checker_needs_a_method_for_enumerate_as_a_value()
+    text = "function g(items::Vector{Int})\n return enumerate(items)\nend"
+    method = "struct Counted{I}\n items::I\nend\nfunction Base.enumerate(items::I)::Counted{I} where {I}\n return Counted{I}(items)\nend\n"
+    return find_first_wrong_case([make_error_case(text, "g(Vector{Int})", 2, combine_texts(["there is no method enumerate(Vector{Int}); `enumerate(items)` as a value needs a method of the program, ",
+                                                                                      "such as `function Base.enumerate(items::I) where {I}`, which the library has"]))]) == "" &&
+           get_slot_result_type(combine_texts([method, text]), "g(Vector{Int})") == "Counted{Vector{Int}}"
+end
+
+# In Julia, the method of `Base` for a tuple with names accepts fewer types than a method for each collection.
+function test_checker_gives_a_tuple_with_names_only_to_a_method_for_such_tuples()
+    text = "function add(value::Int)\n return value + 1\nend\nfunction g()\n return map(add, (a = 1,))\nend\nfunction h()\n return map(add, [1])\nend\n"
+    general = "function map(change, items)::String\n return \"each\"\nend\n"
+    narrow = "function map(change, items::NamedTuple)::Symbol\n return :named\nend\n"
+    return get_slot_result_type(combine_texts([general, text]), "g()") == "NamedTuple{:a,Tuple{Int}}" && get_slot_result_type(combine_texts([general, text]), "h()") == "String" &&
+           get_slot_result_type(combine_texts([general, narrow, text]), "g()") == "Symbol" && get_slot_result_type(combine_texts([general, narrow, text]), "h()") == "String"
+end
+
 # A text with values in it
 
 # The slot of the function that returns a value with names of a number, of a struct and of a value of an open type.

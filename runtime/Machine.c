@@ -2326,7 +2326,8 @@ static const int64_t MADE_MARK = (int64_t)1 << 35;
 // The bit there when a method has a type such as `Type{Label}` or `Val{:dark}`. The numbers of `DataType`, `UnionAll`, `Union`, `Core.TypeofBottom` and `Val` stand before the methods then. The key of a value that is a type is the address
 // of this value, a description, with `TYPE_VALUE_MARK`, and the key of a `Val` is its 8 bytes.
 static const int64_t TYPES_MARK = (int64_t)1 << 37;
-// The bit for a call of a function with the name `map`, whose second value can be a tuple with names.
+// The bit for a call of a function with the name `map`, whose second value can be a tuple with names. The words before the methods then have the bit of each method that leaves such a tuple to
+// the language, because it also takes other values.
 static const int64_t MAP_MARK = (int64_t)1 << 38;
 // The bit there when the block has exact codes of its methods. The last word of the block is the count of the words before it that they need: for each code the place of its
 // method, its entry, and the type of each type parameter of the method.
@@ -2754,6 +2755,19 @@ static RARE bool is_named_before(char **table, int64_t methods_slot, int64_t met
     return order < 0 || (order == 0 && size < other_size);
 }
 
+// Whether the key of a value is the type of a tuple with names.
+static bool is_named_tuple_key(char **table, int64_t type) {
+    return !is_type_value(type) && !is_part_value(type) && has_part_names(find_julia_part((const TypeDescription *)table[type]));
+}
+
+// The word of a block after its head and the numbers of `TYPES_MARK`, and the one of its first method.
+static const int64_t *find_first_word(const int64_t *methods) { return methods + (methods[0] & TYPES_MARK ? 8 : 3); }
+
+static const int64_t *find_first_method(const int64_t *methods) {
+    const int64_t *word = find_first_word(methods);
+    return methods[0] & MAP_MARK ? word + ((methods[0] & (LANGUAGE_MARK - 1)) + 63) / 64 : word;
+}
+
 // Ends a run at a call `map(f, size)` that no method takes, where `size` is a tuple with names. Julia makes a tuple with the same names, which only the compiler can write. The
 // name of the function decides this, so the names of the call go into the record of a test, also for another function.
 static RARE void refuse_open_map(char **table, int64_t methods_slot, bool has_map_name) {
@@ -2777,7 +2791,7 @@ static RARE void write_selection_reason(char **table, int64_t methods_slot, cons
     int call_size, first_size, second_size;
     const char *call = find_selection_name(names, 0, &call_size);
     if (first < 0 && strncmp(call, "print(", 6) == 0) stop(table, write_output_reason(), 0, 0);
-    if (first < 0 && count == 2 && !(types[1] & TYPE_VALUE_MARK) && has_part_names(find_julia_part((const TypeDescription *)table[types[1]])))
+    if (first < 0 && count == 2 && is_named_tuple_key(table, types[1]))
         refuse_open_map(table, methods_slot, ((const int64_t *)table[methods_slot])[0] & MAP_MARK);
     if (first < 0 && strncmp(call, "setproperty!(", 13) == 0 && (!types || find_julia_part((const TypeDescription *)table[types[1]])->kind == VALUE_SYMBOL)) {
         // The general method of Julia takes each value, so no `catch` can get a `MethodError` here.
@@ -3102,7 +3116,8 @@ static int64_t choose_winner(char **table, int64_t methods_slot, const int64_t *
 static const int64_t *compare_methods(char **table, const int64_t *methods, const int64_t *types, int64_t count, ComparedMethod *compared) {
     TypeReads *reads = is_program_fixed() ? NULL : &selection_reads;
     int64_t method_count = methods[0] & (LANGUAGE_MARK - 1);
-    const int64_t *word = methods + (methods[0] & TYPES_MARK ? 8 : 3);
+    const int64_t *word = find_first_method(methods);
+    const int64_t *leaving = methods[0] & MAP_MARK && is_named_tuple_key(table, types[1]) ? find_first_word(methods) : NULL;
     for (int64_t method = 0; method < method_count; method++) {
         int64_t entry = *word++;
         compared[method] = (ComparedMethod){true, false, entry, word};
@@ -3117,6 +3132,8 @@ static const int64_t *compare_methods(char **table, const int64_t *methods, cons
             word += accepted_count;
         }
     }
+    for (int64_t method = 0; leaving && method < method_count; method++)
+        if (has_method_bit(leaving, 0, 0, method)) compared[method].fits = compared[method].needs_parts = false;
     return word;
 }
 
@@ -3605,7 +3622,7 @@ static void read_type_values(char **table, const int64_t *methods, const int64_t
 
 // The number of the type parameters of the method at a place of a block with forms.
 static int64_t count_method_parameters(const int64_t *methods, int64_t place) {
-    const int64_t *word = methods + (methods[0] & TYPES_MARK ? 8 : 3);
+    const int64_t *word = find_first_method(methods);
     for (; place > 0; place--) word = skip_method(word + 1, methods[1]);
     return word[1];
 }
