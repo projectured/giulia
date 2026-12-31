@@ -7991,4 +7991,4 @@ answers only a `hasmethod` with the name of a function in the text.
 - **Rejected: `false` where the language does not know the answer,** as for `applicable(sqrt, "a")`. A wrong answer in silence is worse than a run that ends with a message.
 - **Rejected: a `Method` with the fields `name`, `file`, `line` and `module` now.** No program that Giulia converts reads them from a `which`. They can come later and change no text.
 - **Cost:** `which` is a name of the language, so a program can add methods to it only as `Base.which`. `which(name)` for the path of a program is a method of this function.
-- **Shown by:** [MethodQuestionTest.jl](../../test/MethodQuestionTest.jl): each question beside stock Julia, random methods, an edit of the methods in a server, and an executable.
+- **Shown by:** [MethodQuestionTest.jl](../../test/MethodQuestionTest.jl): each question beside stock Julia, an edit of the methods in a server, and an executable. [RandomMethodTest.jl](../../test/RandomMethodTest.jl): random methods.
