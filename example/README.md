@@ -61,6 +61,24 @@ program.
 If a library is missing, the program names it and exits, for example with `could not load library "libSDL2_ttf-2.0.so.0"`. Install the library and run the program again; there is no need to
 rebuild it.
 
+## Incremental compilation
+
+The server compiles only what an edit changed. `edit-mandelbrot.sh` demonstrates this: it edits a copy of `mandelbrot.gl` several times, and builds the executable after each edit.
+
+```
+$ sh edit-mandelbrot.sh ~/store ~/mandelbrot-edited
+the whole program                  compiled 26 of 43 functions in   87 ms
+a longer comment                   compiled  0 of 43 functions in   23 ms
+a picture with 1200 x 800 pixels   compiled  3 of 43 functions in   44 ms
+back to 900 x 600 pixels           compiled  0 of 43 functions in   25 ms
+other colors                       compiled  1 of 43 functions in   34 ms
+```
+
+The 43 functions include those of the language that the program uses, such as the ones that print a number. If the store already has the code of some of them, the first line counts fewer than
+43. Returning to an earlier text compiles nothing, because the store still has the code. Each time covers both the edit and the build of the complete executable.
+
+The script needs no SDL2, but the executable does. `~/mandelbrot-edited` shows the set with the colors of the last edit.
+
 ## Changing an example
 
 Edit the file and run `build.sh` again with the same store. If the program has an error, the script prints it with its line and does not write the executable.
