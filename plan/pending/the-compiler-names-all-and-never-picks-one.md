@@ -422,6 +422,11 @@ the owner.
     The near test files pass, and the measures 3 and 4 hold (section 5).
   - [x] **2.2** the obstacles as a list, the messages with all names, and `blocked_by` as a list
     ([decision 375](../../documentation/design/architecture-decisions.md#375-a-message-names-each-thing-of-a-list-and-the-server-makes-the-order)). The near test files pass.
+    - **What blocks a call with open values stands one time,** in the answer about the selection (`write_blocked_selection`), and each caller has only the slot of the selection. With the list in
+      each caller, a new method of a function with 300 methods with an error cost 301.8 M instructions, against 172.0 M without the lists. It costs 130.4 M now.
+    - **The message "the selection of … for a value of the type …" stays in the compiler** (`check_tuple_selection!`), and no program is known that can give it. Each call opens its tuples before the
+      selection, so this check finds only a call for which the compiler forgot it. Without the check, such a call would take a wrong method with no message. The test of its list of methods is gone,
+      because its program is a valid program now.
   - [x] **2.3** the run process, which names each method that no other one beats (`ProgramRunTest`, `BuildTest` and `BuildFileTest`).
   - [ ] **2.4** decision C: an error when a type parameter can get two types.
   - [ ] **2.5** decision D: the type above all results.
