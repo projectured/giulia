@@ -3000,6 +3000,9 @@ What the language has for open values then does the work: a field by its name, a
   - *`iterate` of the language takes an array whose type of the elements only the run knows,* as `for` does. An own `iterate(items::Wrap{T}) where {T}` often gives the loop to the array in the struct with
     `iterate(items.values)`, and its general code stopped there. The tree of the language is the same one as for an exact array.
   - *The text of a stop names "a later part of step 4",* because part 3 does not bring `T(value)`, `string(T)`, `invoke` and a type parameter whose value is a tuple.
+  - *A type parameter as a value in a general code,* such as `(T, 1)`, `Any[T]`, `string(T)`, `typeof(T)` and `T(size)`, came later, with the branch `type-parameter-as-a-value` (2026-12-31). The code of these forms
+    could ask the run for the type before that. Only the list of the places in `names_run_type` of `compiler/Stop.gl` did not have them. `TypeValueTest` compares them with stock Julia. The functions that read the
+    type itself, such as `parse(T, text)` and `round(T, number)`, still stop, and so does a closure with `T` as the type of an argument.
   - *The names of the types that a run makes had no limit* (fault 62, found by the session "Giulia adversarial"). A method that gives `Two{T,T}(value, value)` in a loop makes a name that is two times as long in each step:
     2.8 GB after 25 steps, outside of the memory limit of a run, so an executable could take the memory of the machine. Now all these names have at most 16 MB together, which is 256 bytes for each of the 65,536 types.
     The number of 16 MB is a proposal of the assistant. The run counts the bytes before it writes a name. Stock Julia has no such limit. An instance makes no type, so it stops at the first one and answers the next request.
