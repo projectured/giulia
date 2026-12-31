@@ -46,9 +46,10 @@ mutable struct ProgramStore
     check::Int                               # 0 when the store has no check of the program
     check_line::ProgramLine
     is_checked::Bool                         # the check is from this compiler; otherwise each answer must be compared again
-    name_numbers::Vector{Int}                # the number in the store for each name in the memory; 0 when nobody asked, and -1 when it has none
+    name_numbers::Vector{Int}                # the number in the store for each name in the memory; 0 when nobody asked. When it has none, -1 less the hash of the name
     name_places::NumberMap                   # the other direction
     answer_numbers::Vector{Int}              # the number of each text in `answers`
+    answer_hashes::Vector{Int}               # the hash of each text in `answers`, so that a write of the text does not read each byte again
     answer_places::NumberMap
     new_answer_count::Int                    # how many answers got a number above `NEW_ANSWER`
     read_answer_texts::Vector{String}        # the texts of answers that came from the store, which have no place in `answers`
@@ -71,7 +72,7 @@ mutable struct ProgramStore
 end
 
 function make_program_store()
-    return ProgramStore(make_store(), 0, ProgramLine(Int[], Int[]), 0, ProgramLine(Int[], Int[]), true, Int[], make_number_map(), Int[], make_number_map(),
+    return ProgramStore(make_store(), 0, ProgramLine(Int[], Int[]), 0, ProgramLine(Int[], Int[]), true, Int[], make_number_map(), Int[], Int[], make_number_map(),
                         0, String[], make_number_map(), StoredQuestion[], make_number_map(), StoredThing[], Int[], Int[], 0, 0, Int[], -1, make_kept_obstacles(), make_needed_slots(), 0, 0,
                         make_number_map())
 end
@@ -147,9 +148,11 @@ function find_name_number!(program::Program, name::Int)
         push!(link.name_numbers, 0)
     end
     if link.name_numbers[name] == 0
-        number = find_stored_text(link.store, get_text(program.names, name))
+        text = get_text(program.names, name)
+        hash = compute_stored_hash(text)
+        number = find_text_with_hash(link.store, text, hash)
         if number == 0
-            link.name_numbers[name] = 0 - 1
+            link.name_numbers[name] = 0 - 1 - hash
         else
             set_name_number!(program, name, number)
         end
@@ -190,12 +193,14 @@ function get_answer_number!(program::Program, text::String)
         return link.answer_numbers[place]
     end
     place = get_number!(program.answers, text)
-    number = find_stored_text(link.store, text)
+    hash = compute_stored_hash(text)
+    number = find_text_with_hash(link.store, text, hash)
     if number == 0
         link.new_answer_count = link.new_answer_count + 1
         number = NEW_ANSWER + link.new_answer_count
     end
     push!(link.answer_numbers, number)
+    push!(link.answer_hashes, hash)
     set_value!(link.answer_places, number, place)
     return number
 end
@@ -257,15 +262,18 @@ function drop_unused_answers!(program::Program)
     end
     answers = make_text_table()
     numbers = Int[]
+    hashes = Int[]
     places = make_number_map()
     for place in 1:length(is_used)
         if is_used[place] == 1
             push!(numbers, link.answer_numbers[place])
+            push!(hashes, link.answer_hashes[place])
             set_value!(places, link.answer_numbers[place], get_number!(answers, program.answers.texts[place]))
         end
     end
     program.answers = answers
     link.answer_numbers = numbers
+    link.answer_hashes = hashes
     link.answer_places = places
     link.replaced_size = 0
 end

@@ -183,7 +183,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 | `new{T}(value)` | the call that makes the object in an inner method of a struct with type parameters |
 | `new{typeof(a), T}(a, b)` | the same with the type of a variable. For a variable of an open type, such as `a::Any`, the run finds the type, and the value has an open type such as `Pair2` for the checker. |
 | `function Box{T}(size::Int) where {T}` … `end` | a method of a type in braces. `Box{Int}(3)` can call it, and `Box(3)` can not. `new(value)` means `new{T}(value)` there. |
-| `const Cell = Box{Any}` | a name for a type. `Bin{String}` is `Slot{Int,String}` for `const Bin = Slot{Int}`. `Numbers(undef, 3)` with `const Numbers = Vector{Int}` and `Vector{Numbers}(undef, 3)` make an array. A call such as `Job(f)` needs the type itself, and not a name for `Task` |
+| `const Cell = Box{Any}` | a name for a type. `Bin{String}` is `Slot{Int,String}` for `const Bin = Slot{Int}`. `Numbers(undef, 3)` with `const Numbers = Vector{Int}` and `Vector{Numbers}(undef, 3)` make an array. A method `Box{Name}(size::Int)` with `const Name = Int` is the constructor of `Box{Int}`. A call such as `Job(f)` needs the type itself, and not a name for `Task` |
 | `f(::Type{Label})`, `f(::Type{<:Item})`, `f(::Type{T}) where {T}` | an argument that takes a type as its value ([below](#a-type-that-selects-a-method)) |
 | `f(::Val{:dark})`, `f(::Val{3})`, `f(::Val{true})`, `f(::Val{K}) where {K}` | an argument that takes a `Val` with this value in its braces ([below](#a-value-that-selects-a-method)) |
 | `f(::typeof(double))` | an argument that takes only the function `double` ([below](#a-function-that-selects-a-method)) |
@@ -236,7 +236,8 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 - **A `T` that only the run knows can stand for a type such as `Box`, `Type` or `Val`, or for a union.** As a value it then has the type `UnionAll` or `Union`, as in Julia, so `make_cell(T, value)` selects a method for `Type{Box}` and `T isa DataType` is
   `false`. `Tuple` and `NamedTuple` can be such a `T` too, but not the type of a tuple that is a value of the call ([below](#tuples-of-each-length)).
 - **`Type{…}` stands only as the type of an argument,** as a member of a union there, as in `f(theme::Union{Theme,Type{<:Theme}})`, and in the `Tuple{…}` of `hasmethod` and `invoke`. The checker refuses it as the type of a field, of an element, of a variable, of a keyword and of a
-  result, behind `isa`, in the limit of a type parameter, behind the `=` of a `const`, and in a method of a function of the language, such as `Base.show`.
+  result, behind `isa`, in the limit of a type parameter, and in a method of a function of the language, such as `Base.show`.
+- **A constant can be a name for it,** as `const LabelType = Type{Label}`, also for a union with it and for `Val{:dark}`. A method `f(::LabelType)` is then the method `f(::Type{Label})`, and the name stands at the same places as the type.
 
 ### A function that selects a method
 
@@ -627,7 +628,9 @@ end
 - **It stands below each type:** `Union{} <: Int` is `true`, and `Int <: Union{}` is `false`. `Union{Union{},Int}` is `Int`, and no value is an `isa` of it.
 - **As a value, it is a `Type`,** and no `DataType`, `UnionAll` or `Union`. Its type has the name `Core.TypeofBottom` in Julia, and no text of a program can name it.
 - **It fits each `::Type{<:Item}`.** Two methods for `Type{<:Item}` and `Type{<:Sheet}` have no winner for `Union{}`, so the call throws a `MethodError`. A method for `::Type{Union{}}` takes it.
-- **`Vector{Union{}}` is an array that is always empty.** `Union{}[]` makes one, and a call `f(Union{}[])` of `f(items::Vector{T}) where {T}` has the type `Union{}` for `T`.
+- **`Vector{Union{}}` is an array that is always empty.** `Union{}[]` makes one, and a call `f(Union{}[])` of `f(items::Vector{T}) where {T}` has the type `Union{}` for `T`. This `f` can do each operation with an item, such as `item < 1`, because no run comes to it.
+  A loop over it makes no pass, so a list from a rule without a written type is a `Union{}[]` too: `[(item, 1) for item in items]` for this `items`. An array with places, `Vector{Union{}}(undef, 2)`, throws an `UndefRefError` when
+  a loop reads the first one, as in Julia.
 - **No value has this type,** so it is an error as the type of a field, of an argument, of a keyword or of a result. A tuple type with such a part does not exist in Julia either. When only the run finds one, as `Tuple{T,Int}` for this `T`,
   the run ends ([decision 275](../../design/architecture-decisions.md#275-union-is-a-value-with-a-type-of-its-own)).
 
@@ -2010,6 +2013,11 @@ wrap(Box, 1)                                        # Box{Int64}(1)
   a list `values...` with more than 12 values in the call of a type or a function that only the run knows; a constructor of `kind{V}` with a keyword or
   with an argument such as `rest...`, when no text of the program names this type; and each constructor that the call by the
   name does not have, such as `Bool(2)`. The run stops there with a message.
+- **`Symbol`, `Set`, `Dict` and other types of the library take more values in Julia,** such as `Symbol("a", 1)`, `Set("aba")`, `Dict(1 => 2, "a" => 4.5)`, `UnitRange(1, 2.5)` and `BoundsError([1])`. The run ends there too, and no `catch` takes the end.
+  This also holds for `Set(value)` and the other types by their names, when only the run knows the type of the value. `FEWER_NAMES` in `compiler/LanguageMethod.gl` has the names of these types.
+- **What differs from Julia:** the run does not know which values these constructors take in Julia, so it also ends for `Set(nothing)`, where Julia throws a `MethodError`. And it knows these types only by their names, so an own type of the program
+  with one of the names ends the run where Julia throws. This happens only for a call that no constructor takes, so no call gives another value. Each other type of the program throws the
+  `MethodError`.
 
 ## A struct that is a function
 
@@ -2241,7 +2249,8 @@ end
   first place on. When both methods have a part that repeats, a type that is a member of a union there does not win against the union. So `f(::Union{Int,String}...)` wins against `f(::Any, ::String...)` for `f("a")`. Against a method with
   `Any` at each place, `f(::Vector{T}...) where {T}` and `f(::T, ::T...) where {T}` win, and `f(::T...) where {T}` loses. In a method where no part repeats, a type parameter without a limit that stands in
   one argument counts as `Any`, so `f(::Int, ::Int...)` wins against `f(::A, ::B) where {A, B}`. A type that names a type parameter counts like each other type, when no other argument names
-  this type parameter: `f(::Vector{T}, ::Any...) where {T<:Item}` wins against `f(::Vector{T}) where {T}`. The type in the braces of a constructor is the place before the first value, so
+  this type parameter: `f(::Vector{T}, ::Any...) where {T<:Item}` wins against `f(::Vector{T}) where {T}`. A type below a union decides nothing, also when the union is the limit of a type
+  parameter, so `f(::Int...)` and `f(::T) where {T<:Union{Int,String}}` have no winner for `f(1)`. The type in the braces of a constructor is the place before the first value, so
   `Table{K,V}(::Pair...) where {K,V}` wins against `Table{K,V}(::Any) where {K,V}`. When Julia needs another rule for a type parameter or for a union to find its winner, the call is an error that names both
   methods.
 - **A union wins against a type that is above one of its members,** as in Julia, when the types at the other places do not say the opposite. So `f(::List, ::Union{Nothing,List})` wins against `f(::Doc, ::Doc)` and against `f(::Doc...)`
@@ -3577,7 +3586,7 @@ end
 | ``Slot{<:Item}{Int} gives types to a type that has a limit in its braces; write all types of Slot here`` | `Low{Int}` for `const Low = Slot{<:Item}` |
 | ``Numbers is a name for Vector{Int}, which a call can not have; write the type itself here`` | a call such as `Numbers(3)`, `Way(address)` and `Job(f)` for a name of a type of an array, a `Ptr`, a `Task`, a union or a tuple |
 | ``write Item in place of Union{Item,Label} in braces, because Label is below Item`` | a union in braces, or as a value, with a member below another one. Julia makes one type of `Vector{Union{Item,Label}}` and `Vector{Item}`. |
-| ``f(#1<:Int, #1) and f(Int, Int) accept the same calls, and Julia has one method for them; take one of them away`` | two methods with two slots that are one method in Julia |
+| ``f(#1<:Int, #1) and f(Int, Int) accept the same calls, and Julia has one method for them; take one of them away`` | two methods with two slots that are one method in Julia. The slots can also have two texts of the same types: `f(Name)` and `f(Int)` for `const Name = Int`, `f(Union{Item,Label})` and `f(Item)` when `Label` is below `Item`, and `f(Bag{<:Item})` and `f(Bag)` for a `struct Bag{T<:Item}` |
 | ``Box{#1}(Any) takes the same values as the default constructor of Box; this method makes the value with `new` `` | a method of a struct with type parameters that would be a second default constructor |
 | ``Bag{Label}(Label) is the default constructor, so write the limits of Bag in the other method too: `where {T<:Item}` `` | a call that fits the default constructor and a method without its limits |
 | ``area is no type, so nothing stands in braces behind the name of its method`` | `function area{T}(x) where {T}` |
@@ -4081,7 +4090,7 @@ Each of them has a plan:
 - An address has no `<`, a program can not write `n + address` or `address - address`, and `Ptr{T}(n)` of a number and `pointer(values)` do not exist.
   Julia has all of them.
 - `Ref{T}()` throws the `UndefRefError` for a type such as `String`, where Julia throws it at the first read. `Ref` is a struct and no abstract type, so `string(Ref(3))` gives `Ref{Int64}(3)`,
-  and an index of an array gives no `Ref`: `Ref(values, 2)` does not exist.
+  and an index of an array gives no `Ref`: `Ref(values, 2)` does not exist. An address is no `Ref` either: `C_NULL isa Ref` is false, and `f(value::Ref{T}) where {T}` takes no `Ptr{T}`. In Julia, `Ptr{T}` is below `Ref{T}`.
 - `WeakRef(value)` needs a value. Julia also has `WeakRef()`, which is empty from the start: `WeakRef(nothing)` is the same.
 - `==`, `isequal` and `hash` of a `WeakRef` need a value whose type the compiler knows. For a value of an open type, the run ends.
 - `isequal` of a closure and `hash` of it are an error in the function that makes the closure, as `==` is, when that function has no written result type.

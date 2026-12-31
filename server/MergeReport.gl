@@ -14,6 +14,49 @@ struct SmallMerge
     named_count::Int
     taken::NumberMap                         # the things that get the version of the source, also when the target changed them
     reached_definitions::UsedThings          # what `keep_reached_definitions!` found
+    source_uses::KnownUses
+end
+
+# What the definitions of a program use, each list from the first question about its definition. The program does not change while a merge reads it. A merge needs the uses of one definition for what
+# is missing, for what comes with the missing things and for the report. Through one open call, such as `==(x::Any, y::Any)`, most definitions reach the same codes, so each code has a list too.
+struct KnownUses
+    bound::BoundProgram
+    places::NumberMap                        # the place in `lists` of the list of a definition
+    lists::Vector{Vector{Int}}
+    code_places::NumberMap                   # the place in `codes` of the uses of a code
+    codes::Vector{CodeUses}
+    calls::KnownCalls
+end
+
+# What the slots of a program call, each list from the first question about its slot. Most definitions with an open call reach the same blocks, such as the one of `iterate(Any)`, and
+# such a block has a part for each method.
+struct KnownCalls
+    bound::BoundProgram
+    places::NumberMap                        # the place in `lists` of the parts of a slot
+    lists::Vector{Vector{CalledPart}}
+end
+
+# One slot that a slot calls, for the search of `list_called_things!`.
+struct CalledPart
+    slot::Int
+    method::Int                              # the method from which the compiler makes the slot, or 0
+    thing::Int                               # the definition that the call uses, or 0
+    is_followed::Bool                        # the search goes on in the slot
+    is_code::Bool                            # the slot goes to the codes of the search
+end
+
+function make_known_calls(bound::BoundProgram)
+    return KnownCalls(bound, make_number_map(), Vector{CalledPart}[])
+end
+
+# What a code uses and the method that it is made from does not.
+struct CodeUses
+    things::Vector{Int}
+    called_codes::Vector{Int}
+end
+
+function make_known_uses(bound::BoundProgram)
+    return KnownUses(bound, make_number_map(), Vector{Int}[], make_number_map(), CodeUses[], make_known_calls(bound))
 end
 
 # Whether a program has a thing with a number in the store.
@@ -81,35 +124,61 @@ end
 # subtypes it lists. A function is in the list only when the definition calls no method of it by its name, such as a function that is an argument. The code that the compiler
 # makes from another method for the types of a call can use more than this method itself, and that belongs to the caller. So a test with `is_same(Own(1), Own(2))` uses the own
 # `==(Own, Own)`, which `is_same(x::T, y::T) where {T}` calls for these types only. A value of an open type brings what a call of it uses.
-function list_used_things(bound::BoundProgram, index::Int)
+function list_used_things!(known::KnownUses, index::Int)
+    known_place = find_value(known.places, index)
+    if known_place != 0
+        return known.lists[known_place]
+    end
     codes = make_distinct_numbers()
     found = make_distinct_numbers()
-    for used in list_direct_uses!(codes, bound, index)
+    for used in list_direct_uses!(codes, known.calls, index)
         add_number!(found, used)
     end
     place = 1
     while place <= length(codes.numbers)
-        code = codes.numbers[place]
-        method = find_code_method(bound, code)
-        method_codes = make_distinct_numbers()
-        method_uses = Int[]
-        if method != 0
-            method_uses = list_direct_uses!(method_codes, bound, method)
-        end
-        called_codes = make_distinct_numbers()
-        for used in list_called_things!(called_codes, bound, code)
-            if !has_number(method_uses, used) && !is_own_part(bound, index, used)
+        uses = list_code_uses!(known, codes.numbers[place])
+        for used in uses.things
+            if !is_own_part(known.bound, index, used)
                 add_number!(found, used)
             end
         end
-        for called in called_codes.numbers
-            if find_value(method_codes.is_listed, called) == 0
-                add_number!(codes, called)
-            end
+        for called in uses.called_codes
+            add_number!(codes, called)
         end
         place = place + 1
     end
+    push!(known.lists, found.numbers)
+    set_value!(known.places, index, length(known.lists))
     return found.numbers
+end
+
+# What a code uses and the method that it is made from does not. This is the same for each definition that reaches the code.
+function list_code_uses!(known::KnownUses, code::Int)
+    known_place = find_value(known.code_places, code)
+    if known_place != 0
+        return known.codes[known_place]
+    end
+    method = find_code_method(known.bound, code)
+    method_codes = make_distinct_numbers()
+    method_uses = Int[]
+    if method != 0
+        method_uses = list_direct_uses!(method_codes, known.calls, method)
+    end
+    uses = CodeUses(Int[], Int[])
+    called_codes = make_distinct_numbers()
+    for used in list_called_things!(called_codes, known.calls, code)
+        if !has_number(method_uses, used)
+            push!(uses.things, used)
+        end
+    end
+    for called in called_codes.numbers
+        if find_value(method_codes.is_listed, called) == 0
+            push!(uses.called_codes, called)
+        end
+    end
+    push!(known.codes, uses)
+    set_value!(known.code_places, code, length(known.codes))
+    return uses
 end
 
 # The method that the compiler makes a code from, or 0 for the slot of a type.
@@ -122,10 +191,11 @@ function find_code_method(bound::BoundProgram, code::Int)
 end
 
 # These things, without what the codes of other methods call. Each such code goes to the end of `codes`.
-function list_direct_uses!(codes::DistinctNumbers, bound::BoundProgram, index::Int)
+function list_direct_uses!(codes::DistinctNumbers, calls::KnownCalls, index::Int)
+    bound = calls.bound
     called_things = Int[]
     if find_thing_code(bound, index) != 0
-        called_things = list_called_things!(codes, bound, find_thing_code(bound, index))
+        called_things = list_called_things!(codes, calls, find_thing_code(bound, index))
     end
     found = make_distinct_numbers()
     for used in load_thing!(bound, index).uses
@@ -168,7 +238,8 @@ end
 # `a != b` goes to a slot of the language that calls the method of `==`, and a call with a list goes to a slot that calls the methods for its values. A function of the language as a
 # value, as in `apply(length, x)`, can call each of its methods. A slot that is made from another method for the types of a call goes to the end of `codes`, and also the slot of
 # each type whose values a run can have in the place of an open type.
-function list_called_things!(codes::DistinctNumbers, bound::BoundProgram, slot::Int)
+function list_called_things!(codes::DistinctNumbers, calls::KnownCalls, slot::Int)
+    bound = calls.bound
     program = bound.program
     names = program.names
     things = make_distinct_numbers()
@@ -181,28 +252,15 @@ function list_called_things!(codes::DistinctNumbers, bound::BoundProgram, slot::
     end
     place = 1
     while place <= length(slots.numbers)
-        for called in list_reached_slots(bound, slots.numbers[place])
-            method = find_made_method(program, called)
-            function_name = get_language_value(names, called)
-            if function_name != 0
-                for index in load_members!(bound, get_thing!(bound, function_name))
-                    add_number!(things, index)
-                end
-            elseif is_type_slot(names, called)
-                add_number!(codes, called)
-            elseif has_slot_start(names, called, BELOW_SLOT_START)
-                add_types_below!(things, bound, get_inner_slot(names, called))
-            elseif method == slot || has_made_code(names, called) || has_slot_start(names, called, LANGUAGE_SLOT_START) || has_slot_start(names, called, SPREAD_SLOT_START)
-                add_number!(slots, called)
+        for part in list_called_parts!(calls, slots.numbers[place])
+            if part.is_followed || part.method == slot
+                add_number!(slots, part.slot)
             else
-                if method == 0
-                    method = called
-                elseif !has_slot_start(names, called, CONSTANT_SLOT_START)
-                    add_number!(codes, called)
+                if part.is_code
+                    add_number!(codes, part.slot)
                 end
-                index = find_slot_thing(bound, method)
-                if index != 0 && load_thing!(bound, index).kind == NODE_FUNCTION
-                    add_number!(things, index)
+                if part.thing != 0
+                    add_number!(things, part.thing)
                 end
             end
         end
@@ -211,8 +269,48 @@ function list_called_things!(codes::DistinctNumbers, bound::BoundProgram, slot::
     return things.numbers
 end
 
-# Add the types of the program below a type, which `subtypes(T)` gives to a run.
-function add_types_below!(found::DistinctNumbers, bound::BoundProgram, type::Int)
+function list_called_parts!(calls::KnownCalls, slot::Int)
+    known_place = find_value(calls.places, slot)
+    if known_place != 0
+        return calls.lists[known_place]
+    end
+    bound = calls.bound
+    program = bound.program
+    names = program.names
+    parts = CalledPart[]
+    for called in list_reached_slots(bound, slot)
+        function_name = get_language_value(names, called)
+        if function_name != 0
+            for index in load_members!(bound, get_thing!(bound, function_name))
+                push!(parts, CalledPart(called, 0, index, false, false))
+            end
+        elseif is_type_slot(names, called)
+            push!(parts, CalledPart(called, 0, 0, false, true))
+        elseif has_slot_start(names, called, BELOW_SLOT_START)
+            for index in list_types_below(bound, get_inner_slot(names, called))
+                push!(parts, CalledPart(called, 0, index, false, false))
+            end
+        else
+            method = find_made_method(program, called)
+            is_followed = has_made_code(names, called) || has_slot_start(names, called, LANGUAGE_SLOT_START) || has_slot_start(names, called, SPREAD_SLOT_START)
+            thing = 0
+            if !is_followed
+                index = method == 0 ? find_slot_thing(bound, called) : find_slot_thing(bound, method)
+                if index != 0 && load_thing!(bound, index).kind == NODE_FUNCTION
+                    thing = index
+                end
+            end
+            push!(parts, CalledPart(called, method, thing, is_followed, method != 0 && !has_slot_start(names, called, CONSTANT_SLOT_START)))
+        end
+    end
+    push!(calls.lists, parts)
+    set_value!(calls.places, slot, length(calls.lists))
+    return parts
+end
+
+# The types of the program below a type, which `subtypes(T)` gives to a run.
+function list_types_below(bound::BoundProgram, type::Int)
+    found = make_distinct_numbers()
     waiting = [type]
     place = 1
     while place <= length(waiting)
@@ -225,6 +323,7 @@ function add_types_below!(found::DistinctNumbers, bound::BoundProgram, type::Int
         end
         place = place + 1
     end
+    return found.numbers
 end
 
 # The slots that the function in a slot calls, those that its closures call, and the slot of each function that it has as a value. The slot of a type calls the code that a call of a
@@ -276,11 +375,11 @@ function has_same_definition(source_bound::BoundProgram, source::Int, bound::Bou
     return true
 end
 
-# The things that a definition of a program uses, by their numbers in the store. A thing that the text of the request defined has no number yet. Only the target
+# The numbers in the store of some things that a definition of a program uses. A thing that the text of the request defined has no number yet. Only the target
 # has it, so it is not in the list.
-function list_used_numbers(bound::BoundProgram, index::Int)
+function list_used_numbers(bound::BoundProgram, things::Vector{Int})
     numbers = Int[]
-    for used in list_used_things(bound, index)
+    for used in things
         number = get_stored_number!(bound, used)
         if number != 0
             push!(numbers, number)
@@ -291,18 +390,20 @@ end
 
 # Add what a merged definition of the target uses and the target does not have, and what both programs have in two versions. The definition can be one of the
 # source, one of the target, or a mix of both. Only for the one of the source does the source know which methods it calls.
-function add_needs!(missing_things::UsedThings, other_things::UsedThings, bound::BoundProgram, source_bound::BoundProgram, number::Int)
+function add_needs!(missing_things::UsedThings, other_things::UsedThings, merge::SmallMerge, target_uses::KnownUses, number::Int)
+    bound = target_uses.bound
+    source_bound = merge.source_bound
     source = find_stored_thing!(source_bound, number)
     target = find_stored_thing!(bound, number)
-    user_bound = bound
-    user = target
+    numbers = Int[]
     if has_same_definition(source_bound, source, bound, target)
-        user_bound = source_bound
-        user = source
+        numbers = list_used_numbers(source_bound, list_used_things!(merge.source_uses, source))
+    else
+        numbers = list_used_numbers(bound, list_used_things!(target_uses, target))
     end
     name = show_slot(bound, target)
-    add_missing_things!(missing_things, bound, source_bound, user_bound, user, name)
-    for used in list_used_numbers(user_bound, user)
+    add_missing_things!(missing_things, bound, source_bound, numbers, name)
+    for used in numbers
         from = find_stored_thing!(source_bound, used)
         into = find_same_thing!(source_bound, bound, used)
         if is_definition(source_bound, from) && is_live(load_thing!(bound, into)) && !has_same_definition(source_bound, from, bound, into)
@@ -311,9 +412,9 @@ function add_needs!(missing_things::UsedThings, other_things::UsedThings, bound:
     end
 end
 
-# Add what a definition of a program uses, when the source has it and the target does not.
-function add_missing_things!(missing_things::UsedThings, bound::BoundProgram, source_bound::BoundProgram, user_bound::BoundProgram, user::Int, name::String)
-    for used in list_used_numbers(user_bound, user)
+# Add those of the things that a definition uses that the source has and the target does not.
+function add_missing_things!(missing_things::UsedThings, bound::BoundProgram, source_bound::BoundProgram, numbers::Vector{Int}, name::String)
+    for used in numbers
         from = find_stored_thing!(source_bound, used)
         into = find_same_thing!(source_bound, bound, used)
         if is_live(load_thing!(source_bound, from)) && is_missing(source_bound, from, bound, into)
@@ -435,7 +536,7 @@ function add_reached_definitions!(missing_things::UsedThings, merge::SmallMerge,
     if length(reached.things) == 0
         return
     end
-    needed = list_needed_things(bound, source_bound, missing_things.things)
+    needed = list_needed_things(merge, bound, missing_things.things)
     for place in 1:length(reached.things)
         index = reached.things[place]
         if !has_number(needed, index) && is_missing(source_bound, index, bound, find_same_thing!(source_bound, bound, get_stored_number!(source_bound, index)))
@@ -458,7 +559,8 @@ end
 
 # The definitions of the source that must come so that some things of it are not missing: these things, what they use and the target does not have, and so
 # on. A function that is a value needs each of its methods. A field does not come, because its struct is in both programs.
-function list_needed_things(bound::BoundProgram, source_bound::BoundProgram, missing_things::Vector{Int})
+function list_needed_things(merge::SmallMerge, bound::BoundProgram, missing_things::Vector{Int})
+    source_bound = merge.source_bound
     found = make_distinct_numbers()
     for index in missing_things
         add_needed_thing!(found, source_bound, index)
@@ -466,7 +568,7 @@ function list_needed_things(bound::BoundProgram, source_bound::BoundProgram, mis
     place = 1
     while place <= length(found.numbers)
         index = found.numbers[place]
-        for used in list_used_things(source_bound, index)
+        for used in list_used_things!(merge.source_uses, index)
             if is_live(load_thing!(source_bound, used)) && !is_live(load_thing!(bound, find_same_thing!(source_bound, bound, get_stored_number!(source_bound, used))))
                 add_needed_thing!(found, source_bound, used)
             end
@@ -581,7 +683,7 @@ end
 
 # The tests of a list that reach one of the merged definitions, by a call or through the definitions between them. The search goes from the merged definitions
 # to their users, and it ends when it found each test.
-function find_reaching_tests(source_bound::BoundProgram, tests::Vector{Int}, merged::Vector{Int})
+function find_reaching_tests(source_uses::KnownUses, tests::Vector{Int}, merged::Vector{Int})
     is_test = make_number_map()
     for test in tests
         set_value!(is_test, test, 1)
@@ -597,7 +699,7 @@ function find_reaching_tests(source_bound::BoundProgram, tests::Vector{Int}, mer
         if find_value(is_test, index) != 0
             push!(found, index)
         end
-        add_users!(reached, source_bound, index)
+        add_users!(reached, source_uses, index)
         place = place + 1
     end
     return found
@@ -605,7 +707,8 @@ end
 
 # Add the definitions that use a definition. The text of a user has the name of the thing or of its function, and what the user calls says if it uses this
 # method. The user of a field also names the struct, or it uses a definition that does. The users of the call of a macro are those of what it defines.
-function add_users!(reached::DistinctNumbers, bound::BoundProgram, index::Int)
+function add_users!(reached::DistinctNumbers, known::KnownUses, index::Int)
+    bound = known.bound
     thing = load_thing!(bound, index)
     users = copy(load_users!(bound, index))
     if thing.kind == NODE_FUNCTION && is_language_thing(load_thing!(bound, thing.owner))
@@ -616,12 +719,12 @@ function add_users!(reached::DistinctNumbers, bound::BoundProgram, index::Int)
         end
     end
     for user in users
-        if find_value(reached.is_listed, user) == 0 && has_number(list_used_things(bound, user), index)
+        if find_value(reached.is_listed, user) == 0 && has_number(list_used_things!(known, user), index)
             add_number!(reached, user)
         end
     end
     for defined in list_defined_things(bound, index)
-        add_users!(reached, bound, defined)
+        add_users!(reached, known, defined)
     end
 end
 
@@ -675,21 +778,22 @@ function make_merge_report(merge::SmallMerge, bound::BoundProgram, given::Vector
     missing_things = make_used_things()
     other_things = make_used_things()
     merged_sources = Int[]
+    target_uses = make_known_uses(bound)
     for number in merged
-        add_needs!(missing_things, other_things, bound, source_bound, number)
+        add_needs!(missing_things, other_things, merge, target_uses, number)
         push!(merged_sources, find_stored_thing!(source_bound, number))
     end
     add_reached_definitions!(missing_things, merge, bound, list_reached_after_merge(merge, bound))
     open_edits = find_open_edits(merge, bound)
     push!(lists, list_shown_uses("missing", source_bound, missing_things, room))
     push!(lists, list_shown_uses("differ", source_bound, other_things, room))
-    push!(lists, list_shown_names("source_tests", source_bound, find_reaching_tests(source_bound, open_edits.tests, merged_sources), room))
+    push!(lists, list_shown_names("source_tests", source_bound, find_reaching_tests(merge.source_uses, open_edits.tests, merged_sources), room))
     if merge.is_known
         push!(lists, list_shown_names("new_methods", source_bound, open_edits.new_methods, room))
         push!(lists, list_shown_names("deleted", bound, open_edits.deleted, room))
     end
     numbers = make_json_writer()
-    write_number_field!(numbers, "with_used", count_definitions(source_bound, list_needed_things(bound, source_bound, missing_things.things)))
+    write_number_field!(numbers, "with_used", count_definitions(source_bound, list_needed_things(merge, bound, missing_things.things)))
     write_number_field!(numbers, "still_open", open_edits.count)
     return ChangeReport(lists, numbers)
 end

@@ -353,6 +353,22 @@ function copy_marks(program::Program)
     return marks
 end
 
+# The places of the marks in a list that `copy_marks` gave. About 260 of 6,700 functions have a mark, so C looks for the next one, many bytes in a step. A mark is always 1.
+function list_marked_places(marks::Vector{UInt8})
+    places = Int[]
+    start = get_address(marks)
+    place = start
+    while place < start + length(marks)
+        found = ccall((:memchr, LIBC), Int, (Int, Int32, Int), place, Int32(1), start + length(marks) - place)
+        if found == 0
+            return places
+        end
+        push!(places, found - start + 1)
+        place = found + 1
+    end
+    return places
+end
+
 function restore_marks!(program::Program, marks::Vector{UInt8})
     link = program.store
     if link.store.marks != 0

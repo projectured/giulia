@@ -4,8 +4,8 @@
 using Random: MersenneTwister
 load_helpers("LanguageComparison", "LibraryCalls")
 
-const DICTIONARY_TYPE_GROUPS = ["pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl"]
-const DICTIONARY_TYPE_LIBRARY = string(join(map(read_library_group, DICTIONARY_TYPE_GROUPS), "\n"), "\n", TEXT_FUNCTIONS)
+# A dictionary from entries of different types comes from a rule of the library, which needs these three groups.
+const DICTIONARY_TYPE_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl") * TEXT_FUNCTIONS
 
 const PAIR_TYPES = """
     abstract type Shape end
@@ -95,15 +95,13 @@ const SPECIAL_CALLS = ["Dict(:width => 1, :title => text)" => ":width, :title", 
                        "Dict((1 => 2, 3 => 4)...)" => "1, 3", "Dict(1 => 2, (3 => text, 4 => 5)...)" => "1, 3, 4",
                        "Dict(Any[[1, 2], (3, text), 4 => 5])" => "1, 3, 4", "Dict(((1, 2), (3, text)))" => "1, 3"]
 
-@testset "a dictionary from special pairs is the one of stock Julia" begin
-    functions = ["function run_$index(text::String)\n    return describe($call, Any[$keys])\nend\n" for (index, (call, keys)) in enumerate(SPECIAL_CALLS)]
-    @test find_dictionary_differences(functions) == []
-end
+const WRONG_ENTRIES = ["Dict(Any[1, 2])", "Dict(Any[(1, 2, 3)])", "Dict(Any[(1,)])", "Dict((1 => 2, 3))", "Dict((1, 2))", "Dict(Any[1 => 2, [3]])"]
 
-@testset "an entry that is no pair is the error of stock Julia" begin
-    calls = ["Dict(Any[1, 2])", "Dict(Any[(1, 2, 3)])", "Dict(Any[(1,)])", "Dict((1 => 2, 3))", "Dict((1, 2))", "Dict(Any[1 => 2, [3]])"]
-    functions = ["function run_$index(text::String)\n    try\n        return string($call)\n    catch exception\n        return sprint(showerror, exception)\n    end\nend\n" for (index, call) in enumerate(calls)]
-    @test find_dictionary_differences(functions) == []
+# One program has the calls of both lists, because each program needs the library again.
+@testset "a dictionary from special pairs, and the error for an entry that is no pair, are those of stock Julia" begin
+    bodies = [["return describe($call, Any[$keys])" for (call, keys) in SPECIAL_CALLS];
+              ["try\n        return string($call)\n    catch exception\n        return sprint(showerror, exception)\n    end" for call in WRONG_ENTRIES]]
+    @test find_dictionary_differences(["function run_$index(text::String)\n    $body\nend\n" for (index, body) in enumerate(bodies)]) == []
 end
 
 @testset "the compiler knows the type of a dictionary from pairs of one type" begin

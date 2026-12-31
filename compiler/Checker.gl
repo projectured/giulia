@@ -327,7 +327,7 @@ function compute_function(program::Program, slot::Int)
         text = ask(program, ASK_FUNCTION, get_body_slot(program.names, slot, list_keywords(ask_tree(program, slot))))
         if program.worker.needed != 0 && length(program.worker.circle) == 0
             return ""
-        elseif program.worker.needed == 0 && text != "" && !is_function_valid(read_function_answer(program, text))
+        elseif program.worker.needed == 0 && text != "" && !is_valid_answer(text)
             return text
         end
         return body
@@ -589,9 +589,17 @@ function read_function_warnings(text::String)
     if text == ""
         return FunctionWarnings(false, Int[], String[])
     end
+    warnings = FunctionWarnings(is_valid_answer(text), Int[], String[])
+    reader = make_field_use_reader(text)
+    skip_fields!(reader, 2)                  # the uses of fields
+    read_errors!(reader, warnings.nodes, warnings.messages)
+    return warnings
+end
+
+# A reader of the answer about a function at the uses of fields without a number, which stand behind the code.
+function make_field_use_reader(text::String)
     reader = TextReader(text, 1)
-    first = skip_field!(reader)              # the result type
-    warnings = FunctionWarnings(first < reader.place, Int[], String[])
+    skip_field!(reader)                      # the result type
     skip_fields!(reader, 2)                  # the errors
     skip_field!(reader)                      # the obstacle
     skip_fields!(reader, 1)                  # the called slots
@@ -601,9 +609,21 @@ function read_function_warnings(text::String)
     skip_field!(reader)
     skip_fields!(reader, 1)                  # the callers
     skip_fields!(reader, 1)                  # the helpers
-    skip_fields!(reader, 2)                  # the uses of fields
-    read_errors!(reader, warnings.nodes, warnings.messages)
-    return warnings
+    return reader
+end
+
+# Whether the answer about a function has a use of a field without a number.
+function has_field_uses(text::String)
+    return text != "" && read_number_field!(make_field_use_reader(text)) > 0
+end
+
+# Whether the function of an answer is valid: the first field of the answer, the result type, is not empty. An empty answer, as of a slot without a tree, has no valid function.
+function is_valid_answer(text::String)
+    if text == ""
+        return false
+    end
+    reader = TextReader(text, 1)
+    return skip_field!(reader) < reader.place
 end
 
 # Move the reader after a list: a field with the count of its entries, and `size` fields for each entry.
@@ -649,6 +669,30 @@ function read_function_answer(program::Program, text::String)
         push!(answer.closures, read_field!(reader))
     end
     return answer
+end
+
+# What an answer about a function says before the code of the function.
+struct FunctionCalls
+    result_type::Int
+    error_messages::Vector{String}
+    obstacle::Int
+    called_slots::Vector{Int}
+    value_slots::Vector{Int}
+end
+
+# Read what stands before the code. The code can be long, and a walk from function to function needs only the calls and the errors.
+function read_function_calls(program::Program, text::String)
+    if text == ""
+        return FunctionCalls(0, String[], 0, Int[], Int[])
+    end
+    reader = TextReader(text, 1)
+    result_type = read_name_field!(reader, program)
+    messages = String[]
+    read_errors!(reader, Int[], messages)
+    calls = FunctionCalls(result_type, messages, read_name_field!(reader, program), Int[], Int[])
+    read_name_fields!(reader, program, calls.called_slots)
+    read_name_fields!(reader, program, calls.value_slots)
+    return calls
 end
 
 # A reader of the answer about a function at the slots that the function calls. What stands before them is skipped, and their readers leave out the
@@ -986,12 +1030,15 @@ function check_default_methods!(checker::FunctionChecker, tree::Node)
             plain = get_slot!(names, name, copy_first_types(types, count))
             made = make_selection_slot(names, DEFAULT_SLOT_START, plain)
             found = 0
+            others = Int[]
             for method in list_call_methods(program, name, count)
                 if method == plain || method == made
                     found = found + 1
+                elseif !has_slot_start(names, method, REST_SLOT_START) && !has_slot_start(names, method, NEW_SLOT_START) && !has_slot_start(names, method, LANGUAGE_SLOT_START)
+                    push!(others, method)
                 end
             end
-            if found > 1
+            if found > 1 || find_equal_method(program, made, others) != 0
                 add_check_error!(checker, argument.children[2], combine_texts(["the default value makes a second method ", get_text(names, plain)]))
             end
         end
@@ -1290,13 +1337,7 @@ function find_selecting_type!(checker::FunctionChecker, name::Int, type::Int, ar
     if !has_selecting_member(names, type) || describe_unchecked_argument(names, name, type) != ""
         return find_type!(checker, type, argument)
     end
-    for member in get_member_types(names, type)
-        part = member
-        if is_type_of_type(names, member)
-            part = get_part_type(names, get_type_of_value(names, member))
-        elseif is_val_in_braces(names, member)
-            part = NAME_VAL
-        end
+    for part in list_checked_parts(names, type)
         if find_type!(checker, part, argument) == 0
             return 0
         end
@@ -2007,12 +2048,55 @@ function check_loop_body!(checker::FunctionChecker, loop::Node, type::Int)
             # The variable after the one of the loop counts the passes.
             add_variable!(checker, 0, NAME_INT)
         end
-        if loop.name == 0
+        if loop.name == 0 && !is_never_made(checker.program.names, type)
             add_loop_parts!(checker, loop, type)
+        elseif loop.name == 0
+            for part in list_part_names(checker.program.names, loop.children[3])
+                add_variable!(checker, part, 0)
+            end
         end
     end
-    check_statements!(checker, loop.children[2])
+    if is_never_made(checker.program.names, type)
+        skip_code!(checker, loop.children[2])
+    else
+        check_statements!(checker, loop.children[2])
+    end
     leave_scope!(checker, variable_count)
+end
+
+# Whether no element of a loop can exist: it has the type `Union{}`, or it is the tuple of an `enumerate` or of a `zip` with such a part. A pass of the loop ends when it reads the element.
+function is_never_made(names::TextTable, type::Int)
+    if type == 0 || type == NEVER || is_empty_union(names, type)
+        return type > 0
+    elseif is_tuple_type(names, type)
+        for part in get_part_types(names, type)
+            if is_empty_union(names, part)
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# Whether the `for` goes through elements that can not exist.
+function goes_through_no_element(checker::FunctionChecker, loop::Node)
+    return loop.target != 0 && is_never_made(checker.program.names, checker.variable_types[loop.target])
+end
+
+# Whether a loop of a list from a rule goes through elements that can not exist. The list then has no element, and Julia gives it the type of `Union{}[]`.
+function has_no_pass(checker::FunctionChecker, loop::Node)
+    node = loop
+    while node.kind == NODE_FOR || node.kind == NODE_IF
+        if node.kind == NODE_FOR && goes_through_no_element(checker, node)
+            return true
+        end
+        statements = node.children[2].children
+        if length(statements) == 0
+            return false
+        end
+        node = statements[length(statements)]
+    end
+    return false
 end
 
 # Check a block of a `try`. Return whether a path reaches its end.
@@ -2644,7 +2728,7 @@ function cut_statement!(checker::FunctionChecker, node::Node, kept::Vector{Node}
     elseif node.kind == NODE_FOR
         push!(kept, node)
         node.children[1] = cut_value!(checker, node.children[1])
-        if has_iteration(node) && !has_passes(node)
+        if has_iteration(node) && !has_passes(node) || goes_through_no_element(checker, node)
             node.children[2].children = Node[]
         end
         cut_block!(checker, node.children[2])
@@ -3489,6 +3573,10 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         # The reader marks each read that a path can reach without a value, and only such a read has a test in the code.
         add_sure_error!(checker, node, combine_texts(["a path reads ", get_text(program.names, node.name), " before it has a value"]))
         return 0
+    elseif node.target != 0 && !is_late_read(node) && has_number(checker.waiting_variables, node.target)
+        # The reader marks each read that a path can reach without a value, and only such a read has a test in the code.
+        add_sure_error!(checker, node, combine_texts(["a path reads ", get_text(program.names, node.name), " before it has a value"]))
+        return 0
     elseif node.target != 0
         return get_variable_type!(checker, node.target)
     elseif node.name == NAME_NOTHING
@@ -3874,13 +3962,16 @@ function find_list_rule_type!(checker::FunctionChecker, node::Node)
         # Each pass stops. Without a pass, the list is a `Union{}[]` in Julia, which the language does not have, so this value never comes (`write_list_rule!`).
         checker.variable_types[variable] = get_vector_type(names, NAME_ANY)
         return NEVER
+    elseif is_unseen && has_no_pass(checker, loop)
+        element = make_union_type(names, Int[])
     elseif is_unseen && length(checker.error_nodes) == count && checker.obstacle == 0 && !checker.has_unknown_types && length(checker.never_calls) == never_count
         add_check_error!(checker, node, "no pass of this list gives an element; write the type of the elements before the `[`, as in `Int[x + 1 for x in items]`")
-    elseif found != 0 && !is_function_type(names, found) && !is_exact_type(program, found)
+    elseif found != 0 && !is_function_type(names, found) && !is_exact_type(program, found) && !is_empty_union(names, found)
         # The passes put the elements into an `Any[]`, and behind them the run process makes the list with the nearest type of the elements.
         checker.variable_types[variable] = get_vector_type(names, NAME_ANY)
         return find_run_array_type(program, find_joined_limit(program, found))
     else
+        # A loop over items of the type `Union{}` has no pass, so its list is a `Union{}[]`, as in Julia.
         element = found
     end
     if element == 0
@@ -5313,7 +5404,7 @@ function find_select_obstacle(program::Program, call::Int, select::Int)::Int
             text = ask(program, ASK_BODY, definition)
             if program.worker.needed != 0
                 return select
-            elseif text != "" && !is_function_valid(read_function_answer(program, text))
+            elseif text != "" && !is_valid_answer(text)
                 return definition
             end
         end
@@ -6761,11 +6852,13 @@ end
 function find_struct_type!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
     program = checker.program
     type = find_type!(checker, name, node)
-    layout = get_layout!(checker, name)
     if type == 0 && has_braces(program.names, name)
-        # The definition has the error, or the types in the braces do not fit it, so the layout has no fields.
+        # The definition has the error, or the types in the braces do not fit it, so the layout has no fields. A type in the braces can also not exist: an edit took its struct
+        # away, and the check is that of an exact code from before the edit. Then the program has no layout for it.
         return 0
-    elseif length(node.children) > length(layout.field_names) || length(node.children) < length(layout.field_names) && !is_name_of_new(program.names, node.name)
+    end
+    layout = get_layout!(checker, name)
+    if length(node.children) > length(layout.field_names) || length(node.children) < length(layout.field_names) && !is_name_of_new(program.names, node.name)
         add_sure_error!(checker, node, combine_texts([get_text(program.names, name), " has ", make_number_text(length(layout.field_names)),
             " fields, it gets ", make_number_text(length(node.children)), " values"]))
         return 0

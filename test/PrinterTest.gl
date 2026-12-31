@@ -447,6 +447,11 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("vcat(a, b)", "vcat(a, b)"),
         PrintedText("typed_vcat(Int, a, b)", "typed_vcat(Int, a, b)"),
         PrintedText("[a; b][1]", "[a; b][1]"),
+        PrintedText("-((a, b)[1;])", "-((a, b)[1;])"),
+        PrintedText("!((a, b)[1; 2].c)", "!((a, b)[1; 2].c)"),
+        PrintedText("1:(==(a)[1;])", "1:(==(a)[1;])"),
+        PrintedText("2(e1[1;])", "2(e1[1;])"),
+        PrintedText("2(b[1;])", "2b[1;]"),
         PrintedText("f([a; b]; c = [b; a])", "f([a; b]; c = [b; a])"),
         PrintedText("f.( a,b )", "f.(a, b)"),
         PrintedText("f.(a, k = b)", "f.(a; k = b)"),
@@ -616,6 +621,23 @@ end
 function test_printer_moves_a_comment_behind_end_into_the_block()
     return print_text("function f(a::Int)\n if a == 1 # one\n else return 2 # two\n end # three\n return 0\nend") ==
            "function f(a::Int)\n    if a == 1                                # one\n    else\n        return 2                             # two\n        # three\n    end\n    return 0\nend\n"
+end
+
+# A macro call as a definition loses its parentheses, and no comment before the `)` goes to the next definition.
+function test_printer_keeps_a_comment_before_the_end_of_a_macro_call_in_parentheses()
+    made = make_lines(["# one",
+                       "# two",
+                       "@n b                                         # three",
+                       "",
+                       "# four",
+                       "@n begin",
+                       "    c                                        # five",
+                       "end",
+                       "",
+                       "# six",
+                       "const A = 1"])
+    return print_text("# one\n(@n(b) # three\n# two\n)\n\n(@n begin\n c # five\nend\n# four\n)\n\n# six\nconst A = 1") == made && print_text(made) == made &&
+           print_text("(@n(b)\n# two\n)") == "# two\n@n b\n"
 end
 
 # A function in a value has its lines when a comment stands behind its head, and else it is `s() = 5`. The statement `h() = 1` has the comment behind its line.
@@ -1317,6 +1339,19 @@ end
 # Julia reads `-(a, b)` as `a - b`.
 function test_printer_writes_a_tuple_behind_a_sign_in_parentheses()
     return print_text("function f(a, b)\nx = -((a, b)); y = -(a, b); return -((a, b)[1])\nend") == "function f(a, b)\n    x = -((a, b))\n    y = a - b\n    return -((a, b)[1])\nend\n"
+end
+
+# In code for a macro, a value can be a statement. Without the parentheses, the block ends at its `end`, and the `:` starts another statement.
+function test_printer_writes_a_block_at_the_start_of_a_range_in_parentheses()
+    for block in ["if a\n        b\n    end", "try\n        g(a)\n    catch\n        1\n    end", "let c = 1\n        c\n    end"]
+        for rest in [":2", ":(a + 1)", ":b:3"]
+            text = combine_texts(["@log begin\n    (", block, ")", rest, "\n    a\nend\n"])
+            if print_text(text) != text
+                return false
+            end
+        end
+    end
+    return true
 end
 
 # A mark before the only statement behind an `else` has no place before an `elseif`.

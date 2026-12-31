@@ -6,7 +6,7 @@ load_helpers("PreparedRunCode")
 "Texts that throw an exception, and what the program says about it."
 const WRONG_TEXTS = ["foo + 1" => "! UndefVarError UndefVarError: `foo` not defined", "foo(count)" => "! UndefVarError UndefVarError: `foo` not defined",
     "count + \"a\"" => "! CodeException CodeException(1, \"`+` needs two numbers, it gets Int and String\")", "count(4)" => "! CodeException CodeException(1, \"a call needs a function, count gives Int\")", "length(4)" => "! CodeException CodeException(1, \"a call needs a function, length gives Int\")",
-    "((x; count = count) -> x + count)(1)" => "! CodeException CodeException(1, \"`count`: the default value of the argument count names count, which is no argument before it",
+    "((x; count = count) -> x + count)(1)" => "! CodeException CodeException(1, \"`count`: the default value of the keyword count names count, which is no argument before it",
     "((; length = 2) -> length)()" => "! CodeException CodeException(1, \"`length` is a given value, a name of the language and the keyword of a closure; give the keyword or the value another name\")",
     "1 + println(count)" => "! CodeException CodeException(1, \"`println(count)`: this call gives no value\")", "error(\"no\")" => "! ErrorException no", "!flag || error(\"no\")" => "! ErrorException no", "x::Int = 3" => "! CodeException CodeException(1, \"a variable of the instance has the type of its last value, so write no type here\")", "mixed[9]" => "! BoundsError ", "throw_text()" => "! ErrorException own",
     "call_deep(1000000)" => "! StackOverflowError StackOverflowError:",

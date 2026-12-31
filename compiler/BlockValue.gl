@@ -161,6 +161,16 @@ function keep_new_value!(steps::Vector{Node}, names::TextTable, variable::Node)
     return make_place_node(variable, NODE_ASSIGNMENT, 0, children)
 end
 
+# Add the statement that gives the value of a new variable to a hidden one, and return the new variable with the hidden one as its value.
+function keep_new_value!(steps::Vector{Node}, names::TextTable, variable::Node)
+    value = variable.children[2]
+    hidden = get_number!(names, combine_texts([HIDDEN_NAME_START, "of node ", make_number_text(variable.number)]))
+    push!(steps, make_place_node(variable, NODE_ASSIGNMENT, 0, [make_place_node(variable, NODE_NAME, hidden, Node[]), value]))
+    children = copy(variable.children)
+    children[2] = make_place_node(value, NODE_NAME, hidden, Node[])
+    return make_place_node(variable, NODE_ASSIGNMENT, 0, children)
+end
+
 # -------------------------------------------------------------------------------------------------------------------- a tuple in a tuple of places
 
 # A tuple in the names of a loop, of an assignment or of an argument of a closure. Its part gets a hidden name, and a statement of its own takes the part apart:
@@ -624,5 +634,16 @@ function write_steps!(writer::LlvmWriter, node::Node)::String
         end
     end
     writer.node = node.number
-    return write_value!(writer, node.children[length(node.children)])
+    value = node.children[length(node.children)]
+    if node.name == NAME_NOTHING && can_miss_value(writer.checker.program, value)
+        return write_value_or_nothing!(writer, value)
+    end
+    return write_value!(writer, value)
+end
+
+# The value of a call at the end of a path, or `nothing` when the function that the run found gives no value.
+function write_value_or_nothing!(writer::LlvmWriter, call::Node)::String
+    value = write_passed_value!(writer, call)
+    is_missing = add_value!(writer, ["icmp eq ptr ", value, ", null"])
+    return add_value!(writer, ["select i1 ", is_missing, ", ptr ", write_converted!(writer, "", NAME_NOTHING_TYPE, NAME_ANY), ", ptr ", value])
 end

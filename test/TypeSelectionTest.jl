@@ -335,12 +335,16 @@ end
     @test counts["a call"] - counts["no winner"] > 300
 end
 
-@testset "`Type{…}` is refused in the limit of a type parameter and behind the `=` of a `const`" begin
+@testset "`Type{…}` is refused in the limit of a type parameter, also behind a name for it" begin
     message = "the type Type{Label}" * Compiler.NOT_CHECKED_YET
-    # A selection reads the signature of a method only when its slot names `Type`, so no other name of such a type can hide in a slot.
-    for text in ("const LabelType = Type{Label}\nfunction take(::LabelType)\n    return 1\nend\n", "function take(value::S) where {S<:Type{Label}}\n    return 1\nend\n")
-        @test message in last.(find_errors(ask_about("struct Label\n    size::Int\nend\n" * text)))
+    label = "struct Label\n    size::Int\nend\nconst LabelType = Type{Label}\n"
+    for limit in ("Type{Label}", "LabelType")
+        @test last.(find_errors(ask_about(label * "function take(value::S) where {S<:$limit}\n    return 1\nend\n"))) == [message]
     end
+    methods = "function take(kind::LabelType)\n    return \"the type\"\nend\nfunction hide(value)::Any\n    return value\nend\nfunction pass(value)\n    return take(value)\nend\n"
+    calls = ["$name($value)" for name in ("take", "pass") for value in ("Label", "Int", "Label(1)", "hide(Label)", "hide(Int)", "hide(Label(1))")]
+    @test find_call_differences(label * methods * "function take(kind)\n    return \"another value\"\nend\n", calls) == []
+    @test find_call_differences(label * methods, filter(call -> contains(call, "hide(") || contains(call, "(Label)"), calls)) == []
 end
 
 # The run process reads a type in a value of an open type as the word of a type, and not as the number of a tuple type.

@@ -1,0 +1,7 @@
+# group zero.gl
+# Does nothing and succeeds. `sh example/build.sh <store> example/zero.gl zero` makes an executable of it.
+
+# The executable runs this function, and its result is the exit status.
+function main()::Int
+    return 0
+end

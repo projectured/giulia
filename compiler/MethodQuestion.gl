@@ -200,7 +200,8 @@ function note_asked_function!(checker::FunctionChecker, called::Node)
         end
         return
     elseif is_function_type(names, called.type) || is_exact_type(program, called.type) && !is_type_of_types(called.type)
-        if length(list_value_calls(program, called.type)) > 0
+        # A closure always has a call. The answer about the calls of a closure of this method needs the code of this method, so the code can not ask for it.
+        if is_closure_type(names, called.type) || length(list_value_calls(program, called.type)) > 0
             add_slot!(checker, get_question_block(names, called.type))
         end
         return

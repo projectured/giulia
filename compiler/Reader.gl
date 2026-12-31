@@ -900,6 +900,8 @@ function is_type_argument(argument::Node)
            length(argument.children[1].children) == 1
 end
 
+const NOT_OWN_CALLED_TYPE = "a method of the call of a value needs a struct or an abstract type of the program as the type of the value"
+
 # A method of the call of a value belongs to one struct or to one abstract type of the program. So no edit changes what a call of another value means, and
 # a closure and a function with a name keep the meaning of their call. Julia takes no union and no type parameter there.
 function check_value_method!(reading::Reading, node::Node)
@@ -910,7 +912,7 @@ function check_value_method!(reading::Reading, node::Node)
     end
     if type.kind != NODE_NAME && type.kind != NODE_PARAMETERS || type.name == NAME_UNION || !is_written_own_type(reading.names, type, Node[], Int[]) ||
        has_named_node(get_type_parameters(node), type.name)
-        add_error!(reading, node.line, "a method of the call of a value needs a struct or an abstract type of the program as the type of the value")
+        add_error!(reading, node.line, NOT_OWN_CALLED_TYPE)
     end
 end
 

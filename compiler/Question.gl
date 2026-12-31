@@ -20,7 +20,7 @@ const ASK_COPY = 13                          # the answer about a small function
 const ASK_CODE = 14                          # the whole text for LLVM of the function in a slot, with the functions that it copies
 const ASK_CALLER = 15                        # the text for LLVM of the code that calls a function of a signature from outside
 const ASK_TRACED_CODE = 16                   # as `ASK_CODE`, for a traced run; it copies no function
-const ASK_NAME_ROLE = 17                     # what the name of a thing says to an answer: "", `ROLE_TEST` or `ROLE_OTHER`
+const ASK_NAME_ROLE = 17                     # what the name of a thing says to an answer: "", `ROLE_TEST`, `ROLE_FEWER` or `ROLE_OTHER`
 const ASK_REQUEST = 18                       # the answer about the code of a request, whose text `make_request_text` gives
 const ASK_SELECTION = 19                     # the methods that fit the slot of a call best, one in each line: one wins, and none says that no method fits;
                                              # for a call with open values, the first list of types without a winner, or why the run can not select
@@ -70,6 +70,7 @@ const ASK_LINE_CALLS = 55                    # the calls that the lines `precomp
 const ASK_ARENA_USES = 56                    # an input: under `NAME_MODULE` the slots whose definition calls `run_in_arena`, one in each line, and under
                                              # `NAME_RUN_IN_ARENA` whether there is one: "1", or "" for no
 const KIND_COUNT = 56
+const KEPT_SETS = 8                          # the memory keeps so many sets of functions for each kind of question
 const KIND_ROOM = 64                         # a kind beside a number fits into one number: the number times this, and the kind
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
@@ -164,7 +165,7 @@ mutable struct Program
     computed::Vector{Int}                    # the questions that were computed since the caller emptied this list
     answered::Vector{Int}                    # the questions that got another record or another input since the caller emptied this list
     part_names::Vector{Int}                  # the names of these functions; empty when no function writes a mark
-    known_marks::Vector{String}              # for each kind of question, the marks of its last computation, or an empty text
+    known_marks::Vector{String}              # for each kind of question, the marks of the last `KEPT_SETS` different sets of its computations, the newest first, or empty texts
     known_parts::Vector{Int}                 # the name of the set of functions that each of these marks says
     type_names_text::String                  # the last list of the names for types that `ask_type_names` read, and the numbers of its names
     type_names::Vector{Int}
@@ -178,7 +179,7 @@ end
 function make_program()
     known_marks = String[]
     known_parts = Int[]
-    for kind in 1:KIND_COUNT
+    for place in 1:(KIND_COUNT * KEPT_SETS)
         push!(known_marks, "")
         push!(known_parts, 0)
     end
@@ -1157,19 +1158,22 @@ function ask_shown_name(program::Program, name::Int)
     return ask(program, ASK_NAME, name)
 end
 
-# What an answer needs from a name: whether the program has the thing, and whether the name is that of a test. Most new names change
-# none of the two, so the answers that read only this stay.
+# What an answer needs from a name: whether the program has the thing, whether the name is that of a test, and whether it is that of a type for which
+# Julia has more constructors (`FEWER_NAMES`). Most new names change none of the three, so the answers that read only this stay.
 const ROLE_TEST = "test"
+const ROLE_FEWER = "fewer"
 const ROLE_OTHER = "other"
 
 function compute_name_role(program::Program, name::Int)
     requires(name >= 1 && name <= length(program.names.texts))
-    provides(result -> result == "" || result == ROLE_TEST || result == ROLE_OTHER)
+    provides(result -> result == "" || result == ROLE_TEST || result == ROLE_FEWER || result == ROLE_OTHER)
     shown_name = ask_shown_name(program, name)
     if shown_name == ""
         return ""
     elseif starts_with(shown_name, "test_")
         return ROLE_TEST
+    elseif find_part(FEWER_NAMES, combine_texts([" ", shown_name, " "]), 1) != 0
+        return ROLE_FEWER
     end
     return ROLE_OTHER
 end
@@ -1390,27 +1394,38 @@ function answer_waiting!(program::Program, layer::Int, later::Vector{Int})
 end
 
 # The name of the set of the functions of the compiler that have a mark: the numbers of their names. The computations of one kind of question often
-# run the same functions, so the marks of the last one can give the name.
+# run the same functions, so the marks of the last ones can give the name: with 8 sets, 70 % of the computations find theirs, and with one set 34 %.
 function find_marked_parts!(program::Program, kind::Int)
     requires(length(program.worker.part_marks) <= length(program.part_names))
     requires(kind >= 1 && kind <= KIND_COUNT)
     provides(result -> result >= 1 && result <= length(program.names.texts))
     marks = copy_marks(program)
     text = make_text(marks)
-    if program.known_marks[kind] == text
-        return program.known_parts[kind]
-    end
-    bytes = UInt8[]
-    for index in 1:length(marks)
-        if Int(marks[index]) != 0
-            append_number!(bytes, program.part_names[index])
-            append_byte!(bytes, 10)
+    first = (kind - 1) * KEPT_SETS + 1
+    for place in first:(first + KEPT_SETS - 1)
+        if program.known_marks[place] == text
+            name = program.known_parts[place]
+            put_known_marks!(program, first, place, text, name)
+            return name
         end
     end
-    name = get_number!(program.names, make_text(bytes))
-    program.known_marks[kind] = text
-    program.known_parts[kind] = name
+    places = list_marked_places(marks)
+    for index in 1:length(places)
+        places[index] = program.part_names[places[index]]
+    end
+    name = get_number!(program.names, make_number_lines(places))
+    put_known_marks!(program, first, first + KEPT_SETS - 1, text, name)
     return name
+end
+
+# Put a set to the first place of its kind. Each set before `place` moves back by one, and the one at `place` goes away.
+function put_known_marks!(program::Program, first::Int, place::Int, marks::String, name::Int)
+    for index in 0:(place - first - 1)
+        program.known_marks[place - index] = program.known_marks[place - index - 1]
+        program.known_parts[place - index] = program.known_parts[place - index - 1]
+    end
+    program.known_marks[first] = marks
+    program.known_parts[first] = name
 end
 
 function compute_text(program::Program, kind::Int, name::Int)::String
@@ -1495,8 +1510,9 @@ end
 # its meaning stands there.
 function compute_tree(program::Program, slot::Int)
     bytes = UInt8[]
-    if is_exact_slot(program.names, slot) && has_refused_type(program.names, slot)
-        return ""                            # a call of it stops, so it has no code, which can name a slot with more types inside each other
+    if is_exact_slot(program.names, slot) && (has_refused_type(program.names, slot) || names_lost_type(program, slot))
+        # A call of the first one stops, so it has no code, which can name a slot with more types inside each other. No call can ask for the second one.
+        return ""
     elseif has_slot_start(program.names, slot, SPREAD_SLOT_START)
         tree = make_spread_tree(program, slot)
         if tree.kind == NODE_FUNCTION

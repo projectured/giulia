@@ -144,7 +144,7 @@ function write_blocked_code(program::Program, slot::Int)
         return ""
     elseif length(answer.error_nodes) == 0
         text = ask(program, ASK_BODY, slot)
-        if program.worker.needed != 0 || text == "" || !is_function_valid(read_function_answer(program, text))
+        if program.worker.needed != 0 || text == "" || !is_valid_answer(text)
             return ""
         end
     end
@@ -154,8 +154,7 @@ end
 # Whether an exact code stops, and its method has an error of its own. Then the error can be the reason of the stop, so a call of the exact code has no result type, as
 # the call of each other method with an error. `text` is the answer about the body of the exact code. A code that the compiler makes, such as a default constructor, has no method.
 function stops_by_own_error(program::Program, slot::Int, text::String)
-    answer = read_function_answer(program, text)
-    if length(answer.warning_nodes) == 0
+    if length(read_function_warnings(text).nodes) == 0
         return false
     end
     method = find_made_method(program, slot)
@@ -167,7 +166,7 @@ function stops_by_own_error(program::Program, slot::Int, text::String)
         # When the method waits for this result type, the exact code gives the type that it has.
         return length(program.worker.circle) == 0
     end
-    return text != "" && !is_function_valid(read_function_answer(program, text))
+    return text != "" && !is_valid_answer(text)
 end
 
 function list_node_names(nodes::Vector{Node})
@@ -212,20 +211,29 @@ function check_name_braces!(checker::FunctionChecker, tree::Node)
             "; this method makes the value with `new`"]))
         return false
     end
-    if checker.has_unknown_types
+    method = get_positional_slot(names, checker.slot)
+    if is_value_method(tree) && find_code_definition(program, checker.slot) == method
+        # The reader refuses the text of another type here, and a name for a type hides it from the reader.
+        called = get_method_types(program, method)[1]
+        if called != get_slot_types(names, method)[1] && !is_own_type(names, called)
+            add_sure_error!(checker, tree, NOT_OWN_CALLED_TYPE)
+            return false
+        end
+    end
+    if checker.has_unknown_types || has_other_type_text(program, method) && find_code_definition(program, checker.slot) == method
         check_equal_method!(checker, tree)
     end
     return true
 end
 
-# Check that no other method accepts the same calls as a method with type parameters.
+# Check that no other method accepts the same calls as a method whose types have another text in that one.
 function check_equal_method!(checker::FunctionChecker, tree::Node)
     names = checker.program.names
     method = get_general_slot(names, get_positional_slot(names, checker.slot))
     if has_unchecked_type(checker.program, method)
         return
     end
-    other = find_equal_method(checker.program, method)
+    other = find_equal_method(checker.program, method, ask_methods(checker.program, find_function_name(checker.program, method)))
     if other != 0
         add_sure_error!(checker, tree, combine_texts([get_text(names, method), " and ", get_text(names, other),
             " accept the same calls, and Julia has one method for them; take one of them away"]))

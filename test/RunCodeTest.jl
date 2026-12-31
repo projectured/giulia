@@ -45,6 +45,14 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     "apply_all(add, list)", "((x; options...) -> closure(x; options...))(count)", "begin\n    f = add\n    f(count; more...)\nend", "make([3, 4]...)", "apply_all(x -> sleep([x]...), list)",
     "tools.double(rho)", "tools.greet(name)", "begin\n    length = 7\n    length + 1\nend",
     "0x1f + byte", "1 < 0x02 < count", "begin\n    total = 0\n    for i in 1:2:9\n        total += i\n    end\n    total\nend", "\"\$(\"a\")b\$count\"",
+    "invoke(greet, Tuple{String}, name)", "flag ? invoke(greet, Tuple{String}, name) : 2",
+    # At the end of the code, a given function that gives no value is called with a list.
+    "greet([name]...)", "say([name]...)", "tools.greet([name]...)", "(count; greet([name]...))", "let x = name\n    greet([x]...)\nend", "println([1, 2]...)",
+    # A call at the end of a path gives no value, and only the run knows this. The function runs one time, and the value is `nothing`.
+    "shout([1]...)", "functions[2]([count]...)", "Any[greet][1]([name]...)", "flag ? functions[2]([count]...) : 2",
+    "functions[2](count)", "functions[1](count)", "flag ? functions[2](count) : 2", "(count; functions[2](count))", "Any[greet][1](name)", "let f = functions[2]\n    f(name)\nend",
+    "begin\n    if count > 1\n        return functions[2](count)\n    end\n    3\nend", "try\n    functions[2](count)\nfinally\n    shout(name)\nend",
+    "try\n    error(\"no\")\ncatch\n    functions[2](count)\nend", "begin\n    functions[2](count)\n    functions[2](name)\nend",
     # A task: its value, its one statement, or its block.
     "fetch(@async(mixed[1]::Int))", "fetch(@async(double(count)::Int))", "fetch(@async(fetch(@async(1 + 2))::Int))", "fetch(@async(flag ? count : 5))", "fetch(@async(2 < count < 10))", "fetch(@async(x -> x + count))(3)", "fetch(@async(flag && count > 1))",
     "fetch(@async begin\n    x = mixed[1]::Int\n    return x::Int\nend)", "fetch(Threads.@spawn begin\n    x = mixed[1]::Int\n    return x::Int\nend)", "fetch(@async (x = 3; x * count))", "wait(@async begin\n    flag && println(count)\nend)", "begin\n    task = @async for i in 1:2\n        println(i)\n    end\n    wait(task)\nend", "fetch(@async if flag\n    return 1\nelse\n    return 2\nend)",

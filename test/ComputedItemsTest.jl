@@ -13,11 +13,31 @@ const COMPUTED_BODIES = [
     # `map` over a list, a rule, a text, a number, and over more than one list.
     "return string(map(x -> x + 1, [1, 2]), map(x -> x > 1 ? 0.5 : x, 1:2), map(length, [\"a\", \"bc\"]), map(x -> (x, 1), take(\"abc\", 2)), map(uppercase, \"aé\"), map(x -> x + 1, 4), map(x -> x + 1, (a = 1, b = 2)))",
     "return string(map((x, y) -> x * y, [1, 2], [3, 4, 5]), map((x, y, z) -> string(x, y, z), 1:3, \"ab\", (:c, 2.5)), map((x, y) -> x + y, (1, 2), (3, 4)), map((x, y, z) -> x + y + z, (1,), (2,), (3,)))",
+    # Two tuples with the same names give a tuple with these names, and numbers give the result of one call.
+    "return string(map((x, y) -> x + y, (a = 1, b = 2.5), (a = 3, b = 4)), map((x, y, z) -> string(x, y, z), (a = 1,), (a = \"b\",), (a = 'c',)), map((x, y) -> x, (;), (;)), map((x, y) -> x + y, (a = 1, b = 2), [3, 4]))",
+    "return string(map((x, y) -> x + y, open_value((a = 1, b = 2)), open_value((a = 3, b = 4))), map((x, y) -> x + y, 1, 2.5), map((x, y, z) -> x + y * z, 1, 2, 0x03), map((x, y) -> x + y, open_value(1), 2), map((x, y) -> x + y, 1, [3, 4]))",
+    "return string(map((x, y) -> x + y, (a = 1, b = 2), (b = 3, a = 4)))", "return string(map((x, y) -> x + y, (a = 1, b = 2), (a = 3,)))", "return string(map((x, y, z) -> x, (a = 1,), (a = 2,), (b = 3,)))",
     "return string(map(x -> x, Set([1])))", "return string(map(x -> x, Dict(1 => 2)))", "return string(map(x -> 1, \"ab\"))",
+    # A list, a set and the list of `unique` have the type of the items of the collection, and not the one of the items that are there.
+    "return string(typeof(collect(enumerate(enumerate(Any[1, 2])))), typeof(collect(take(Any[1, 2], 1))), typeof(collect(x for x in Any[1, 2] if x > 1)), typeof(unique(drop(Any[1, 1], 0))), typeof(Set(take(Any[1], 1))), typeof(collect(flatten([Any[1], Any[2]]))))",
+    "return string(typeof(collect(x + 1 for x in Any[1, 2])), typeof(collect(enumerate(x for x in Any[1]))), typeof(collect(take(open_value(Any[1, 2]), 1))), typeof(collect(enumerate((1, 2.5)))), typeof(collect(enumerate(Dict(1 => 2)))))",
+    "return string(typeof(collect(take(Union{}[], 1))), typeof(unique(drop(Union{}[], 0))), typeof(Set(flatten([Union{}[]]))), length(collect(take(Union{}[], 1))))",
+    # The entries of a tuple give a dictionary with the nearest types above all of them.
+    "mixed = (1 => 2, \"a\" => 4)\nreturn string(typeof(Dict(mixed)), typeof(Dict(open_value(mixed))), Dict(((1, 2),))[1], typeof(open_value(Dict)(((1, 2), (3, 2.5)))), typeof(Dict((1 => 2, 3 => 4))))",
+    # Each value that gives two items is an entry, and each other one is an error.
+    "items = open_value(Dict)((\"ab\", \"cd\"))\nreturn string(typeof(items), items['a'], Dict(([1, 2], 3:4))[3], typeof(Dict(((1, 2), \"cd\"))), open_value(Dict)(open_value((Set([5]), 1 => 2)[2:2])))",
+    "return string(Dict((1, 2)))", "return string(open_value(Dict)((1, 2)))", "return string(open_value(Dict)((:a, nothing)))", "return string(Dict(((1, 2, 3), (4, 5, 6))))", "return string(open_value(Dict)(((1,), (4, 5))))",
+    "return string(Dict((\"ab\", \"cde\")))",
     # The type of the items comes from the collection behind the loop, and it gives the sum of no items.
     "return string(eltype(take([1, 2], 1)), eltype(drop([2.5], 1)), eltype(flatten([[\"a\"]])), eltype(countfrom(1)), eltype(typeof(take(drop([true], 0), 1))), eltype(flatten(Any[1])), eltype(open_value(take([1], 1))))",
     "return string(eltype(x for x in [1] if x > 1), eltype(x for x in [1]), sum(take(Int[], 2)), sum(flatten([Float64[]])), sum(x for x in drop([UInt8(3)], 1) if x > 1), mapreduce(abs, +, take([1, -2, 3], 2)))",
-    "return string(isempty((1, 2)), isempty(()), isempty(5), isempty('a'), isempty((a = 1,)), isempty(x for x in (1, 2.5)), isempty(x for x in (1, 2.5) if x > 3), isempty(x for x in 3), isempty(open_value(())))"]
+    "return string(isempty((1, 2)), isempty(()), isempty(5), isempty('a'), isempty((a = 1,)), isempty(x for x in (1, 2.5)), isempty(x for x in (1, 2.5) if x > 3), isempty(x for x in 3), isempty(open_value(())))",
+    # The type that a collection says for its items gives the type of a dictionary, of a set and of `unique`. A rule without brackets says no type, so its values give it.
+    "return string(typeof(Dict(zip(Any[1], [\"a\"]))), typeof(Dict(zip(Any[], Any[]))), typeof(Dict(zip(Int[], Any[]))), typeof(Dict(zip([1, 2], Union{Int,Nothing}[1, nothing]))), Dict(zip(\"ab\", 1:2))['b'])",
+    "items = Dict(zip(Any[1, 2], [\"a\", 5]))\nitems[\"x\"] = 1\nreturn string(length(items), typeof(items))",
+    "return string(typeof(Dict(enumerate(Any[1, \"a\"]))), typeof(Dict(zip(1:2, (1, \"a\")))), typeof(Dict(zip(zip([1], [2]), [3]))), typeof(Dict(open_value(zip(Any[1], [2])))), length(Dict(zip([1, 1, 2], \"abc\"))))",
+    "return string(typeof(Set(zip(Any[1], [2]))), typeof(Set(enumerate([1, 2]))), typeof(unique(zip(Any[1, 1], [2, 2]))), typeof(Set(open_value(zip(Any[1], [2])))), length(unique(zip(Any[1, 1], [2, 2]))))",
+    "return string(typeof(Dict(x => 1 for x in Any[1, 2])), typeof(Dict(x => 2 for x in Any[1, 2.5])), typeof(Dict((x, 2) for x in Int[])), typeof(Dict(x for x in zip(Any[1], [2]))), typeof(Set(x for x in Any[1, 2] if x > 0)))"]
 
 const COMPUTED_FUNCTIONS = """
     function open_value(value)::Any

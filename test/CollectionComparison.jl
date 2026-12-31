@@ -1,7 +1,7 @@
 # Random bodies of functions that call the library and the language with collections and texts of many types. Stock Julia runs the same bodies, and `compare_bodies` of `LibraryCalls` compares
 # the texts that they give, also of an exception.
 
-const COLLECTION_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl", "eachsplit.gl", "pattern.gl", "match.gl", "replacement.gl")
+const COLLECTION_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl", "eachsplit.gl", "pattern.gl", "match.gl", "replacement.gl", "missing.gl", "flags.gl", "matrix.gl")
 
 "The functions that the bodies call."
 const BODY_FUNCTIONS = """
@@ -21,6 +21,14 @@ const BODY_FUNCTIONS = """
         for name in names
             print(io, name, "=", get(io, name, "none"), " ")
         end
+    end
+
+    function make_matrix(columns::Int)::Matrix{Int}
+        items = Matrix{Int}(undef, 2, columns)
+        for index in 1:length(items)
+            items[index] = index
+        end
+        return items
     end
 
     """
@@ -45,6 +53,8 @@ const EMPTY_LISTS = ["Int[]", "[]", "2:1", "\"\""]
 const OTHER_COLLECTIONS = ["Set([5])", "Dict(1 => \"a\")", "keys(Dict(2 => 3))", "values(Dict(2 => 3))", "(x * 2 for x in [1, 2])", "(x for x in [1, 2, 3] if x > 1)", "enumerate([\"a\", \"b\"])",
                            "enumerate(\"xy\")", "eachsplit(\"a b\", ' ')"]
 const NUMBERS = ["5", "2.5", "0x03"]
+# `map` over two or three collections of these gives another form than a flat list: a tuple with names, a number or an array with a shape.
+const SHAPED_COLLECTIONS = ["(a = 1, b = \"x\")", "(a = 2.5, b = nothing)", "(b = 1, a = 2)", "(a = 1,)", "make_matrix(2)", "make_matrix(3)", "'a'", "'é'", NUMBERS...]
 
 "A collection whose type is known to the compiler or not. The list that an open collection without items gives has the type that the compiler knows, which is not always the one of Julia."
 draw_collection(random, collections) = (items = rand(random, collections); rand(random) < 0.7 || items in EMPTY_LISTS ? items : "open_value($items)")
@@ -92,6 +102,7 @@ with a name and for collections of a known type. A text needs characters as resu
 """
 function make_map_body(random)
     count = rand(random, [1, 1, 1, 2, 2, 3])
+    count > 1 && rand(random) < 0.4 && return make_shaped_map_body(random, count)
     items = count == 1 ? [draw_collection(random, [LISTS; OTHER_COLLECTIONS; NUMBERS; "()"])] : [draw_collection(random, LISTS) for _ in 1:count]
     is_empty = any(in(EMPTY_LISTS), items)
     is_empty && (items = [startswith(item, "open_value(") ? item[12:end-1] : item for item in items])
@@ -222,6 +233,30 @@ end
 "A sort that names its way."
 make_sort_body(random) = write_value_body("$(rand(random, ["sort", "sortperm"]))($(rand(random, ["[(1, 2), (0, 2), (5, 1)]", "[(3, 1), (3, 1), (2, 1)]", "Tuple{Int,Int}[]"])); by = $(rand(random, ["last", "first", "identity"])), rev = $(rand(random, Bool)), alg = MergeSort)")
 
+"A `map` over `count` collections, most of them with a shape or with names."
+function make_shaped_map_body(random, count)
+    is_same_form = rand(random, Bool)
+    form = rand(random, [r"^\(", r"^make", r"^'", r"^[0-9]"])
+    items = [draw_collection(random, is_same_form ? filter(contains(form), SHAPED_COLLECTIONS) : rand(random) < 0.8 ? SHAPED_COLLECTIONS : ["[3, 1, 2]", "[\"a\", \"bc\"]", "(1, 2)", "1:3"]) for _ in 1:count]
+    change = count == 3 ? "(x, y, z) -> string(x, y, z)" : rand(random, ["describe_items", PAIR_CLOSURES...])
+    return write_value_body("map($change, $(join(items, ", ")))")
+end
+
+# The lists with `missing`, or whose items have no type that a value can have.
+const ORDERED_LISTS = ["[1, missing]", "[missing, 1]", "[missing]", "[missing, missing]", "Any[missing, 3, 1]", "[2.5, missing, NaN]", "[NaN, 1.5]", "[\"b\", missing, \"a\"]", "Union{Missing,Int}[2, 1]", "Union{Missing,Int}[]",
+                       "Union{}[]", "[3, 1, 2]", "[2, 0.5]", "(1, missing)", "(3, 1)", "Any[0x02, -1]", "[true, missing]"]
+const ORDER_USES = ["minimum(items)", "maximum(items)", "extrema(items)", "argmin(items)", "argmax(x -> x, items)", "reduce(min, items)", "reduce(max, items)", "foldl(min, items)", "reduce(min, items; init = items[end])",
+                    "foldl(max, items; init = missing)", "minimum(x -> x, items)", "maximum(x -> x === 1 ? missing : x, items)", "min(items[1], items[end])", "max(items[end], items[1])", "open_value(items) == items",
+                    "isequal(items, items)", "isequal(items, Union{}[])", "count(ismissing, items)", "any(x -> x === missing, items)", "isempty(items)"]
+const ORDER_USES_OF_LISTS = ["sort(items)", "sort(items; rev = true)", "sortperm(items)", "issorted(items)", "[items...]", "unique(items)", "items == Union{}[]", "hash(items) == hash(Union{}[])"]
+
+"A use of the order or the equality of the items of a list with `missing`, or of a list whose items have no type that a value can have."
+function make_order_body(random)
+    items = rand(random, ORDERED_LISTS)
+    uses = startswith(items, "(") ? ORDER_USES : [ORDER_USES; ORDER_USES_OF_LISTS]
+    return write_value_body("items = $(rand(random) < 0.7 ? items : "open_value($items)")", rand(random, uses))
+end
+
 const LATE_READERS = ["read = () -> later", "read() = later", "read = () -> (() -> later)()", "read = () -> Any[later for _ in 1:2]", "read = function ()\n    text = string(later)\n    return text\nend",
                       "read = (; value = later) -> value", "read = () -> begin\n    next = later\n    return () -> (next, later)\nend"]
 const LATE_GIVERS = ["later = V", "later::Any = V", "later, other = V, 1", "if open_value(true)\n    later = V\nelse\n    later = W\nend", "other = (later = V)", "try\n    later = V\ncatch\n    later = W\nend",
@@ -288,10 +323,18 @@ function make_vector_body(random)
 end
 
 const BODY_MAKERS = [make_parse_body, make_enumerate_body, make_zip_body, make_map_body, make_names_body, make_names_body, make_pattern_body, make_repeated_body, make_dictionary_body, make_set_body, make_context_body,
-                     make_product_body, make_pairs_body, make_sort_body, make_late_body, make_function_body, make_vector_body]
+                     make_product_body, make_pairs_body, make_sort_body, make_order_body, make_late_body, make_function_body, make_vector_body]
 
 "The functions that stock Julia has only in the module `Base.Iterators`."
 const ITERATOR_FUNCTIONS = (functions = Module(:IteratorFunctions); Core.eval(functions, :(const product = Base.Iterators.product)); functions)
+
+"Whether the run of a body ended because the library or the language does not have what stock Julia gives: an operation with the value `missing`, or an array with a shape."
+function is_missing_form(body, expected, result)
+    result.outcome == Giulia.stopped || return false
+    contains(result.text, "over two collections with one shape") && return contains(expected[2], r"^(Matrix|Array)\{|DimensionMismatch")
+    # `==` of two lists with `missing` is `false` in Julia when two other items at one place are not equal. Here, the run ends at the first `missing`.
+    return contains(result.text, r"gives `missing` in Julia|^Giulia has no .* yet") && (contains(expected[2], r"missing|Missing") || contains(body, "missing") && contains(body, " == items"))
+end
 
 """
 Compare the texts that `count` random bodies give in Giulia with those of stock Julia. Return how many bodies there are, and how many of them have another text. They run in an executable: an
@@ -301,8 +344,10 @@ function compare_random_collections(random, count)
     bodies = unique([rand(random, BODY_MAKERS)(random) for _ in 1:count])
     program, calls = BODY_FUNCTIONS * write_runs(bodies), ["run_$index" => "" for index in eachindex(bodies)]
     differences = find_differences(program, calls; known_text = COLLECTION_LIBRARY, known = ITERATOR_FUNCTIONS, is_direct = true)
-    for ((name, _), expected, result) in first(differences, 3)
-        println("$(bodies[parse(Int, chopprefix(name, "run_"))]) gives $(repr(result.text)) in Giulia, and $(repr(expected[2])) in Julia")
+    differences = [(bodies[parse(Int, chopprefix(name, "run_"))], expected, result) for ((name, _), expected, result) in differences]
+    filter!(difference -> !is_missing_form(difference...), differences)
+    for (body, expected, result) in first(differences, 3)
+        println("$body gives $(repr(result.text)) in Giulia, and $(repr(expected[2])) in Julia")
     end
     return (; bodies = length(bodies), different = length(differences))
 end

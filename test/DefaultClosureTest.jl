@@ -123,6 +123,7 @@ const DEFAULT_CLOSURES = [
     "open_fault" => "return call_counts(hide((a, b = div(10, a - 7)) -> a * 10 + b))",
     "function" => "return string(call_each((a, b = size) -> a + b, [1, 2, 3]))",
     "long" => "total = call_each(function (a, b = 4)\n    return a + b\nend, [1, 2, 3])\nreturn string(total)",
+    "no_arguments" => "read = function ()\n    return size + 4\nend\nreturn string(read())",
     "given" => "return string(change_all((a, b = 2) -> a * b, [1, 2, 3])[3], \" \", change_all((a, b = size) -> a * b, [1, 2, 3])[3])",
     "held" => "held = Holder((a, b = size) -> a * 10 + b)\nreturn string(held.action(1), \" \", held.action(1, 9), \" \", call_counts(held.action))",
     "array" => """

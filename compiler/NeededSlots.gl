@@ -123,7 +123,7 @@ function list_needed_made_slots(program::Program, slot::Int)
     if text == ""
         return needed
     end
-    answer = read_function_answer(program, text)
+    answer = read_function_calls(program, text)
     for called in answer.called_slots
         if is_made_slot(names, called)
             push!(needed, called)

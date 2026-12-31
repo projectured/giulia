@@ -154,3 +154,68 @@ function test_list_of_values_of_error()
     fail(values) = error("bad ", values...)
     return catch_text(fail, ([1, 2],)) == "bad 12" && catch_text(fail, (Any[],)) == "bad "
 end
+
+# ------------------------------------------------------------------------------------------------------- a name for a type whose values are types
+
+struct NamedDot <: ValueShape
+    size::Int
+end
+
+struct NamedLine <: ValueShape
+    size::Int
+end
+
+const NamedDotType = Type{NamedDot}
+const OtherDotType = NamedDotType
+const NamedShapeType = Type{<:ValueShape}
+const NamedChoice = Union{Nothing,Type{NamedDot}}
+const NamedValue = Val{:dark}
+
+function select_by_name(kind::NamedDotType)
+    return "a dot"
+end
+
+function select_by_name(kind::NamedShapeType)
+    return "a shape"
+end
+
+function select_by_name(kind::NamedValue)
+    return "dark"
+end
+
+function select_by_name(kind)
+    return "other"
+end
+
+function select_by_other_name(kind::OtherDotType, count::Int = 1)
+    return count
+end
+
+function select_by_choice(kind::NamedChoice)
+    return 1
+end
+
+function select_by_choice(kind)
+    return 2
+end
+
+function select_through(kind::Type)
+    return select_by_name(kind)
+end
+
+function test_name_for_the_type_of_a_type_selects_a_method()
+    return select_by_name(NamedDot) == "a dot" && select_by_name(NamedLine) == "a shape" && select_by_name(Int) == "other" && select_by_name(1) == "other" &&
+           select_by_name(Val(:dark)) == "dark" && select_by_name(Val(:light)) == "other" && select_by_choice(nothing) == 1 && select_by_choice(NamedDot) == 1 && select_by_choice(NamedLine) == 2
+end
+
+function test_name_for_the_type_of_a_type_selects_a_method_in_the_run()
+    return select_by_name(hide_function(NamedDot)) == "a dot" && select_by_name(hide_function(NamedLine)) == "a shape" && select_by_name(hide_function(Int)) == "other" &&
+           select_by_name(hide_function(Val(:dark))) == "dark" && select_by_name(hide_function(Val(:light))) == "other" && select_through(NamedDot) == "a dot" &&
+           select_through(hide_function(NamedLine)) == "a shape" && select_through(String) == "other" && select_by_choice(hide_function(nothing)) == 1 &&
+           select_by_choice(hide_function(NamedDot)) == 1 && select_by_choice(hide_function(NamedLine)) == 2
+end
+
+function test_name_for_the_type_of_a_type_without_another_method()
+    return select_by_other_name(hide_function(NamedDot)) == 1 && select_by_other_name(hide_function(NamedDot), 3) == 3 && applicable(select_by_other_name, hide_function(NamedDot)) &&
+           !applicable(select_by_other_name, hide_function(NamedLine))
+end

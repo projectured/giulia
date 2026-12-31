@@ -277,6 +277,20 @@ function test_answers_of_struct_that_whole_text_leaves_out()
     return true
 end
 
+# The store keeps the exact code of `wrap` for a `Gone` with a closure, and the edit takes the struct `Gone` away. The layout of `Box{Gone{…}}` has no error, because only the check of a method
+# knows the layout of a closure.
+function test_edit_takes_a_struct_with_a_closure_away_from_the_braces_of_an_exact_code()
+    declares(outside_effect)
+    box = "struct Box{T}\n    value::T\nend\n\nfunction wrap(value::T)::Box{T} where {T}\n    return Box{T}(value)\nend\n\n"
+    use = "struct Gone{T}\n    change::T\nend\n\nfunction test_wrap()\n    number = 2\n    change = wrap(Gone(value -> value + number)).value.change\n    return change(1) == 3\nend\n"
+    server = make_test_server()
+    for (text, passed) in [(combine_texts([box, use]), 1), (combine_texts([box, replace_text(use, "Gone", "Other")]), 1), (box, 0)]
+        check_parts(change_main(server, "set", ["main.gl", "--whole", "--all"], text), ["\"errors\": []", combine_texts(["\"passed\": ", make_number_text(passed)])])
+    end
+    end_test_server(server)
+    return true
+end
+
 # A server whose branch `main` has the program 2, from which two branches start.
 function make_point_server()::TestServer
     server = make_test_server()

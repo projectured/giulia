@@ -661,9 +661,9 @@ means a thing is the long number of this thing. The compiler gets this text.
   know that this is no change.
 - **The long numbers are random,** with 10 characters, so two stores do not give one to two things. But the long number of a group comes from its
   name. So two branches that make a group with one name make the same group.
-- **An answer about a program has long numbers too,** also in its errors, and the server writes the names when an agent reads it. Two facts still come from a
-  name: if the program has the thing, and if the name is that of a test. `ASK_NAME_ROLE` gives only these. So a new name makes the compiler check no
-  function again, unless the function becomes a test, or is a test no longer.
+- **An answer about a program has long numbers too,** also in its errors, and the server writes the names when an agent reads it. Three facts still come from a
+  name: if the program has the thing, if the name is that of a test, and if it is that of a type for which Julia has more constructors, such as `Set`.
+  `ASK_NAME_ROLE` gives only these. So a new name makes the compiler check no function again, unless one of these facts changes.
 - **In part:** a declaration that a function of C depends only on its arguments is a name (decision 9). A new name of the library ends it, the tests that call the
   function then run again, and their results can be old.
 - **Cost:** a content is longer than the text with names, and each text that an agent sees must be made. One definition needs 0.04 ms.
@@ -4434,7 +4434,8 @@ assistant** in the work: the points below. [language.md](../package/compiler/lan
   that never runs, because Julia runs it zero times.
 - **The called type of `Box{Int}(3)` is one more value of the call.** So the match and the comparison of two methods need no other rule for a method of a type in braces, and the default constructor is one of the
   methods.
-- **Two methods that accept the same calls are an error,** also when their slots are different. Julia keeps only the later one. This pays the cost that
+- **Two methods that accept the same calls are an error,** also when their slots are different. Julia keeps only the later one. The slots can have type parameters, or two texts of the same types, such as
+  `f(Name)` and `f(Int)` for `const Name = Int`. The error pays the cost that
   [decision 150](#150-a-type-parameter-is-a-part-of-its-definition-and-a-type-with-braces-is-one-name) names.
 - **A union in braces with a member below another one is an error,** and the message has the type to write. Julia makes one type of `Vector{Union{Item,Label}}` and `Vector{Item}`, and the compiler compares two
   types in braces by their texts.
@@ -5293,9 +5294,11 @@ answer on 2026-12-24: it names the function, only the tests that reach it have n
 - **A new copy goes on after the function.** A copy that ends before LLVM is ready gives no function a block, and no new copy starts, because it would end in the same way.
 - **The tests are in `blocked`,** as the tests behind an error of the program, so an agent finds the function in the same place. The field `error` in front of the results says that the fault is one of the server.
 - **Such a test breaks the setting `tests` of a branch,** because nobody knows its outcome.
+- **Tests can reach a function only together.** One test has the type `Box` as a value, and another one calls a type that only the run knows, so together they reach the constructor of `Box`. When no test alone reaches the
+  function, the tests run in two halves, and each half goes the same way again. One test reaches the same functions as its run, so this ends. No test needs the function then, and the answer names no fault.
 - **The store keeps nothing about the fault.** The next request tries again.
-- **Shown by:** "a function without machine code takes the result only from the tests that reach it" in [NewServerTest.jl](../../test/NewServerTest.jl) and in [ServerTest.jl](../../test/ServerTest.jl), and "a process of the server that
-  gets SIGKILL stops only its own work".
+- **Shown by:** "a function without machine code takes the result only from the tests that reach it" in [NewServerTest.jl](../../test/NewServerTest.jl) and in [ServerTest.jl](../../test/ServerTest.jl), "a process of the server that
+  gets SIGKILL stops only its own work", and `test_function_without_machine_code_that_tests_reach_together` in [CodeFaultTest.gl](../../test/CodeFaultTest.gl).
 
 ## 211. A test file has a limit, and the sum of all files has none
 
@@ -6900,13 +6903,20 @@ open type, such as `measure(value)` with `value::Any`, needs the methods of `mea
 
 - **The question reads all methods, and a body reads only the list.** After a new method of `measure`, the compiler makes the lists for the calls of `measure` again. A body whose list stays equal keeps its answer.
 - **The store keeps the list,** and not only the memory, as for `ASK_POSSIBLE_SLOTS`. The answers about the bodies read it, so their records need it, and the next holder does not compare the types again.
+- **The names of the types come first.** The search compares a call with each method of its function, and a check compares each general method with each other one. This work grows with the square of the
+  count of the methods: a library with 9 % more definitions, and with 50 methods of `iterate` in place of 37, made the search 41 % slower. For most pairs, the names of
+  the types say that no value fits both (`has_apart_type`, [decision 112](#112-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)), and then the search reads no signature and compares no types. An array has the names `Vector`,
+  `Array` and `AbstractArray`, each tuple `Tuple` or `NamedTuple`, and each function and closure `Function`. An open type of the call has the names of its limit, and at a place
+  of the type `Any` the search asks for no names, so an edit of a struct makes no such list again. The load of this library needs
+  17.4 G instructions in place of 19.6 G, and all its answers are equal.
 - **The search for the callers of a function goes through the lists.** A body that only reads the list for its call is no reader of `ASK_METHODS`. So `list_name_questions!` also gives the lists of a name, and those that read another list, as the list for a
   call with keywords does. Without this, the function with the call `draw(value; size = 2)` was no caller of `draw`.
 - **What it gives,** for a text of the editor with 22,401 definitions: the first check needs 862 G instructions in place of 1,456 G. An edit that adds a method of `print_document` needs 4.5 G in place of 12.6 G. All 570,744 answers that both checks have are equal.
 - **Cost:** 22,243 more answers in the store of this program, and 4 % more memory in the first check. The store is 1 % smaller, because a body reads one list in place of all methods.
 - **Rejected: a table of the lists in the memory of the process.** It makes the first check as fast. But no record says which list a body used, so an edit does not know which bodies it must check again.
 - **Shown by:** "an edit makes a list of the methods that can fit a call again only when it can change the list" and "the search for the callers of a function goes through the lists of the methods that can fit a call" in
-  [QuestionTest.jl](../../test/QuestionTest.jl), and the random edits of the comparisons `questions` and `properties`.
+  [QuestionTest.jl](../../test/QuestionTest.jl), "a question reads no signature of a method for another struct", "the possible methods follow the names of types" and "the search leaves
+  out only methods that can not fit", which compares about 80 types with each other, in [QuestionTest.gl](../../test/QuestionTest.gl), and the random edits of the comparisons `questions` and `properties`.
 
 ## 285. The array and the variable whose values have two types
 
@@ -7149,10 +7159,15 @@ descriptions of the types, to make the hash of their addresses and to compare th
 - **Rejected: the key in the row of the table of selections.** It saves the read of the second array, but the hash and the descriptions stay.
 - **Rejected: the last row at the place of the call.** It needs other code for each call, so each executable gets larger.
 - **Rejected: one counter for the changes of all types.** No search of an executable checks a type, so nothing can go away there.
+- **Each key has two places, and a new row moves up to four others** (fault 489). This is a proposal of the assistant. With one place, a loop can have two calls whose rows take it from each other in each round. The numbers of the
+  types decide this, and they come from the order in which the program got its types. So one program, `DictionaryCopies`, needed 13 % more instructions in 7 of 26 orders. Now these 7 orders need 1.6 % more than the other 19, which did not change. *Rejected:* the place beside
+  the first one as the second one, because three calls then share two places in one of the 26 orders. *Rejected:* to look at both places in the code of each call,
+  because each call then pays six instructions. *Rejected:* more moves, because a program with more calls than places pays for them at each new row.
 - **Rejected: 2,048 places.** The three sets need 0.4 % fewer instructions, for two times the memory.
 - **A program with more than one thread** must give each thread its own near rows, because a row has more than one word.
 - **Shown by:** "a row that a process used often ends with the program that gave it" in [NearRowTest.jl](../../test/NearRowTest.jl), for a new method, a deleted method, a merge, another supertype, an own property and
   fields at other places. A second test compares 1,728 calls with stock Julia, more than the near rows have places.
+  [SelectionEnds.c](../../test/SelectionEnds.c) compares 200,000 random searches with a model, and asks whether 200 loops with 12 random calls keep all their rows.
 - **An end of a run at any instruction leaves the rows in order** (fault 282). The time limit can end C code, and the process of a program goes on. Each write that makes a row or a room valid comes after what it needs. Rejected: to hold the
   time limit for each new row, because that needs two calls of the system. Shown by "a run that ends at any instruction leaves the rows in order" in the same file.
 
@@ -7781,7 +7796,7 @@ end
 - **Rejected: the whole search of `--reached-by`.** It is right for a question, where one definition too many makes the answer longer. A merge would bring definitions that the test never uses.
 - **Rejected: a special rule for a function of the language as a value,** as in `sort(items; lt = isless)`. It repairs only one form of the fault.
 - **Price:** a method can come that the test never calls, when the search reaches its types in another place. The answer lists it.
-- **Shown by:** [ReachedMethodMergeTest.jl](../../test/ReachedMethodMergeTest.jl), whose programs also have a method that must stay away.
+- **Shown by:** [ReachedMethodMergeTest.jl](../../test/ReachedMethodMergeTest.jl), whose programs also have a method that must stay away, and the comparison `small-merges`, whose model follows the uses in the same way.
 
 ## 335. A type that only the run knows is a function
 
@@ -7979,7 +7994,8 @@ Before, only an own `show` could read the key, and `print(IOContext(io, :compact
 **Built** on a branch ([ProgramEdit.gl](../../parser/ProgramEdit.gl), [program-edit.md](../package/parser/program-edit.md)). **The owner** said on 2026-12-30 "The agent can give a name, if not than option A is fine", to the question which name the
 branch of a program gets. Option A is the name of the file with a number.
 
-- **`edit_program(text; branch = "gradient")` makes the branch `gradient`.** Without a name, the branch is `editor-1` for the file `editor`, and `editor-2` for its next process.
+- **`edit_program(text; branch = "gradient")` makes the branch `gradient`.** Without a name, the edit goes on in the branch of the file ([decision 373](#373-without-a-name-an-edit-goes-on-in-the-branch-that-the-file-came-from)), and a
+  new branch is `editor-1` for the file `editor`, or `editor-2` when there is an `editor-1`.
 - **A name that a branch has already is refused** (a proposal of the assistant). The process would else add its versions to the work of somebody else because of a wrong name.
 - **The name counts for the first edit** (a proposal of the assistant). A later edit with another name is refused, and the text names the branch of the program. An edit with the same name is good, so an agent can give the name each time.
 - **Rejected: the process gives a random name.** Nobody can say then which program a branch belongs to.
@@ -8355,6 +8371,42 @@ return size
 - **Rejected: a value such as `nothing` before the first assignment.** The variable then has another type, and a missing value stays without an exception.
 - **Rejected: a mark only on the first read.** The code would then need the order in which the parts of a statement run, and LLVM takes the other tests away by itself.
 - **Shown by:** [LateReadTest.jl](../../test/LateReadTest.jl), which compares written and random programs with stock Julia.
+
+## 372. A program writes its own executable with `build_program`
+
+**Built** on the branch `build-from-inside` ([ProgramBuild.gl](../../parser/ProgramBuild.gl), [program-build.md](../package/parser/program-build.md)). **The user** decided on 2026-12-31 that the function exists: "first, add the
+build_program function". The use is a program that edits itself, writes its new version into its own file, and is another program at its next start. The points below are **proposals** of the assistant.
+
+```julia
+edit = edit_program("function get_number()\n    return 1\nend")
+build_program(edit.branch, "main()", "/home/me/counter")
+```
+
+- **The function does the work of `giulia build`** and gives the same bytes. It takes a branch, so a program can build only what a person can build too.
+- **A build that fails throws a `BuildException`** with the answer of `giulia build` as its message, as an `EditException` has the one of `giulia set`. The old file stays as it was.
+- **The new file takes the part of `giulia` from the file that runs.** This part stands before the program in the file. **Rejected:** the program `giulia` of the store. It can have another version than the compiler of the program.
+- **The new file names the store of the old one.** So the next version can edit itself too, and the working folder of the process does not count.
+- **One build at a time writes an unfinished file,** also in `giulia build`, because it takes a lock of `<path>.new`. Two processes of one program can write the same path at the same time, and without the lock, a start could find a file with
+  the bytes of both. A build makes this file itself, or takes the one that a killed build of the same user left. **Rejected:** the number of the process in the name of this file. A process that signal 9 ends would leave a file that no later build uses.
+- **Rejected: the options of `giulia build`** for the size, the safety level and the processor. No program needs them now, and they can come later as keywords.
+- **Rejected: the number of a version in place of the branch.** `giulia build` takes a branch, and one form for both is enough.
+- **Cost:** a build from inside does not use the parts that the last build of a server kept, so it looks at each function of the program again.
+- **Shown by:** [ProgramBuildTest.jl](../../test/ProgramBuildTest.jl).
+
+## 373. Without a name, an edit goes on in the branch that the file came from
+
+**Built** on the branch `build-from-inside` ([ProgramEdit.gl](../../parser/ProgramEdit.gl), [program-edit.md](../package/parser/program-edit.md#the-branch)). **The user** decided on 2026-12-31: "go on in the branch that the file came
+from by default". The question was where a program that wrote its own executable puts the edit of its next run. Before, each process made a new branch, so ten runs left ten branches.
+
+- **The file says its branch.** An executable has the name of its branch and the number of its program already, so nothing new is in the file or in the store.
+- **The edit goes there only when the branch still has the program of the file** (a proposal of the assistant). When a person or another process edited the branch meanwhile, the edit makes a new branch from the program of the file, and the
+  edits of the others stay as they are. **Rejected:** a merge in silence. The process would not know the edits of the others, and its next executable would have them.
+- **A file from `main` gets a branch of its own** (a proposal of the assistant, and not a word of the user), because other branches start from `main`. The same holds for a branch with the setting `tests` or `git`, whose work a program can not do.
+- **The name of the branch of the file is allowed as `branch`** (a proposal of the assistant), also `main`. The name of each other branch that is there is refused, as in decision 349.
+- **A stopped edit gives the branch its program from before.** Only a branch that the edit made goes away.
+- **It counts for each branch,** also for one that a person made and built with `giulia build`. The words of the user name no exception.
+- **Shown by:** "the branch of a program" in [ProgramEditTest.jl](../../test/ProgramEditTest.jl), `check_branch_of_file` in [ChangeChecks.gl](../../test/ChangeChecks.gl), and the branches of the four runs, of an edit of a person and of a file
+  from `main` in [ProgramBuildTest.jl](../../test/ProgramBuildTest.jl).
 
 ## 374. A method can take an argument apart, as in `add((a, b)) = a + b`
 

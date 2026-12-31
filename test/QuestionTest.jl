@@ -154,6 +154,41 @@ end
     @test Giulia.compute_function_key(Giulia.use_questions!(first_check), "wrap(Int)") == first_check.keys["wrap(Int)"] != known.keys["wrap(Int)"]
 end
 
+@testset "what the memory keeps about a type and about the names for types changes no record" begin
+    "What a call of the compiler gives, and the functions of the compiler that it ran."
+    marks = Compiler.get_part_marks()
+    function run_marked(action)
+        fill!(marks, 0x00)
+        result = action()
+        return result, Set(Compiler.PART_NAMES[findall(!=(0x00), collect(marks))])
+    end
+    # A type, its family, its parts, and the same as its text has them.
+    types = [("Vector{Int}", "Vector", ["Int"], "Vector", ["Int"]), ("Box{Int,Vector{Bag{Int,Bool}}}", "Box", ["Int", "Vector{Bag{Int,Bool}}"], "Box", ["Int", "Vector{Bag{Int,Bool}}"]),
+             ("Tuple{}", "Tuple", [], "Tuple", []), ("Array{<:Item,3}", "Array", ["<:Item", "3"], "Array", ["<:Item", "3"]),
+             ("AbstractVector{Int}", "AbstractArray", ["Int", "1"], "AbstractVector", ["Int"]), ("Matrix{Int}", "Array", ["Int", "2"], "Matrix", ["Int"]),
+             ("AbstractMatrix", "AbstractArray", ["<:Any", "2"], "AbstractMatrix", []),
+             [("Held$index{Item$index,$index}", "Held$index", ["Item$index", "$index"], "Held$index", ["Item$index", "$index"]) for index in 1:200]...]
+    readers = [Compiler.get_type_family, Compiler.get_type_arguments, Compiler.get_written_family, Compiler.get_written_arguments]
+    for (place, reader) in enumerate(readers)
+        # Each reader is the first one that asks for a type of its program.
+        program = Compiler.make_marked_program()
+        (; names) = program
+        read_type(number) = (value = reader(names, number); value isa Int ? names.texts[value] : [names.texts[part] for part in value])
+        numbers = [Compiler.get_number!(names, first(type)) for type in types]
+        new = [run_marked(() -> read_type(number)) for number in numbers]
+        kept = [run_marked(() -> read_type(number)) for number in numbers]
+        @test first.(new) == [type[1+place] for type in types]
+        @test kept == new && all(ran -> "split_type_list(TextTable, String, Int)" in ran, last.(first(new, 6)))
+    end
+
+    # The list of the names for types is kept too, until a definition changes it.
+    program = ask_about("const Cell = Vector{Int}\nconst Row = Vector{Cell}\nfunction f(x::Row)\n    return x[1]\nend\n")
+    read_names() = [program.names.texts[name] for name in Compiler.ask_type_names(program)]
+    program.type_names_text = ""
+    new, kept = run_marked(read_names), run_marked(read_names)
+    @test kept == new && sort(first(new)) == ["Cell", "Row"] && "read_lines(Program, String)" in last(new)
+end
+
 @testset "a program moves to other memory with all that it holds" begin
     (; CompilerMemory) = Giulia
     program = ask_about(EXAMPLE)

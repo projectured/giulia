@@ -1311,6 +1311,16 @@ function test_reader_takes_a_list_with_two_loops()
         are_refused([make_refused_return("[x for x in a, y in b, z in a]", "makes an array with three dimensions"), make_refused_return("[x for x in a for y in b, z in a]", "can stand only behind the first `for`"),
                      make_refused_return("sum(x for x in a, y in b)", "a `,` between two loops needs a list in brackets"), make_refused_return("[x for x in a, y in x]", "the values behind a `,` come before the first element"),
                      make_refused_return("[x for x in a, x in b]", "two loops with a `,` between them have the same variable")])
+
+# A joined list is no place for a value, as in Julia. A local function can have the name of the function that joins.
+function test_reader_gives_no_value_to_a_joined_list()
+    place = "only a variable, a field or an element can get a value"
+    return are_refused([make_refused_body("a[b;] = c", 2, place), make_refused_body("a[b; c] = 1", 2, place), make_refused_body("[a; b] = c", 2, place), make_refused_body("[a; b]::Int = c", 2, place),
+                        make_refused_body("a[b;] += 1", 2, place), make_refused_return("(a[b;] = 1; a)", place),
+                        make_refused_body("a[b;] .= 1", 2, "this is not in the language"), make_refused_body("(a[b;], c) = b", 2, "each part of a tuple goes to"), make_refused_body("[a; b], c = b", 2, "each part of a tuple goes to"),
+                        make_refused_body("for a[b;] in c\nend", 2, "write a loop as"), make_refused_body("[a; b](c) = 1", 2, place), make_refused_body("f(; a[b;] = 1)", 2, "this is not in the language"),
+                        make_refused_return("[a; b] -> 1", "write each argument as"), make_refused_body("local [a; b] = 1", 2, "write a new variable as")]) &&
+        are_read(wrap_each_in_function(["vcat(a, b) = a\nreturn vcat(a, b)", "[a; b][1] = c\na[b;].x = c\nreturn a"]))
 end
 
 function test_reader_takes_numbers_and_operators()
@@ -1606,6 +1616,18 @@ function test_reader_refuses_a_bad_form_of_type_parameters()
         RefusedText("const Boxes = Vector{Int} where {T}", 1, "the `where` of a type takes only"),
         RefusedText("const Boxes = Union{Int,T} where {T}", 1, "the `where` of a type takes only"),
         RefusedText("const Boxes = Int where {T}", 1, "the `where` of a type takes only")])
+end
+
+# A wrong type parameter is an error at each place of the list, also behind a good one.
+function test_reader_refuses_a_wrong_type_parameter_behind_a_type()
+    texts = RefusedText[]
+    for list in ["{T, 1}", "{1, T}", "{T, f(x)}", "{T, S; U}", "{T, x...}", "{T, S = 1}", "{T} where {1}", "{1} where {T}", "{T, T}", "{}"]
+        for start in ["const Boxes = Vector{T} where ", "const Boxes = Pair{T,S} where ", "const Boxes = Vector{} where "]
+            push!(texts, RefusedText(combine_texts([start, list]), 1, "the `where` of a type takes only"))
+        end
+        push!(texts, RefusedText(combine_texts(["area(box::Vector{T} where ", list, ") = 1"]), 1, "the `where` of a type takes only"))
+    end
+    return are_refused(texts)
 end
 
 # A type with a `where` gets the limits of its type parameters into its braces.

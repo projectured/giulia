@@ -478,7 +478,7 @@ function is_request_value(node::Node)
     return node.kind == NODE_NAME || node.kind == NODE_INTEGER || node.kind == NODE_FLOAT || node.kind == NODE_CHARACTER || node.kind == NODE_SYMBOL ||
            node.kind == NODE_BOOL || node.kind == NODE_TEXT || node.kind == NODE_JOINED_TEXT || node.kind == NODE_COMMAND || node.kind == NODE_PATTERN || node.kind == NODE_FIELD || node.kind == NODE_IS_DEFINED ||
            node.kind == NODE_INDEX || node.kind == NODE_TUPLE || node.kind == NODE_NAMED_TUPLE || node.kind == NODE_ARRAY || node.kind == NODE_TYPED_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TYPED_VALUE ||
-           node.kind == NODE_INVOKE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_SPLAT_NAMED_TUPLE || node.kind == NODE_LIST_CALL || node.kind == NODE_LIST_ARRAY || node.kind == NODE_LIST_RULE || node.kind == NODE_DOTTED_CALL ||
+           node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_SPLAT_NAMED_TUPLE || node.kind == NODE_LIST_ARRAY || node.kind == NODE_LIST_RULE || node.kind == NODE_DOTTED_CALL ||
            (node.kind == NODE_TYPED_NAME && node.name != 0) || node.kind == NODE_CLOSURE && node.name == 0 ||
            node.kind == NODE_CALL && is_value_operator(node.name)
 end
@@ -506,7 +506,8 @@ end
 
 # Whether the end of a path is a call that can give a value. Only the check knows whether a function gives one.
 function is_last_call(node::Node)
-    return node.kind == NODE_CALL && !is_value_operator(node.name) && !ends_path(node) && (node.name == NAME_PUSH || !gives_no_value(node)) || node.kind == NODE_VALUE_CALL || node.kind == NODE_C_CALL
+    return node.kind == NODE_CALL && !is_value_operator(node.name) && !ends_path(node) && (node.name == NAME_PUSH || !gives_no_value(node)) || node.kind == NODE_VALUE_CALL || node.kind == NODE_C_CALL ||
+           node.kind == NODE_INVOKE || node.kind == NODE_LIST_CALL && !ends_path(node) && !gives_nothing(node)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the checker
@@ -541,8 +542,25 @@ function keep_last_calls!(node::Node)
     end
 end
 
+# `run_code` puts the value of a code into the first element of its first variable, which the code itself can not name (`parser/RunCode.gl`). A call there can give no value, as at the end of a
+# path. Often only the run knows this, and then the function ran already, so the code must not stop.
+function keep_code_calls!(node::Node, variable::Int)
+    for child in node.children
+        if child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_INDEX && child.children[1].children[1].name == variable && is_last_call(child.children[2])
+            call = child.children[2]
+            child.children[2] = make_place_node(call, NODE_STEPS, NAME_NOTHING, [call])
+        elseif length(child.children) > 0
+            keep_code_calls!(child, variable)
+        end
+    end
+end
+
 # Check the types of a request. The result type of the checker is the type of its value, or `nothing`.
 function check_request(program::Program, request::RequestReading)
+    arguments = request.tree.children[1].children
+    if request.has_boxed_arguments && length(arguments) > 0
+        keep_code_calls!(request.tree.children[3], arguments[1].name)
+    end
     return check_tree(program, request.tree.name, request.tree, true, false)
 end
 
@@ -583,6 +601,12 @@ function check_request_once!(checker::FunctionChecker)
     elseif last.kind == NODE_VALUE_CALL
         # When only the run finds the function and it gives no value, the address of the value is 0.
         keep_call_type!(last, find_value_call_type!(checker, last))
+        add_last_value!(checker, last, last.type)
+    elseif last.kind == NODE_INVOKE
+        keep_call_type!(last, find_invoke_type!(checker, last))
+        add_last_value!(checker, last, last.type)
+    elseif last.kind == NODE_LIST_CALL && !ends_path(last)
+        keep_call_type!(last, find_list_call_type!(checker, last))
         add_last_value!(checker, last, last.type)
     elseif last.kind == NODE_ASSIGNMENT
         check_assignment!(checker, last)
