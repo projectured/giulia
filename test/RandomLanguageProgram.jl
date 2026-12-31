@@ -281,7 +281,7 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     form_random = MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(4)) % UInt32)
     if rand(form_random) < 0.35
         push!(runs, "run_short_forms")
-        push!(parts, make_short_forms(form_random, last(runs)))
+        push!(parts, make_short_forms(form_random, last(runs), closed_names))
     end
     # The call of a method with type parameters can bring new types.
     append!(parts, (make_open_helper(type) for type in setdiff(filter(!is_exact, types), helped_types)))
