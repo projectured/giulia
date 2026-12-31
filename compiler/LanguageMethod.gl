@@ -459,7 +459,9 @@ function get_language_body(names::TextTable, name::Int, types::Vector{Int})
 end
 
 function get_operator_body(names::TextTable, name::Int, type::Int, other::Int)
-    if name == NAME_EQUAL && is_vector_type(names, type) && is_vector_type(names, other)
+    if is_fixed_operator(name)
+        return combine_texts(["return a ", get_text(names, name), " b"])
+    elseif name == NAME_EQUAL && is_vector_type(names, type) && is_vector_type(names, other)
         return EQUAL_ARRAYS_BODY
     elseif name == NAME_EQUAL && is_tuple_type(names, type) && is_tuple_type(names, other)
         return make_equal_tuples_body(names, type, other, "a[", "] == b[", "]")

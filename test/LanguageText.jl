@@ -534,6 +534,7 @@ const LIST_CALL_PROGRAM = """
             count(items...)
             return title
         end
+        callback(===, !==, isa, <:)
         return (pick(items...), join_rest("a", items...))
     end
     """

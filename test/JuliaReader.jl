@@ -842,7 +842,7 @@ is_condition_type(value) = value == :(Base.Condition)
 const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>, :>>>, :∘, :|>, :in, :(=>), :(:)]
 
 "The operators that are a value of the language, as in `reduce(+, items)`."
-const VALUE_OPERATORS = filter(!in((:(===), :!==, :isa, :(:))), OPERATORS)
+const VALUE_OPERATORS = [filter(!=(:(:)), OPERATORS); :(<:)]
 
 "The operators that are another name of a function. The tree of the language has the name of the function."
 const SIGN_FUNCTIONS = Dict(:÷ => :div, :% => :rem)

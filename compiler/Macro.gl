@@ -374,7 +374,7 @@ function parse_quoted_value!(parser::Parser, start::Token)::Node
     leave_quote!(parser, was_in_code, kept_count)
     leave_construct!(parser, context)
     restore_tokens!(parser, tokens)
-    if code.kind == NODE_NAME && !is_value_mark(get_text(parser.names, code.name)) && !is_method_operator(code.name)
+    if code.kind == NODE_NAME && !is_value_mark(get_text(parser.names, code.name)) && !is_operator_function(code.name)
         return finish_node(parser, start, NODE_SYMBOL, code.name, Node[])
     elseif is_literal(code) && code.kind != NODE_SYMBOL || is_based_number(parser.text, code)
         return code

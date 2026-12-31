@@ -2176,7 +2176,7 @@ end
 
 # Whether a node is an operator as a value, such as the `+` of `reduce(+, items)`.
 function is_operator_value(node::Node)
-    return node.kind == NODE_NAME && is_method_operator(node.name)
+    return node.kind == NODE_NAME && is_operator_function(node.name)
 end
 
 # Whether a field, an index, a call or a type can follow a value without parentheses.

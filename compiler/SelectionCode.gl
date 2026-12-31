@@ -812,8 +812,9 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
     elseif is_closure_slot(names, call)
         return compute_tested_code(program, slot, call, is_traced)
     end
-    if find_function_name(program, call) == NAME_HASH && length(get_slot_types(names, call)) == 1
-        # `hash(x)` has no method of the program, and it is the same method of the language for each value.
+    count = length(get_slot_types(names, call))
+    if find_function_name(program, call) == NAME_HASH && count == 1 || is_fixed_operator(find_function_name(program, call)) && count == 2
+        # `hash(x)` and `a === b` have no method of the program, and each is the same method of the language for each value.
         return compute_tested_code(program, slot, make_selection_slot(names, LANGUAGE_SLOT_START, call), is_traced)
     end
     if has_keyword_part(names, call) || find_repeated_place(names, get_slot_types(names, call)) != 0
@@ -838,7 +839,6 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
     end
     checker = make_slot_checker(program, slot)
     writer = make_slot_writer(checker, false)
-    count = length(get_slot_types(names, call))
     # Only a method of a struct gets the called value, which is the first pointer.
     skipped = 1 - count_called_values(names, call)
     write_slot_mark!(writer)
