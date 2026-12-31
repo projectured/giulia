@@ -981,9 +981,7 @@ function add_waiting_code!()
     address = ccall((:get_asked_table, RUNTIME), Int, ())
     new_code = get_new_code()
     if new_code.is_reading
-        place = find_value(new_code.process.slot_places, number)
-        name = place == 0 ? "a function" : combine_texts(["the function ", get_text(new_code.process.slot_texts, place)])
-        error(combine_texts([name, " needs its machine code while the compiler works; a function that the program names in its own code has its machine code from the build"]))
+        error("a function needs its machine code while the compiler works; a function that the program names in its own code has its machine code from the build")
     end
     use_program!(new_code) do
         for table in new_code.process.tables
