@@ -275,9 +275,9 @@ end
                 @test send_all("collect")
                 kept = list_build_readers(store)
                 @test issubset(kept, rows) && issubset(list_unstated_reads(store), kept) && count_versions() == 1
-                # The build also asks for the names of the fields of each type, for new code. No code reads these layouts, so an edit does not need them.
-                gone = last.(collect(setdiff(rows, kept)))
-                @test all(==(ASK_LAYOUT), gone .% KIND_ROOM) && isdisjoint(gone, first.(collect(kept)))
+                # The build also asks for the names of the fields of each type, for new code. No code reads these layouts, so an edit needs neither them nor an answer that only they read.
+                gone = collect(setdiff(rows, kept))
+                @test all(((read, reader),) -> reader % KIND_ROOM == ASK_LAYOUT || reader in first.(gone), gone) && isdisjoint(last.(gone), first.(collect(kept)))
                 @test send_all("build", "main", "look_at_shapes()", path) && has_readers() == [1, 1] && count_versions() == 2
                 @test issubset(list_unstated_reads(store), list_build_readers(store))
                 @test send_all("collect") && has_readers() == [1] && count_versions() == 1
