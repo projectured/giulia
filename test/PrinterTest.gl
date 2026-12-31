@@ -700,7 +700,11 @@ function test_printer_keeps_the_short_form_of_a_method()
         FormPair("add!(list) = push!(list, 1)", "function add!(list)\n push!(list, 1)\nend"),
         FormPair("add!(list) = is_open(list) && push!(list, 1)", "function add!(list)\n is_open(list) && push!(list, 1)\nend"),
         FormPair("get_end(x) = (x, the_end)", "function get_end(x)\n return (x, the_end)\nend"),
-        FormPair("make() = x -> x", "function make()\n return x -> x\nend")]) == ""
+        FormPair("make() = x -> x", "function make()\n return x -> x\nend"),
+        FormPair("add((a, b)) = a + b", "function add((a, b))\n return a + b\nend"),
+        FormPair("add((a,)) = a", "function add((a,))\n return a\nend"),
+        FormPair("add((a, (b, _))::Tuple{Int,Any}, c = 2; d = 3) = a + b + c + d", "function add((a, (b, _))::Tuple{Int,Any}, c = 2; d = 3)\n return a + b + c + d\nend"),
+        FormPair("add(x, (a, b)::Tuple = (x, 2)) = a + b", "function add(x, (a, b)::Tuple = (x, 2))\n return a + b\nend")]) == ""
 end
 
 function test_printer_keeps_the_short_form_of_an_update()

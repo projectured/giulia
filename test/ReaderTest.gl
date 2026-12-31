@@ -298,9 +298,10 @@ function test_reader_takes_nospecialize_only_at_an_argument_of_a_method()
         push!(texts, combine_texts(["f(", argument, ") = 1"]))
         push!(texts, combine_texts(["function f(y, ", argument, ")\n return y\nend"]))
     end
+    push!(texts, "f(@nospecialize x, y) = x")        # as in Julia, one argument that is taken apart
     form = "only at an argument of a method"
     return are_read(texts) && are_refused([
-        make_refused_body("@nospecialize a", 2, form), make_refused_body("@nospecialize", 2, form), make_refused_body("f(@nospecialize(a), b)", 2, form), RefusedText("f(@nospecialize x, y) = 1", 1, "write each argument as"),
+        make_refused_body("@nospecialize a", 2, form), make_refused_body("@nospecialize", 2, form), make_refused_body("f(@nospecialize(a), b)", 2, form), RefusedText("f(@nospecialize x, 1) = 1", 1, "write each argument as"),
         RefusedText("f(@inline x) = 1", 1, "write `@inline` or `@inbounds` right before a method"), RefusedText("f(x; @nospecialize(y = 1)) = 1", 1, form)])
 end
 
@@ -1764,6 +1765,10 @@ function test_reader_refuses_a_bad_head_of_a_loop_with_a_tuple()
     return are_refused(cases)
 end
 
+function test_reader_takes_a_method_that_takes_an_argument_apart()
+    return are_read(["f((x, y)) = x", "f((x,)) = x", "function f((x, (y, _))::Tuple, z = 1)\n return x\nend", "f(z, (x, y) = (1, 2); w = 3) = x", "f((_, _)) = 1", "(box::Box)((x, y)) = x"])
+end
+
 function test_reader_refuses_a_bad_tuple_as_an_argument()
     write = "write each argument as"
     named = "two arguments with the name x"
@@ -1771,7 +1776,7 @@ function test_reader_refuses_a_bad_tuple_as_an_argument()
         make_refused_return("((x, 1),) -> x", write), make_refused_return("((x, (y, 1)),) -> x", write),
         make_refused_return("((x::Int, y),) -> x", write), make_refused_return("(() , y) -> y", write),
         make_refused_return("((x, x),) -> x", named), make_refused_return("((x, y), x) -> x", named),
-        RefusedText("function f((x, y))\n return x\nend", 1, write)])
+        RefusedText("function f((x, 1))\n return x\nend", 1, write), RefusedText("f((x::Int, y)) = x", 1, write), RefusedText("f((x, x)) = x", 1, named), RefusedText("f((x, y), x) = y", 1, named)])
 end
 
 function test_reader_refuses_a_bad_ntuple()
