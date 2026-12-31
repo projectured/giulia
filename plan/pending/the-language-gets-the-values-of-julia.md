@@ -3228,7 +3228,7 @@ new type too, without a rule of its own. Only these parts know the difference:
 
 **The fourth join, `joined-language-4`.** It stands on `joined-language-3` and lands after it, with one save of the library and one seed. On 2026-12-31 at 07:00 the join takes what is green, and after that only repairs. The other parts wait for the next join.
 
-| part | commit | session | state on 2026-12-31, 06:02 |
+| part | commit | session | state on 2026-12-31, 06:05 |
 | --- | --- | --- | --- |
 | the third join | bbb08e9b8 | Giulia compatibility | merged; `main` with its two lands (7102753d2 is the first) and the last seed still come |
 | `primitive-type` | 9a8d4d742 | Giulia values | merged |
@@ -3240,7 +3240,7 @@ new type too, without a rule of its own. Only these parts know the difference:
 | `iterators-for-the-parser`: ranges of each type of whole numbers, `reverse_iterator`, `truncate` of a buffer | d65910049 | Giulia update struct | merged; its library groups wait for their save here |
 | `questions-on-joined-4`, faults 460 and 462 | 50195a0a4 | Giulia operation functions | not green yet |
 | `read-a-character`: `read(io, Char)`, `peek(io, Char)` | f30a4d960 | Giulia text and number | merged and saved in the library here; green |
-| `random-number-of-a-type`: `rand(T)` | 5c82bcb8d | Giulia text and number | its tests wait |
+| `random-number-of-a-type`: `rand(T)` | eb72f7bde | Giulia text and number | merged; `rand(random, T)`, `rand(T, n)` and the matrix forms go into the next join |
 | `comparisons-of-the-night`: the comparisons `patterns` and `orders` (fault 457) | db435dd8e | Giulia CI | merged; only tests and one document |
 | fault 459 | | Giulia CI | not green yet |
 | `<:` as a value in the writer of a code, and the written code of `(<:)(a, b)` | 9f2ae6d95 | Giulia values | green, and the third join has it as bbb08e9b8; only the form `(<:)(a, b...)` waits for its tests |
