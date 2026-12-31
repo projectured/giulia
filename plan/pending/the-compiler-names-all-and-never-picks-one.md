@@ -244,7 +244,7 @@ giulia show main show_area
 ```
 
 **How the server makes the order.** The compiler puts the names of a list between marks, and the server sorts them when it puts the names into the message
-([decision 361](../../documentation/design/architecture-decisions.md#361-a-message-names-each-thing-of-a-list-and-the-server-makes-the-order)). The run process does the same with the names that it has.
+([decision 367](../../documentation/design/architecture-decisions.md#367-a-message-names-each-thing-of-a-list-and-the-server-makes-the-order)). The run process does the same with the names that it has.
 
 ### 3.4 Six reasons that the rule does not fit
 
@@ -421,7 +421,7 @@ the owner.
   - [x] **2.1** the group of the methods that call each other (section 3.2, [decision 360](../../documentation/design/architecture-decisions.md#360-a-circle-of-questions-gets-its-answers-when-it-is-complete)).
     The near test files pass, and the measures 3 and 4 hold (section 5).
   - [x] **2.2** the obstacles as a list, the messages with all names, and `blocked_by` as a list
-    ([decision 361](../../documentation/design/architecture-decisions.md#361-a-message-names-each-thing-of-a-list-and-the-server-makes-the-order)). The near test files pass.
+    ([decision 367](../../documentation/design/architecture-decisions.md#367-a-message-names-each-thing-of-a-list-and-the-server-makes-the-order)). The near test files pass.
   - [x] **2.3** the run process, which names each method that no other one beats (`ProgramRunTest`, `BuildTest` and `BuildFileTest`).
   - [ ] **2.4** decision C: an error when a type parameter can get two types.
   - [ ] **2.5** decision D: the type above all results.

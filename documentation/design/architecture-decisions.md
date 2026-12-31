@@ -2197,7 +2197,7 @@ assistant in "The design of part 5" of the plan.
 - **The search:** for each pair of methods that can fit the call and of which none accepts fewer types than the other, the meet of the call and the
   two methods at each place. A type has one chain of supertypes, so the meet of two types is the lower one, and a union gives the meets of its
   members. The checker asks `ASK_SELECTION` for each list of meets, at most 64 for each call. The warning names each list with two lines or more and its methods, and an answer shows
-  the first ten of them ([decision 361](#361-a-message-names-each-thing-of-a-list-and-the-server-makes-the-order)). A call with more lists of meets gets a warning that says this and names none.
+  the first ten of them ([decision 367](#367-a-message-names-each-thing-of-a-list-and-the-server-makes-the-order)). A call with more lists of meets gets a warning that says this and names none.
 - **Nothing is missed:** when a list of exact types has no winner, two of the methods that fit it are such a pair, and `ASK_SELECTION` of their
   meets has both of them. A warning can name meets where a third method wins for each list of exact types below them, as
   `Test.detect_ambiguities` of Julia reports a pair when no one method covers its meet.
@@ -7766,7 +7766,7 @@ A search that begins at `edge` gives other errors for the same program. The numb
 - **Shown by:** "gives the error to each method of a circle" in [CheckerTest.gl](../../test/CheckerTest.gl), where random methods have the errors that a simple model expects for each order of the questions, and
   [same-answers.jl](../../probe/same-answers.jl), which gives one program to stores with other numbers.
 
-## 361. A message names each thing of a list, and the server makes the order
+## 367. A message names each thing of a list, and the server makes the order
 
 **Built** ([Type.gl](../../compiler/Type.gl), [Machine.c](../../runtime/Machine.c)). The owner approved on 2026-12-22 that a message names all reasons, that the server makes the order, and that an answer shows the first
 ten names of a group. The marks are **a proposal of the assistant.** This call fits three methods, and none of them accepts fewer types than the two others:
