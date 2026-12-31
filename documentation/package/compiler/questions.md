@@ -206,7 +206,8 @@ steps for each layer:
 
 1. It marks each question of the layer that waits, and each question of the layer that reads a marked one.
 2. The questions of the layer that wait look at their record. An equal answer stops the way. The readers of a changed answer wait, in the layer or
-   in a later one.
+   in a later one. A question waits one time, although many answers that it read can change (`Program.is_waiting`). Without this, one edit of 36,000 definitions made a list with more than
+   100 million numbers for 1.5 million questions.
 3. It computes again each marked answer from a circle.
 4. Each question of the layer that still has its mark is valid again.
 

@@ -157,7 +157,8 @@ mutable struct Program
     changed_slots::Vector{Int}
     changed_methods::Vector{Int}             # the slots where a method came or went, one entry for each time, until `update_program!` gives
                                              # their groups new texts
-    waiting::Vector{Int}                     # the readers of the answers that changed
+    waiting::Vector{Int}                     # the readers of the answers that changed, each one time
+    is_waiting::Vector{Bool}                 # for each question, whether it is in `waiting`, or waits for a later layer (`answer_layer!`)
     marked::Vector{Int}                      # the questions in the memory that got a mark in the layer whose answers `update_program!` finds now
     change_count::Int                        # grows when a question gets an answer or another input, and when a marked question keeps its answer
     computed::Vector{Int}                    # the questions that were computed since the caller emptied this list
@@ -181,7 +182,7 @@ function make_program()
         push!(known_marks, "")
         push!(known_parts, 0)
     end
-    return Program(make_names(), make_text_table(), Int[], Int[], Question[], UInt8[], make_worker(), Int[], Int[], Int[], Int[], Int[], 0, Int[], Int[], Int[], known_marks, known_parts, "", Int[], Int[], UInt8[], UInt8[], 0,
+    return Program(make_names(), make_text_table(), Int[], Int[], Question[], UInt8[], make_worker(), Int[], Int[], Int[], Int[], Bool[], Int[], 0, Int[], Int[], Int[], known_marks, known_parts, "", Int[], Int[], UInt8[], UInt8[], 0,
                    make_program_store())
 end
 
@@ -233,6 +234,7 @@ function get_question!(program::Program, kind::Int, name::Int)
         push!(program.worker.question_marks, 0)
         push!(program.states, UInt8(STATE_NEW))
         push!(program.order_marks, UInt8(0))
+        push!(program.is_waiting, false)
         push!(program.is_asked, UInt8(0))
         number = length(program.questions)
         push!(program.older_questions, program.newest_questions[name] * KIND_ROOM + kind)
@@ -695,9 +697,17 @@ function set_answer!(program::Program, number::Int, reads::Vector{Int}, answer::
         question.answer = answer
         if !is_first || question.kind != ASK_SETTING
             for reader in load_readers!(program, number)
-                push!(program.waiting, reader)
+                add_waiting!(program, reader)
             end
         end
+    end
+end
+
+# Let a question wait, because an answer that it read changed. Many answers that it read can change, and it stands in the list one time.
+function add_waiting!(program::Program, number::Int)
+    if !program.is_waiting[number]
+        program.is_waiting[number] = true
+        push!(program.waiting, number)
     end
 end
 
@@ -1255,12 +1265,7 @@ end
 function update_program!(program::Program)
     update_method_groups!(program)
     drop_replaced_answers!(program)
-    for input in program.changed_inputs
-        for reader in load_readers!(program, input)
-            push!(program.waiting, reader)
-        end
-    end
-    program.changed_inputs = Int[]
+    add_input_readers!(program)
     for layer in 1:LAYER_COUNT
         answer_layer!(program, layer)
     end
@@ -1270,6 +1275,16 @@ function update_program!(program::Program)
         find_definition_answers!(program, slot)
     end
     program.changed_slots = Int[]
+end
+
+# Let the readers of each changed input wait.
+function add_input_readers!(program::Program)
+    for input in program.changed_inputs
+        for reader in load_readers!(program, input)
+            add_waiting!(program, reader)
+        end
+    end
+    program.changed_inputs = Int[]
 end
 
 # Find the answers about the definition in a slot: those of a function or of the method of a computed constant, or the layout of another definition.
@@ -1359,12 +1374,16 @@ function answer_waiting!(program::Program, layer::Int, later::Vector{Int})
             # Only the next search for the functions that can not run asks for them, and a program without an error has no search. The slots for a name of a property read those for
             # all names.
             set_question_state!(program, number, STATE_NEW)
+            program.is_waiting[number] = false
             for reader in load_readers!(program, number)
-                push!(program.waiting, reader)
+                add_waiting!(program, reader)
             end
         elseif get_layer(kind) > layer
+            # It still waits, so another changed answer does not put it into the list again.
             push!(later, number)
         else
+            # An answer that changes during the search can let it wait again.
+            program.is_waiting[number] = false
             search_answer!(program, number)
         end
     end
