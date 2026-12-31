@@ -4317,9 +4317,9 @@ function finish_named_method(parser::Parser, start::Token, name::Int, is_languag
         return finish_other(parser, start, PRECOMPILE_FORM)
     elseif is_language_name && is_value_mark(get_text(parser.names, name))
         return finish_other(parser, start, LANGUAGE_NAME_OF_VALUE)
-    elseif is_language_name && !takes_methods(name)
+    elseif is_language_name && !has_base_methods(name)
         return finish_other(parser, start, combine_texts(["`", get_text(parser.names, name), "` of Julia takes no method of a program here; ", LANGUAGE_METHODS_ARE]))
-    elseif !is_language_name && takes_methods(name)
+    elseif !is_language_name && has_base_methods(name)
         return finish_other(parser, start, describe_language_name(parser.names, name))
     elseif name == NAME_MATRIX && braces.kind != NODE_NONE
         # `Base.Matrix{T}(…)` is a method of `Base.Array{T,2}`. One tree for both texts keeps a program from a second definition of the same method.

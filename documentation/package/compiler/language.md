@@ -383,7 +383,8 @@ Any[first_step; steps]               # a list with a written type
  rows]                               # a new line divides two parts as a `;` does
 ```
 
-- **It is a call of the library.** `[a; b]` is `vcat(a, b)`, and `T[a; b]` is `typed_vcat(T, a, b)`. A method of `vcat` of the program takes the brackets too, as in Julia. The store keeps the form that you wrote.
+- **It is a call.** `[a; b]` is `vcat(a, b)`, and `T[a; b]` is `Base.typed_vcat(T, a, b)`. Both are functions with a `Base.` before the name, and the library has their methods. An own method has the name `Base.vcat` and takes the brackets too, as in Julia. The store
+  keeps the form that you wrote.
 - **The items have the type of `[x, y]`** for an item `x` of `a` and an item `y` of `b`, by the table above. The compiler knows this type for at most four parts whose types it knows. With more parts, only the run knows it.
 - **A tuple, a text and a set are one item.** Write `[items...; b]` for their elements.
 - **When the first part is a `BitVector`** and each item is a `Bool`, the result is a `BitVector`, as in Julia.
