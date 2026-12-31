@@ -291,7 +291,7 @@ On the local branch `own-iterators` above `escape-keywords`, for a program with 
   executable with `sort` has 405 KB in place of 551 KB.
 - [x] **The comparison with stock Julia:** 801 calls with known and with open values, also of a number and of `nothing`, which no loop or no fold takes. The differences are in the list below.
 
-**What is not there:** A program can not write a method of `eltype` or of `Base.IteratorSize`. `foldr` takes a list or a tuple. A rule without items throws an `ArgumentError` in
+**What is not there:** `foldr` takes a list or a tuple. A rule without items throws an `ArgumentError` in
 `reduce(+, rule)`, `foldl(*, rule)` and `sum(abs, rule)`. The items of a dictionary have the order in which the program added them, so `foldl(-, keys(entries))` can differ from Julia.
 
 **A call with a known wrong type is no error of the edit any more,** because each of these functions has a method for any value. The exact code of the call decides: `sum(person)` of a struct without `iterate`,
