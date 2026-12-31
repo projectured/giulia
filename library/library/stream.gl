@@ -676,6 +676,23 @@ function skip₇₀₄₁(stream::IOBuffer, count::N)::IOBuffer where {N<:Intege
     return skip(stream, Int(min(count, MORE_THAN_ALL)))
 end
 
+# The buffer gets this size. New bytes are 0. The position stays, or it is the end of a buffer that is now too small for it.
+function truncate₇₀₄₅(stream::IOBuffer, size::Int)::IOBuffer
+    if !stream.writable
+        throw(ArgumentError("truncate failed, IOBuffer is not writeable"))
+    elseif size < 0
+        throw(ArgumentError(string("truncate failed, n bytes must be ≥ 0, got ", size)))
+    end
+    place = position(stream)
+    while length(stream.data) > size
+        pop!(stream.data)
+    end
+    while length(stream.data) < size
+        push!(stream.data, 0x00)
+    end
+    return seek(stream, place)
+end
+
 function isreadable₇₀₃₀(stream::IOBuffer)::Bool
     return true
 end

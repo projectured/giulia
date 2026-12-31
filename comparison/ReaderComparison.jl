@@ -29,7 +29,7 @@ function compare_readers(texts)
         messages = trees === nothing ? last(Compiler.read_errors(answer)) : String[]
         expected = JuliaReader.describe_definitions(text)
         result = trees === nothing ? nothing : describe_trees(Compiler.NAMES, trees, expected)
-        if trees !== nothing && expected != result && any(has_run_type, trees)
+        if result !== nothing && expected != result && any(has_run_type, trees)
             # The compiler knows the variables, so it knows that the braces of the type can hold each value.
             expected = JuliaReader.describe_definitions(text; has_run_braces = true)
             result = describe_trees(Compiler.NAMES, trees, expected)
