@@ -69,7 +69,8 @@ The sessions "Giulia projectured" and "Giulia converter 2" sent these rows on 20
 
 ## `applicable`, `hasmethod` and `which` of a function value
 
-Status on 2026-12-31: **a design, nothing is built.** The coordinator ordered the three functions for the conversion of the editor. The work starts when `new-code-land` is on `main`. It needs a new seed.
+Status on 2026-12-31: **written on the local branch `questions-about-methods`,** above `types-as-values-and-questions`, and not checked in a run yet. The coordinator ordered the three functions for the conversion of the editor. It needs a new seed.
+[Decision 361](../../documentation/design/architecture-decisions.md#361-a-question-about-the-methods-of-a-function-takes-each-function-that-is-a-value) says how it works.
 
 - **The problem.** `hasmethod(f, Tuple{T...})` works only when the text names `f`, and it gives only `true` or `false`. Five texts of the editor need more:
 
@@ -80,19 +81,20 @@ Status on 2026-12-31: **a design, nothing is built.** The coordinator ordered th
   | `which(make_insertion_document, Tuple{Type{T}}).sig != (Tuple{typeof(make_insertion_document), Type{T}} where {T})` | the same with a `where` |
   | `hasmethod(T, Tuple{}, names)` in `make_pred_document` | `T` is a type that only the run knows, and `names` are the names of keywords |
 
-- **One question answers all of them:** which method does a function value select for a list of types? `applicable` and `hasmethod` ask whether there is one, and `which` gives it. So the compiler gets one function, and the library writes the three on top of it.
-- **The block `asks f`.** The number of this slot stands in the first word of the description of a function, a closure or a type, where the description of a type has the number of `calls Label` today. The block has, for each number of arguments, the
-  slot `has f(Any, …)` that `hasmethod` has already, and for each method of it the signature and the names of its keywords. The run process selects a row as `hasmethod` does, and the entry of the row is the number of the method.
-- **The block enters a program only with a question.** A code that asks a function value names a fourth mark, `asks of functions`, beside the three marks of the calls of types. So a program without such a question keeps its size.
-- **A signature is a value.** `Tuple{typeof(f), Any, Group}` and the form with a `where` get a type name of their own, whose text is the signature with numbers for its type parameters. Then two equal signatures have one description, and `==` compares two
-  addresses. `Type{Label}` in a signature needs no description, because the text of the signature has it ([decision 227](../../documentation/design/architecture-decisions.md#227-a-type-in-the-text-of-a-call-has-the-type-typelabel-and-only-a-function-with-such-a-method-selects-by-a-type-in-the-run)).
-- **`which` gives a `Method`,** a struct of the library with the field `sig`. The library uses the name `which` for `Sys.which`, so that one needs another name first. Two values of the same method are `===`.
+- **The block `asks typeof(f)`** has an entry for each count of values that a method of `f` takes, and each entry names the slot `has f(Any, …)` that `hasmethod` has already. Its number stands behind the list of the calls in the description of
+  a function, of a closure and of a struct with a call. The constructors of a type have the block `asks type Label`, and its number stands in the block `calls Label`.
+- **The block enters a program only with a question.** A code that asks a function value names a fourth mark, `calls of questions`, beside the three marks of the calls of types. So a program without such a question keeps its size.
+- **A signature is a value.** `Tuple{typeof(make),Type{Label}}` is a type of its own that stands only as a value. A type parameter at one place gives the same type as its limit: `Tuple{typeof(make),Type}` for `make(::Type{T}) where {T}`.
+- **A `where` stands behind a type** when each type parameter stands one time and directly in the braces: `Tuple{typeof(make),Type{T}} where {T}` is `Tuple{typeof(make),Type}`, and `Vector{T} where {T<:Item}` is `Vector{<:Item}`.
+  The third row of the table needs it. A parameter at two places, or deeper in the braces, is an error.
+- **`which` gives a `Method`,** a struct of the library with the field `sig`, which can not change. So two values of the same method are `===`. `Sys.which(name)` is the method `Base.which(name)` of the same function.
 - **`applicable` asks with the values and `hasmethod` with the types,** as in Julia: a value `Label` counts as `Type{Label}` in `applicable`, and `typeof(Label)` is `DataType` in `hasmethod`.
 - **`hasmethod(f, types, names)`** gives `true` when the method that wins has each name as a keyword or has `keywords...`, as in Julia.
-- **`typeintersect(a, b)`** with two types that only the run knows comes after these three. The walk over the types below a type needs it, in `_compute_subtypes`. `typeintersect(Vector, AbstractVector{Int})` is `Vector{Int}`, and
-  `typeintersect(Int, String)` is `Union{}`. A case whose exact answer is hard, such as two types with open type parameters, ends the run with a message. It never gives a wider type.
-- **The steps:** first a signature as a value, then the question with `applicable` and `hasmethod`, then `which`, then the names of the keywords. *Done when* random methods and questions give the answers of stock Julia, for each of the four kinds of
-  function values.
+- **What stays open:**
+  - A `which` of a type, of a method of the language itself, of a method with a `Val{:dark}`, and of one with a type parameter at two places.
+  - `applicable(getindex, document, position)`: `getindex` is no value in the language.
+  - `typeintersect(a, b)`. Both functions of the editor that call it need other things first: `_is_part_taken` needs `methods(f)`, and `_compute_subtypes` needs the names of all modules. So no work on it starts before these.
+- *Done when* random methods and questions give the answers of stock Julia, for each of the four kinds of function values, in a server and in an executable.
 
 ## `range` and `Fix1`
 

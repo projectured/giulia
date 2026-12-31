@@ -36,7 +36,8 @@ end
 function is_plain_slot(names::TextTable, slot::Int)
     return !has_slot_start(names, slot, SELECT_SLOT_START) && !has_slot_start(names, slot, METHODS_SLOT_START) && !has_slot_start(names, slot, PROPERTIES_SLOT_START) &&
            !has_slot_start(names, slot, HAS_SLOT_START) && !has_slot_start(names, slot, FORMS_SLOT_START) && !has_slot_start(names, slot, ENDED_SLOT_START) &&
-           !is_type_slot(names, slot) && !is_type_list_slot(names, slot) && !is_type_call_block(names, slot)
+           !is_type_slot(names, slot) && !is_type_list_slot(names, slot) && !is_type_call_block(names, slot) && !is_question_block(names, slot) &&
+           !is_signature_block(names, slot)
 end
 
 # Whether a slot has the code of an open call. This code has a copy of each small method, so another body of such a method changes it. The methods of the call stay as long as no method comes or goes.
@@ -87,7 +88,7 @@ function add_changed_slots!(program::Program, slots::ExecutableSlots, changed::V
     while index < length(waiting)
         index = index + 1
         slot = waiting[index]
-        if index > length(changed) && !is_plain_slot(program.names, slot) || is_type_call_block(program.names, slot)
+        if index > length(changed) && !is_plain_slot(program.names, slot) || is_type_call_block(program.names, slot) || is_question_block(program.names, slot) || is_signature_block(program.names, slot)
             return false
         end
         code = find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)

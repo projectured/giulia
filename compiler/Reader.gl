@@ -909,12 +909,12 @@ function is_operator_count(name::Int, count::Int)
 end
 
 # Whether the language gives the call of an operator with `count` values no meaning, so that only a method of the program can take it: `==(x)`, `isequal(x)`,
-# `f ∘ g`, `x |> f`, `item in items`, `a => b`, `lastindex(items)`, `first:last`, `eachindex(items)`, `enumerate(items)`, `zip(items, others)`, the function of a literal such
-# as a command and the calls of `(f(x) for x in items)`. An `end` in an index of an array, of a text or of a tuple needs no such call, and neither does a `for` over `enumerate(items)` or `zip(items, others)`,
+# `f ∘ g`, `x |> f`, `item in items`, `a => b`, `lastindex(items)`, `first:last`, `eachindex(items)`, `enumerate(items)`, `zip(items, others)`, `which(name)`, the
+# function of a literal such as a command and the calls of `(f(x) for x in items)`. An `end` in an index of an array, of a text or of a tuple needs no such call, and neither does a `for` over `enumerate(items)` or `zip(items, others)`,
 # or over `first:last` or `eachindex(items)` when it only counts (`is_counted`).
 function needs_program_method(name::Int, count::Int)
     return name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || name == NAME_PAIR || name == NAME_LASTINDEX || name == NAME_COLON || name == NAME_EACHINDEX ||
-           name == NAME_ENUMERATE || name == NAME_ZIP || is_literal_function(name) || is_rule_name(name) || count == 1 && compares_with_one(name)
+           name == NAME_ENUMERATE || name == NAME_ZIP || is_literal_function(name) || name == NAME_WHICH || is_rule_name(name) || count == 1 && compares_with_one(name)
 end
 
 # Whether the language writes a value into an output with one of its own methods (`WRITE_METHODS`): a text, a byte or an array of bytes into an `IO`. `firsts` and `seconds` have the types
@@ -1074,7 +1074,7 @@ function takes_methods(name::Int)
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
            name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_CONVERT || is_wait_name(name) || name == NAME_MAINTAINS || name == NAME_PRECOMPILE ||
-           name == NAME_WRITE || name == NAME_IO_BUFFER || is_array_name(name) || name == NAME_EACHINDEX || name == NAME_ENUMERATE || name == NAME_ZIP || is_literal_function(name) || is_rule_name(name) || is_shown_name(name) || is_property_name(name) || lists_properties(name)
+           name == NAME_WRITE || name == NAME_IO_BUFFER || is_array_name(name) || name == NAME_EACHINDEX || name == NAME_ENUMERATE || name == NAME_ZIP || is_literal_function(name) || name == NAME_WHICH || is_rule_name(name) || is_shown_name(name) || is_property_name(name) || lists_properties(name)
 end
 
 # Whether a name is a function that a form of the text calls and whose methods the library has: `vcat` and `typed_vcat` for `[a; b]` and `T[a; b]`. For a check and for the machine code, it is a
@@ -1824,7 +1824,7 @@ function stands_for_value(reader::PathReader, node::Node)
     return node.kind == NODE_NAME && has_number(reader.variables, node.name) || node.kind == NODE_CALL || node.kind == NODE_FIELD || node.kind == NODE_INDEX || has_run_parts(reader, node)
 end
 
-const TYPE_OF_VARIABLE_FORM = "`typeof` of a variable is a type only in the braces of `new` and in the `Tuple{...}` of a `hasmethod` or an `invoke`; at each other place of a type it takes the name of a function"
+const TYPE_OF_VARIABLE_FORM = "`typeof` of a variable is a type only in the braces of a call, such as `Box{typeof(value)}(value)`, and in the `Tuple{...}` of a `hasmethod`, an `invoke` or a `which`; at each other place of a type it takes the name of a function"
 
 # Check a type that Julia reads inside a function, where a variable with its name hides it.
 function check_inner_type!(reader::PathReader, node::Node)
@@ -2885,6 +2885,9 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if node.name == NAME_HASMETHOD
         check_question!(reader, node, assigned)
         return
+    elseif node.name == NAME_WHICH && length(node.children) != 1
+        check_signature_question!(reader, node, assigned)
+        return
     elseif node.name == NAME_WITH
         mark_pairs!(node)
         check_with!(reader, node, assigned)
@@ -2991,7 +2994,7 @@ function check_list_call!(reader::PathReader, node::Node, assigned::Vector{Bool}
         check_used_name!(reader.reading, node.name, node.line)
         check_condition_name!(reader.reading, node.name, node.line)
         if is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_address_type(names, node.name) || node.name == NAME_ENUMERATE || node.name == NAME_ZIP ||
-           node.name == NAME_HASMETHOD || node.name == NAME_INVOKE
+           node.name == NAME_HASMETHOD || node.name == NAME_INVOKE || node.name == NAME_APPLICABLE
             add_code_error!(reader.reading, node, describe_refused_list(names, node.name))
         elseif node.name == NAME_WITH
             add_code_error!(reader.reading, node, WITH_FORM)
@@ -3141,13 +3144,14 @@ function is_pair(node::Node)
     return node.kind == NODE_PAIR
 end
 
-# `hasmethod(f, Tuple{T...})`: the name of a function or of a struct, and types or `typeof(x)` of a variable. The node keeps its two
-# children, and the second one stays a name with types in braces, whose children are the checked types and the calls of `typeof`.
-const QUESTION_FORM = "write `hasmethod(f, Tuple{T...})` with the name of a function and with types or `typeof(x)` of a variable"
-
+# `hasmethod(f, Tuple{T...})`: a function, and types or `typeof(x)`. With the name of a function of the program and with types that the text or a variable gives, the node keeps its two
+# children, and the second one stays a name with types in braces, whose children are the checked types and the calls of `typeof`. For each other one, see `MethodQuestion.gl`.
 function check_question!(reader::PathReader, node::Node, assigned::Vector{Bool})
-    if length(node.children) != 2
+    count = length(node.children)
+    if count < 2 || count > 3 || node.children[1].kind == NODE_KEYWORD || !is_written_tuple(reader.reading.names, node.children[2]) || node.children[count].kind == NODE_KEYWORD
         add_code_error!(reader.reading, node, QUESTION_FORM)
+    elseif asks_function_value(reader, node)
+        check_function_question!(reader, node, assigned)
     else
         check_question_types!(reader, node, QUESTION_FORM, assigned)
     end
@@ -3194,7 +3198,7 @@ end
 function check_computed_new!(reader::PathReader, node::Node, assigned::Vector{Bool})
     type = node.children[1]
     if type.name != NAME_NEW
-        add_code_error!(reader.reading, type, "only `new` takes `typeof` of a variable in its braces, as in `new{typeof(value)}(value)`")
+        add_code_error!(reader.reading, type, "of the types of the language, only `Vector` takes `typeof` of a variable in its braces")
         return
     end
     check_whole_type!(reader.reading, type)
@@ -3230,7 +3234,7 @@ end
 # Check the function and the `Tuple{T...}` at the start of a `hasmethod` or an `invoke`. Return whether they name a function and a `Tuple`.
 function check_question_types!(reader::PathReader, node::Node, form::String, assigned::Vector{Bool})
     names = reader.reading.names
-    if node.children[1].kind != NODE_NAME || node.children[2].kind != NODE_PARAMETERS || get_text(names, node.children[2].name) != "Tuple"
+    if node.children[1].kind != NODE_NAME || !is_written_tuple(names, node.children[2])
         add_code_error!(reader.reading, node, form)
         return false
     end
@@ -3281,6 +3285,8 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
     end
     if node.name == NAME_GETINDEX || node.name == NAME_SETINDEX
         add_code_error!(reader.reading, node, "write `object[index]` for `getindex`, and `object[index] = value` for `setindex!`")
+    elseif node.name == NAME_APPLICABLE
+        check_applicable!(reader, node)
     elseif node.name == NAME_CMD_GEN
         add_code_error!(reader.reading, node, "write a command in backticks, as `git log \$name`, for `cmd_gen`")
     elseif node.name == NAME_R_STR

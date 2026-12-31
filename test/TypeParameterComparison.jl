@@ -682,6 +682,19 @@ const OPEN_LIMIT_HEADS = [
     "(::Tuple{Vararg{T}}, ::Int) where {T<:Vector}", "(::Tuple{Vararg{Vector{S}}}, ::Any) where {S}", "(::T, ::Int) where {T<:Entry}", "(::Entry{K,V}, ::Integer) where {K,V}",
     "(::Entry{K}, ::K) where {K}", "(::T, ::Int) where {T<:Amount}", "(::Amount{S}, ::Integer) where {S}", "(::Amount{S}, ::Integer) where {S<:Real}", "(::Amount, ::S) where {S<:Integer}"]
 
+"Heads of methods where a type parameter with a limit stands as a limit or as a type in braces, or is the type of a value. The type `Vector` can stand in braces, and it is below no `Vector{T}`."
+const BRACES_LIMIT_HEADS = [
+    "(::Type{<:S}) where {T,S<:Union{Nothing,Vector{T}}}", "(::Type{<:S}) where {T,S<:Vector{T}}", "(::Type{<:Vector})", "(::Type{<:Vector{T}}) where {T}", "(::Type{Vector{T}}) where {T}", "(::Type{Vector})",
+    "(::Type{S}) where {T,S<:Vector{T}}", "(::Type{S}) where {S<:Vector}", "(::Type{S}) where {T,S<:Union{Nothing,Vector{T}}}", "(::Type{Vector{Int}})", "(::Type{Nothing})",
+    "(::Type{<:Union{Nothing,Vector}})", "(::Type)", "(::Vector{<:S}) where {T,S<:Union{Nothing,Vector{T}}}", "(::Vector{<:S}) where {T,S<:Vector{T}}", "(::Vector{<:Vector})",
+    "(::Vector{<:Vector{T}}) where {T}", "(::Vector{Vector{T}}) where {T}", "(::Vector{Vector})", "(::Vector{S}) where {T,S<:Vector{T}}", "(::Vector{S}) where {S<:Vector}",
+    "(::Vector{<:Union{Nothing,Vector}})", "(::Vector{Vector{Int}})", "(::Vector{Nothing})", "(::Vector{<:R}) where {T,S<:Vector{T},R<:S}", "(::Vector{R}) where {T,S<:Vector{T},R<:S}",
+    "(::R) where {T,S<:Vector{T},R<:S}", "(::S) where {T,S<:Union{Nothing,Vector{T}}}", "(::S) where {T,S<:Vector{T}}", "(::Vector)", "(::Vector{T}) where {T}", "(::Union{Nothing,Vector})",
+    "(::Union{Nothing,Vector{T}}) where {T}", "(::Union{Nothing,S}) where {T,S<:Vector{T}}", "(::Nothing)", "(::Tuple{S,Int}) where {T,S<:Vector{T}}", "(::Tuple{Vector,Int})",
+    "(::Tuple{S,Int}) where {T,S<:Union{Nothing,Vector{T}}}", "(::Tuple{Vector{T},Int}) where {T}", "(::Vector{Tuple{S,Int}}) where {T,S<:Vector{T}}", "(::Vector{Tuple{Vector,Int}})",
+    "(::Vector{<:Tuple{S,Int}}) where {T,S<:Vector{T}}", "(::Vector{<:Tuple{Vector,Int}})", "(::Vector{<:Tuple{S,S}}) where {T,S<:Vector{T}}", "(::Tuple{Vararg{S}}) where {T,S<:Vector{T}}",
+    "(::Tuple{Vararg{Vector}})", "(::Vector{<:Vector{<:S}}) where {T,S<:Vector{T}}", "(::Vector{<:Vector{<:Vector}})"]
+
 """
 The pairs of some heads of methods for which stock Julia and the compiler do not say the same about the two methods: whether each call of the first one fits the
 second one. The second value is the count of the pairs that have an order.
@@ -719,8 +732,11 @@ function define_random_methods!(program, program_module, random, name, make_head
     for _ in 1:12
         head = make_head(random, name, argument_count)
         parameters = match(r" where .*$", head)
+        called = first(split(head, "("))
+        types = replace.(list_argument_types(head), r"^(.*)\.\.\.$" => s"Vararg{\1}")
+        occursin("{", called) && pushfirst!(types, "Type{$called}")
         julia_signature = try
-            Core.eval(program_module, Meta.parse(string("Tuple{", join(replace.(list_argument_types(head), r"^(.*)\.\.\.$" => s"Vararg{\1}"), ","), "}", isnothing(parameters) ? "" : parameters.match)))
+            Core.eval(program_module, Meta.parse(string("Tuple{", join(types, ","), "}", isnothing(parameters) ? "" : parameters.match)))
         catch exception
             exception isa TypeError || rethrow()
             continue
@@ -897,6 +913,19 @@ function compare_winners(random, count, make_head)
         end
     end
     return differences, order_count
+end
+
+"The types of the values of the random constructors that `make_list_constructor` writes. `T` is a type parameter that only a value names, and `K` one that the braces can name too."
+const LIST_VALUE_TYPES = ["Any", "Any", "Int", "Real", "Item", "Label", "Box", "Box{Int}", "Vector", "Vector{Int}", "Union{Nothing,Int}", "T", "Vector{T}", "Box{T}", "K", "Vector{K}"]
+
+"The head of a random constructor of the type `Slot` with both types in its braces, where the last value repeats in the half of the heads, such as `Slot{K,V}(::Box...) where {K,V}`."
+function make_list_constructor(random, _, count)
+    called = string("Slot{", rand(random, ["K,V", "K,V", "K,V", "K,V", "Int,V", "K,Int", "Int,String", "K,K", "Vector{K},V"]), "}")
+    repeats = rand(random, Bool) ? "..." : ""
+    types = [rand(random, LIST_VALUE_TYPES) for _ in 1:(isempty(repeats) ? count : rand(random, 1:count))]
+    parameters = filter(name -> occursin(Regex("\\b$name\\b"), string(called, join(types, " "))), ["K", "V", "T"])
+    head = string(called, "(", join(("::" * type for type in types), ", "), repeats, ")")
+    return isempty(parameters) ? head : string(head, " where {", join(parameters, ","), "}")
 end
 
 const STRUCT_HEADS = ["{P}" => ["P"], "{P}" => ["P", "Int"], "{P}" => ["Vector{P}", "P"], "{P<:Item}" => ["P"], "{P<:Item}" => ["P", "String"], "{P,Q}" => ["P", "Q"],

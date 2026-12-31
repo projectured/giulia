@@ -727,10 +727,10 @@ function has_jump(node::Node)::Bool
 end
 
 # Whether the checker found that the code of a node calls a method: a call, or a form of the language with a value of the program, such as `stack[1]`
-# or `a + b`, or the read of a scoped value or of a computed constant. `target` is then the place of its slot in the called slots. A `hasmethod` only names a slot.
+# or `a + b`, or the read of a scoped value or of a computed constant. `target` is then the place of its slot in the called slots. A `hasmethod` and a `which` only name a slot.
 function calls_method(node::Node)
     return node.target != 0 && (node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_LIST_CALL || node.kind == NODE_CONSTANT_READ ||
-                                node.kind == NODE_CALL && node.name != NAME_HASMETHOD)
+                                node.kind == NODE_CALL && node.name != NAME_HASMETHOD && node.name != NAME_SIGNATURE)
 end
 
 # Whether a node is a method of the call of a value, such as `function (limit::AtLeast)(value::Int)`. The value is its first argument.
