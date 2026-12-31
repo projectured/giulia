@@ -420,6 +420,11 @@ and other rows up to about 5 %.
 place of each fourth gives 6,421 to 6,862 MB, which is too near to the old limit for the next land. The seed now says which quarter of the functions changes, so the four rounds of a land are four different ones. With one
 process, they take 322 s and up to 7,030 MB on this machine, with no difference.
 
+**An edit without an end stopped the land one time (fault 500).** A struct with a constructor inside it and one with only keywords, `Box()`, and a call of a type that only the run knows: the check refused the code that the compiler
+makes for `Box(Int)` with a list of keywords, as if a person wrote it. Two tests reached this code only together, so `run_waiting_tests!` blocked none of them and called itself again without an end. The check now asks only a
+method of the program. The user approved this condition for the land on 2026-12-31 ("yes to both, land and push"). The call without an end stays for a later land: another function without machine code that two tests reach only
+together can still give it. Its repair, with a test, is on the local branch `memory-joined-ends`.
+
 The three parts meet at these places:
 
 - **A run with `--live` opens no arenas,** because the two runs must take the same bytes, and an arena opens and ends at another place when a search comes. An instance has no open arena between two
