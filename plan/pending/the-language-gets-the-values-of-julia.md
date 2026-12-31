@@ -1823,13 +1823,13 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   2026-12-23, and the owner approved it on this day.
 - [ ] **Part 4.5: the rest,** after the JSON editor: regular expressions, `f.(items)`, and matrices. If the report of the converter for the thin chain names one of them, it comes before.
   The regular expressions have [a design](#the-design-of-the-regular-expressions-part-45) since 2026-12-27.
-
-**Step 5: the library**
-
 - [ ] **Part 4.6: the small forms that the conversion of ProjecturEd meets.** *Done when* each form reads, prints and runs as in stock Julia, and the converter no longer writes another text for it. The numbers of the functions in ProjecturEd are from the converter.
   - [x] A closure that stands before the first value of its variable (45 functions), [decision 362](../../documentation/design/architecture-decisions.md#362-a-closure-can-stand-before-the-first-value-of-its-variable). **Open for the next seed:** the exception is an
     `UndefRefError`, and Julia throws an `UndefVarError`.
   - [ ] A function of the language as a value, as in `map(string, items)`, for each function that still needs a closure.
+
+**Step 5: the library**
+
 - [x] **Part 5.1: the folder, the branch and the two comparisons, with the texts and the numbers.** *Done when* `giulia load` brings the library into a new store, and each function of `text.gl` and `number.gl` that Giulia accepts now is
   in it, with both comparisons. *Needs* nothing that is open. Done on 2026-12-22 ([what it found](#what-part-51-found)).
 - [ ] **Part 5.2: arrays, functions that take a function, and the order.** *Done when* the functions of these groups that the cells and the thin chain call have both comparisons. *Needs* parts 4.2 and 4.3 for the second comparison, and
