@@ -879,6 +879,13 @@ function has_no_method(checker::FunctionChecker, node::Node)
         # Two symbols have an order in Julia, and `fetch` gives each value that is no task itself.
         return length(types) > 0 && node.name != NAME_SYMBOL && node.name != NAME_STRING && node.name != NAME_BOOL && node.name != NAME_FETCH &&
                lacks_methods(program, types[1]) && !(node.name == NAME_ISLESS && types[1] == NAME_SYMBOL && length(types) == 2 && types[2] == NAME_SYMBOL)
+    elseif node.name == NAME_PROMOTE_TYPE
+        for type in types
+            if type != 0 && !can_be_type(program, type)
+                return true
+            end
+        end
+        return false
     elseif asks_type(node.name) || asks_type_fields(node.name) || lists_types_of_type(node.name)
         return types[1] != 0 && !can_answer(program, node.name, types[1])
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION

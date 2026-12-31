@@ -57,6 +57,13 @@ function promote_types(program::Program, type::Int, other::Int, is_limit_type::B
     if length(members) == 0
         return make_union_type(names, kept)
     end
+    if length(kept) > 0 && has_union && !is_limit_type
+        whole = find_whole_union(program, type, other)
+        if whole != 0
+            push!(kept, whole)
+            return make_union_type(names, kept)
+        end
+    end
     promoted = members[1]
     if is_limit_type
         promoted = promote_members(program, promoted, promoted, true)
@@ -73,6 +80,32 @@ function promote_types(program::Program, type::Int, other::Int, is_limit_type::B
     end
     push!(kept, promoted)
     return make_union_type(names, kept)
+end
+
+# One of two types without `Nothing` and `Missing`, when it is above the other one without them, or 0. So `Nothing` and `Union{Int,String}` keep all members of the union.
+function find_whole_union(program::Program, type::Int, other::Int)
+    rest = drop_kept_members(program.names, type)
+    other_rest = drop_kept_members(program.names, other)
+    if rest == 0 || other_rest != 0 && is_subtype(program, rest, other_rest)
+        return other_rest
+    elseif other_rest == 0 || is_subtype(program, other_rest, rest)
+        return rest
+    end
+    return 0
+end
+
+# The members of a type without `Nothing` and `Missing` as one type, or 0 without a member.
+function drop_kept_members(names::TextTable, type::Int)
+    members = Int[]
+    for member in list_union_members(names, type)
+        if member != NAME_NOTHING_TYPE && member != NAME_MISSING
+            push!(members, member)
+        end
+    end
+    if length(members) == 0
+        return 0
+    end
+    return make_union_type(names, members)
 end
 
 # The types in a union, or the type itself. For the type of a type parameter, it is its limit.
@@ -306,7 +339,7 @@ function find_joined_limit(program::Program, type::Int)::Int
     names = program.names
     members = Int[]
     for member in list_union_members(names, type)
-        if member != NAME_NOTHING_TYPE
+        if member != NAME_NOTHING_TYPE && member != NAME_MISSING
             push!(members, member)
         end
     end

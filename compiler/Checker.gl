@@ -4735,7 +4735,7 @@ function find_selected_type!(checker::FunctionChecker, node::Node, types::Vector
 end
 
 # The types of the values of a call, as they select its method: a type in the text, such as `Label` in `f(Label)`, has the type `Type{Label}` there, and each other value that is a type
-# is a `DataType`. The code of the method gets a `DataType` in both cases. For a function of the language, each type is a `DataType`. A `Val(:dark)` has the type `Val{:dark}` there.
+# is a `DataType`. A `promote_type(S, T)` whose types the compiler knows is such a type too. The code of the method gets a `DataType` in each case. For a function of the language, each type is a `DataType`. A `Val(:dark)` has the type `Val{:dark}` there.
 function list_selecting_types(program::Program, name::Int, values::Vector{Node}, types::Vector{Int})
     if !has_selecting_value(types)
         return types
@@ -4747,6 +4747,8 @@ function list_selecting_types(program::Program, name::Int, values::Vector{Node},
         if is_type_of_types(types[index]) && value.kind == NODE_NAME && value.target == 0 && has_program_methods(name) && stands_for_type(program, value.name) &&
            !names_unknown_type(names, value.name)
             selecting[index] = make_braces_type(names, NAME_TYPE_TYPE, [value.name])
+        elseif is_type_of_types(types[index]) && value.kind == NODE_CALL && value.name == NAME_PROMOTE_TYPE && has_program_methods(name) && get_question_type(program, value) != 0
+            selecting[index] = make_braces_type(names, NAME_TYPE_TYPE, [get_question_type(program, value)])
         elseif types[index] == NAME_VAL && is_val_call(names, value) && has_program_methods(name)
             selecting[index] = get_selecting_val(names, value)
         end

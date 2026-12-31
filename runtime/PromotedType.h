@@ -5,8 +5,6 @@
 // Behind the types of the language, the code gives the types of `runtime/JoinedType.h`, and the name `Pair` with the slot of its forms, or two zeros (`write_array_types!`).
 enum { TYPES_JOINED = TAKES_NEEDED_TYPE + 1, TYPE_PAIR = TYPES_JOINED + JOINED_ABSTRACT_VECTOR + 1, FORMS_PAIR };
 
-static int64_t promote_types(char **table, int64_t type, int64_t other, const int64_t *types);
-
 _Noreturn static RARE void stop_promotion(char **table, int64_t type, int64_t other) {
     char reason[300];
     snprintf(reason, sizeof reason, "an array without a written type, such as `Any[...]`, for values of the types %.90s and %.90s", name_type(table, type), name_type(table, other));
@@ -82,8 +80,27 @@ static int64_t add_kept_types(char **table, int64_t type, FormTypes *kept) {
         free(kept->items);
         return type;
     }
-    if (type) add_form_type(kept, false, type);
+    if (type) add_union_member(table, kept, type);
     int64_t found = find_union(table, kept);
+    if (ready_count < made_count) complete_new_types(table);
+    return found;
+}
+
+// The members of a type without `Nothing` and `Missing` as one type, or 0 without a member.
+static int64_t drop_kept_types(char **table, int64_t type, const int64_t *types) {
+    FormTypes members = {0};
+    add_union_member(table, &members, type);
+    int64_t count = 0;
+    for (int64_t index = 0; index < members.count; index++) {
+        int64_t member = members.items[index].type;
+        if (member != types[TYPES_JOINED + JOINED_NOTHING] && ((const TypeDescription *)table[member])->kind != DESCRIPTION_MISSING) members.items[count++] = members.items[index];
+    }
+    if (count == members.count || count == 0) {
+        free(members.items);
+        return count ? type : 0;
+    }
+    members.count = count;
+    int64_t found = find_union(table, &members);
     if (ready_count < made_count) complete_new_types(table);
     return found;
 }
@@ -98,7 +115,8 @@ static int64_t promote_types(char **table, int64_t type, int64_t other, const in
     if (is_type_below(table, other, type, NULL)) return type;
     FormTypes members = {0};
     int64_t rest = split_kept_types(table, type, types, &members), other_rest = split_kept_types(table, other, types, &members);
-    int64_t promoted = !rest ? other_rest : !other_rest ? rest : is_type_below(table, rest, other_rest, NULL) ? other_rest : is_type_below(table, other_rest, rest, NULL) ? rest
+    int64_t whole = drop_kept_types(table, type, types), other_whole = drop_kept_types(table, other, types);
+    int64_t promoted = !rest ? other_whole : !other_rest ? whole : is_type_below(table, whole, other_whole, NULL) ? other_whole : is_type_below(table, other_whole, whole, NULL) ? whole
                      : promote_value_types(table, rest, other_rest, types);
     return add_kept_types(table, promoted, &members);
 }

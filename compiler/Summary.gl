@@ -3057,7 +3057,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         # The text has a copy of the bytes. A value of `unsafe_load` is a plain value, which is no object.
         add_make!(facts, checker, name, node)
         return add_new_value!(facts, 0, node)
-    elseif name == NAME_GET_TYPE_WITHOUT_BRACES && node.type == NAME_TYPE_TYPE
+    elseif (name == NAME_GET_TYPE_WITHOUT_BRACES || name == NAME_PROMOTE_TYPE) && node.type == NAME_TYPE_TYPE
         # The run process makes the box of the value.
         add_make!(facts, checker, name, node)
         return add_new_value!(facts, 0, node)

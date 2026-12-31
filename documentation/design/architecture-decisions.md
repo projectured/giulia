@@ -7824,6 +7824,29 @@ Before, only an own `show` could read the key, and `print(IOContext(io, :compact
 - **Shown by:** `test_reader_refuses_a_new_value_for_a_variable_of_a_list_in_another_place` and the test before it in [ReaderTest.gl](../../test/ReaderTest.gl), and beside stock Julia `run_changes` in [ListRuleTest.jl](../../test/ListRuleTest.jl) and six
   calls in [GeneratorUse.jl](../../test/GeneratorUse.jl).
 
+## 353. A joined list is a call of the library, and `promote_type` is a function of the language
+
+**Built** ([Parser.gl](../../compiler/Parser.gl), [TypeQuestion.gl](../../compiler/TypeQuestion.gl), `array.gl` of the library). The coordinator of the sessions gave the work in the night of 2026-12-31. The design is a proposal of the assistant.
+
+`[a; b]` stands 38 times in the editor and 791 times in the packages. The library had a `vcat` for two to four lists, but only when the items of one list could hold those of the other: `vcat([1], 2.5)` had no method.
+
+```julia
+[[1, 2]; 3.5]          # vcat([1, 2], 3.5): a Vector{Float64}
+Any[first; rest]       # typed_vcat(Any, first, rest)
+promote_type(S, T)     # the type of the items of `[x, y]`
+```
+
+- **The parser makes the call,** as Julia does. So an own method of `vcat` works for the brackets, and the check, the machine code and an instance need nothing new for the form. A note of the store keeps the text with the brackets.
+- **`promote_type` is a question about types,** as `supertype` is. Its answer is the rule of `[a, b]` ([285](#285-the-array-and-the-variable-whose-values-have-two-types)): the compiler gives it for types that it knows, and the function of the run
+  that finds the type of `[a, b]` gives it for each other type. One rule stands in one place, and a test compares both answers with stock Julia for 1,800 pairs of types.
+- **A call with a `promote_type(S, T)` that the compiler knows selects a method as a type in the text does.** So `typed_vcat(promote_type(Q, R), first, second)` runs the exact code for the type of the items, and a caller of `[items; 3]` knows `Vector{Int}`.
+- **The methods for one to four parts have the exact type, and the one for more parts an open type.** A call with many parts in a tuple has no type parameter for each part. No use in the editor has more than four parts.
+- **Rejected: a node of its own in the tree.** Each step of the compiler then needs a case for it, and a macro still sees no expression of Julia.
+- **Rejected: more methods in the library, one for each pair of types.** A method can not name the type for an `Int` and a `Float64`, so numbers of two types stay without a list.
+- **Price:** in the code for a macro, `[a; b]` is a call of `vcat`, where Julia has the expression `:vcat`.
+- **Shown by:** [JoinedListTest.jl](../../test/JoinedListTest.jl) with random parts of known and of open types beside stock Julia, the pairs of types in [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl), and 10,644 forms of the text in
+  [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl).
+
 ## 354. A computed first value of a scoped value is the value of a constant
 
 **Built** ([ScopedValue.gl](../../compiler/ScopedValue.gl), [Parser.gl](../../compiler/Parser.gl)). **A proposal of the assistant,** in the rule of the owner that the language has the forms of Julia. The library `Test` of Julia has this line:
