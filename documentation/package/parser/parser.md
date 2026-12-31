@@ -155,7 +155,7 @@ giulia merge giulia-parser main --only parse_code --with-used
   The first merge in a store makes the branch, which needs about 2 seconds and 30 MB. An edit of this branch does not stay.
 - **After a new version of Giulia,** `giulia merge giulia-parser main --known --with-used` brings the changes of the parser to the definitions that the program has.
   A definition that the new version does not have stays in the program, and the answer lists it in `deleted`.
-- **The program gets 1,536 definitions,** or 1,544 with `parse_written_code`, in the groups `compiler/…`, `parser/Code.gl` and `parser/WrittenCode.gl`. Only `Code`, `CodeException`, `parse_code`, `parse_written_code`, `convert_julia_code` and `write_code_text` have
+- **The program gets 1,703 definitions,** or 1,711 with `parse_written_code`, in the groups `compiler/…`, `parser/Code.gl` and `parser/WrittenCode.gl`. Only `Code`, `CodeException`, `parse_code`, `parse_written_code`, `convert_julia_code` and `write_code_text` have
   a name that a program can meet. Each other name has a prefix, so the struct `Node` of the parser is `CompilerNode` in the branch, and a program can have a `Node` of its own
   ([the names of the compiler](run-code.md#the-names-of-the-compiler)).
 - **An executable gets only what its function calls.** With the merge and without a call of `parse_code`, it has the size that it had before. A call of `parse_code` adds about 700 KB, one of `parse_written_code` about 750 KB.

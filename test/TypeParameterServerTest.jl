@@ -726,7 +726,7 @@ end
                 if count > 4
                     return length(T(value))
                 elseif count > 3
-                    return length(string(T))
+                    return length(string(round(T, 1.5)))
                 elseif count > 2
                     items = T[]
                     push!(items, value)
@@ -787,7 +787,7 @@ end
 end
 
 @testset "a circle through the general code of a method that stops is an error of the method" begin
-    # The general code of `draw(Kept)` stops at the text of `T`, so the check of this code does not see the call that closes the circle. The field `items` makes `T` a type:
+    # The general code of `draw(Kept)` stops at the `T` of `round(T, 1.5)`, so the check of this code does not see the call that closes the circle. The field `items` makes `T` a type:
     # without it, `T` can be a number too, and then it is a value with a text.
     make_program(result) = """
         struct Plain
@@ -802,7 +802,7 @@ end
             return nothing
         end
         function draw(kept::Kept{T})$result where {T}
-            print(T)
+            print(round(T, 1.5))
             draw(kept.value)
             return nothing
         end
@@ -819,7 +819,7 @@ end
         answer = ask("set", "--all"; input = make_program(""))
         @test contains(answer, "\"errors\": [{\"slot\": \"draw(Kept)\", \"line\": 3, \"message\": \"draw(Kept) calls itself and has no written result type\"}]")
         @test contains(ask("show", "draw(Plain)"), "\"blocked_by\": \"draw(Kept)\"")
-        answer = ask("set"; input = "function draw(kept::Kept{T})::Nothing where {T}\n    print(T)\n    draw(kept.value)\n    return nothing\nend")
+        answer = ask("set"; input = "function draw(kept::Kept{T})::Nothing where {T}\n    print(round(T, 1.5))\n    draw(kept.value)\n    return nothing\nend")
         @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 1")
     end
     # Two methods that wait for each other name each other.
@@ -834,12 +834,12 @@ end
                 items::Vector{T}
             end
             function draw(left::Left{T}) where {T}
-                print(T)
+                print(round(T, 1.5))
                 paint(left.value)
                 return nothing
             end
             function paint(right::Right{T}) where {T}
-                print(T)
+                print(round(T, 1.5))
                 draw(right.value)
                 return nothing
             end

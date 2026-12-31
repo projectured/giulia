@@ -550,6 +550,8 @@ takes its place only when the code fails.
 - **Without a backup:** the owner decided on 2026-12-18 that the backup is there by default, and that `giulia start --no-backup` makes an instance
   without it. It is for many short requests in a large instance, and for a C library with threads of its own, which a copy can stop. When the code of
   such an instance fails, the variables can be changed in part, and the answer says so. The branch still takes an edit only when the code ends well.
+- **The reason of a crash says only what the backup can know** ([instance.md](../package/runtime/instance.md#the-reason-of-a-crash)). The backup is a child of the instance that died, so it gets no number of a signal. It compares
+  the kills for a full memory in its control group before and after the request. **Rejected:** a guess from the size of the instance, because the answer could then name a wrong cause.
 - **Planned: a program with a window** has a backup only when the request asks for it with `--copy`. The owner decided on 2026-12-22 that this is an exception
   to the rule: when a request without `--copy` fails, its changes stay, and the answer says so
   ([section 3.7 of the plan](../../plan/pending/a-live-program-takes-a-changed-struct.md#37-a-program-that-a-person-starts)). **Rejected:** a backup
@@ -4416,9 +4418,15 @@ assistant** in the work: the points below. [language.md](../package/compiler/lan
   `select f(T)`, and of the block and the entries behind it, waits for the first run that needs it. **Rejected:** this question for each type and each name. In a program of 23 MB with 1,380 own methods
   of `getproperty`, the first check then needs 40 % more instructions. **Rejected:** the code of each such slot at each edit. In a JSON editor with 3.4 MB of text, the first check then writes 16 % more answers into the store, and in a program of 23 MB it takes 30 % more time. The walk can
   find more slots than the program needs, but no error of a slot that the program needs can be missing.
-- **An error counts only when a definition of now needs its slot** (`is_needed_slot` in [ShowAnswer.gl](../../server/ShowAnswer.gl)). An edit can leave an older code in the store. The search follows the
+- **An error counts only when a definition of now needs its slot** (`is_needed_slot` in [NeededSlots.gl](../../compiler/NeededSlots.gl)). An edit can leave an older code in the store. The search follows the
   called slots of each definition, as the server in Julia does (`get_made_slots`). The list of the errors and the count of the blocked functions use the same slots, so an answer that counts a blocked function
   names an error.
+- **Two short questions stand before this search, and none of them changes its answer.** The search looks at each function: it takes 4 to 17 s in the complete editor with 184,361 functions. The first question is
+  whether a caller still names the slot in its answer, also through a call that selects its method in the run. The second is whether each call of the slot has the error itself, as for `spread draw(Tuple)` when `draw` needs a keyword. Then no answer names the slot.
+  [EditErrorsTest.gl](../../test/EditErrorsTest.gl) compares random edits with the search alone.
+- **The list of the errors asks only about code with an error** (`list_error_faults`). Code that waits for a function with an error has none of its own, and an edit with one wrong call can stop a lot of such code.
+- **Rejected: a caller that only read the result type of the slot shows that the program needs it.** A check can read this type and then drop the call. An older version then decides whether an error counts.
+- **Rejected: a search from the changed answers of an edit alone.** In the complete editor, an edit of a function that many functions call reaches 98,394 slots, and it takes more than 5 s.
 - **Rejected: each use of a function as a value needs its general code.** A test that can run is then blocked.
 - **A stop "not in the language yet" can not be caught.** Else a program could take another way than in Julia, and nobody would see it. An executable throws an exception there ([decision 317](#317-a-missing-form-is-an-exception-in-an-executable)).
 - **A tuple with too few parts is such a place.** The stop for `a, b = value` holds the assignment `a, _ = value`, so `a` gets its part before the `BoundsError`, as in Julia. A loop over `()` is no such place: it is code
@@ -4718,6 +4726,10 @@ and that a `rename` runs the tests when the program finds fields by their names.
 - **The binder keeps the names,** and not the types: for each name of a field, the things whose content uses it without a number. The name is in the content, so the table `field_users` needs no answer of the compiler.
 - **A query checks these things again.** The check gives the type of the object of each use. The use is in the list when a value of this type can be a `Label`.
 - **A method with type parameters** has a check for each exact code that a call reaches, and these types count. Without such a code, the limit of the type parameter counts.
+- **The general code of such a method counts too when the program needs it.** Its object has an open type, so each use in it can mean `Label`. A call can reach the method only as a value, as in `call_with(get_size, item)`.
+  No kept question then leads from the general code back to a definition, so the search goes forward from each definition ([NeededSlots.gl](../../compiler/NeededSlots.gl)), and only when the way back finds nothing.
+  The rule is that of the errors of such a code ([decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)). So the list can have a use that no run comes to: the compiler does not know which call gets a value from an open place.
+  The facts of a method and the uses that an edit loses follow the same rule.
 - **An object without a type** has an error, or its code never runs. Such a use is under `unbound`, because the agent must look at it and the compiler can say nothing about it.
 - **`rename`, `set` and `merge` list the open uses** of each name that a struct loses. A use that the check reports is in `errors` or `warnings` already, so the list does not have it.
   When a function has an error, or calls one with an error, the check knows no type from there on, and the answer names no other use in it. So the list has each use there without a type.
@@ -4738,7 +4750,8 @@ and that a `rename` runs the tests when the program finds fields by their names.
   never runs asks nothing. The check must then ask more, and each edit pays for it.
 - **Rejected:** the names in the table `users`. Each edit of a function with `.size` then reads all other definitions with `.size`.
 - **Cost:** one check for each definition with the name, only in the request that asks. An edit writes one row for each new name in a definition.
-- **Shown by:** "the uses of a field that only the run finds" in [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl), the comparison `queries`, which finds the types a second time in the questions of the compiler, and the comparison `field-renames`, where each test that a new name
+- **Shown by:** "the uses of a field that only the run finds" in [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl), "a method that a call reaches only as a value" in
+  [GeneralAnswerServerTest.jl](../../test/GeneralAnswerServerTest.jl), the comparison `queries`, which finds the types a second time in the questions of the compiler, and the comparison `field-renames`, where each test that a new name
   breaks used a definition of the lists.
 
 ## 185. The signs of `div` and `rem` are other names of these functions
@@ -5301,7 +5314,7 @@ files. The limit of the jobs is **built** in step 2 ([share-work.jl](../../.gith
   `JULIA_CPU_TARGET` to `x86-64-v3`, which each machine of GitHub has. The machine code of Giulia has the processor in its key, so a job on another processor makes it again. **Rejected:** the prepared store in this build. Only one job uses it, and all others wait a minute more.
 - **The test files come first, and the first red job ends the land.** **The owner**, on 2026-12-30: "yes, test files first and stop at the first red job". In nine of 15 red runs the first red job had test files, and a land waited for the end of the run,
   about 10 minutes after the first red job. The random comparisons wait for the test files, because GitHub starts the jobs of a run in an order of its own. The comparisons with stock Julia by commands use no build, so they run beside it. The price: the
-  run of an entry shows only its first fault. In the run of a branch `queue/test-<name>`, which never lands, a red work does not end the other works of its job, and a red job does not end the others of its group. A round has 18 jobs, and not 20: with 20, one job waited for a machine that another repository used, and all jobs of the next round waited for this job. **Rejected:** the workflow stops its own run. It then needs the right to change all runs of the repository, and code of a test could use it. So [land.sh](../../.github/land.sh)
+  run of an entry shows only its first fault. In the run of a branch `queue/test-<name>`, which never lands, a red work does not end the other works of its job, a red job does not end the others of its group, and the random comparisons start also after a red test file. A round has 18 jobs, and not 20: with 20, one job waited for a machine that another repository used, and all jobs of the next round waited for this job. **Rejected:** the workflow stops its own run. It then needs the right to change all runs of the repository, and code of a test could use it. So [land.sh](../../.github/land.sh)
   stops the run. It takes the login of the owner of the repository from `gh` for this one command. **The owner** allowed it on 2026-12-30. Without this login, the jobs that work go on to their end, and no job starts new work.
 - **The sum stays in the table of the check and in each finding,** so that a jump is seen, such as a file that costs two times more after one land.
 - **A finding names each comparison that makes fewer rounds before a land** than at the last finding. A smaller count is allowed, but it makes the check before a land weaker.
@@ -5740,12 +5753,16 @@ the work. The points about the made slots and about the order of the methods are
   call with values ([decision 131](#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)). A call in such a tree that gives no value never comes back, so it is no error, and its code ends there: `take(items...)`
   as a statement is right when the method `take()` only throws.
   A default value can select another method: `pick()` of `pick(size = 5)` calls `pick(5)`. So a method with a default value counts as one that never comes back only when each method that this call can select never comes back.
+- **An operator with a list whose count only the run knows is a loop.** `|(flags...)` is `(a | b) | c`, as Julia joins the values of `+`, `*`, `|`, `&` and `xor`. The made tree has one `|` for the first two values and one in a loop over the others, so
+  each step selects its method for two values. A choice of the assistant.
+- **`string`, `error`, `print` and `println` with such a list are a loop of prints.** `string` prints into an `IOBuffer`, and `error` takes the text of `string`. So each value has the text of a call with this value alone, and the four functions
+  need no form with an open count in the machine code. A choice of the assistant.
 - **Rejected:** a block and a selection in the run process for a list. It needs a second form of the rows, of the texts of errors and of the record of a test.
 - **Rejected:** a code for each list of types, as Julia makes up to a limit. A call with lists of random types then compiles without an end.
 - **Cost:** a call with a list whose count only the run knows makes a tuple of all values and one of the rest, and tests the count and the types. With three values it needs about 510 ns. The same call with written values needs 41 ns, and
   the call with the list needs 33 ns in Julia, which compiles a code for the types of the list. The number of the methods of the function changes little. The walk over the list for one tuple needs about 130 ns of this.
 - **Shown by:** [ListArgumentTest.jl](../../test/ListArgumentTest.jl), [ListConstructorTest.jl](../../test/ListConstructorTest.jl) and [ListArrayTest.jl](../../test/ListArrayTest.jl), which compare each rule with stock
-  Julia, the random comparison `list-arguments`, and the random programs of the language. [ListCallServerTest.jl](../../test/ListCallServerTest.jl) has the edits, for both servers.
+  Julia, [LanguageListTest.jl](../../test/LanguageListTest.jl) for the functions of the language, the random comparison `list-arguments`, and the random programs of the language. [ListCallServerTest.jl](../../test/ListCallServerTest.jl) has the edits, for both servers.
 
 ## 249. A list of keywords is one tuple with names, and the method opens it
 
@@ -6615,7 +6632,7 @@ end
   ([decision 39](#39-a-comment-stands-beside-the-tree)). **Rejected: a list of comments beside the tree,** because `Code` then needs its place in the text, and a name or a number as a statement has no `Code`.
 - **A statement that is not in the language is its text in the written tree,** a `Code` with the head `:error`. **The owner** chose this on 2026-12-29. The parser learns none of these forms. **Rejected: an error for the whole text,** because one
   `using Dates` then hides each other statement from the reader of the file.
-- **Cost:** a program that takes the parser gets 1,536 definitions, and its executable gets 705,088 bytes larger when it calls `parse_code`, or 746,752 bytes when it calls `parse_written_code`. A program without it has no cost.
+- **Cost:** a program that takes the parser gets 1,703 definitions, and its executable gets 759,680 bytes larger when it calls `parse_code`, or 800,512 bytes when it calls `parse_written_code`. A program without it has no cost.
 - **Shown by:** [MacroTest.gl](../../test/MacroTest.gl), [MacroCallTest.gl](../../test/MacroCallTest.gl), [MacroServerTest.jl](../../test/MacroServerTest.jl), [ParseCodeTest.jl](../../test/ParseCodeTest.jl), [WrittenCodeTest.jl](../../test/WrittenCodeTest.jl), and random programs with
   macros in [LanguageComparison.jl](../../test/LanguageComparison.jl), which the parser of Julia reads too.
 

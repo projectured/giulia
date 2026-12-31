@@ -446,6 +446,11 @@ end
         structs = "struct A\n    a::Int\nend\nstruct B\n    a::Int\nend\nstruct C\n    b::Int\nend\n"
         program = make_checked_program(edit_program(Giulia.make_edit("set", String[], structs), make_checked_program(Giulia.EMPTY_PROGRAM.program), UInt64(7)).program)
         @test Set(compare_general_uses(MersenneTwister(seed), program) for seed in 1:12) == Set([0, 1])
+        # The exact code of `stop_at` for `find_first` stops at `run()`, so `use_after` runs no `find_last`. The text has the use.
+        texts = ["function find_$name(count::Int)\n    return count\nend\n" for name in ("first", "last")]
+        push!(texts, "function stop_at(run::F) where {F}\n    first = run()\n    return 4\nend\n", "function use_after(count::Int)\n    first = stop_at(find_first)\n    return find_last(count)\nend\n")
+        stopped = make_checked_program(edit_program(Giulia.make_edit("set", String[], join(texts)), make_checked_program(Giulia.EMPTY_PROGRAM.program), UInt64(7)).program)
+        @test compare_uses(stopped) == 3
         # An exact code that stops at an error does not know the methods behind it.
         @test sum(compare_error_uses(MersenneTwister(seed), program) for seed in 1:20) > 10
     end

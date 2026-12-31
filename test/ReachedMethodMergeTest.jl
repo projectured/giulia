@@ -44,6 +44,8 @@ const REACHED_PROGRAMS = [
      "function (same::Same)(a::Own, b::Own)::Bool\n    return a.size == b.size + same.count\nend\n\n" * make_test("use(Same(1), Own(2), Own(1))"), "(::Same)(Own, Own)", ""),
     ("a `hasmethod` beside a call of another method", OWN * "function weigh(value::Int)::Int\n    return value\nend\n\nfunction has_weight()::Bool\n    return weigh(1) == 1 && hasmethod(weigh, Tuple{Own})\nend\n",
      "function weigh(own::Own)::Int\n    return own.size\nend\n\nfunction weigh(other::Other)::Int\n    return 0\nend\n\n" * make_test("has_weight()"), "weigh(Own)", "has_weight()"),
+    ("an `applicable` with a value that only the run knows", OWN * "function weigh(value::Int)::Int\n    return value\nend\n\nfunction has_weight(value)::Bool\n    return applicable(weigh, value)\nend\n",
+     "function weigh(own::Own)::Int\n    return own.size\nend\n\nfunction weigh(other::Other)::Int\n    return 0\nend\n\n" * make_test("has_weight(Own(1))"), "weigh(Own)", "has_weight(Any)"),
     ("a new constructor", OWN * "function build(::Type{T}, value) where {T}\n    return T(value)\nend\n", "function Own(text::String)\n    return Own(ncodeunits(text))\nend\n\n" * make_test("build(Own, \"ab\").size == 2"), "Own(String)", ""),
     ("a function that only the source has", "function find_weight(a; by = weigh)::Int\n    return by(a)\nend\n", OWN * "function weigh(own::Own)::Int\n    return own.size\nend\n\n" * make_test("find_weight(Own(1)) == 1"), "weigh(Own)", ""),
     ("a constant that only the source has", "function find_weight(a::Int)::Int\n    return a + WEIGHT\nend\n", "const WEIGHT = 2\n\n" * make_test("find_weight(1) == 3"), "WEIGHT", "find_weight(Int)")]

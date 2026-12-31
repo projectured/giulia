@@ -369,19 +369,6 @@ function find_reached_slots(program::Program, kind::Int, slots::Vector{Int}, blo
     return list
 end
 
-# The blocks with the constructors of types that a walk over the slots of a run found, such as `calls Label` (`compiler/TypeCall.gl`), and the blocks such as `forms Box` that only these blocks name.
-# They come into the list of the walk when it has a call of a value that can be a type. The blocks such as `asks typeof(f)` come in when it has a question about a value (`compiler/MethodQuestion.gl`).
-struct TypeBlocks
-    named::Vector{Int}                       # those of the types that a code has as values
-    described::Vector{Int}                   # those of the types whose descriptions are in the list
-    forms::Vector{Int}
-    questions::Vector{Int}                   # those that only the description of a type or another one of these blocks names
-end
-
-function make_type_blocks()
-    return TypeBlocks(Int[], Int[], Int[], Int[])
-end
-
 # Add some slots, the slots that these call, and so on, to the end of a list. `reached` holds the slots of the list. The list has the slots that each of
 # its slots calls, but for the blocks of the types that nothing calls, which only `blocks` has.
 function add_reached_slots!(program::Program, kind::Int, slots::Vector{Int}, reached::NumberMap, list::Vector{Int}, blocks::TypeBlocks)
@@ -400,61 +387,6 @@ function add_reached_slots!(program::Program, kind::Int, slots::Vector{Int}, rea
         end
     end
     return
-end
-
-# Keep a slot that the slot `caller` names, when it is the block of a type or a block that only such a block names. Return whether it is one.
-function keep_type_block!(blocks::TypeBlocks, names::TextTable, caller::Int, named::Int)
-    if !can_be_type_block(names, named)
-        return false
-    elseif has_slot_start(names, named, FORMS_SLOT_START) && is_type_call_block(names, caller)
-        push!(blocks.forms, named)
-    elseif is_question_block(names, named) && (is_type_slot(names, caller) || is_type_call_block(names, caller) || has_slot_start(names, caller, FORMS_SLOT_START))
-        push!(blocks.questions, named)
-    elseif !is_type_call_block(names, named)
-        return false
-    elseif is_type_slot(names, caller)
-        push!(blocks.described, named)
-    else
-        push!(blocks.named, named)
-    end
-    return true
-end
-
-function has_waiting_blocks(blocks::TypeBlocks)
-    return length(blocks.named) > 0 || length(blocks.described) > 0 || length(blocks.forms) > 0 || length(blocks.questions) > 0
-end
-
-# Add the kept blocks to a walk that has a call or a question which can reach them.
-function release_type_blocks!(blocks::TypeBlocks, names::TextTable, reached::NumberMap, list::Vector{Int})
-    if find_value(reached, get_number!(names, QUESTION_SLOT)) != 0
-        add_new_slots!(blocks.questions, reached, list)
-    end
-    if find_value(reached, get_number!(names, TYPE_CALL_SLOT)) == 0
-        return
-    end
-    add_new_slots!(blocks.named, reached, list)
-    if find_value(reached, get_number!(names, EACH_TYPE_SLOT)) != 0
-        add_new_slots!(blocks.described, reached, list)
-    end
-    if find_value(reached, get_number!(names, BRACES_CALL_SLOT)) != 0
-        add_new_slots!(blocks.forms, reached, list)
-    end
-    return
-end
-
-function add_new_slots!(slots::Vector{Int}, reached::NumberMap, list::Vector{Int})
-    for slot in slots
-        if find_value(reached, slot) == 0
-            set_value!(reached, slot, 1)
-            push!(list, slot)
-        end
-    end
-end
-
-# The answer of a question outside of the computation of another one. It can need the questions of a chain, so `find_answer!` answers them first.
-function find_question_text!(program::Program, kind::Int, name::Int)
-    find_answer!(program, get_question!(program, kind, name))
-    return ask(program, kind, name)
 end
 
 # --------------------------------------------------------------------------------------------------------------------------- the run

@@ -305,6 +305,9 @@ function write_change!(new_code::NewCode, place::Int, change::TableChange, const
     new_code.known_codes = make_text_table()
     new_code.known_addresses = Int[]
     new_code.known_sizes = Int[]
+    # The version can lack a type of the one before.
+    new_code.type_places = make_number_map()
+    new_code.type_codes = Any[]
     ccall((:forget_old_program, RUNTIME), Cvoid, ())
     return
 end

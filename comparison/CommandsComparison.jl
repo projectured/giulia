@@ -28,7 +28,8 @@ const COMMAND_FUNCTIONS = raw"""
             return string("throws ", sprint(showerror, exception))
         end
     end
-    # The three variables of the comparison in the order of a loop over the environment, and whether the count and a dictionary of it agree with the loop.
+    # The three variables of the comparison in the order of their names, and whether the count and a dictionary of the environment agree with a loop over it. A `withenv` gives the old values back in
+    # the order of a dictionary, and stock Julia has another one, so the order of the loop can differ (decision 52).
     function list_own_variables()::Vector{String}
         found = String[]
         dictionary = Dict{String,String}(ENV)
@@ -40,7 +41,7 @@ const COMMAND_FUNCTIONS = raw"""
             end
         end
         push!(found, string(count == length(ENV)))
-        return found
+        return sort(found)
     end
     function read_if_there(path::String)::String
         if isfile(path)

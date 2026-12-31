@@ -411,6 +411,47 @@ const PICKS = ["ask_any(1)", "ask_any(hide((1, \"a\")))", "ask_any(Box(1))", "as
                "note_number(Int, 1)", "note_number(hide(Int), hide(\"a\"))", "note_number(hide(Box), 1)", "note_number(hide(1), 1)", "note_box(Box, 1)", "note_box(hide(Box{Int}), 1)", "note_box(hide(Int), 1)",
                "note_of(Int, 1)", "note_of(Box, 1)", "note_of(Box{Int}, \"a\")"]
 
+# The numbers of `hash` are not those of Julia, so each call compares two of them.
+const HASH_METHODS = """
+    function hide(value)::Any
+        return value
+    end
+    struct Data
+        value::Any
+    end
+    function Base.:(==)(first::Data, second::Data)::Bool
+        return first.value === second.value
+    end
+    Base.hash(data::Data, seed::UInt64) = invoke(hash, Tuple{Any,UInt64}, data.value, seed)
+    struct Name
+        text::String
+    end
+    function Base.:(==)(first::Name, second::Name)::Bool
+        return first.text == second.text
+    end
+    mutable struct Counter
+        value::Int
+    end
+    hash_each(value, seed) = invoke(hash, Tuple{Any,UInt64}, value, seed)
+    function hash_same(counter::Counter)
+        first = hash_each(counter, UInt64(1))
+        counter.value = counter.value + 1
+        return first == hash_each(counter, UInt64(1))
+    end
+    """
+const HASH_CALLS = ["hash(Data(1)) == hash(Data(1))", "hash(Data(1)) == hash(Data(1.0))", "hash(Data(\"a\")) == hash(Data(\"a\"))", "hash(Data(1), UInt64(3)) == hash_each(1, UInt64(3))",
+                    "hash(Data(1), UInt64(3)) == hash(Data(1), UInt64(4))", "hash_each(1, UInt64(3)) == hash(1, UInt64(3))", "hash_each(hide(\"a\"), UInt64(3)) == hash(objectid(\"a\"), UInt64(3))",
+                    "hash_each(Name(\"a\"), UInt64(3)) == hash_each(hide(Name(\"a\")), UInt64(3))", "hash_each(Name(\"a\"), UInt64(3)) == hash_each(Name(\"b\"), UInt64(3))",
+                    "hash_same(Counter(1))", "hash_each(Counter(1), UInt64(1)) == hash_each(Counter(1), UInt64(1))", "hash_each(Data, UInt64(1)) == hash_each(hide(Data), UInt64(1))"]
+
+@testset "an `invoke` of the method of `hash` for each value" begin
+    @test find_call_differences(HASH_METHODS, ["string($call)" for call in HASH_CALLS]) == []
+    for (body, message) in ["return invoke(hash, Tuple{Int,UInt64}, 1, seed)" => "a function as a value is not in the language", "return invoke(hash, Tuple{Any,UInt64}, 1)" => "a function as a value is not in the language"]
+        reading = Compiler.read_definitions("function run(seed::UInt64)\n$body\nend\n", Compiler.make_program().names)
+        @test contains(only(reading.error_messages), message)
+    end
+end
+
 # Each pair of two programs comes one time, the first directly before the second.
 @testset "an edit of the methods of an `invoke`" begin
     calls = make_text_functions(PICKS)

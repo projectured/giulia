@@ -28,7 +28,7 @@ load_helpers("CloneUse")
         # The store has its own server now, so a new start compiles nothing.
         @test with_clone_server(clone) do store, round
             @test round == 1
-            # The store has the files of the compiler, and its program reads them for a merge. Each name of these files gets a prefix there. `ParseCodeTest` merges the whole parser, and `RunCodeTest` the whole compiler.
+            # The store has the files of the compiler, and its program reads them for a merge. Each name of these files gets a prefix there. `ParseCodeTest` merges the whole parser, and `RunCodeProgramTest` the whole compiler.
             names = ["parser/groups"; "parser/compiler-groups"; readlines(joinpath(clone, "parser", "compiler-groups"))]
             @test all(name -> read(joinpath(store, name)) == read(joinpath(clone, name)), names)
             code, answer = send_command(store, "merge", "giulia-parser", "x", "--only", "COMPILER_PARSER_LIMIT")

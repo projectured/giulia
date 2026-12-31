@@ -398,6 +398,12 @@ function find_answer!(program::Program, number::Int)
     end
 end
 
+# The answer of a question outside of the computation of another one. It can need the questions of a chain, so `find_answer!` answers them first.
+function find_question_text!(program::Program, kind::Int, name::Int)
+    find_answer!(program, get_question!(program, kind, name))
+    return ask(program, kind, name)
+end
+
 # Find the answer to a question and to all that it needs. `open` has the questions that wait for each other, the last one for nothing. The other
 # questions that a computation named with `ask_each` get their answers one after the other, and then the question tries again. Return whether the answer is there: a search inside a
 # computation ends without it when a question outside of this search waits for it too, because all questions of a circle must be in one loop. The search then hands its open questions

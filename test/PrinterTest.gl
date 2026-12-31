@@ -900,6 +900,14 @@ function test_printer_writes_the_head_of_a_loop_in_one_form()
            combine_texts([wrap_statement("for a in x\n        # one\n        for b in y\n        end\n    end"), "\n"])
 end
 
+# The `,` before the next loop is a part of the line. With a name of 70 letters the first loop fits, and with one more letter its values start a new line.
+function test_printer_counts_the_sign_behind_the_first_loop_of_a_head()
+    short = combine_texts(["for a in (", fill_name("N", 70), " & 3):2:"])
+    long = combine_texts(["for a in (", fill_name("N", 71), " & 3):2:"])
+    return print_text(wrap_statement(combine_texts([short, "(x + 1), b in x; end"]))) == combine_texts([wrap_statement(combine_texts([short, "(x + 1),\n        b in x\n    end"])), "\n"]) &&
+           print_text(wrap_statement(combine_texts([long, "(x + 1), b in x; end"]))) == combine_texts([wrap_statement(combine_texts([long, "(x +\n            1), b in x\n    end"])), "\n"])
+end
+
 function test_printer_keeps_a_chain_of_comparisons()
     pairs = FormPair[]
     for place in ["VALUE", "x || VALUE", "x && VALUE", "VALUE && x", "VALUE || x", "!(VALUE)", "(VALUE) == y", "[VALUE, x]", "z -> VALUE", "f(VALUE; z = VALUE)", "x + (VALUE)"]
@@ -1323,6 +1331,29 @@ end
 # The closure that a call gets first goes behind its other values.
 function test_printer_keeps_the_comments_in_the_block_of_a_closure()
     return print_text(make_written_closures()) == make_printed_closures()
+end
+
+# With a mark, the code of a `quote` stays a `begin` block in `:( … )`, and the comment behind this word belongs to the block.
+function test_printer_keeps_the_comments_in_a_block_with_a_mark_in_a_quote()
+    written = make_lines([
+        "function f(c)",
+        "    x = :(@inbounds begin                    # first",
+        "        # second",
+        "        g(c)                                 # third",
+        "        # fourth",
+        "    end)                                     # fifth",
+        "    return x",
+        "end"])
+    return print_text(written) == written &&
+           print_text("f(c) = :(@inline(begin # first\nend))") == "f(c) = :(@inline begin                       # first\nend)\n"
+end
+
+# Julia reads `@name x = == y` as a comparison without a first value, so a part with an operator at its end has parentheses before another part.
+function test_printer_encloses_a_part_that_ends_with_an_operator()
+    return print_text("@document x = (==) y") == "@document (x = ==) y\n" && print_text("@document x = (!) (y, z)") == "@document (x = !) (y, z)\n" &&
+           print_text("@document x += (==) y") == "@document (x += ==) y\n" && print_text("@document (x -> ==) y") == "@document (x -> ==) y\n" &&
+           print_text("@document (x ? y : ==) y") == "@document (x ? y : ==) y\n" && print_text("@document y x = (==)") == "@document y x = ==\n" &&
+           print_text("@document x = (==) * y") == "@document x = (==) * y\n" && print_text("@document x = :(==) y") == "@document x = :(==) y\n"
 end
 
 # Type parameters stand behind the result type, and in the braces behind the name of a type.

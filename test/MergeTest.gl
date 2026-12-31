@@ -1024,6 +1024,41 @@ function test_merge_of_two_methods_with_same_types()
     return true
 end
 
+function make_merge_reader(result::String)::String
+    return combine_texts(["function read_size(box::Box)\n    return ", result, "\nend"])
+end
+
+# A method waits for a struct in one branch, and the other branch writes the struct with this method.
+function test_merge_of_waiting_method_and_struct_with_method()
+    declares(outside_effect)
+    box = "struct Box\n    size::Int\nend"
+    server = make_merge_server("function read_size(size::Int)\n    return size\nend")
+    set_merge_branch(server, "a", make_merge_reader("1"))
+    set_merge_branch(server, "b", combine_texts([box, "\n\n", make_merge_reader("2")]))
+    check_merge_conflicts(decide_merge(server, "b", "a", "", String[]), [make_merge_conflict("read_size(Box)", "content", make_merge_reader("2"), make_merge_reader("1"))])
+    merge_with_text(server, "b", "a", make_merge_reader("3"))
+    shown = show_merge_program(server, "a", String[])
+    check_parts(shown, [box, make_merge_reader("3")])
+    check_merge_count(shown, "function read_size(box::Box)", 1)
+    check_text(find_merge_errors(server, "a"), "")
+    end_test_server(server)
+    return true
+end
+
+# The method waits in both branches. One branch gives it the struct and a new text in one edit, and the other one changes another function.
+function test_merge_of_waiting_method_that_gets_struct_and_text()
+    declares(outside_effect)
+    server = make_merge_server(join_texts([make_merge_reader("1"), make_merge_function("g", "1")], "\n\n"))
+    set_merge_branch(server, "a", combine_texts(["struct Box\n    size::Int\nend\n\n", make_merge_reader("box.size")]))
+    set_merge_branch(server, "b", make_merge_function("g", "2"))
+    merge_good(server, "a", "b")
+    merge_good(server, "b", "a")
+    check_merge_program(server, "a", [make_merge_reader("box.size"), make_merge_function("g", "2"), "struct Box\n    size::Int\nend"])
+    check_text(find_merge_errors(server, "a"), "")
+    end_test_server(server)
+    return true
+end
+
 # The name with its number that follows the start of a definition in a program.
 function find_merge_called_name(text::String, start::String, name::String)::String
     place = find_text_place(text, start, 1)

@@ -249,7 +249,8 @@ To reduce memory use:
   tests, so that the next `test` starts sooner, but only if the branch then fits into this limit. With 0, no branch keeps it.
 
 If the system runs out of memory, the kernel kills one of these processes. The agent receives an error that mentions signal 9 or the outcome
-`crashed`; the store is not affected.
+`crashed`; the store is not affected. When the process was an instance with a backup, the field `reason` says that
+[the memory was full](../package/runtime/instance.md#the-reason-of-a-crash), and the instance keeps the variables from before the request.
 
 ## After a crash or a power failure
 

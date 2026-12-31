@@ -1649,7 +1649,7 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
         check_result!(checker, statement)
     elseif statement.kind == NODE_RETURN
         if length(statement.children) > 0
-            keep_call_type!(statement.children[1], find_call_type!(checker, statement.children[1]))
+            check_statement_types!(checker, statement.children[1])   # the print is a statement: it gives no value
         end
         if checker.is_request
             add_request_value!(checker, statement, NAME_NOTHING)
@@ -4553,6 +4553,9 @@ function can_compare_identity(checker::FunctionChecker, type::Int)::Bool
 end
 
 function find_field_type!(checker::FunctionChecker, node::Node)
+    if make_val_parameters!(checker, node)
+        return find_tuple_type!(checker, node)
+    end
     object = node.children[1]
     type = get_checked_type(checker, object, find_value_type!(checker, object))
     if is_atomic_use(node)
@@ -4563,6 +4566,9 @@ function find_field_type!(checker::FunctionChecker, node::Node)
         field_type = find_field_of_type!(checker, node, type)
         check_atomic_use!(checker, node, node, false)
         return field_type
+    end
+    if make_parameters_tuple!(checker, node, type)
+        return find_splat_tuple_type!(checker, node)
     elseif has_own_property(checker, NAME_GETPROPERTY, type)
         change_to_property_call!(node, NAME_GETPROPERTY)
         return find_property_type!(checker, node, type, 0)
