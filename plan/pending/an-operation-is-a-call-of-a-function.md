@@ -380,6 +380,7 @@ end
 
 **A type parameter that only the run knows (2026-12-30, on the branch `invoke-as-in-julia`).** The owner agreed on 2026-12-30 that `invoke` has the form of Julia here too: with `describe(value::T) where {T}`,
 `use(value) = invoke(describe, Tuple{Any}, (value, 2))` gives `Tuple{Int64, Int64}` for `use(1)`. The edit refused this call before.
+The user approved the land and the push on 2026-12-30 at 21:59, together with a type as a function.
 
 - *Built:* the call takes the general code of the method, and the types of its values give the type parameters. The last point of
   [decision 145](../../documentation/design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select) about type parameters has the two ways of the block.
