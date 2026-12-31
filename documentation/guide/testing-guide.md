@@ -307,10 +307,11 @@ the summary of the job. Read it from the top:
 1. **The share:** how many of the checks that count pass. A low number is no fault.
 2. **Since the night before:** how many more or fewer checks pass, each check that passed in the night before and does not pass now, and each one that passed in an earlier night, with the first
    night in which it did not pass.
-3. **The differences without a known cause.** Each one is a fault of Giulia, or it needs a line in `KNOWN_DIFFERENCES`.
-4. **The files, and the reasons for a refused check** with the plan that brings the feature.
+3. **The faults of the server.** The server stopped its work at such a check, and gave no answer about the program. Each one is a fault of Giulia.
+4. **The differences without a known cause.** Each one is a fault of Giulia, or it needs a line in `KNOWN_DIFFERENCES`.
+5. **The files, and the reasons for a refused check** with the plan that brings the feature.
 
-- **The job is red for three reasons,** and then it opens an issue as each other job: a check gives another result than in Julia and has no known cause; Giulia refuses a check that passed in the night
+- **The job is red for four reasons,** and then it opens an issue as each other job: a check stops the server with a fault; a check gives another result than in Julia and has no known cause; Giulia refuses a check that passed in the night
   before; or a check that passed there has no row now, with the same version of Julia. A refused check makes one night red. After that it is only in the list, until it passes again.
 - **A change can take a check away on purpose.** Then close the issue with the reason. When the check is about the implementation of Julia, add it to `IMPLEMENTATION_CHECKS`.
 - **The night before** is the last night run on `main` that has a record, up to 30 days back. [find-julia-tests.sh](../../.github/find-julia-tests.sh) gets it. Without one, the report has no comparison, and this is no
@@ -750,7 +751,7 @@ julia --project=comparison comparison/compare.jl julia-tests --only core:3153  #
   test file with the definitions that it needs, and runs it and its opposite. A check counts when stock Julia passes it, and it is about the language and not about the implementation of Julia. Giulia
   then gets the same text. The folder `build/julia-tests` has the results: `report.md` with the two numbers, the checks of each file, and the reasons why Giulia refuses a check with the plan that changes
   this; `record.tsv` with a line for each check; and `night.tsv` with what a night keeps for the next one. Two runs of the same commit write the same report and record. A low number is no fault. The run fails
-  when a check gives another answer than in Julia and `KNOWN_DIFFERENCES` in [TestLists.jl](../../comparison/julia-tests/TestLists.jl) does not name it, when an entry of a list there fits no
+  when a check gives another answer than in Julia and `KNOWN_DIFFERENCES` in [TestLists.jl](../../comparison/julia-tests/TestLists.jl) does not name it, when a check stops the server with a fault, when an entry of a list there fits no
   check any more, or when a check of the small test file does not give its known answer. When a difference is wanted, add the check to the list with the place in the documents that describes
   it. `IMPLEMENTATION_CHECKS` in the same file names the checks that only a person can see to be about the implementation.
 - **What it does not compare:** the test `test_language_fail_deep_calls`, because stock Julia has another rule for a full stack ([language.md](../package/compiler/language.md)).

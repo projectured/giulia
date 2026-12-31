@@ -186,8 +186,8 @@ an entry makes the run red.
 ### 4.4 The report
 
 1. The two numbers, with the version of Julia, the commit of Giulia, and the change since the run before.
-2. The differences without a known cause. They come first, because they are faults.
-3. A row for each file: the checks that count, pass, are refused and differ.
+2. The faults of the server, and then the differences without a known cause. They come first, because they are faults.
+3. A row for each file: the checks that count, pass, are refused, differ and stop the server.
 4. The reasons for a refused text, with the largest count first, one example each, and the plan that brings the feature.
 5. The checks that are not in the number, by class and reason.
 
@@ -382,7 +382,7 @@ The workflow of the night, [night.yml](../../.github/workflows/night.yml), has o
 **What the work decided:**
 
 - **The job stands beside the comparisons and not in their list,** because it has no seed and no rounds. A run by hand starts it with the kind `julia-tests` only.
-- **Three things make it red:** a check with another result than in Julia and without a known cause; a check that passed in the night before and is refused now; and a check that passed there and has no row now, with the same version of
+- **Four things make it red:** a check that stops the server with a fault; a check with another result than in Julia and without a known cause; a check that passed in the night before and is refused now; and a check that passed there and has no row now, with the same version of
   Julia.
 - **A lost check makes one night red, and not each one after it.** The report keeps it in a list with the first night without a pass, until it passes again. A night that is red for the same cause each day hides a new cause.
 - **A check keeps its identity when its place in the file changes.** The comparison finds it by its file and its program, and then by its file and its text.
