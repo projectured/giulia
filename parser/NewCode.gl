@@ -997,7 +997,7 @@ const REQUEST_NAME_START = "new code "
 # Bind the names of a new code in the version that the compiler works on, and return the name of its question. The bound program has the fault, or "".
 function bind_new_code!(new_code::NewCode, variables::Vector{String}, types::Vector{String}, text::String)::Int
     bound = new_code.open.bound
-    state = InstanceState(0, 0, new_code.versions[new_code.open.place].program, 0, 0, false, 0, 0, "", "", "", variables, types, KeptType[])
+    state = InstanceState(0, 0, new_code.versions[new_code.open.place].program, 0, 0, false, 0, 0, "", "", "", variables, types, KeptType[], Int[])
     bound.fault = ""
     code = bind_request_code!(bound, state, text)
     if bound.fault != ""
