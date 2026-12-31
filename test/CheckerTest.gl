@@ -277,6 +277,18 @@ function test_checker_finds_a_closure_before_the_first_value_of_its_variable()
         make_body_valid_case("Int", "g = () -> begin\n w = 1\n return w\nend\nv = g()\nreturn v")]) == ""
 end
 
+# Only closures give the variable a value that can run: it has the type of their values.
+function test_checker_finds_the_type_of_a_variable_that_only_closures_give_a_value()
+    message = "v is String, k gives Int; write `v::Any = …` at its first value"
+    return find_first_wrong_body(make_box_and_drop_text(), [
+        make_body_valid_case("Int", "local v\ng = () -> begin\n v = k\n return v\nend\nreturn g()"),
+        make_body_valid_case("Int", "if k isa String\n v = 1\nend\ng = () -> begin\n v = k\n return v\nend\nreturn g()"),
+        make_body_valid_case("Int", "local v\ng = () -> begin\n if k isa String\n  v = 1\n end\n return 2\nend\nreturn g()"),
+        make_body_error_case("Int", "local v\ng = () -> begin\n v = \"a\"\n return 1\nend\nh = () -> begin\n v = k\n return 2\nend\nreturn g() + h()", 8, message),
+        make_body_error_case("Int", "if k isa String\n v = 1\nend\ng = () -> begin\n v = \"a\"\n return 1\nend\nh = () -> begin\n v = k\n return 2\nend\nreturn g() + h()", 10, message),
+        make_body_error_case("Int", "local v\ng = () -> begin\n v = missing_name\n return 1\nend\nreturn g()", 4, "there is no variable or constant missing_name")]) == ""
+end
+
 # A function that gives no value, and the type of a value.
 function test_checker_finds_the_errors_of_calls_without_a_value_and_of_types_of_values()
     return find_first_wrong_body(make_box_and_drop_text(), [

@@ -1122,6 +1122,14 @@ function get_next_column(printer::Printer)
     return column
 end
 
+# The test of a list as the text has it.
+function get_written_test(test::Node)
+    if is_own_test(test)
+        return test.children[2].children[1]
+    end
+    return test
+end
+
 # Print a list from a rule: the type before the `[`, the element, and each `for` and each `if`, which can start a new line.
 function print_list_rule!(printer::Printer, node::Node, rest::Int)
     if node.children[1].kind != NODE_NONE
@@ -1368,10 +1376,11 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif is_list_loop(node)
         # In a rule with parentheses, Julia reads no `for` behind `if @inbounds value`, but it reads one behind `if @inbounds(value)`.
         print!(printer, "if ")
-        if ends_with_async(printer, node.children[1])
-            print_value!(printer, node.children[1], true, rest)
+        test = get_written_test(node.children[1])
+        if ends_with_async(printer, test)
+            print_value!(printer, test, true, rest)
         else
-            print_tested_value!(printer, node.children[1], rest)
+            print_tested_value!(printer, test, rest)
         end
     elseif node.kind == NODE_LIST || node.kind == NODE_TUPLE || node.kind == NODE_SPLAT_TUPLE
         print_type_list!(printer, node.children, rest)

@@ -42,6 +42,8 @@ const NUMBER_CALLS = [
     "collect(begin\n y = x\n y > 2 && (y = -y)\n y\nend for x in numbers)", "collect((y = x;) for x in numbers)", "collect(x for x in numbers if (y = x; y > 2))", "sum(x for x in (list = numbers; list))",
     "collect(y for x in numbers for y in (last_one = x; 1:last_one))", "collect(try\n open(x) > 2 ? x : error(\"a\")\ncatch _\n 0\nend for x in numbers)", "Tuple(x > 2 ? \"a\" : \"b\" for x in numbers)",
     "scale_parts(Grid((half, 1.5, 2.0)))", "scale_parts(open(Grid((1, 2))))", "sum_places(Grid((1, 2, 3)))", "sum_places(open(Grid((half,))))", "join_parts(Grid((1, 2)))", "join_parts(open(Grid((\"a\", \"b\", \"c\"))))",
+    "sum((x = x + 1; x) for x in numbers)", "any((x = x + 5; x == 6) for x in numbers)", "collect((before = y; y = 9; before) for x in numbers for y in 1:x)", "collect(x + y for x in numbers for y in (x = x + 5; 1:2))",
+    "collect((before = x; add = () -> (x = x + 9; before); add() + x) for x in numbers)", "collect(sum((y = y + 1; x + y) for y in 1:2) for x in numbers for z in 1:2)",
 ]
 const TEXT_CALLS = [
     "collect(c for c in text)", "join(c for c in text if c != ' ')", "join((uppercase(c) for c in text), \"-\")", "sum(Int(c) for c in text)", "any(c == 'a' for c in text)", "all(isdigit(c) for c in text)",

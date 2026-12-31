@@ -166,6 +166,75 @@ const POWER_PROGRAM = NUMBER_LIBRARY * """
     @test answer.text == join((repr(value) * " " for value in expected))
 end
 
+# The exponent is the first variable of a function, another variable, a field, a computed value, a constant or a number in the text.
+const EXPONENT_PROGRAM = """
+    struct Angle
+        size::Int
+    end
+    struct Holder
+        first::Any
+        second::Any
+    end
+    Base.:(^)(x::Angle, y::Int) = Angle(x.size * 100 + y)
+    Base.:(^)(x::Angle, y::Angle) = Angle(x.size * 1000 + y.size)
+    const TWO = 2
+    const BELOW_ZERO = -1
+    hide(value)::Any = value
+    raise_first(y) = 2.5 ^ y
+    raise_second(x, y) = 2.5 ^ y
+    raise_float(y::Float64) = hide(2.5) ^ y
+    raise_whole(y::Int) = hide(2) ^ y
+    raise_choice(y::Union{Int,Float64}) = 2.5 ^ y
+    raise_itself(y) = y ^ y
+    raise_again(y) = 2.5 ^ y ^ y
+    raise_angle(y) = Angle(3) ^ y
+    raise_open_angle(y) = hide(Angle(3)) ^ y
+    raise_field(holder::Holder) = 2.5 ^ holder.first
+    raise_part(pair::Tuple{Any,Int}) = 2.5 ^ pair[1]
+    raise_doubled(y) = 2.5 ^ (2 * y)
+    raise_opposite(y) = 2.5 ^ (-y)
+    raise_result(y) = 2.5 ^ raise_choice(1)
+    raise_list(y) = [2.5 ^ power for power in [y, 1]]
+    function raise_in_closure(y)
+        first = () -> 2.5 ^ (y + 1)
+        second = x -> 2.5 ^ x
+        return (first(), second(y))
+    end
+    function describe(action::Function, y)
+        try
+            return repr(action(y))
+        catch exception
+            return repr(typeof(exception))
+        end
+    end
+    function run_exponents(text::String)
+        actions = Function[raise_first, y -> raise_second(0, y), y -> raise_float(Float64(y)), y -> raise_whole(Int(y)), y -> raise_choice(y), raise_itself, raise_again, y -> raise_field(Holder(y, 1)),
+                           y -> raise_part((y, 1)), raise_doubled, raise_opposite, raise_result, raise_list, raise_in_closure]
+        result = ""
+        for action in actions, y in Any[0.5, 2, 3.0, 0, -1]
+            result = string(result, describe(action, y), " ")
+        end
+        return result
+    end
+    function run_angles(text::String)
+        result = ""
+        for action in Function[raise_angle, raise_open_angle], y in Any[2, 0, -1, Angle(7)]
+            result = string(result, describe(action, y), " ")
+        end
+        return string(result, hide(Angle(3)) ^ 2, Angle(3) ^ 2, hide(Angle(3)) ^ TWO)
+    end
+    function run_written(text::String)
+        return string(hide(2.5) ^ 2, " ", hide(2) ^ 3, " ", hide(2.5) ^ TWO, " ", 2.5 ^ TWO, " ", 2.5 ^ -1, " ", 2 ^ -1, " ", 2.5 ^ BELOW_ZERO, " ", hide(2.5) ^ BELOW_ZERO, " ", 2.5 ^ 0)
+    end
+    """
+
+@testset "the exponent can be the first variable of a function, and each other value" begin
+    for is_direct in (false, true)
+        program = compile_program("$NUMBER_LIBRARY\n$EXPONENT_PROGRAM"; is_direct)
+        @test find_differences(program, EXPONENT_PROGRAM, [name => "" for name in ("run_exponents", "run_angles", "run_written")]) == []
+    end
+end
+
 @testset "a program without the library has no power with a float as the exponent" begin
     @test find_errors(ask_about("function f(x::Float64)\n    return x ^ 2.4\nend")) ==
           [("f(Float64)", 2, "there is no method ^(Float64, Float64); `x ^ y` with a float as the exponent needs a method of the program, such as `function Base.:(^)(x::Float64, y::Float64)`, which the library has")]

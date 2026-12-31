@@ -144,6 +144,8 @@ function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int
         if value_type != 0 && value.target != 0 && is_shared(checker, value.target)
             value_type = make_shared_type(names, value_type)
             value.type = value_type
+        elseif value.target != 0 && is_shared(checker, value.target) && checker.variable_types[value.target] == 0
+            checker.whole_reads[value.target] = WITHOUT_TYPE
         end
         push!(values, value)
         push!(layout.field_names, name)
@@ -210,7 +212,7 @@ function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Nod
     never_count = length(checker.never_calls)
     before = list_closure_texts(checker)
     inner = check_closure_once!(checker, node, values, slot, own_type, Int[])
-    while has_grown_type(inner) || has_changed_closure(checker, before)
+    while has_grown_type(inner) || has_changed_closure(checker, before) || open_empty_boxes!(inner)
         cut_numbers!(checker.error_nodes, error_count)
         cut_texts!(checker.error_messages, error_count)
         cut_numbers!(checker.warning_nodes, warning_count)
@@ -290,12 +292,14 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
         add_argument!(inner, get_argument_name(names, typed, index), type)
     end
     for value in values
-        if value.type != 0 && is_shared_type(checker.program.names, value.type)
-            variable = add_variable!(inner, value.name, get_shared_content(checker.program.names, value.type))
+        type = value.type
+        if type != 0 && is_shared_type(names, type)
+            type = get_shared_content(names, type)
+        end
+        variable = add_variable!(inner, value.name, type)
+        if value.target != 0 && is_shared(checker, value.target)
             inner.box_scopes[variable] = GIVEN_BOX
             inner.written_types[variable] = checker.written_types[value.target]
-        else
-            add_variable!(inner, value.name, value.type)
         end
     end
     if own_type != 0

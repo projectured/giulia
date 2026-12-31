@@ -1026,6 +1026,144 @@ const OPERATION_TEXT = TEXT_FUNCTIONS * """
 
 const OPERATION_CALLS = [name => argument for name in ("run_compare", "run_sum", "run_actions", "run_short") for argument in ("", "abc")]
 
+# Only a closure gives the variable a value that can run. The other assignments stand in a branch that a test of a type takes out, or there is none.
+const FIRST_VALUE_TEXT = TEXT_FUNCTIONS * """
+    mutable struct Stream
+        size::Int
+    end
+    open_stream(action::Function, size::Int) = action(Stream(size))
+    call_with(action::Function, value::Int) = action(value)::Int
+    measure(value::Int) = value
+    measure(value::String) = ncodeunits(value)
+    function run_only_local(text::String)
+        local found
+        return string(call_with(ncodeunits(text)) do value
+            found = value + 1
+            return found * 2
+        end)
+    end
+    function run_excluded_branch(text::String)
+        if text isa Int
+            found = 1
+        end
+        return string(call_with(ncodeunits(text)) do value
+            found = value + 2
+            return found * 2
+        end)
+    end
+    function add_for_type(value::T) where {T}
+        if T === Int
+            found = value * 100
+        end
+        return call_with(3) do step
+            found = step + 1
+            return found * step
+        end
+    end
+    run_type_parameter(text::String) = string(add_for_type(text), " ", add_for_type(ncodeunits(text)))
+    function run_download(text::String)
+        local file
+        names = String[]
+        total = open_stream(ncodeunits(text)) do stream
+            stream.size == 0 && return 0
+            file = combine_texts(["file ", text])
+            report() = push!(names, file)
+            report()
+            for step in 1:stream.size::Int
+                stream.size = stream.size::Int - 1
+                report()
+            end
+            return length(names)
+        end
+        return combine_texts([string(total), " ", join_texts(names, ", ")])
+    end
+    function run_deep(text::String)
+        local found
+        return string(call_with(ncodeunits(text)) do value
+            local inner
+            total = call_with(value + 1) do other
+                found = other * 2
+                inner = combine_texts([text, "!"])
+                return found + ncodeunits(inner)
+            end
+            return total + value
+        end)
+    end
+    function run_two_closures(text::String)
+        local found
+        first = call_with(ncodeunits(text)) do value
+            if text isa Int
+                found = 1
+            end
+            return value
+        end
+        second = call_with(first) do value
+            found = value + 1
+            return found * 2
+        end
+        third = call_with(second) do value
+            found = value * 3
+            return found
+        end
+        return string(first, " ", second, " ", third)
+    end
+    function run_no_value(text::String)
+        local found
+        return string(call_with(ncodeunits(text)) do value
+            local other
+            if text isa Int
+                found = 1
+            end
+            return value + call_with(value) do step
+                if value isa String
+                    other = "none"
+                end
+                return step
+            end
+        end)
+    end
+    function run_passes(text::String)
+        actions = Function[]
+        for index in 1:3
+            local label, count::Int
+            push!(actions, step -> (label = combine_texts([text, string(index)]); count = step + ncodeunits(label); count))
+        end
+        total = 0
+        for action in actions
+            total = total * 10 + action(length(actions))::Int
+        end
+        return string(total)
+    end
+    function run_open_type(text::String)
+        local found::Any
+        first = call_with(1) do value
+            found = combine_texts([text, "ab"])
+            return measure(found)
+        end
+        return string(first, " ", call_with(first) do value
+            found = value + 5
+            return measure(found)
+        end)
+    end
+    function run_local_function(text::String)
+        local kept
+        function keep(value::Int)
+            kept = [value, value + 1]
+            push!(kept, 9)
+            return kept[1] + length(kept)
+        end
+        return string(keep(ncodeunits(text)) + keep(4))
+    end
+"""
+
+@testset "a closure gives a variable its first value" begin
+    names = ["only_local", "excluded_branch", "type_parameter", "download", "deep", "two_closures", "no_value", "passes", "open_type", "local_function"]
+    for is_direct in (false, true)
+        program = compile_program(FIRST_VALUE_TEXT; is_direct)
+        @test find_differences(program, FIRST_VALUE_TEXT, ["run_$name" => text for name in names for text in ("", "abc")]) == []
+    end
+end
+
 # The method of default values keeps the exact type of each value that holds no closure, so a wrong type is an error of the edit, and a number needs no memory.
 @testset "a call that leaves out a default value hides only the types of closures" begin
     methods = """

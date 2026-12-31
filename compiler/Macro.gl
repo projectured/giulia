@@ -119,7 +119,7 @@ function has_own_lines(node::Node)
         return false
     end
     return (node.kind == NODE_BLOCK || node.kind == NODE_IF) && node.name == 0 || is_struct(node) || node.kind == NODE_FUNCTION && !is_maintained_condition(node) && !is_precompile_line(node) ||
-           node.kind == NODE_WHILE || node.kind == NODE_FOR || node.kind == NODE_TRY || node.kind == NODE_LET
+           node.kind == NODE_WHILE || node.kind == NODE_FOR || node.kind == NODE_TRY || node.kind == NODE_LET && !is_own_test(node)
 end
 
 # -------------------------------------------------------------------------------------------------------------------------- parser
