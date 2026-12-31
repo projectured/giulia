@@ -18,8 +18,8 @@ function read_message(process, position, limit)
     return line, position
 end
 
-"The memory that a process does not share, in kB."
-read_private_memory(process) = sum(parse(Int, match[1]) for match in eachmatch(r"Private_\w+: +(\d+) kB", read("/proc/$(getpid(process))/smaps_rollup", String)))
+"The memory that a process wrote and does not share, in kB. A page of a file that it only read is private when no other process has it at that moment, so it does not count."
+read_private_memory(process) = sum(parse(Int, match[1]) for match in eachmatch(r"Private_(?:Dirty|Hugetlb): +(\d+) kB", read("/proc/$(getpid(process))/smaps_rollup", String)))
 
 const NEW_FIELD = ["    speed::Int\n" => "    speed::Int\n    paused::Bool\n", "State(0, 2)" => "State(0, 2, false)",
                    "), state.speed)" => "), state.speed, state.paused)", "State(5, 2)" => "State(5, 2, false)"]
@@ -135,11 +135,13 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
                 set_wrap("8")
                 @test read_fault() == """{"program": 3, "changed": ["wrap(Int)"]}"""
                 foreach(fault -> begin
+                        before = read_private_memory(process)
                         set_wrap(fault == "stack_full" ? "0 - wrap(x + 1)" : "wrap(x + 1)")
                         @test contains(read_fault(), "\"changed\": [\"wrap(Int)\"]")
                         line = read_fault()
                         @test contains(line, "\"fault\": \"$fault\"")
-                        @test read_private_memory(process) < 1000                                            # a full stack has 8 MB
+                        # A full stack has 8 MB. The system can give the process a page of 2 MB for a small write, so the limit is half of a stack.
+                        @test read_private_memory(process) - before < 4000
                         # An edit that the program does not reach, or does not take, is no reason to try again.
                         send("set", "main"; input = "function unused_$fault()\n return 1\nend")
                         @test contains(read_fault(), "\"changed\": []")
