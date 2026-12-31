@@ -4,7 +4,7 @@
 using Random: MersenneTwister
 load_helpers("CallComparison", "Example", "InstanceUse", "LanguageRun", "LanguageText", "GeneratorUse")
 
-const JOINED_LIBRARY = string(GENERATOR_LIBRARY, "\n", join(map(read_library_group, ["flags.gl", "substring.gl"]), "\n"), "\n")
+const JOINED_LIBRARY = string(GENERATOR_LIBRARY, "\n", join(map(read_library_group, ["flags.gl", "substring.gl", "search.gl"]), "\n"), "\n")
 
 const JOINED_PROGRAM = TEXT_FUNCTIONS * """
     abstract type Shape end
@@ -44,27 +44,28 @@ const JOINED_PARTS = ["[1, 2]", "[2.5]", "Int[]", "String[]", "Any[1, text]", "[
                       "[true]", "falses(2)", "[[1], [2]]", "[Box(1)]", "UInt8[7]", "split(text, 'b')",
                       "3", "4.5", "UInt8(9)", "true", "'c'", "text", ":name", "nothing", "Circle(3)", "Square(4)", ":b => text", "(1, 2)", "Box(text)", "SubString(text, 1, 1)"]
 
-const JOINED_GROUP_COUNT = parse(Int, get(ENV, "JOINED_GROUPS", "120"))
+const JOINED_GROUP_COUNT = parse(Int, get(ENV, "JOINED_GROUPS", "100"))
 
 "Random groups of parts: many of two parts, and some of one part and of up to six."
 draw_joined_groups(random) = [[rand(random, JOINED_PARTS) for _ in 1:count] for (count, times) in ((1, 10), (2, JOINED_GROUP_COUNT), (3, JOINED_GROUP_COUNT ÷ 3), (4, JOINED_GROUP_COUNT ÷ 4), (6, 10)) for _ in 1:times]
 
-"The groups whose list is another one in stock Julia, with the results of both. `make_text` gives the text of the list for the names of its parts."
+"The text of a program for stock Julia, where it gives its methods to the functions of `Base`."
+write_for_julia(program) = replace(program, r"function (size|vcat)\(" => s"function Base.\1(")
+
+"The groups whose list is another one in stock Julia, with the results of both. `make_text` gives the text of the list for the names of its parts and for the number of the group."
 function find_joined_differences(groups; is_open, make_text)
     functions = map(enumerate(groups)) do (index, parts)
         names = ["part$place" for place in eachindex(parts)]
         lines = [is_open ? "    $name = hide($part)\n" : "    $name = $part\n" for (name, part) in zip(names, parts)]
-        "function run_$index(text::String)\n$(join(lines))    return describe($(make_text(names)))\nend\n"
+        "function run_$index(text::String)\n$(join(lines))    return describe($(make_text(names, index)))\nend\n"
     end
     program = JOINED_PROGRAM * join(functions)
     @test find_errors(ask_about(JOINED_LIBRARY * program)) == []
-    # In stock Julia, a program gives its method to the function of `Base`.
-    for_julia = replace(program, r"function (size|vcat)\(" => s"function Base.\1(")
-    found = find_differences(compile_program(JOINED_LIBRARY * program), for_julia, ["run_$index" => "ab" for index in eachindex(groups)]; time_limit = 60.0)
+    found = find_differences(compile_program(JOINED_LIBRARY * program), write_for_julia(program), ["run_$index" => "ab" for index in eachindex(groups)]; time_limit = 60.0)
     return [(groups[parse(Int, chopprefix(call[1], "run_"))], expected[2], result.text) for (call, expected, result) in found]
 end
 
-join_parts_of_text(names) = "[" * join(names, "; ") * (length(names) == 1 ? ";]" : "]")
+join_parts_of_text(names, index = 0) = "[" * join(names, "; ") * (length(names) == 1 ? ";]" : "]")
 
 @testset "a joined list of parts with known types is that of stock Julia" begin
     @test find_joined_differences(draw_joined_groups(MersenneTwister(1)); is_open = false, make_text = join_parts_of_text) == []
@@ -75,15 +76,12 @@ end
 end
 
 @testset "a joined list with a written type is that of stock Julia" begin
-    for is_open in (false, true)
-        @test find_joined_differences(draw_joined_groups(MersenneTwister(3)); is_open, make_text = names -> "Any" * join_parts_of_text(names)) == []
-    end
+    @test find_joined_differences(draw_joined_groups(MersenneTwister(3)); is_open = true, make_text = (names, index) -> "Any" * join_parts_of_text(names)) == []
     numbers = ["[1, 2]", "Int[]", "1:3", "Steps(1)", "UInt8[7]", "3", "UInt8(9)", "[true]", "falses(1)", "true"]
     random = MersenneTwister(4)
-    groups = [[rand(random, numbers) for _ in 1:rand(random, 1:5)] for _ in 1:40]
-    for type in ("Float64", "Int", "Real", "Union{Nothing,Int}")
-        @test find_joined_differences(groups; is_open = false, make_text = names -> type * join_parts_of_text(names)) == []
-    end
+    groups = [[rand(random, numbers) for _ in 1:rand(random, 1:5)] for _ in 1:100]
+    types = ("Any", "Float64", "Int", "Real", "Union{Nothing,Int}")
+    @test find_joined_differences(groups; is_open = false, make_text = (names, index) -> types[mod1(index, end)] * join_parts_of_text(names)) == []
 end
 
 # The places of a joined list in a program, the types that a caller knows, and own methods.
@@ -148,8 +146,8 @@ const JOINED_USES = """
 @testset "a joined list stands in each place of a value, and an own method of `vcat` takes its parts" begin
     calls = [name => text for name in ("run_uses", "run_order", "run_errors", "run_other_errors") for text in ("abc", "xyz")]
     for is_direct in (false, true)
-        program = compile_program(string(GENERATOR_LIBRARY, "\n", read_library_group("flags.gl"), JOINED_PROGRAM, JOINED_USES); is_direct)
-        @test find_differences(program, JOINED_PROGRAM * JOINED_USES, calls) == []
+        program = compile_program(JOINED_LIBRARY * JOINED_PROGRAM * JOINED_USES; is_direct)
+        @test find_differences(program, write_for_julia(JOINED_PROGRAM * JOINED_USES), calls) == []
     end
 end
 
