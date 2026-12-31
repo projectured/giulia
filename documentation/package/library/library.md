@@ -410,7 +410,7 @@ end
 - **The three numbers have the type `UInt32`.** `prerelease` and `build` are tuples: a part with only digits is a `UInt64`, and each other part is a `String`. `VersionNumber("1.7.0-rc.1").prerelease` is `("rc", 0x0000000000000001)`.
 - **A version with a pre-release comes before the version itself,** and a version with a build comes behind it. `1.7.0-` comes before each other version 1.7.0, and `1.7.0+` comes behind each one.
 - **Not in the language yet:** the text `v"1.7"`, so write `VersionNumber(1, 7)`, and `parse(VersionNumber, text)`, so write `VersionNumber(text)`.
-- **One text has another exception than in Julia:** a version with the digits of another script, such as `1.١`. Both languages throw an `ArgumentError`, but only that of Julia names the digit.
+- **A text is read as in Julia 1.14.0-rc2.** An older Julia also takes `ſ` and the sign of Kelvin as letters. One text has another exception than in Julia: with a character of more than one byte before a `+`, such as `1.0é+a`, Julia throws a `StringIndexError`, and Giulia throws the `ArgumentError` of each other wrong text.
 
 ## The angles
 
