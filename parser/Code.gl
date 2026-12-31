@@ -442,11 +442,11 @@ function make_call_code(maker::M, node::Node) where {M<:CodeMaker}
     return make_code("call", add_argument_codes!(Any[make_path_code(maker, node.name)], maker, node.children, true))
 end
 
-# The code of `f.(x; size = 2)` is a `.` with the function and a tuple of the values, and the code of `a .+ b` is a call of the operator with its dot, as in Julia.
+# The code of `f.(x; size = 2)` and of `in.(a, b)` is a `.` with the function and a tuple of the values, and the code of `a .+ b` is a call of the operator with its dot, as in Julia.
 function make_dotted_code(maker::M, node::Node) where {M<:CodeMaker}
     call = make_undotted_code(maker, node.children[1])
     called = call.args[1]
-    if called isa Symbol && (is_operator_name(string(called)) || is_letter_comparison(string(called))) && !is_dotted_function(maker, node)
+    if called isa Symbol && called != :in && called != :isa && (is_operator_name(string(called)) || is_letter_comparison(string(called))) && !is_dotted_function(maker, node)
         return make_code("call", join_values(Any[Symbol(combine_texts([".", string(called)]))], get_last_values(call.args, 2)))
     end
     return make_code(".", Any[called, make_code("tuple", get_last_values(call.args, 2))])

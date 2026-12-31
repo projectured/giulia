@@ -464,6 +464,8 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("(a .== b) .& c", "(a .== b) .& c"),
         PrintedText("2f.(a) .^ 2", "2f.(a) .^ 2"),
         PrintedText("[a .+ b; c]", "[a .+ b; c]"),
+        PrintedText("in.(a, b)", "in.(a, b)"),
+        PrintedText("(isa.(a, Int)).&c", "isa.(a, Int) .& c"),
         PrintedText("Int[][1]", "Int[][1]"),
         PrintedText("a[b[1] + 1]", "a[b[1] + 1]"),
         PrintedText("ccall((:f, L), Int, ()).a", "ccall((:f, L), Int, ()).a"),

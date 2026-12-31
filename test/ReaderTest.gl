@@ -1154,7 +1154,7 @@ function test_reader_takes_a_call_with_a_dot()
     test = "`.&&` and `.||` are not in the language yet"
     gap = "the `(` stands directly behind the dot"
     return are_read(wrap_each_in_function(["return f.(a)", "return f.(a, 1; k = b)", "return f.()", "return Box{Int}.(a)", "return a.f.(b)", "return (x -> x + 1).(a)", "return f.(a)[1].b", "return f(g.(a) .+ 1)",
-                                           "return a .+ b .* 2 .- .-a", "return .!(a .== b) .| (a .≤ 1)", "return 2f.(a) .^ 2", "return [a .+ 1; b]", "f.(a)\nreturn 1", "a && f.(b)\nreturn 1", "return a .+\n b"])) &&
+                                           "return a .+ b .* 2 .- .-a", "return .!(a .== b) .| (a .≤ 1)", "return 2f.(a) .^ 2", "return [a .+ 1; b]", "f.(a)\nreturn 1", "a && f.(b)\nreturn 1", "return in.(a, f.(b))", "return a .+\n b"])) &&
         are_refused([make_refused_return("f.(a...)", form), make_refused_return("f. (a)", gap), make_refused_return("f.#=c=#(a)", gap), make_refused_return("f.(a) do b\n b\nend", form),
                      make_refused_return("Vector{Int}.(a)", "write `Vector{T}(undef, count)`"), make_refused_return("a .&& b", test), make_refused_return("a .|| b", test),
                      make_refused_return("1 .< a .< 3", chain), make_refused_return("1 .< a < 3", chain), make_refused_return("f(.+)", "an operator with a dot is no value in the language yet"),

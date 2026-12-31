@@ -59,7 +59,7 @@ const WRITTEN_TEXTS = ["f(x) = x", "f(x)::Int = x", "function f(x) x end", "begi
     "precompile(A{Int}, (Vector{A{Int}}, Int))\nf(x) = x", "maintains(A, a -> a.x > 0)", "maintains(A{Int}, (a) -> a.x > 0 && a.y)", "maintains(A, (a,) -> a.x > 0); b",
     "maintains( A #= b =#, # c\n ((a)) -> a.x > 0)", "keeps(f, Algorithm)", "keeps(f, no_outside_effect, Algorithm)", "const Algorithm = restrictions(no_outside_effect, exact_types)",
     "function f(x)\n declares(ends)\n keeps(Algorithm)\n x\nend",
-    "vcat(a, b)", "typed_vcat(Int, a, b)", "[a; b;\n c]", "Vector{Int}[a; b]", "[a...; b]", "f.(a, size = 2)", "(+).(a, b)", "a .≤ b", "a .+ b .+ c + d + e", "@inbounds f.(a)", "@inline(a .+ b)", "f.(a) # b\n", "a .+ (b + c + d)"]
+    "vcat(a, b)", "typed_vcat(Int, a, b)", "[a; b;\n c]", "Vector{Int}[a; b]", "[a...; b]", "f.(a, size = 2)", "in.(a, Ref(b))", "isa.(a, Int) .+ 1", "(+).(a, b)", "a .≤ b", "a .+ b .+ c + d + e", "@inbounds f.(a)", "@inline(a .+ b)", "f.(a) # b\n", "a .+ (b + c + d)"]
 
 "Texts with comments, and with statements that are not in the language."
 const COMMENT_TEXTS = ["# a", "a # b", "# a\nb # c\n# d", "function f(x) # a\n  # b\n  x # c\n  # d\nend # e", "function f(x)\n# a\nend", "function f(x) # a\nend", "if a # b\n c # d\n # e\nelseif d # f\n # g\nelse # h\n i\n # j\nend",

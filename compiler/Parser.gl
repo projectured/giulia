@@ -1797,6 +1797,15 @@ function parse_prefix!(parser::Parser)::Node
             parse_arguments!(parser)
         end
         return finish_other(parser, start, LETTER_SIGN_FORM)
+    elseif is_word_operator(start.name) && is_sign(next, NAME_DOT) && is_adjacent(parser) && is_sign(peek_token(parser), NAME_LEFT_PARENTHESIS)
+        # `in.(a, b)`
+        take_token!(parser)
+        is_whole_sign = is_adjacent(parser)
+        call = finish_operator_call(parser, start, parse_arguments!(parser))
+        if !is_whole_sign
+            return finish_other(parser, start, DOTTED_GAP_FORM)
+        end
+        return parse_value_rest!(parser, start, finish_dotted_call(parser, start, call))
     elseif is_operator_function(start.name) && is_value_end(next)
         # `+` alone is the function, as in `reduce(+, items)`.
         return finish_node(parser, start, NODE_NAME, start.name, Node[])
