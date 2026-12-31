@@ -830,20 +830,37 @@ function make_kept_restrictions(parser::Parser, node::Node)
     return make_restrictions(parser, node, NODE_KEEPS, KEEPS_FORM)
 end
 
-# A node with the names in the parentheses of a call. A name can have a `!` before it, as `!writes`. A call without a name, or with another value, does not have the form `form`.
+# A node with the names in the parentheses of a call. A name can have a `!` before it, as `!writes`. A call without a name, with another value, with a word in
+# parentheses or with a comma after the last word does not have the form `form`.
 function make_restrictions(parser::Parser, call::Node, kind::Int, form::String)
     words = Node[]
+    # The parentheses of the call, the commas between the words, and each `!`.
+    sign_count = 1 + length(call.children)
     for child in call.children
         if child.kind == NODE_NAME
             push!(words, child)
         elseif child.kind == NODE_CALL && child.name == NAME_NOT && length(child.children) == 1 && child.children[1].kind == NODE_NAME
+            sign_count = sign_count + 1
             push!(words, Node(NODE_NAME, make_not_word!(parser.names, child.children[1].name), Node[], child.first, child.last, child.line, 0, 0, 0))
         end
     end
-    if length(words) > 0 && length(words) == length(call.children)
+    if length(words) > 0 && length(words) == length(call.children) && count_signs(parser, call) == sign_count
         return Node(kind, 0, words, call.first, call.last, call.line, 0, 0, 0)
     end
     return Node(NODE_OTHER, get_number!(parser.names, form), Node[], call.first, call.last, call.line, 0, 0, 0)
+end
+
+# The number of the signs in the text of a node that the parser read last.
+function count_signs(parser::Parser, node::Node)
+    count = 0
+    place = parser.place - 1
+    while place > 0 && parser.tokens[place].first >= node.first
+        if parser.tokens[place].kind == TOKEN_SIGN && parser.tokens[place].last <= node.last
+            count = count + 1
+        end
+        place = place - 1
+    end
+    return count
 end
 
 # A statement such as `x isa Label || return 0` is a guard. An operation that has a value on its right side stays.

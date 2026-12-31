@@ -2155,7 +2155,7 @@ end
 
 function test_reader_refuses_a_bad_line_of_a_function_with_its_set()
     form = "write the restrictions of a function as `keeps(area, Algorithm, ends)`"
-    return are_rejected(["keeps(area)", "keeps()", "keeps(area, 1)", "keeps(area; ends)"], 1, form) && are_refused([
+    return are_rejected(["keeps(area)", "keeps()", "keeps(area, 1)", "keeps(area; ends)", "keeps(area, ends,)", "keeps(area, !(writes))", "keeps((area), ends)"], 1, form) && are_refused([
         RefusedText("function area end\nkeeps(area, ends)", 2, "the text defines area two times"),
         RefusedText("keeps(length, ends)", 1, "length is a function of the language"),
         RefusedText("keeps(area, ends) + 1", 1, "the top level holds only")])
@@ -2195,7 +2195,13 @@ function test_reader_refuses_a_bad_form_of_a_keeps()
     form = "write the restrictions of a method as `keeps(Algorithm, ends)`"
     return are_refused([
         make_refused_body("keeps()\nreturn a", 2, form), make_refused_body("keeps(1)\nreturn a", 2, form),
-        make_refused_body("keeps(ends; !writes)\nreturn a", 2, form)])
+        make_refused_body("keeps(ends; !writes)\nreturn a", 2, form), make_refused_body("keeps(!(writes))\nreturn a", 2, form),
+        make_refused_body("keeps((ends))\nreturn a", 2, form), make_refused_body("keeps(!writes,)\nreturn a", 2, form),
+        make_refused_body("keeps(ends,\n    !writes,\n)\nreturn a", 2, form)])
+end
+
+function test_reader_takes_a_keeps_in_more_than_one_line()
+    return are_read(wrap_each_in_function(["keeps(ends,\n    !writes)\nreturn a"]))
 end
 
 # A word is a restriction also when a variable has its name.
@@ -2222,6 +2228,7 @@ function test_reader_refuses_a_bad_set_of_restrictions()
     form = "write a set of restrictions as `const Algorithm = restrictions(!outside_effect, exact_types)`"
     return are_refused([
         RefusedText("const Algorithm = restrictions()", 1, form), RefusedText("const Algorithm = restrictions(ends, 1)", 1, form),
+        RefusedText("const Algorithm = restrictions(!(writes))", 1, form), RefusedText("const Algorithm = restrictions(ends,)", 1, form),
         RefusedText("const ends = restrictions(!writes)", 1, "`ends` is a restriction of the language, so it can not be the name of a set")])
 end
 

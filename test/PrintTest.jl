@@ -161,7 +161,7 @@ const PRINT_PROGRAM = """
         declared = PRINT_PROGRAM * "function test_f()\n declares(outside_effect)\n println(1)\n return true\nend"
         @test find_errors(ask_about(declared)) == []
         @test [warning.message for warning in check_program(make_program(declared))["test_f()"].warnings] ==
-              ["the compiler finds only a print, which each test can have, so this `declares` is not needed"]
+              ["the compiler finds only a print, which each test can have, so the fact `outside_effect` is not needed"]
     end
 
     @testset "at level 2, a print in a call that selects its method breaks the declaration of a method, and not that of a test" begin

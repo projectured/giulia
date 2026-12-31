@@ -4993,7 +4993,7 @@ function check_declared_exceptions!(checker::FunctionChecker)
     end
     text = ask(program, ASK_SUMMARY, checker.slot)
     if program.worker.needed == 0 && !is_declared_value(read_summary(text).values[FACT_THROWS_NOTHING])
-        add_declaration_warning!(checker, body, FACT_THROWS_NOTHING, "the compiler finds what the method can throw, so this `declares` is not needed")
+        add_unneeded_fact_warning!(checker, body, FACT_THROWS_NOTHING, "the compiler finds what the method can throw")
     end
 end
 
@@ -5057,7 +5057,7 @@ function check_declared_end!(checker::FunctionChecker)
         return
     end
     if length(members) == 0
-        add_declaration_warning!(checker, body, FACT_ENDS, "the method is in no cycle of calls, so this `declares` is not needed")
+        add_unneeded_fact_warning!(checker, body, FACT_ENDS, "the method is in no cycle of calls")
         return
     end
     all_facts = read_cycle_local_facts(program, members)
@@ -5120,13 +5120,13 @@ function check_declared_effect!(checker::FunctionChecker, is_test::Bool)
         ending = combine_texts([", and the method declares `", NO_OUTSIDE_EFFECT_WORD, "`"])
         add_cause_error!(checker, FACT_NO_OUTSIDE_EFFECT, summary.causes[FACT_NO_OUTSIDE_EFFECT], ending)
     elseif declared == FACT_YES && value == FACT_YES
-        add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds that the method has no effect outside of the program, so this `declares` is not needed")
+        add_unneeded_fact_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds that the method has no effect outside of the program")
     elseif declared == FACT_NO && value == FACT_YES
         add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the method declares `outside_effect`, and the compiler finds that it has none")
     elseif declared == FACT_NO && value == FACT_ONLY_PRINTS && is_test
-        add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds only a print, which each test can have, so this `declares` is not needed")
+        add_unneeded_fact_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds only a print, which each test can have")
     elseif declared == FACT_NO && (value == FACT_NO || is_no_outside_test(value)) && !is_test
-        add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds the effect outside of the program, so this `declares` is not needed")
+        add_unneeded_fact_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds the effect outside of the program")
     end
 end
 
@@ -5150,7 +5150,7 @@ function check_declared_result!(checker::FunctionChecker)
         # The result is the same, but the text goes outside.
         add_cause_error!(checker, FACT_NO_OUTSIDE_EFFECT, summary.causes[FACT_SAME_RESULT], ending)
     elseif summary.values[FACT_SAME_RESULT] == FACT_YES
-        add_declaration_warning!(checker, body, FACT_SAME_RESULT, "the compiler finds that the method gives the same result each time, so this `declares` is not needed")
+        add_unneeded_fact_warning!(checker, body, FACT_SAME_RESULT, "the compiler finds that the method gives the same result each time")
     end
 end
 
@@ -5177,14 +5177,13 @@ function check_declared_makes!(checker::FunctionChecker)
     if declared == FACT_NO && summary.values[FACT_MAKES_NOTHING] != FACT_YES
         found = find_call_bytes(program, [checker.slot])
         if program.worker.needed == 0 && found.declared[1] > 0 && !found.is_declared[1]
-            add_declaration_warning!(checker, body, FACT_MAKES_NOTHING, combine_texts(["the compiler finds that a call makes at most ",
-                make_number_text(found.bytes[1]), " bytes, so this `declares` is not needed"]))
+            add_unneeded_fact_warning!(checker, body, FACT_MAKES_NOTHING, combine_texts(["the compiler finds that a call makes at most ", make_number_text(found.bytes[1]), " bytes"]))
         end
     elseif summary.values[FACT_MAKES_NOTHING] == FACT_NO
         ending = combine_texts([", and the method declares `", MAKES_NOTHING_WORD, "`"])
         add_cause_error!(checker, FACT_MAKES_NOTHING, summary.causes[FACT_MAKES_NOTHING], ending)
     elseif summary.values[FACT_MAKES_NOTHING] == FACT_YES
-        add_declaration_warning!(checker, body, FACT_MAKES_NOTHING, "the compiler finds that the method makes no value, so this `declares` is not needed")
+        add_unneeded_fact_warning!(checker, body, FACT_MAKES_NOTHING, "the compiler finds that the method makes no value")
     end
 end
 
@@ -5240,7 +5239,7 @@ function check_declared_writes!(checker::FunctionChecker)
         check_declared_step!(checker, facts, solution, found, step)
     end
     if length(checker.error_nodes) == error_count && (value == FACT_YES || value == FACT_NO)
-        add_declaration_warning!(checker, body, FACT_READS_ONLY, "the compiler finds what the method changes, so this `declares` is not needed")
+        add_unneeded_fact_warning!(checker, body, FACT_READS_ONLY, "the compiler finds what the method changes")
     end
 end
 
@@ -5539,6 +5538,18 @@ function add_declaration_warning!(checker::FunctionChecker, body::Node, fact::In
         if find_declared_fact(get_text(names, declared.name)) == fact
             push!(checker.warning_nodes, declared.number)
             push!(checker.warning_messages, message)
+            return
+        end
+    end
+end
+
+# Add a warning at a declared fact that the compiler does not need, with its word, because a `declares` can hold more facts.
+function add_unneeded_fact_warning!(checker::FunctionChecker, body::Node, fact::Int, reason::String)
+    names = checker.program.names
+    for declared in list_declared_facts(body)
+        word = get_text(names, declared.name)
+        if find_declared_fact(word) == fact
+            add_declaration_warning!(checker, body, fact, combine_texts([reason, ", so the fact `", word, "` is not needed"]))
             return
         end
     end

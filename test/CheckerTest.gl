@@ -3338,6 +3338,18 @@ function test_checker_finds_the_step_with_an_outside_effect()
                                 "report() can have an effect outside of the program, and the method declares `!outside_effect`")]) == ""
 end
 
+function make_unneeded_fact_message(reason::String, word::String)::String
+    return combine_texts([reason, ", so the fact `", word, "` is not needed"])
+end
+
+# The warning names the fact that the compiler does not need, because the other facts of the same `declares` can count.
+function test_checker_names_the_one_fact_of_a_declares_that_is_not_needed()
+    return find_first_wrong_message_case([
+        make_message_warning_case(make_count_nodes_text("!writes, ends(depth = 50)"), "count_nodes(Int)", 2, make_unneeded_fact_message("the compiler finds what the method changes", "!writes")),
+        make_message_warning_case(make_count_nodes_text("ends(depth = 50), !outside_effect"), "count_nodes(Int)", 2,
+                                  make_unneeded_fact_message("the compiler finds that the method has no effect outside of the program", "!outside_effect"))]) == ""
+end
+
 # A C function with the pure declaration is no effect, and `GC.gc` changes only the memory of the run. A declaration that the compiler does not
 # need gets a warning, which blocks nothing.
 function test_checker_warns_about_a_declaration_that_is_not_needed()
@@ -3345,9 +3357,9 @@ function test_checker_warns_about_a_declaration_that_is_not_needed()
         make_message_warning_case(combine_texts([make_libc_text(), "const LIBC_getppid_is_pure = true\nfunction f()\n declares(outside_effect)\n GC.gc()\n return ccall((:getppid, LIBC), Int32, ())\nend"]),
                                   "f()", 2, "the method declares `outside_effect`, and the compiler finds that it has none"),
         make_message_warning_case("function f(a::Int)\n declares(!outside_effect)\n return a\nend", "f(Int)", 2,
-                                  "the compiler finds that the method has no effect outside of the program, so this `declares` is not needed"),
+                                  make_unneeded_fact_message("the compiler finds that the method has no effect outside of the program", "!outside_effect")),
         make_message_warning_case(combine_texts([make_report_text(), "function f()\n declares(outside_effect)\n return report()\nend"]), "f()", 2,
-                                  "the compiler finds the effect outside of the program, so this `declares` is not needed")]) == ""
+                                  make_unneeded_fact_message("the compiler finds the effect outside of the program", "outside_effect"))]) == ""
 end
 
 function test_checker_blocks_nothing_for_a_warning()
@@ -3456,7 +3468,7 @@ end
 
 function make_value_warning_case(declaration::String, line::String, message::String)::MessageCase
     return make_message_warning_case(make_value_declaration_text(declaration, line), make_value_slot(), 2,
-                                     combine_texts([message, ", so this `declares` is not needed"]))
+                                     make_unneeded_fact_message(message, declaration))
 end
 
 function make_call_of_value_text(value::String)::String
@@ -3560,7 +3572,7 @@ end
 
 function make_same_result_warning_case(text::String)::MessageCase
     return make_message_warning_case(text, "f(Vector{Int})", 2,
-                                     "the compiler finds that the method gives the same result each time, so this `declares` is not needed")
+                                     make_unneeded_fact_message("the compiler finds that the method gives the same result each time", "same_result"))
 end
 
 # The number of a value that can not change comes from its content, and the other functions of the memory of the run give no value.
@@ -3645,33 +3657,34 @@ function test_checker_finds_a_fact_that_a_line_has_two_times()
 end
 
 struct ThrowsCase
-    declaration::String
+    word::String
+    values::String
     line::String
 end
 
-function make_throws_warning_case(text::String, slot::String)::MessageCase
-    return make_message_warning_case(text, slot, 2, "the compiler finds what the method can throw, so this `declares` is not needed")
+function make_throws_warning_case(text::String, word::String, slot::String)::MessageCase
+    return make_message_warning_case(text, slot, 2, make_unneeded_fact_message("the compiler finds what the method can throw", word))
 end
 
 # The compiler can not say that the run comes to a step, so each declaration without this type counts, also beside an `error`.
 function test_checker_takes_a_declaration_of_exceptions_where_the_compiler_can_not_say()
     cases = MessageCase[]
-    entries = [ThrowsCase("!throws", "return values[1]"), ThrowsCase("throws(DivideError)", "return values[1]"),
-               ThrowsCase("!throws", "error(\"never\")"), ThrowsCase("throws(BoundsError)", "return div(values[1], values[2])")]
+    entries = [ThrowsCase("!throws", "", "return values[1]"), ThrowsCase("throws", "(DivideError)", "return values[1]"),
+               ThrowsCase("!throws", "", "error(\"never\")"), ThrowsCase("throws", "(BoundsError)", "return div(values[1], values[2])")]
     for entry in entries
-        push!(cases, make_silent_case(make_throws_text(entry.declaration, entry.line), "f(Vector{Int})"))
+        push!(cases, make_silent_case(make_throws_text(combine_texts([entry.word, entry.values]), entry.line), "f(Vector{Int})"))
     end
     return find_first_wrong_message_case(cases) == ""
 end
 
 function test_checker_warns_about_a_declaration_of_exceptions_that_is_not_needed()
     cases = MessageCase[]
-    entries = [ThrowsCase("!throws", "return length(values)"), ThrowsCase("throws(BoundsError)", "return values[1]"),
-               ThrowsCase("throws(DivideError, BoundsError)", "return values[1]"),
-               ThrowsCase("throws(Exception)", "return div(values[1], values[2])"),
-               ThrowsCase("throws(Union{DivideError, BoundsError})", "return values[1]"), ThrowsCase("throws(Any)", "return values[1]")]
+    entries = [ThrowsCase("!throws", "", "return length(values)"), ThrowsCase("throws", "(BoundsError)", "return values[1]"),
+               ThrowsCase("throws", "(DivideError, BoundsError)", "return values[1]"),
+               ThrowsCase("throws", "(Exception)", "return div(values[1], values[2])"),
+               ThrowsCase("throws", "(Union{DivideError, BoundsError})", "return values[1]"), ThrowsCase("throws", "(Any)", "return values[1]")]
     for entry in entries
-        push!(cases, make_throws_warning_case(make_throws_text(entry.declaration, entry.line), "f(Vector{Int})"))
+        push!(cases, make_throws_warning_case(make_throws_text(combine_texts([entry.word, entry.values]), entry.line), entry.word, "f(Vector{Int})"))
     end
     return find_first_wrong_message_case(cases) == ""
 end
@@ -3685,8 +3698,8 @@ end
 function test_checker_finds_the_exception_of_an_invoke_of_a_value_of_another_type()
     return find_first_wrong_message_case([
         make_silent_case(make_invoke_twice_text("!throws", "Any"), "f(Any)"),
-        make_throws_warning_case(make_invoke_twice_text("throws(TypeError)", "Any"), "f(Any)"),
-        make_throws_warning_case(make_invoke_twice_text("!throws", "Int"), "f(Int)")]) == ""
+        make_throws_warning_case(make_invoke_twice_text("throws(TypeError)", "Any"), "throws", "f(Any)"),
+        make_throws_warning_case(make_invoke_twice_text("!throws", "Int"), "!throws", "f(Int)")]) == ""
 end
 
 # A method declares that it makes no value
@@ -3742,14 +3755,14 @@ function test_checker_finds_a_made_value_in_a_condition_of_a_method_that_declare
         make_message_error_case(called, "f(Vector{Int})", 2, "g(Vector{Int}) can make a value, and the method declares `!makes`")]) == ""
 end
 
-function make_nothing_not_needed_message()::String
-    return "the compiler finds that the method makes no value, so this `declares` is not needed"
+function make_nothing_not_needed_message(word::String)::String
+    return make_unneeded_fact_message("the compiler finds that the method makes no value", word)
 end
 
 function test_checker_warns_about_a_declaration_of_no_made_value_that_is_not_needed()
     cases = MessageCase[]
     for line in ["return length(values)", "values[1] = 2", "GC.gc()", "return \"a text\"", "if values[1] == 0\n  throw(ArgumentError(\"zero\"))\n end"]
-        push!(cases, make_message_warning_case(make_nothing_text(line, ""), "f(Vector{Int})", 2, make_nothing_not_needed_message()))
+        push!(cases, make_message_warning_case(make_nothing_text(line, ""), "f(Vector{Int})", 2, make_nothing_not_needed_message("!makes")))
     end
     return find_first_wrong_message_case(cases) == ""
 end
@@ -3765,7 +3778,7 @@ function test_checker_takes_a_declaration_of_no_made_value_where_the_compiler_ca
     caller = "function g(ring::Ring)\n declares(!makes)\n return f(ring)\nend"
     return find_first_wrong_message_case([
         make_silent_case(make_nothing_shapes_text(""), "f(Shape)"),
-        make_message_warning_case(make_nothing_shapes_text(caller), "g(Ring)", 2, make_nothing_not_needed_message())]) == ""
+        make_message_warning_case(make_nothing_shapes_text(caller), "g(Ring)", 2, make_nothing_not_needed_message("!makes"))]) == ""
 end
 
 # A method declares how many bytes a call of it can make
@@ -3834,15 +3847,15 @@ end
 
 # The compiler does not need the declaration of a number that it finds, and of a method that makes nothing. A smaller number is right for some calls.
 function test_checker_warns_about_a_number_of_bytes_that_is_not_needed()
-    found = "the compiler finds that a call makes at most 72 bytes, so this `declares` is not needed"
+    found = make_unneeded_fact_message("the compiler finds that a call makes at most 72 bytes", "makes")
     list = "return length([a, 2, 3])"
     return find_first_wrong_message_case([
         make_silent_case(make_bytes_text("71", list), "f(Int)"),
         make_message_warning_case(make_bytes_text("72", list), "f(Int)", 2, found),
         make_message_warning_case(make_bytes_text("100", list), "f(Int)", 2, found),
         make_silent_case(make_bytes_text("a + 72", list), "f(Int)"),
-        make_message_warning_case(make_bytes_text("a", "return a"), "f(Int)", 2, make_nothing_not_needed_message()),
-        make_message_warning_case(make_bytes_text("50", "return a"), "f(Int)", 2, make_nothing_not_needed_message())]) == ""
+        make_message_warning_case(make_bytes_text("a", "return a"), "f(Int)", 2, make_nothing_not_needed_message("makes")),
+        make_message_warning_case(make_bytes_text("50", "return a"), "f(Int)", 2, make_nothing_not_needed_message("makes"))]) == ""
 end
 
 # The compiler can not say what `g` makes, because its call selects its method when the program runs.
@@ -4068,7 +4081,7 @@ end
 # One call changes only what it declares, because what it puts into an object is not there at its start. An array of numbers and a struct of numbers hold
 # no other object, so the compiler finds no more than their change also for a second call.
 function test_checker_warns_about_declared_changes_after_a_call_that_changes_no_more()
-    needed = "the compiler finds what the method changes, so this `declares` is not needed"
+    needed = make_unneeded_fact_message("the compiler finds what the method changes", "writes")
     twice = "count_twice!(shapes, counter)"
     return find_first_wrong_message_case([
         make_changes_warning_case(["writes(Counter.total, shapes)"], ["count_all!(shapes, counter, values)"], make_count_all_text("Counter.total, shapes"), needed),
@@ -4077,9 +4090,9 @@ function test_checker_warns_about_declared_changes_after_a_call_that_changes_no_
 end
 
 function test_checker_warns_about_declared_changes_that_are_not_needed()
-    needed = "the compiler finds what the method changes, so this `declares` is not needed"
+    needed = make_unneeded_fact_message("the compiler finds what the method changes", "writes")
     return find_first_wrong_message_case([
-        make_changes_warning_case(["!writes"], ["x = counter.total"], "", needed),
+        make_changes_warning_case(["!writes"], ["x = counter.total"], "", make_unneeded_fact_message("the compiler finds what the method changes", "!writes")),
         make_changes_warning_case(["writes(counter)"], ["counter.total = 1"], "", needed),
         make_changes_warning_case(["writes(Counter.total)"], ["set_total!(counter)"], make_change_methods_text(), needed)]) == ""
 end
@@ -4198,7 +4211,7 @@ end
 
 # The compiler finds that a method in no cycle of calls ends, or it can not say for a cause that a measure does not change.
 function test_checker_warns_about_a_measure_of_a_method_in_no_cycle_of_calls()
-    needed = "the method is in no cycle of calls, so this `declares` is not needed"
+    needed = make_unneeded_fact_message("the method is in no cycle of calls", "ends")
     return find_first_wrong_message_case([
         make_message_warning_case("function f(a::Int)\n declares(ends(measure = a))\n return a\nend", "f(Int)", 2, needed),
         make_message_warning_case("function f(a::Int)\n declares(ends(measure = a))\n while a > 0\n  a = a - 1\n end\n return a\nend", "f(Int)",
@@ -4286,7 +4299,7 @@ function test_checker_finds_the_errors_of_the_depth_of_a_method()
         make_count_nodes_case("ends(depth = 50, measure = depth)", 2, make_ends_message()),
         make_count_nodes_case("ends(depth = 50))\n declares(ends(measure = depth)", 3, "the method declares the fact of `ends` before this place already"),
         make_message_warning_case("function f(a::Int)\n declares(ends(depth = 5))\n return a\nend", "f(Int)", 2,
-                                  "the method is in no cycle of calls, so this `declares` is not needed")]) == ""
+                                  make_unneeded_fact_message("the method is in no cycle of calls", "ends"))]) == ""
 end
 
 # The depths count as the measures: a method with one of the two cuts a cycle of calls, and a condition can call the methods of the cycle. The depth is a
