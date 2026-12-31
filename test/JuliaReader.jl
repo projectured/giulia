@@ -1242,7 +1242,7 @@ function describe_value(value)
         family === :ScopedValue && return describe_typed_scoped_value(args)
         if family === :Vector && !(HAS_RUN_BRACES[] && can_be_run_type(args[1]))
             check(length(args) == 3 && args[2] === :undef && !Meta.isexpr(args[3], :kw) && !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
-            return join_parts(describe_type(args[1]), describe_value(args[3]))
+            return join_parts(describe_type(args[1]), "undef", describe_value(args[3]))
         end
         family === :NamedTuple && return describe_computed_names(args)
         # The reader takes `Ptr{T}(address = 1)` too, with one value. The check of the types refuses the keyword.
@@ -1545,6 +1545,8 @@ function describe_node(names, node; has_value = false)
         return join_parts("text", written...)
     end
     kind == Compiler.NODE_NAME && return name
+    # A new array whose type the compiler knows has no `undef` in its tree. One whose type only the run knows has it as a value.
+    kind == Compiler.NODE_CALL && startswith(name, "Vector{") && return join_parts(name, "undef", parts...)
     kind in (Compiler.NODE_CALL, Compiler.NODE_PAIR) && return join_parts(name, parts...)
     kind == Compiler.NODE_INVOKE && return join_parts("invoke", parts...)
     kind == Compiler.NODE_FIELD && return join_parts(".", parts..., name)

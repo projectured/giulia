@@ -228,6 +228,10 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     # In a new array whose type only the run knows, `undef` is a value of the call.
     new_arrays = ["return $type(undef, 1)" for type in ("Vector{typeof(x)}", "Vector{Vector{typeof(x)}}", "Vector{x}", "Vector{f(x)}")]
     @test compare_readers("function f(x)\n $statement\nend" for statement in new_arrays) == (; accepted = length(new_arrays), rejected = 0, stricter = 0, different = 0)
+    # The compiler knows the first of these two types, because `g` is a function and no variable.
+    @test compare_readers(["function f(x)\n y = Vector{typeof(g)}(undef, 1)\n return Vector{typeof(x)}(undef, 1)\nend"]) == (; accepted = 1, rejected = 0, stricter = 0, different = 0)
+    # A whole number in the braces of a type has 60 bits, so the reader refuses a larger one.
+    @test compare_readers(["const Cell = Box{-9223372036854775808}", "const Cell = Box{288230376151711743}"]) == (; accepted = 1, rejected = 0, stricter = 1, different = 0)
     # A pair is a part of the call of `with` and of `IOContext`, and a value in the call of a variable with one of these names.
     @test compare_statements("$name(() -> f(1), $pair)" for name in ("with", "IOContext") for pair in ("a => 2", "a => 2, b => 3", ":a => 2", "a => b => 3")).different == 0
     # Here the reader of Julia code takes only a name before the `=>` in each `with`, because it knows no variables.
