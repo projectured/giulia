@@ -400,9 +400,9 @@ const SPREAD_ERRORS = [
     "return same((1, \"a\")...)" => "there is no same(Int, String); same exists as same(#1, #1)",
     "return Point((1,)...)" => "Point has 2 fields, it gets 1 values",
     "throw((\"a\", 1)...)" => "`throw` needs 1 values",
-    "return (+)((1,)...)" => "`+` needs two values",
-    "return (+)([1, 2]...)" => "the call of `+` with a list whose count only the run knows is not in the language yet",
-    "return +([1, 2]...)" => "the call of `+` with a list whose count only the run knows is not in the language yet",
+    "return (+)(()...)" => "`+` needs two values",
+    "return (-)([1, 2]...)" => "the call of `-` with a list whose count only the run knows is not in the language yet",
+    "return -([1, 2]...)" => "the call of `-` with a list whose count only the run knows is not in the language yet",
     "return pair(nothing...)" => "`...` needs a tuple, a pair, an array, a text, a character, a number or a value with an `iterate`, nothing gives Nothing"]
 
 @testset "the errors of a call with a list" begin
@@ -566,7 +566,7 @@ const LIST_CALLS = [
 end
 
 const LIST_ERRORS = [
-    "return string(make_numbers(x)...)" => "the call of `string` with a list whose count only the run knows is not in the language yet",
+    "return div(make_numbers(x)...)" => "the call of `div` with a list whose count only the run knows is not in the language yet",
     "return no_such(make_numbers(x)...)" => "there is no function or struct no_such",
     "return no_such(x, make_numbers(x)...; width = 1)" => "there is no function or struct no_such",
     "return no_such((1, 2)...)" => "there is no function or struct no_such"]

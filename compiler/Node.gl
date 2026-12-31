@@ -727,9 +727,9 @@ function returns_nothing(node::Node)
     return gives_nothing(node.children[1])
 end
 
-# Whether a call only writes text, so that Julia gives `nothing` for it.
+# Whether a call only writes text, so that Julia gives `nothing` for it. The values of a `print` can come from a list, as in `println(items...)`.
 function gives_nothing(node::Node)
-    return node.kind == NODE_CALL && (is_print_name(node.name) || node.name == NAME_SHOW || node.name == NAME_SHOWERROR || node.name == NAME_DROP)
+    return node.kind == NODE_LIST_CALL && is_print_name(node.name) || node.kind == NODE_CALL && (is_print_name(node.name) || node.name == NAME_SHOW || node.name == NAME_SHOWERROR || node.name == NAME_DROP)
 end
 
 # Whether a node is a `return`, a `break` or a `continue`.
@@ -737,9 +737,9 @@ function is_jump(node::Node)
     return node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE
 end
 
-# Whether a statement throws an exception and does nothing else. The stop at a missing form is one, because no run goes on behind it.
+# Whether a statement throws an exception and does nothing else, such as `error(texts...)`. The stop at a missing form is one, because no run goes on behind it.
 function is_throw(node::Node)
-    return node.kind == NODE_CALL && (node.name == NAME_ERROR || node.name == NAME_THROW || node.name == NAME_RETHROW || node.name == NAME_STOP_AT_MISSING_FORM)
+    return node.kind == NODE_LIST_CALL && node.name == NAME_ERROR || node.kind == NODE_CALL && (node.name == NAME_ERROR || node.name == NAME_THROW || node.name == NAME_RETHROW || node.name == NAME_STOP_AT_MISSING_FORM)
 end
 
 # The first statement of a block from which a run leaves the block only by an exception: the last statement throws, and this one and each one after it have no

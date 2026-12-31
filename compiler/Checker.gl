@@ -1605,7 +1605,7 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
         check_result!(checker, statement)
     elseif statement.kind == NODE_RETURN
         if length(statement.children) > 0
-            keep_call_type!(statement.children[1], find_call_type!(checker, statement.children[1]))
+            check_statement_types!(checker, statement.children[1])   # the print is a statement: it gives no value
         end
         if checker.is_request
             add_request_value!(checker, statement, NAME_NOTHING)

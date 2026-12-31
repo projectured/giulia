@@ -832,6 +832,8 @@ end
   end
   ```
 
+- **The second value of `&&` or `||` can give a variable its value.** The variable has a value where the test says that this second value ran: in the first block of `if is_open && (size = find_size(items); size > 0)`, in the second block of
+  `if is_closed || (size = find_size(items); size > 0)`, and in the block of a `while` with such a test. A read at another place is the error for a path without a value.
 - **A closure can give such a variable its first value.** The variable then has the type of the values that the closures give it, and each closure can read it behind its own assignment. A read behind the closure in the function itself
   is the error `a path reads file before it has a value`, because the check does not know whether the closure ran. Julia takes this read. Write a first value there, as in `file = ""`.
 
@@ -2064,11 +2066,15 @@ end
   needs a written result type, because this call can select the method again. The call gives no value, unless an own method surely takes the list. A list without a value changes no array, and
   for another first value it throws a `MethodError`. A `Vector{Int}` gets no value when one of them is no `Int`. When only the run knows the type of the array, it gets the values before the wrong one. Of a list that no method takes whole, Julia gives
   the first two values to one `push!`. So a list of three values or more ends the run when its first value has an own `push!` for two values, or one whose types do not take each value.
+- **`|(flags...)` puts the operator between the values from left to right,** as in Julia, so three flags give `(a | b) | c`. The operators `+`, `*`, `|`, `&` and `xor` can stand there, with `(&)(flags...)` for `&` as in Julia, and each step selects its method for two values. A list of
+  one number gives this number, and `*` takes one text too. A list without a value throws a `MethodError`. One value of another type, such as an array, ends the run.
+- **`string(values...)`, `error("no row ", texts...)`, `print(io, values...)` and `println(io, values...)` write each value,** one after the other. The first value of `print(values...)` can be the
+  output, as in Julia.
 - **A function with `...` can be a value,** and each call of the value can have another number of values. [A closure and a local function](#closures-and-functions-as-values) can have an argument with `...` too.
 - **An array with a list takes each element as an array without one does.** `Cell[cell, row...]` changes each value into a `Cell`, or throws the `MethodError` of Julia. Without a written type, the elements give the type: `[1, row...]` is a
   `Vector{Int}` for a `row::Vector{Int}`. When a list can be empty and no other element is there, the array has the open type `Vector`, because `[row...]` is `Any[]` for an empty list, as in Julia. A run that meets elements of two
   types, which are not both numbers, ends with a message, because the common type of Julia is not in the language.
-- **Not in the language yet:** `items[places...]`, `new(items...)`, `items::Cell... = ()`, and `Vararg{Cell,3}`. A list whose count only the run knows can not go to a function of the language, except to `iterate` and `push!`. A function or a type in a
+- **Not in the language yet:** `items[places...]`, `new(items...)`, `items::Cell... = ()`, and `Vararg{Cell,3}`. A list whose count only the run knows can not go to a function of the language, except to `iterate`, `push!`, the five operators and the four functions above. A function or a type in a
   variable takes such a list with 12 values or fewer, as in `action(items...)`. The list can not go to a method with `where` or with an argument `::Type{Int}`. `f(a::T, b::T, items::Vector{T}...)` is refused, because a call without `items` has no `Vector{T}`.
 
 ## Keywords from a value
@@ -3596,7 +3602,7 @@ end
 | ``a method can only give its other keywords to a call, …`` | another use of `options` in the body of `f(; options...)`, such as `options[1]` or a loop over it |
 | ``write the value before `...` in parentheses, …`` | `f(a == b...)`, where Julia reads `a == (b...)` |
 | ``an index with the elements of a list, such as `items[places...]`, …`` | `items[places...]` |
-| … ``with a list whose count only the run knows is not in the language yet`` | `string(items...)`, and `f(items...)` where a method of `f` has a type parameter |
+| … ``with a list whose count only the run knows is not in the language yet`` | `div(items...)` and `-(items...)`, and `f(items...)` where a method of `f` has a type parameter |
 | ``the call of `new` with a list is not in the language yet; give it each value`` | `new(values...)`, `hasmethod(values...)`, `invoke(values...)`, `applicable(values...)`, `enumerate(values...)`, `zip(values...)` `===(values...)`, and the same for `!==`, `isa` and `<:` |
 | ``a list fits rate(Any, Vararg{Int}) and rate(Int, Vararg{Any}), …`` | the end of a run of `rate(items...)` for `[1, 2]` |
 | ``write the arguments with a default value after the others`` | an argument without a default value after one with a default value, as in `f(a::Int = 1, b::Int)` and `f(a::Int = 1, ::Int)` |

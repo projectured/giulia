@@ -2090,8 +2090,12 @@ end
 function check_returned_print!(reader::PathReader, node::Node, assigned::Vector{Bool})
     call = node.children[1]
     name = get_text(reader.reading.names, call.name)
-    check_call!(reader, call, assigned)
-    if call.kind != NODE_CALL
+    if call.kind == NODE_LIST_CALL
+        check_list_call!(reader, call, assigned)
+    else
+        check_call!(reader, call, assigned)
+    end
+    if call.kind == NODE_VALUE_CALL || call.name == 0
         add_code_error!(reader.reading, call, combine_texts(["give the variable ", name, " another name, because `return ", name, "(…)` is the print of the language"]))
     elseif reader.gives_value
         add_code_error!(reader.reading, call, combine_texts(["`", name, "` gives no value, and another path or the type of the result needs one"]))
@@ -2155,6 +2159,7 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         add_code_error!(reader.reading, node, UNUSED_VALUE)
     elseif node.kind == NODE_LIST_CALL
         check_list_call!(reader, node, assigned)
+        return !is_throw(node)
     elseif node.kind == NODE_C_CALL || node.kind == NODE_MACRO_CALL || node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY && !is_untyped_list(reader.reading.text, node)
         # Only the checker knows whether an index calls a method of the program, and refuses each other one.
         check_expression!(reader, node, assigned)
@@ -2313,11 +2318,14 @@ function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
     loops = reader.loops
     outer_count = length(reader.variables)
     if node.kind == NODE_WHILE
-        # The test runs before the first pass, so what it assigns has a value in the block and behind the loop.
+        # The test runs before the first pass, so what it assigns has a value in the block and behind the loop. Behind the loop the test was wrong, but a `break` leaves a pass, for which it was right.
         reader.loops = LOOPS_OF_TEST
-        check_expression!(reader, node.children[1], assigned)
-        reader.loops = loops
         body_assigned = copy(assigned)
+        check_test!(reader, node.children[1], body_assigned, assigned)
+        reader.loops = loops
+        if has_break(node.children[2])
+            keep_common_values!(assigned, body_assigned)
+        end
     else
         reader.loops = LOOPS_OF_VALUES
         check_loop_values!(reader, node.children[1], assigned)
@@ -2489,9 +2497,9 @@ end
 
 # Check an `if`, whose blocks give a value when `gives_value` holds.
 function check_if!(reader::PathReader, node::Node, assigned::Vector{Bool}, gives_value::Bool)::Bool
-    check_expression!(reader, node.children[1], assigned)
     then_assigned = copy(assigned)
     else_assigned = copy(assigned)
+    check_test!(reader, node.children[1], then_assigned, else_assigned)
     then_continues = check_block!(reader, node.children[2], then_assigned, gives_value)
     else_continues = check_block!(reader, node.children[3], else_assigned, gives_value)
     for index in 1:length(assigned)
@@ -2956,8 +2964,49 @@ function join_keywords!(node::Node)
     node.children = values
 end
 
+# Whether a node is `a && b` or `a || b`, whose second value can stay without a run.
+function is_joined_test(node::Node)
+    return node.kind == NODE_CALL && (node.name == NAME_AND || node.name == NAME_OR) && length(node.children) == 2 && node.children[1].kind != NODE_KEYWORD && node.children[2].kind != NODE_KEYWORD
+end
+
+# Check a test. Before it, `assigned` and `others` both say which variables have a value. Behind it, `assigned` says which ones have one when the test is right, and `others` which ones have one when
+# it is wrong. So `x` has a value in the first block of `if is_open && (x = find(); x > 0)`, and in the second block of `if is_empty || (x = find(); x > 0)`.
+function check_test!(reader::PathReader, node::Node, assigned::Vector{Bool}, others::Vector{Bool})
+    if node.kind == NODE_CALL && node.name == NAME_NOT && length(node.children) == 1 && node.children[1].kind != NODE_KEYWORD
+        check_test!(reader, node.children[1], others, assigned)
+    elseif is_joined_test(node) && node.name == NAME_AND
+        check_test!(reader, node.children[1], assigned, others)
+        wrong = copy(assigned)
+        check_test!(reader, node.children[2], assigned, wrong)
+        keep_common_values!(others, wrong)
+    elseif is_joined_test(node)
+        check_test!(reader, node.children[1], assigned, others)
+        right = copy(others)
+        check_test!(reader, node.children[2], right, others)
+        keep_common_values!(assigned, right)
+    else
+        check_expression!(reader, node, assigned)
+        for index in 1:length(assigned)
+            others[index] = assigned[index]
+        end
+    end
+end
+
+# Let only those variables have a value that have one on another path too.
+function keep_common_values!(assigned::Vector{Bool}, others::Vector{Bool})
+    for index in 1:length(assigned)
+        assigned[index] = assigned[index] && others[index]
+    end
+end
+
 # The parser knows no variables. So a call of a variable gets its own kind of node here, with the variable as its first value.
 function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    if is_joined_test(node)
+        others = copy(assigned)
+        check_test!(reader, node, assigned, others)
+        keep_common_values!(assigned, others)
+        return
+    end
     if node.name != 0 && (find_variable(reader, node.name) != 0 || has_number(reader.reading.type_parameters, node.name))
         name = get_text(reader.reading.names, node.name)
         values = [Node(NODE_NAME, node.name, Node[], node.first, node.first + ncodeunits(name) - 1, node.line, 0, 0, 0)]
@@ -3024,9 +3073,6 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
             if child.name != 0
                 check_expression!(reader, child.children[1], assigned)
             end
-        elseif index == 2 && (node.name == NAME_AND || node.name == NAME_OR)
-            # The second value can stay without a run, so what it assigns has no value on each path.
-            check_expression!(reader, child, copy(assigned))
         elseif is_rule_name(node.name)
             check_rule_part!(reader, node, index, assigned)
         else
