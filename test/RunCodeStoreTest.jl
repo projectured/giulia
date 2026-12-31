@@ -18,7 +18,7 @@ const WRONG_TEXTS = ["foo + 1" => "! UndefVarError UndefVarError: `foo` not defi
     "make(1)" => "! MethodError MethodError: no method matching Point{Int64}(::Int64)",
     "Row((size = 2,))" => "! MissingFormError Giulia has no call of this type that only the run knows yet",
     # A name in the text of the type has another value in the code, so `make` is a variable.
-    "begin\n    Point = 3\n    make[Point]\nend" => "! CodeException CodeException(1, \"an index needs an array or a text, make gives DataType\")",
+    "begin\n    Point = 3\n    make[Point]\nend" => "! CodeException CodeException(1, \"`kind[a, b]` with a type that is a value is not in the language yet",
     # Only the run finds the function here.
     "1 + functions[2](count)" => "! MissingFormError the called function gives no value, and the place of its call needs one",
     "greet(count)" => "! CodeException CodeException(1, \"there is no greet(Int); greet exists as greet(String)\")",
