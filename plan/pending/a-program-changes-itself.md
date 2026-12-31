@@ -522,17 +522,28 @@ test ran for it.
   1. The program has no check of this compiler, for example after a `giulia set` of another version of Giulia. Then `check_again!` checks the whole program and stores the result.
   2. A library of C, such as SDL, has another version than at the last check. Then `update_libraries!` stores a new check.
 - **What a person sees:** the window stands still during the check, because a question has no hook. In the first case, this is a check of the complete editor. Nobody measured this time.
-- **Proposed repair:** a question reads with a connection that can not write, as the compiler in the process does already (`open_database_for_reading` in [OwnStore.gl](../../server/OwnStore.gl)). On such a connection, `open_program`
-  takes the check
-  that the store has, and it does not start the two cases. SQLite then refuses each write, so no later change of a command can bring one back.
-- **Rejected: a refusal of the question in these two cases.** After an update of SDL, each question would fail until the next edit.
+- **The repair,** which "Giulia coordinator" accepted on 2026-12-31: a question reads with a connection that can not write, as the compiler in the process does already (`open_database_for_reading` in
+  [OwnStore.gl](../../server/OwnStore.gl)). SQLite then refuses each write, so no later change of a command can bring one back.
+- **The answer is right, or it is a message.** In the two cases, the question makes no check and gives no old answer. It throws an exception with one of these texts:
+
+      the program 412 has no check of this version of Giulia, and a question makes none; the next edit_program makes it
+      the library libSDL2-2.0.so.0 is not the one of the last check of the program 412, and a question makes no new check; the next edit_program makes it
+
+- **The next edit makes the check,** also an edit that is refused after it, because `edit_program` opens the program with a connection that writes.
+- **A new file of a library with the same content is no such case.** The compiler compares the content, so the answer is right. Only the note about the new file stays out of the store.
+- **Rejected: the answers of the check that the store has,** in the two cases. They can be wrong for this compiler or this library, and nobody sees it.
+
+**A question sees each edit of its own program at once.** `edit_program` ends its transaction before it returns. The new version can then still be in the log of SQLite and not in the file of the store, and a connection that only reads
+finds it there too. A refused edit leaves nothing, so a question after it reads the version from before.
 
 **The tests,** which come with the merge after the fifth join:
 
 - [ ] One test for each of the 28 refused commands: the message names the command. The test takes the names from the text of `giulia help`, so a new command can not stay without a test.
-- [ ] Each of the five commands, with each option, changes nothing. A second connection reads `PRAGMA data_version` before and after the question, and this number changes with each write of another connection. The files of the folder
+- [ ] Each of the five commands, with each option, writes nothing. A second connection reads `PRAGMA data_version` before and after the question, and this number changes with each write of another connection. The files of the folder
   stay the same too.
-- [ ] The same in the two cases above. These tests fail before the repair.
+- [ ] A program without a check of this compiler: each of the five commands gives the first text and writes nothing. After an edit, the same question gives its answer. This test fails before the repair.
+- [ ] The same for a library with another content, with the second text. This test fails before the repair. A library with a new date and the same content gives the answer.
+- [ ] An edit, then `show` and `uses` in the same run: both have the new text and the new callers, while the log of the store is not in its file yet. After a refused edit, both give the same as before it.
 
 **One text is also wrong.** `ask_program(["show", "get_color(Circle)", "--version", "9"])` without such a version answers with a command that nobody can type: `giulia versions the program get_color(Circle)`. The merge repairs this text.
 
