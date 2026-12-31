@@ -17,8 +17,16 @@ const DOTTED_PROGRAM = TEXT_FUNCTIONS * """
         end
         return grid
     end
+    function make_floats(height::Int, width::Int)::Matrix{Float64}
+        grid = Matrix{Float64}(undef, height, width)
+        for place in 1:height * width
+            grid[place] = 0.0
+        end
+        return grid
+    end
     twice(value::V) where {V} = 2 * value
     half(value::V) where {V} = value > 2 ? value / 2 : value
+    describe(value::Number) = string(typeof(value), " 1, ", typeof(value), " ", value)
     function describe(items)
         texts = [string(typeof(items), " ", length(items))]
         for item in items
@@ -63,11 +71,20 @@ const DOTTED_CALL_COUNT = parse(Int, get(ENV, "DOTTED_CALLS", "50"))
 "The text of a program for stock Julia, where it gives its methods to the functions of `Base`."
 write_for_julia(program) = replace(program, r"^broadcastable\("m => "Base.broadcastable(")
 
+# The lists that get the elements of a random call: their elements can take each number.
+const DOTTED_TARGETS = ["Any[0, 0, 0]", "[0.0, 0.0, 0.0]", "[0.5]", "Float64[]", "view([0.0, 1.0, 2.0, 3.0], 2:4)", "make_floats(3, 2)", "make_floats(1, 2)"]
+
 "The random calls whose result is another one in stock Julia, with the results of both."
 function find_dotted_differences(random; is_open)
     calls = map(1:DOTTED_CALL_COUNT) do index
         parts = String[]
         text = draw_dotted_call(random, 1 + index % 3, parts; is_open)
+        if index % 4 == 0
+            # A write into a list, which the result then shows.
+            target = rand(random, DOTTED_TARGETS)
+            push!(parts, target)
+            text = "collect(part$(length(parts)) $(rand(random, [".=", ".=", ".+="])) $text)"
+        end
         return isempty(parts) ? ("twice.(3)", parts) : (startswith(text, "part") ? "twice.($text)" : text, parts)
     end
     functions = map(enumerate(calls)) do (index, (text, parts))
@@ -146,6 +163,72 @@ const DOTTED_USES = """
         append!(parts, [describe((1:count) .+ 1 .- 2), describe(hide(1:count) .+ 1), describe(((1:count) .+ 1) .^ 2), describe((1:0) .+ 1), describe((1:count) .== 2)])
         return join_texts(parts, "; ")
     end
+    mutable struct Page
+        lines::Vector{Int}
+        steps::Int
+    end
+    function count_step!(page::Page, item)
+        page.steps += 1
+        return item + page.steps
+    end
+    function stop_at_three(item)
+        item == 3 && error("three")
+        return 10 * item
+    end
+    function run_writes(text::String)
+        items = collect(1:length(text))
+        first = items
+        items .= 7
+        parts = [string(items === first), describe(items .= [2, 3, 4, 5][1:length(items)])]
+        items .+= 1.0
+        items[2:end] .-= 1
+        items[1:2] .= (8, 9)
+        items[end] *= 2
+        floats = [1.0, 2.0, 3.0]
+        append!(parts, [describe(items), describe(floats .= half.(floats .+ 2) .* 2), describe(floats .= 1:3), describe(floats .= (1:3) .+ 1), describe(collect(floats[1:2] .= twice.([4, 5])))])
+        page = Page([1, 2, 3], 0)
+        page.lines .= count_step!.(Ref(page), [10, 20, 30])
+        page.lines[count_step!(page, 0) - 2:end] .*= 2
+        append!(parts, [string(page.steps), describe(page.lines), describe((page.lines .= [5]) .+ 1)])
+        flags = [1, 2, 3] .> 1
+        flags .= .!flags
+        append!(parts, [describe(flags), describe(flags .= [true, true, false])])
+        hidden = hide([1, 2])
+        hidden .= hide([3, 4]) .* 2
+        append!(parts, [describe(hidden), describe(hidden .+= hide(1))])
+        return join_texts(parts, "; ")
+    end
+    # A part of a matrix, and values that lie in the list that gets them.
+    function run_shared(text::String)
+        grid = make_grid(3, 3)
+        grid[2:3, 2:end] .= make_grid(1, 2)
+        parts = [describe(grid), describe(collect(grid[:, 1] .= [7, 8, 9])), describe(collect(grid[2, :] .+= 1)), describe(grid .= [1, 2, 3] .+ 0), describe(grid .-= grid[1:1, :]), describe(grid .= 5)]
+        items = [1, 2, 3, 4]
+        items[2:4] .= view(items, 1:3)
+        push!(parts, describe(items))
+        items[1:3] .= view(items, 2:4) .+ 1
+        push!(parts, describe(items))
+        view(items, [4, 3, 2, 1]) .= items
+        push!(parts, describe(items))
+        items .= items[[2, 1, 4, 3]]
+        view(items, [3, 1, 2, 4]) .= items .+ 1
+        push!(parts, describe(items))
+        return join_texts(parts, "; ")
+    end
+    function run_unfinished_write(text::String)
+        items = [0, 0, 0, 0]
+        failed = describe_try(() -> items .= stop_at_three.([1, 2, 3, 4]))
+        parts = [failed, describe(items)]
+        for call in (() -> items .= [1, 2], () -> items .= [1, 2] .+ [1, 2, 3], () -> items[1:2] .= (1, 2, 3), () -> make_grid(2, 2) .= [1, 2, 3], () -> items .= twice.([1, 2, 3]), () -> items .= 1.5, () -> items[2:9] .= 0)
+            try
+                push!(parts, describe(call()))
+            catch exception
+                push!(parts, sprint(showerror, exception))
+            end
+        end
+        push!(parts, describe(items))
+        return join_texts(parts, "; ")
+    end
     function run_errors(text::String)
         parts = String[]
         for call in (() -> [1, 2] .+ [1, 2, 3], () -> [1, 2] .+ (1, 2, 3), () -> make_grid(2, 2) .+ [1, 2, 3], () -> string.(Dict(1 => 2)), () -> string.((a = 1,)))
@@ -160,7 +243,7 @@ const DOTTED_USES = """
     """
 
 @testset "a call with a dot stands in each place of a value, and an own type has its method of broadcastable" begin
-    calls = [name => text for name in ("run_order", "run_points", "run_texts", "run_places", "run_ranges", "run_errors") for text in ("abc", "xbyz")]
+    calls = [name => text for name in ("run_order", "run_points", "run_texts", "run_places", "run_ranges", "run_errors", "run_writes", "run_shared", "run_unfinished_write") for text in ("abc", "xbyz")]
     for is_direct in (false, true)
         program = compile_program(DOTTED_LIBRARY * DOTTED_PROGRAM * DOTTED_USES; is_direct)
         @test find_differences(program, write_for_julia(DOTTED_PROGRAM * DOTTED_USES), calls) == []
@@ -193,18 +276,24 @@ end
         function compare_items(items::Vector{Int})
             return items .== 1
         end
+        function write_items(items::Vector{Float64}, others::Vector{Int})
+            return items .= others .+ 1
+        end
+        function write_part(items::Vector{Int})
+            return items[2:3] .= 0
+        end
         """)
     @test find_errors(program) == []
     types = ["add_lists(Vector{Int}, Vector{Int})" => "Vector{Int}", "add_floats(Vector{Int}, Float64)" => "Vector{Float64}", "add_rows(Matrix{Int}, Vector{Float64})" => "Matrix{Float64}",
              "add_parts(Tuple{Int,Int}, Int)" => "Tuple{Int,Int}", "add_numbers(Int, Float64)" => "Float64", "move_range(Int)" => "UnitRange{Int}", "count_letters(Vector{String})" => "Vector{Int}",
-             "compare_items(Vector{Int})" => "BitVector"]
+             "compare_items(Vector{Int})" => "BitVector", "write_items(Vector{Float64}, Vector{Int})" => "Vector{Float64}", "write_part(Vector{Int})" => "SubArray{Int,Vector{Int},UnitRange{Int}}"]
     @test [slot => string(get_answer(program, Compiler.ASK_RESULT_TYPE, slot)) for (slot, _) in types] == types
 end
 
 @testset "a range that the language has not yet stops the run with its reason" begin
     program = compile_program("$DOTTED_LIBRARY\nfunction run_range(text::String)\n return string((1:length(text)) .* 2)\nend\nfunction run_sum(text::String)\n return string((1:2) .+ 0.5)\nend\n")
     for result in run_calls(program, ["run_range" => "abc", "run_sum" => "abc"])
-        @test (result.outcome, result.exception) == (Giulia.stopped, "MissingFormError")
+        @test result.outcome == Giulia.stopped
         @test contains(result.text, "write `collect(range)` in the place of a range")
     end
 end

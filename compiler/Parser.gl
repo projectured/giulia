@@ -7,6 +7,7 @@ const DOTTED_CHAIN_FORM = "a chain of comparisons with dots is not in the langua
 const DOTTED_TEST_FORM = "`.&&` and `.||` are not in the language yet; write `.&` or `.|`, or a list from a rule"
 const DOTTED_VALUE_FORM = "an operator with a dot is no value in the language yet; write a closure, such as `(a, b) -> a .+ b`"
 const DOTTED_CALL_FORM = "a call with a dot takes no `...`, no `do` block and no function that the language reads by its text"
+const DOTTED_PLACE_FORM = "before a `.=` stands a variable, a field, an element or a call that gives a list, as in `items .= 0` and `items[1:3] .= 0`"
 const DOTTED_GAP_FORM = "in a call with a dot, as `f.(x)`, the `(` stands directly behind the dot"
 const LETTER_SIGN_FORM = "`≤`, `≥` and `≠` stand only between two values; write `<=`, `>=` or `!=` for the function"
 const LINE_END_FORM = "the value of a `return` and of a `local` ends with its line, also in parentheses; write the operator at the end of the line before it"
@@ -1489,13 +1490,15 @@ function parse_expression!(parser::Parser, has_list::Bool)::Node
     take_token!(parser)
     skip_new_lines!(parser)
     value = parse_expression!(parser, has_list)
-    if token.kind == TOKEN_DOTTED_SIGN || token.name == NAME_TILDE
+    if token.name == NAME_TILDE
         return finish_other(parser, start, NOT_IN_LANGUAGE)
     elseif left.kind != NODE_OTHER && starts_with_macro(parser, left)
         # A mark stands before the whole assignment.
         return finish_other(parser, start, MARK_FORM)
     elseif is_sign(get_token(parser), NAME_DOTS)
         return finish_other(parser, start, LIST_RANK_FORM)
+    elseif token.kind == TOKEN_DOTTED_SIGN
+        return finish_dotted_assignment!(parser, start, token.name, left, value)
     elseif token.name != NAME_ASSIGN
         return finish_update!(parser, start, token.name, left, value)
     end
@@ -1519,6 +1522,22 @@ function finish_update!(parser::Parser, start::Token, sign::Int, place::Node, va
         # In the call of an operator, `x = 1` gives a name to a value.
         new_value = enclose_assignment(value)
     end
+    second_parts = keep_place_parts!(parser, place)
+    first_parts = place.children
+    # The code computes an object of a field that is no variable before the value. For an element, the old value has the first use of the list and of the index.
+    old_parts = first_parts
+    place.children = second_parts
+    if place.kind == NODE_FIELD
+        old_parts = second_parts
+        place.children = first_parts
+    end
+    old_value = Node(place.kind, place.name, old_parts, place.first, place.last, place.line, 0, 0, 0)
+    operation = Node(NODE_CALL, operator, [old_value, new_value], place.first, value.last, place.line, 0, 0, 0)
+    return finish_node(parser, start, NODE_ASSIGNMENT, 0, [place, operation])
+end
+
+# Keep the parts of a place that a short form uses two times, so that each one runs one time. The place gets their first uses, and the result has the second ones.
+function keep_place_parts!(parser::Parser, place::Node)::Vector{Node}
     # As in Julia, an index with an `end` at any depth reads its list one time, also when the list is a variable.
     is_list_kept = place.kind == NODE_INDEX && place.children[1].kind == NODE_NAME && has_end_inside(place, 2)
     first_parts = Node[]
@@ -1533,16 +1552,42 @@ function finish_update!(parser::Parser, start::Token, sign::Int, place::Node, va
         push!(first_parts, first_use)
         push!(second_parts, copy_kept_value(first_use))
     end
-    # The code computes an object of a field that is no variable before the value. For an element, the old value has the first use of the list and of the index.
-    old_parts = first_parts
-    place.children = second_parts
-    if place.kind == NODE_FIELD
-        old_parts = second_parts
-        place.children = first_parts
+    place.children = first_parts
+    return second_parts
+end
+
+# The node of `items .= value`, and of `items .+= value`, whose tree is that of `items .= items .+ value`. Behind the call of `=` stand the names of the functions of the library that the check calls for it:
+# `DOTTED_STORE` and the names behind it in `DottedCall.gl` are their places.
+function finish_dotted_assignment!(parser::Parser, start::Token, sign::Int, place::Node, value::Node)::Node
+    is_call = place.kind == NODE_CALL && !is_value_operator(get_sign_function(place.name)) || place.kind == NODE_VALUE_CALL
+    if place.kind == NODE_OTHER
+        return finish_node(parser, start, NODE_OTHER, place.name, Node[])
+    elseif place.kind != NODE_NAME && place.kind != NODE_FIELD && place.kind != NODE_INDEX && !is_call
+        return finish_other(parser, start, DOTTED_PLACE_FORM)
     end
-    old_value = Node(place.kind, place.name, old_parts, place.first, place.last, place.line, 0, 0, 0)
-    operation = Node(NODE_CALL, operator, [old_value, new_value], place.first, value.last, place.line, 0, 0, 0)
-    return finish_node(parser, start, NODE_ASSIGNMENT, 0, [place, operation])
+    new_value = value
+    if value.kind == NODE_ASSIGNMENT
+        new_value = enclose_assignment(value)
+    end
+    if sign != NAME_ASSIGN
+        operator = get_number!(parser.names, get_text_part(get_text(parser.names, sign), 1, ncodeunits(get_text(parser.names, sign)) - 1))
+        if get_rank(operator) < RANK_SUM
+            return finish_other(parser, start, NOT_IN_LANGUAGE)
+        elseif is_inserted_value(parser, place)
+            return finish_other(parser, start, PLACE_OF_VALUE_FORM)
+        end
+        if is_call
+            place = make_kept_value!(parser, place)
+            old_value = copy_kept_value(place)
+        else
+            old_value = Node(place.kind, place.name, keep_place_parts!(parser, place), place.first, place.last, place.line, 0, 0, 0)
+        end
+        operation = finish_node(parser, start, NODE_CALL, operator, [old_value, new_value])
+        new_value = finish_dotted_call(parser, start, operation)
+    end
+    call = finish_node(parser, start, NODE_CALL, NAME_ASSIGN, [place, new_value])
+    names = [make_library_name(parser, call, "assign_dotted!"), make_library_name(parser, call, "view"), make_library_name(parser, call, "take_dotted_value"), make_library_name(parser, call, "find_stored_shape")]
+    return finish_node(parser, start, NODE_DOTTED_CALL, 0, [call, names[1], names[2], names[3], names[4]])
 end
 
 # The first use of a value that a short form uses two times, but that runs one time. A name, a type and a literal stand two times in the tree. Each other value gets a

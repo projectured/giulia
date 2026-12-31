@@ -117,7 +117,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `first(items, count)`, `last(items, count)`, `invperm` | each list |
 | [library/view.gl](../../../library/library/view.gl) | `view` | [a list and a list of places](#a-part-of-a-list-without-a-copy) of the type `Int` |
 | [library/matrix.gl](../../../library/library/matrix.gl) | `Matrix{T}(undef, height, width)`, `fill`, `zeros`, `ones`, `hcat`, `reduce(hcat, lists)`, `falses`, `trues` | [a new matrix](#the-matrices), with two numbers or with a tuple of them |
-| [library/dotted.gl](../../../library/library/dotted.gl) | `broadcastable`, and the functions that the compiler calls for a call with a dot | the elements and the shape of the values of `f.(items)` and `a .+ b`, and [the list, tuple or matrix](../compiler/language.md#a-call-with-a-dot) of the results |
+| [library/dotted.gl](../../../library/library/dotted.gl) | `broadcastable`, and the functions that the compiler calls for a call with a dot | the elements and the shape of the values of `f.(items)` and `a .+ b`, and [the list, tuple or matrix](../compiler/language.md#a-call-with-a-dot) of the results, and the writes of `items .= value` |
 | | `size`, `length`, `isempty`, `axes`, `eachindex`, `lastindex`, the loop with `iterate`, `collect`, `copy`, `==`, `isequal`, `hash`, `in`, `fill!`, `isassigned`, `summary` | each matrix: a `Matrix`, a `BitMatrix` and an own type below `AbstractMatrix`; `axes` also takes a list |
 | | `matrix[row, column]`, `matrix[place]`, `matrix[:, column]`, `matrix[rows, columns]`, `matrix[places]`, and a write to each one | a place, a range, a list of places or `:` |
 | | `items[:]`, `items[places] = others`, `items[:] = others` | each list |
@@ -428,7 +428,7 @@ reduce(hcat, [[1, 2], [3, 4]])        # each list is a column
 - **`collect(x + 1 for x in matrix)` gives a matrix** with the size of the first one, as in Julia.
 - **A view of a column or of a row** is a `SubArray` with the places of its elements in the matrix. A view of rows and columns is a `SubMatrix`. Julia has the name `SubArray` for both, so the text of `typeof(view(…))` differs.
 - **The `BoundsError` of a `BitMatrix` and of a view** has no size in its text.
-- **What is missing:** a list of the type `Bool` as an index of a matrix, `matrix[1, 2, 1]`, `CartesianIndices`, `matrix .= value`, `reshape`, `matrix'`, `sum(matrix; dims = 1)`, `vcat` and `hcat` of matrices, and a matrix with `[1 2; 3 4]`.
+- **What is missing:** a list of the type `Bool` as an index of a matrix, `matrix[1, 2, 1]`, `CartesianIndices`, `reshape`, `matrix'`, `sum(matrix; dims = 1)`, `vcat` and `hcat` of matrices, and a matrix with `[1 2; 3 4]`.
 
 ## A list of `true` and `false`
 

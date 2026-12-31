@@ -22,7 +22,7 @@ const MISSING_FORMS = [
      "const NAMES_NUMBER = String[]\nfunction use_NUMBER()\n    push!(copy(NAMES_NUMBER), \"a\")\nend"),
     ("A `for` over such a rule needs the brackets", ["for y in (x + 1 for x in items)\n    println(y)\nend"],
      "for y in [x + 1 for x in items]\n    println(y)\nend\nreturn sum(size * 2 for size in items)::Int + length(Dict(item => 1 for item in items if item > 1)) + length(Any[size for size in items])"),
-    ("`items .= values`, `@. items + 1`, `a .&& b` and `1 .< a .< 3` are not in the language", ["items .= values", "return @. items + 1", "return a .&& b", "return 1 .< a .< 3"], "return items .+ 1"),
+    ("`@. items + 1`, `a .&& b` and `1 .< a .< 3` are not in the language", ["return @. items + 1", "return a .&& b", "return 1 .< a .< 3"], "return items .+ 1"),
     ("There are no matrices written as `[1 2; 3 4]` and no modules, and no `using`", ["return [1 2; 3 4]", "module Tools\nend", "using Random"],
      "matrix = zeros(2, 3)\nmatrix[1, :] = [1, 2, 3]\nreturn [item + size(matrix, 1) for item in items if item > matrix[1, 2]]"),
     ("but no `base`", ["return parse(Int, text; base = 16)", "return tryparse(Int, text; base = 16)"], "return parse(Int, text)"),

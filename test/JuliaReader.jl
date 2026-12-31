@@ -180,6 +180,13 @@ end
 "The call without the dot of `f.(x)`, `a .+ b` or `.-a`, or `nothing` for another form."
 function find_dotted_call(expression)
     (; head, args) = expression
+    sign = string(head)
+    if startswith(sign, ".") && endswith(sign, "=") && length(args) == 2 && !(head in (:.==, :.!=, :.<=, :.>=))
+        # `a .+= b` has the tree of `a .= a .+ b`.
+        head === :.= && return Expr(:call, :(=), args...)
+        first_place, second_place = keep_place(args[1])
+        return Expr(:call, :(=), first_place, Expr(:call, Symbol(sign[1:prevind(sign, end)]), second_place, args[2]))
+    end
     head === :. && length(args) == 2 && Meta.isexpr(args[2], :tuple) && return Expr(:call, args[1], args[2].args...)
     head === :call && args[1] isa Symbol || return nothing
     sign = string(args[1])
@@ -215,10 +222,7 @@ function write_long_form(expression::Expr)
     place, value = changed.args
     check(!Meta.isexpr(place, VALUE_HEAD))
     place isa Symbol || Meta.isexpr(place, (:ref, :.)) || return changed
-    # An index with an `end` reads its list one time, also when the list is a variable.
-    is_list_kept = Meta.isexpr(place, :ref) && place.args[1] isa Symbol && any(has_end_inside, place.args[2:end])
-    first_place = place isa Symbol ? place : Expr(place.head, is_list_kept ? make_kept_value(place.args[1]) : keep_value(place.args[1]), map(keep_value, place.args[2:end])...)
-    second_place = place isa Symbol ? place : Expr(place.head, map(get_kept_value, first_place.args)...)
+    first_place, second_place = keep_place(place)
     # The object of a field runs before the value, and that of an element after it.
     new_place, old_value = Meta.isexpr(place, :.) ? (first_place, second_place) : (second_place, first_place)
     return Expr(:(=), new_place, Expr(:call, UPDATES[head], old_value, value))
@@ -271,6 +275,19 @@ function write_long_quote(quoted)
     code = write_long_form(code)
     KEPT_COUNT[] = count
     return Expr(:quote, give_values(code))
+end
+
+"The first and the second use of the place of an update such as `x[f(1)] += 1` and `x[f(1)] .+= 1`. Each of its parts runs one time."
+function keep_place(place)
+    place isa Symbol && return (place, place)
+    if !Meta.isexpr(place, (:ref, :.))
+        first_place = make_kept_value(place)
+        return (first_place, get_kept_value(first_place))
+    end
+    # An index with an `end` reads its list one time, also when the list is a variable.
+    is_list_kept = place.head === :ref && place.args[1] isa Symbol && any(has_end_inside, place.args[2:end])
+    first_place = Expr(place.head, is_list_kept ? make_kept_value(place.args[1]) : keep_value(place.args[1]), map(keep_value, place.args[2:end])...)
+    return (first_place, Expr(place.head, map(get_kept_value, first_place.args)...))
 end
 
 "The first use of a value that runs one time: a name, a type or a literal, or `Expr(:kept, name, value)`."
@@ -1166,6 +1183,12 @@ function describe_value(value)
         # A function that the language reads by its text has no form with a dot.
         has_splat(part) = Meta.isexpr(part, :...) || Meta.isexpr(part, :parameters) && any(has_splat, part.args)
         check(Meta.isexpr(args[1], (:call, :<:)) && !any(has_splat, args[1].args))
+        if args[1].args[1] === :(=)
+            place, new_value = args[1].args[2:3]
+            is_call = Meta.isexpr(place, :call) && !(place.args[1] in OPERATORS)
+            check(place isa Symbol || Meta.isexpr(place, :ref) && length(place.args) > 1 || Meta.isexpr(place, (:., :kept)) || is_call)
+            return join_parts("dotted", join_parts("=", describe_value(place), describe_call_value(new_value)))
+        end
         return join_parts("dotted", describe_value(args[1]))
     elseif head === :.
         check(length(args) == 2 && args[2] isa QuoteNode && args[2].value isa Symbol && is_name(args[2].value))

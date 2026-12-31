@@ -40,6 +40,8 @@ function change_julia_code(names::TextTable, value::Any)::Any
         return Code(Symbol("function"), Any[parts[1], add_last_return(names, parts[2])])
     elseif count == 2 && has_julia_update(head)
         return change_update(Symbol(get_text_part(head, 1, ncodeunits(head) - 1)), parts[1], parts[2])
+    elseif count == 2 && ncodeunits(head) > 2 && get_byte(head, 1) == 46 && has_julia_update(get_text_part(head, 2, ncodeunits(head)))
+        return change_dotted_update(Symbol(get_text_part(head, 1, ncodeunits(head) - 1)), parts[1], parts[2])
     elseif count == 2 && head == "do" && has_code_head(parts[1], "call")
         call = (parts[1]::Code).args
         return Code(:call, join_values(Any[call[1], parts[2]], get_last_parts(call, 2)))
@@ -238,6 +240,23 @@ function change_update(operator::Symbol, place::Any, value::Any)::Code
         push!(right, make_use(part, !is_field))
     end
     return Code(Symbol("="), Any[Code(place.head, left), Code(:call, Any[operator, Code(place.head, right), value])])
+end
+
+# `list[f(x)] .+= 1` as `list[f(x)] .= list[f(x)] .+ 1`. Here the place has each first use.
+function change_dotted_update(operator::Symbol, place::Any, value::Any)::Code
+    first_place = make_use(place, true)
+    second_place = make_use(place, false)
+    if place isa Code && (place.head == :ref || place.head == Symbol("."))
+        first_parts = Any[]
+        second_parts = Any[]
+        for part in place.args
+            push!(first_parts, make_use(part, true))
+            push!(second_parts, make_use(part, false))
+        end
+        first_place = Code(place.head, first_parts)
+        second_place = Code(place.head, second_parts)
+    end
+    return Code(Symbol(".="), Any[first_place, Code(:call, Any[operator, second_place, value])])
 end
 
 # `a < f(x) < b` as `a < f(x) && f(x) < b`, in which `f(x)` runs one time. The parts are the values with the signs between them.

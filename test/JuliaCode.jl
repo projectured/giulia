@@ -89,6 +89,8 @@ function change_code(value::Expr)
     elseif head in (:vcat, :typed_vcat)
         # `[a; b]` is the short form of `vcat(a, b)`.
         return change_code(Expr(:call, head, args...))
+    elseif head === :dotted && Meta.isexpr(only(args), :call, 3) && only(args).args[1] === :(=)
+        return Expr(:.=, map(change_code, only(args).args[2:3])...)
     elseif head === :dotted
         # An operator with a dot is a call, and a function with a dot is a `.` with a tuple.
         called, values... = change_code(only(args)).args

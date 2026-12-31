@@ -7908,6 +7908,8 @@ sizes = measure.(texts, 2) .^ base
 - **The names of these functions stand in the tree behind the call.** So a program finds them as each other name of its text, and an edit of `broadcastable` compiles the calls again that use it.
 - **A range stays a range.** Julia gives `(1:3) .+ 1` its own method, and the result is `2:4`. The check asks the library for this range before the loop, and `nothing` means that the loop computes the result. A range that the language has not, as the one of
   `(1:3) .* 2`, stops the run with its reason. A list in its place would be a wrong type without a message.
+- **`items .= measure.(texts)` is the same loop with a write in each step.** It makes no new list, and a call that throws leaves the elements that the loop wrote before it, as in Julia. A place such as `items[2:end]` is a view of the list. A value that is a view gets a
+  list of its own before the first write, because a write could change its next elements; Julia does this only when both share memory, and the result is the same. `items .+= 1` has the tree of `items .= items .+ 1`, and each part of its place runs one time.
 - **An own `Base.broadcasted` or `Base.BroadcastStyle` is refused,** because the loop would not ask it. No use is in the editor.
 - **Rejected: the steps of Julia,** where `broadcasted` makes a tree of objects, and `materialize` runs it. Each step needs exact code for types that name the whole expression, and the compiler can not run a method that makes the code of such a loop.
 - **Rejected: the parser writes the list from a rule.** The number of the elements needs the types of the values, which the parser does not know.

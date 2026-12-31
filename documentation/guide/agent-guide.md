@@ -122,7 +122,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - `x += 1`, `items[find(x)] += 1`, `low <= x < high`, `for i in 1:3, j in 1:2`, `2x` and `0x1f` work as in Julia.
 - `a ? b : c`, `size = if …`, `x = begin … end`, `count = try …`, `(a; b)`, `let`, `local` and `a = b = 1` give the values that they have in Julia. The paths must give one type: `test ? 1 : "a"` is an error. In a call, an assignment as a value needs a `;`, as in `f((a = 1;))`.
 - You can write a docstring above a function, a struct, a constant or a field, but it cannot contain `$name`. `@inline`, `@inbounds`, `@simd` and `@nospecialize` are allowed and have no effect: an index is always checked.
-- `f.(items)`, `items .+ 1` and `(first .== second) .& flags` call a function for each element, as in Julia, and give a new list, tuple or matrix. `items .= values`, `@. items + 1`, `a .&& b` and `1 .< a .< 3` are not in the language.
+- `f.(items)`, `items .+ 1` and `(first .== second) .& flags` call a function for each element, as in Julia, and give a new list, tuple or matrix. `items .= values`, `items[1:3] .= 0` and `items .+= 1` write into the list. `@. items + 1`, `a .&& b` and `1 .< a .< 3` are not in the language.
 - `[items; item]` and `T[items; item]` join lists and single values into a new list, as in Julia. `[1 2; 3 4]` and `[a b]` are not in the language.
 - `x ÷ y` is `div(x, y)`, and `x % y` is `rem(x, y)`. The store shows the operator even if you wrote the name. `x % UInt8` gives the low 8 bits of a whole number, as in Julia.
 - `!test`, `f ∘ g` and `x |> f` come from the library. Prefer `f(x)` to `x |> f` and `(f ∘ g)(x)`: it is faster, and the compiler knows its type.

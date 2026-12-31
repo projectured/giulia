@@ -28,7 +28,7 @@ const CODE_TEXTS = ["limit", "12", "1.5f0", "'a'", "'é'", "\"a \$b c\"", "\"\"\
     "for _ in a\n b\nend", "for _ = a, (x, _) in b\n c\nend", "try\n a()\ncatch _\n b()\nend", "(_, x) -> x", "map(a) do _\n 1\nend", "_ = f(x)", "a, _ = f(x)", "[1 for _ in a]", "sum(1 for _ in a)", "f(x, _, _::Int) = x", "function f(x, _, _...)\n return x\nend",
     "[a; b]", "[a;]", "Int[a; b; c]", "[a...; b]", "[[a; b]; [a, b]]", "[a\n b]", "[f(a) do x\n x\nend; b]", ":([\$a; b])",
     "f.(a)", "f.(a, 1; size = 2)", "f.()", "a.f.(b)", "(x -> x + 1).(a)", "Box{Int}.(a)", "a .+ b", "a .+ b .+ c", "(a .+ b) .* c + d", ".-a", ".!(a .== b)", "a .<= b", "a .=== b", "a .÷ 2", "2f.(a) .^ 2", "f(g.(a))[1]",
-    "x = f.(a) .+ 1", ":(\$f.(\$a) .+ 1)", "@m f.(a) (a .+ b)", "[a .+ 1; b]"]
+    "x = f.(a) .+ 1", ":(\$f.(\$a) .+ 1)", "@m f.(a) (a .+ b)", "[a .+ 1; b]", "a .= f.(b)", "a[1:end] .= b .+ 1", "a .+= b", "a.b .*= f.(a) .+ 1", "a[f(1)] .-= 2", "f(a).b .-= 2 .* b", "f(a) .^= 2", "a[f(1), b] .+= f(c) .+ 1", "a .= b .= 1", ":(\$a .= f.(\$b))"]
 
 make_random_code_text(random) = rand(random, [place -> make_macro_value(place, 3), place -> make_macro_statement(place, 3), place -> make_macro_definition(place, 3)])(MacroPlace(random, true, false, true))
 

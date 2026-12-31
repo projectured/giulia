@@ -614,6 +614,15 @@ function make_undotted_code(maker::WrittenMaker, call::Node)::Code
     return make_unmarked_code(maker, call)::Code
 end
 
+# `items .+= value` has a head of its own, as in Julia.
+function make_dotted_assignment_code(maker::WrittenMaker, call::Node)
+    if !is_dotted_update(call)
+        return make_code(".=", make_codes(maker, call.children))
+    end
+    operation = call.children[2].children[1]
+    return make_code(combine_texts([".", get_text(maker.names, operation.name), "="]), Any[make_code(maker, call.children[1]), make_code(maker, operation.children[2])])
+end
+
 function is_dotted_function(maker::WrittenMaker, node::Node)
     name = get_text(maker.names, node.children[1].name)
     return has_text_at(get_code_text(maker), node.first, combine_texts(["(", name, ").("]))

@@ -277,6 +277,8 @@ function get_form(reader::NoteReader, node::Node)
         return get_function_form(reader, node)
     elseif is_semicolon_list(reader.text, node)
         return ";"
+    elseif is_dotted_update(node)
+        return "="
     elseif kind == NODE_CALL && length(node.children) == 2
         return get_operation_form(reader, node)
     elseif kind == NODE_ASSIGNMENT && is_update(node) || kind == NODE_FUNCTION && is_written_function(node) && has_short_text(reader, node) && has_short_statement(node.children[3])
@@ -445,6 +447,16 @@ function is_update(node::Node)
     place = node.children[1]
     old_value = node.children[2].children[1]
     return old_value.first == place.first && old_value.last == place.last
+end
+
+# Whether the call of `=` in a node of `items .= value` has the short form `items .+= value`.
+function is_dotted_update(call::Node)
+    if call.kind != NODE_CALL || call.name != NAME_ASSIGN || length(call.children) != 2 || call.children[2].kind != NODE_DOTTED_CALL
+        return false
+    end
+    place = call.children[1]
+    operation = call.children[2].children[1]
+    return operation.kind == NODE_CALL && length(operation.children) == 2 && operation.children[1].first == place.first && operation.children[1].last == place.last
 end
 
 # Whether an `&&` stands for a chain of comparisons such as `low <= x < high`. The value in the middle then has the same letters of the text in both comparisons.

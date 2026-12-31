@@ -737,14 +737,14 @@ function write_code_chain!(writer::CodeWriter, code::Code)
 end
 
 # The parts of the place of an update such as `list[f(x)] += 1`, each one with its first use, or none for other code. The tree is that of `list[place] = list[f(x)] + 1`, and that of `f(x).size += 1`
-# is the one of `f(x).size = place.size + 1`.
+# is the one of `f(x).size = place.size + 1`. In an update with a dot, the first uses are always those of the place.
 function get_update_parts(writer::CodeWriter, code::Code)::Vector{Any}
-    if code.head != Symbol("=") || length(code.args) != 2
+    if code.head != Symbol("=") && code.head != Symbol(".=") || length(code.args) != 2
         return Any[]
     end
     place = code.args[1]
     operation = code.args[2]
-    if !(place isa Code && operation isa Code && operation.head == :call && is_infix_call(operation) && has_operator_rank(writer, operation.args[1], RANK_SUM, RANK_POWER))
+    if !(place isa Code && operation isa Code && is_update_operation(writer, code, operation))
         return Any[]
     end
     old = operation.args[2]
@@ -753,7 +753,7 @@ function get_update_parts(writer::CodeWriter, code::Code)::Vector{Any}
     end
     firsts = old.args
     seconds = place.args
-    if place.head == Symbol(".")
+    if place.head == Symbol(".") || code.head == Symbol(".=")
         firsts = place.args
         seconds = old.args
     end
@@ -769,6 +769,21 @@ function get_update_parts(writer::CodeWriter, code::Code)::Vector{Any}
         return Any[]
     end
     return firsts
+end
+
+# Whether the value of an assignment is an operation that can stand before its `=`, as the `+` in `+=`. The operation of a `.=` has a dot too.
+function is_update_operation(writer::CodeWriter, code::Code, operation::Code)::Bool
+    if operation.head != :call || !is_infix_call(operation)
+        return false
+    end
+    operator = string(operation.args[1])
+    if code.head == Symbol(".=")
+        if !is_dotted_operator(operation.args[1])
+            return false
+        end
+        operator = get_text_part(operator, 2, ncodeunits(operator))
+    end
+    return has_operator_rank(writer, operator, RANK_SUM, RANK_POWER)
 end
 
 function write_code_update!(writer::CodeWriter, code::Code, parts::Vector{Any})
@@ -797,8 +812,7 @@ function is_plain_update(writer::CodeWriter, code::Code)::Bool
         return false
     end
     operation = code.args[2]
-    return operation isa Code && operation.head == :call && length(operation.args) == 3 && is_infix_call(operation) && has_operator_rank(writer, operation.args[1], RANK_SUM, RANK_POWER) &&
-           is_plain_place(code.args[1]) && is_second_use(code.args[1], operation.args[2])
+    return operation isa Code && is_update_operation(writer, code, operation) && is_plain_place(code.args[1]) && is_second_use(code.args[1], operation.args[2])
 end
 
 function is_plain_place(value::Any)::Bool
@@ -1045,6 +1059,24 @@ function write_code_assignment!(writer::CodeWriter, code::Code)
     return
 end
 
+# `items .= value`, or the update of a place that a call gives, such as `f(x) .+= 1`.
+function write_code_dotted_assignment!(writer::CodeWriter, code::Code)
+    place, value = code.args
+    parts = get_update_parts(writer, code)
+    if length(parts) > 0
+        write_code_update!(writer, code, parts)
+    elseif is_first_use(place) && value isa Code && is_update_operation(writer, code, value) && is_second_use(place, value.args[2])
+        write_code_value!(writer, get_first_value(place))
+        add_code_text!(writer, combine_texts([" ", string(value.args[1]), "= "]))
+        write_code_value!(writer, value.args[3])
+    else
+        write_code_value!(writer, place)
+        add_code_text!(writer, " .= ")
+        write_code_last_value!(writer, value)
+    end
+    return
+end
+
 # ------------------------------------------------------------------------------------------------------------------------------------- definitions
 
 # The name of a type with its parameters and the type above it.
@@ -1153,6 +1185,8 @@ function write_code_form!(writer::CodeWriter, value::Any)
         write_code_tuple!(writer, code)
     elseif head == "." && count == 2 && has_code_head(code.args[2], "tuple")
         write_code_dotted_call!(writer, code)
+    elseif head == ".=" && count == 2
+        write_code_dotted_assignment!(writer, code)
     elseif head == "." && count == 2
         write_code_field!(writer, code)
     elseif (head == "ref" || head == "curly") && count > 0

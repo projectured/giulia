@@ -444,12 +444,20 @@ end
 
 # The code of `f.(x; size = 2)` and of `in.(a, b)` is a `.` with the function and a tuple of the values, and the code of `a .+ b` is a call of the operator with its dot, as in Julia.
 function make_dotted_code(maker::M, node::Node) where {M<:CodeMaker}
+    if is_dotted_assignment(node)
+        return make_dotted_assignment_code(maker, node.children[1])
+    end
     call = make_undotted_code(maker, node.children[1])
     called = call.args[1]
     if called isa Symbol && called != :in && called != :isa && (is_operator_name(string(called)) || is_letter_comparison(string(called))) && !is_dotted_function(maker, node)
         return make_code("call", join_values(Any[Symbol(combine_texts([".", string(called)]))], get_last_values(call.args, 2)))
     end
     return make_code(".", Any[called, make_code("tuple", get_last_values(call.args, 2))])
+end
+
+# The code of `items .= value`. `call` is the call of `=` with the place and the value.
+function make_dotted_assignment_code(maker::MeaningMaker, call::Node)
+    return make_code(".=", make_codes(maker, call.children))
 end
 
 # Whether a text is a sign that only `parse_written_code` keeps. For the other functions, `a ≤ b` is `a <= b`.

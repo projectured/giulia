@@ -686,6 +686,20 @@ function print_update!(printer::Printer, node::Node, rest::Int)
     print_value_after_sign!(printer, operation.children[2], rest)
 end
 
+# Print `items .= value`, or `items .+= value` from the tree of `items .= items .+ value`.
+function print_dotted_assignment!(printer::Printer, node::Node, rest::Int)
+    sign = ".="
+    value = node.children[2]
+    if find_note(printer, node, NOTE_FORM) == "="
+        sign = combine_texts([".", get_text(printer.names, get_function_sign(value.name)), "="])
+        value = value.children[2]
+    end
+    print_value!(printer, node.children[1], false, count_letters(sign) + 1)
+    print!(printer, " ")
+    print!(printer, sign)
+    print_value_after_sign!(printer, value, rest)
+end
+
 # Print ` = value`. A value that does not fit starts a new line.
 function print_assigned_value!(printer::Printer, value::Node, rest::Int)
     print!(printer, " =")
@@ -1542,6 +1556,8 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         print_call_values!(printer, node.children, 1, rest)
     elseif find_note(printer, node, NOTE_FORM) == ";"
         print_joined_list!(printer, node, node.children, rest)
+    elseif node.name == NAME_ASSIGN
+        print_dotted_assignment!(printer, node, rest)
     elseif node.name == NAME_MINUS && length(node.children) == 1
         # `-1` is a number, and `-(1)` is the minus before a number.
         value = node.children[1]

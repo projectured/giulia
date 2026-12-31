@@ -1275,7 +1275,8 @@ end
 # A call with a dot keeps the comments of its statement, its mark and the lines of its text.
 function test_printer_keeps_the_notes_of_a_call_with_a_dot()
     text = make_lines(["function f(a, b)", "    # The first one.", "    g.(a)",
-                       "    @inbounds g.(b)                          # behind the call", "    c = @inbounds a .+ b                     # the sum", "    return c .* 2                            # two times", "end"])
+                       "    @inbounds g.(b)                          # behind the call", "    c = @inbounds a .+ b                     # the sum",
+                       "    @inbounds a[1:2] .= b                    # the list of a", "    a.b[g(1)] .-= g.(b)", "    b .= a .= 1", "    return c .* 2                            # two times", "end"])
     return print_text(text) == text
 end
 
