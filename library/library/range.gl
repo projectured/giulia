@@ -48,7 +48,16 @@ function UnitRange₇₂₀₈(start::Int, stop::Int)::UnitRange{Int}
     return UnitRange{Int}(start, stop)
 end
 
-function UnitRange₇₂₀₈(start::A, stop::B) where {A<:Integer, B<:Integer}
+function UnitRange₇₂₀₈(start::Int, stop::B)::UnitRange{Int} where {B<:SmallInteger}
+    return start:stop
+end
+
+function UnitRange₇₂₀₈(start::A, stop::Int)::UnitRange{Int} where {A<:SmallInteger}
+    return start:stop
+end
+
+function UnitRange₇₂₀₈(start::A, stop::B) where {A<:Union{Bool,OtherInteger},
+                                                 B<:Union{Bool,OtherInteger}}
     return start:stop
 end
 
