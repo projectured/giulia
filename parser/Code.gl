@@ -286,6 +286,8 @@ function get_simple_head(kind::Int)
         return "while"
     elseif kind == NODE_LOCAL
         return "local"
+    elseif kind == NODE_GLOBAL
+        return "global"
     elseif kind == NODE_BREAK
         return "break"
     elseif kind == NODE_CONTINUE
@@ -745,7 +747,8 @@ function make_field_codes(maker::MeaningMaker, tree::Node, parts::Vector{Node})
     return make_codes(maker, parts)
 end
 
-# A method or a macro. The children behind the block are the types in the braces of the name, the type parameters, and the `@noinline` or the mark of a macro.
+# A method or a macro. The children behind the block are the types in the braces of the name, the struct around the method, the type parameters, and the `@noinline` or the mark of a
+# macro. In the text of its struct, a method has the name of its function alone.
 function make_function_code(maker::M, node::Node) where {M<:CodeMaker}
     arguments = node.children[1].children
     name = make_function_name(maker, node)
@@ -760,12 +763,14 @@ function make_function_code(maker::M, node::Node) where {M<:CodeMaker}
     for child in get_last_nodes(node.children, 4)
         if child.kind == NODE_BRACES
             name = make_code("curly", add_codes!(Any[name], maker, child.children))
+        elseif child.kind == NODE_INSIDE && child.name != 0
+            name = make_code(".", Any[make_name_code(maker, child.name), make_symbol_code(maker, node.name)])
         elseif child.kind == NODE_TYPE_PARAMETERS
             parameters = child.children
         elseif child.kind == NODE_MACRO
             head = "macro"
             name = make_macro_name(maker, node.name)
-        else
+        elseif child.kind == NODE_NOINLINE
             has_mark = true
         end
     end

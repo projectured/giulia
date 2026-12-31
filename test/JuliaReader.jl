@@ -283,20 +283,50 @@ is_short_method(expression) = Meta.isexpr(expression, :(=), 2) && is_call_defini
 
 is_method(expression) = Meta.isexpr(expression, :function) || is_short_method(expression) || find_noinline_method(expression) !== nothing
 
-"A struct and the methods inside it, which have its name, as definitions of their own. Another definition stays alone."
+"The call in the signature of a method, such as `reset_size(raw::Raw, size)`, or `nothing` for each other expression."
+function find_signature_call(part)
+    method = something(find_noinline_method(part), part)
+    signature = Meta.isexpr(method, (:function, :(=)), 2) ? first(split_where(method.args[1])) : nothing
+    signature = Meta.isexpr(signature, :(::), 2) ? signature.args[1] : signature
+    return Meta.isexpr(signature, :call) ? signature : nothing
+end
+
+calls_new(value) = value isa Expr && (value.head === :call && first(split_braces(value.args[1])) === :new || any(calls_new, value.args))
+
+"Whether a `global` in a struct has a method behind the word, as `global reset_size(raw::Raw, size) = new(size)`."
+is_global_method(part) = Meta.isexpr(part, :global, 1) && is_method(part.args[1]) && !Meta.isexpr(part.args[1], :function, 1)
+
+"The names of functions in a `global`: `global reset_size, other`, or `global function reset_size end`."
+get_global_names(part) = [Meta.isexpr(name, :function, 1) ? name.args[1] : name for name in part.args]
+
+"""
+A struct and the methods inside it as definitions of their own. Another definition stays alone. A method has the name of the struct, or that of a function in a `global`. One of the second kind
+that calls `new` is the method `Raw.reset_size` here, and the struct has a `global` for its function.
+"""
 function split_struct(definition)
     Meta.isexpr(definition, :struct) || return [definition]
     is_mutable, head, block = definition.args
     parts = remove_field_descriptions(get_parts(block))
-    methods, fields = filter(is_method, parts), filter(!is_method, parts)
     name = first(split_braces(Meta.isexpr(head, :(<:)) ? head.args[1] : head))
-    check(all(methods) do part
-        method = something(find_noinline_method(part), part)
-        signature = Meta.isexpr(method, (:function, :(=)), 2) ? first(split_where(method.args[1])) : nothing
-        signature = Meta.isexpr(signature, :(::), 2) ? signature.args[1] : signature
-        Meta.isexpr(signature, :call) && first(split_braces(signature.args[1])) === name
-    end)
-    return [Expr(:struct, is_mutable, head, Expr(:block, fields...)); methods]
+    lines = filter(part -> Meta.isexpr(part, :global) && !is_global_method(part), parts)
+    foreach(line -> check(all(called -> called isa Symbol && called !== name, get_global_names(line))), lines)
+    named = mapreduce(get_global_names, vcat, lines; init = [])
+    for part in filter(is_global_method, parts)
+        called = something(find_signature_call(part.args[1]), Expr(:call, nothing)).args[1]
+        check(called isa Symbol && called !== name)
+        called in named || push!(lines, Expr(:global, Expr(:function, called)))
+        push!(named, called)
+    end
+    methods = map(part -> is_global_method(part) ? part.args[1] : part, filter(part -> is_method(part) || is_global_method(part), parts))
+    for method in methods
+        call = find_signature_call(method)
+        check(call !== nothing && first(split_braces(call.args[1])) in (name, named...))
+        if first(split_braces(call.args[1])) !== name && calls_new(method)
+            call.args[1] = Expr(:., name, QuoteNode(call.args[1]))
+        end
+    end
+    fields = filter(part -> !is_method(part) && !Meta.isexpr(part, :global), parts)
+    return [Expr(:struct, is_mutable, head, Expr(:block, fields..., lines...)); methods]
 end
 
 "The name of a definition or of a type."
@@ -422,6 +452,13 @@ function describe_definition(expression; has_values = false)
         called = is_value_method ? [describe_called_value(signature.args[1])] : []
         # A method of a type in braces, such as `function Box{T}(value) where {T}`. The type `Box{}` is `Box`.
         name, parts = is_value_method ? (nothing, nothing) : split_braces(signature.args[1])
+        # `Raw.reset_size` is a method inside of the struct `Raw` that has the name of another function.
+        inside = String[]
+        if Meta.isexpr(name, :., 2) && name.args[1] isa Symbol && name.args[1] !== :Base
+            check(calls_new(args[2]) && is_symbol(name.args[2]) && name.args[1] !== name.args[2].value)
+            inside = [join_parts("inside", describe_name(name.args[1]))]
+            name = name.args[2].value
+        end
         check(parts === nothing || name isa Symbol && !any(part -> Meta.isexpr(part, :(<:)), parts))
         braces = parts === nothing || isempty(parts) ? String[] : [join_parts("braces", map(describe_type_part, parts)...)]
         # A line with `precompile` names a method, and no method of the program has this name.
@@ -429,7 +466,7 @@ function describe_definition(expression; has_values = false)
         function_name = is_value_method ? "::" : describe_function_name(name)
         arguments = join_parts(called..., map(describe_argument, positional)..., map(describe_keyword_argument, keywords)...)
         block = head === :function && !has_values ? describe_block(args[2]) : describe_value_block(args[2])
-        return join_parts("function", function_name, arguments, result_type === nothing ? "-" : describe_type(result_type), block, braces..., describe_type_parameters(parameters)...)
+        return join_parts("function", function_name, arguments, result_type === nothing ? "-" : describe_type(result_type), block, braces..., inside..., describe_type_parameters(parameters)...)
     elseif head === :macro
         return describe_macro(args)
     elseif head === :call && args[1] === :maintains
@@ -1052,6 +1089,7 @@ end
 
 "A part of a struct: a field, which can have a default value in code for a macro, a text about the next field, or a method."
 function describe_struct_part(part)
+    Meta.isexpr(part, :global) && return join_parts("global", (called isa Symbol ? describe_name(called) : describe_definition(called; has_values = IS_IN_CODE[]) for called in part.args)...)
     IS_IN_CODE[] || return describe_field(part)
     # A method with a `=` and one with `function` have one description here.
     is_method(part) && return describe_definition(part; has_values = true)
@@ -1519,6 +1557,8 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_TRY && return join_parts("try", name == "" ? "-" : name, parts...)
     kind == Compiler.NODE_LET && return join_parts("let", parts...)
     kind == Compiler.NODE_LOCAL && return join_parts("local", parts...)
+    kind == Compiler.NODE_GLOBAL && return join_parts("global", parts...)
+    kind == Compiler.NODE_INSIDE && return join_parts("inside", name)
     kind == Compiler.NODE_C_CALL && return join_parts("ccall", name, parts...)
     # `kind{Int}` with a variable `kind`, or a type with a variable or a call in its braces.
     is_run_type(node) && return string(parts[1], "{", join(map(describe_run_part, children[2:end], parts[2:end]), ","), "}")

@@ -786,7 +786,12 @@ function make_pieces()::Vector{String}
         "@inbounds x[1]", "@inbounds(x[1])", "@inbounds x[1] = 2", "1 < @inline(f(x)) < 3", "x[@inline f(x)] += 1", "@inbounds return x", "@inbounds begin x end", "@inline f(x) = x",
         "@inline @inbounds ", "@simd for y in x f(y) end", "@inbounds @simd ivdep for y in x end", "@simd ", "@nospecialize(x)", "@nospecialize x",
         "@nospecialize(y::Int)", ", @nospecialize(y::Int)", "Base.@propagate_inbounds ", "Base.@propagate_inbounds f(x) = x", "@propagate_inbounds ",
-        "x == 1 && @inbounds x[1] = 2", "y -> @inbounds x[1]", "f(y) = x", "f(y)::Int = x", "f(y) where {T} = x"]
+        "x == 1 && @inbounds x[1] = 2", "y -> @inbounds x[1]", "f(y) = x", "f(y)::Int = x", "f(y) where {T} = x",
+        "global g", "global g\n", "global g, h\n", "global g,", "global ", "global g(x::Int) = new(x)\n", "global g(x::Int) = x\n", "global function g end\n",
+        "global function g(x::Int) return new(x) end\n", "global @noinline g(x::Int) = new(x)\n", "@noinline global g(x::Int) = new(x)\n", "global x = 1\n", "global x::Int\n", "global length\n",
+        "global A\n", "g(x::Int) = new(x)\n", "function A.g(x::Int) return new(x) end\n", "function A.g(x::Int) return x end\n", "A.g(x::Int) = new(x)\n", "A.g(x::Int)", "A.B.g(x::Int) = new(x)\n",
+        "Base.g(x::Int) = new(x)\n", "struct B\n x::Int\n global g\n g(x::Int) = new(x)\nend\n",
+        "struct B\n x::Int\n global g, h\n # c\n function h(x) return new(x) end # d\n B(x::Int) = new(x)\n g(x) = new(x)\nend\n"]
 end
 
 # The texts with a place `|` for a piece.
@@ -815,5 +820,7 @@ function make_places()::Vector{String}
         "function f(x::Int)\n x.y| = 1\nend", "function f(x::Int)\n x = g(x, |)\nend", "function|(x::State, y::State)\n return x\nend",
         "|function f(x::Int)\n return x\nend", "struct A\n x::Int\n |function A(x::Int)\n  return new(x)\n end\nend",
         "function f(x::Vector{Int})\n y = [x, x|]\nend",
-        "function f(x::Vector{Int})\n requires(|)\n return x\nend", "function f(x::Vector{Int})\n provides(y -> |)\n return x\nend"]
+        "function f(x::Vector{Int})\n requires(|)\n return x\nend", "function f(x::Vector{Int})\n provides(y -> |)\n return x\nend",
+        "struct A\n x::Int\n |global g\n g(x::Int) = new(x)\nend", "struct A\n x::Int\n global g|\n function g(x::Int)\n  return new(x)\n end\nend",
+        "struct A\n x::Int\n global |g(x::Int) = new(x)\nend", "struct A\n x::Int\n global g\n |function g(x::Int)\n  return new(x)\n end\nend"]
 end

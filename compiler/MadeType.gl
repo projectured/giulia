@@ -249,7 +249,7 @@ function find_computed_new_type!(checker::FunctionChecker, node::Node)
     values = list_call_values(node)
     limits = Int[]
     if checker.tree.name != 0
-        limits = list_parameter_limits(checker.program, get_type_name(names, checker.tree.name))
+        limits = list_parameter_limits(checker.program, get_type_name(names, get_made_struct(checker.tree)))
     end
     types = Int[]
     for index in 1:length(braces.children)

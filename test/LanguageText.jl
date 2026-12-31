@@ -694,7 +694,12 @@ const PIECES = [
     "@inbounds return x", "@inbounds begin x end", "@inline f(x) = x", "@inline @inbounds ", "@simd for y in x f(y) end",
     "@inbounds @simd ivdep for y in x end", "@simd ", "@nospecialize(x)", "@nospecialize x", "@nospecialize(y::Int)", ", @nospecialize(y::Int)",
     "Base.@propagate_inbounds ", "Base.@propagate_inbounds f(x) = x", "@propagate_inbounds ", "x == 1 && @inbounds x[1] = 2", "y -> @inbounds x[1]",
-    "f(y) = x", "f(y)::Int = x", "f(y) where {T} = x"]
+    "f(y) = x", "f(y)::Int = x", "f(y) where {T} = x",
+    "global g", "global g\n", "global g, h\n", "global g,", "global ", "global g(x::Int) = new(x)\n", "global g(x::Int) = x\n", "global function g end\n",
+    "global function g(x::Int) return new(x) end\n", "global @noinline g(x::Int) = new(x)\n", "@noinline global g(x::Int) = new(x)\n", "global x = 1\n", "global x::Int\n", "global length\n",
+    "global A\n", "g(x::Int) = new(x)\n", "function A.g(x::Int) return new(x) end\n", "function A.g(x::Int) return x end\n", "A.g(x::Int) = new(x)\n", "A.g(x::Int)", "A.B.g(x::Int) = new(x)\n",
+    "Base.g(x::Int) = new(x)\n", "struct B\n x::Int\n global g\n g(x::Int) = new(x)\nend\n",
+    "struct B\n x::Int\n global g, h\n # c\n function h(x) return new(x) end # d\n B(x::Int) = new(x)\n g(x) = new(x)\nend\n"]
 const PLACES = [
     "function f(x::Int)|\n return x\nend", "function f(x::Int)\n if x < 1|\n  return 1\n end\n return x\nend",
     "function f(x::Int)\n if x < 1\n  return 1\n else|\n  return 2\n end\n return x\nend", "function f(x::Int)\n y = x|\n return x\nend",
@@ -710,7 +715,9 @@ const PLACES = [
     "function f(x::Vector{Int})\n |\nend", "function f(x::Vector{Int})\n for y in x|\n  f(y)\n end\nend", "function f(x::Int)\n while x|\n  f(x)\n end\nend",
     "function f(x::Vector|)\nend", "function f(x::Int)\n return |\nend", "|", "function f(x::Int)\n x = Vector|\nend", "function f(x::Int)\n x.y| = 1\nend",
     "function f(x::Int)\n x = g(x, |)\nend", "function|(x::State, y::State)\n return x\nend",
-    "|function f(x::Int)\n return x\nend", "struct A\n x::Int\n |function A(x::Int)\n  return new(x)\n end\nend"]
+    "|function f(x::Int)\n return x\nend", "struct A\n x::Int\n |function A(x::Int)\n  return new(x)\n end\nend",
+    "struct A\n x::Int\n |global g\n g(x::Int) = new(x)\nend", "struct A\n x::Int\n global g|\n function g(x::Int)\n  return new(x)\n end\nend", "struct A\n x::Int\n global |g(x::Int) = new(x)\nend",
+    "struct A\n x::Int\n global g\n |function g(x::Int)\n  return new(x)\n end\nend"]
 
 # The parts of a text in quotes: letters, spaces and new lines, the signs after `\` that the language knows, and some that it does not know.
 const TEXT_PARTS = ["a", "word", "é", "😀", " ", "  ", "    ", "\t", "\n", "\n", "\n    ", "\n        ", "\n\t", "\n\n", "\\n", "\\t", "\\r", "\\\\", "\\\"", "\\\$",

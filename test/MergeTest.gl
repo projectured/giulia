@@ -415,6 +415,25 @@ function test_merge_of_each_part_of_thing()
     return true
 end
 
+# A method inside of a struct with the name of another function has versions of its own. One branch changes the method, and the other one the struct around it.
+function test_merge_of_method_of_other_function_and_struct()
+    declares(outside_effect)
+    text = "struct Raw\n    size::Int\n\n    global reset\n\n    function reset(raw::Raw, size)\n        return new(size)\n    end\nend"
+    server = make_merge_server(text)
+    set_merge_branch(server, "a", replace_text(text, "return new(size)", "return new(size + 1)"))
+    set_merge_branch(server, "b", replace_text(text, "size::Int\n", "size::Int\n    flags::Int\n"))
+    run_merge_edit(server, "b", "rename", ["Raw", "Token"], "")
+    merge_good(server, "b", "a")
+    check_merge_program(server, "a", ["struct Token\n    size::Int\n    flags::Int\n\n    global reset\n\n    function reset(raw::Token, size)\n        return new(size + 1)\n    end\nend"])
+    # The line `global` belongs to the struct, so a new one goes together with a new body too.
+    set_merge_branch(server, "a", "struct Token\n    size::Int\n    flags::Int\n\n    global reset\n\n    function reset(raw::Token, size)\n        return new(size + 2)\n    end\nend")
+    set_merge_branch(server, "b", "struct Token\n    size::Int\n    flags::Int\n\n    global reset\n\n    function reset(raw::Token, size)\n        return new(size)\n    end\n\n    global clear(raw::Token) = new(0, 0)\nend")
+    merge_good(server, "b", "a")
+    check_merge_program(server, "a", ["struct Token\n    size::Int\n    flags::Int\n\n    global reset\n\n    function reset(raw::Token, size)\n        return new(size + 2)\n    end\n\n    global clear(raw::Token) = new(0, 0)\nend"])
+    end_test_server(server)
+    return true
+end
+
 # Two new names of one thing are a conflict, which a line of a function with the number decides. The place of the target holds.
 function test_merge_of_two_names_and_two_places()
     declares(outside_effect)

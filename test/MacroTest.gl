@@ -227,7 +227,7 @@ end
 
 function test_quote_takes_a_value_at_each_place_of_a_name()
     return are_read(make_quote_texts([
-        ":(function \$a(x::\$b) return x end)", ":(function \$a end)", ":(struct \$a <: \$b\n \$a::\$b = \$a\n \$(list...)\n end)", ":(abstract type \$a end)", ":(const \$a = \$b)",
+        ":(function \$a(x::\$b) return x end)", ":(function \$a end)", ":(struct \$a <: \$b\n \$a::\$b = \$a\n \$(list...)\n end)", ":(struct \$a\n size::Int\n global make\n make(size) = new(size)\n end)", ":(abstract type \$a end)", ":(const \$a = \$b)",
         ":(new(\$(list...)))", ":(for \$a in \$b\n g(\$a)\n end)", ":(\$a = \$b)", ":(\$a[1] = \$b)", ":(\$a -> \$b)", ":((\$a = 1,))", ":(\$a isa \$b)", ":(@m \$a \$b)", ":(@m(\$a))",
         ":(function f(x::T) where {T<:\$a}\n return x\n end)", ":(\$a{\$b}(1))", ":(Val{\$a}())", ":(try\n \$a\n catch \$b\n \$b\n end)"]))
 end

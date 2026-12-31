@@ -345,6 +345,23 @@ function test_method_inside_struct_in_whole_group()
     return check_text(shown, state)
 end
 
+# The line `global` is a part of the struct, and each method behind it is a definition of its own.
+function test_method_of_other_function_inside_struct_in_whole_group()
+    declares(outside_effect)
+    server = make_server_with_two_groups()
+    state = combine_texts([STATE_TEXT, WRAP_STATE_TEXT])
+    inner = replace_text(state, "    speed::Int\nend", "    speed::Int\n\n    global stop(state::State) = new(state.position, 0)\nend")
+    check_text(set_whole_group(server, "state.gl", inner), "changed State, added stop(State)")
+    check_text(show_main(server, ["state.gl"]), inner)
+    check_text(set_whole_group(server, "state.gl", inner), "")
+    check_text(set_whole_program(server, show_main(server, String[])), "")
+    check_text(set_whole_group(server, "state.gl", replace_text(inner, "position, 0)", "position, 1)")), "changed stop(State)")
+    check_text(set_whole_group(server, "state.gl", state), "changed State, removed stop(State)")
+    shown = show_main(server, ["state.gl"])
+    end_test_server(server)
+    return check_text(shown, state)
+end
+
 function test_text_is_whole_group()
     declares(outside_effect)
     server = make_server_with_two_groups()

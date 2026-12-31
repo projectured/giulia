@@ -1203,6 +1203,16 @@ function write_code_statement!(writer::CodeWriter, code::Code)
     elseif head == "local" && count > 0
         add_code_text!(writer, head)
         write_code_variables!(writer, code.args)
+    elseif head == "global" && count > 0
+        # In a struct: names, or one method or the line of one function.
+        for index in 1:count
+            if index == 1
+                add_code_text!(writer, "global ")
+            else
+                add_code_text!(writer, ", ")
+            end
+            write_code_form!(writer, code.args[index])
+        end
     elseif head == "generator" || head == "flatten"
         add_code_text!(writer, "(")
         write_code_rule!(writer, code)

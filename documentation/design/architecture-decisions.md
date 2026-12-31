@@ -2133,7 +2133,8 @@ the compiler is **a proposal** of the assistant in "The design of part 4" of the
 - **The parser** reads `function ... end` in the body of a struct as a method. A function inside a function stays outside of the language.
 - **The reader** keeps the methods in the tree of the struct while it reads the comments, so each comment goes to its node in the order of the
   text. Then it makes a definition of each method, after the definition of the struct. A comment above a method belongs to the method, and a
-  comment after the last method belongs to the last lines of the struct. A function inside a struct must have the name of the struct.
+  comment after the last method belongs to the last lines of the struct. A function inside a struct must have the name of the struct, or a line
+  `global` names it ([decision 363](#363-global-name-in-a-struct-makes-a-function-of-the-program-whose-methods-can-call-new)).
 - **The text of a struct** holds each inner method of the same group: the fields, an empty line and each method, and then the comment of the last
   lines. This holds for `show`, for the text of a group and for the files of a program. The text of a group does not write such a method again.
 - **An inner method in another group** stands alone in the text of its group, so each file gives each thing its group again.
@@ -7953,3 +7954,38 @@ run(isa, (1, Int), ())     # true
 - **`&&`, `||` and `::` stay out,** because they are no functions in Julia.
 - **Rejected: the reader changes `===` as a value to a closure `(a, b) -> a === b`.** The print, the type and `===` of the value would then differ from Julia.
 - **Shown by:** [OperatorValueTest.jl](../../test/OperatorValueTest.jl), whose calls have the results and the exceptions of stock Julia.
+
+## 363. `global name` in a struct makes a function of the program whose methods can call `new`
+
+**Built** on 2026-12-31 for the parser of Julia, which ProjecturEd uses ([Parser.gl](../../compiler/Parser.gl), [Reader.gl](../../compiler/Reader.gl), [ShownText.gl](../../compiler/ShownText.gl)). The meaning is the one of Julia. The
+points about the store and about the text of such a method alone are **a proposal** of the assistant.
+
+```julia
+struct Raw
+    size::Int
+
+    Raw(size::Int) = new(size)
+
+    global reset_size
+
+    reset_size(raw::Raw, size) = new(size + 1)
+end
+```
+
+- **The meaning:** `reset_size` is a function of the program, and `new` in its method makes a `Raw`. Without the line `global`, Julia hides the function in the struct. Such a method is an error here, and the message names the line that is missing.
+- **Each form of Julia is read:** `global a, b` for some functions, the word before the method in one line, such as `global make(size) = new(size)`, the line `global function make end`, and a mark behind the word, such as `global @noinline make(size) = new(size)`. The
+  line can stand before the fields, before the methods or behind them. `global limit = 3` is refused, because a constant stands outside of a struct.
+- **A struct with a line `global` has no default constructor,** as in Julia. This holds also when the line has no method.
+- **In the store,** the method is a method of the function `reset_size`, as one outside of the struct. Its content has the number of the struct whose value `new` makes. So a new name of the struct reaches the method, and a merge joins an edit of the method with
+  an edit of a field. The lines `global` are a part of the content of the struct, because the default constructor depends on them.
+- **In the text,** the method stands inside its struct when both have the same group, as an inner method ([decision 110](#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)). A line `global` stands before the first method that it names. The text keeps the word at a method or in a line of its own, as
+  the program wrote it.
+- **The text of the method alone has the struct before its name:** `Raw.reset_size(raw::Raw, size) = new(size + 1)`. `show` of the method gives this text, `set` takes it, and it stands in the file of another group. Julia does not read it.
+- **A method that does not call `new`** is a method as one outside of the struct, and the printer writes it after the struct. The line `global` stays in the struct.
+- **Why the content holds the struct:** the signature does not say which struct `new` makes, because no argument needs this type. Another method of the same function can stand in another struct.
+- **Rejected: a search for the struct** through its lines `global`. Two structs can name one function, and an edit of one struct would change the meaning of a method that it does not name.
+- **Rejected: the type in each call,** `new Raw(size)`. The text would not be the one of Julia, also inside of the struct.
+- **Rejected: a text of the method alone with a struct around it that has no field.** It looks as a definition of the struct, and `set` of it would remove the fields.
+- **Left out:** a method of a function of the language with `new`, such as `Base.zero(::Type{Raw}) = new(0)` inside of the struct, and `new` in a closure.
+- **Shown by:** `run_methods_of_other_functions` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which gives the result of stock Julia, and tests in [ReaderTest.gl](../../test/ReaderTest.gl), [PrinterTest.gl](../../test/PrinterTest.gl),
+  [BinderTest.gl](../../test/BinderTest.gl), [CheckerTest.gl](../../test/CheckerTest.gl), [MergeTest.gl](../../test/MergeTest.gl), [LoadTest.gl](../../test/LoadTest.gl) and [WholeTextTest.gl](../../test/WholeTextTest.gl).

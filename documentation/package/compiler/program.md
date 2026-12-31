@@ -71,6 +71,9 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
 - **The text of a struct** holds its inner methods of the same group, after the fields, and the text of the group does not write them again
   ([decision 110](../../design/architecture-decisions.md#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)). The reader makes a
   definition of each method inside a struct, so the store does not change.
+- **A method of another function inside a struct,** such as `reset_size` behind a line `global reset_size`, belongs to the thing of its function. Its content names the struct whose value `new` makes, and the content of the struct has the
+  lines `global`. A new method of this kind goes into the group of the struct
+  ([decision 363](../../design/architecture-decisions.md#363-global-name-in-a-struct-makes-a-function-of-the-program-whose-methods-can-call-new)).
 - **An own method of a function of the language,** such as `Base.length(stack::Stack)`, is a thing as each other method. Its owner is the function
   `length`, whose number is its name, because this name never changes. The function itself has no content, no place and no small number, it is in no store, and no
   edit can change it. So two branches that write different methods of `length` have no conflict

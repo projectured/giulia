@@ -82,7 +82,7 @@ function make_written_tree(printer::Printer, node::Node)::Node
             if index > 1 && is_conditional(node) && child.kind == NODE_BLOCK && length(child.children) == 1
                 statement = make_written_value(printer, child.children[1])
                 push!(children, Node(NODE_BLOCK, 0, [statement], child.first, child.last, child.line, child.number, 0, 0))
-            elseif node.kind == NODE_BLOCK && node.name == 0 || is_struct(node)
+            elseif node.kind == NODE_BLOCK && node.name == 0 || is_struct(node) || node.kind == NODE_GLOBAL
                 push!(children, make_written_tree(printer, child))
             else
                 push!(children, make_written_value(printer, child))
@@ -325,8 +325,13 @@ function print_statement!(printer::Printer, node::Node)
     end
 end
 
-# Print the lines above a statement and the spaces of its first line.
+# Print the lines above a statement and the spaces of its first line. Those of a `global` with a method are the lines of the method.
 function print_statement_start!(printer::Printer, node::Node)
+    method = get_struct_method(node)
+    if node.kind == NODE_GLOBAL && method.kind == NODE_FUNCTION
+        print_statement_start!(printer, method)
+        return
+    end
     print_note_lines!(printer, node, NOTE_ABOVE)
     print_spaces!(printer, printer.indent)
     description = find_note(printer, node, NOTE_DESCRIPTION)
@@ -344,7 +349,10 @@ function print_construct!(printer::Printer, node::Node)
 end
 
 function print_unmarked_construct!(printer::Printer, node::Node)
-    if has_field_lines(node)
+    if node.kind == NODE_GLOBAL && node.children[1].kind == NODE_FUNCTION
+        print!(printer, "global ")
+        print_construct!(printer, node.children[1])
+    elseif has_field_lines(node)
         if node.kind == NODE_MUTABLE_STRUCT
             print!(printer, "mutable ")
         end
@@ -532,6 +540,14 @@ function print_unmarked_statement!(printer::Printer, node::Node, rest::Int)
         print_line_call!(printer, node, rest)
     elseif node.kind == NODE_ASSIGNMENT
         print_assignment!(printer, node, false, rest)
+    elseif node.kind == NODE_GLOBAL
+        print!(printer, "global ")
+        for index in 1:length(node.children)
+            if index > 1
+                print!(printer, ", ")
+            end
+            print_unmarked_statement!(printer, node.children[index], rest)
+        end
     elseif node.kind == NODE_LOCAL
         print!(printer, "local")
         if length(node.children) == 1 && node.children[1].kind == NODE_ASSIGNMENT
@@ -836,12 +852,15 @@ end
 
 function print_block!(printer::Printer, block::Node)
     printer.indent = printer.indent + 4
+    is_after_global = false
     for statement in block.children
-        # A method inside a struct has an empty line before it.
-        if statement.kind == NODE_FUNCTION
+        # A method inside a struct has an empty line before it, or before the `global` above it.
+        is_global = statement.kind == NODE_GLOBAL
+        if statement.kind == NODE_FUNCTION && !is_after_global || is_global && (statement.children[1].kind == NODE_FUNCTION || !is_after_global)
             end_line!(printer)
         end
         print_statement!(printer, statement)
+        is_after_global = is_global && statement.children[1].kind != NODE_FUNCTION
     end
     print_note_lines!(printer, block, NOTE_LAST)
     printer.indent = printer.indent - 4
@@ -866,8 +885,13 @@ function print_signature!(printer::Printer, node::Node)
     print_signature_rest!(printer, node, 0)
 end
 
-# Print what stands before the arguments of a function: its name, or the value that a method of the call of a value calls. A closure can be without a name.
+# Print what stands before the arguments of a function: its name, or the value that a method of the call of a value calls. A closure can be without a name. The struct of a method that
+# stands alone comes before its name, as in `Raw.reset_size`.
 function print_function_name!(printer::Printer, node::Node)
+    if node.kind == NODE_FUNCTION && find_inside(node).name != 0
+        print_name!(printer, find_inside(node).name)
+        print!(printer, ".")
+    end
     if is_value_method(node)
         print!(printer, "(")
         print_list!(printer, [node.children[1].children[1]], 1, 0)

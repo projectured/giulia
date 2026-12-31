@@ -287,6 +287,17 @@ function test_language_fail_inner_method()
     ]) == ""
 end
 
+function test_language_run_methods_of_other_functions()
+    return run_methods_of_other_functions("") == "a, ba, ba, cdb, again, e7, no value, e7, e7, 3, open"
+end
+
+function test_language_fail_method_of_other_function()
+    return find_wrong_case(fail_method_of_other_function, [
+        LanguageCase("0", "3", ""),
+        LanguageCase("1", "", "InexactError")
+    ]) == ""
+end
+
 function test_language_run_hasmethod()
     return run_hasmethod("") == "yes yes yes no no no yes yes no no yes yes yes no yes yes no yes yes no no no yes yes no no no no yes no no no no yes no no no yes no no no yes no no no yes yes yes no yes no no no yes yes yes no"
 end

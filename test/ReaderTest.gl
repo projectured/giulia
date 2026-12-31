@@ -198,6 +198,55 @@ function test_reader_keeps_the_comment_of_a_field_after_a_method()
     return read_joined_texts(text) == "struct Row\n    # the count\n    count::Int\nend\n---\nfunction Row()\n    return new(1)\nend"
 end
 
+# A `global` in a struct names a function of the program, and a method of this function inside the struct can call `new`. It is a definition of its own, and it has the struct before its name.
+function test_reader_makes_a_method_of_another_function_a_definition_of_its_own()
+    row = "struct Row\n    count::Int\n\n    # a row again\n    global reset, other                      # both\nend"
+    text = "struct Row\n # a row again\n global reset, other # both\n count::Int\n # the size\n function reset(row::Row, count) # new\n  return new(count)\n end\n other(count) = new(count)\nend"
+    methods = "# the size\nfunction Row.reset(row::Row, count)          # new\n    return new(count)\nend\n---\nRow.other(count) = new(count)"
+    return read_joined_texts(text) == combine_texts([row, "\n---\n", methods])
+end
+
+# The word can stand before the method. The struct then has the line of the function, one time for all its methods, and not when another `global` names it.
+function test_reader_keeps_the_function_of_a_global_before_a_method()
+    text = "struct Row\n count::Int\n global other\n # one\n global make(count::Int) = new(count)\n global function make(text::String)\n  return new(1)\n end\n global other(count) = new(count)\nend"
+    row = "struct Row\n    count::Int\n\n    global other\n    global function make end\nend"
+    methods = "# one\nRow.make(count::Int) = new(count)\n---\nfunction Row.make(text::String)\n    return new(1)\nend\n---\nRow.other(count) = new(count)"
+    return read_joined_texts(text) == combine_texts([row, "\n---\n", methods])
+end
+
+# A method without `new` means the same outside of the struct. The struct keeps its `global`, because it has no default constructor.
+function test_reader_makes_a_method_without_new_a_method_as_each_other_one()
+    text = "struct Row\n count::Int\n global double, triple\n double(row::Row) = 2 * row.count\n global half(row::Row) = 1\nend"
+    return read_joined_texts(text) == "struct Row\n    count::Int\n\n    global double, triple\n    global function half end\nend\n---\ndouble(row::Row) = 2 * row.count\n---\nhalf(row::Row) = 1"
+end
+
+function test_reader_refuses_a_bad_global_in_a_struct()
+    form = "write `global name` for a function of the program"
+    cases = RefusedText[]
+    for text in ["global", "global a,", "global limit = 3", "global a::Int", "global a b", "global @inline f(x)", "global (a, b)"]
+        push!(cases, RefusedText(combine_texts(["struct Row\n count::Int\n ", text, "\nend"]), 3, form))
+    end
+    push!(cases, RefusedText("struct Row\n count::Int\n global Row\nend", 3, "Row is a name of the program without a `global`"))
+    push!(cases, RefusedText("struct Row\n count::Int\n global Row(x) = new(x)\nend", 3, "Row is a name of the program without a `global`"))
+    push!(cases, RefusedText("struct Row\n count::Int\n global length\nend", 3, "length is a function of the language"))
+    push!(cases, RefusedText("struct Row\n count::Int\n make(x) = new(x)\nend", 3, "write `global make` before it for a method of the function make of the program"))
+    return are_refused(cases)
+end
+
+# The name before the `.` is a struct only when the method calls `new`. In Julia it is a module.
+function test_reader_refuses_a_bad_method_with_a_struct_before_its_name()
+    cases = RefusedText[]
+    for text in ["Row.make(x) = x", "Vector.make(x) = new(x)", "Row.:(==)(x) = new(x)"]
+        push!(cases, RefusedText(text, 1, "write a method of a function of the language as"))
+    end
+    for text in ["function Row.make(x)\n return x\nend", "function Row.make end", "function Row.make{T}(x) where {T}\n return new(x)\nend"]
+        push!(cases, RefusedText(text, 1, "write a function as"))
+    end
+    push!(cases, RefusedText("Row.Row(x) = new(x)", 1, "a method of the struct Row has only the name Row"))
+    push!(cases, RefusedText("Row.length(x) = new(x)", 1, "length is a function of the language"))
+    return are_refused(cases)
+end
+
 function test_reader_refuses_a_bad_method_inside_a_struct()
     return are_refused([
         RefusedText("struct Row\n count::Int\n function make()\n  return 1\n end\nend", 3, "is a method of it, so it has the name Row"),

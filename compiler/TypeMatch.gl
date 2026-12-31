@@ -443,7 +443,7 @@ function compute_signature(program::Program, method::Int)
     return make_text(bytes)
 end
 
-# Whether the text of the tree of a method has type parameters. They come after its arguments, its result type, its block and its braces.
+# Whether the text of the tree of a method has type parameters. They come after its arguments, its result type, its block, its braces and the struct around it.
 function ends_with_method_parameters(text::String)
     if text == "" || get_byte(text, 1) != NODE_FUNCTION
         return false
@@ -453,7 +453,7 @@ function ends_with_method_parameters(text::String)
     for index in 1:3
         skip_node!(reader)
     end
-    if get_byte(text, reader.place) == NODE_BRACES
+    while get_byte(text, reader.place) == NODE_BRACES || get_byte(text, reader.place) == NODE_INSIDE
         skip_node!(reader)
     end
     return get_byte(text, reader.place) == NODE_TYPE_PARAMETERS

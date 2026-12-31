@@ -255,7 +255,7 @@ function list_methods(program::Program, name::Int)
     return methods
 end
 
-# Whether a method of a struct calls `new`. The struct of an `Array` counts as one with such a method, also in a program without it: in Julia, no method takes the values of its fields.
+# Whether a method of a struct calls `new`, or whether the struct has a `global`. The struct of an `Array` counts as one with such a method, also in a program without it: in Julia, no method takes the values of its fields.
 function has_inner_method(program::Program, name::Int)
     if get_type_name(program.names, name) == NAME_ARRAY
         return true
@@ -263,6 +263,24 @@ function has_inner_method(program::Program, name::Int)
     for method in ask_methods(program, name)
         if has_call_of_new(ask(program, ASK_TREE, method))
             return true
+        end
+    end
+    return has_global_in_text(ask(program, ASK_TREE, get_type_name(program.names, name)))
+end
+
+# Whether the text of a tree has a `NODE_GLOBAL`. As `has_call_of_new`, it makes no tree.
+function has_global_in_text(text::String)
+    place = 1
+    while place <= ncodeunits(text)
+        kind = get_byte(text, place)
+        place = place + 1
+        if kind == NODE_GLOBAL
+            return true
+        elseif kind != NODE_END
+            while get_byte(text, place) != 0
+                place = place + 1
+            end
+            place = place + 1
         end
     end
     return false

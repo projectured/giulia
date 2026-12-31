@@ -799,6 +799,13 @@ function test_printer_keeps_the_text_above_a_method_of_a_struct()
            "\"a\"\nstruct A\n    \"b\"\n    x::Int\n    \"e\"\n    y::Int\nend\n\n\"c\"\nA(x) = new(x)\n\n\"\"\"\n  d\n\"\"\"\nfunction A()\n    return new(1)\nend\n"
 end
 
+# A method that stands inside a struct and has the name of another function is printed alone with the struct before its name, and this text gives the same definition again.
+function test_printer_keeps_the_struct_around_a_method()
+    text = combine_texts(["struct A{T}\n    x::T\n\n    # why\n    global make, change                      # both\n    global function reset end\nend\n\nA.make(x::T) where {T} = new{T}(x)\n\n",
+                          "# above\n\"b\"\n@inline function A.change(a::A{T}, x)::A{T} where {T} # behind\n    return new{T}(x)\nend\n\n@noinline A.reset(x) = new{Any}(x)\n"])
+    return print_text(text) == text
+end
+
 # A mark such as `@inline` changes no tree, and its words are a note of the method, of the statement or of the value.
 function test_printer_keeps_the_mark_of_a_method()
     pairs = FormPair[]
