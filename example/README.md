@@ -31,7 +31,8 @@ sh build.sh ~/store hello.gl ~/hello
 ~/hello
 ```
 
-Both scripts print each command that they run and what it is for, so you can see how Giulia works and run the same commands yourself:
+Both scripts print each command that they run and what it is for, so you can see how Giulia works and run the same commands yourself. In a terminal, the output has colors, unless you set
+`NO_COLOR`:
 
 ```
 # Make a branch for this program, so that the store can hold many programs. It starts with the program of the branch main:
@@ -82,10 +83,13 @@ rebuild it.
 
 ## Incremental compilation
 
-The server compiles only what an edit changed. `edit-mandelbrot.sh` demonstrates this: it edits a copy of `mandelbrot.gl` several times, and builds the executable after each edit.
+The server compiles only what an edit changed. `edit-mandelbrot.sh` demonstrates this: it edits a copy of `mandelbrot.gl` several times, and builds the executable after each edit. It prints its commands, and a table
+at the end:
 
 ```
 $ sh edit-mandelbrot.sh ~/store ~/mandelbrot-edited
+…
+# What the server compiled for each build:
 the whole program                  compiled 26 of 43 functions in   87 ms
 a longer comment                   compiled  0 of 43 functions in   23 ms
 a picture with 1200 x 800 pixels   compiled  3 of 43 functions in   44 ms

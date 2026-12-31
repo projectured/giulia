@@ -6,22 +6,18 @@
 # The store is a folder, which the first start creates. This start compiles the server from its source, which takes some seconds. The server works until its
 # process ends: the last line says how to stop it. With a server that works already, the script starts nothing. It prints each command that it runs.
 set -e
+. "$(dirname "$0")/show.sh"
 if [ $# -ne 1 ]; then
-    echo "say the folder of the store: sh example/start-store.sh store" >&2
+    show_error "say the folder of the store: sh example/start-store.sh store"
     exit 2
 fi
 store=$1
 clone=$(cd "$(dirname "$0")/.." && pwd)
 
-# Prints what the next command is for, and the command.
-explain() {
-    printf '\n# %s\n$ %s\n' "$1" "$2"
-}
-
 if [ -x "$store/giulia" ]; then
     explain "Ask the store for its branches, to see if its server works:" "$store/giulia branches"
     if "$store/giulia" branches > /dev/null 2>&1; then
-        echo "The server of $store works already."
+        show_result "The server of $store works already."
         exit
     fi
     echo "The server of $store does not work."
@@ -43,4 +39,4 @@ until grep -q "The server is ready" "$store/server.log"; do
     kill -0 "$server" 2> /dev/null || { cat "$store/server.log" >&2; exit 1; }
     sleep 0.1
 done
-echo "The server of $store is ready. To stop it: kill $server"
+show_result "The server of $store is ready. To stop it: kill $server"
