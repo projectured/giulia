@@ -1492,6 +1492,17 @@ function compute_select_result_type(program::Program, slot::Int)
             gives_value = gives_value && (text == NEVER_RESULT || !has_slot_start(names, method, DEFAULT_SLOT_START) && never_comes_back(program, method))
         else
             joined = join_results(program, joined, type)
+            if names_closure(names, type)
+                # The exact code of a line `precompile` makes a closure of its own, and its type is not the type of the closure from the general code.
+                for code in list_line_codes(program, method, call)
+                    result = find_known_result_type(program, code)
+                    if result == 0
+                        return ""
+                    elseif result != NAME_NOTHING
+                        joined = join_results(program, joined, result)
+                    end
+                end
+            end
         end
     end
     if !is_language && length(errors) == length(methods)
