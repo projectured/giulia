@@ -555,16 +555,16 @@ A person writes a prompt in the window, and the agent changes the window. This t
 **What is missing in ProjecturEd, in the order of the work:**
 
 1. **The tool server** (step 2 of [the plan of the assistant](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-assistant-works-in-the-executable-of-giulia.md)). The rules for HTTP and MCP are on the branch
-   `converter-connections`, whose last commit is of 2026-12-30.
-   The server starts there, but it takes no connection yet. The plan of the assistant names three causes for this as row 20, and says that row 20 waits for a decision of the user.
+   `converter-connections-next`, whose last commit is of 2026-12-30. The server starts there, but it takes no connection yet. The plan of the assistant names three causes for this as row 20, and says that row 20 waits for a decision
+   of the user.
 2. **The code tool** (step 4 of that plan) is in work on `converter-run-code`. 41ddb9c10 brought its first part, code that runs in a module of the program. Open are the tool itself, the stop button, its test sets, and the recorded
    requests. One option waits for the user: code that sees only the given names and the library. The land of the tool also waits for a word of the user.
 3. **The four functions in the program.** The converter must take `ask_program`, `edit_program`, `change_program` and `build_program` into the editor, with the function of step 6. No branch of ProjecturEd names them yet.
 4. **The store beside the executable.** The program needs the store that built it, and the folder for a person does not have it. In the trial, the folder with the store has 2.4 GB.
 
 **What no plan has yet: the way back into the Julia source.** The agent changes the text of Giulia that the converter made (decision 5). The next conversion of ProjecturEd starts from the Julia source and does not have this change.
-Until ProjecturEd is a program of Giulia,
-a person must make a change that stays in the Julia source too.
+Until ProjecturEd is a program
+of Giulia, a person must make a change that stays in the Julia source too.
 
 **What works today without the steps 1 and 2:** a script did the steps 3 to 7 in the complete editor ([section 6.5](#65-the-results-of-the-steps-3-and-4)). In the trial folder for the user, an agent in a terminal can do the same. It
 sends its code to the window through a file, with the slow edits of 4 to 9 s.
