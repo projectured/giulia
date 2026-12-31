@@ -1601,7 +1601,7 @@ and no delete, so its name is no use. The rules for edits exist already:
 - *The text:* what the printer writes, the reader reads as the same definition. Each refused text has its message.
 - *Operators in the text of a type:* `typeof(<)`, `typeof(<=)`, `typeof(>)`, `typeof(-)`, `typeof(!)` and `typeof(==)`, alone, in braces as in `Vector{typeof(<)}`, in a union, and behind a `<:`. The sign `<` also starts a limit, so a
   function that looks for a limit in a text must not stop at such a name.
-- *The tests of `line-codes` with `typeof(…)`* stay green: "a line that names a function" in GeneralCodeTest, those in ReaderTest, PrinterTest and CheckerTest, and the functions in the lines of the random comparisons.
+- *The tests of `line-codes` with `typeof(…)`* stay green: "a line that names a function" in PrecompileLineTest, those in ReaderTest, PrinterTest and CheckerTest, and the functions in the lines of the random comparisons.
 
 ### What the owner decided
 

@@ -175,7 +175,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - Tasks work as in Julia, but on a single thread: `task = @async load(path)`, `wait(task)`, `fetch(task)::Shop`, `yield()` and `sleep(0.5)`. A test has a clock of its own, so `sleep` takes no time in it. The library has `ReentrantLock`, `Event`, `Timer` and
   `Channel(8)`. `fetch` and `take!` return the type `Any`, so write the type that you need. There is no `Channel{Int}(8)`, `@lock`, `@sync` or `@spawn`: use `lock(owned) do` … `end`, and
   call `wait` for every task.
-- Random numbers are the same as in Julia for the same seed: `rand()`, `rand(3)`, `rand(1:6)`, `rand(names)`, `rand(1:6, 3)` and `Random.seed!(1234)`, without `using Random`. A test always starts with the same numbers.
+- Random numbers are the same as in Julia for the same seed: `rand()`, `rand(3)`, `rand(1:6)`, `rand(names)`, `rand(UInt32)`, `rand(1:6, 3)` and `Random.seed!(1234)`, without `using Random`. A test always starts with the same numbers.
 - A method can start with conditions that are checked as it runs: `requires(count >= 0)` for what it needs, and `provides(result -> result > 0)` for what it guarantees. `declares(makes_nothing)` states a fact about the method
   that is checked by the compiler or at run time ([the list of the facts](../package/compiler/language.md)). All of them are optional.
 - A struct can have a condition that all its values keep: `maintains(List, list -> list.count <= length(list.items))`, a definition of its own next to the struct. A method may break it temporarily. The run
