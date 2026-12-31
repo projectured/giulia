@@ -45,7 +45,7 @@ An edit with an error does not come so far: `edit_program` throws an `EditExcept
 1. `build_program` opens a second connection to the store, as [`edit_program`](program-edit.md#how-it-works) does.
 2. It asks the compiler for the code of each function that the start function reaches. The store has the machine code of most of them. Copies of the process make the rest, one for each processor, and the store gets it
    ([Build.gl](../../../server/Build.gl)).
-3. It writes the new file beside the old one, and then gives it the name in one step. So the process keeps its old file, a start in this moment runs the old file or the new one, and two builds to one path do not mix their bytes.
+3. It writes the new file as `<path>.new` beside the old one, with a lock, and then gives it the name in one step. So the process keeps its old file, a start in this moment runs the old file or the new one, and two builds to one path do not mix their bytes.
 4. It writes [the row of the build](../runtime/executable.md#the-own-store-of-a-program) into the store, so that the new program can use `run_code`, `edit_program` and `build_program` too.
 
 - **The part of `giulia` in the new file is that of the old one.** An executable has it at its start, and the program behind it. The last 16 bytes of the file say where it ends, so a file does not grow from build to build.

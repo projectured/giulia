@@ -581,16 +581,18 @@ function append_part!(bytes::Vector{UInt8}, others::Vector{UInt8}, offset::Int, 
     end
 end
 
-# Write an executable in one step, so a process that runs the old file keeps the old file. The name of the unfinished file has the number of this process, because two builds can write to the same path at
-# the same time.
+# Write an executable in one step, so a process that runs the old file keeps the old file. Two builds can write to the same path at the same time, so each one has a lock of the unfinished file. When a
+# process ends in the middle, the next build of the path takes its file.
 function write_executable(path::String, bytes::Vector{UInt8})
-    new_path = combine_texts([path, ".", make_number_text(get_process_number()), ".new"])
-    file = open_file(new_path, OPEN_WRITE | OPEN_CREATE | OPEN_EMPTY)
-    if file < 0
+    new_path = combine_texts([path, ".new"])
+    lock = open_file_alone(new_path)
+    if lock < 0
         error(combine_texts(["can not write ", path, ": ", describe_error()]))
     end
     is_done = false
     try
+        # The system starts no file that is open for writing, so this file is closed before it gets its name.
+        file = check_call(open_file(new_path, OPEN_WRITE | OPEN_EMPTY), combine_texts(["write ", new_path]))
         try
             write_bytes(file, bytes)
         finally
@@ -603,5 +605,6 @@ function write_executable(path::String, bytes::Vector{UInt8})
         if !is_done
             delete_file(new_path)
         end
+        close_file(lock)
     end
 end

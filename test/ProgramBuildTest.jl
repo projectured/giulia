@@ -32,6 +32,10 @@ load_helpers("ProgramEditUse")
         tasks = [@async(run_step("build", branch, start)) for _ in 1:4]
         @test all(==(["built"]), fetch.(tasks)) && read(path) == bytes && readdir(home) == ["counter"]
 
+        # The next build takes the file that a killed one left.
+        write(path * ".new", zeros(UInt8, 2 * length(bytes)))
+        @test run_step("build", branch, start) == ["built"] && read(path) == bytes && readdir(home) == ["counter"]
+
         with_new_server(store) do send
             @test first(send("build", branch, start, path * "-of-server"; limit = 120)) == 0
             @test read(path * "-of-server") == bytes

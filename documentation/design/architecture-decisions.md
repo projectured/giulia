@@ -8131,7 +8131,8 @@ build_program(edit.branch, "main()", "/home/me/counter")
 - **A build that fails throws a `BuildException`** with the answer of `giulia build` as its message, as an `EditException` has the one of `giulia set`. The old file stays as it was.
 - **The new file takes the part of `giulia` from the file that runs.** This part stands before the program in the file. **Rejected:** the program `giulia` of the store. It can have another version than the compiler of the program.
 - **The new file names the store of the old one.** So the next version can edit itself too, and the working folder of the process does not count.
-- **An unfinished file has the number of its process in its name,** also in `giulia build`. Two processes of one program can write the same path at the same time, and with one name for both, a start could find a file with the bytes of both.
+- **One build at a time writes an unfinished file,** also in `giulia build`, because it takes a lock of `<path>.new`. Two processes of one program can write the same path at the same time, and without the lock, a start could find a file with
+  the bytes of both. **Rejected:** the number of the process in the name of this file. A process that signal 9 ends would leave a file that no later build uses.
 - **Rejected: the options of `giulia build`** for the size, the safety level and the processor. No program needs them now, and they can come later as keywords.
 - **Rejected: the number of a version in place of the branch.** `giulia build` takes a branch, and one form for both is enough.
 - **Cost:** a build from inside does not use the parts that the last build of a server kept, so it looks at each function of the program again.
@@ -8145,7 +8146,7 @@ from by default". The question was where a program that wrote its own executable
 - **The file says its branch.** An executable has the name of its branch and the number of its program already, so nothing new is in the file or in the store.
 - **The edit goes there only when the branch still has the program of the file** (a proposal of the assistant). When a person or another process edited the branch meanwhile, the edit makes a new branch from the program of the file, and the
   edits of the others stay as they are. **Rejected:** a merge in silence. The process would not know the edits of the others, and its next executable would have them.
-- **A file from `main` gets a branch of its own** (a proposal of the assistant), because other branches start from `main`. The same holds for a branch with the setting `tests` or `git`, whose work a program can not do.
+- **A file from `main` gets a branch of its own** (a proposal of the assistant, and not a word of the user), because other branches start from `main`. The same holds for a branch with the setting `tests` or `git`, whose work a program can not do.
 - **The name of the branch of the file is allowed as `branch`** (a proposal of the assistant), also `main`. The name of each other branch that is there is refused, as in decision 349.
 - **A stopped edit gives the branch its program from before.** Only a branch that the edit made goes away.
 - **It counts for each branch,** also for one that a person made and built with `giulia build`. The words of the user name no exception.

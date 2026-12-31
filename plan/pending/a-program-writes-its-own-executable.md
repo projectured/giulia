@@ -40,7 +40,7 @@ no more, or the file can not be written.
 | File | Change |
 | --- | --- |
 | `parser/ProgramBuild.gl` (new) | `build_program` and `BuildException`, with a connection to the store as in `edit_program` |
-| `server/Build.gl` | `write_build!`, the common part of `answer_build` and `build_program`; the folder of the store; a name of its own for each unfinished file |
+| `server/Build.gl` | `write_build!`, the common part of `answer_build` and `build_program`; the folder of the store; a lock of the unfinished file |
 | `server/OwnStoreBuild.gl` | the run process of an executable ends where its program starts |
 | `server/ParserBranch.gl`, `parser/compiler-groups` | the two names, and the new file |
 | `documentation/` | a document beside `program-edit.md`, the names in `run-code.md`, and one decision |
@@ -50,7 +50,7 @@ no more, or the file can not be written.
 
 - **The build makes copies of the process** for the machine code that the store does not have. An exception in such a copy, also that of Ctrl-C, would go to a `catch` of the program, and the copy would go on as a second program.
   So `build_program` ends a copy with an exception itself.
-- **Two processes can write one path at the same time.** Both wrote into `<path>.new` before, also two requests of `giulia build`, so a file could get the bytes of both. The unfinished file now has the number of its process in its name.
+- **Two processes can write one path at the same time.** Both wrote into `<path>.new` before, also two requests of `giulia build`, so a file could get the bytes of both. Now a build takes a lock of this file. The lock ends with the process, so the next build takes the file that a process with a signal 9 left.
 - **A build from inside does not keep its parts** for the next build (`keep_build_parts!`), because they hold only for the server that made them.
 - **The path in the store is whole,** because `collect` looks from the folder of the store whether the file is there.
 

@@ -418,6 +418,27 @@ function lock_file(file::Int, kind::Int)
     end
 end
 
+# Open the file at a path, or make it, and take a lock of it. The file still has this path then: another process can give its file another name before it ends its lock. Return a negative number when the
+# system does not allow it.
+function open_file_alone(path::String)
+    while true
+        file = open_file(path, OPEN_READ | OPEN_CREATE)
+        if file < 0
+            return file
+        end
+        lock_file(file, LOCK_ALONE)
+        numbers = make_zeros(18)
+        # On this kind of processor, `struct stat` has the numbers of the disk and of the file at the bytes 0 and 8.
+        ccall((:fstat, LIBC), Int32, (Int32, Ptr{UInt8}), Int32(file), numbers)
+        named = make_zeros(18)
+        ccall((:stat, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), path, named)
+        if numbers[1] == named[1] && numbers[2] == named[2]
+            return file
+        end
+        close_file(file)
+    end
+end
+
 # --------------------------------------------------------------------------------------------------------------------------- processes
 
 # Make a copy of this process. The copy gets 0, and this process gets the number of the copy. The copy ends when this process ends.
