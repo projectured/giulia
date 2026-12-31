@@ -439,15 +439,11 @@ end
 function union₇₁₁₇(first::A, second::B, third::C,
                    others::AbstractVector...)::Vector where {A<:AbstractVector, B<:AbstractVector,
         C<:AbstractVector}
-    items = vcat(first, second, third)
-    for other in others
-        items = vcat(items, other)
-    end
-    return unique(items)
+    return unique(join_list_parts((first, second, third, others...)))
 end
 
-# The items of a list or a tuple that stand in the other collection too, each one time and in the order of the first collection. The type of the items of the one contains the
-# type of the items of the other, as for `vcat`.
+# The items of a list or a tuple that stand in the other collection too, each one time and in the order of the first collection. Its items have the type
+# that `vcat` gives.
 function intersect₇₁₂₁(items::A, others::B) where {A<:Union{AbstractVector,Tuple},
         B<:Union{AbstractSet,AbstractVector,Tuple}}
     return push_common!(vcat(make_empty_list(items), make_empty_list(others)), items, others)

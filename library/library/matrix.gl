@@ -968,3 +968,8 @@ function permute!₂₀₉₂₃(items::A, places::P)::A where {T, A<:AbstractVe
     end
     return items
 end
+
+# In Julia, a matrix as a part of `[a; b]` puts its rows below each other.
+function add_part!₂₀₉₂₈(joined::J, part::A)::Nothing where {J, A<:AbstractMatrix}
+    stop_at_missing_form("a matrix as a part of `[a; b]` is not in the library yet; make the matrix with a loop over its rows")
+end
