@@ -281,6 +281,8 @@ function make_vector_body(random)
     forms = ["$type($given)", "open_value($type)($given)"]
     length(values) == 1 && push!(forms, "map($type, [$given])[1]")
     isempty(values) || push!(forms, "$type(($given,)...)")
+    # `Vector` without braces has no method with two values, so the edit refuses a call that names it, and only a run that takes the type from a value gives the `MethodError`.
+    type == "Vector" && length(values) == 2 && (forms = ["open_value($type)($given)"])
     lines = ["made = $(rand(random, forms))", "result = $use", "return string(typeof(result), \" \", repr(result))"]
     return "try\n    $(join(lines, "\n    "))\ncatch exception\n    return String(first(split(sprint(showerror, exception), '\\n')))\nend"
 end
