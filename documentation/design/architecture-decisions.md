@@ -4509,7 +4509,7 @@ assistant in the work on the step. [language.md](../package/compiler/language.md
 of a method of the library, and the rule for the own methods of an operation gets two additions. The other points are proposals of the assistant in the work on the step.
 [language.md](../package/compiler/language.md#a-comparison-with-one-value-and-the-opposite-of-a-function) has the forms.
 
-- **`==(x)` calls a method with one argument,** which the program or its library writes. The method can take each type. The language gives the call no meaning, so the rule of
+- **`==(x)` calls a method with one argument,** which the program or its library writes, and so do `isequal(x)` and `in(items)`. The method can take each type. The language gives the call no meaning, so the rule of
   [decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs) still holds: no edit changes what a call with only types of the language means.
 - **`Function` counts as a type of the program,** so a program can write `Base.:!(test::Function)`. Each function that is a value comes from a program, and the language has only the comparison `===` for two of them. A method of
   the call of a value still takes no `Function`, because it would change what each call of a closure means.

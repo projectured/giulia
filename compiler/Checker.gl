@@ -4178,6 +4178,8 @@ function add_missing_operator!(checker::FunctionChecker, node::Node, types::Vect
         other = "; `f ∘ g` needs a method of the program, such as `function Base.:(∘)(f, g)`, or a closure `x -> f(g(x))`"
     elseif node.name == NAME_PIPE
         other = "; `value |> f` needs a method of the program, such as `function Base.:(|>)(value, f)`, or the call `f(value)`"
+    elseif node.name == NAME_IN && length(types) == 1
+        other = "; `in(items)` needs a method of the program, such as `function Base.in(items)`, which the library has, or a closure `x -> x in items`"
     elseif node.name == NAME_IN
         other = "; `item in items` needs a method of the program, such as `function Base.in(item, items::Vector{T}) where {T}`, which the library has"
     elseif node.name == NAME_LASTINDEX

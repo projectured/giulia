@@ -1207,7 +1207,7 @@ end
 | --- | --- |
 | an index | `getindex(object, parts...)` for `object[parts...]`, and `setindex!(object, value, parts...)` for `object[parts...] = value`. A program writes only the brackets. |
 | an operator | `+`, `-`, `*`, `/`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `!`, `&`, `\|`, `<<`, `>>`, `>>>`, with as many arguments as the operator |
-| a comparison with one value | `==`, `!=`, `<`, `<=`, `>`, `>=`, `isequal` with one argument, for a call such as `==(x)` |
+| a comparison with one value | `==`, `!=`, `<`, `<=`, `>`, `>=`, `isequal` and `in` with one argument, for a call such as `==(x)` or `in(items)` |
 | a sign without a meaning | `∘`, `\|>`, `=>` and `in` with two arguments, `:` with two or three |
 | a key | `isequal(a, b)`, and `hash(value, seed::UInt64)`, which `hash(value)` calls ([below](#a-key-isequal-and-hash)) |
 | the last index | `lastindex(items)` and `lastindex(items, dimension)`, which `items[end]` and `items[end, 1]` call ([more](#the-last-index-of-a-value-of-the-program)) |
@@ -1291,11 +1291,11 @@ function find_name(names::Vector{String}, name::String)
 end
 ```
 
-- **`==(x)` is a call of this method,** and `==`, `!=`, `<`, `<=`, `>`, `>=` and `isequal` have the form. The method can take each type, because the language gives such a call no meaning. A method for fewer types wins for them, as in
+- **`==(x)` is a call of this method,** and `==`, `!=`, `<`, `<=`, `>`, `>=`, `isequal` and `in` have the form. `in(names)` tests whether a value is in `names`, as in `any(in(names), words)`. The method can take each type, because the language gives such a call no meaning. A method for fewer types wins for them, as in
   each other call. `isless(x)` is no such call, as in Julia.
 - **`!test` is a call of a method of `!` with a `Function`,** such as `function Base.:!(test::Function)`. `!` of a `Bool` stays the one of the language.
 - **Without such a method,** a call whose values have known types is an error. The message names the method and the closure that a program can write. For an open type, the run ends as at each operation that only Julia has.
-- **The text** of a comparison with one value stands in parentheses directly behind another sign: `!(==(x))` and `-(<(x))`. Julia reads `!==(x)` as the operator `!==`, and it
+- **The text** of a comparison with one value stands in parentheses directly behind another sign: `!(==(x))` and `-(<(x))`, but `!in(names)`. Julia reads `!==(x)` as the operator `!==`, and it
   refuses `1:<(x)`, `1:>(x)` and `1:==(x)`. In the text of an agent, a space behind the `:` is enough: `1: <(x)`.
 
 ### A key: `isequal` and `hash`
@@ -1441,7 +1441,7 @@ end
   faster, and the compiler knows its type.
 - **`x |> f` can be a statement,** also behind `&&` and `||`, because it calls `f`. `f ∘ g` and `a => b` alone are errors, as `a + b` is.
 - **`=>` in the brackets of a `with` or an `IOContext`** is no call: `with(f, DEPTH => 1)` gives a scoped value its value, and needs no method.
-- **Each sign is a value too,** as in `reduce(∘, turns)`. `∘(f)`, `∘(f, g, h)` and `in(items)` are errors. Julia has them.
+- **Each sign is a value too,** as in `reduce(∘, turns)`. `∘(f)` and `∘(f, g, h)` are errors. Julia has them.
 - **`in(item, items)` is the same call** as `item in items`, and the printer writes the second form. The name in a definition is `Base.in`. The methods of the library take an array or a tuple
   ([library.md](../library/library.md#the-functions-for-arrays)).
 - **`first:last` and `first:step:last` are calls of `:`,** and [the library](../library/library.md#the-ranges) has the methods for numbers of the types `Int` and `Float64` and for characters: `2:5` is a `UnitRange{Int}`, `'a':'e'` is a
@@ -3480,7 +3480,7 @@ Each of them has a plan:
 - An own method for a struct below a type such as `Number` takes no union. In Julia, such a method can win over the one of Julia.
 - `NAME[]` with a constant `NAME` that is no scoped value is an empty array with elements of a type `NAME`, and not an index of the constant.
 - A default value of a method in a struct can call `new`, as in `Row(size::Int, other = new(size))`. Julia throws an `UndefVarError` when the program needs this value.
-- `==(x)` and `isequal(x)` without a second value, `!test` of a function, `f ∘ g` and `x |> f` need the methods of the group `library/function.gl`. Julia has them in `Base`. `!test` is an `OppositeFunction` there, whose result is a `Bool`. Julia gives a `ComposedFunction` with `!`, which can also give another value, such as `missing`. The method with the struct `Fix2` of Julia gives a `MethodError` for a call without a value, such as `==(1)()`. Julia 1.14
+- `==(x)`, `isequal(x)` and `in(items)` without a second value, `!test` of a function, `f ∘ g` and `x |> f` need the methods of the group `library/function.gl`. Julia has them in `Base`. `!test` is an `OppositeFunction` there, whose result is a `Bool`. Julia gives a `ComposedFunction` with `!`, which can also give another value, such as `missing`. The method with the struct `Fix2` of Julia gives a `MethodError` for a call without a value, such as `==(1)()`. Julia 1.14
   throws an `ArgumentError` there.
 - A struct whose loop has a first method of `iterate` and no second one is an error of the edit. Julia ends the run only after the first pass.
 - `hasmethod` and `invoke` take no function of the language: `hasmethod(length, Tuple{Stack})` and `invoke(length, Tuple{Stack}, stack)` are refused.

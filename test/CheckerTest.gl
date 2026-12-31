@@ -394,7 +394,11 @@ function test_checker_refuses_a_comparison_with_one_value_and_the_opposite_of_a_
     for name in ["==", "!=", "<", "<=", ">", ">="]
         push!(cases, make_body_error_case("Int", combine_texts(["test = ", name, "(k)\nreturn 1"]), 2, make_one_value_message(name, "Int")))
     end
-    return find_first_wrong_body(make_box_and_drop_text(), cases) == ""
+    for (line, body) in [(2, "test = in(k)"), (3, "compare = in\ntest = compare(k)")]
+        push!(cases, make_body_error_case("Int", combine_texts([body, "\nreturn 1"]), line, "there is no method in(Int); `in(items)` needs a method of the program, such as `function Base.in(items)`, which the library has, or a closure `x -> x in items`"))
+    end
+    return find_first_wrong_body(combine_texts([make_box_and_drop_text(), "function Base.in(items::Vector{Int})\n return items[1]\nend\n"]), [make_body_valid_case("Int", "test = in([k])\nreturn test")]) == "" &&
+           find_first_wrong_body(make_box_and_drop_text(), cases) == ""
 end
 
 # A closure whose method has an error

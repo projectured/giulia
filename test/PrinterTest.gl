@@ -452,7 +452,7 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("==((a, b))", "==((a, b))"),
         PrintedText("[==(a), <(b)]", "[==(a), <(b)]"),
         PrintedText("(==(a), 1)", "(==(a), 1)"),
-        PrintedText("x -> ==(x)", "x -> ==(x)"),
+        PrintedText("x -> ==(x)", "x -> ==(x)"), PrintedText("x -> !in(x)", "x -> !in(x)"), PrintedText("x -> in( x )(1) in [-in(x)(2)]", "x -> in(x)(1) in [-in(x)(2)]"),
         PrintedText("==(x -> x)", "==(x -> x)"),
         PrintedText("==(a) || b", "==(a) || b"),
         PrintedText("\"\$(==(a))\"", "\"\$(==(a))\""),
