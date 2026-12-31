@@ -246,6 +246,10 @@ function seek₇₀₃₈(stream::IOStream, place::Int)::IOStream
     return go_to!(stream, place, "seek")
 end
 
+function seek₇₀₃₈(stream::IOStream, place::N)::IOStream where {N<:Integer}
+    return seek(stream, Int(place))
+end
+
 function seekstart₇₀₃₉(stream::IOStream)::IOStream
     return go_to!(stream, 0, "seek")
 end
@@ -368,6 +372,20 @@ function peek₇₀₄₈(stream::IOStream)::UInt8
     return stream.part[stream.next]
 end
 
+function peek₇₀₄₈(stream::T, ::Type{UInt8})::UInt8 where {T<:ReadableStream}
+    return peek(stream)
+end
+
+# The next character. As in Julia, this takes the mark of the file.
+function peek₇₀₄₈(stream::IOStream, ::Type{Char})::Char
+    mark(stream)
+    try
+        return read(stream, Char)
+    finally
+        reset(stream)
+    end
+end
+
 function move_bytes!₇₀₄₉ end
 
 # Move up to `count` bytes to the end of an array.
@@ -443,6 +461,19 @@ function read₆₈₃₈(stream::T, ::Type{Int32})::Int32 where {T<:ReadableStr
     end
     bits = UInt32(bytes[1]) | (UInt32(bytes[2]) << 8) | (UInt32(bytes[3]) << 16)
     return reinterpret(Int32, bits | (UInt32(bytes[4]) << 24))
+end
+
+# One character of UTF-8. A wrong byte stays in the character when nothing else is before it, and it stays in the stream behind another byte.
+function read₆₈₃₈(stream::T, ::Type{Char})::Char where {T<:ReadableStream}
+    byte = read(stream, UInt8)
+    bits = UInt32(byte) << 24
+    last_shift = byte < 0xc0 || byte >= 0xf8 ? 24 : byte < 0xe0 ? 16 : byte < 0xf0 ? 8 : 0
+    shift = 16
+    while shift >= last_shift && has_byte!(stream) && (peek(stream) & 0xc0) == 0x80
+        bits = bits | (UInt32(read(stream, UInt8)) << shift)
+        shift = shift - 8
+    end
+    return reinterpret(Char, bits)
 end
 
 function read_up_to!₇₀₅₀ end
@@ -562,6 +593,13 @@ function peek₇₀₄₈(stream::IOBuffer)::UInt8
     return stream.data[stream.place]
 end
 
+function peek₇₀₄₈(stream::IOBuffer, ::Type{Char})::Char
+    place = stream.place
+    character = read(stream, Char)
+    stream.place = place
+    return character
+end
+
 function read₆₈₃₈(stream::IOBuffer, ::Type{UInt8})::UInt8
     byte = peek(stream)
     stream.place = stream.place + 1
@@ -618,6 +656,10 @@ function seek₇₀₃₈(stream::IOBuffer, place::Int)::IOBuffer
     return stream
 end
 
+function seek₇₀₃₈(stream::IOBuffer, place::N)::IOBuffer where {N<:Integer}
+    return seek(stream, Int(min(place, MORE_THAN_ALL)))
+end
+
 function seekstart₇₀₃₉(stream::IOBuffer)::IOBuffer
     return seek(stream, 0)
 end
@@ -628,6 +670,10 @@ end
 
 function skip₇₀₄₁(stream::IOBuffer, count::Int)::IOBuffer
     return seek(stream, position(stream) + min(count, length(stream.data)))
+end
+
+function skip₇₀₄₁(stream::IOBuffer, count::N)::IOBuffer where {N<:Integer}
+    return skip(stream, Int(min(count, MORE_THAN_ALL)))
 end
 
 # The buffer gets this size. New bytes are 0. The position stays, or it is the end of a buffer that is now too small for it.

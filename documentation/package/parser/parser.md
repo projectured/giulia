@@ -58,6 +58,7 @@ parse_code("x -> begin f(x) end")             # Code(:->, Any[Code(:tuple, Any[:
 | `f(x) = x` and `function f(x) return x end` | the head `:function` |
 | `elseif` | an `:if` in the block of the `else`; an empty block of an `else` is not there |
 | `a + b + c` | `(a + b) + c` |
+| `(<:)(a, b)` | `a <: b`, with the head `:<:` |
 | `a; b` in one line | the code of `a` and `b` in two lines: each one is a part of the one `:toplevel` |
 | `f(; size)`, `(size = 1,)`, `(; size = 1)` | a part `Code(:parameters, …)` with a `Code(:kw, Any[:size, …])` for each name |
 | `requires(x > 0, 1)` | `requires(x > 0)`, because 1 is the level of each `requires` without a number |

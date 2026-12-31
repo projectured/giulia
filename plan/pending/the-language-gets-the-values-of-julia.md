@@ -3225,3 +3225,23 @@ new type too, without a rule of its own. Only these parts know the difference:
 - **`reinterpret(Place{T}, number)` is an error in a call that selects its method in the run,** as each other use of `T` there that makes a value.
 - **JuliaSyntax also writes forms that are not part of this step.** `Base.string(x::Kind)` is refused, because `string` takes
   no method of a program. `reinterpret.(Kind, range)` stands in its tokenizer. `sizeof` knows no type of a program, neither a struct nor a primitive type.
+
+**The fourth join, `joined-language-4`.** It stands on `joined-language-3` and lands after it, with one save of the library and one seed. On 2026-12-31 at 07:00 the join takes what is green, and after that only repairs. The other parts wait for the next join.
+
+| part | commit | session | state on 2026-12-31, 05:46 |
+| --- | --- | --- | --- |
+| the third join | bbb08e9b8 | Giulia compatibility | merged; `main` with its two lands (7102753d2 is the first) and the last seed still come |
+| `primitive-type` | 9a8d4d742 | Giulia values | merged |
+| `types-as-values-and-questions` | 85ec08cf0 | Giulia operation functions | merged, without the refusal of `Vector{typeof(a)}(undef, count)`, which the third join takes |
+| `versions-name-a-program-that-has-them` (fault 455) | d620c97fe | Giulia CI | merged |
+| `julia-forms` (fault 456, and the elements of `String[part for part in parts]`) | 62ebece8b | Giulia bootstrap | merged; fault 456 was repaired here already with fault 424 |
+| `version-number` | 9fd593912 | Giulia compatibility | merged and saved in the library here; green |
+| `zip-values`, `Iterators.product` | | Giulia bootstrap | not green yet |
+| `iterators-for-the-parser` | | Giulia update struct | not green yet |
+| `questions-on-joined-4`, faults 460 and 462 | 50195a0a4 | Giulia operation functions | not green yet |
+| `read-a-character`: `read(io, Char)`, `peek(io, Char)` | f30a4d960 | Giulia text and number | merged and saved in the library here; green |
+| `random-number-of-a-type`: `rand(T)` | 5c82bcb8d | Giulia text and number | its tests wait |
+| `comparisons-of-the-night`: the comparisons `patterns` and `orders` (fault 457) | db435dd8e | Giulia CI | merged; only tests and one document |
+| fault 459 | | Giulia CI | not green yet |
+| `<:` as a value in the writer of a code, and the written code of `(<:)(a, b)` | 9f2ae6d95 | Giulia values | green, and the third join has it as bbb08e9b8; only the form `(<:)(a, b...)` waits for its tests |
+| `decided-text-reaches`: fault 419 | 1c8f56a59 | Giulia team | not in this join: the worst case of a decided small merge goes from 545–638 ms to 1,085–1,445 ms, and the user decides about this price |

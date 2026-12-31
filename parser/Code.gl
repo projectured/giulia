@@ -41,7 +41,7 @@ end
 # - `(x; size = 2) -> x` has its keyword in this tuple, as `(x, y; size = 2) -> x`.
 # - `f(x) = x` and `function f(x) return x end` have the head `:function`.
 # - An `elseif` is an `if` in the other block, and an empty other block is not there.
-# - `a + b + c` is `(a + b) + c`.
+# - `a + b + c` is `(a + b) + c`, and `(<:)(a, b)` is `a <: b`.
 # - `a; b` in one line has the code of two lines.
 # - The names of a tuple and `f(; size)` have the form `(; size = size)`.
 function parse_code(text::String)::Any
@@ -427,7 +427,7 @@ function make_call_code(maker::M, node::Node) where {M<:CodeMaker}
     elseif node.name == 0
         arguments = get_last_nodes(node.children, 2)
         return make_code("call", add_argument_codes!(Any[make_code(maker, node.children[1])], maker, arguments, true))
-    elseif node.name == NAME_AND || node.name == NAME_OR || node.name == NAME_SUBTYPE
+    elseif node.name == NAME_AND || node.name == NAME_OR || node.name == NAME_SUBTYPE && node.kind == NODE_CALL
         return make_code(get_text(maker.names, node.name), make_codes(maker, node.children))
     elseif node.name == NAME_ASYNC
         return make_code("macrocall", Any[Symbol("@async"), make_task_code(maker, node.children[1].children[3])])

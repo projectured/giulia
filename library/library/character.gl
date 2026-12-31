@@ -206,8 +206,7 @@ const NAME_REST_BORDERS₈₃₄₀ = "00011000120001@0001J00058000590005?0005@0
 function isidentifier₈₃₄₁(text::S)::Bool where {S<:AbstractString}
     is_first = true
     for character in text
-        if get_code_point(character) < 0 ||
-           !(is_first ? is_id_start_char(character) : is_id_char(character))
+        if !(is_first ? is_id_start_char(character) : is_id_char(character))
             return false
         end
         is_first = false
@@ -274,21 +273,22 @@ function category_code₁₀₀₇₂(character::Char)::Int32
     return category_code(UInt32(character))
 end
 
-# The same for a code point: 30 for a number that is too large for one.
+# The same for a code point: 30 for a number that is none.
 function category_code₁₀₀₇₂(code::N)::Int32 where {N<:Integer}
-    if code > 0x10ffff
+    if code < 0 || code > 0x10ffff
         return Int32(30)
     end
-    place = 6 * find_table_entry(CATEGORIES, 6, Int(UInt32(code)))
+    place = 6 * find_table_entry(CATEGORIES, 6, Int(code))
     return Int32(codeunit(CATEGORIES, place)) - Int32(48)
 end
 
-# Whether a character can be the first one of a name in a program. A character whose bytes give no code point is an error.
+# Whether a character can be the first one of a name in a program. It is false for a character that is none of Unicode.
 function is_id_start_char₁₀₀₇₃(character::Char)::Bool
     if character <= '\x7f'
         return isletter(character) || character == '_'
     end
-    return isletter(character) != is_in_ranges(OTHER_NAME_START_BORDERS, Int(character))
+    return isvalid(character) &&
+           isletter(character) != is_in_ranges(OTHER_NAME_START_BORDERS, Int(character))
 end
 
 # Whether a name in a program can have a character behind its first one.
@@ -296,5 +296,6 @@ function is_id_char₁₀₀₇₄(character::Char)::Bool
     if character <= '\x7f'
         return isletter(character) || isdigit(character) || character == '_' || character == '!'
     end
-    return is_id_start_char(character) || is_in_ranges(NAME_REST_BORDERS, Int(character))
+    return is_id_start_char(character) ||
+           isvalid(character) && is_in_ranges(NAME_REST_BORDERS, Int(character))
 end

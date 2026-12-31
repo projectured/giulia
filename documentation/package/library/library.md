@@ -56,6 +56,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `isidentifier` | a text, a part of a text or a `Symbol`. Julia does not export it, so write `Base.isidentifier` there. |
 | [library/operator.gl](../../../library/library/operator.gl) | `isoperator` | a `Symbol` or a text: whether it is an operator of the parser of Julia. Julia does not export this name and the next one. |
 | | `operator_precedence` | a `Symbol`: 1 to 17 for an operator between two values, from `=` to `.`, and 0 for each other name |
+| [library/version.gl](../../../library/library/version.gl) | `VersionNumber` | [the version of a program or of a package](#the-versions) from one, two or three numbers, from three numbers and the parts of a pre-release and of a build, from a tuple with these values, or from a text |
+| | `==`, `isless`, `<`, `cmp`, `hash`, `print`, `show`, `typemin`, `typemax` | a version, with the fields `major`, `minor`, `patch`, `prerelease` and `build` |
 | [library/number.gl](../../../library/library/number.gl) | `max`, `min` | two values of any types, in the order of `isless`, or three values of the type `Int` or of the type `Float64` |
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64`; `clamp` also a `Float64` between two numbers of the type `Int`, and `mod` also one of each type |
 | | `floor`, `ceil` | `Float64` |
@@ -344,6 +346,7 @@ chopsuffix("photo.jpg", Regex("\\.\\w+"))                                       
 | `(a\|b)+c` in a text with some 100,000 characters | the error `JIT stack limit reached` | the match |
 | `(ab\|b)\w{2}` in `xbcd` | `nothing`, a fault in the machine code of PCRE2 10.49 | the match `bcd` |
 | `.+\R` in `"ab\r"` | `nothing`, because PCRE2 thinks that `.` and `\R` have no character in common | the match |
+| `(abc\|b\1*)` in `b`, a group with a repeat of itself that can have no character | `nothing`, because PCRE2 computes that a match has 3 characters or more | the match |
 | `eachmatch` in a text with bytes that belong to no character, after an empty match | goes on behind the next wrong byte | gives also the matches before it |
 | `startswith`, `endswith`, `chopprefix` and `chopsuffix` with a pattern, in a text with bytes that belong to no character | the text also starts behind such a byte, and also ends before it | the text has one start and one end |
 | `findnext` or `match` from a place inside of a character | can lose the next matches | gives the first match after this character |
@@ -381,6 +384,24 @@ equal to `σ` and `ς`. The same script writes these tables from the answers of 
 - **The form:** a table is a list of ranges in their order, and each number has five digits. So `find_table_entry` halves the table until one entry is left, and it reads the text in its place. ASCII needs no table.
 - **The test** compares each number up to 2,097,151 with Julia. The last code point of Unicode is 1,114,111, and Julia answers for the numbers above it too. When a new version of Julia knows more characters, the
   test fails, and the script writes the tables again.
+
+## The versions
+
+`VersionNumber` is the type of Julia for a version such as `1.7.0`:
+
+```julia
+function is_new(version::VersionNumber)::Bool
+    return version >= VersionNumber(1, 7)
+end
+function get_first_version()::VersionNumber
+    return min(VersionNumber("1.7.0-rc1"), VersionNumber("1.7.0+win64"))
+end
+```
+
+- **The three numbers have the type `UInt32`.** `prerelease` and `build` are tuples: a part with only digits is a `UInt64`, and each other part is a `String`. `VersionNumber("1.7.0-rc.1").prerelease` is `("rc", 0x0000000000000001)`.
+- **A version with a pre-release comes before the version itself,** and a version with a build comes behind it. `1.7.0-` comes before each other version 1.7.0, and `1.7.0+` comes behind each one.
+- **Not in the language yet:** the text `v"1.7"`, so write `VersionNumber(1, 7)`, and `parse(VersionNumber, text)`, so write `VersionNumber(text)`.
+- **One text has another exception than in Julia:** a version with the digits of another script, such as `1.١`. Both languages throw an `ArgumentError`, but only that of Julia names the digit.
 
 ## The angles
 
@@ -1528,7 +1549,7 @@ values for each function of an angle.
 [PatternTest.jl](../../../test/PatternTest.jl) compares the regular expressions with stock Julia: 100 patterns of the editor with 102 texts each, 4,000 random patterns with 8 texts each, and wrong patterns.
 [PatternCharacterTest.jl](../../../test/PatternCharacterTest.jl) compares the classes and the cases of each character. A random pattern also
 draws the texts that it can find, so two of three searches have a match. The comparison `patterns` of [run-comparisons.jl](../../guide/testing-guide.md#the-random-comparisons) takes more patterns. It switches off three parts of PCRE2: its machine code, which has the fault above, and two
-optimizations that change a result.
+optimizations that change a result. When a result still differs, it asks PCRE2 again without the optimization that computes the least length of a match, because this search is slow.
 
 [EqualValueTest.jl](../../../test/EqualValueTest.jl) compares `==`, `isequal` and `hash` of a `Some` and of a command with stock Julia, with known and with open types, as keys and in other values.
 
@@ -1538,8 +1559,9 @@ optimizations that change a result.
 cells, and searches of the memory at each new value. It also compares the machine code of a program without a set, with and without the group in the program.
 
 [DictionaryTest.jl](../../../test/DictionaryTest.jl) makes 10,080 random series of edits, also in loops, with a `Dict`, an `IdDict`, a `Set` and an `IdSet` and with nine kinds of keys. It compares them with a model in stock Julia that keeps the
-order of the new keys. [DictionaryUseTest.jl](../../../test/DictionaryUseTest.jl) compares small programs with the dictionaries of stock Julia: each function, the prints, the exceptions, and own methods of `hash` that throw. A dictionary with 2,000 keys
-that all have one hash has a limit of time.
+order of the new keys. [DictionaryUseTest.jl](../../../test/DictionaryUseTest.jl) compares small programs with the dictionaries of stock Julia: each function, the prints, and own methods of `hash` that
+throw. [DictionaryErrorTest.jl](../../../test/DictionaryErrorTest.jl) has the exceptions, the calls that an edit refuses, and the constructors of a program for these types. A dictionary with 2,000 keys that all
+have one hash has a limit of time.
 
 [RangeFormTest.jl](../../../test/RangeFormTest.jl) compares each form of `range`, and `Fix1`, with stock Julia.
 [RangeTypeTest.jl](../../../test/RangeTypeTest.jl) compares the types and the sums of the same ranges. [FloatRangeTest.jl](../../../test/FloatRangeTest.jl) makes 7,512 ranges of `Float64`, with random and with hard numbers. It compares the bits of the

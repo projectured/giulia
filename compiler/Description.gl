@@ -44,7 +44,7 @@ const FAMILY_ABSTRACT_ARRAY = -3
 
 const IDENTITY_ADDRESS = 0                   # `===` compares two values by their addresses: a struct that can change, an array, or no value
 const IDENTITY_CONTENTS = 1                  # by their parts and by the values at their pointers: a number, `Nothing` and a struct that can not change
-const IDENTITY_FIELDS = 2                    # by each field: a value that holds the list of the types that a selection found, of which only some count (`holds_selected_types`)
+const IDENTITY_FIELDS = 2                    # by each field, and by the types that a closure in the value uses (`compares_used_types`)
 const TYPE_PART_SIZE = -8                    # the size of a part that is a type, the address of its description: two types at two addresses can be one type (`PLACED_CLOSURE_MARK`)
 
 # Added to the place of the types in the braces for a type that names a closure with a place in the text (`names_placed_closure`). Two such types can be one type in Julia.
@@ -205,7 +205,7 @@ function compute_description(program::Program, slot::Int)
         add_places!(program, places, type, DESCRIBED_TYPE, "i32 0")
         if !layout.is_mutable
             identity = IDENTITY_CONTENTS
-            if holds_selected_types(program, type)
+            if compares_used_types(program, type)
                 identity = IDENTITY_FIELDS
             end
             add_parts!(program, parts, type, DESCRIBED_TYPE, "i32 0")

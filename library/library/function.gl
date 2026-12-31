@@ -252,7 +252,7 @@ function map₇₂₀₃(change::F, text::S)::String where {F, S<:AbstractString
         end
         print(changed_text, changed)
     end
-    return String(take!(changed_text))
+    return String(Base.take!(changed_text))
 end
 
 # A number is the only item of itself.

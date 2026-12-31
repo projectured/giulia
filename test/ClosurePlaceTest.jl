@@ -242,3 +242,34 @@ end
     results = run_calls(compile_program(text), runs)
     @test [call => result.text for (call, result) in zip(calls, results) if !contains(result.text, reason)] == []
 end
+
+# `T[]` names the type of another closure, whose variable has an open type. The closure does not hold the value of this variable, so no comparison can give the answer of Julia.
+@testset "two closures that use the type of a closure with an open variable are never the same in silence" begin
+    program = CLOSURE_PLACE_PROGRAM * """
+        function make_open(first, second::T) where {T}
+            return (other::Int) -> first
+        end
+        function make_box(value::T) where {T}
+            return (action = () -> T[], size = 1)
+        end
+        """
+    open_pairs = [("make_open(1.5, 1)", "make_open(nothing, 1)"), ("hide(make_open(1.5, 1))", "hide(make_open(nothing, 1))"), ("make_value(hide(1))", "make_value(hide(\"a\"))"),
+                  ("(make_open(1.5, 1), 1)", "(make_open(nothing, 1), 1)"), ("Held(make_open(1.5, 1))", "Held(make_open(nothing, 1))"), ("[make_open(1.5, 1)]", "[make_open(nothing, 1)]"),
+                  ("make_typed(make_open(1.5, 1))", "make_typed(make_open(nothing, 1))")]
+    pairs = [("$make($first)", "$make($second)") for (make, count) in (("make_typed", 7), ("make_inner", 2), ("make_box", 2)) for (first, second) in open_pairs[1:count]]
+    calls = [call for (first, second) in pairs
+                  for call in ("string($first === $second)", "string(hide($first) === hide($second))", "string($first === hide($second))", "string(($first, 1) === ($second, 1))",
+                               "string(Held($first) === Held($second))", "string(typeof($first) === typeof($second))", "string(isequal($first, $second))")]
+    reason = "a comparison of the types of two closures that use a variable of an open type"
+    wrong = [call => text for (call, text) in find_call_differences(program, calls; library = CLOSURE_PLACE_LIBRARY) if !contains(text, reason)]
+    @test wrong == []
+    # A closure is the same as itself, also in a place of an open type.
+    calls = ["tell_itself($(first(pair)))" for pair in pairs]
+    itself = """
+        function tell_itself(value)::String
+            return string(value === value, typeof(value) === typeof(value))
+        end
+        """
+    wrong = [call => text for (call, text) in find_call_differences(program * itself, calls; library = CLOSURE_PLACE_LIBRARY) if !contains(text, reason)]
+    @test wrong == []
+end
