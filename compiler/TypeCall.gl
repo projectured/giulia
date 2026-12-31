@@ -10,7 +10,7 @@
 # program. A code that has `Label` as a value names the slot too, and the block comes in when the program also has a call of a value that can be a type, whose code names the slot
 # `calls of types` and one such as `calls of types with 2 values`. A code that takes the type of an open value, such as `typeof(value)`, names the slot `calls of each type`: then each type with a description has its block.
 # A type before braces that only the run knows, as in `kind{V}(value)`, needs the block `forms Box` too. The block `calls Box` has its number, and the block comes in when the code of such a
-# type names the slot `calls of types in braces`.
+# type names the slot `calls of types in braces`. It also has the number of the block `asks type Label`, which answers the questions about these constructors (`MethodQuestion.gl`).
 const CALLS_SLOT_START = "calls "
 
 # The entries of the slots that start with this text hold nothing, because only the walk over the slots of a program reads their names. No type has a name with a space.
@@ -21,14 +21,14 @@ const BRACES_CALL_SLOT = "calls of types in braces"
 
 # The marks for which a block waits, in the order of `LIST_TYPE_MARKS` in the store.
 function list_type_marks(names::TextTable)
-    return [get_number!(names, TYPE_CALL_SLOT), get_number!(names, EACH_TYPE_SLOT), get_number!(names, BRACES_CALL_SLOT)]
+    return [get_number!(names, TYPE_CALL_SLOT), get_number!(names, EACH_TYPE_SLOT), get_number!(names, BRACES_CALL_SLOT), get_number!(names, QUESTION_SLOT)]
 end
 
-# Whether the name of a slot starts with the letter of `calls Label`, of `calls of types` or of `forms Box`. A walk over all slots that a program calls asks this first, because almost no slot is
-# one of them.
+# Whether the name of a slot starts with the letter of `calls Label`, of `calls of types`, of `forms Box` or of `asks typeof(f)`. A walk over all slots that a program calls asks this first, because
+# almost no slot is one of them.
 function can_be_type_block(names::TextTable, slot::Int)
     first = peek_byte(get_text(names, slot), 1)
-    return first == 99 || first == 102
+    return first == 99 || first == 102 || first == 97
 end
 
 function is_type_call_mark(names::TextTable, slot::Int)
@@ -141,24 +141,34 @@ function find_made_type_block(program::Program, filled::Int)
     return get_type_call_block(program.names, filled)
 end
 
+# The calls in the block of a type, which can be one that only the run makes. No value of a type with an error exists, and the limit of such a type can be no type of the program.
+function list_block_calls(program::Program, type::Int)
+    if names_unknown_type(program.names, type)
+        calls = Int[]
+        add_counted_calls!(program, calls, type)
+        return calls
+    elseif has_wrong_definition(program, type)
+        return Int[]
+    end
+    return list_type_calls(program, type)
+end
+
+function has_wrong_definition(program::Program, type::Int)
+    names = program.names
+    return !names_unknown_type(names, type) && is_own_type(names, type) && has_type(program, type) && is_wrong_type(program, type)
+end
+
 # The code of a slot such as `calls Label`.
 function compute_type_call_block(program::Program, slot::Int)
     names = program.names
     slots = [slot]
     words = String[]
     type = get_inner_slot(names, slot)
-    calls = Int[]
-    # No value of a type with an error exists, and the limit of such a type can be no type of the program.
-    is_wrong = !names_unknown_type(names, type) && is_own_type(names, type) && has_type(program, type) && is_wrong_type(program, type)
-    if !is_wrong
-        calls = list_type_calls(program, type)
-    end
-    if names_unknown_type(names, type)
-        add_counted_calls!(program, calls, type)
-    end
-    add_calls!(names, calls, slots, words)
+    add_calls!(names, list_block_calls(program, type), slots, words)
+    push!(slots, get_type_question_block(names, type))
+    push!(words, combine_texts(["\$", make_number_text(length(slots) - 1)]))
     # The block of a type that takes types in braces ends with the slot of the block for such a type, and each other one with a 0.
-    if type > LAST_SIGN && !has_braces(names, type) && takes_type_parts(program, type) && !is_wrong
+    if type > LAST_SIGN && !has_braces(names, type) && takes_type_parts(program, type) && !has_wrong_definition(program, type)
         push!(slots, make_selection_slot(names, FORMS_SLOT_START, type))
         push!(words, combine_texts(["\$", make_number_text(length(slots) - 1)]))
     else

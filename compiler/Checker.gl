@@ -3315,6 +3315,8 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         return NAME_FLOAT32
     elseif node.name == NAME_C_NULL
         return get_address_type(program.names, NAME_NOTHING_TYPE)
+    elseif is_signature_type(program.names, node.name)
+        return find_signature_type!(checker, node)
     elseif stands_for_type(program, node.name)
         if find_type!(checker, node.name, node) == 0
             return 0
@@ -4665,7 +4667,9 @@ end
 # The types of the arguments select the function of a call. A call of a struct selects from its methods and its default constructor. A struct without a
 # method of its own has the checks of its fields, also for a value of an open type that its field takes.
 function find_call_type!(checker::FunctionChecker, node::Node)::Int
-    if node.name == NAME_PIPE
+    if is_signature_question(node) && !make_signature_call!(checker, node)
+        return 0
+    elseif node.name == NAME_PIPE
         # A statement such as `text |> add`.
         return find_operation_type!(checker, node)
     elseif is_listed_name(node.name) || node.name == NAME_IO_BUFFER && length(node.children) <= 1
@@ -5130,6 +5134,9 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_S_STR
         add_check_error!(checker, node, "the text of a change needs the method `Base.s_str(text::String)`, which the library has in the group `library/replacement.gl`")
         return 0
+    elseif node.name == NAME_WHICH
+        add_check_error!(checker, node, "`which(name)` needs a text, and `which(f, Tuple{T...})` needs the method `Base.which(signature::Type, ::Nothing)`; the library has both")
+        return 0
     elseif node.name == NAME_HASH
         if length(types) > 2
             add_check_error!(checker, node, "`hash` needs 1 or 2 values, as in `hash(x)` and `hash(x, seed)`")
@@ -5239,8 +5246,18 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         end
         return NAME_NOTHING
     end
+    if node.name == NAME_APPLICABLE || node.name == NAME_HASMETHOD && is_function_question(checker.program, node)
+        make_question_call!(checker.program.names, node)
+    end
     if node.name == NAME_HASMETHOD
         return find_question_type!(checker, node)
+    elseif node.name == NAME_IS_APPLICABLE || node.name == NAME_HAS_METHOD
+        find_value_type!(checker, node.children[1])
+        return NAME_BOOL
+    elseif node.name == NAME_SIGNATURE
+        find_value_type!(checker, node.children[1])
+        node.target = add_slot!(checker, make_selection_slot(checker.program.names, SIGNATURE_SLOT_START, node.children[2].name))
+        return NAME_TYPE_TYPE
     elseif calls_first_value(node.name)
         return find_with_type!(checker, node)
     elseif node.name == NAME_RETHROW

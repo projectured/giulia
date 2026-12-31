@@ -398,8 +398,8 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
             end
         end
         return
-    elseif node.kind == NODE_CALL && node.name == NAME_HASMETHOD && length(node.children) == 2 && node.children[2].kind == NODE_PARAMETERS
-        # The function of `hasmethod` is a name.
+    elseif node.kind == NODE_CALL && node.name == NAME_HASMETHOD && length(node.children) == 2 && node.children[2].kind == NODE_PARAMETERS && node.children[2].name != 0
+        # The function is a name of the program.
         collect_block_uses!(uses, names, node.children[1], variables)
         collect_question_uses!(uses, names, node.children[2], variables)
         return

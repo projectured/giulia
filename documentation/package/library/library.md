@@ -1310,7 +1310,7 @@ end
 - **`addenv` keeps the variables in the order in which each name came first.** Julia gives them in the order of a hash table. A pair with the value `nothing` takes its variable away. In `setenv` it gives the variable the text `nothing`, as in Julia.
 - **`shell_escape("cat", "/a b")` gives the text `cat '/a b'`,** for a program that takes a whole command as one text, such as `ssh`. A word has quotes when it has a space or one of the signs `\`, `'`, `"` and `$`, or a character of
   the keyword `special`. The signs of a shell such as `*` and `;` get quotes only with `special = "*;"`. Julia has it as `Base.shell_escape`.
-- **`which(name)`** gives the whole path of a program, or `nothing`. It looks in the `PATH` of this process, and not in that of a command. Julia has it as `Sys.which`.
+- **`which(name)`** gives the whole path of a program, or `nothing`. It is a method of the same function as `which(f, Tuple{T...})`, which finds [the method of a call](../compiler/language.md#the-questions-about-the-methods-of-a-function). It looks in the `PATH` of this process, and not in that of a command. Julia has it as `Sys.which`.
 - **`eachline(command)` ends with a wait** for the program, so a loop over the lines of a program that fails throws at its end.
 - **What is missing:** `&` between two commands, `cpus`, `uid` and `gid` of a `Cmd`, `run` with a number of a file above 2, the signal of a group of programs, and `read(stream, Char)`, which no other stream has either. A call of `pipeline`
   takes at most three values. For a fourth one, write `pipeline(pipeline(first, second, third), fourth)`.

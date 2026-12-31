@@ -1,0 +1,15 @@
+# The method of a function that a call selects, which `which(f, Tuple{T...})` finds. Only the compiler makes a call with a signature and `nothing`.
+
+# A method, with the type of its signature: a tuple type with the type of the function and the types of its arguments, as `Tuple{typeof(length),Any}`.
+struct Method₅₅₃₆₇
+    sig₅₅₃₆₈
+end
+
+# The method with a signature. The type `Nothing` stands for a call that no method takes, or for which no method wins.
+function Base.which(signature::Type, ::Nothing)::Method
+    if signature === Nothing
+        error("Calling invoke(f, t, args...) would throw:
+MethodError: no method takes values of these types, or none of the methods that take them wins")
+    end
+    return Method(signature)
+end
