@@ -144,7 +144,7 @@ function write_blocked_code(program::Program, slot::Int)
         return ""
     elseif length(answer.error_nodes) == 0
         text = ask(program, ASK_BODY, slot)
-        if program.worker.needed != 0 || text == "" || !is_function_valid(read_function_answer(program, text))
+        if program.worker.needed != 0 || text == "" || !is_valid_answer(text)
             return ""
         end
     end
@@ -154,8 +154,7 @@ end
 # Whether an exact code stops, and its method has an error of its own. Then the error can be the reason of the stop, so a call of the exact code has no result type, as
 # the call of each other method with an error. `text` is the answer about the body of the exact code. A code that the compiler makes, such as a default constructor, has no method.
 function stops_by_own_error(program::Program, slot::Int, text::String)
-    answer = read_function_answer(program, text)
-    if length(answer.warning_nodes) == 0
+    if length(read_function_warnings(text).nodes) == 0
         return false
     end
     method = find_made_method(program, slot)
@@ -167,7 +166,7 @@ function stops_by_own_error(program::Program, slot::Int, text::String)
         # When the method waits for this result type, the exact code gives the type that it has.
         return length(program.worker.circle) == 0
     end
-    return text != "" && !is_function_valid(read_function_answer(program, text))
+    return text != "" && !is_valid_answer(text)
 end
 
 function list_node_names(nodes::Vector{Node})

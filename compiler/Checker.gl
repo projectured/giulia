@@ -320,7 +320,7 @@ function compute_function(program::Program, slot::Int)
         text = ask(program, ASK_FUNCTION, get_body_slot(program.names, slot, list_keywords(ask_tree(program, slot))))
         if program.worker.needed != 0 && length(program.worker.circle) == 0
             return ""
-        elseif program.worker.needed == 0 && text != "" && !is_function_valid(read_function_answer(program, text))
+        elseif program.worker.needed == 0 && text != "" && !is_valid_answer(text)
             return text
         end
         return body
@@ -582,9 +582,17 @@ function read_function_warnings(text::String)
     if text == ""
         return FunctionWarnings(false, Int[], String[])
     end
+    warnings = FunctionWarnings(is_valid_answer(text), Int[], String[])
+    reader = make_field_use_reader(text)
+    skip_fields!(reader, 2)                  # the uses of fields
+    read_errors!(reader, warnings.nodes, warnings.messages)
+    return warnings
+end
+
+# A reader of the answer about a function at the uses of fields without a number, which stand behind the code.
+function make_field_use_reader(text::String)
     reader = TextReader(text, 1)
-    first = skip_field!(reader)              # the result type
-    warnings = FunctionWarnings(first < reader.place, Int[], String[])
+    skip_field!(reader)                      # the result type
     skip_fields!(reader, 2)                  # the errors
     skip_field!(reader)                      # the obstacle
     skip_fields!(reader, 1)                  # the called slots
@@ -594,9 +602,21 @@ function read_function_warnings(text::String)
     skip_field!(reader)
     skip_fields!(reader, 1)                  # the callers
     skip_fields!(reader, 1)                  # the helpers
-    skip_fields!(reader, 2)                  # the uses of fields
-    read_errors!(reader, warnings.nodes, warnings.messages)
-    return warnings
+    return reader
+end
+
+# Whether the answer about a function has a use of a field without a number.
+function has_field_uses(text::String)
+    return text != "" && read_number_field!(make_field_use_reader(text)) > 0
+end
+
+# Whether the function of an answer is valid: the first field of the answer, the result type, is not empty. An empty answer, as of a slot without a tree, has no valid function.
+function is_valid_answer(text::String)
+    if text == ""
+        return false
+    end
+    reader = TextReader(text, 1)
+    return skip_field!(reader) < reader.place
 end
 
 # Move the reader after a list: a field with the count of its entries, and `size` fields for each entry.
@@ -642,6 +662,30 @@ function read_function_answer(program::Program, text::String)
         push!(answer.closures, read_field!(reader))
     end
     return answer
+end
+
+# What an answer about a function says before the code of the function.
+struct FunctionCalls
+    result_type::Int
+    error_messages::Vector{String}
+    obstacle::Int
+    called_slots::Vector{Int}
+    value_slots::Vector{Int}
+end
+
+# Read what stands before the code. The code can be long, and a walk from function to function needs only the calls and the errors.
+function read_function_calls(program::Program, text::String)
+    if text == ""
+        return FunctionCalls(0, String[], 0, Int[], Int[])
+    end
+    reader = TextReader(text, 1)
+    result_type = read_name_field!(reader, program)
+    messages = String[]
+    read_errors!(reader, Int[], messages)
+    calls = FunctionCalls(result_type, messages, read_name_field!(reader, program), Int[], Int[])
+    read_name_fields!(reader, program, calls.called_slots)
+    read_name_fields!(reader, program, calls.value_slots)
+    return calls
 end
 
 # A reader of the answer about a function at the slots that the function calls. What stands before them is skipped, and their readers leave out the
@@ -5070,7 +5114,7 @@ function find_select_obstacle(program::Program, call::Int, select::Int)::Int
             text = ask(program, ASK_BODY, definition)
             if program.worker.needed != 0
                 return select
-            elseif text != "" && !is_function_valid(read_function_answer(program, text))
+            elseif text != "" && !is_valid_answer(text)
                 return definition
             end
         end
