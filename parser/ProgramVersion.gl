@@ -137,12 +137,26 @@ function compare_version!(new_code::NewCode, place::Int)
     version.codes = set.codes
 end
 
-# The code of a slot in a program, or "" when the program does not have the slot. The compiler can have an answer about a slot that names a struct or a function that an edit took away.
+# The code of a slot in a program, or "" when the program does not have the slot. The compiler can have an answer about a slot that names a struct or a function that an edit took away, and about the
+# call of a type with a count of values that no constructor takes any more.
 function find_slot_code!(program::Program, slot::Int)::String
-    if !has_slot_things!(program, slot)
+    if !has_slot_things!(program, slot) || lacks_constructor!(program, slot)
         return ""
     end
     return find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)
+end
+
+# Whether a slot is the entry for the call of a type, such as `called Label(Any)`, and the list of the calls of the type does not have it.
+function lacks_constructor!(program::Program, slot::Int)::Bool
+    names = program.names
+    if !has_slot_start(names, slot, CALLED_SLOT_START)
+        return false
+    end
+    call = get_inner_slot(names, slot)
+    if count_called_values(names, call) > 0 || !calls_type(program, call)
+        return false
+    end
+    return !has_number(read_code_slots(program, find_question_text!(program, ASK_CODE, get_type_call_block(names, find_function_name(program, call)))), slot)
 end
 
 # Whether a program has each struct and each function that the text of a slot names.

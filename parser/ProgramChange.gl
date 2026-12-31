@@ -187,7 +187,7 @@ function add_version_codes!(change::TableChange, new_code::NewCode, set::CodeSet
         if is_gone && is_type_slot(names, slot)
             # The process keeps each type. A value of a struct can still be there, and no function of the version takes it.
             leaves_values = leaves_values || is_function_type(names, get_slot_type(names, slot)) && has_version_slot(new_code, new_code.now, number)
-        elseif is_gone && has_slot_start(names, slot, CALLED_SLOT_START)
+        elseif is_gone && is_value_entry(new_code, slot)
             if has_version_slot(new_code, new_code.now, number)
                 push!(change.gone_calls, number)
             end
@@ -218,7 +218,7 @@ function add_new_codes!(change::TableChange, new_code::NewCode, set::CodeSet, ke
         is_type = is_type_slot(names, slot)
         if has_version_slot(new_code, place, number)
             add_change!(change, slot, number, find_version_code(new_code.versions, place, number))
-        elseif !is_type && !has_slot_start(names, slot, CALLED_SLOT_START)
+        elseif !is_type && !is_value_entry(new_code, slot)
             add_change!(change, slot, number, CODE_OF_FILE)
         elseif is_type && !is_function_type(names, get_slot_type(names, slot))
             push!(change.added, number)
