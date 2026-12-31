@@ -8,6 +8,14 @@ const LIBC_memmem_is_pure₅ = true
 
 function isempty₆ end
 
+# A loop over a value of the program calls its method of `iterate`.
+function isempty₆(items::I)::Bool where {I}
+    for item in items
+        return false
+    end
+    return true
+end
+
 function isempty₆(text::S)::Bool where {S<:AbstractString}
     return ncodeunits(text) == 0
 end
@@ -196,6 +204,10 @@ end
 # `'a' in "plan"`. A character has itself as its one item.
 function Base.in(character::Char, text::S)::Bool where {S<:AbstractString}
     return occursin(character, text)
+end
+
+function Base.in(text::S, other::T)::Bool where {S<:AbstractString, T<:AbstractString}
+    error("use occursin(needle, haystack) for string containment")
 end
 
 function Base.in(character::Char, other::Char)::Bool

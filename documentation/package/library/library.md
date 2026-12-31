@@ -28,7 +28,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/codeunits.gl](../../../library/library/codeunits.gl) | `codeunits` | a text or a part of a text, as [a list of its bytes](#the-bytes-of-a-text) |
 | | `sizeof(units)` | the value of `codeunits` |
 | [library/eachsplit.gl](../../../library/library/eachsplit.gl) | `eachsplit` | the same values and keywords as `split`. The loop finds each part when it needs it. The value also goes into `first`, `collect` and [each fold](#one-list-from-many-values). |
-| | `pairs(text)` | the places and the characters of a text, for a loop |
+| | `pairs(text)` | the places and the characters of a text, for a loop. `pairs` of a list and of a tuple stands [below](#the-items-of-a-list-as-entries). |
 | [library/encoding.gl](../../../library/library/encoding.gl) | `bytes2hex`, `base64encode` | a list of bytes, for `base64encode` also a text. Julia has `base64encode` in the package `Base64`. |
 | | `escape_raw_string`, `shell_split` | a text, for `escape_raw_string` also the mark at its end. Julia does not export the two names. |
 | | `escape_string` | a text, or an output and a text, alone or with the characters that get a `\` before them, such as `('"', '$')`, and with the keywords `keep`, `ascii` and `fullhex`. `keep` is a `Char`, or a text, a tuple, a list or a set. |
@@ -84,7 +84,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `sizeof(type)`, `sizeof(items)` | `Bool`, `Char`, and each type of a number: the count of its bytes; also for a `Vector` of such values |
 | [library/output.gl](../../../library/library/output.gl) | `take!` | an `IOBuffer` |
 | | `get` | an output, a key and the value for an output without the key |
-| | `sprint` | a function that takes an output and no value more, or one, two or three, with the keywords `context` and `sizehint`. `context` is an output with keys, or `nothing`. |
+| | `sprint` | a function that takes an output and no value more, or one, two or three, with the keywords `context` and `sizehint`. `context` is an output with keys, a pair such as `:limit => true`, a tuple of such pairs, or `nothing`. |
 | | `summary` | [a value](#texts-from-other-values), alone or with an output before it. The groups of the sets and of the dictionaries have the methods for them. |
 | [library/list.gl](../../../library/library/list.gl) | `size`, `length`, `firstindex`, `lastindex`, the loop with `iterate`, `collect`, `copy`, `==`, `isequal`, `hash` | [each list](#the-functions-for-each-list): a `Vector`, and an own type below `AbstractVector` |
 | | `copymutable` | each list, for which it gives an array with the same items |
@@ -113,7 +113,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `first(items, count)`, `last(items, count)`, `invperm` | each list |
 | [library/view.gl](../../../library/library/view.gl) | `view` | [a list and a list of places](#a-part-of-a-list-without-a-copy) of the type `Int` |
 | [library/flags.gl](../../../library/library/flags.gl) | `falses`, `trues` | a count. They give a [`BitVector`](#a-list-of-true-and-false), which `push!`, `fill!`, `copy` and `flags[place] = flag` take too. |
-| [library/iterator.gl](../../../library/library/iterator.gl) | `take`, `drop`, `flatten`, `countfrom`, `partition` | [a collection with a loop](#loops-over-another-collection), for `partition` a list. Julia has them in the module `Base.Iterators`. |
+| [library/iterator.gl](../../../library/library/iterator.gl) | `take`, `drop`, `flatten`, `countfrom`, `partition`, `product` | [a collection with a loop](#loops-over-another-collection), for `partition` a list, and for `product` any count of collections. Julia has them in the module `Base.Iterators`. |
 | | `enumerate`, `zip` | [a collection with a loop](#loops-over-another-collection), and two or three for `zip`. The loops `for (place, item) in enumerate(items)` and `for (item, other) in zip(items, others)` need no library. |
 | | `map` | [a function and two or three collections](#a-function-for-each-item) |
 | | `union`, `intersect` | [two lists](#the-sets), or a list and a set; `union` also one list, and three or more lists |
@@ -152,7 +152,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `signed` | the same, in the type with a sign. A `Bool` gives an `Int`. |
 | [library/some.gl](../../../library/library/some.gl) | `something`, `Some` with `==`, `isequal` and `hash` | one to four values, of which `something` gives the first one that is not `nothing` |
 | | `Some(value)` | a value that is there also when it is `nothing` |
-| [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `first(pair)`, `last(pair)`, the loop with `iterate`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
+| [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `pair[1]`, `pair[2]`, `first(pair)`, `last(pair)`, the loop with `iterate`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
 | [library/order.gl](../../../library/library/order.gl) | `sort!`, `sort`, `sortperm`, `issorted` | [a list](#the-order-of-values), for `sort!` a `Vector`, with the keywords `lt`, `by`, `rev` and `order` |
 | | `searchsortedfirst`, `searchsortedlast` | a list in this order and a value, with the same keywords |
 | | `Forward`, `Reverse`, `By`, `Lt`, `Perm`, `Ordering`, `ForwardOrdering`, `ReverseOrdering`, `DirectOrdering`, `lt`, `ord`, `ordtype`, `reverse` | [the values that describe an order](#the-values-that-describe-an-order) |
@@ -163,7 +163,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `isdisjoint` | [two collections](#the-sets) with a `length`: whether they have no common item |
 | | `union`, `union!`, `setdiff`, `setdiff!`, `symdiff`, `intersect`, `intersect!`, `filter`, `filter!` | one set and another one; `union!`, `union`, `setdiff!`, `setdiff` and `symdiff` also take an array |
 | | `in!`, `sizehint!` | a key and a set, and a set with a count of keys |
-| [library/dictionary.gl](../../../library/library/dictionary.gl) | `Dict{K,V}()`, `Dict(pairs)`, `Dict(a => b, c => d)`, `IdDict{K,V}()`, `dictionary[key]`, `dictionary[key] = value`, `haskey` and `keys` also of a tuple with names, `get`, `getkey` of a `Dict`, `get!`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `==`, `copy`, `collect` | [a dictionary](#the-dictionaries) |
+| [library/dictionary.gl](../../../library/library/dictionary.gl) | `Dict{K,V}()`, `Dict(pairs)`, `Dict(a => b, c => d)`, `pairs(items)` of a list, a tuple and a tuple with names, `IdDict{K,V}()`, `dictionary[key]`, `dictionary[key] = value`, `haskey` and `keys` also of a tuple with names, `get`, `getkey` of a `Dict`, `get!`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `==`, `copy`, `collect` | [a dictionary](#the-dictionaries) |
 | | `keys`, `values`, `merge`, `merge!`, `filter`, `filter!` | a dictionary, or two of them; `merge` also takes one or more tuples with names |
 | | `get!(Type, dictionary, key)` | the type of the value that comes into the dictionary when the key has none |
 | [library/reference.gl](../../../library/library/reference.gl) | `Ref(value)`, `Ref{T}(value)`, `Ref{T}()`, `reference[]`, `reference[] = value` | an object that holds one value, also [for a call of C](#ref) |
@@ -413,7 +413,7 @@ sums = map((first, second) -> first + second, [1, 2], [3, 4, 5])      # [4, 6]
 
 ## Loops over another collection
 
-`take`, `drop`, `flatten`, `countfrom` and `partition` give a value with a loop. A program writes them without a module: `take(items, 3)` and not `Iterators.take(items, 3)`. `partition` of a list gives views, and of a range it gives ranges.
+`take`, `drop`, `flatten`, `countfrom`, `partition` and `product` give a value with a loop. A program writes them without a module: `take(items, 3)` and not `Iterators.take(items, 3)`. `partition` of a list gives views, and of a range it gives ranges.
 `length` does not take the first four values.
 
 `enumerate(items)` gives an `Enumerate` with the field `itr`. Its loop gives a tuple with the count and the item, and `map`, `collect`, `Dict`, `first` and the other functions for a loop take it:
@@ -428,6 +428,16 @@ names = map(((place, name),) -> string(place, ". ", name), enumerate(["a", "b"])
 places = Dict(zip(["a", "b"], 1:2))      # Dict("a" => 1, "b" => 2)
 ```
 
+`product(items, others...)` gives each choice of one item of each collection, as a tuple. The first collection changes the fastest:
+
+```julia
+for (column, row) in product(1:2, ["a", "b"])      # a1, a2, b1, b2
+    println(row, column)
+end
+```
+
+- **What `product` does not have yet:** in Julia, `collect(product(1:2, 1:3))` and `[f(choice) for choice in product(1:2, 1:3)]` are arrays with a dimension for each collection. Here, `collect` of two collections or more throws an `ArgumentError`,
+  and an array from a rule is a list with the same items in the same order. A rule with an `if` gives a list in Julia too. `eltype` of the choices from three collections or more is `Tuple`.
 - **A `for` over `enumerate(items)` or `zip(items, others)` makes no such value.** It is [a form of the language](../compiler/language.md#the-count-and-the-element-and-two-lists-together), and it is faster.
 - **What differs from Julia:** `eltype(enumerate((1, "a")))` throws, as `eltype` of each tuple does. `collect(enumerate(5))` is an array with one item, which has no dimension in Julia. For another collection than an array, `collect` gives
   the nearest type above the items, and Julia takes the type of the collection. `zip` takes no list of one collection and none of four, and its `length` needs a length of each collection, so `length(zip(items, countfrom(1)))` throws.
@@ -649,7 +659,7 @@ insert!(sizes, searchsortedfirst(sizes, size), size)
 - **An own type** gets its order by its own `Base.isless`, also as a part of a tuple.
 - **A list with a wrong order** gives the same place in `searchsortedfirst` and `searchsortedlast` as in Julia, because both look at the same items.
 - **A sort by `isless` is the fastest,** also with `rev = true`: the compiler makes exact code for it. The functions of `lt` and `by` and another `order` are open values, so each comparison calls them with values in boxes. It needs 6 to 15 times the instructions.
-- **`sort` of a range gives the range,** as in Julia. `alg` is no keyword here: `sort` always keeps the places of two items that are equal in the order, as `MergeSort` does.
+- **`sort` of a range gives the range,** as in Julia. The keyword `alg` of `sort!`, `sort` and `sortperm` takes only `MergeSort`, and it changes nothing: each sort here keeps the places of two items that are equal in the order.
 
 ### The values that describe an order
 
@@ -751,6 +761,7 @@ end
   stay in the array, and an item of a tuple that does not fit changes nothing. Both are as in Julia.
 - **`filter!`, `append!` and `pushfirst!` change the array while they read it** in the order of Julia, so a test that throws, `append!(items, items)` and a loop that reads the array give what Julia gives.
 - **`==(x)` gives a `Fix2`,** as in Julia: a struct with the function `f` and the second value `x`, and `test isa Function` is `true` for it. A call needs 1 ns. The five other comparisons and `isequal` do the same.
+  `in(items)` is such a function too, as in `any(in(names), words)`.
   `Fix1(f, x)` holds the first value of the call. A program writes both names without `Base`, and `test isa Fix2` asks for the type.
 - **`prevpow` counts with whole numbers.** Julia uses a logarithm for each base but 2, so `prevpow(8, typemax(Int))` is negative there. The one of the library gives the right power, 8^20.
 - **Two `Some` are equal** when their values are equal, by `==` or by `isequal`. So `Some([1])` and `Some([1.0])` are equal, and are one key of a dictionary.
@@ -795,7 +806,8 @@ takes `[1, 2]`, and a field `names::Dict{String,Any}` takes a `Dict{String,Int}`
 - **Two pairs are equal** when their first values and their second values are equal, by `==` or by `isequal`. So `1 => 2` and `1.0 => 2.0` are equal, and have one `hash`.
 - **The first values decide the order,** and the second values decide it when the first ones are equal. `sort!(pairs)` works when both values have [an order](#the-order-of-values).
 - **The print** is that of Julia: `1 => 2`, `Pair{Any, Int64}(1, 2)` for a pair with an open type, and `(1 => 2) => 3` for a pair as the first value.
-- **What is missing:** `pair[1]`, `length(pair)` and `reverse(pair)`.
+- **`pair[1]` and `pair[2]`** are the two values, and `collect(pair)` is an array with them.
+- **What is missing:** `length(pair)` and `reverse(pair)`.
 
 ## The sets
 
@@ -832,6 +844,7 @@ end
   tuple with items of different types have no method either.
 - **The hash of an `IdSet` comes from `objectid`.** So a method that uses a set of objects can not declare `same_result`, because an object can have another number in each run.
 - **A set shows itself** as `Set([1, 2])` and `IdSet{Int64}([1, 2])`. Julia shows the fields of an `IdSet`.
+- **`Set(items)` takes each collection with a loop,** as `Set("abc")`, `Set(1 => 2)` and `Set((1, "a"))`. The type of its keys is that of the items of the collection. For a collection that does not tell it, such as a tuple, it is the nearest type above the items.
 - **A program can add a constructor,** such as `function Set(basket::Basket)`, and in the same way one for a dictionary.
 - **`in!(key, set)`** says whether the set has the key, and puts it in when it does not. A `Set` changes a number into its type and does not compare it with the old one, as in Julia: `in!(0.1, Set{Float32}())` puts `0.1f0` in.
 - **`union` of lists** is a `Vector` with each item one time, in the order of the lists. Its items have the type that `vcat` gives, so `union([1], [2.5])` has no method yet. `union` of two `Base.OneTo` is a `Vector`, where Julia gives a `Base.OneTo`.
@@ -867,7 +880,8 @@ end
   `count = get(() -> 0, counts, key)` has the type `Any`.
 - **An exception in an own `hash` or `isequal`** leaves the dictionary as it was.
 - **`keys(dictionary)` and `values(dictionary)`** are looks at the dictionary and no copies. `keys` is a set, so `union(keys(a), keys(b))` works. `collect` gives an array.
-- **A dictionary with entries:** `Dict(1 => 2, 3 => 4)` has two entries. All pairs of such a call need one type, and `Dict{Symbol,Any}(:a => 1, :b => "x")` takes pairs of different types.
+- **A dictionary with entries:** `Dict(1 => 2, 3 => 4)` has two entries. `Dict(:a => 1, :b => "x")`, with pairs of different types, is a `Dict{Symbol,Any}`, as in Julia: the type of the keys and that of the values are the nearest types above them.
+  The checker knows only that it is a `Dict`, so write `Dict{Symbol,Any}(:a => 1, :b => "x")` where the code after it must be fast.
   In a function with `pairs::Pair...`, write `Dict(pairs)` and not `Dict(pairs...)`, which is an error of the edit when only the run knows the count of the pairs. `Dict(pairs)` takes an array of pairs or of tuples with two parts, a tuple of pairs, or another dictionary, and `Dict{K,V}(pairs)` also each other value with a loop that gives pairs.
   From a dictionary of the same type it makes a copy and hashes no key again, also when only the run knows the type. The sets have the same rule.
 - **Two dictionaries are equal** when they have the same keys with equal values, in any order. A `Dict` and an `IdDict` are never equal, as in Julia.
@@ -883,7 +897,21 @@ end
   header compares the tuple with `T`.
 - **A key or a value that a program removes** can stay in the memory until a new key closes the gaps of the lists, or until the dictionary is empty. `empty!` keeps nothing.
 - **`sizehint!(dictionary, count)`** gives the dictionary back and changes nothing, because its lists grow by two times when they are full.
-- **What is missing:** `Dict(:a => 1, :b => "x")` with pairs of different types, which is a `Dict{Symbol,Any}` in Julia, and `Dict(key => value for …)`; `WeakKeyDict`; `mapvalues` and `findfirst` over a dictionary; `mergewith!`.
+- **What is missing:** `WeakKeyDict`; `mapvalues` and `findfirst` over a dictionary; `mergewith!`.
+
+### The items of a list as entries
+
+`pairs(items)` of a list, of a tuple or of a tuple with names gives a `Pairs`, which is a dictionary with the places or the names as its keys. It reads the collection and makes no copy:
+
+```julia
+for (name, value) in pairs((width = 3, height = 4))      # :width => 3, :height => 4
+    println(name, " ", value)
+end
+```
+
+`Pairs` takes the functions for a dictionary, such as `keys`, `values`, `length`, `haskey`, `get`, `first` and `==`. `pairs(dictionary)` is the dictionary, as in Julia.
+
+- **What differs from Julia:** the keys of a list are a `OneTo{Int64}`, and a `LinearIndices` in Julia. Only the name of the type shows it, as in `string(pairs([1, 2]))`.
 
 ## `Ref`
 

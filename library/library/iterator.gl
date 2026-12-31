@@ -45,6 +45,18 @@ function isempty₆(value::V)::Bool where {V<:Union{Char,Number}}
     return false
 end
 
+# Whether a loop over a collection gives an item that is equal to a value. A list, a set, a dictionary and a text have faster methods.
+function Base.in(item::X, items::I)::Bool where {X, I}
+    found = start_loop(items)
+    while found !== nothing
+        if found[1] == item
+            return true
+        end
+        found = continue_loop(items, found[2])
+    end
+    return false
+end
+
 # The first items of a collection. The loop takes no more items from the collection than it gives.
 struct Take₈₈₂₆{I} <: ComputedItems
     xs₈₈₃₈::I
@@ -194,8 +206,8 @@ end
 function collect₇₁₂₅(items::Zip{Tuple{A,B}})::Vector{Tuple{S,T}} where {S, T, A<:AbstractVector{S},
         B<:AbstractVector{T}}
     result = Tuple{S,T}[]
-    for (item, other) in zip(items.is[1], items.is[2])
-        push!(result, (item, other))
+    for place in 1:length(items)
+        push!(result, (items.is[1][place], items.is[2][place]))
     end
     return result
 end
@@ -254,6 +266,116 @@ function Base.iterate(items::Zip{Tuple{A,B,C}}, state::S) where {A, B, C, S}
         return nothing
     end
     return ((first[1], second[1], third[1]), (first[2], second[2], third[2]))
+end
+
+# Each choice of one item of each collection, as a tuple. The first collection changes the fastest.
+struct ProductIterator₂₀₉₂₈{T<:Tuple} <: ComputedItems
+    iterators₂₀₉₃₂::T
+end
+
+# Two collections keep their types, so the loop is fast. For each other count, the type says only that there is a tuple.
+function product₂₀₉₂₉(items::A, others::B)::ProductIterator{Tuple{A,B}} where {A, B}
+    return ProductIterator{Tuple{A,B}}((items, others))
+end
+
+function product₂₀₉₂₉(collections...)::ProductIterator{Tuple}
+    return ProductIterator{Tuple}(collections)
+end
+
+# The state has what the last step of the loop over each collection gave: an item and a state.
+function Base.iterate(items::ProductIterator{Tuple})
+    parts = Any[]
+    for collection in items.iterators
+        found = start_loop(collection)
+        if found === nothing
+            return nothing
+        end
+        push!(parts, found)
+    end
+    return (make_choice(parts), parts)
+end
+
+function Base.iterate(items::ProductIterator{Tuple}, state::Vector{Any})
+    parts = copy(state)
+    for (place, collection) in enumerate(items.iterators)
+        found = continue_loop(collection, parts[place][2])
+        if found !== nothing
+            parts[place] = found
+            return (make_choice(parts), parts)
+        end
+        found = start_loop(collection)
+        if found === nothing
+            return nothing
+        end
+        parts[place] = found
+    end
+    return nothing
+end
+
+function make_choice₂₀₉₃₁(parts::Vector{Any})::Tuple
+    return ((part[1] for part in parts)...,)
+end
+
+# The loop over two collections knows the types of their items.
+function Base.iterate(items::ProductIterator{Tuple{A,B}}) where {A, B}
+    first = start_loop(items.iterators[1])
+    if first === nothing
+        return nothing
+    end
+    second = start_loop(items.iterators[2])
+    if second === nothing
+        return nothing
+    end
+    return ((first[1], second[1]), (first[2], second))
+end
+
+function Base.iterate(items::ProductIterator{Tuple{A,B}}, state::S) where {A, B, S}
+    second = state[2]
+    first = continue_loop(items.iterators[1], state[1])
+    if first !== nothing
+        return ((first[1], second[1]), (first[2], second))
+    end
+    next = continue_loop(items.iterators[2], second[2])
+    if next === nothing
+        return nothing
+    end
+    first = start_loop(items.iterators[1])
+    if first === nothing
+        return nothing
+    end
+    return ((first[1], next[1]), (first[2], next))
+end
+
+function size₇₁₇₂(items::ProductIterator)::Tuple
+    lengths = Int[]
+    for collection in items.iterators
+        push!(lengths, length(collection))
+    end
+    return (lengths...,)
+end
+
+function Base.length(items::ProductIterator)::Int
+    count = 1
+    for collection in items.iterators
+        count = count * length(collection)
+    end
+    return count
+end
+
+function last₇₁₇₆(items::ProductIterator)::Any
+    parts = Any[]
+    for collection in items.iterators
+        push!(parts, last(collection))
+    end
+    return (parts...,)
+end
+
+# In Julia, the array has a dimension for each collection.
+function collect₇₁₂₅(items::ProductIterator)::Vector
+    if length(items.iterators) == 1
+        return [item for item in items]
+    end
+    throw(ArgumentError("an array with the items of `product` has a dimension for each collection, and the library has no such array yet; use `[item for item in items]` for a list"))
 end
 
 # The results for the items of two or three collections at one place. The shortest collection ends the array.
@@ -403,6 +525,14 @@ function eltype₇₁₉₃(::Type{Zip{Tuple{A,B,C}}})::Type where {A, B, C}
     return make_triple_type(eltype(A), eltype(B), eltype(C))
 end
 
+function eltype₇₁₉₃(::Type{ProductIterator{T}})::Type where {T<:Tuple}
+    return Tuple
+end
+
+function eltype₇₁₉₃(::Type{ProductIterator{Tuple{A,B}}})::Type where {A, B}
+    return make_pair_type(eltype(A), eltype(B))
+end
+
 function make_pair_type₂₀₉₁₈(::Type{A}, ::Type{B})::Type where {A, B}
     return Tuple{A,B}
 end
@@ -453,6 +583,14 @@ end
 
 function has_item_type₉₄₅₁(::Type{Zip{Tuple{A,B,C}}})::Bool where {A, B, C}
     return has_item_type(A) && has_item_type(B) && has_item_type(C)
+end
+
+function has_item_type₉₄₅₁(::Type{ProductIterator{T}})::Bool where {T<:Tuple}
+    return false
+end
+
+function has_item_type₉₄₅₁(::Type{ProductIterator{Tuple{A,B}}})::Bool where {A, B}
+    return has_item_type(A) && has_item_type(B)
 end
 
 function has_item_type₉₄₅₁(::Type{Flatten{I}})::Bool where {I}

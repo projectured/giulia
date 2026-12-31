@@ -179,9 +179,15 @@ function is_usual_order₉₆₆₇(lt, by, order::Ordering)::Bool
     return lt isa typeof(isless) && by isa typeof(identity) && order isa ForwardOrdering
 end
 
+# The way of a sort that keeps the places of two items that are equal in the order. Each sort here is one, so the value changes nothing.
+struct MergeSortAlg₂₀₉₂₁
+end
+
+const MergeSort₂₀₉₂₂ = MergeSortAlg()
+
 # Sort an array. Two items that are equal in the order keep their places to each other, as in Julia.
 function sort!₆₈₇₇(items::Vector{T}; lt = isless, by = identity, rev::Union{Nothing,Bool} = nothing,
-                   order::Ordering = Forward) where {T}
+                   order::Ordering = Forward, alg::MergeSortAlg = MergeSort) where {T}
     if is_usual_order(lt, by, order)
         if rev === true
             return sort_part!(items, copy(items), 1, length(items), Reverse)
@@ -283,13 +289,15 @@ end
 
 # The items in their order, in a new array.
 function sort₈₂₉₄(items::A; lt = isless, by = identity, rev::Union{Nothing,Bool} = nothing,
-                  order::Ordering = Forward)::Vector{T} where {T, A<:AbstractVector{T}}
+                  order::Ordering = Forward, alg::MergeSortAlg = MergeSort)::Vector{T} where {T,
+        A<:AbstractVector{T}}
     return sort!(append!(T[], items); lt, by, rev, order)
 end
 
 # The places of the items in the order of a sort.
 function sortperm₈₂₉₅(items::A; lt = isless, by = identity, rev::Union{Nothing,Bool} = nothing,
-                      order::Ordering = Forward)::Vector{Int} where {A<:AbstractVector}
+                      order::Ordering = Forward,
+                      alg::MergeSortAlg = MergeSort)::Vector{Int} where {A<:AbstractVector}
     places = Int[]
     for place in 1:length(items)
         push!(places, place)

@@ -17,6 +17,12 @@ const BODY_FUNCTIONS = """
         return string(first, "/", second)
     end
 
+    function write_keys(io, names...)
+        for name in names
+            print(io, name, "=", get(io, name, "none"), " ")
+        end
+    end
+
     """
 
 const NUMBER_PIECES = ["1", "22", "-3", "+7", "0", "0x1f", "0b11", "9223372036854775807", "9223372036854775808", "300", "1.5", "-0.25", "1e3", "1e999", "true", "false", "inf", "x", "é", "-", " ", ""]
@@ -161,7 +167,63 @@ end
 "A text or a character with an exponent."
 make_repeated_body(random) = write_value_body("$(rand(random, ["\"ab\"", "' '", "'é'", "\"\"", "SubString(\"abcd\", 2, 3)", "open_value(\"ab\")"]))^$(rand(random, ["0", "1", "3", "(ncodeunits(\"\") - 1)", "open_value(2)", "open_value(-1)", "UInt8(2)"]))")
 
-const BODY_MAKERS = [make_parse_body, make_enumerate_body, make_zip_body, make_map_body, make_names_body, make_names_body, make_pattern_body, make_repeated_body]
+const KEYS = ["1", "2", "\"a\"", "\"b\"", ":a", ":b", "nothing", "(1, 2)"]
+const VALUES = ["1", "2.5", "\"x\"", ":d", "nothing", "[1]", "[\"x\"]", "true", "UInt8(3)"]
+
+"A dictionary with entries of the same or of different types. The order of its entries is another one in Julia, so the body sorts their texts."
+function make_dictionary_body(random)
+    keys, values = rand(random, [KEYS[1:2], KEYS[3:4], KEYS[5:6], KEYS]), rand(random, [VALUES[1:1], VALUES[1:2], VALUES[6:7], VALUES])
+    entries = ["$(rand(random, keys)) => $(rand(random, values))" for _ in 1:rand(random, 1:5)]
+    return write_value_body("entries = Dict($(join((rand(random) < 0.8 ? entry : "open_value($entry)::Pair" for entry in entries), ", ")))",
+                            "(length(entries), $(rand(random, ["string(typeof(entries))", "sort([string(entry) for entry in entries])", "string(get(entries, $(rand(random, keys)), 0))"])))")
+end
+
+const TUPLES = ["(1, 2)", "(1, \"a\", 2.5)", "(a = 1, b = 2)", "(a = 1, b = \"x\")", "(1 => 2)"]
+
+"A set with the items of a collection, and `in` with one value."
+function make_set_body(random)
+    items = draw_collection(random, [LISTS; OTHER_COLLECTIONS; TUPLES])
+    rand(random, Bool) && return write_value_body("items = Set($items)", "(length(items), string(typeof(items)), sort(String[string(item) for item in items]))")
+    others = draw_collection(random, setdiff(LISTS[1:17], EMPTY_LISTS))
+    return write_value_body("test = in($items)", rand(random, ["any(test, $others)", "count(test, $others)", "findfirst(test, collect($others))", "Bool[test(item) for item in $others if test(item) || item == 1]", "(test(1), test(\"a\"))",
+                                                              "count(!in($items), $others)", "filter(test, collect($others))"]))
+end
+
+const CONTEXTS = ["nothing", ":a => 1", ":b => \"x\"", "(:a => 1, :b => nothing)", "(:a => 1, :a => 2)", "()", "IOContext(stdout, :a => 3)", "(:c => [1],)"]
+
+"The text of a function with a `context`."
+make_context_body(random) = write_value_body("sprint(write_keys, $(join(rand(random, [":a", ":b", ":c"], rand(random, 1:3)), ", ")); context = $(rand(random, CONTEXTS)))")
+
+const PRODUCT_USES = ["[item for item in items]", "length(items)", "size(items)", "isempty(items)", "first(items)", "last(items)", "count(item -> item[1] isa Int, items)", "join(items, \"-\")", "[string(item) for item in items if item[1] != 1]",
+                      "[(count, item) for (count, item) in enumerate(items)]", "foldl((text, item) -> string(text, item), items; init = \"\")"]
+
+"The choices of one item of each collection. In Julia, an array from a rule over them has a dimension for each collection, but not when the rule has an `if`."
+function make_product_body(random)
+    items, use = [draw_collection(random, LISTS) for _ in 1:rand(random, 0:4)], rand(random, PRODUCT_USES)
+    is_limit = any(in(EMPTY_LISTS), items) && contains(use, r"first|last|\[") || isempty(items) && contains(use, "item[1]")
+    is_limit && return make_product_body(random)
+    use = startswith(use, "[") && !contains(use, " if ") ? "[$(use[2:end-1]) if true]" : use
+    return write_value_body("items = product($(join(items, ", ")))", use)
+end
+
+const PAIRS_USES = ["length(items)", "isempty(items)", "collect(items)", "first(items)", "string(items)", "[string(key, value) for (key, value) in items]", "collect(keys(items))", "values(items)", "items isa AbstractDict", "eltype(items)",
+                    "(get(items, KEY, 0), get(() -> 7, items, KEY))", "(haskey(items, 1), haskey(items, :a), haskey(items, 7))", "any(entry -> entry[1] == 2, items)", "items == Dict(items)", "maximum(string(entry[2]) for entry in items)"]
+
+"The items of a list, of a tuple or of a tuple with names, as the entries of a dictionary."
+function make_pairs_body(random)
+    items, use = draw_collection(random, [LISTS[1:17]; TUPLES[1:4]]), rand(random, PAIRS_USES)
+    # The text of the entries of a list has the type of its places, which is a `LinearIndices` in Julia. A `SubArray` has other type parameters there.
+    is_limit = items in EMPTY_LISTS && contains(use, r"first|maximum") || use == "string(items)" && !contains(items, "(a") || use == "values(items)" && contains(items, "view")
+    is_limit && return make_pairs_body(random)
+    use = replace(use, "KEY" => rand(random, contains(items, "(a") ? [":a", ":c"] : ["1", "9"]))
+    return write_value_body("items = pairs($items)", use)
+end
+
+"A sort that names its way."
+make_sort_body(random) = write_value_body("$(rand(random, ["sort", "sortperm"]))($(rand(random, ["[(1, 2), (0, 2), (5, 1)]", "[(3, 1), (3, 1), (2, 1)]", "Tuple{Int,Int}[]"])); by = $(rand(random, ["last", "first", "identity"])), rev = $(rand(random, Bool)), alg = MergeSort)")
+
+const BODY_MAKERS = [make_parse_body, make_enumerate_body, make_zip_body, make_map_body, make_names_body, make_names_body, make_pattern_body, make_repeated_body, make_dictionary_body, make_set_body, make_context_body,
+                     make_product_body, make_pairs_body, make_sort_body]
 
 """
 Compare the texts that `count` random bodies give in Giulia with those of stock Julia. Return how many bodies there are, and how many of them have another text. They run in an executable: an
@@ -169,8 +231,8 @@ instance stops a call that needs a type which no code of its run names, and the 
 """
 function compare_random_collections(random, count)
     bodies = unique([rand(random, BODY_MAKERS)(random) for _ in 1:count])
-    calls = ["run_$index" => "" for index in eachindex(bodies)]
-    differences = find_differences(BODY_FUNCTIONS * write_runs(bodies), calls; known_text = COLLECTION_LIBRARY, is_direct = true)
+    program, calls = BODY_FUNCTIONS * write_runs(bodies), ["run_$index" => "" for index in eachindex(bodies)]
+    differences = find_differences(compile_program(COLLECTION_LIBRARY * program; is_direct = true), "using Base.Iterators: product\n" * program, calls)
     for ((name, _), expected, result) in first(differences, 3)
         println("$(bodies[parse(Int, chopprefix(name, "run_"))]) gives $(repr(result.text)) in Giulia, and $(repr(expected[2])) in Julia")
     end
