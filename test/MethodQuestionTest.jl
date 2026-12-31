@@ -158,10 +158,16 @@ const METHOD_CALLS = [
     "Tuple{typeof(make), Type{Target}} <: Tuple{typeof(make), Any}", "Tuple{typeof(make), Type{Target}} <: Tuple{typeof(make), Type{Label}}",
     "Tuple{typeof(make), Type{RenderGroup}} <: Tuple{typeof(make), Type{<:Group}}", "Tuple{typeof(make), Type{Target}} <: Tuple{typeof(make), Type{<:Group}}",
     "Tuple{typeof(make), Type{<:Group}} <: Tuple{typeof(make), Type}", "typeof(Tuple{typeof(make), Type{Target}})", "which(make, Tuple{Type{Label}}).sig == (Tuple{typeof(make), Type{T}} where {T})",
-    "which(make, Tuple{Type{Target}}).sig != Tuple{typeof(make), Type{T}} where {T}", "isabstracttype(hide(Tuple{typeof(make), Type{Target}}))", "isconcretetype(hide(Tuple{typeof(make), Type{Target}}))"]
+    "which(make, Tuple{Type{Target}}).sig != Tuple{typeof(make), Type{T}} where {T}", "isabstracttype(hide(Tuple{typeof(make), Type{Target}}))", "isconcretetype(hide(Tuple{typeof(make), Type{Target}}))", "1 isa hide(Tuple{typeof(make), Type{Target}})"]
 
 @testset "each question about the methods of a function has the answer of Julia" begin
     @test find_call_differences(METHOD_PROGRAM, ["string($call)" for call in METHOD_CALLS]; library = QUESTION_LIBRARY) == []
+end
+
+# Julia gives `false` for a type that only the run knows, and `true` for a constant in compiled code.
+@testset "the question whether a tuple has the type of a signature ends the run" begin
+    program = compile_program(QUESTION_LIBRARY * METHOD_PROGRAM * "function run(text::String)\n    return string((make, Target) isa hide(Tuple{typeof(make),Type{Target}}))\nend\n")
+    @test contains(only(run_calls(program, ["run" => ""])).text, "the question whether a tuple is a Tuple{typeof(make)")
 end
 
 @testset "a question about methods that the language refuses" begin
