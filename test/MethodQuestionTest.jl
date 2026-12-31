@@ -150,7 +150,8 @@ const METHOD_CALLS = [
     "Tuple{typeof(make), Type} <: Tuple{typeof(make), Type{Target}}", "Tuple{typeof(make), Type{Target}} <: Tuple{typeof(make), DataType}",
     "Tuple{typeof(make), Type{Target}} <: Tuple{typeof(make), Any}", "Tuple{typeof(make), Type{Target}} <: Tuple{typeof(make), Type{Label}}",
     "Tuple{typeof(make), Type{RenderGroup}} <: Tuple{typeof(make), Type{<:Group}}", "Tuple{typeof(make), Type{Target}} <: Tuple{typeof(make), Type{<:Group}}",
-    "Tuple{typeof(make), Type{<:Group}} <: Tuple{typeof(make), Type}", "typeof(Tuple{typeof(make), Type{Target}})", "(make, Target) isa Tuple{typeof(make), Type{Target}}"]
+    "Tuple{typeof(make), Type{<:Group}} <: Tuple{typeof(make), Type}", "typeof(Tuple{typeof(make), Type{Target}})", "which(make, Tuple{Type{Label}}).sig == (Tuple{typeof(make), Type{T}} where {T})",
+    "which(make, Tuple{Type{Target}}).sig != Tuple{typeof(make), Type{T}} where {T}", "isabstracttype(hide(Tuple{typeof(make), Type{Target}}))", "isconcretetype(hide(Tuple{typeof(make), Type{Target}}))"]
 
 @testset "each question about the methods of a function has the answer of Julia" begin
     @test find_call_differences(METHOD_PROGRAM, ["string($call)" for call in METHOD_CALLS]; library = QUESTION_LIBRARY) == []

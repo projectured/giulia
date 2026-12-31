@@ -435,9 +435,10 @@ function test_checker_takes_an_argument_that_is_a_type()
     return is_each_slot_valid(text)
 end
 
+# A tuple type with a `Type{Box}` is a value, because it is the type of a signature.
 function test_checker_refuses_a_refused_type_in_an_array_and_in_a_tuple()
     return combine_texts([find_wrong_refused_type("Vector{Val{:a}}", "Val{:a}", "f(Vector{Val{:a}})", true),
-                          find_wrong_refused_type("Tuple{Int,Type{Box}}", "Type{Box}", "f(Tuple{Int,Type{Box}})", true),
+                          find_wrong_refused_type("Tuple{Int,Type{Box}}", "Type{Box}", "f(Tuple{Int,Type{Box}})", false),
                           find_wrong_refused_type("NTuple{2,Val{1}}", "Val{1}", "f(Tuple{Val{1},Val{1}})", true)]) == ""
 end
 
@@ -5398,15 +5399,24 @@ function make_two_winners_text()::String
                           "function g(a::Shape, b::Box)\n return 2\nend\n"])
 end
 
+# A question about a struct with the default constructor, about a function value and about a signature has no error.
+function test_checker_takes_a_question_about_the_methods_of_a_value()
+    bodies = ["hasmethod(Box, Tuple{String})", "hasmethod(x, Tuple{Int})", "hasmethod(g, Tuple{Box}, (:size,))", "hasmethod(g, Tuple{x})", "hasmethod(g, Tuple{Type{x}})", "applicable(x, 1, x)", "applicable(g, x)",
+              "applicable(Box, 1)", "Tuple{typeof(g),Type{Box}}", "Tuple{typeof(g),Type{Box}} <: x"]
+    for body in bodies
+        if find_errors_of_slot(combine_texts([make_two_winners_text(), "function f(x)\n return ", body, "\nend"]), "f(Any)") != ""
+            return false
+        end
+    end
+    return true
+end
+
 function test_checker_finds_the_errors_of_hasmethod()
     shapes = make_two_winners_text()
     return find_first_wrong_case([
         make_error_case(combine_texts([shapes, "function f()\n return hasmethod(g, Tuple{Box, Box})\nend"]), "f()", 2,
                         combine_texts(["the question for g(Box, Box) fits g(Box, Shape) and g(Shape, Box), and none of them accepts fewer types; ",
                                        "write a method for g(Box, Box), or make one of them narrower"])),
-        make_error_case(combine_texts([shapes, "function f()\n return hasmethod(Box, Tuple{String})\nend"]), "f()", 2,
-                        combine_texts(["hasmethod of a struct with the default constructor is not in the language, because Julia converts each value for it; ",
-                                       "ask for a function that makes a Box"])),
         make_error_case(combine_texts([shapes, "function f()\n return hasmethod(h, Tuple{Box})\nend"]), "f()", 2, "there is no function or struct h"),
         make_error_case(combine_texts([shapes, "function f(x::Shape)\n return hasmethod(g, Tuple{typeof(x), Union{Nothing,Box}})\nend"]), "f(Shape)", 2,
                         "a hasmethod with typeof of a value of an open type takes no union at another place; ask for each member of Union{Nothing,Box}")]) == ""
