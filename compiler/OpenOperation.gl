@@ -252,6 +252,8 @@ function find_pair_result(names::TextTable, operation::Int, type::Int, other::In
         return choose_type(type == NAME_STRING && is_integer_type(other), NAME_UINT8)
     elseif operation == OPERATION_ROUND_TO
         return choose_type(type == NAME_DATA_TYPE && is_real_type(other), NAME_ANY)
+    elseif operation == OPERATION_REST && other == NAME_DATA_TYPE
+        return choose_type(is_integer_type(type) || type == NAME_CHAR, NAME_ANY)
     elseif operation == OPERATION_ADD || operation == OPERATION_SUBTRACT
         return find_sum_result(names, operation == OPERATION_ADD, type, other)
     elseif !is_real_type(type) || !is_real_type(other)
@@ -334,6 +336,9 @@ function has_language_meaning(names::TextTable, name::Int, types::Vector{Int})
         return is_array_type(names, types[1]) && (count == 2 || is_whole_type(types[3]))
     elseif count == 1
         return find_single_result(names, name, operation, types[1]) != 0
+    elseif operation == OPERATION_REST && types[2] == NAME_DATA_TYPE
+        # The language takes `x % T` only for its own types of whole numbers. For each other type, a method of the program can take the call.
+        return false
     end
     return find_pair_result(names, operation, types[1], types[2]) != 0
 end

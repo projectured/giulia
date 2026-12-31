@@ -838,7 +838,7 @@ typedef struct Machine {
     void *empty_entries_before_questions[2];
     // The questions about a type that only the run knows, such as `supertype(T)`, use the next one. `runtime/TypeQuestion.h` describes it.
     int64_t (*ask_type)(char **table, int64_t question, const char *asked, const char *other);
-    // The next one makes the array of `subtypes(T)` or of `list_argument_types(f, place)`.
+    // The next one makes the array of `subtypes(T)` or of `list_argument_types(f, place)`, or that of `uniontypes(T)` for the slot 0.
     char *(*list_types)(char **table, int64_t slot, const char *asked, int64_t array_type, int64_t element_type);
     // The use of a computed constant reads the first word, a list with an address for each slot, and calls the method of the constant when the address is NULL. The method
     // uses the two others. `start_constant` puts its record in the frame into the list of the computations, and ends the run when the same one waits already. `keep_constant`

@@ -797,6 +797,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_operation!(writer, node, "xor ")
     elseif is_memory_slot(node.name)
         return write_memory_call!(writer, node)
+    elseif gives_low_bits(node)
+        return write_low_bits!(writer, node)
     elseif node.name == NAME_DIV || node.name == NAME_REM
         return write_division!(writer, node)
     elseif node.name == NAME_LENGTH
@@ -1258,6 +1260,21 @@ function write_round!(writer::LlvmWriter, node::Node)
     end
     note_node!(writer, node)
     return write_whole_conversion!(writer, rounded, type, node.type)
+end
+
+# `x % T`: the low bits of a whole number as a number of the type `T`. A wider type gets the bits of the sign of `x`, as in Julia. A character is its code point.
+function write_low_bits!(writer::LlvmWriter, node::Node)
+    from = node.children[1].type
+    value = write_value!(writer, node.children[1])
+    if from == NAME_CHAR
+        note_node!(writer, node)
+        value = write_number_conversion!(writer, value, NAME_CHAR, NAME_UINT32)
+        from = NAME_UINT32
+    end
+    if from == node.type
+        return value
+    end
+    return write_narrow!(writer, node.type, write_wide!(writer, from, value, is_signed(from)))
 end
 
 # The smallest number divided by -1 does not fit, so it ends the run in Julia too. The rest of this division is 0.
