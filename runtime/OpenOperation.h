@@ -1249,11 +1249,18 @@ static bool holds_symbols(char **table, const Operand *operand) {
     return true;
 }
 
-// Whether a value is an array or a list of whole numbers, which gives some characters of a text.
+// Whether a value is an array or a list of whole numbers, which gives some characters of a text. The items of a `Vector{Union{}}` are whole numbers too, because it has none.
 static bool holds_places(char **table, const Operand *operand) {
     if (!is_julia_array(table, operand)) return false;
     int64_t item = find_item_type(table, (const TypeDescription *)table[operand->type]);
-    return item && is_whole_kind(find_julia_part((const TypeDescription *)table[item])->kind);
+    const TypeDescription *description = item ? (const TypeDescription *)table[item] : NULL;
+    return description && (is_whole_kind(find_julia_part(description)->kind) || is_empty_union(description));
+}
+
+// Whether Julia reads characters of a text at the places of a list. For a text of the program, it calls a method of the program for each place, so only an array without a place needs none.
+static bool reads_characters(char **table, const Operand *object, const Operand *index, const int64_t *types) {
+    if (!holds_places(table, index)) return false;
+    return object->kind == VALUE_TEXT || (is_julia_text(table, object, types) && index->kind == VALUE_ARRAY && ((const Array *)index->value)->count == 0);
 }
 
 // The part of a tuple. Julia changes each number into an `Int` for it, and a symbol finds the part of a tuple with names.
@@ -1281,7 +1288,7 @@ static char *compute_read(char **table, bool has_method, const Operand *object, 
     if (object->kind == VALUE_TEXT && is_index_kind(index->kind))
         return box_character(table, types[TYPE_CHAR], read_text_character(table, (const Text *)object->value, read_operand_number(index).whole));
     if (has_method) return NULL;
-    bool is_taken = object->kind == VALUE_DATA_TYPE || is_julia_array(table, object) || (object->kind == VALUE_TEXT && holds_places(table, index)) ||
+    bool is_taken = object->kind == VALUE_DATA_TYPE || is_julia_array(table, object) || reads_characters(table, object, index, types) ||
                       (is_number_kind(index->kind) && is_struct_kind(object->kind) && is_entry_type(table, object->type, object->part, record_type_name)) ||
                       (is_julia_whole(table, index, types) && (is_julia_text(table, object, types) || is_julia_number(table, object, types)));
     if (is_taken) stop_operation(table, OPERATION_READ, object, index);
