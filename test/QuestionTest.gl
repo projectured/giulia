@@ -4166,3 +4166,19 @@ function test_question_exact_code_falls_with_a_type_of_its_name()
     end
     return true
 end
+
+# The lines of numbers
+
+function test_lines_of_numbers()
+    numbers = Int[]
+    expected = String[]
+    for number in [0, 1, 9, 10, 11, 99, 100, 101, 12345, 999999, 1000000, 9223372036854775807]
+        push!(numbers, number)
+        push!(expected, make_number_text(number))
+        push!(expected, "\n")
+        if make_number_lines(numbers) != combine_texts(expected) || make_number_lines([number]) != combine_texts([make_number_text(number), "\n"])
+            return false
+        end
+    end
+    return make_number_lines(Int[]) == ""
+end

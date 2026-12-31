@@ -4,10 +4,13 @@
 mutable struct TextTable
     texts::Vector{String}
     places::Vector{Int}          # the number of the text at the place of its hash, or 0; the length is a power of 2
+    type_places::Vector{Int}     # for the texts that are types with braces: where the parts of a type start in `type_parts`, or 0, at the place of its number
+    type_parts::Vector{Int}      # for each such type: its number, the number of its family, the count of its parts, and their numbers, as `find_type_parts!` finds them
+    type_count::Int
 end
 
 function make_text_table()
-    return TextTable(String[], make_zeros(64))
+    return TextTable(String[], make_zeros(64), make_zeros(64), Int[], 0)
 end
 
 function make_zeros(count::Int)
