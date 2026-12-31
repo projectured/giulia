@@ -82,15 +82,17 @@ end
 
 """
 The bodies with another result in Giulia than in stock Julia. Each one runs in the run process. A body with a value of an open type also runs as an executable compiles it, because its calls have other code there. One program with
-all bodies needs more memory than a test file has, and each program compiles the library again.
+all bodies needs more memory than a test file has, and each program compiles the library again. `size` is how many bodies a program has at most, and `open_size` is the same for the executable.
 """
-function compare_matrix_bodies(bodies)
+function compare_matrix_bodies(bodies; library = MATRIX_LIBRARY, text = MATRIX_TYPES, size = cld(length(bodies), 2), open_size = length(bodies))
     differences = []
     # A program of Julia names `size` with its module to give it a method.
-    compare_part(part, is_direct) = compare_compiled_bodies(MATRIX_LIBRARY, MATRIX_TYPES, part, is_direct, "import Base: size\n", forget_known_parts)
-    for part in Iterators.partition(bodies, cld(length(bodies), 2))
-        append!(differences, compare_part(part, false))
+    compare_part(part, is_direct) = compare_compiled_bodies(library, text, part, is_direct, "import Base: size\n", forget_known_parts)
+    open_bodies = filter(contains(r"\bhide\(|\bAny\b"), bodies)
+    parts = [[(part, false) for part in Iterators.partition(bodies, size)]; [(part, true) for part in Iterators.partition(open_bodies, open_size)]]
+    for (part, is_direct) in parts
+        append!(differences, compare_part(part, is_direct))
         GC.gc()
     end
-    return append!(differences, compare_part(filter(contains(r"\bhide\(|\bAny\b"), bodies), true))
+    return differences
 end

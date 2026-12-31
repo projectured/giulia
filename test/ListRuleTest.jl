@@ -433,7 +433,7 @@ const TYPE_OF_RULE = "only a type can stand before the `[` of a list from a rule
 
 @testset "a list from a rule that the language refuses" begin
     head = "struct Label\n text::String\nend\nfunction open_value(value)::Any\n return value\nend\n"
-    for (value, message) in ("[x + y for x in items, y in items, z in items]" => ARRAY_RULE,
+    for (value, message) in ("[1 for x in items, y in items, z in 1:2]" => ARRAY_RULE,
                              "[x for x in items if x > 0] == [x]" => "there is no variable or constant x",
                              "items[x for x in items]" => "items is a variable here",
                              "Int[\"a\" for x in items]" => "this list needs Int, the value gives String",
