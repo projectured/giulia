@@ -75,8 +75,17 @@ function write_code_name!(writer::CodeWriter, value::Any)
     return
 end
 
+# Whether a value is the name of an operator, which can have a dot before it.
 function is_operator_code(value::Any)
-    return value isa Symbol && is_operator_name(string(value))
+    return value isa Symbol && (is_operator_name(string(value)) || is_dotted_operator(value))
+end
+
+function is_dotted_operator(value::Any)
+    if !(value isa Symbol)
+        return false
+    end
+    text = string(value)
+    return ncodeunits(text) > 1 && get_byte(text, 1) == 46 && is_operator_name(get_text_part(text, 2, ncodeunits(text)))
 end
 
 function write_code_literal!(writer::CodeWriter, value::Any)
@@ -381,6 +390,15 @@ function write_code_tuple!(writer::CodeWriter, code::Code)
             add_code_text!(writer, ";")
         end
     end
+    add_code_text!(writer, ")")
+    return
+end
+
+# `f.(x; size = 2)`
+function write_code_dotted_call!(writer::CodeWriter, code::Code)
+    write_code_value!(writer, code.args[1])
+    add_code_text!(writer, ".(")
+    write_code_arguments!(writer, (code.args[2]::Code).args, 1)
     add_code_text!(writer, ")")
     return
 end
@@ -1133,6 +1151,8 @@ function write_code_form!(writer::CodeWriter, value::Any)
         write_code_call!(writer, code)
     elseif head == "tuple"
         write_code_tuple!(writer, code)
+    elseif head == "." && count == 2 && has_code_head(code.args[2], "tuple")
+        write_code_dotted_call!(writer, code)
     elseif head == "." && count == 2
         write_code_field!(writer, code)
     elseif (head == "ref" || head == "curly") && count > 0

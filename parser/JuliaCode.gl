@@ -52,6 +52,10 @@ function change_julia_code(names::TextTable, value::Any)::Any
         return change_comparison(parts)
     elseif count > 2 && head == "call"
         return change_operation(parts)
+    elseif head == "vcat"
+        return Code(:call, join_values(Any[Symbol("vcat")], parts))
+    elseif head == "typed_vcat"
+        return Code(:call, join_values(Any[Symbol("typed_vcat")], parts))
     elseif count == 2 && head == "macrocall" && parts[1] == Symbol("@async")
         # A task has the value of its last statement too.
         last_part = return_last_value(names, parts[2])
@@ -239,6 +243,11 @@ end
 # `a < f(x) < b` as `a < f(x) && f(x) < b`, in which `f(x)` runs one time. The parts are the values with the signs between them.
 function change_comparison(parts::Vector{Any})::Code
     count = length(parts)
+    for place in 2:2:count
+        if is_dotted_operator(parts[place])
+            refuse_code("a chain of comparisons with dots is not in the language yet; write `(a .< b) .& (b .< c)`")
+        end
+    end
     code = make_comparison(make_use(parts[count - 2], false), parts[count - 1], parts[count])
     for place in (count - 3):-2:2
         first = parts[place - 1]
@@ -278,6 +287,12 @@ function change_letter_sign(sign::Any)::Any
         return Symbol(">=")
     elseif sign == Symbol("≠")
         return Symbol("!=")
+    elseif sign == Symbol(".≤")
+        return Symbol(".<=")
+    elseif sign == Symbol(".≥")
+        return Symbol(".>=")
+    elseif sign == Symbol(".≠")
+        return Symbol(".!=")
     end
     return sign
 end

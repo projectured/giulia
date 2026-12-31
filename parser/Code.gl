@@ -205,6 +205,8 @@ function make_node_code(maker::M, node::Node)::Any where {M<:CodeMaker}
         return Symbol("end")
     elseif kind == NODE_CALL || kind == NODE_LIST_CALL || kind == NODE_VALUE_CALL
         return make_call_code(maker, node)
+    elseif kind == NODE_DOTTED_CALL
+        return make_dotted_code(maker, node)
     elseif kind == NODE_MACRO_CALL
         return make_code("macrocall", add_codes!(Any[make_name_code(maker, node.name)], maker, node.children))
     elseif kind == NODE_FIELD
@@ -438,6 +440,38 @@ function make_call_code(maker::M, node::Node) where {M<:CodeMaker}
         return make_code("call", Any[called, make_code(maker, typed.children[1])])
     end
     return make_code("call", add_argument_codes!(Any[make_path_code(maker, node.name)], maker, node.children, true))
+end
+
+# The code of `f.(x; size = 2)` is a `.` with the function and a tuple of the values, and the code of `a .+ b` is a call of the operator with its dot, as in Julia.
+function make_dotted_code(maker::M, node::Node) where {M<:CodeMaker}
+    call = make_undotted_code(maker, node.children[1])
+    called = call.args[1]
+    if called isa Symbol && (is_operator_name(string(called)) || is_letter_comparison(string(called))) && !is_dotted_function(maker, node)
+        return make_code("call", join_values(Any[Symbol(combine_texts([".", string(called)]))], get_last_values(call.args, 2)))
+    end
+    return make_code(".", Any[called, make_code("tuple", get_last_values(call.args, 2))])
+end
+
+# Whether a text is a sign that only `parse_written_code` keeps. For the other functions, `a ≤ b` is `a <= b`.
+function is_letter_comparison(text::String)
+    return text == "≤" || text == "≥" || text == "≠"
+end
+
+function make_undotted_code(maker::MeaningMaker, call::Node)::Code
+    return make_call_code(maker, call)
+end
+
+# Whether the text of a call with a dot has the operator as a function, as in `(+).(a, b)`. It has the same tree as `a .+ b`.
+function is_dotted_function(maker::MeaningMaker, node::Node)
+    return false
+end
+
+function get_last_values(values::Vector{Any}, first::Int)
+    others = Any[]
+    for index in first:length(values)
+        push!(others, values[index])
+    end
+    return others
 end
 
 # The arguments of a call or of a definition. Those behind the `;` are the parts of a `Code` with the head `:parameters`, which stands before the others.

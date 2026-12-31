@@ -25,7 +25,10 @@ const CODE_TEXTS = ["limit", "12", "1.5f0", "'a'", "'é'", "\"a \$b c\"", "\"\"\
     "x -> let y = x\n y\nend", "local a", "local a, b", "local a::Int", "local a::Int = 1", "local a, b = c", "local (a, b) = c", "local f(x) = x", "quote\n let a = \$b\n  local c = a\n end\nend", "@m let a = 1\n a\nend b",
     "sum(f(x) for x in items)", "(x for x in items if x > 1)", "g(a, (x for x in items); b = 1)", "f(a + b for (a, b) in items)", "(x + y + z for x in a for y in b if y > 1 for z in c)", "[a, x for x in items]",
     ":(sum(\$f(x) for x in \$items))", "@m (x for x in items) b", "f(begin\n y = x\n y\nend for x in items)",
-    "for _ in a\n b\nend", "for _ = a, (x, _) in b\n c\nend", "try\n a()\ncatch _\n b()\nend", "(_, x) -> x", "map(a) do _\n 1\nend", "_ = f(x)", "a, _ = f(x)", "[1 for _ in a]", "sum(1 for _ in a)", "f(x, _, _::Int) = x", "function f(x, _, _...)\n return x\nend"]
+    "for _ in a\n b\nend", "for _ = a, (x, _) in b\n c\nend", "try\n a()\ncatch _\n b()\nend", "(_, x) -> x", "map(a) do _\n 1\nend", "_ = f(x)", "a, _ = f(x)", "[1 for _ in a]", "sum(1 for _ in a)", "f(x, _, _::Int) = x", "function f(x, _, _...)\n return x\nend",
+    "[a; b]", "[a;]", "Int[a; b; c]", "[a...; b]", "[[a; b]; [a, b]]", "[a\n b]", "[f(a) do x\n x\nend; b]", ":([\$a; b])",
+    "f.(a)", "f.(a, 1; size = 2)", "f.()", "a.f.(b)", "(x -> x + 1).(a)", "Box{Int}.(a)", "a .+ b", "a .+ b .+ c", "(a .+ b) .* c + d", ".-a", ".!(a .== b)", "a .<= b", "a .=== b", "a .÷ 2", "2f.(a) .^ 2", "f(g.(a))[1]",
+    "x = f.(a) .+ 1", ":(\$f.(\$a) .+ 1)", "@m f.(a) (a .+ b)", "[a .+ 1; b]"]
 
 make_random_code_text(random) = rand(random, [place -> make_macro_value(place, 3), place -> make_macro_statement(place, 3), place -> make_macro_definition(place, 3)])(MacroPlace(random, true, false, true))
 
@@ -55,7 +58,8 @@ const WRITTEN_TEXTS = ["f(x) = x", "f(x)::Int = x", "function f(x) x end", "begi
     "function f(x)\n requires(x > 0, 1)\n provides(r -> r > x, 2)\nend", "function f(x)\n requires(x > 0)\n provides((r,) -> r > x)\nend", "precompile(f, (Int,))", "precompile(f, ())",
     "precompile(A{Int}, (Vector{A{Int}}, Int))\nf(x) = x", "maintains(A, a -> a.x > 0)", "maintains(A{Int}, (a) -> a.x > 0 && a.y)", "maintains(A, (a,) -> a.x > 0); b",
     "maintains( A #= b =#, # c\n ((a)) -> a.x > 0)", "keeps(f, Algorithm)", "keeps(f, no_outside_effect, Algorithm)", "const Algorithm = restrictions(no_outside_effect, exact_types)",
-    "function f(x)\n declares(ends)\n keeps(Algorithm)\n x\nend"]
+    "function f(x)\n declares(ends)\n keeps(Algorithm)\n x\nend",
+    "vcat(a, b)", "typed_vcat(Int, a, b)", "[a; b;\n c]", "Vector{Int}[a; b]", "[a...; b]", "f.(a, size = 2)", "(+).(a, b)", "a .≤ b", "a .+ b .+ c + d + e", "@inbounds f.(a)", "@inline(a .+ b)", "f.(a) # b\n", "a .+ (b + c + d)"]
 
 "Texts with comments, and with statements that are not in the language."
 const COMMENT_TEXTS = ["# a", "a # b", "# a\nb # c\n# d", "function f(x) # a\n  # b\n  x # c\n  # d\nend # e", "function f(x)\n# a\nend", "function f(x) # a\nend", "if a # b\n c # d\n # e\nelseif d # f\n # g\nelse # h\n i\n # j\nend",
