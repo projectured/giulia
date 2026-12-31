@@ -78,9 +78,10 @@ did not change. What stays for the new field is real work: 5,331 functions get o
 | Check | State |
 | --- | --- |
 | a test that counts the loaded questions, red before | done: `test_marked_questions_stay_in_store` in `test/StoreTest.gl`. The walk from before loaded 72 questions for 20 callers and 27 for 5; now both numbers are equal |
-| the random runs for way A | `queries`, `binder`, `own-edits`, `program-changes`, `repeats`, `store`, `forms`, `work-orders`, `collect`, `small-merges` and `histories`: no difference. `questions`: 15 of 16 rounds without a difference; the seed 1015 went over its limit of 120 s beside other work and runs again alone |
+| the random runs for way A | `queries`, `binder`, `own-edits`, `program-changes`, `repeats`, `store`, `forms`, `work-orders`, `collect`, `small-merges`, `histories` and 15 of 16 rounds of `questions`: no difference |
+| the seed 1015 of `questions` | no difference, with the limit of 900 s for this one run. With 3 processors beside other work it goes over the normal limit of 120 s, also without this plan: 978 G instructions before, 940 G with both ways |
 | way B: a program computes what the server computes | done: `test_program_computes_what_the_server_computes` (a chain of 20 functions: 47 answers before, 11 in the server) and `ProgramEditTest.jl` with a real program (28 before, 14 in the server) |
 | way B: a check of another compiler, such as that of a newer server on the same store, with wrong answers in it | done: `test_program_keeps_no_answer_of_another_compiler` for an edit and `RunCodeStoreTest.jl` for new code. Both find the planted fault "each check counts as one of this compiler" |
-| the random runs for way B | open |
-| a planted fault "one mark is missing" that one of them finds | open |
+| the random runs for both ways | `own-edits`, `program-changes`, `store`, `forms`, `queries`, `binder`, `collect` and `histories`: no difference |
+| a planted fault "one mark is missing", here 1 of 16 marks in the store | `store` finds it in 6 of 8 rounds and `own-edits` in 3 of 4. `queries` and `binder` do not find it |
 | `exact`: no row more than 2 % worse | open, in the join |
