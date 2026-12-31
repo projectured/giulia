@@ -2699,10 +2699,15 @@ end
 function add_invoke_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     call = node.children[1]
     written_types = list_question_types(node)
+    value_types = list_invoked_types(checker.program, call)
     for index in 1:length(written_types)
-        if !is_subtype(checker.program, call.children[index].type, written_types[index])
+        if !is_subtype(checker.program, value_types[index], written_types[index])
             add_throw!(facts, checker, NAME_TYPE_ERROR, node)
-            add_type_test_step!(facts, checker, call.children[index].type, written_types[index], NAME_INVOKE, node)
+            if is_type_of_type(checker.program.names, written_types[index])
+                add_open_step!(facts, STEP_OPEN_USE, NAME_INVOKE, node.number)
+            else
+                add_type_test_step!(facts, checker, call.children[index].type, written_types[index], NAME_INVOKE, node)
+            end
         end
     end
     return add_value_steps!(facts, checker, call)

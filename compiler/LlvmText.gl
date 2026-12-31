@@ -2993,11 +2993,16 @@ function write_invoke!(writer::LlvmWriter, node::Node)
     end
     note_node!(writer, node)
     written_types = list_question_types(node)
+    value_types = list_invoked_types(checker.program, call)
     for index in 1:length(written_types)
         member = node.children[2].children[index]
         if member.kind == NODE_NAME && is_val_in_braces(checker.program.names, member.name)
             write_val_error_test!(writer, INVOKE_WORD, values[index], call.children[index].type, member)
-        elseif !is_subtype(checker.program, call.children[index].type, written_types[index])
+        elseif is_subtype(checker.program, value_types[index], written_types[index])
+            continue
+        elseif member.kind == NODE_NAME && is_type_of_type(checker.program.names, member.name)
+            write_type_value_error_test!(writer, node, INVOKE_WORD, values[index], call.children[index].type, member.name)
+        else
             write_type_error_test!(writer, INVOKE_WORD, values[index], call.children[index].type, written_types[index])
         end
     end
@@ -3032,6 +3037,27 @@ function write_val_error_test!(writer::LlvmWriter, word::String, value::String, 
     end
     is_good = add_value!(writer, ["icmp eq i64 ", key, ", ", write_val_in_braces!(writer, member)])
     write_type_error_branch!(writer, word, is_good, value, found, NAME_VAL)
+end
+
+# The same for the written `Type{Label}` or `Type{<:Item}`: the value must be a type, and then this one, or one below `Item`. The exception names `Type`, because the language has no
+# value for the other two.
+function write_type_value_error_test!(writer::LlvmWriter, node::Node, word::String, value::String, found::Int, written::Int)
+    names = writer.checker.program.names
+    if !is_subtype(writer.checker.program, found, NAME_TYPE_TYPE)
+        write_type_error_test!(writer, word, value, found, NAME_TYPE_TYPE)
+    end
+    address = value
+    if !is_type_of_types(found)
+        address = write_converted!(writer, value, found, NAME_DATA_TYPE)
+    end
+    part = get_type_of_value(names, written)
+    question = TYPE_QUESTION_SAME
+    if is_limit(names, part)
+        question = TYPE_QUESTION_BELOW
+        part = get_limit_type(names, part)
+    end
+    answer = write_type_answer!(writer, node, question, address, write_type_value!(writer, part))
+    write_type_error_branch!(writer, word, add_value!(writer, ["icmp ne i64 ", answer, ", 0"]), value, found, NAME_TYPE_TYPE)
 end
 
 function write_type_error_branch!(writer::LlvmWriter, word::String, is_good::String, value::String, found::Int, shown::Int)

@@ -932,6 +932,8 @@ function write_question!(writer::LlvmWriter, node::Node)::String
             push!(types, write_val_in_braces!(writer, member))
         elseif member.kind == NODE_NAME && is_val_in_braces(program.names, member.name)
             push!(types, get_type_number!(writer, NAME_VAL))
+        elseif member.kind == NODE_NAME && is_type_of_type(program.names, member.name)
+            push!(types, write_type_key!(writer, member, takes_types))
         elseif member.kind == NODE_CALL
             push!(types, get_type_number!(writer, member.children[1].type))
         else
@@ -954,6 +956,20 @@ function write_question!(writer::LlvmWriter, node::Node)::String
     end
     return add_value!(writer, ["call i1 ", use_helper!(writer, helper), "(ptr %table, i64 ", block, ", i64 ", block, ", ptr %question, i64 ",
         make_number_text(length(types)), ")"])
+end
+
+# The key of the written `Type{Label}` in `member`, as that of the value `Label` in a call (`write_value_key!`): the address of its description, or the type `DataType` when no method selects
+# by the type itself.
+function write_type_key!(writer::LlvmWriter, member::Node, takes_types::Bool)
+    program = writer.checker.program
+    type = get_type_of_value(program.names, member.name)
+    if takes_types
+        address = add_value!(writer, ["ptrtoint ptr ", write_type_value!(writer, type), " to i64"])
+        return add_value!(writer, ["or i64 ", address, ", ", make_number_text(TYPE_VALUE_MARK)])
+    elseif names_unknown_type(program.names, type)
+        return write_value_type_number!(writer, write_open_type_value!(writer, member, write_type_value!(writer, type)))
+    end
+    return get_type_number!(writer, get_type_of_type(program, type))
 end
 
 # The type of a value is the address of its description. A value of an open type has the number of its type before it. A tuple of an open type has only the types of its parts, so the

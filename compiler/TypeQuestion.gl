@@ -168,12 +168,12 @@ function needs_type_test(program::Program, side::Node)
     return !is_subtype(program, side.type, NAME_TYPE_TYPE)
 end
 
-# Whether a type is no value of the language, so it can stand only in the text: a type with a limit in its braces, `Type`, or a union with such a member or with a member below another
-# one, also inside of a tuple type. `Pair{Int}` for a `Pair{S,T}` is a value (`gives_first_types`).
+# Whether a type is no value of the language, so it can stand only in the text: a type with a limit in its braces, or a union with such a member or with a member below another one, also
+# inside of a tuple type. `Pair{Int}` for a `Pair{S,T}` is a value (`gives_first_types`), and so are the names `AbstractVector` and `AbstractMatrix`, which have no braces in the text.
 function stands_only_in_text(program::Program, type::Int)
     names = program.names
     for member in get_member_types(names, type)
-        if member == NAME_TYPE_TYPE || has_braces(names, member) && leaves_part_open(program, member) && !gives_first_types(program, member)
+        if has_braces(names, member) && !is_abstract_array_name(member) && leaves_part_open(program, member) && !gives_first_types(program, member)
             return true
         end
     end

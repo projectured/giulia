@@ -1175,8 +1175,16 @@ end
 # The type of the value of an argument or of a keyword with a written type, or 0 when no value of it can exist. A type such as `Type{Label}` selects a method, and the value is
 # a `DataType`. The value of a `Val{:dark}` is a `Val`.
 function find_argument_type!(checker::FunctionChecker, type::Int, argument::Node)
+    if argument.kind == NODE_KEYWORD
+        return find_type!(checker, type, argument)
+    end
+    return find_selecting_type!(checker, checker.tree.name, type, argument)
+end
+
+# The same for the type of an argument of the function `name`, or for a type in the `Tuple{T...}` of a `hasmethod` or an `invoke` of this function.
+function find_selecting_type!(checker::FunctionChecker, name::Int, type::Int, argument::Node)
     names = checker.program.names
-    if argument.kind == NODE_KEYWORD || !has_selecting_member(names, type) || describe_unchecked_argument(names, checker.tree.name, type) != ""
+    if !has_selecting_member(names, type) || describe_unchecked_argument(names, name, type) != ""
         return find_type!(checker, type, argument)
     end
     for member in get_member_types(names, type)
@@ -5838,6 +5846,8 @@ function find_question_type!(checker::FunctionChecker, node::Node)
         types[index] = open_code_type(checker, types[index])
         if is_val_in_braces(program.names, types[index]) && names_unknown_type(program.names, types[index])
             types[index] = NAME_VAL
+        elseif is_type_of_type(program.names, types[index]) && !is_open_type_of_type(program.names, types[index]) && names_unknown_type(program.names, types[index])
+            types[index] = NAME_TYPE_TYPE
         end
     end
     slot = get_slot!(program.names, name, types)
@@ -5904,6 +5914,8 @@ function find_question_types!(checker::FunctionChecker, node::Node)
             type = find_questioned_type!(checker, member.children[1])
         elseif is_val_in_braces(checker.program.names, member.name)
             type = find_val_type!(checker, member)
+        elseif is_type_of_type(checker.program.names, member.name)
+            type = find_selecting_type!(checker, node.children[1].name, member.name, member)
         else
             type = find_type!(checker, member.name, member)
         end
@@ -5912,7 +5924,12 @@ function find_question_types!(checker::FunctionChecker, node::Node)
     return !has_error
 end
 
-# The run process compares one type at each place, so a union has no place beside `typeof(x)` of a value of an open type.
+# Whether a type is `Type{<:Item}`, which stands for more than one type as a value.
+function is_open_type_of_type(names::TextTable, type::Int)
+    return is_type_of_type(names, type) && is_limit(names, get_type_of_value(names, type))
+end
+
+# The run process compares one type at each place, so a union and a `Type{<:Item}` have no place beside `typeof(x)` of a value of an open type.
 function check_no_written_union!(checker::FunctionChecker, node::Node, user::String, advice::String)
     names = checker.program.names
     is_good = true
@@ -5920,6 +5937,10 @@ function check_no_written_union!(checker::FunctionChecker, node::Node, user::Str
         if member.kind == NODE_NAME && is_union_type(names, member.name)
             add_check_error!(checker, member, combine_texts([user, " with typeof of a value of an open type takes no union at another place; ",
                 advice, get_text(names, member.name)]))
+            is_good = false
+        elseif member.kind == NODE_NAME && is_open_type_of_type(names, member.name)
+            add_check_error!(checker, member, combine_texts([user, " with typeof of a value of an open type takes no ", get_text(names, member.name), " at another place, ",
+                "because the run compares one type there; write one type, as in `Type{Label}`"]))
             is_good = false
         end
     end
@@ -5955,6 +5976,7 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
     if is_run && (!check_no_written_union!(checker, node, "an invoke", "write one member of ") || !check_invoked_values!(checker, node, written_types))
         return 0
     end
+    selecting_types = list_invoked_types(program, call)
     # The types of the call when the run process selects the method or finds its type parameters.
     run_types = copy(written_types)
     for index in 1:length(written_types)
@@ -5965,13 +5987,18 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
             has_error = !check_invoked_val!(checker, value, types[index], member.name) || has_error
             # The run selects by the value, which is the written `Val` after its test.
             run_types[index] = NAME_VAL
+        elseif member.kind == NODE_NAME && is_type_of_type(names, member.name) && !is_open_type_of_type(names, member.name) && can_meet(program, selecting_types[index], member.name)
+            # So it does for `Type{Label}`. The value has the open type `Type` when only the run knows the written type.
+            if names_unknown_type(names, member.name)
+                run_types[index] = NAME_TYPE_TYPE
+            end
         elseif member.kind == NODE_CALL && is_open && !(value.kind == NODE_NAME && value.name == member.children[1].name)
             variable = get_text(names, member.children[1].name)
             add_check_error!(checker, value, combine_texts(["the value for `typeof(", variable, ")` of a value of an open type is `", variable, "` itself in an `invoke`"]))
             has_error = true
-        elseif !can_meet(program, types[index], written_types[index])
+        elseif !can_meet(program, selecting_types[index], written_types[index])
             add_check_error!(checker, value, combine_texts(["the `invoke` needs ", get_text(names, written_types[index]), " here, ", describe_value(checker, value),
-                " gives ", get_text(names, types[index])]))
+                " gives ", get_text(names, selecting_types[index])]))
             has_error = true
         elseif member.kind == NODE_NAME && !is_exact_type(program, written_types[index])
             run_types[index] = get_number!(names, combine_texts([WRITTEN_TYPE_START, get_text(names, written_types[index])]))
@@ -5995,7 +6022,7 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
     end
     value_types = list_selecting_types(program, call.name, call.children, value_types)
     for index in 1:length(written_types)
-        if is_val_in_braces(names, written_types[index])
+        if is_selecting_type(names, written_types[index]) && !is_open_type_of_type(names, written_types[index])
             value_types[index] = written_types[index]
         end
     end
@@ -6012,6 +6039,15 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
         return find_invoked_run_type!(checker, node, run_slot)
     end
     return keep_call_type!(call, find_method_result_type!(checker, call, invoked))
+end
+
+# The types of the values of an `invoke` after the check of its call. A type in the text has the type of itself alone, such as `Type{Label}`.
+function list_invoked_types(program::Program, call::Node)
+    types = Int[]
+    for argument in call.children
+        push!(types, get_argument(argument).type)
+    end
+    return list_selecting_types(program, call.name, call.children, types)
 end
 
 # The type of an `invoke` whose method or type parameters the run process finds. `slot` is the slot of its call.
@@ -6039,31 +6075,45 @@ function check_invoked_val!(checker::FunctionChecker, value::Node, type::Int, wr
 end
 
 # The run process selects the method of an `invoke` as that of a call. A value that is a type and a `Val` select there by the value itself, and not by the types `DataType` and `Val` of the
-# `Tuple`, so such an `invoke` has no code yet when a method can tell the two apart.
+# `Tuple`, so such an `invoke` has no code yet when a method can tell the two apart at the place of the value.
 function check_invoked_values!(checker::FunctionChecker, node::Node, types::Vector{Int})
     program = checker.program
     names = program.names
-    has_whole_val = false
-    has_type = has_type_of_types(types) || has_number(types, NAME_TYPE_TYPE)
+    type_places = Int[]
+    val_places = Int[]
     for index in 1:length(types)
-        has_whole_val = has_whole_val || types[index] == NAME_VAL && node.children[2].children[index].kind == NODE_NAME
-        has_type = has_type || is_open_type(program, types[index]) && can_meet(program, types[index], NAME_DATA_TYPE)
+        if types[index] == NAME_VAL
+            if node.children[2].children[index].kind == NODE_NAME
+                push!(val_places, index)
+            end
+        elseif is_type_of_types(types[index]) || types[index] == NAME_TYPE_TYPE || !is_type_of_type(names, types[index]) && is_open_type(program, types[index]) && can_meet(program, types[index], NAME_DATA_TYPE)
+            push!(type_places, index)
+        end
     end
-    if !has_whole_val && !has_type
+    if length(type_places) + length(val_places) == 0
         return true
     end
     for method in find_possible_methods(program, get_slot!(names, node.children[1].name, types))
-        for type in ask_signature(program, get_positional_slot(names, method)).types
-            for member in get_member_types(names, type)
-                if has_type && is_type_of_type(names, member) || has_whole_val && is_val_in_braces(names, member)
-                    add_check_error!(checker, node, combine_texts(["the `invoke` of ", get_text(names, get_shown_method(names, method)), ", for a `Val` without its value or for the type of a type, such as `DataType`,",
-                        NOT_IN_RUN_YET]))
-                    return false
-                end
-            end
+        method_types = ask_signature(program, get_positional_slot(names, method)).types
+        if selects_at_places(names, method_types, type_places, false) || selects_at_places(names, method_types, val_places, true)
+            add_check_error!(checker, node, combine_texts(["the `invoke` of ", get_text(names, get_shown_method(names, method)), ", for a `Val` without its value or for the type of a type, such as `DataType`,",
+                NOT_IN_RUN_YET]))
+            return false
         end
     end
     return true
+end
+
+# Whether the types of a method have a `Type{…}`, or a `Val{…}`, at one of some places.
+function selects_at_places(names::TextTable, types::Vector{Int}, places::Vector{Int}, is_val::Bool)
+    for place in places
+        for member in get_member_types(names, get_value_type(names, types, place))
+            if is_val && is_val_in_braces(names, member) || !is_val && is_type_of_type(names, member)
+                return true
+            end
+        end
+    end
+    return false
 end
 
 # Whether only the run knows the type parameters of a method for values of some types: one has an open type, it is a type that only the run knows and the method has a `Type{T}`, or it is a
