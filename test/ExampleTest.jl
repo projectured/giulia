@@ -1,17 +1,43 @@
-# The scripts of the examples that show a feature: the numbers and the texts that they print, and that they leave nothing in the store. `CloneTest` runs the scripts
-# that start a store and build a program.
+# The examples: what their programs print, the script that builds them, and the scripts that show a feature. No script leaves anything in the store. `CloneTest` runs
+# the script that starts a store.
 
 load_helpers("NewServerUse")
 
 mktempdir() do folder
     store = mkdir(joinpath(folder, "store"))
+    # The files of `mktemp` in the scripts.
     files = mkdir(joinpath(folder, "files"))
+    example = joinpath(dirname(@__DIR__), "example")
     with_new_server(store) do send
         isfile(joinpath(store, "giulia")) || cp(Giulia.build_runtime(joinpath(dirname(@__DIR__), "build", "giulia")), joinpath(store, "giulia"))
-        run_script(name) = read(addenv(`sh $(joinpath(dirname(@__DIR__), "example", name)) $store`, "TMPDIR" => files), String)
+        run_script(name, arguments...) = read(addenv(`sh $(joinpath(example, name)) $store $arguments`, "TMPDIR" => files), String)
+        build_example(name, start...) = run_script("build.sh", joinpath(example, "$name.gl"), joinpath(folder, name), start...)
         # The table is the last part of the output.
         read_table(output) = split(last(split(output, "\n\n")), "\n"; keepempty = false)[2:end]
         list_branches() = [found[1] for found in eachmatch(r"\"branch\": \"([^\"]*)\"", last(send("branches")))]
+
+        @testset "the script builds each example" begin
+            # Four examples have a function `main()`, and none of them changes the branch `main`. A build needs no library of a window.
+            foreach(build_example, ("hello", "zero", "hello-window", "mandelbrot"))
+            # The script prints each command that it runs.
+            commands = [match(r"giulia (\S+)", line)[1] for line in eachline(IOBuffer(build_example("hanoi", "solve_hanoi(Vector{String})"))) if startswith(line, "\$ ")]
+            @test commands == ["branch", "set", "build", "delete-branch"]
+            build_example("cart", "print_sample_total()")
+            @test send("show", "main") == (0, "# program 1\n\n")
+            # A program with an error gives no file, and leaves no branch.
+            write(joinpath(folder, "wrong.gl"), "function main()\n    println(missing_name)\nend\n")
+            branches = send("branches")
+            wrong = `sh $(joinpath(example, "build.sh")) $store $(joinpath(folder, "wrong.gl")) $(joinpath(folder, "wrong"))`
+            @test !success(pipeline(wrong; stdout = devnull, stderr = devnull))
+            @test !ispath(joinpath(folder, "wrong"))
+            @test send("branches") == branches
+        end
+
+        @testset "a build after an edit compiles only what changed, and nothing for a comment or for an older text" begin
+            output = run_script("edit-mandelbrot.sh", joinpath(folder, "edited"))
+            counts = [parse(Int, line[1]) for line in eachmatch(r"compiled +(\d+) of \d+ functions", output)]
+            @test length(counts) == 5 && counts[1] > 10 && counts[2] == 0 && counts[3] in 1:5 && counts[4] == 0 && counts[5] == 1
+        end
 
         @testset "an edit runs only the tests that it reaches" begin
             output = run_script("test-shop.sh")
@@ -40,7 +66,20 @@ mktempdir() do folder
         @test isempty(readdir(files))
         # A script without a store ends with an error, and says how to start one.
         errors = IOBuffer()
-        @test !success(pipeline(`sh $(joinpath(dirname(@__DIR__), "example", "test-shop.sh")) $files`; stderr = errors))
+        @test !success(pipeline(`sh $(joinpath(example, "test-shop.sh")) $files`; stderr = errors))
         @test startswith(String(take!(errors)), "there is no store in $files. To start one: sh ")
     end
+    # The executables need no server.
+    @test read(`$(joinpath(folder, "hello"))`, String) == "Hello, world!\n"
+    @test read(`$(joinpath(folder, "zero"))`, String) == ""
+    @test read(`$(joinpath(folder, "cart"))`, String) == "The cart costs 16.\n"
+    @test read(`$(joinpath(folder, "hanoi")) 3`, String) == """
+        Move disk 1 from A to C
+        Move disk 2 from A to B
+        Move disk 1 from C to B
+        Move disk 3 from A to C
+        Move disk 1 from B to A
+        Move disk 2 from B to C
+        Move disk 1 from A to C
+        """
 end
