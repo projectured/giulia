@@ -153,7 +153,7 @@ proposal is to leave it out until a program needs it.
 - On 2026-12-27 at 11:00 local time: this step, on a branch. The words: "3: yes".
 - On 2026-12-30 at 13:20 local time: the rule M7. The words: "Yes, I agree with way A". Way A is the rule as it is on the branch: a test with `===` and the only value of a type tells the type of the variable. The question showed program 2 below, which `main` accepts and the branch refuses. The words do not cover the land.
 
-**Two rules have no word of the owner yet:** M6, and the result type `Union{}` of E3. The question for the land names both. M6 and M7 also hold for programs without `missing`, so the examples use `Nothing` and an own struct. Each example ran on 2026-12-29 with `main` 04f3f14b3, with the
+**One rule has no word of the owner yet:** the result type `Union{}` of E3. M6 is the same as Julia 1.14, checked on 2026-12-31, so it is no question of its own. The question for the land names both. M6 and M7 also hold for programs without `missing`, so the examples use `Nothing` and an own struct. Each example ran on 2026-12-29 with `main` 04f3f14b3, with the
 branch after its merge, and with stock Julia 1.14.
 
 **M6: a second method takes the call that gives a type parameter no type.**
@@ -173,6 +173,8 @@ end
 | only the first method | the same, and `get_inner(Nothing)` throws an `UndefVarError` | the same error | the same error |
 
 M6 only accepts more. No program that `main` accepts gets an error from it.
+
+With both methods, the result is the same as in Julia 1.14, checked on 2026-12-31. With only the first method, Giulia gives the error at the edit, and Julia throws it in the run.
 
 **M7: `===` with the only value of a type tells the type of the variable.** It is the rule that `=== nothing` has today. It goes in both directions:
 
@@ -250,7 +252,7 @@ end
 - *Not done yet:* the seed, `CloneTest`, `SeedTest`, the exact measures and the second load of the whole editor. They come one time, after the merge with `simple-spellings`.
 
 **The result type `Union{}`.** Julia accepts `function stop_here()::Union{}` for a function that never returns, and the branch refuses it. `main` refuses it too, because it does not have the type. An argument, a keyword or a field with this type is an
-error in Julia too: "Tuple field type cannot be Union{}".
+error in Julia too: "Tuple field type cannot be Union{}". So the result type is the one difference of E3 from Julia 1.14, checked on 2026-12-31. It is an open question for the user: refuse it for now, or accept it as Julia does.
 
 **How ProjecturEd needs the branch** (the runs of the converter up to 2026-12-28, which has replacements for both forms):
 
