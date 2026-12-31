@@ -23,7 +23,7 @@ end
 
 "The compiler as a program with the code of each function."
 function make_compiler_program()
-    program = ask_about(CompilerInJulia.SOURCE)
+    program = ask_about_large(CompilerInJulia.SOURCE)
     update_parts!((index, text) -> PART_CODES[text] = Compiler.get_part_code(index), program)
     return move_program!(program)
 end

@@ -28,8 +28,8 @@ struct CallResult
     waiting::Giulia.WaitingCalls
 end
 
-"The questions of the compiler about a program, with the settings of the compiler. `has_definition` says of each slot of the text whether the program has its definition."
-function ask_about(text::String; has_definition = Returns(true), settings...)
+"A program of the compiler with the definitions of a text and without an answer. `has_definition` says of each slot of the text whether the program has its definition."
+function make_unanswered_program(text::String; has_definition = Returns(true), settings...)
     program = Compiler.make_program()
     names = program.names
     foreach(((name, value),) -> Compiler.set_input!(program, Compiler.ASK_SETTING, Compiler.get_number!(names, replace(string(name), '_' => ' ')), string(value)), collect(settings))
@@ -38,9 +38,21 @@ function ask_about(text::String; has_definition = Returns(true), settings...)
     for (index, definition) in enumerate(reading.definitions)
         has_definition(names.texts[definition.slot]) && Compiler.set_definition!(program, definition.slot, Compiler.get_read_definition_text(reading, index))
     end
+    return program
+end
+
+"The questions of the compiler about a program, with the settings of the compiler."
+function ask_about(text::String; settings...)
+    program = make_unanswered_program(text; settings...)
     Compiler.update_program!(program)
     return program
 end
+
+"""
+The questions of the compiler about a program that is as large as the compiler. The answers are those of `ask_about`. The search for all of them in one call needs 3 GB for the compiler,
+where 0.1 GB are alive, so the function of the build finds them in parts and moves the program between two parts.
+"""
+ask_about_large(text::String) = Giulia.answer_program!(make_unanswered_program(text))
 
 "Free the memory of a program of the compiler. The garbage collector does not see how large it is."
 free_program!(program) = Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(program))

@@ -28,8 +28,7 @@ append!(FILES_ONLY_ON_GITHUB, ADVERSARIAL_FILES)
 const LOCAL_FILES = setdiff(TEST_FILES, FILES_ONLY_ON_GITHUB)
 
 # The files that can use more memory than the others, in MB. These files hold the program of the whole compiler, which grows with the compiler. The calls that find the answers about it
-# leave much more memory than the program holds: 2,580 MB and 86 MB with 5,858 functions. So the files give the program a region of its own (`move_program!`), and their peaks are 2,770 to
-# 2,940 MB.
+# leave much more memory than the program holds: 2,945 MB and 102 MB in one call. So the files find them in parts (`ask_about_large`), and their peaks are 1,790 to 3,160 MB.
 const MEMORY_OF_FILES = Dict("KeptAnswerTest" => 5000, "KeptBoundTest" => 5000, "QuestionTest" => 4500, "SelfCompileTest" => 5000)
 
 issetequal(setdiff(TEST_FILES, ADVERSARIAL_FILES), chopsuffix.(filter(endswith("Test.jl"), readdir(@__DIR__)), ".jl")) || error("the list of the test files is not the one of the folder")
