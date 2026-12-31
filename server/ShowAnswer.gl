@@ -687,6 +687,13 @@ function list_faults(bound::BoundProgram)
     return faults
 end
 
+# Whether the error in code that the compiler made is one of each call of it, as that of `spread draw(Tuple)` when `draw` needs a keyword. A function with such a call has the error itself, and code without a tree has a
+# stop there. No answer names the code then, so its own error never counts. A program with a type as a value can have many of them, and to find out for each one that nothing needs it, `is_needed_slot` would look at
+# the whole program.
+function is_error_of_each_call(program::Program, slot::Int)
+    return is_made_slot(program.names, slot) && is_call_error(find_question_text!(program, ASK_RESULT_TYPE, slot))
+end
+
 # The same definitions, and also the code that the compiler made and that no definition of now needs. This list costs little, because it comes from a list in the store.
 function list_known_faults(bound::BoundProgram)
     program = bound.program
@@ -703,7 +710,7 @@ function list_known_faults(bound::BoundProgram)
                 has_errors = count_errors(bound, slot, is_function) > 0
                 # An error in a method of the language is an error of each call. The errors of another slot that the compiler makes are those of the
                 # definition that it makes the slot from, when they are not its own.
-                if !has_errors || !has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
+                if !has_errors || !has_slot_start(program.names, slot, LANGUAGE_SLOT_START) && !is_error_of_each_call(program, slot)
                     has_own = has_errors && (find_made_definition(program, slot) == 0 || has_own_errors(program, slot) || has_slot_start(program.names, slot, CONSTANT_SLOT_START))
                     push!(faults, Fault(slot, is_function, has_own))
                 end
