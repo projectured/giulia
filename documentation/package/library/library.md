@@ -56,6 +56,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `isidentifier` | a text, a part of a text or a `Symbol`. Julia does not export it, so write `Base.isidentifier` there. |
 | [library/operator.gl](../../../library/library/operator.gl) | `isoperator` | a `Symbol` or a text: whether it is an operator of the parser of Julia. Julia does not export this name and the next one. |
 | | `operator_precedence` | a `Symbol`: 1 to 17 for an operator between two values, from `=` to `.`, and 0 for each other name |
+| [library/version.gl](../../../library/library/version.gl) | `VersionNumber` | [the version of a program or of a package](#the-versions) from one, two or three numbers, from three numbers and the parts of a pre-release and of a build, from a tuple with these values, or from a text |
+| | `==`, `isless`, `<`, `cmp`, `hash`, `print`, `show`, `typemin`, `typemax` | a version, with the fields `major`, `minor`, `patch`, `prerelease` and `build` |
 | [library/number.gl](../../../library/library/number.gl) | `max`, `min` | two values of any types, in the order of `isless`, or three values of the type `Int` or of the type `Float64` |
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64`; `clamp` also a `Float64` between two numbers of the type `Int`, and `mod` also one of each type |
 | | `floor`, `ceil` | `Float64` |
@@ -378,6 +380,24 @@ equal to `σ` and `ς`. The same script writes these tables from the answers of 
 - **The form:** a table is a list of ranges in their order, and each number has five digits. So `find_table_entry` halves the table until one entry is left, and it reads the text in its place. ASCII needs no table.
 - **The test** compares each number up to 2,097,151 with Julia. The last code point of Unicode is 1,114,111, and Julia answers for the numbers above it too. When a new version of Julia knows more characters, the
   test fails, and the script writes the tables again.
+
+## The versions
+
+`VersionNumber` is the type of Julia for a version such as `1.7.0`:
+
+```julia
+function is_new(version::VersionNumber)::Bool
+    return version >= VersionNumber(1, 7)
+end
+function get_first_version()::VersionNumber
+    return min(VersionNumber("1.7.0-rc1"), VersionNumber("1.7.0+win64"))
+end
+```
+
+- **The three numbers have the type `UInt32`.** `prerelease` and `build` are tuples: a part with only digits is a `UInt64`, and each other part is a `String`. `VersionNumber("1.7.0-rc.1").prerelease` is `("rc", 0x0000000000000001)`.
+- **A version with a pre-release comes before the version itself,** and a version with a build comes behind it. `1.7.0-` comes before each other version 1.7.0, and `1.7.0+` comes behind each one.
+- **Not in the language yet:** the text `v"1.7"`, so write `VersionNumber(1, 7)`, and `parse(VersionNumber, text)`, so write `VersionNumber(text)`.
+- **One text has another exception than in Julia:** a version with the digits of another script, such as `1.١`. Both languages throw an `ArgumentError`, but only that of Julia names the digit.
 
 ## The angles
 

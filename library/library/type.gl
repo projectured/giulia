@@ -1,6 +1,6 @@
 # The functions that take a type, such as `typemax(Int)` and `eltype(Vector{Int})`. A call with a type that only the run knows finds the method too.
 
-# The largest and the smallest number of a type.
+# The largest and the smallest value of a type. The largest `Char` has each bit set, as in Julia. It is no character, so a reader can use it as the mark of an end.
 function typemax₇₁₉₀(::Type{Int})::Int
     return 9223372036854775807
 end
@@ -9,8 +9,44 @@ function typemax₇₁₉₀(::Type{Int32})::Int32
     return Int32(2147483647)
 end
 
+function typemax₇₁₉₀(::Type{Int16})::Int16
+    return Int16(32767)
+end
+
+function typemax₇₁₉₀(::Type{Int8})::Int8
+    return Int8(127)
+end
+
+function typemax₇₁₉₀(::Type{UInt64})::UInt64
+    return 0xffffffffffffffff
+end
+
+function typemax₇₁₉₀(::Type{UInt32})::UInt32
+    return 0xffffffff
+end
+
+function typemax₇₁₉₀(::Type{UInt16})::UInt16
+    return 0xffff
+end
+
+function typemax₇₁₉₀(::Type{UInt8})::UInt8
+    return 0xff
+end
+
+function typemax₇₁₉₀(::Type{Bool})::Bool
+    return true
+end
+
 function typemax₇₁₉₀(::Type{Float64})::Float64
     return Inf
+end
+
+function typemax₇₁₉₀(::Type{Float32})::Float32
+    return Inf32
+end
+
+function typemax₇₁₉₀(::Type{Char})::Char
+    return reinterpret(Char, 0xffffffff)
 end
 
 function typemin₇₁₉₁(::Type{Int})::Int
@@ -21,8 +57,49 @@ function typemin₇₁₉₁(::Type{Int32})::Int32
     return Int32(-2147483648)
 end
 
+function typemin₇₁₉₁(::Type{Int16})::Int16
+    return Int16(-32768)
+end
+
+function typemin₇₁₉₁(::Type{Int8})::Int8
+    return Int8(-128)
+end
+
+function typemin₇₁₉₁(::Type{UInt64})::UInt64
+    return UInt64(0)
+end
+
+function typemin₇₁₉₁(::Type{UInt32})::UInt32
+    return 0x00000000
+end
+
+function typemin₇₁₉₁(::Type{UInt16})::UInt16
+    return 0x0000
+end
+
+function typemin₇₁₉₁(::Type{UInt8})::UInt8
+    return 0x00
+end
+
+function typemin₇₁₉₁(::Type{Bool})::Bool
+    return false
+end
+
 function typemin₇₁₉₁(::Type{Float64})::Float64
     return -Inf
+end
+
+function typemin₇₁₉₁(::Type{Float32})::Float32
+    return -Inf32
+end
+
+function typemin₇₁₉₁(::Type{Char})::Char
+    return Char(0)
+end
+
+# The bits of a value as a value of another type with the same size. Julia has this name in `Base` and does not export it.
+function bitcast₂₀₉₃₈(::Type{T}, value::S)::T where {T, S}
+    return reinterpret(T, value)
 end
 
 # The number 0 of a type of numbers.

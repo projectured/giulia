@@ -41,7 +41,7 @@ end
 # - `(x; size = 2) -> x` has its keyword in this tuple, as `(x, y; size = 2) -> x`.
 # - `f(x) = x` and `function f(x) return x end` have the head `:function`.
 # - An `elseif` is an `if` in the other block, and an empty other block is not there.
-# - `a + b + c` is `(a + b) + c`.
+# - `a + b + c` is `(a + b) + c`, and `(<:)(a, b)` is `a <: b`.
 # - `a; b` in one line has the code of two lines.
 # - The names of a tuple and `f(; size)` have the form `(; size = size)`.
 function parse_code(text::String)::Any

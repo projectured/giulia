@@ -46,6 +46,8 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     "make(3, 4)", "make(count, 4).y", "T(3.0) + 1", "point isa make", "say(name)", "[make(x, x) for x in 1:2]", "begin\n    make = 3\n    make + 1\nend",
     # A type that only a value holds, so the file does not have the list of its constructors.
     "typeof(Any[point][1])(3, 4)", "typeof(mixed[1])(2.0)", "typeof(Any[deep.value][1])(Point{Float64}(1.0, 2.0)).value.x", "begin\n    kind = Any[Hidden][1]\n    kind{Int}(3).value\nend",
+    # The test of two types as a value and in a closure.
+    "apply_all(x -> x <: Integer, Any[Int, String])", "begin\n    test = (<:)\n    (test(Int, Integer), test(String, Integer))\nend",
     # A value of a `primitive type`, also of one that no finished code names.
     "shade", "reinterpret(UInt16, shade) + 0x0001", "reinterpret(Shade, 0x0007)", "reinterpret(Shade, 0x0005) === shade", "(shade == make_shade(5), shade == make_shade(6))", "[shade, make_shade(2)]", "hide(shade).value === shade", "typeof(shade)",
     "shade isa Shade", "hash(shade) == hash(make_shade(5))", "Any[shade, 0x0005]", "reinterpret(Stamp{Int}, 7)", "reinterpret(Float64, reinterpret(Stamp{Shade}, 1.5))", "typeof(reinterpret(Stamp{Point{Int}}, 7))",
