@@ -396,7 +396,7 @@ Both joins are finished, and nothing of them is on `main`. The land of each one 
 | Complete run at GitHub, with 69 comparisons | 53032249412, all 39 jobs green | 53045885464, all 39 jobs green |
 | `main` in it | ea2179d93 | ea2179d93 |
 
-The runs tested a merge with `main`, and its content is equal to the content of the commit in the table. The commit of this section changes only this plan.
+The runs tested a merge with `main`, and its content is equal to the content of the commit in the table. The later commits of the fourth join change only this plan and three rows of `measure/record.tsv`.
 
 **The rows of the exact measures that are more than 5 % worse than on `main`.** The words of the owner on 2026-12-31 are "I accept 5% changes", so these 26 rows need an answer of their own. In the third join, 22 of them are above 5 %. The third join was measured on 2e6213676 and the fourth on 8a637ea76. The commits after 8a637ea76 change only tests, a helper of the tests and this plan.
 
@@ -417,5 +417,6 @@ The runs tested a merge with `main`, and its content is equal to the content of 
 **What is left for the lands:**
 
 1. The third join: when `memory-joined` is on `main`, merge `main` once and keep the seed of the join, if the merge changes no source of the compiler, the server or the parser. If it changes one, the join needs a new seed. Then write the records.
-2. The fourth join: merge the new `main`, which then has the last four commits of the third join (606ca3670, b61c64c8b, 2a1c75b90 and 2e6213676). Two of them have a seed; the seed of the fourth join stays under the same condition. Then write the records.
-3. The records of both joins come only at the land, with `--owner` and one reason for each group of rows.
+2. The fourth join: it has the whole third join since the merge of 2e6213676, so the land of the third join gives no conflict in the seed. The merge keeps the seed of bd46b0ca9, because no source of the seed changed. It took three records of the third join.
+   When `main` has more than the third join, merge `main` once, under the same condition for the seed. Then write the records.
+3. The records of both joins come only at the land, with `--owner` and one reason for each group of rows. The rows of the table above need the word of the owner first, so the fourth join has the records of the third join until then.
