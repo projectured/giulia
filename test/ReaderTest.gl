@@ -1311,6 +1311,7 @@ function test_reader_takes_a_list_with_two_loops()
         are_refused([make_refused_return("[x for x in a, y in b, z in a]", "makes an array with three dimensions"), make_refused_return("[x for x in a for y in b, z in a]", "can stand only behind the first `for`"),
                      make_refused_return("sum(x for x in a, y in b)", "a `,` between two loops needs a list in brackets"), make_refused_return("[x for x in a, y in x]", "the values behind a `,` come before the first element"),
                      make_refused_return("[x for x in a, x in b]", "two loops with a `,` between them have the same variable")])
+end
 
 # A joined list is no place for a value, as in Julia. A local function can have the name of the function that joins.
 function test_reader_gives_no_value_to_a_joined_list()
