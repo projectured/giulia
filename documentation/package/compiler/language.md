@@ -3717,7 +3717,7 @@ Each of them has a plan:
   `OutOfMemoryError`.
 - `hasmethod` ends the run for two methods without a winner where Julia can have one. For other pairs, it gives `false` as in Julia. With written types, the compiler refuses each question
   that two methods fit without a winner.
-- A `which` of a type, such as `which(Label, Tuple{Int})`, and of a function in a variable is refused. The run ends when the method has a type parameter at two places, as `same(first::T, second::T) where {T}`, has a `Val{:dark}`, or is one of the language itself.
+- A `which` of a type, such as `which(Label, Tuple{Int})`, and of a function in a variable is refused. The run ends when the method has a type parameter at two places, as `same(first::T, second::T) where {T}`, or in a part that repeats, as `join_all(items::T...) where {T}`. It also ends when the method has a `Val{:dark}`, or is one of the language itself, but for the `show` of a struct.
 - A `hasmethod` or an `invoke` with `typeof` of a value of an open type takes no union and no `Type{<:Item}` at another place.
 - An `invoke` with `Type{Label}` in its `Tuple{…}` throws a `TypeError` for another value, and the exception names `Type` without the braces.
 - `invoke` of a struct with the default constructor is refused.

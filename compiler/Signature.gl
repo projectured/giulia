@@ -2,7 +2,7 @@
 #
 # The check changes `which(f, Tuple{T...})` into `Base.which(%signature(Any[T...]), nothing)`. The library has this method, which puts the signature into a `Method`. The run process selects the
 # method as for a `hasmethod` and reads its signature from the block `signature f(Any)`: the slot `has f(Any)` or a 0, the signature of the method that the language has for each struct or a 0,
-# whether the language has other methods, the type `Nothing` for a call that no method takes, and for each method of `has f(Any)` the type of its signature or a 0.
+# whether the language has other methods, the type `Nothing` for a call that no method takes, and for each method of `has f(Any)` the type of its signature, a -1 for a method of the language, or a 0.
 #
 # The type of a signature is a tuple type, such as `Tuple{typeof(apply),Any,Group}`. A method with `::Type{Label}` has `Tuple{typeof(make),Type{Label}}`, which is a type of its own: a value
 # `(make, Label)` has the type `Tuple{typeof(make),DataType}`. So such a type stands only as a value, and its description has no places of fields.
@@ -47,8 +47,8 @@ function find_signature_type!(checker::FunctionChecker, node::Node)
     return NAME_DATA_TYPE
 end
 
-# The type of the signature of a method, or 0 when the language does not have it yet: one that names a type parameter at two places, such as `same(first::T, second::T) where {T}`, a method of the
-# language itself, or one with a `Val{:dark}`.
+# The type of the signature of a method, or 0 when the language does not have it yet: one that names a type parameter at two places, such as `same(first::T, second::T) where {T}` and
+# `join_all(items::Vector{T}...) where {T}`, a method of the language itself, or one with a `Val{:dark}`.
 function make_signature_type(program::Program, method::Int)
     names = program.names
     written = get_general_slot(names, method)
@@ -62,6 +62,9 @@ function make_signature_type(program::Program, method::Int)
         count = 0
         for type in signature.types
             count = count + count_type_uses(names, type, parameter.name)
+            if is_repeated_part(names, type)
+                count = count + count_type_uses(names, type, parameter.name)
+            end
         end
         for other in signature.parameters
             count = count + 2 * count_type_uses(names, other.children[1].name, parameter.name)
@@ -74,7 +77,9 @@ function make_signature_type(program::Program, method::Int)
     for type in signature.types
         opened = open_parameter_type(names, type, signature.parameters)
         inner = opened
-        if is_type_of_type(names, opened) && get_type_of_value(names, opened) == make_limit(names, NAME_ANY)
+        if is_repeated_part(names, opened)
+            inner = get_type_arguments(names, opened)[1]
+        elseif is_type_of_type(names, opened) && get_type_of_value(names, opened) == make_limit(names, NAME_ANY)
             opened = NAME_TYPE_TYPE
             inner = opened
         elseif is_type_of_type(names, opened)
@@ -170,7 +175,9 @@ function compute_signature_block(program::Program, slot::Int)
     push!(words, add_type_word!(checker, NAME_NOTHING_TYPE))
     for method in find_possible_methods(program, call)
         type = make_signature_type(program, method)
-        if type == 0
+        if has_slot_start(names, method, LANGUAGE_SLOT_START)
+            push!(words, "-1")
+        elseif type == 0
             push!(words, "0")
         else
             push!(words, add_type_word!(checker, type))
