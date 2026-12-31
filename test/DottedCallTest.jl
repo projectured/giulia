@@ -4,7 +4,7 @@
 using Random: MersenneTwister
 load_helpers("CallComparison", "Example", "InstanceUse", "LanguageRun", "LanguageText", "GeneratorUse")
 
-const DOTTED_LIBRARY = string(GENERATOR_LIBRARY, "\n", join(map(read_library_group, ["flags.gl", "substring.gl", "search.gl", "power.gl", "matrix.gl", "floatrange.gl", "trigonometry.gl", "dotted.gl"]), "\n"), "\n")
+const DOTTED_LIBRARY = string(GENERATOR_LIBRARY, "\n", join(map(read_library_group, ["flags.gl", "substring.gl", "search.gl", "matrix.gl", "dotted.gl"]), "\n"), "\n")
 
 const DOTTED_PROGRAM = TEXT_FUNCTIONS * """
     @noinline function hide(value)::Any
@@ -17,8 +17,8 @@ const DOTTED_PROGRAM = TEXT_FUNCTIONS * """
         end
         return grid
     end
-    twice(value) = 2 * value
-    half(value) = value > 2 ? value / 2 : value
+    twice(value::V) where {V} = 2 * value
+    half(value::V) where {V} = value > 2 ? value / 2 : value
     function describe(items)
         texts = [string(typeof(items), " ", length(items))]
         for item in items
@@ -40,12 +40,13 @@ const DOTTED_VALUES = ["[1, 2, 3]", "[2.5, 1.0, -3.0]", "Int[]", "[7]", "Any[1, 
                        "Float32[1, 2, 3]", "UInt8[1, 2, 3]", "[1, 2]"]
 
 "The text of a random call with a dot. `parts` gets the values, which the text names."
-function draw_dotted_call(random, depth, parts)
+function draw_dotted_call(random, depth, parts; is_open = false)
     if depth == 0 || rand(random) < 0.25
-        push!(parts, rand(random, DOTTED_VALUES))
+        # Of an empty list with an open type, no element says which type the elements of the result have.
+        push!(parts, rand(random, is_open ? filter(!=("Int[]"), DOTTED_VALUES) : DOTTED_VALUES))
         return "part$(length(parts))"
     end
-    draw() = draw_dotted_call(random, depth - 1, parts)
+    draw() = draw_dotted_call(random, depth - 1, parts; is_open)
     form = rand(random, 1:9)
     form == 1 && return "twice.($(draw()))"
     form == 2 && return "half.($(draw()))"
@@ -66,7 +67,7 @@ write_for_julia(program) = replace(program, r"^broadcastable\("m => "Base.broadc
 function find_dotted_differences(random; is_open)
     calls = map(1:DOTTED_CALL_COUNT) do index
         parts = String[]
-        text = draw_dotted_call(random, 1 + index % 3, parts)
+        text = draw_dotted_call(random, 1 + index % 3, parts; is_open)
         return isempty(parts) ? ("twice.(3)", parts) : (startswith(text, "part") ? "twice.($text)" : text, parts)
     end
     functions = map(enumerate(calls)) do (index, (text, parts))
