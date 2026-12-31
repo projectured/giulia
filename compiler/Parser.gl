@@ -2044,7 +2044,8 @@ function open_where_type!(names::TextTable, type::Node, parameters::Vector{Node}
             return false
         end
         for other in parameters
-            if count_name_places(other.children[1], parameter.name) > 0
+            # A wrong type parameter has no limit.
+            if other.kind != NODE_TYPED_NAME || count_name_places(other.children[1], parameter.name) > 0
                 return false
             end
         end

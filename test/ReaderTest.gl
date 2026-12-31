@@ -1475,6 +1475,18 @@ function test_reader_refuses_a_bad_form_of_type_parameters()
         RefusedText("const Boxes = Int where {T}", 1, "the `where` of a type takes only")])
 end
 
+# A wrong type parameter is an error at each place of the list, also behind a good one.
+function test_reader_refuses_a_wrong_type_parameter_behind_a_type()
+    texts = RefusedText[]
+    for list in ["{T, 1}", "{1, T}", "{T, f(x)}", "{T, S; U}", "{T, x...}", "{T, S = 1}", "{T} where {1}", "{1} where {T}", "{T, T}", "{}"]
+        for start in ["const Boxes = Vector{T} where ", "const Boxes = Pair{T,S} where ", "const Boxes = Vector{} where "]
+            push!(texts, RefusedText(combine_texts([start, list]), 1, "the `where` of a type takes only"))
+        end
+        push!(texts, RefusedText(combine_texts(["area(box::Vector{T} where ", list, ") = 1"]), 1, "the `where` of a type takes only"))
+    end
+    return are_refused(texts)
+end
+
 # A type with a `where` gets the limits of its type parameters into its braces.
 function test_reader_opens_the_type_parameters_of_a_type()
     return find_wrong_form([
