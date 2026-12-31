@@ -25,6 +25,9 @@ same functions with the same answers ask the same questions, so the comparison a
 another compiler can name a question that this compiler does not ask. Such a question can wait for the question of the record, and the questions
 then see a circle that the program does not have.
 
+The record that a question has now comes from the check of the program, and a check names its compiler. When this compiler made the check, the comparison does not look at the versions
+(`is_from_this_compiler`), because each record in such a check is of this compiler. The comparison of any other record looks at them.
+
 ## The kinds of questions
 
 The graph shows the main reads. The table says what each answer is.
@@ -210,7 +213,11 @@ steps for each layer:
 At the end it answers `ASK_LAYOUT`, or `ASK_FUNCTION` and `ASK_CODE`, for each slot that changed.
 
 A mark goes much further than a changed answer. Each method reads the cycles, and most edits change the body of a method and not the cycles. So
-without the layers, each edit marks a question of each method of the program, and a program in the store reads all of them.
+without the layers, each edit marks a question of each method of the program, and the walk reads the state of each one from the store.
+
+**A marked question that is only in the store stays there.** An edit of `getindex` for one type can reach 145,000 questions of a large program, and nearly all of them keep their answer. So `mark_readers!`
+walks over the numbers of the store, and keeps the number of each question that it reaches (`ProgramStore.marks`). `load_question!` gives the mark to the question when a computation asks for it. An answer
+from a circle has no record to compare, so its question comes into the memory at once. The marks of a layer go away at its end.
 
 The state of a question is `STATE_NEW`, `STATE_MARKED` or `STATE_VALID`. It is one byte in one list of the program, `states`. So the marks of
 an edit in a copy of a process write few pages of memory
@@ -226,7 +233,7 @@ visits only the slots of these questions
 ## A program with a store and without one
 
 A program has a `ProgramStore` behind its questions and its things. The compiler calls a small set of functions for it, such as `load_question!`,
-`load_reads!`, `load_readers!` and `load_records!`. Two sets of files define them:
+`load_reads!`, `load_readers!`, `mark_readers!` and `load_records!`. Two sets of files define them:
 
 | Files | Where the program is | Who uses them |
 | --- | --- | --- |

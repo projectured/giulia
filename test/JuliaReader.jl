@@ -136,6 +136,7 @@ const LETTER_SIGNS = Dict(:≤ => :<=, :≥ => :>=, :≠ => :!=)
 
 "The comparisons of a chain such as `a < b < c`, as `a < b && b < c`. The values get their numbers in the order of the compiler."
 function write_long_chain(args)
+    check(!any(operator -> startswith(string(operator), "."), args[2:2:end]))
     compare(operator, left, right) = haskey(LETTER_SIGNS, operator) ? Expr(:call, LETTER_SIGNS[operator], left, right) : operator in (:<:, :>:) ? Expr(operator, left, right) : Expr(:call, operator, left, right)
     left, middle = write_long_form(args[1]), write_long_form(args[3])
     comparisons = []
@@ -176,8 +177,29 @@ function count_breaks(node, count)
     return Expr(node.head, map(part -> count_breaks(part, count), node.args)...)
 end
 
+"The call without the dot of `f.(x)`, `a .+ b` or `.-a`, or `nothing` for another form."
+function find_dotted_call(expression)
+    (; head, args) = expression
+    sign = string(head)
+    if startswith(sign, ".") && endswith(sign, "=") && length(args) == 2 && !(head in (:.==, :.!=, :.<=, :.>=))
+        # `a .+= b` has the tree of `a .= a .+ b`.
+        head === :.= && return Expr(:call, :(=), args...)
+        first_place, second_place = keep_place(args[1])
+        return Expr(:call, :(=), first_place, Expr(:call, Symbol(sign[1:prevind(sign, end)]), second_place, args[2]))
+    end
+    head === :. && length(args) == 2 && Meta.isexpr(args[2], :tuple) && return Expr(:call, args[1], args[2].args...)
+    head === :call && args[1] isa Symbol || return nothing
+    sign = string(args[1])
+    startswith(sign, ".") && sign != "." && !startswith(sign, "..") || return nothing
+    called = Symbol(sign[2:end])
+    # `<:(a, b)` and `&(a)` have heads of their own in the tree of Julia.
+    return called === :<: || called === :& && length(args) == 2 ? Expr(called, args[2:end]...) : Expr(:call, called, args[2:end]...)
+end
+
 function write_long_form(expression::Expr)
     (; head, args) = expression
+    dotted_call = find_dotted_call(expression)
+    dotted_call === nothing || return Expr(:dotted, write_long_form(dotted_call))
     if head === :macrocall && is_marked_value(expression)
         check(!Meta.isexpr(args[3], (:const, :abstract, :primitive, :struct)) && !(args[3] isa Symbol) && !Meta.isexpr(args[3], VALUE_HEAD) && !is_marked_value(args[3]) && !is_async(args[3]))
         return write_long_form(args[3])
@@ -204,10 +226,7 @@ function write_long_form(expression::Expr)
     place, value = changed.args
     check(!Meta.isexpr(place, VALUE_HEAD))
     place isa Symbol || Meta.isexpr(place, (:ref, :.)) || return changed
-    # An index with an `end` reads its list one time, also when the list is a variable.
-    is_list_kept = Meta.isexpr(place, :ref) && place.args[1] isa Symbol && any(has_end_inside, place.args[2:end])
-    first_place = place isa Symbol ? place : Expr(place.head, is_list_kept ? make_kept_value(place.args[1]) : keep_value(place.args[1]), map(keep_value, place.args[2:end])...)
-    second_place = place isa Symbol ? place : Expr(place.head, map(get_kept_value, first_place.args)...)
+    first_place, second_place = keep_place(place)
     # The object of a field runs before the value, and that of an element after it.
     new_place, old_value = Meta.isexpr(place, :.) ? (first_place, second_place) : (second_place, first_place)
     return Expr(:(=), new_place, Expr(:call, UPDATES[head], old_value, value))
@@ -268,12 +287,16 @@ end
 function map_rule(change, rule)
     loops = []
     while Meta.isexpr(rule, :flatten)
-        rule, loop = only(rule.args).args
-        push!(loops, [loop])
+        rule, places... = only(rule.args).args
+        push!(loops, places)
     end
     push!(loops, rule.args[2:end])
     element = change(rule.args[1])
-    change_loop(loop) = Meta.isexpr(loop, :filter) ? Expr(:filter, reverse(map(change, reverse(loop.args)))...) : change(loop)
+    function change_loop(loop)
+        Meta.isexpr(loop, :filter) || return change(loop)
+        places = map(change, loop.args[2:end])
+        return Expr(:filter, change(loop.args[1]), places...)
+    end
     loops = map(places -> map(change_loop, places), loops)
     return foldr((places, inner) -> Expr(:flatten, Expr(:generator, inner, places...)), loops[1:end-1]; init = Expr(:generator, element, loops[end]...))
 end
@@ -291,6 +314,19 @@ function write_long_quote(quoted)
     code = write_long_form(code)
     KEPT_COUNT[] = count
     return Expr(:quote, give_values(code))
+end
+
+"The first and the second use of the place of an update such as `x[f(1)] += 1` and `x[f(1)] .+= 1`. Each of its parts runs one time."
+function keep_place(place)
+    place isa Symbol && return (place, place)
+    if !Meta.isexpr(place, (:ref, :.))
+        first_place = make_kept_value(place)
+        return (first_place, get_kept_value(first_place))
+    end
+    # An index with an `end` reads its list one time, also when the list is a variable.
+    is_list_kept = place.head === :ref && place.args[1] isa Symbol && any(has_end_inside, place.args[2:end])
+    first_place = Expr(place.head, is_list_kept ? make_kept_value(place.args[1]) : keep_value(place.args[1]), map(keep_value, place.args[2:end])...)
+    return (first_place, Expr(place.head, map(get_kept_value, first_place.args)...))
 end
 
 "The first use of a value that runs one time: a name, a type or a literal, or `Expr(:kept, name, value)`."
@@ -357,8 +393,41 @@ has_count(expression, name) = expression isa Expr && (Meta.isexpr(expression, :c
 remove_count(expression, name) = !(expression isa Expr) ? expression : Meta.isexpr(expression, :curly, 3) && expression.args[1:2] == [:NTuple, name] ?
                                  Expr(:curly, :Tuple, Expr(:curly, :Vararg, expression.args[3])) : Expr(expression.head, map(part -> remove_count(part, name), expression.args)...)
 
+"The call in the head of a method, without its `where` and its result type."
+get_head_call(head) = (signature = first(split_where(head)); Meta.isexpr(signature, :(::), 2) ? signature.args[1] : signature)
+
+is_repeated_argument(part, count) = Meta.isexpr(part, :(::)) && Meta.isexpr(part.args[end], :curly, count + 2) && part.args[end].args[1] === :Vararg
+names_in_braces(expression, name) = expression isa Expr && (expression.head === :curly && name in expression.args || any(part -> names_in_braces(part, name), expression.args))
+
 """
-The two parts of a method and its type parameters, without each one that only says how many parts a tuple has: `f(x::NTuple{N,Int}) where {N}` is `f(x::Tuple{Vararg{Int}})`.
+The two parts of a method with the argument `x::Int...` in the place of `x::Vararg{Int,N}`, or `nothing`. A body with the value `N` starts with `N = length(x)` behind its conditions.
+"""
+function write_counted_argument(args, name)
+    Meta.isexpr(get_head_call(args[1]), :call) || return nothing
+    head, body = deepcopy(args[1]), deepcopy(args[2])
+    call = get_head_call(head)
+    place = findfirst(part -> is_repeated_argument(part, 1) && part.args[end].args[3] === name, call.args)
+    (place === nothing || count_name(head, name) != 2 || names_in_braces(body, name)) && return nothing
+    argument = call.args[place]
+    call.args[place] = Expr(:..., Expr(:(::), argument.args[1:(end - 1)]..., argument.args[end].args[2]))
+    if count_name(body, name) > 0
+        length(argument.args) == 2 || return nothing
+        first_statement = something(findfirst(part -> !(part isa LineNumberNode || is_condition(part)), body.args), length(body.args) + 1)
+        count_name(Expr(:block, body.args[1:(first_statement - 1)]...), name) == 0 || return nothing
+        insert!(body.args, first_statement, :($name = length($(argument.args[1]))))
+    end
+    return [head, body]
+end
+
+"The arguments of a method with `x::Int...` in the place of `x::Vararg{Int}`, and `x::Any...` in the place of `x::Vararg`."
+write_repeated_arguments(arguments) = map(arguments) do part
+    is_repeated_argument(part, 0) && return Expr(:..., Expr(:(::), part.args[1:(end - 1)]..., part.args[end].args[2]))
+    return Meta.isexpr(part, :(::)) && part.args[end] === :Vararg ? Expr(:..., Expr(:(::), part.args[1:(end - 1)]..., :Any)) : part
+end
+
+"""
+The two parts of a method and its type parameters, without each one that only says how many parts a tuple has: `f(x::NTuple{N,Int}) where {N}` is `f(x::Tuple{Vararg{Int}})`. The count of the values
+of an argument leaves the method too.
 """
 function remove_counts(args)
     parameters = last(split_where(args[1]))
@@ -367,7 +436,9 @@ function remove_counts(args)
         name = Meta.isexpr(parameter, :(<:), 2) && parameter.args[2] === :Any ? parameter.args[1] : parameter
         is_count = name isa Symbol && sum(part -> count_name(part, name), args) == 2 && any(part -> has_count(part, name), args)
         is_count && (args = map(part -> remove_count(part, name), args))
-        return !is_count
+        counted = is_count || !(name isa Symbol) ? nothing : write_counted_argument(args, name)
+        counted === nothing || (args = counted)
+        return !is_count && counted === nothing
     end
     return args, isempty(left) && !isempty(parameters) ? nothing : left
 end
@@ -446,6 +517,7 @@ function describe_definition(expression; has_values = false)
         signature, result_type = Meta.isexpr(signature, :(::), 2) ? signature.args : (signature, nothing)
         check(Meta.isexpr(signature, :call))
         positional, keywords = split_keywords(signature.args[2:end])
+        positional = write_repeated_arguments(positional)
         first_default = findfirst(argument -> Meta.isexpr(argument, :kw), positional)
         # An argument with `...` is the last one, also behind the default values.
         repeated = findfirst(argument -> Meta.isexpr(argument, :...), positional)
@@ -564,7 +636,7 @@ function describe_closure(name, arguments, result_type, block)
     check(all(argument -> argument isa Symbol || Meta.isexpr(argument, (:(::), :tuple, :kw, :...)), arguments))
     first_default = findfirst(argument -> Meta.isexpr(argument, :kw), arguments)
     first_default === nothing || check(all(argument -> Meta.isexpr(argument, (:kw, :...)), arguments[first_default:end]))
-    return join_parts("closure", name, join_parts(map(describe_closure_argument, arguments)..., map(describe_keyword_argument, keywords)...), result_type === nothing ? "-" : describe_type(result_type), describe_closure_block(block))
+    return join_parts("closure", name, join_parts(map(describe_argument, arguments)..., map(describe_keyword_argument, keywords)...), result_type === nothing ? "-" : describe_type(result_type), describe_closure_block(block))
 end
 
 """
@@ -645,13 +717,6 @@ end
 
 is_named_function(value) = Meta.isexpr(value, :function, 2) && is_call_definition(value.args[1])
 
-"An argument of a closure, which can be a tuple of names, with a type after it or without one."
-function describe_closure_argument(argument)
-    names, type = Meta.isexpr(argument, :(::), 2) ? argument.args : (argument, :Any)
-    Meta.isexpr(names, :tuple) || return describe_argument(argument)
-    return join_parts("-", describe_type(type), "-", describe_part_names(names))
-end
-
 "One name or more in parentheses, each for a part of a tuple. A part can be such a tuple itself."
 function describe_part_names(names)
     check(!isempty(names.args) && all(name -> name isa Symbol || Meta.isexpr(name, :tuple), names.args))
@@ -668,8 +733,18 @@ function describe_place(place)
     return describe_value(place)
 end
 
-"An argument is a variable, so its name is no part of a type. An argument with a default value is `(name type value)`."
+"""
+An argument is a variable, so its name is no part of a type. An argument with a default value is `(name type value)`. A tuple of names can stand in the place of the name, and then the argument is
+`(- type value names)`.
+"""
 function describe_argument(expression)
+    expression = only(write_repeated_arguments([expression]))
+    whole, value = Meta.isexpr(expression, :kw, 2) ? expression.args : (expression, nothing)
+    names, type = Meta.isexpr(whole, :(::), 2) ? whole.args : (whole, :Any)
+    if Meta.isexpr(names, :tuple)
+        value_text = Meta.isexpr(expression, :kw, 2) ? describe_value(value) : "-"
+        return join_parts("-", describe_type(type), value_text, describe_part_names(names))
+    end
     if Meta.isexpr(expression, :kw, 2)
         typed, value = expression.args
         check(typed isa Symbol || Meta.isexpr(typed, :(::), 2))
@@ -945,11 +1020,26 @@ function describe_statement(statement)
         block = join_parts("block", describe_statement(guarded))
         return head === :&& ? join_parts("if", describe_value(condition), block, "(block)") : join_parts("if", describe_value(condition), "(block)", block)
     end
-    # Only the program says whether an index calls a method.
-    check(head in (:call, :do, :ref) || is_async(statement) || is_macro_call(statement))
+    # `f.(x)` calls `f`, and `a .+ b` is only a value. Only the program says whether an index calls a method.
+    check(head in (:call, :do, :ref) || is_async(statement) || is_macro_call(statement) || head === :dotted && ends_with_action(statement))
     value = describe_value(statement)
     # A tuple that nobody uses is the value of `_`. In code for a macro, the call stays a call.
     return !IS_IN_CODE[] && head === :call && is_tuple_call(args) ? join_parts("=", "_", value) : value
+end
+
+"""
+`[a b; c d]` is a call with the count of the values in each row and with all values, and `[a b]` has no counts. A `...` can stand only in a matrix with one row, and such a row has no `;` behind it.
+"""
+function describe_matrix(head, args)
+    type = head in (:typed_hcat, :typed_vcat) ? args[1:1] : []
+    parts = args[(length(type) + 1):end]
+    rows = head in (:hcat, :typed_hcat) ? [parts] : [Meta.isexpr(part, :row) ? part.args : [part] for part in parts]
+    values = reduce(vcat, rows; init = [])
+    check(!any(value -> Meta.isexpr(value, (:parameters, :(=), :kw)), values))
+    check(head in (:hcat, :typed_hcat) || length(rows) > 1 && !any(value -> Meta.isexpr(value, :...), values))
+    counts = head in (:hcat, :typed_hcat) ? [] : map(length, rows)
+    name = isempty(type) ? "Base._join_rows" : "Base._join_typed_rows"
+    return join_parts(name, map(describe_call_value, type)..., join_parts("tuple", counts...), join_parts("tuple", map(describe_call_value, values)...))
 end
 
 "Whether a call makes a tuple: `NamedTuple()`, `NamedTuple{names}(values)` or `Tuple(items)`. A call with a list, as `Tuple(items...)`, is another form."
@@ -1075,6 +1165,7 @@ function ends_with_action(value)
     value isa Unsigned && return true
     Meta.isexpr(value, (:&&, :||)) && return ends_with_action(value.args[2])
     Meta.isexpr(value, :call) && return !(value.args[1] in OPERATORS) || value.args[1] === :|> || any(is_list, value.args)
+    Meta.isexpr(value, :dotted) && return ends_with_action(value.args[1])
     return Meta.isexpr(value, (:(=), :return, :break, :continue, :do, :ref, :block, :if, :try, :let)) || is_async(value) || is_macro_call(value)
 end
 
@@ -1236,6 +1327,18 @@ function describe_value(value)
         return describe_value_type(value)
     elseif is_condition_type(value)
         return "Base.Condition"
+    elseif head === :dotted
+        # A function that the language reads by its text has no form with a dot.
+        has_splat(part) = Meta.isexpr(part, :...) || Meta.isexpr(part, :parameters) && any(has_splat, part.args)
+        check(Meta.isexpr(args[1], (:call, :<:)) && !any(has_splat, args[1].args))
+        if args[1].args[1] === :(=)
+            place, new_value = args[1].args[2:3]
+            called = Meta.isexpr(place, :kept) ? place.args[2] : place
+            is_call = Meta.isexpr(called, :call) && !(called.args[1] in OPERATORS)
+            check(place isa Symbol || Meta.isexpr(place, :ref) && length(place.args) > 1 || Meta.isexpr(place, :.) || is_call)
+            return join_parts("dotted", join_parts("=", describe_value(place), describe_call_value(new_value)))
+        end
+        return join_parts("dotted", describe_value(args[1]))
     elseif head === :.
         check(length(args) == 2 && args[2] isa QuoteNode && args[2].value isa Symbol && is_name(args[2].value))
         return join_parts(".", describe_value(args[1]), args[2].value)
@@ -1252,14 +1355,16 @@ function describe_value(value)
     elseif head === :vect
         isempty(args) && return join_parts("empty", "Any")
         return join_parts("array", map(describe_call_value, args)...)
+    elseif head in (:hcat, :typed_hcat) || head in (:vcat, :typed_vcat) && any(part -> Meta.isexpr(part, :row), args)
+        return describe_matrix(head, args)
     elseif head in (:vcat, :typed_vcat)
-        # `[a; b]` is a call of a function of the library in the tree of Giulia. `[;]` has no part, and `[a b; c d]` has rows.
-        check(length(args) > (head === :typed_vcat) && !any(part -> Meta.isexpr(part, (:row, :parameters, :(=), :kw)), args))
+        # `[a; b]` is a call of a function of the library in the tree of Giulia. `[;]` has no part.
+        check(length(args) > (head === :typed_vcat) && !any(part -> Meta.isexpr(part, (:parameters, :(=), :kw)), args))
         return describe_value(Expr(:call, head, args...))
     elseif head === :comprehension
-        return join_parts("rule", "-", describe_rule(only(args)))
+        return join_parts("rule", "-", describe_rule(only(args)), describe_joined_count(only(args))...)
     elseif head === :typed_comprehension
-        return join_parts("rule", describe_type(args[1]), describe_rule(args[2]))
+        return join_parts("rule", describe_type(args[1]), describe_rule(args[2]), describe_joined_count(args[2])...)
     elseif head === :flatten
         return join_parts("Base.Flatten", describe_value(only(args)))
     elseif head === :generator
@@ -1292,6 +1397,9 @@ function describe_value(value)
         return describe_command(args[3])
     elseif is_pattern(value)
         return describe_pattern(args[1], args[3:end]...)
+    elseif head === :macrocall && args[1] === Symbol("@isdefined")
+        check(length(args) == 3 && args[3] isa Symbol)
+        return join_parts("isdefined", describe_value(args[3]))
     elseif is_async(value)
         # `@async value` holds the function `() -> value`. A `@spawn` can have a pool before its value.
         has_pool = is_spawn(args[1]) && length(args) == 4 && args[3] in map(QuoteNode, (:default, :interactive, :samepool))
@@ -1311,8 +1419,11 @@ function describe_value(value)
         # `ScopedValue{T}(value)` is the call with a value that has a type.
         family === :ScopedValue && return describe_typed_scoped_value(args)
         if family === :Vector && !(HAS_RUN_BRACES[] && can_be_run_type(args[1]))
-            check(length(args) == 3 && args[2] === :undef && !Meta.isexpr(args[3], :kw) && !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
-            return join_parts(describe_type(args[1]), "undef", describe_value(args[3]))
+            check(!any(part -> Meta.isexpr(part, :(<:)), args[1].args))
+            if length(args) == 3 && args[2] === :undef && !Meta.isexpr(args[3], (:kw, :parameters, :...))
+                return join_parts(describe_type(args[1]), "undef", describe_value(args[3]))
+            end
+            return describe_call(describe_type(args[1]), args[2:end]; has_keywords = true)
         end
         family === :NamedTuple && return describe_computed_names(args)
         # The reader takes `Ptr{T}(address = 1)` too, with one value. The check of the types refuses the keyword.
@@ -1351,7 +1462,7 @@ function describe_value(value)
     values = map(describe_value, args[2:end])
     # The language has `a + b + c` as `(a + b) + c`.
     args[1] in (:+, :*) && length(values) > 2 && return foldl((left, right) -> join_parts(args[1], left, right), values)
-    check(args[1] in OPERATORS || is_name(args[1]) && !(args[1] in (:Vector, :Type, :Ptr, :Nothing, :DataType, :Any, :Union, :Tuple, :NTuple, :NamedTuple, :nothing, :Cvoid, :begin, :end)))
+    check(args[1] in OPERATORS || is_name(args[1]) && !(args[1] in (:Type, :Ptr, :Nothing, :DataType, :Any, :Union, :Tuple, :NTuple, :NamedTuple, :nothing, :Cvoid, :begin, :end)))
     check(args[1] !== :+ || length(values) == 2)                 # the language has no `+x`
     return join_parts(get(C_TYPES, args[1], args[1]), values...)
 end
@@ -1438,24 +1549,60 @@ function describe_call_keyword_name(keyword)
     return describe_name(keyword.args[1])
 end
 
-"The loops of a list from a rule: the outermost one, whose innermost block adds the element. The tree of Julia has the next loop as the element of the outer one."
-function describe_rule(rule)
-    if Meta.isexpr(rule, :flatten)
-        outer = only(rule.args)
-        return describe_rule_loop(outer.args[2:end], describe_rule(outer.args[1]))
-    end
-    check(Meta.isexpr(rule, :generator))
-    return describe_rule_loop(rule.args[2:end], join_parts("add", describe_value(rule.args[1])))
+"""
+The loops of a list from a rule: the outermost one, whose innermost block adds the element. The tree of Julia has the next loop as the element of the outer one. Only the first `for` can have loops
+with a `,` between them, and they stand in the order of the text.
+"""
+function describe_rule(rule, is_first = true)
+    is_flat = Meta.isexpr(rule, :flatten)
+    outer = is_flat ? only(rule.args) : rule
+    check(Meta.isexpr(outer, :generator))
+    heads, condition = list_rule_heads(outer)
+    check(is_first || length(heads) == 1)
+    check(length(heads) <= 2 || is_flat || condition !== nothing)          # an array with three dimensions
+    check_joined_heads(heads)
+    inner = is_flat ? describe_rule(outer.args[1], false) : join_parts("add", describe_value(outer.args[1]))
+    condition === nothing || (inner = join_parts("if", describe_value(something(condition)), join_parts("block", inner), join_parts("block")))
+    return foldr(describe_rule_loop, heads; init = inner)
 end
 
-function describe_rule_loop(heads, inner)
-    check(length(heads) == 1)                                    # two loops with a `,` between them make a matrix
-    head = only(heads)
-    if Meta.isexpr(head, :filter)
-        check(length(head.args) == 2)
-        inner = join_parts("if", describe_value(head.args[1]), join_parts("block", inner), join_parts("block"))
-        head = head.args[2]
+"The loops of one `for` in a list, and the test behind them as a `Some`, or `nothing`."
+function list_rule_heads(generator)
+    heads = generator.args[2:end]
+    length(heads) == 1 && Meta.isexpr(heads[1], :filter) || return heads, nothing
+    return heads[1].args[2:end], Some(heads[1].args[1])
+end
+
+"How many loops of a list have a `,` between them, as the last part of its description, which has none for one loop."
+function describe_joined_count(rule)
+    generator = Meta.isexpr(rule, :flatten) ? only(rule.args) : rule
+    count = length(list_rule_heads(generator)[1])
+    return count == 1 ? [] : [string(count)]
+end
+
+"The values behind a `,` see no variable before it, and give no variable a value. No two of these loops have one variable."
+function check_joined_heads(heads)
+    names = Symbol[]
+    for head in heads
+        found = filter(name -> !is_unused_name(name), Meta.isexpr(head.args[1], :tuple) ? filter(part -> part isa Symbol, head.args[1].args) : [head.args[1]])
+        check(isempty(names) || !any(name -> has_symbol(head.args[2], name), names) && !gives_variable(head.args[2]))
+        check(isempty(intersect(names, found)))
+        append!(names, found)
     end
+end
+
+has_symbol(value, name) = value === name || value isa Expr && any(part -> has_symbol(part, name), value.args)
+
+"Whether a value gives a variable of the code around it a value."
+function gives_variable(value)
+    value isa Expr && !(value.head in (:->, :function, :do, :let, :quote)) || return false
+    value.head === :comprehension && return gives_variable(last(list_rule_heads(Meta.isexpr(value.args[1], :flatten) ? only(value.args[1].args) : value.args[1])[1][1].args))
+    value.head === :typed_comprehension && return gives_variable(Expr(:comprehension, value.args[2]))
+    value.head in (:kw, :parameters) && return any(gives_variable, value.args)
+    return value.head === :(=) && value.args[1] isa Union{Symbol,Expr} && !Meta.isexpr(value.args[1], (:call, :ref, :.)) || any(gives_variable, value.args)
+end
+
+function describe_rule_loop(head, inner)
     check(Meta.isexpr(head, :(=), 2) && (head.args[1] isa Symbol || Meta.isexpr(head.args[1], :tuple)))
     name, values = head.args
     name isa Symbol || return join_parts("for", "", describe_value(values), join_parts("block", inner), describe_part_names(name))
@@ -1535,6 +1682,8 @@ function describe_invoke(args)
     has_parameters = length(args) > 1 && Meta.isexpr(args[2], :parameters)
     parts = has_parameters ? [args[1]; args[3:end]] : args
     check(length(parts) >= 3)
+    # The method of `hash` for each value.
+    parts[2:3] == [:hash, :(Tuple{Any,UInt64})] && length(parts) == 5 && !has_parameters && return describe_value(:(hash(objectid($(parts[4])), $(parts[5]))))
     types = describe_question_types(parts)
     return join_parts("invoke", describe_value(Expr(:call, parts[2], (has_parameters ? args[2:2] : [])..., parts[4:end]...)), types)
 end
@@ -1651,8 +1800,11 @@ function describe_node(names, node; has_value = false)
     kind in (Compiler.NODE_CALL, Compiler.NODE_PAIR) && return join_parts(name, parts...)
     kind == Compiler.NODE_INVOKE && return join_parts("invoke", parts...)
     kind == Compiler.NODE_FIELD && return join_parts(".", parts..., name)
+    kind == Compiler.NODE_IS_DEFINED && return join_parts("isdefined", parts...)
+    kind == Compiler.NODE_DOTTED_CALL && return join_parts("dotted", parts[1])
     kind == Compiler.NODE_ARRAY && return join_parts("array", parts...)
-    kind == Compiler.NODE_LIST_RULE && return join_parts("rule", parts...)
+    # The names of two functions of the library can stand behind the loops of a list with a shape.
+    kind == Compiler.NODE_LIST_RULE && return join_parts("rule", parts[1:2]..., (node.name == 0 ? [] : [string(node.name)])...)
     kind == Compiler.NODE_ADD && return join_parts("add", parts...)
     kind == Compiler.NODE_EMPTY_ARRAY && return join_parts("empty", parts...)
     kind == Compiler.NODE_LAST_INDEX && return "(end)"
@@ -1698,8 +1850,8 @@ function describe_node(names, node; has_value = false)
     error("a tree holds a node of kind $kind")
 end
 
-"A type in a list of types from its node and its description: `Typeof {x}` for `(typeof x)`."
-describe_listed_type(node, text) = node.kind == Compiler.NODE_CALL ? replace(text, r"^\(typeof (.*)\)$" => s"Typeof {\1}") : text
+"A type in a list of types from its node and its description: `Typeof {x}` for `(typeof x)`. The type of a type in braces, as in `typeof(NTuple{4,Int})`, stays a call."
+describe_listed_type(node, text) = node.kind == Compiler.NODE_CALL && !occursin("{", text) ? replace(text, r"^\(typeof (.*)\)$" => s"Typeof {\1}") : text
 
 "Whether a node is a type in braces that only the run makes. It has no name, and its first child stands before the braces."
 is_run_type(node) = node.kind == Compiler.NODE_PARAMETERS && node.name == 0

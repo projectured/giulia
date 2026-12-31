@@ -163,18 +163,6 @@ end
 fill_one_by_one(counts, random, send, branch, program) = foreach(place -> send_edit(send, "set", branch; input = program.definitions[place] * "\n"), shuffle_places(random, program))
 
 """
-Send some definitions in one step. The store refuses a step that has a missing type and a method again whose text waited for this type. Then each definition gets a step of its own, and
-`refused_groups` counts it.
-"""
-function send_group(counts, send, branch, texts)
-    code, answer = send("set", branch; input = join(texts, "\n\n") * "\n")
-    code == 0 && return
-    contains(answer, "has another method") || error("the edit of $branch was refused: $answer\n$(join(texts, "\n\n"))")
-    counts[:refused_groups] += 1
-    foreach(text -> send_edit(send, "set", branch; input = text * "\n"), texts)
-end
-
-"""
 Steps with some definitions each, in a random order. Some definitions have a wrong text first, and the right one comes later. Then some definitions go away, and the whole text of the
 program brings them back: a use of a definition that went away keeps its error until its text comes again.
 """
@@ -193,7 +181,7 @@ function fill_in_groups(counts, random, send, branch, program)
             (isempty(steps) || first(first(steps)) in first.(group)) && break
             push!(group, popfirst!(steps))
         end
-        send_group(counts, send, branch, last.(group))
+        send_edit(send, "set", branch; input = join(last.(group), "\n\n") * "\n")
     end
     deleted = [slot for slot in program.slots if rand(random) < 0.08 && first(send("delete", branch, slot)) == 0]
     isempty(deleted) || send_whole_text(send, branch, program)
@@ -605,7 +593,7 @@ Fill four branches with `count` random programs in four orders, compare them, an
 `union_order`, `list_order` and `member_order` count known differences, which come from the order of the long numbers.
 """
 function compare_orders(random, count)
-    counts = Dict(name => 0 for name in (:programs, :faulty, :with_errors, :definitions, :compared, :outcomes, :unknown, :union_order, :list_order, :member_order, :examples, :error_in, :circles, :old_fields, :old_callers, :edits, :refused, :refused_groups, :compiled, :same_code, :ran, :unsure, :different))
+    counts = Dict(name => 0 for name in (:programs, :faulty, :with_errors, :definitions, :compared, :outcomes, :unknown, :union_order, :list_order, :member_order, :examples, :error_in, :circles, :old_fields, :old_callers, :edits, :refused, :compiled, :same_code, :ran, :unsure, :different))
     mktempdir() do folder
         with_new_server(folder) do send
             send_edit(send, "branch", "texts", "main")

@@ -553,7 +553,7 @@ function add_box_steps!(facts::LocalFacts, checker::FunctionChecker)
                 if checker.box_scopes[index] == checker.base_scope
                     bytes = get_object_bytes(compute_value_size(checker, checker.variable_types[index]).bytes)
                 end
-                add_make_step!(facts, checker, STEP_MAKE, make_shared_type(checker.program.names, checker.variable_types[index]), checker.tree, bytes)
+                add_make_step!(facts, checker, STEP_MAKE, get_box_type(checker, index), checker.tree, bytes)
             end
             if facts.box_value == 0
                 facts.box_value = make_value!(facts)
@@ -598,8 +598,7 @@ function add_variable_step!(facts::LocalFacts, checker::FunctionChecker, kind::I
         add_step!(facts, kind, value, source, node)
     end
     add_step!(facts, STEP_STORE, box, value, node)
-    facts.fields[length(facts.fields)] = combine_texts([get_text(checker.program.names, make_shared_type(checker.program.names, checker.variable_types[variable])),
-        ".value"])
+    facts.fields[length(facts.fields)] = combine_texts([get_text(checker.program.names, get_box_type(checker, variable)), ".value"])
 end
 
 # A step for each call of a method in a condition and in a measure, of the method or of a loop, after the steps of its body. Such a call changes
@@ -2298,10 +2297,15 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         add_unknown_steps!(facts, checker, node)
         return 0
     end
-    if kind == NODE_NAME
+    if kind == NODE_IS_DEFINED
+        return 0
+    elseif kind == NODE_NAME
         if node.target != 0 && node.type != 0 && !is_shared_type(program.names, node.type)
             # Behind a test with `isa`, the read of a variable gives a value of the tested type.
             add_box!(facts, checker, get_held_type(checker, node.target), node.type, node)
+            if is_late_read(node)
+                add_throw!(facts, checker, NAME_UNDEF_VAR_ERROR, node)
+            end
         elseif node.target == 0 && node.type == NAME_DATA_TYPE && is_run_type(checker, node.name)
             add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
         elseif node.target == 0 && node.type == NAME_TYPE_TYPE && is_run_type(checker, node.name)
@@ -2895,7 +2899,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
             end
         end
         return 0
-    elseif is_vector_type(program.names, name)
+    elseif node.target == 0 && names_new_array(program.names, name)
         # `Vector{T}(undef, count)`
         add_value_steps!(facts, checker, node.children[1])
         add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
@@ -3001,7 +3005,12 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         if lists_types_of_type(name) && node.type != 0 && get_question_type(program, node.children[1]) == 0
             add_open_step!(facts, STEP_OPEN_USE, name, node.number)
         end
-        add_make!(facts, checker, node.type, node)
+        if name == NAME_TYPE_PARAMETERS && node.children[1].type != NAME_DATA_TYPE
+            add_throw!(facts, checker, NAME_FIELD_ERROR, node)       # a `UnionAll` or a `Union` has no field `parameters`
+        end
+        if node.type != 0
+            add_make!(facts, checker, node.type, node)
+        end
         return add_new_value!(facts, 0, node)
     elseif finds_fields(name)
         return add_field_call_steps!(facts, checker, node)

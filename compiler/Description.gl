@@ -265,7 +265,7 @@ function compute_description(program::Program, slot::Int)
     end
     constructors = "0"
     if has_constructor_calls(program, type)
-        push!(slots, get_type_call_block(names, type))
+        push!(slots, get_described_call_block(names, type))
         constructors = combine_texts(["\$", make_number_text(length(slots) - 1)])
     end
     if program.worker.needed != 0
@@ -433,8 +433,11 @@ function takes_keywords(program::Program, name::Int, first::Vector{Int})
     return false
 end
 
-# Whether a function has a method with `...` whose first arguments can have the types `first`.
+# Whether a function has a method with `...`, or takes each count as `string` does, whose first arguments can have the types `first`.
 function takes_each_count(program::Program, name::Int, first::Vector{Int})
+    if writes_values(name) || name == NAME_PROMOTE_TYPE
+        return true
+    end
     for method in ask_methods(program, name)
         types = find_widest_types(program, method)
         if find_repeated_place(program.names, types) > length(first) && fits_types(program, first, copy_first_types(types, length(first)))
@@ -471,7 +474,17 @@ end
 # counts for a function such as `length` and `-`.
 function list_call_counts(program::Program, name::Int, first::Vector{Int})
     counts = Int[]
-    if is_value_function(name)
+    if name == NAME_PRINT
+        # `print(io, value)` and `print(value, other)` have the same count, so the entry for each count tests the first value.
+        return counts
+    elseif is_fixed_function(name)
+        # A function of each count has an entry for one value, and `takes_each_count` gives it the one for each other count.
+        for count in 0:PROMOTED_COUNT
+            if is_fixed_count(name, count) && (count == 1 || !writes_values(name))
+                push!(counts, count)
+            end
+        end
+    elseif is_value_function(name)
         for count in 1:2
             operation = find_open_operation(name, count)
             if operation != 0 || name == NAME_HASH || count == 2 && is_fixed_operator(name)
@@ -479,9 +492,11 @@ function list_call_counts(program::Program, name::Int, first::Vector{Int})
             end
         end
     end
-    # The methods of `write`, `show`, `print` and `showerror` that the language has.
-    for method in list_language_methods(program.names, name)
-        add_call_count!(counts, length(get_slot_types(program.names, method)))
+    if !is_fixed_function(name)
+        # The methods of `write`, `show`, `print` and `showerror` that the language has.
+        for method in list_language_methods(program.names, name)
+            add_call_count!(counts, length(get_slot_types(program.names, method)))
+        end
     end
     for method in ask_methods(program, name)
         # The type of the called value does not say whether a method such as `(box::Box{T})(other::T)` takes the values, so its count is always there.
@@ -773,6 +788,10 @@ function get_call_head(program::Program, slot::Int)
     name = get_number!(names, head)
     if is_plain_type(name) || is_vector_type(names, name) || has_braces(names, name) && find_byte(head, UNKNOWN_TYPE_START) == 0
         return get_julia_type_name(program, name)        # `Int64()` and `Box{Int64}(::String)`
+    elseif is_open_parse_name(name)
+        return get_text_part(head, ncodeunits("Base.") + 1, ncodeunits(head))
+    elseif name == NAME_VECTOR || name == NAME_MATRIX
+        return combine_texts(["(", head, ")"])           # Julia writes a name for a type of `Array` without its parts so
     end
     return head
 end

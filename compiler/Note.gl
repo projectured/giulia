@@ -182,7 +182,7 @@ end
 # The notes of the forms, the numbers, the texts and the characters that are not written in the usual way. A name has none of them, and it is the most frequent node.
 function read_spellings!(reader::NoteReader, node::Node)
     kind = node.kind
-    if kind == NODE_NAME
+    if kind == NODE_NAME || is_count_tuple(node)
         return
     elseif kind == NODE_INTEGER
         if node.first == 0 || !has_usual_digits(reader.text, node.first, node.last)
@@ -275,8 +275,12 @@ function get_form(reader::NoteReader, node::Node)
     kind = node.kind
     if reader.is_in_macro_code && (kind == NODE_FUNCTION && is_written_function(node) || kind == NODE_CLOSURE && !is_loop_closure(node))
         return get_function_form(reader, node)
+    elseif is_matrix_text(reader.text, node)
+        return ";;"
     elseif is_semicolon_list(reader.text, node)
         return ";"
+    elseif is_dotted_update(node)
+        return "="
     elseif kind == NODE_CALL && length(node.children) == 2
         return get_operation_form(reader, node)
     elseif kind == NODE_ASSIGNMENT && is_update(node) && !is_atomic_update(node) || kind == NODE_FUNCTION && is_written_function(node) && has_short_text(reader, node) && has_short_statement(node.children[3])
@@ -289,9 +293,29 @@ function get_form(reader::NoteReader, node::Node)
     return ""
 end
 
+# Whether the text of a call is a list in brackets with a `;`, a new line or a space between its parts. As `[a, b]`, it is only a value.
+function is_joined_text(text::String, node::Node)
+    return is_semicolon_list(text, node) || is_matrix_text(text, node)
+end
+
 # Whether the text of a call is `[a; b]` or `T[a; b]`. The text of `vcat(a, b)` ends with a `)`.
 function is_semicolon_list(text::String, node::Node)
     return (node.kind == NODE_CALL || node.kind == NODE_LIST_CALL) && (node.name == NAME_JOIN_LISTS || node.name == NAME_JOIN_TYPED_LISTS) && get_byte(text, node.last) == 93
+end
+
+# Whether the text of a call is `[a b; c d]`, `[a b]` or one of them with a type before the `[`. The tuple of the values then has the place of the brackets.
+function is_matrix_text(text::String, node::Node)
+    count = length(node.children)
+    if node.kind != NODE_CALL || count < 2 || get_byte(text, node.last) != 93
+        return false
+    end
+    values = node.children[count]
+    return is_count_tuple(node.children[count - 1]) && (values.kind == NODE_TUPLE || values.kind == NODE_SPLAT_TUPLE) && values.last == node.last
+end
+
+# Whether a tuple has the counts of the values in the rows of `[a b; c d]`. It is not in the text, and it has the place of the `[` alone.
+function is_count_tuple(node::Node)
+    return node.kind == NODE_TUPLE && node.first == node.last && node.first > 0
 end
 
 # Whether the parser made a closure from the value of a loop such as `f(x) for x in items`. The value is then its whole text.
@@ -447,6 +471,16 @@ function is_update(node::Node)
     return old_value.first == place.first && old_value.last == place.last
 end
 
+# Whether the call of `=` in a node of `items .= value` has the short form `items .+= value`.
+function is_dotted_update(call::Node)
+    if call.kind != NODE_CALL || call.name != NAME_ASSIGN || length(call.children) != 2 || call.children[2].kind != NODE_DOTTED_CALL
+        return false
+    end
+    place = call.children[1]
+    operation = call.children[2].children[1]
+    return operation.kind == NODE_CALL && length(operation.children) == 2 && operation.children[1].first == place.first && operation.children[1].last == place.last
+end
+
 # Whether an `&&` stands for a chain of comparisons such as `low <= x < high`. The value in the middle then has the same letters of the text in both comparisons.
 function is_chain(node::Node)
     if node.kind != NODE_CALL || node.name != NAME_AND || length(node.children) != 2 || !is_comparison_of_two(node.children[1])
@@ -531,12 +565,13 @@ function has_written_return(block::Node)
     return length(statement.children) == 0 || statement.first != statement.children[1].first
 end
 
-# Whether a value would be a statement behind the `->` of a closure (`make_value_block`). In the tree of the printer, a `NODE_MARK` is around a value with a mark.
+# Whether a value would be a statement behind the `->` of a closure (`make_value_block`), such as the call of `print` in `return print(x)`: the `return` would not be in the tree of that text. In the tree of
+# the printer, a `NODE_MARK` is around a value with a mark.
 function is_statement_behind_arrow(value::Node)::Bool
     if value.kind == NODE_MARK
         return is_statement_behind_arrow(value.children[1])
     end
-    return has_own_lines(value) || is_enclosed_assignment(value) || is_conditional(value) && is_statement(value)
+    return has_own_lines(value) || is_enclosed_assignment(value) || is_conditional(value) && is_statement(value) || gives_no_value(value) || is_guard_without_value(value)
 end
 
 # The place after the last comment before `limit` in the line of some code, whose last byte is at `last`. Without such a comment, it is `last`. The comments are in
@@ -700,7 +735,13 @@ function collect_long_closures!(reader::NoteReader, closures::Vector{Node}, node
         add_long_part!(closures, node)
         return
     elseif node.kind == NODE_QUOTE && is_code_construct(node)
-        add_long_part!(closures, node)
+        code = node.children[1]
+        if has_mark(reader.text, code)
+            # `:(@inbounds begin … end)` keeps its block, because `quote … end` has no place for the mark.
+            add_long_part!(closures, code)
+        else
+            add_long_part!(closures, node)
+        end
         return
     elseif node.kind == NODE_MACRO_CALL
         collect_long_parts!(reader, closures, node)

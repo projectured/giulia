@@ -49,6 +49,15 @@ function get_type_call_block(names::TextTable, type::Int)
     return make_selection_slot(names, CALLS_SLOT_START, type)
 end
 
+# The block that the description of a type names. All array types have the block `calls Vector{#T {Any}}`, whose entries take the type from the called value: with a block for each type, a program would
+# have a code for each of its array types with each of its lists.
+function get_described_call_block(names::TextTable, type::Int)
+    if is_vector_type(names, type)
+        return get_type_call_block(names, make_braces_type(names, NAME_VECTOR, list_unknown_types(names, make_family_parameters(names, NAME_VECTOR))))
+    end
+    return get_type_call_block(names, type)
+end
+
 # Whether the call behind an entry `called Label(Any)` is that of a type.
 function calls_type(program::Program, call::Int)
     return !is_closure_slot(program.names, call) && has_constructor_calls(program, find_function_name(program, call))
@@ -60,15 +69,17 @@ function calls_made_type(program::Program, call::Int)
     return !is_closure_slot(names, call) && has_braces(names, find_function_name(program, call)) && names_unknown_type(names, find_function_name(program, call))
 end
 
-# Whether a type can have constructors that only the run finds: a struct or an abstract type of the program, a type in braces that leaves no part open, or a type of the language that the call
-# by the name makes from an open value.
+# Whether a type can have constructors that only the run finds: a struct or an abstract type of the program, a type in braces that leaves no part open or gives only its first types, such as
+# `Grid{Int}`, or a type of the language that the call by the name makes from an open value.
 function has_constructor_calls(program::Program, type::Int)
     names = program.names
     if makes_language_value(type)
         return true
-    elseif is_function_type(names, type) || is_union_type(names, type) || holds_tuples(names, type) || type == NAME_VECTOR || is_vector_type(names, type) || names_unknown_type(names, type) ||
-           has_braces(names, type) && is_open_type(program, type)
+    elseif is_function_type(names, type) || is_union_type(names, type) || holds_tuples(names, type) || names_unknown_type(names, type) ||
+           has_braces(names, type) && is_open_type(program, type) && !gives_first_types(program, type)
         return false
+    elseif type == NAME_VECTOR || is_vector_type(names, type)
+        return length(ask_methods(program, type)) > 0
     end
     kind = get_definition_kind(program, type)
     if type <= LAST_SIGN
@@ -128,14 +139,27 @@ function add_counted_calls!(program::Program, calls::Vector{Int}, type::Int)
     return
 end
 
-# The block of the calls of each type with the name `Box` that the run makes: that of `Box{#T {Any}}`, or 0 when no constructor takes a value.
-function find_made_type_block(program::Program, filled::Int)
-    calls = Int[]
-    add_counted_calls!(program, calls, filled)
-    if length(calls) == 0
-        return 0
+# Add the marks of the constructors with `...` and with keywords to the list of a type that only the run makes. Their entries have the slot 0, because the language has no such call yet
+# (`find_marked_entry` in `Machine.c`).
+function add_missing_calls!(program::Program, type::Int, words::Vector{String})
+    takes_list = false
+    takes_names = false
+    for method in ask_methods(program, type)
+        if fits_called_type(program, type, method)
+            takes_list = takes_list || find_repeated_place(program.names, find_widest_types(program, method)) != 0
+            takes_names = takes_names || has_keywords(ask_tree(program, method))
+        end
     end
-    return get_type_call_block(program.names, filled)
+    if takes_list
+        push!(words, "-1")
+        push!(words, "0")
+    end
+    if takes_names
+        push!(words, "-2")
+        push!(words, "0")
+    end
+    words[1] = make_number_text(length(words) ÷ 2)
+    return
 end
 
 # The calls in the block of a type, which can be one that only the run makes. No value of a type with an error exists, and the limit of such a type can be no type of the program.
@@ -162,6 +186,9 @@ function compute_type_call_block(program::Program, slot::Int)
     words = String[]
     type = get_inner_slot(names, slot)
     add_calls!(names, list_block_calls(program, type), slots, words)
+    if names_unknown_type(names, type)
+        add_missing_calls!(program, type, words)
+    end
     push!(slots, get_type_question_block(names, type))
     push!(words, combine_texts(["\$", make_number_text(length(slots) - 1)]))
     # The block of a type that takes types in braces ends with the slot of the block for such a type, and each other one with a 0.
@@ -181,7 +208,8 @@ function compute_type_call_block(program::Program, slot::Int)
     return write_code(program, slots, combine_texts(["; the ", get_text(names, slot), "\n@f\$0 = constant ", write_list(values), ", align 8\n"]))
 end
 
-# The tree of `language Label(Any, Any)`: a function that gives its values to the constructor. It has the name `calls Label`, because a method with the name of the type is a constructor.
+# The tree of `language Label(Any, Any)` or `language string(Any)`: a function that gives its values to the constructor or to the function of the language. It has the name `calls Label`,
+# because a method with the name of the type is a constructor.
 function make_type_call_tree(program::Program, call::Int)
     names = program.names
     type = find_function_name(program, call)
@@ -192,7 +220,11 @@ function make_type_call_tree(program::Program, call::Int)
         push!(arguments, make_node(NODE_TYPED_NAME, name, [make_node(NODE_NAME, value_type, Node[])]))
         push!(values, make_node(NODE_NAME, name, Node[]))
     end
-    return make_function_tree(get_type_call_block(names, type), arguments, [make_node(NODE_RETURN, NAME_NOTHING, [make_node(NODE_CALL, type, values)])])
+    statement = make_node(NODE_CALL, type, values)
+    if !is_throw(statement)
+        statement = make_node(NODE_RETURN, NAME_NOTHING, [statement])
+    end
+    return make_function_tree(get_type_call_block(names, type), arguments, [statement])
 end
 
 # The code of `called Box{#T {Any}}(Any)`, an entry of each type with the name `Box` that the run makes. The called value is the type, and the selection gets it as that of a call in a general

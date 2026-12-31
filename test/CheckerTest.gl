@@ -301,14 +301,19 @@ function test_checker_finds_a_read_of_a_variable_outside_of_its_block()
         make_body_valid_case("Int", "try\n Box = 1\n k += Box\ncatch drop\n k = 2\nend\ndrop(Box(k).size)\nreturn k")]) == ""
 end
 
-# A closure that gives a value to a variable of the function, which has its first value only behind the closure. The name can be that of a function of the language or of the program.
-function test_checker_finds_a_closure_before_the_first_value_of_its_variable()
-    behind = ", and the function gives it its first value only behind the closure; write a value before the closure, or another name in the closure"
+# A closure that uses a variable of the function, which has its first value only behind the closure. The name can be that of a function of the language or of the program.
+function test_checker_takes_a_closure_before_the_first_value_of_its_variable()
     return find_first_wrong_body(make_box_and_drop_text(), [
-        make_body_error_case("Int", "g = () -> begin\n v = 1\n return v\nend\nv = g()\nreturn v", 2, combine_texts(["the closure uses v", behind])),
-        make_body_error_case("Int", "g = () -> begin\n max = 1\n return max\nend\nmax = g()\nreturn max", 2, combine_texts(["the closure uses max", behind])),
-        make_body_error_case("Int", "g = () -> begin\n drop = 1\n return drop\nend\ndrop = g()\nreturn drop", 2, combine_texts(["the closure uses drop", behind])),
-        make_body_error_case("Int", "h = () -> begin\n g = () -> begin\n  v = 1\n  return v\n end\n return g()\nend\nv = h()\nreturn v", 2, combine_texts(["the closure uses v", behind])),
+        make_body_valid_case("Int", "g = () -> begin\n v = 1\n return v\nend\nv = g()\nreturn v"),
+        make_body_valid_case("Int", "g = () -> begin\n max = 1\n return max\nend\nmax = g()\nreturn max"),
+        make_body_valid_case("Int", "g = () -> begin\n drop = 1\n return drop\nend\ndrop = g()\nreturn drop"),
+        make_body_valid_case("Int", "h = () -> begin\n g = () -> begin\n  v = 1\n  return v\n end\n return g()\nend\nv = h()\nreturn v"),
+        make_body_valid_case("Int", "g = () -> v + k\nv = 1\nreturn g()"),
+        make_body_valid_case("Int", "g = () -> v\nv::Int = 1\nreturn g()"),
+        make_body_valid_case("Int", "for i in 1:3\n g = () -> v\n v = i\n k += g()\nend\nreturn k"),
+        make_body_error_case("Int", "g = () -> v\nv = \"a\"\nreturn g() + 1", 4, "`+` needs two numbers, it gets String and Int"),
+        make_body_error_case("Int", "g = () -> v\nv = 1\nv::Int = 2\nv = \"a\"\nreturn g()", 5, "v is Int, the value gives String"),
+        make_body_error_case("Int", "g = () -> v\nv = 1\nv = \"a\"\nreturn g()", 4, "v is Int, the value gives String; write `v::Any = …` at its first value"),
         make_body_valid_case("Int", "v = 0\ng = () -> begin\n v = 1\n return v\nend\nv = g()\nreturn v"),
         make_body_valid_case("Int", "if k > 1\n v = 0\nend\ng = () -> begin\n v = 1\n return v\nend\nv = g()\nreturn v"),
         make_body_valid_case("Int", "g = () -> begin\n w = 1\n return w\nend\nv = g()\nreturn v")]) == ""
@@ -371,8 +376,8 @@ end
 # What stays outside of the language.
 function test_checker_refuses_a_function_of_the_language_as_a_value()
     return find_first_wrong_body(make_box_and_drop_text(), [
-        make_body_error_case("Int", "g = string\nreturn g(\"a\")", 2,
-                             "string is a function of the language, which is no value; write a closure that calls it, such as `value -> string(value)`"),
+        make_body_error_case("Int", "g = sleep\ng(1)\nreturn 1", 2,
+                             "sleep is a function of the language, which is no value; write a closure that calls it, such as `value -> sleep(value)`"),
         make_body_error_case("Int", "g = getindex\nreturn 1", 2,
                              "getindex is no value; write a closure with an index, such as `(object, index) -> object[index]`")]) == ""
 end
@@ -384,7 +389,11 @@ function test_checker_finds_the_errors_of_a_function_of_the_language_as_a_value(
     return direct != "" && find_errors_of_body(base, "Int", "g = ncodeunits\nreturn g([1])") == direct &&
            find_first_wrong_body(base, [
                make_body_valid_case("Int", "g = ncodeunits\nadd = +\nreturn add(g(\"a\"), 1)"),
-               make_body_error_case("Int", "add = +\nreturn add(1, 2, 3)", 3, "the operator `+` as a value takes no 3 values in the language yet")]) == ""
+               make_body_error_case("Int", "add = +\nreturn add(1, 2, 3)", 3, "the operator `+` as a value takes no 3 values in the language yet"),
+               make_body_valid_case("Int", "g = string\nh = typeof\nclock = time\nh(1) === Int && clock() > 1.0 || return 1\nreturn ncodeunits(g(1, \"a\"))"),
+               make_body_error_case("Int", "g = typeof\nh = g(1, 2)\nreturn 1", 3, "`typeof` as a value takes no 2 values"),
+               make_body_error_case("Int", "g = time\nreturn g(1)", 3, "`time` as a value takes no 1 values"),
+               make_body_error_case("Int", "g = string\nh = g(1; base = 2)\nreturn 1", 3, "the call of `string` as a value takes no keyword in the language yet")]) == ""
 end
 
 function make_one_value_message(name::String, type::String)::String
@@ -797,6 +806,24 @@ function test_checker_finds_the_errors_of_a_call_of_a_type_in_braces()
         make_call_in_braces_case("Made{Label,Vector{Int}}([3])", "Q of Made takes only a type below Vector{Label}, and not Vector{Int}"),
         make_call_in_braces_case("Two{Int}(3, 4)", "there is no Two{Int}(Int, Int); Two exists as Two(Any, Any)"),
         make_call_in_braces_case("Box{Int}(3, 4; count = 1)", "Box{#1}(#1, #1) has no keyword count")]) == ""
+end
+
+# A call of an array type selects a method of the program, except `Vector{T}(undef, count)`.
+function test_checker_checks_a_call_of_an_array_type()
+    definitions = combine_texts(["struct UndefInitializer\nend\nconst undef = UndefInitializer()\nstruct Grid{T}\n cells::Vector{T}\nend\nfunction Base.Vector{T}(grid::Grid) where {T}\n return T[]\nend\n",
+        "function Base.Vector(grid::Grid)\n return grid.cells\nend\n"])
+    exists = "; Vector{Int} exists as Vector{#1}(Grid)"
+    return find_first_wrong_body(definitions, [
+        make_body_valid_case("Int", "return Vector{Int}(Grid([k]))"), make_body_valid_case("Int", "return Vector(Grid([k]))"),
+        make_body_valid_case("Int", "return Vector{String}(undef, k)"), make_body_valid_case("Int", "return Vector{Any}((Grid([k]),)...)"),
+        make_body_error_case("Int", "return Vector{Int}(undef)", 2, combine_texts(["there is no Vector{Int}(UndefInitializer)", exists])),
+        make_body_error_case("Int", "return Vector{Int}(k, undef)", 2, combine_texts(["there is no Vector{Int}(Int, UndefInitializer)", exists])),
+        make_body_error_case("Int", "return Vector{Int}(undef, k, k)", 2, combine_texts(["there is no Vector{Int}(UndefInitializer, Int, Int)", exists])),
+        make_body_error_case("Int", "return Vector{Int}(undef, \"a\")", 2, "the count of a new array needs Int, the value gives String"),
+        make_body_error_case("Int", "return Vector{Int}()", 2, combine_texts(["there is no Vector{Int}()", exists])),
+        make_body_error_case("Int", "return Vector(k)", 2, "there is no Vector(Int); Vector exists as Vector(Grid)"),
+        make_body_error_case("Int", "return Vector()", 2, "there is no Vector(); Vector exists as Vector(Grid)")]) == "" &&
+           find_first_wrong_body("", [make_body_error_case("Int", "return Vector{Int}(k)", 2, "there is no function or struct Vector{Int}")]) == ""
 end
 
 # The default constructor changes a number to the type of the field also beside a method of the type in braces, and also when another value has an open type.
@@ -5037,7 +5064,7 @@ function test_checker_takes_the_fields_of_exceptions_that_the_language_has()
     fields = [ExceptionField("BoundsError", "a"), ExceptionField("BoundsError", "i"), ExceptionField("InexactError", "func"),
               ExceptionField("InexactError", "args"), ExceptionField("MethodError", "args"), ExceptionField("StringIndexError", "index"),
               ExceptionField("DomainError", "val"), ExceptionField("DomainError", "msg"), ExceptionField("ArgumentError", "msg"),
-              ExceptionField("UndefKeywordError", "var"), ExceptionField("ConditionError", "kind"), ExceptionField("ConditionError", "value")]
+              ExceptionField("UndefKeywordError", "var"), ExceptionField("UndefVarError", "var"), ExceptionField("UndefVarError", "scope"), ExceptionField("ConditionError", "kind"), ExceptionField("ConditionError", "value")]
     cases = CheckCase[]
     for entry in fields
         push!(cases, make_valid_case(make_field_read_text(entry.exception, entry.field)))

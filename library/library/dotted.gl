@@ -1,0 +1,436 @@
+# The calls with a dot, such as `f.(items)` and `a .+ b`. The compiler puts calls of these functions around one loop over the places of the result.
+
+# A value that is the same for each place of the result, such as a text or a function.
+struct DottedValue₂₁₀₃₃{T}
+    value₂₁₀₄₆::T
+end
+
+# What a call with a dot takes the elements of. An own type can have a method of its own, as in Julia.
+function Base.broadcastable(value::X) where {X}
+    return collect(value)
+end
+
+function Base.broadcastable(value::N)::N where {N<:Union{Char,Number}}
+    return value
+end
+
+function Base.broadcastable(items::A)::A where {A<:Union{AbstractMatrix,AbstractVector}}
+    return items
+end
+
+function Base.broadcastable(parts::T)::T where {T<:Tuple}
+    return parts
+end
+
+function Base.broadcastable(reference::Ref{T})::Ref{T} where {T}
+    return reference
+end
+
+function Base.broadcastable(value::X)::DottedValue{X} where {X<:Union{Missing,Nothing,AbstractString,Function,IO,Pair,Regex,Symbol,Type,UndefInitializer,Val}}
+    return DottedValue{X}(value)
+end
+
+function Base.broadcastable(dictionary::D) where {D<:Union{AbstractDict,NamedTuple}}
+    throw(ArgumentError("broadcasting over dictionaries and `NamedTuple`s is reserved"))
+end
+
+# ------------------------------------------------------------------------------------------------------------- the shape of the result
+abstract type DottedShape₂₁₀₃₄ end
+
+# The result is the one value itself.
+struct OneShape₂₁₀₃₅ <: DottedShape
+end
+
+struct TupleShape₂₁₀₃₆{N} <: DottedShape
+end
+
+struct ListShape₂₁₀₃₇ <: DottedShape
+    count₂₁₀₄₇::Int
+end
+
+struct GridShape₂₁₀₃₈ <: DottedShape
+    height₂₁₀₄₈::Int
+    width₂₁₀₄₉::Int
+end
+
+function Base._get_dotted_shape(value::X)::OneShape where {X}
+    return OneShape()
+end
+
+function Base._get_dotted_shape(shape::S)::S where {S<:DottedShape}
+    return shape
+end
+
+function Base._get_dotted_shape(first::A, second::B) where {A, B}
+    return join_dotted_shapes(Base._get_dotted_shape(first), Base._get_dotted_shape(second))
+end
+
+function Base._get_dotted_shape(parts::NTuple{N,Any})::TupleShape{N} where {N}
+    return TupleShape{N}()
+end
+
+function Base._get_dotted_shape(items::A)::ListShape where {A<:AbstractVector}
+    return ListShape(length(items))
+end
+
+function Base._get_dotted_shape(matrix::A)::GridShape where {A<:AbstractMatrix}
+    height, width = size(matrix)
+    return GridShape(height, width)
+end
+
+# The count of two lists together. A list with one element gives this element for each place.
+function join_dotted_counts₂₁₀₃₉(first::Int, second::Int)::Int
+    if first == second || second == 1
+        return first
+    elseif first == 1
+        return second
+    end
+    throw(DimensionMismatch(string("arrays could not be broadcast to a common size: a has axes Base.OneTo(",
+                                   first, ") and b has axes Base.OneTo(", second, ")")))
+end
+
+function join_dotted_shapes₂₁₀₄₀(first::OneShape, second::S)::S where {S}
+    return second
+end
+
+function join_dotted_shapes₂₁₀₄₀(first::R, second::OneShape)::R where {R}
+    return first
+end
+
+function join_dotted_shapes₂₁₀₄₀(first::OneShape, second::OneShape)::OneShape
+    return first
+end
+
+function join_dotted_shapes₂₁₀₄₀(first::TupleShape{N},
+                                 second::TupleShape{N})::TupleShape{N} where {N}
+    return first
+end
+
+function join_dotted_shapes₂₁₀₄₀(first::TupleShape{M},
+                                 second::TupleShape{1})::TupleShape{M} where {M}
+    return first
+end
+
+function join_dotted_shapes₂₁₀₄₀(first::TupleShape{1},
+                                 second::TupleShape{N})::TupleShape{N} where {N}
+    return second
+end
+
+function join_dotted_shapes₂₁₀₄₀(first::TupleShape{1}, second::TupleShape{1})::TupleShape{1}
+    return first
+end
+
+function join_dotted_shapes₂₁₀₄₀(first::TupleShape{M},
+                                 second::TupleShape{N})::TupleShape{M} where {M, N}
+    join_dotted_counts(M, N)
+    return first
+end
+
+function join_dotted_shapes₂₁₀₄₀(first::ListShape, second::ListShape)::ListShape
+    return ListShape(join_dotted_counts(first.count, second.count))
+end
+
+function join_dotted_shapes₂₁₀₄₀(first::TupleShape{M}, second::ListShape)::ListShape where {M}
+    return ListShape(join_dotted_counts(M, second.count))
+end
+
+function join_dotted_shapes₂₁₀₄₀(first::ListShape, second::TupleShape{N})::ListShape where {N}
+    return ListShape(join_dotted_counts(first.count, N))
+end
+
+function join_dotted_shapes₂₁₀₄₀(first::GridShape, second::GridShape)::GridShape
+    return GridShape(join_dotted_counts(first.height, second.height),
+                     join_dotted_counts(first.width, second.width))
+end
+
+function join_dotted_shapes₂₁₀₄₀(first::GridShape,
+                                 second::S)::GridShape where {S<:Union{ListShape,TupleShape}}
+    return GridShape(join_dotted_counts(first.height, length(second)), first.width)
+end
+
+function join_dotted_shapes₂₁₀₄₀(first::R,
+                                 second::GridShape)::GridShape where {R<:Union{ListShape,TupleShape}}
+    return GridShape(join_dotted_counts(length(first), second.height), second.width)
+end
+
+function Base.length(shape::OneShape)::Int
+    return 1
+end
+
+function Base.length(shape::TupleShape{N})::Int where {N}
+    return N
+end
+
+function Base.length(shape::ListShape)::Int
+    return shape.count
+end
+
+function Base.length(shape::GridShape)::Int
+    return shape.height * shape.width
+end
+
+# ------------------------------------------------------------------------------------------------------------- the elements
+#
+# The row of a place. A list and a tuple are one column beside a matrix.
+function find_dotted_row₂₁₀₄₁(shape::S, place::Int)::Int where {S}
+    return place
+end
+
+function find_dotted_row₂₁₀₄₁(shape::GridShape, place::Int)::Int
+    return (place - 1) % shape.height + 1
+end
+
+function Base._get_dotted_item(value::N, shape::S, place::Int)::N where {N<:Union{Char,Number}, S}
+    return value
+end
+
+function Base._get_dotted_item(value::DottedValue{T}, shape::S, place::Int)::T where {T, S}
+    return value.value
+end
+
+function Base._get_dotted_item(reference::Ref{T}, shape::S, place::Int)::T where {T, S}
+    return reference[]
+end
+
+function Base._get_dotted_item(items::A, shape::S,
+                               place::Int) where {A<:Union{AbstractVector,Tuple}, S}
+    if length(items) == 1
+        return items[1]
+    end
+    return items[find_dotted_row(shape, place)]
+end
+
+function Base._get_dotted_item(matrix::A, shape::GridShape, place::Int) where {A<:AbstractMatrix}
+    height, width = size(matrix)
+    row = 1
+    column = 1
+    if height != 1
+        row = (place - 1) % shape.height + 1
+    end
+    if width != 1
+        column = (place - 1) ÷ shape.height + 1
+    end
+    return matrix[row, column]
+end
+
+# A matrix fits into a list only with one column.
+function Base._get_dotted_item(matrix::A, shape::ListShape, place::Int) where {A<:AbstractMatrix}
+    if length(matrix) == 1
+        return matrix[1]
+    end
+    return matrix[place]
+end
+
+# ------------------------------------------------------------------------------------------------------------- the result
+function Base._finish_dotted_call(shape::OneShape, items::Vector{T})::T where {T}
+    return items[1]
+end
+
+function Base._finish_dotted_call(shape::TupleShape{N}, items::Vector{T})::NTuple{N,T} where {N, T}
+    return (items...,)
+end
+
+function Base._finish_dotted_call(shape::ListShape, items::Vector{T})::Vector{T} where {T}
+    return items
+end
+
+function Base._finish_dotted_call(shape::ListShape, items::Vector{Bool})::BitVector
+    return BitVector(items)
+end
+
+function Base._finish_dotted_call(shape::GridShape, items::Vector{T})::Matrix{T} where {T}
+    return Matrix{T}(ArrayItems{T}(items), (shape.height, shape.width))
+end
+
+function Base._finish_dotted_call(shape::GridShape, items::Vector{Bool})::BitMatrix
+    return BitMatrix(Matrix{Bool}(ArrayItems{Bool}(items), (shape.height, shape.width)))
+end
+
+# ------------------------------------------------------------------------------------------------------------- the arithmetic of ranges
+#
+# In Julia, `range .+ 1` is a range. For the values of `+`, `-`, `*` and `/`, the compiler asks for this range before its loop, and `nothing` says that the loop computes the result.
+function Base._find_dotted_range(sign::F, first::A, second::B)::Nothing where {F, A, B}
+    return nothing
+end
+
+function Base._find_dotted_range(sign::F, items::A)::Nothing where {F, A}
+    return nothing
+end
+
+function Base._find_dotted_range(sign::typeof(-),
+                                 range::R)::StepRange{Int,Int} where {R<:OrdinalRange{Int,Int}}
+    return (-first(range)):(-step(range)):(-last(range))
+end
+
+function Base._find_dotted_range(sign::typeof(+), range::R,
+                                 number::Int)::UnitRange{Int} where {R<:AbstractUnitRange{Int}}
+    return (first(range) + number):(last(range) + number)
+end
+
+function Base._find_dotted_range(sign::typeof(+), number::Int,
+                                 range::R)::UnitRange{Int} where {R<:AbstractUnitRange{Int}}
+    return (number + first(range)):(number + last(range))
+end
+
+function Base._find_dotted_range(sign::typeof(-), range::R,
+                                 number::Int)::UnitRange{Int} where {R<:AbstractUnitRange{Int}}
+    return (first(range) - number):(last(range) - number)
+end
+
+function Base._find_dotted_range(sign::typeof(-), number::Int,
+                                 range::R)::StepRange{Int,Int} where {R<:OrdinalRange{Int,Int}}
+    return (number - first(range)):(-step(range)):(number - last(range))
+end
+
+function Base._find_dotted_range(sign::typeof(+), range::StepRange{Int,Int},
+                                 number::Int)::StepRange{Int,Int}
+    return (first(range) + number):step(range):(last(range) + number)
+end
+
+function Base._find_dotted_range(sign::typeof(+), number::Int,
+                                 range::StepRange{Int,Int})::StepRange{Int,Int}
+    return (number + first(range)):step(range):(number + last(range))
+end
+
+function Base._find_dotted_range(sign::typeof(-), range::StepRange{Int,Int},
+                                 number::Int)::StepRange{Int,Int}
+    return (first(range) - number):step(range):(last(range) - number)
+end
+
+const DOTTED_RANGE_FORM₂₁₀₄₂ = "this operator with a dot gives a range for these values in Julia, and this range is not in the language yet; write `collect(range)` in the place of a range"
+
+function Base._find_dotted_range(sign::typeof(+), range::R,
+                                 number::N)::AbstractRange where {R<:AbstractRange, N<:Number}
+    stop_at_missing_form(DOTTED_RANGE_FORM)
+end
+
+function Base._find_dotted_range(sign::typeof(+), number::N,
+                                 range::R)::AbstractRange where {N<:Number, R<:AbstractRange}
+    stop_at_missing_form(DOTTED_RANGE_FORM)
+end
+
+function Base._find_dotted_range(sign::typeof(+), first::R,
+                                 second::S)::AbstractRange where {R<:AbstractRange,
+        S<:AbstractRange}
+    stop_at_missing_form(DOTTED_RANGE_FORM)
+end
+
+function Base._find_dotted_range(sign::typeof(-), range::R,
+                                 number::N)::AbstractRange where {R<:AbstractRange, N<:Number}
+    stop_at_missing_form(DOTTED_RANGE_FORM)
+end
+
+function Base._find_dotted_range(sign::typeof(-), number::N,
+                                 range::R)::AbstractRange where {N<:Number, R<:AbstractRange}
+    stop_at_missing_form(DOTTED_RANGE_FORM)
+end
+
+function Base._find_dotted_range(sign::typeof(-), first::R,
+                                 second::S)::AbstractRange where {R<:AbstractRange,
+        S<:AbstractRange}
+    stop_at_missing_form(DOTTED_RANGE_FORM)
+end
+
+function Base._find_dotted_range(sign::typeof(*), range::R,
+                                 number::N)::AbstractRange where {R<:AbstractRange, N<:Number}
+    stop_at_missing_form(DOTTED_RANGE_FORM)
+end
+
+function Base._find_dotted_range(sign::typeof(*), number::N,
+                                 range::R)::AbstractRange where {N<:Number, R<:AbstractRange}
+    stop_at_missing_form(DOTTED_RANGE_FORM)
+end
+
+function Base._find_dotted_range(sign::typeof(/), range::R,
+                                 number::N)::AbstractRange where {R<:AbstractRange, N<:Number}
+    stop_at_missing_form(DOTTED_RANGE_FORM)
+end
+
+# ------------------------------------------------------------------------------------------------------------- the elements of a list that exists
+#
+# `items .= value` for a value that is no call with a dot. The result is the list.
+function Base._assign_dotted!(items::A, value::X)::A where {A<:Union{AbstractMatrix,AbstractVector},
+        X}
+    source = Base._take_dotted_value(items, Base.broadcastable(value))
+    shape = Base._find_stored_shape(Base._get_dotted_shape(items), source)
+    for place in 1:length(shape)
+        items[place] = Base._get_dotted_item(source, shape, place)
+    end
+    return items
+end
+
+# A write into a list changes the elements of its views, so a view gets a list of its own before the first write. So does the list of a view that gets the elements.
+function Base._take_dotted_value(items::A, value::X)::X where {A, X}
+    return value
+end
+
+function Base._take_dotted_value(items::A, value::SubArray{T,P,I})::Vector{T} where {A, T, P, I}
+    return collect(value)
+end
+
+function Base._take_dotted_value(items::A, value::SubMatrix{T,P,I,J})::Matrix{T} where {A, T, P, I,
+        J}
+    return collect(value)
+end
+
+function Base._take_dotted_value(items::V, value::X)::X where {V<:Union{SubArray,SubMatrix},
+        X<:Union{BitMatrix,BitVector,Matrix,Vector}}
+    if holds_dotted_items(value, items.parent)
+        return copy(value)
+    end
+    return value
+end
+
+function holds_dotted_items₂₁₀₄₃(value::X, items::A)::Bool where {X, A}
+    return value === items
+end
+
+function holds_dotted_items₂₁₀₄₃(value::X, items::V)::Bool where {X, V<:Union{SubArray,SubMatrix}}
+    return holds_dotted_items(value, items.parent)
+end
+
+# The shape of the list that gets the elements of a value, when the value fits into it.
+function Base._find_stored_shape(shape::S, value::X)::S where {S<:DottedShape, X}
+    check_dotted_shape(shape, Base._get_dotted_shape(value))
+    return shape
+end
+
+# In `items .= value`, only the value can give one element for many places.
+function check_dotted_shape₂₁₀₄₄(shape::S, other::OneShape)::Nothing where {S<:DottedShape}
+    return nothing
+end
+
+function check_dotted_shape₂₁₀₄₄(shape::S, other::R)::Nothing where {S<:DottedShape, R<:DottedShape}
+    if !fits_dotted_count(shape, other)
+        throw(DimensionMismatch("array could not be broadcast to match destination"))
+    end
+    return nothing
+end
+
+function fits_dotted_count₂₁₀₄₅(shape::ListShape,
+                                other::S)::Bool where {S<:Union{ListShape,TupleShape}}
+    return length(other) == 1 || length(other) == shape.count
+end
+
+function fits_dotted_count₂₁₀₄₅(shape::ListShape, other::GridShape)::Bool
+    return other.width == 1 && (other.height == 1 || other.height == shape.count)
+end
+
+function fits_dotted_count₂₁₀₄₅(shape::GridShape,
+                                other::S)::Bool where {S<:Union{ListShape,TupleShape}}
+    return length(other) == 1 || length(other) == shape.height
+end
+
+function fits_dotted_count₂₁₀₄₅(shape::GridShape, other::GridShape)::Bool
+    return (other.height == 1 || other.height == shape.height) &&
+           (other.width == 1 || other.width == shape.width)
+end
+
+# The part of a list that `items[2:3] .= value` writes.
+function Base.dotview(items::A, places::I) where {A<:AbstractVector, I}
+    return view(items, places)
+end
+
+function Base.dotview(matrix::A, rows::I, columns::J) where {A<:AbstractMatrix, I, J}
+    return view(matrix, rows, columns)
+end

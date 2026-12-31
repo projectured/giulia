@@ -47,6 +47,8 @@ function change_julia_code(names::TextTable, value::Any)::Any
         return Code(Symbol("function"), Any[parts[1], add_last_return(names, parts[2])])
     elseif count == 2 && has_julia_update(head)
         return change_update(Symbol(get_text_part(head, 1, ncodeunits(head) - 1)), parts[1], parts[2])
+    elseif count == 2 && ncodeunits(head) > 2 && get_byte(head, 1) == 46 && has_julia_update(get_text_part(head, 2, ncodeunits(head)))
+        return change_dotted_update(Symbol(get_text_part(head, 1, ncodeunits(head) - 1)), parts[1], parts[2])
     elseif count == 2 && head == "do" && has_code_head(parts[1], "call")
         call = (parts[1]::Code).args
         return Code(:call, join_values(Any[call[1], parts[2]], get_last_parts(call, 2)))
@@ -59,6 +61,8 @@ function change_julia_code(names::TextTable, value::Any)::Any
         return change_comparison(parts)
     elseif count > 2 && head == "call"
         return change_operation(parts)
+    elseif head == "vcat" || head == "typed_vcat"
+        return change_joined_list(head, parts)
     elseif count > 1 && head == "macrocall" && is_task_name(parts[1])
         # A task has the value of its last statement too.
         last_part = return_last_value(names, parts[count])
@@ -67,6 +71,23 @@ function change_julia_code(names::TextTable, value::Any)::Any
         end
     end
     return Code(value.head, parts)
+end
+
+# `[a; b]` is the call `vcat(a, b)`. With a row, it is a matrix, and one row alone needs no `;`.
+function change_joined_list(head::String, parts::Vector{Any})::Code
+    count = length(parts)
+    has_row = false
+    for part in parts
+        has_row = has_row || has_code_head(part, "row")
+    end
+    if !has_row
+        return Code(:call, join_values(Any[Symbol(head)], parts))
+    elseif head == "vcat" && count == 1
+        return Code(:hcat, (parts[1]::Code).args)
+    elseif head == "typed_vcat" && count == 2
+        return Code(:typed_hcat, join_values(Any[parts[1]], (parts[2]::Code).args))
+    end
+    return Code(Symbol(head), parts)
 end
 
 # The parts of a code without comments. The statements of a line such as `a; b` are a `:toplevel` of their own.
@@ -256,9 +277,31 @@ function change_update(operator::Symbol, place::Any, value::Any)::Code
     return Code(Symbol("="), Any[Code(place.head, left), Code(:call, Any[operator, Code(place.head, right), value])])
 end
 
+# `list[f(x)] .+= 1` as `list[f(x)] .= list[f(x)] .+ 1`. Here the place has each first use.
+function change_dotted_update(operator::Symbol, place::Any, value::Any)::Code
+    first_place = make_use(place, true)
+    second_place = make_use(place, false)
+    if place isa Code && (place.head == :ref || place.head == Symbol("."))
+        first_parts = Any[]
+        second_parts = Any[]
+        for part in place.args
+            push!(first_parts, make_use(part, true))
+            push!(second_parts, make_use(part, false))
+        end
+        first_place = Code(place.head, first_parts)
+        second_place = Code(place.head, second_parts)
+    end
+    return Code(Symbol(".="), Any[first_place, Code(:call, Any[operator, second_place, value])])
+end
+
 # `a < f(x) < b` as `a < f(x) && f(x) < b`, in which `f(x)` runs one time. The parts are the values with the signs between them.
 function change_comparison(parts::Vector{Any})::Code
     count = length(parts)
+    for place in 2:2:count
+        if is_dotted_operator(parts[place])
+            refuse_code("a chain of comparisons with dots is not in the language yet; write `(a .< b) .& (b .< c)`")
+        end
+    end
     code = make_comparison(make_use(parts[count - 2], false), parts[count - 1], parts[count])
     for place in (count - 3):-2:2
         first = parts[place - 1]
@@ -298,6 +341,12 @@ function change_letter_sign(sign::Any)::Any
         return Symbol(">=")
     elseif sign == Symbol("≠")
         return Symbol("!=")
+    elseif sign == Symbol(".≤")
+        return Symbol(".<=")
+    elseif sign == Symbol(".≥")
+        return Symbol(".>=")
+    elseif sign == Symbol(".≠")
+        return Symbol(".!=")
     end
     return sign
 end

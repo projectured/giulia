@@ -424,6 +424,9 @@ mutable struct ClosureScan
     assigned_counts::Vector{Int}             # how many places of the text give the variable a value; the call gives an argument its first one, which does not count
     assigned_branches::Vector{Int}           # the branch of the last one
     boxed::Vector{Bool}                      # whether a closure outside that branch uses the variable, or it is a local function that uses its own name
+    waiting::Vector{Bool}                    # whether the block of a scope assigns the variable, and no place before that of the walk does
+    early::Vector{Bool}                      # whether a path or a closure uses the variable while it waits, so that it must be there from the start of its scope
+    late::Vector{Bool}                       # whether a path or a closure can read the variable before its first value (`is_late_read`)
     visible::Vector{Int}                     # the variables that the place of the walk sees, the innermost one last
     loop_steps::Vector{Int}                  # the step at the start of each loop around the place
     branches::Vector{Int}                    # the branches around the place: each part of an `if` and of a `try`, and each loop has a number of its own
@@ -434,7 +437,7 @@ mutable struct ClosureScan
 end
 
 function make_closure_scan(names::TextTable)
-    return ClosureScan(names, ClosureUse[], Int[], Int[], Int[], Int[], Int[], Bool[], Bool[], Node[], Int[], Int[], Bool[], Int[], Int[], [0], 0, 0, 0, 0)
+    return ClosureScan(names, ClosureUse[], Int[], Int[], Int[], Int[], Int[], Bool[], Bool[], Node[], Int[], Int[], Bool[], Bool[], Bool[], Bool[], Int[], Int[], [0], 0, 0, 0, 0)
 end
 
 # The variables that the closures of a tree use, one entry for each closure in the order of the text.
@@ -483,6 +486,9 @@ function add_scan_variable!(scan::ClosureScan, name::Int, assigned_count::Int)
     push!(scan.assigned_counts, assigned_count)
     push!(scan.assigned_branches, scan.branches[length(scan.branches)])
     push!(scan.boxed, false)
+    push!(scan.waiting, false)
+    push!(scan.early, false)
+    push!(scan.late, false)
     push!(scan.visible, length(scan.variables))
 end
 
@@ -508,6 +514,7 @@ function open_scan_scope!(scan::ClosureScan, block::Node)
     for name in assigned
         if find_scan_variable(scan, name) == 0
             add_scan_variable!(scan, name, 0)
+            scan.waiting[length(scan.waiting)] = true
         end
     end
 end
@@ -557,6 +564,15 @@ end
 function scan_node!(scan::ClosureScan, node::Node)
     if node.kind == NODE_NAME
         note_use!(scan, node.name)
+        if is_late_read(node)
+            variable = find_scan_variable(scan, node.name)
+            scan.late[variable] = true
+            if scan.owners[variable] == scan.owner
+                scan.early[variable] = scan.early[variable] || scan.waiting[variable]
+            else
+                scan.shared[variable] = true
+            end
+        end
         return
     elseif node.kind == NODE_ASSIGNMENT && (node.children[1].kind == NODE_NAME || node.children[1].kind == NODE_TUPLE)
         scan_node!(scan, node.children[2])
@@ -745,6 +761,7 @@ function note_use!(scan::ClosureScan, name::Int)
         number = use.owner
     end
     scan.captured[variable] = true
+    scan.early[variable] = scan.early[variable] || scan.waiting[variable]
     if scan.assigned_counts[variable] > 0 && !has_number(scan.branches, scan.assigned_branches[variable])
         scan.boxed[variable] = true
     end
@@ -758,6 +775,7 @@ end
 function note_assignment!(scan::ClosureScan, name::Int)
     note_use!(scan, name)
     variable = find_scan_variable(scan, name)
+    scan.waiting[variable] = false
     scan.step = scan.step + 1
     scan.assigned_steps[variable] = scan.step
     scan.assigned_counts[variable] = scan.assigned_counts[variable] + 1

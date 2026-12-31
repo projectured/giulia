@@ -1077,19 +1077,22 @@ const STOP_BODIES = [
     "count = if N == 2\n  1\n elseif V == 1\n  2\n else\n  3\n end", "count = try\n  V\n finally\n  N\n end", "items = Any[N, (part = V; N), N]", "part = N == 1 && (N; V == 1)", "while (count = V) == 1\n  break\n end",
     "let part = V\n  count = part\n end", "let part = N\n  count = part + V\n end", "count = let part = N, other = V\n  part + other\n end", "count = N + let part = N\n  local other::Int = V\n  part + other\n end",
     "local part = V\n count = part", "local part::Int = N\n count = part + V", "local part::Int\n part = V",
+    # A variable without a value ends the statement at its read, before the values behind it.
+    "N == 2 && (part = 1)\n count = @isdefined(part) ? N : V", "N == 1 && (part = V)\n count = @isdefined(part) ? 2 : N", "N == 2 && (part = 1)\n count = part + V",
     # A command computes the values of all its words before its call.
     "command = `echo \$(N) \$(V) \$(N)`", "command = `echo \$(N)/\$(V) \$(N)`", "command = `\$([N, V]) \$(N)`"]
 
 # The bodies have each kind of node and each function of the language, but not these: definitions and the parts of a definition, nodes and calls that hold no value, those
 # that only the compiler or its printer makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.
-const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_ATOMIC, :NODE_BRACES, :NODE_CHAIN, :NODE_CHAIN_PART, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONSTANT_READ, :NODE_CONTINUE, :NODE_DECLARES, :NODE_DIGITS, :NODE_END, :NODE_FUNCTION_NAME,
+# A call with a dot needs the methods of the library, and `DottedCallTest` has it.
+const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_ATOMIC, :NODE_BRACES, :NODE_CHAIN, :NODE_CHAIN_PART, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONSTANT_READ, :NODE_CONTINUE, :NODE_DECLARES, :NODE_DIGITS, :NODE_DOTTED_CALL, :NODE_END, :NODE_FUNCTION_NAME,
                             :NODE_KEEPS, :NODE_LIST_ARRAY, :NODE_MACRO, :NODE_MACRO_CALL, :NODE_MARK, :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PATTERN, :NODE_PRODUCT, :NODE_PROVIDES, :NODE_QUOTE, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STEPS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
                             :NODE_TYPED_ARRAY]
 # `(f(x) for x in items)`, its test and its second loop need the methods of the library. `ListRuleTest` and the kind `list-rules` have them.
 const NAMES_WITHOUT_BODY = [:NAME_APPEND_TEXT, :NAME_APPLICABLE, :NAME_ASK, :NAME_BRACES, :NAME_CALL_NAME, :NAME_CATCH_BACKTRACE, :NAME_CHANGE, :NAME_CMD_GEN, :NAME_CONVERTED, :NAME_DROP, :NAME_END_TEXT, :NAME_FILTER, :NAME_FIX_ADDRESS,
                             :NAME_FLATTEN, :NAME_FREE_ADDRESS, :NAME_GENERATOR, :NAME_GETINDEX, :NAME_HASMETHOD, :NAME_HAS_METHOD, :NAME_IS_APPLICABLE, :NAME_LIST_ARGUMENT_TYPES, :NAME_NEEDED_TYPE, :NAME_NEW, :NAME_NEW_STRUCT,
                             :NAME_PART, :NAME_PART_NAME, :NAME_PART_TYPE, :NAME_PLACED, :NAME_RETHROW, :NAME_R_STR, :NAME_SCOPED_VALUE, :NAME_SETINDEX, :NAME_SHORT, :NAME_SHOWN, :NAME_SIGNATURE, :NAME_S_STR, :NAME_TEXT, :NAME_TIME, :NAME_TIME_NS,
-                            :NAME_TYPE_NAME, :NAME_UNIONTYPES, :NAME_WHICH, :NAME_YIELD]
+                            :NAME_TYPE_NAME, :NAME_TYPE_PARAMETERS, :NAME_UNIONTYPES, :NAME_WHICH, :NAME_YIELD]
 
 fill_body(body) = replace(body, r"\bV\b" => STOPPED, r"\bN\b" => NOTED)
 
@@ -1222,7 +1225,7 @@ end
     @test [result.outcome for result in run_calls(compile_program(text), ["run_$index" => "" for index in eachindex(bodies)])] == fill(Giulia.stopped, length(bodies))
 end
 
-# The node of `Vector{Int}(undef, 2)` keeps only the count, and `T(2)` with `T = Vector{Int}` is another call: Julia has no method for it.
+# `Vector{Int}(undef, 2)` is a form of the language, and `T(2)` with `T = Vector{Int}` is another call: Julia has no method for it.
 @testset "a call of a type parameter whose type takes other values" begin
     calls = ["T(1)", "T(1, 2)", "T(2.5)", "T(\"a\")", "T('a')", "T(nothing)", "T(Label(1))", "T(1, \"a\")", "T()", "T([3, 4])", "T(nothing, 2)"]
     values = ["[5, 6]", "[\"a\"]", "Int[]", "[Label(1)]"]
@@ -1249,10 +1252,10 @@ end
     end
     differences = find_differences(text, ["run_$index" => "" for index in eachindex(pairs)])
     differing = [pairs[parse(Int, chopprefix(call, "run_"))] => result.text for ((call, _), _, result) in differences]
-    # Julia makes an array here. The text says what to write in place of the call.
+    # Julia makes an array here. The library has these methods, and this program has no library.
     not_yet = [(call, value) for call in ("T()", "T([3, 4])", "T(nothing, 2)") for value in values]
     @test setdiff(first.(differing), not_yet) == []
-    @test all(((pair, text),) -> occursin("as a value is not in the language yet; write `T[]` for an empty array, and `copy(x)` for a copy", text) || text == "no method", differing)
+    @test all(((pair, text),) -> occursin("there is no function or struct Vector{", text) || text == "no method", differing)
     @test count(((pair, text),) -> text == "no method", differing) == 0
 end
 

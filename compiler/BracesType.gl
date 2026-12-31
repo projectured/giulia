@@ -750,9 +750,16 @@ function put_type_meaning(program::Program, type::Int, type_names::Vector{Int})
     return type
 end
 
-# The constants that are names for types. An answer that reads a type of a definition asks for them.
+# The constants that are names for types. An answer that reads a type of a definition asks for them, so the program keeps the list of the last text. No caller changes the list.
 function ask_type_names(program::Program)
-    return read_lines(program, ask(program, ASK_TYPE_NAMES, NAME_MODULE))
+    text = ask(program, ASK_TYPE_NAMES, NAME_MODULE)
+    if program.type_names_text != text
+        program.type_names = place_beside(program, read_lines(program, text))
+        program.type_names_text = text
+    end
+    # The record of an answer must not depend on what the program keeps, so each call runs the functions that read a list.
+    read_lines(program, "-")
+    return program.type_names
 end
 
 # Put the meaning of each name for a type into the tree of a definition. The tree of the name itself keeps the type as it is written, and so does a scoped value.

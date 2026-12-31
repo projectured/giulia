@@ -274,7 +274,7 @@ const FAULT_EXPRESSIONS = [
     "single_root" => "sqrt(Float32(0.5 - ncodeunits(text)))", "exponent" => "2^(-ncodeunits(text))", "empty" => "pop!(Int[])", "symbol" => "Symbol(string(text, '\\x00'))",
     "step" => "count_steps(ncodeunits(text) - 3)", "count" => "length(Vector{Int}(undef, -ncodeunits(text)))", "parse" => "parse(Int, text)", "large" => "parse(Int, \"99999999999999999999\")",
     "code_point" => "Char(UInt32(ncodeunits(text)) << 24)", "method" => "draw(hide(1.5), text)", "error" => "stop_with(text)",
-    "own" => "throw_item(ncodeunits(text))", "name" => "getfield(hide(Item(1)), hide(2.5))", "task" => "fetch(@async hide(text)::Symbol)",
+    "own" => "throw_item(ncodeunits(text))", "variable" => "read_on_a_path(text)", "name" => "getfield(hide(Item(1)), hide(2.5))", "task" => "fetch(@async hide(text)::Symbol)",
     "made" => "read_as(wrap(hide(wrap(hide(text)))), text)", "own_type_error" => "throw_type_error(text)"]
 
 const FAULT_AGAIN = """
@@ -292,6 +292,12 @@ const FAULT_AGAIN = """
     end
     function draw(value::String, text::String)
         return 2
+    end
+    function read_on_a_path(text::String)
+        if ncodeunits(text) > 100
+            found = text
+        end
+        return found
     end
     @noinline function read_same(first::T, value) where {T}
         return hide(value)::T
