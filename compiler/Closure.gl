@@ -915,7 +915,9 @@ function make_closure_tree(program::Program, slot::Int)
     end
     for index in 1:length(placed)
         if has_part_names(placed[index])
-            push!(statements, make_part_statement(names, placed[index], index))
+            for statement in make_part_statements(names, placed[index], index)
+                push!(statements, statement)
+            end
         end
     end
     mark_short_result!(closure)

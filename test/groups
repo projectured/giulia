@@ -57,6 +57,7 @@ compiler/ScopedValue.gl
 compiler/PlacedValue.gl
 compiler/BlockValue.gl
 compiler/Command.gl
+compiler/PatternLiteral.gl
 compiler/Description.gl
 compiler/SelectionCode.gl
 compiler/MadeType.gl

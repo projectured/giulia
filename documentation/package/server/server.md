@@ -396,6 +396,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [LateCode.gl](../../../server/LateCode.gl) | the machine code that the server makes only when a test calls its function |
 | [WaitingCalls.gl](../../../server/WaitingCalls.gl) | the calls that waited when a run ended, with the expression of each one, for the answers |
 | [TestRun.gl](../../../server/TestRun.gl) | runs the tests of a program with the run process, and keeps their results |
+| [PatternCheck.gl](../../../server/PatternCheck.gl) | reads each pattern of a program such as `r"[a-z]+"` one time, as a test runs, and reports a wrong one |
 | [ShowAnswer.gl](../../../server/ShowAnswer.gl) | what the answers say about the definitions of a program: their names, their errors, what calls them, and which can not run |
 | [VersionAnswer.gl](../../../server/VersionAnswer.gl) | the versions in the changes of an answer; `versions`; `show --version` |
 | [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |

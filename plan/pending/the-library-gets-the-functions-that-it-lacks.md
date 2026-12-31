@@ -322,7 +322,9 @@ The converted packages and the tests of Giulia call these functions.
 - [x] **`nextfloat`** and **`prevfloat`** of a `Float64` and of a `Float32`, also with a count of steps.
 - [x] **`circshift`** of each list, and **`isdisjoint`** of two collections.
 - [x] **`signed`** of a number and of a type, and **`isprimitivetype`**, which is a question that the library can answer with two others.
-- [ ] **`Iterators.product`** waits for the matrices, because `collect(Iterators.product(a, b))` and `[f(x, y) for (x, y) in Iterators.product(a, b)]` are matrices in Julia. A plain list there would be a wrong value without an error.
+- [x] **`Iterators.product`** as a value with a loop, on the local branch `forms-next` since 2026-12-31: the loop, `length`, `size`, `first`, `last`, `eltype` and an array from a rule with an `if`, in the order of Julia.
+- [ ] **The matrices of `product`.** `collect(product(a, b))` is a matrix in Julia, and an `ArgumentError` here. `[f(x, y) for (x, y) in product(a, b)]` is a matrix in Julia too, and a plain list here, which is a wrong value without an error.
+  Both wait for the matrices of the library. The second one also needs a rule of the compiler, because an array from a rule asks a collection nothing about its dimensions.
 - [x] **The comparison with stock Julia:** [NumberFunctionTest.jl](../../test/NumberFunctionTest.jl) runs 184 small programs with known and with open values: numbers at the limits of each type, wrong bases, `NaN`, `-0.0` and `Inf`, counts below 0 and
   at the limits of an `Int`, and pairs of collections. The random comparison `library` has `nextfloat` too. [StreamTest.jl](../../test/StreamTest.jl) has `mktemp` with a function that throws, with a folder that does not exist, and in a test.
 

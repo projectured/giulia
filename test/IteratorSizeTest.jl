@@ -4,7 +4,7 @@ load_helpers("LibraryCalls")
 
 const SIZE_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl")
 const SIZE_HEAD = "import Base: IteratorSize, IteratorEltype, eltype\nusing Base: SizeUnknown, HasLength, HasShape, IsInfinite, HasEltype, EltypeUnknown\n" *
-                  "using Base.Iterators: Filter, take, drop, flatten, countfrom, Zip\nconst ReverseIterator = Iterators.Reverse\nconst reverse_iterator = Iterators.reverse\n"
+                  "using Base.Iterators: Filter, take, drop, flatten, countfrom, product, Zip\nconst ReverseIterator = Iterators.Reverse\nconst reverse_iterator = Iterators.reverse\n"
 
 # The first two collections are those of the parser of Julia: a lexer, which knows the type of its tokens and not their count, and a cursor for a loop from the last child.
 const SIZE_FUNCTIONS = """
@@ -108,7 +108,8 @@ const SIZE_FUNCTIONS = """
 const SIZE_ITEMS = ["Lexer(\"a1\")", "Row(2, 2)", "Mixed(3)", "Endless()", "reverse_iterator(Cursor([1, 2]))", "[1]", "1:2", "view([1, 2], 1:1)", "\"ab\"", "Dict(1 => 2)", "Set([1])", "5", "'c'", "take([1], 1)",
                     "take(Lexer(\"a\"), 1)", "take(Endless(), 1)", "drop([1], 1)", "drop(Lexer(\"a\"), 1)", "drop(countfrom(1), 1)", "countfrom(1)", "enumerate([1])", "enumerate(Lexer(\"a\"))", "Filter(isodd, [1])",
                     "(x for x in [1])", "(x for x in Lexer(\"a\"))", "(x for x in [1] if x > 1)", "reverse_iterator([1])", "flatten([[1]])", "flatten(Any[1])", "nothing",
-                    "pair_items([1], 1:2)", "pair_items([1], Set([1]))", "pair_items(countfrom(1), [1])", "pair_items(countfrom(1), countfrom(1))", "pair_items(Lexer(\"a\"), [1])", "pair_items([1], Any[1], \"a\")", "pair_items([1], (x for x in [1]))"]
+                    "pair_items([1], 1:2)", "pair_items([1], Set([1]))", "pair_items(countfrom(1), [1])", "pair_items(countfrom(1), countfrom(1))", "pair_items(Lexer(\"a\"), [1])", "pair_items([1], Any[1], \"a\")", "pair_items([1], (x for x in [1]))", "zip([1], 1:2)", "product([1], 1:2)", "product([1], countfrom(1))",
+                    "product([1], (x for x in [1] if x > 1))"]
 
 const SIZE_CALLS = [
     ["return name_size($items)" for items in SIZE_ITEMS]; ["return name_size(hide($items))" for items in SIZE_ITEMS];

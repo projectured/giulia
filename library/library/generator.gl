@@ -101,11 +101,11 @@ function continue_loop₈₈₂₅(rule::R, state::S) where {R<:Union{Filter,Gen
 end
 
 # The items of the rule from the last one to the first one.
-function reverse_iterator₂₀₉₆₀(rule::Generator{I,F})::Generator where {I, F}
+function reverse_iterator₅₅₃₆₀(rule::Generator{I,F})::Generator where {I, F}
     return Generator(rule.f, reverse_iterator(rule.iter))
 end
 
-function reverse_iterator₂₀₉₆₀(rule::Filter{F,I})::Filter where {F, I}
+function reverse_iterator₅₅₃₆₀(rule::Filter{F,I})::Filter where {F, I}
     return Filter(rule.flt, reverse_iterator(rule.itr))
 end
 
@@ -143,7 +143,7 @@ function last₇₁₇₆(rule::Generator{I,F})::Any where {I, F}
     return rule.f(last(rule.iter))
 end
 
-function last₇₁₇₆(rule::R)::Any where {R<:Union{Filter,Flatten}}
+function last₇₁₇₆(rule::R)::Any where {R<:Union{Filter,Flatten,Zip}}
     next = iterate(rule)
     if next === nothing
         throw(ArgumentError(NO_FIRST_ITEM))
@@ -400,4 +400,10 @@ function join_entries₉₄₇₀(keys::Vector{K}, values::Vector{V})::Dict{K,V}
         dictionary[keys[place]] = values[place]
     end
     return dictionary
+end
+
+# A list with more than one dimension is not in the library yet, so `check_dimensions` throws.
+function collect₇₁₂₅(rule::Generator{I,F})::Vector where {I<:ProductIterator, F}
+    check_dimensions(rule.iter)
+    return [item for item in rule]
 end
