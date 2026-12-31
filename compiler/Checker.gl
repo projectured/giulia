@@ -1020,6 +1020,9 @@ end
 # Each default value gives a method of default values, such as `default f(Int)`. No other method of the function can have its types: Julia keeps
 # only the later one of two methods with the same types.
 function check_default_methods!(checker::FunctionChecker, tree::Node)
+    if !has_default_values(tree)
+        return
+    end
     program = checker.program
     names = program.names
     name = find_function_name(program, checker.slot)
