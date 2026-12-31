@@ -482,6 +482,8 @@ end
 "The name of a type with its supertype, where `<: Any` says nothing, and its type parameters."
 function describe_head(head)
     head, supertype = Meta.isexpr(head, :(<:), 2) ? head.args : (head, :Any)
+    # The definition of a type below `Vector{T} where T` throws in Julia.
+    check(!Meta.isexpr(supertype, :where))
     name, parameters = split_braces(head)
     names = supertype === :Any ? [describe_name(name)] : [describe_name(name), string("<:", describe_type(supertype))]
     return names, describe_type_parameters(parameters)
