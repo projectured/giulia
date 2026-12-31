@@ -1,5 +1,5 @@
 # Runs all test files on clean machines, with the official Julia and only the needs that the README and the setup guide name. The testing guide
-# says when it runs, and what a red run means. A branch `queue/*` is a commit that lands on `main` when its run is green.
+# says when it runs, and what a red run means. A branch `queue/<number>-<name>` is a commit that lands on `main` when its run is green. A branch `queue/test-<name>` gets the same run and never lands.
 name: tests
 
 on:
