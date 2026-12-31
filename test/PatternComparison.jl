@@ -76,12 +76,15 @@ const MAKE_EXPRESSION = """
     """
 
 # PCRE2 without the parts of it that have other results than its own rules: its machine code finds no match of `(ab|b)\w{2}` in `xbcd`, one optimization finds none of `.+\R` in "ab\r", and another one leaves out
-# places of a text with bytes that are no character when the pattern starts with `.*`.
+# places of a text with bytes that are no character when the pattern starts with `.*`. The search for the first possible place finds no match of `(abc|b\1*)` in "b". Without it PCRE2 needs much more time, so
+# `NEEDS_EACH_PLACE` switches it off for one call.
 const MAKE_EXACT_EXPRESSION = """
+    const NEEDS_EACH_PLACE = Ref(false)
     function make_expression(pattern::String, flags::String)
         expression = Regex(pattern, flags)
         Base.PCRE.free_re(expression.regex)
-        expression.regex = Base.PCRE.compile(pattern, expression.compile_options | Base.PCRE.NO_AUTO_POSSESS | Base.PCRE.NO_DOTSTAR_ANCHOR)
+        options = expression.compile_options | Base.PCRE.NO_AUTO_POSSESS | Base.PCRE.NO_DOTSTAR_ANCHOR
+        expression.regex = Base.PCRE.compile(pattern, NEEDS_EACH_PLACE[] ? options | Base.PCRE.NO_START_OPTIMIZE : options)
         return expression
     end
     """
@@ -252,6 +255,16 @@ function has_equal_results(stock, own)
     return length(stock_results) == length(own_results) && all(((first, second),) -> first == second || LIMIT_TEXT in (first, second), zip(stock_results, own_results))
 end
 
+"The answer of a module with `MAKE_EXACT_EXPRESSION` to a call that looks for a match at each place of a text."
+function search_each_place(program_module, call)
+    program_module.NEEDS_EACH_PLACE[] = true
+    try
+        return run_in_julia(program_module, "run_pattern", call)
+    finally
+        program_module.NEEDS_EACH_PLACE[] = false
+    end
+end
+
 """
 Compare the calls with stock Julia. `first_text` is the place of the first text in a call, and each text has `answers_of_text` answers. Return the number of the patterns and of the answers, where a text has one for `match` and one for `eachmatch`, of the answers with a match, of the patterns that both refuse, of those that both refuse with different texts, of those with
 a form that the library does not have, of the answers with a stop at the limit of the steps in only one of the two and of the calls that end at the limit of the time and are slow in Julia too, and of the differences. The first differences are in the output. A pattern with two faults is refused with
@@ -266,6 +279,9 @@ function compare_pattern_calls(program, program_module, calls; first_text = 3, a
     for (call, result) in zip(calls, run_calls(program, ["run_pattern" => call for call in calls]; time_limit = 60.0))
         julia_time = @elapsed (outcome, stock_text, exception) = run_in_julia(program_module, "run_pattern", call)
         patterns += 1
+        if outcome == result.outcome == Giulia.passed && program_module !== STOCK_PATTERNS && !all(splat(has_equal_results), zip(split(stock_text, '\2'), split(result.text, '\2')))
+            outcome, stock_text, exception = search_each_place(program_module, call)
+        end
         if startswith(result.text, MISSING_FORM)
             missing += 1
         elseif result.outcome == Giulia.time_over && julia_time > 1

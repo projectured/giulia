@@ -324,6 +324,7 @@ chopsuffix("photo.jpg", Regex("\\.\\w+"))                                       
 | `(a\|b)+c` in a text with some 100,000 characters | the error `JIT stack limit reached` | the match |
 | `(ab\|b)\w{2}` in `xbcd` | `nothing`, a fault in the machine code of PCRE2 10.49 | the match `bcd` |
 | `.+\R` in `"ab\r"` | `nothing`, because PCRE2 thinks that `.` and `\R` have no character in common | the match |
+| `(abc\|b\1*)` in `b`, a group with a repeat of itself that can have no character | `nothing`, because PCRE2 computes that a match has 3 characters or more | the match |
 | `eachmatch` in a text with bytes that belong to no character, after an empty match | goes on behind the next wrong byte | gives also the matches before it |
 | `startswith`, `endswith`, `chopprefix` and `chopsuffix` with a pattern, in a text with bytes that belong to no character | the text also starts behind such a byte, and also ends before it | the text has one start and one end |
 | `findnext` or `match` from a place inside of a character | can lose the next matches | gives the first match after this character |
@@ -1411,7 +1412,7 @@ values for each function of an angle.
 
 [PatternTest.jl](../../../test/PatternTest.jl) compares the regular expressions with stock Julia: 100 patterns of the editor with 102 texts each, 4,000 random patterns with 8 texts each, wrong patterns, and the classes and the cases of each character. A random pattern also
 draws the texts that it can find, so two of three searches have a match. The comparison `patterns` of [run-comparisons.jl](../../guide/testing-guide.md#the-random-comparisons) takes more patterns. It switches off three parts of PCRE2: its machine code, which has the fault above, and two
-optimizations that change a result.
+optimizations that change a result. When a result still differs, it asks PCRE2 again without the optimization that computes the least length of a match, because this search is slow.
 
 [EqualValueTest.jl](../../../test/EqualValueTest.jl) compares `==`, `isequal` and `hash` of a `Some` and of a command with stock Julia, with known and with open types, as keys and in other values.
 
