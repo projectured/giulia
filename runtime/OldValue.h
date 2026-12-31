@@ -73,7 +73,7 @@ static PartStep make_step(const OldSearch *search, const PartStep *outer, int64_
 static void walk_place(OldSearch *search, const PartStep *step, int64_t type, const char *place);
 
 // Walks through the fields of a struct, of a function or of a tuple. A struct of the language can have fields that its part for Julia does not name, such as the
-// function of a `Task`. They are the last ones, and those with a pointer come first among them.
+// function of a `Task`. They are the last ones, and those with a pointer come first among them. Only the field `sticky` of a task has no pointer and stands before some of them.
 static void walk_fields(OldSearch *search, const PartStep *outer, int64_t type, const char *data) {
     const TypeDescription *description = (const TypeDescription *)search->table[type];
     const JuliaPart *part = find_julia_part(description);
@@ -88,7 +88,8 @@ static void walk_fields(OldSearch *search, const PartStep *outer, int64_t type, 
     }
     for (int64_t index = 0; index < description->place_count; index++) {
         if (description->places[index] < end) continue;
-        PartStep step = make_step(search, outer, type, ++hidden, false);
+        bool is_behind_sticky = description->kind == DESCRIPTION_TASK && description->places[index] > (int64_t)offsetof(Task, is_sticky);
+        PartStep step = make_step(search, outer, type, ++hidden + is_behind_sticky, false);
         search->actions->see_pointer(search, &step, 0, data + description->places[index]);
     }
 }
