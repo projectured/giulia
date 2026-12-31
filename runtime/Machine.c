@@ -655,10 +655,14 @@ static int64_t write_output_reason(void) {
 // Whether a called value is a type.
 static bool is_called_type(char **table, const char *called) { return find_julia_part((const TypeDescription *)table[get_type(called)])->kind == VALUE_DATA_TYPE; }
 
+// In a program with new code, this function of `NewCode.h` makes the machine code or the block of a slot that waits for its first use.
+static char *(*fill_entry)(int64_t slot);
+
 // The block of a slot that the code of the run does not always have, such as `calls Label`, or NULL. The table can end before the slot. The mark says that a test read the block.
 static const int64_t *find_kept_block(char **table, int64_t slot) {
     const Machine *run = (const Machine *)table[0];
     if (slot < 1 || slot > run->name_count || !table[slot] || table[slot] == run->missing_entry) return NULL;
+    if (fill_entry) fill_entry(slot);
     ((char *)table)[-slot] = 1;
     return (const int64_t *)table[slot];
 }
