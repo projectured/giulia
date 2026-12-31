@@ -116,6 +116,7 @@ const LIBRARY_CALLS = [
     LibraryCall("prevind", ["String", "Int"], "Int", with_text((random, text) -> (text, draw_place(random, text)))),
     LibraryCall("isvalid", ["String", "Int"], "Bool", with_text((random, text) -> (text, draw_place(random, text)))),
     LibraryCall("isvalid", ["String"], "Bool", random -> (rand(random, Bool) ? draw_text(random) : draw_pattern(random),)),
+    LibraryCall("isvalid", ["Char"], "Bool", random -> (draw_any_character(random),)),
     LibraryCall("sizeof", ["String"], "Int", random -> (draw_text(random),)),
     LibraryCall("startswith", ["String", "String"], "Bool", with_text((random, text) -> (text, draw_end(random, text, true)))),
     LibraryCall("startswith", ["String", "Char"], "Bool", with_text((random, text) -> (text, isempty(text) || rand(random, Bool) ? draw_character(random) : first(text)))),
