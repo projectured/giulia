@@ -79,17 +79,8 @@ store/giulia merge library main
 
 ## A program for the command line
 
-The folder [example/](../../example/) has small programs, and two scripts that make executables of them:
-
-| File | What it is |
-| --- | --- |
-| [hello.gl](../../example/hello.gl) | prints `Hello, world!` |
-| [zero.gl](../../example/zero.gl) | returns 0, which becomes the exit status |
-| [hanoi.gl](../../example/hanoi.gl) | solves the Towers of Hanoi: it reads the number of disks from the command line with `parse`, and prints each step with `println` |
-| [hello-window.gl](../../example/hello-window.gl) | opens a window with the text `Hello, world!` |
-| [mandelbrot.gl](../../example/mandelbrot.gl) | shows the Mandelbrot set in a window: the wheel of the mouse zooms, and a drag with the left button moves the picture |
-| [start-store.sh](../../example/start-store.sh) | starts the server of a store, and returns when it is ready |
-| [build.sh](../../example/build.sh) | builds an executable of a program in one file |
+The folder [example/](../../example/README.md) has small programs, and two scripts that make executables of them. [start-store.sh](../../example/start-store.sh) starts the server of a
+store, and [build.sh](../../example/build.sh) builds an executable of a program in one file.
 
 Start a store once, and build as many programs with it as you like:
 
@@ -99,7 +90,8 @@ sh example/build.sh ~/store example/hello.gl hello
 ./hello
 ```
 
-The last command prints `Hello, world!`. The script runs the function `main()` of the program. If the program starts with another function, name it with the types of its arguments:
+The last command prints `Hello, world!`. The script runs the function `main()` of the program. If the program starts with another function, name it with the types of its arguments. For example, [hanoi.gl](../../example/hanoi.gl) solves the Towers of Hanoi for a number of
+disks:
 
 ```
 sh example/build.sh ~/store example/hanoi.gl hanoi 'solve_hanoi(Vector{String})'
@@ -120,8 +112,6 @@ Move disk 1 from A to C
 
 - `build.sh` puts the program into a new branch, builds the executable, and deletes the branch. So the programs in one store do not affect each other, and each one can have its own `main()`.
   The branch starts with the program of the branch `main`, so a program can use what you merged into `main`, such as [the library](#add-the-library).
-- The two programs with a window load C libraries from the system when they run. On Ubuntu, `sudo apt install libsdl2-2.0-0 libsdl2-ttf-2.0-0 fonts-dejavu-core` installs what they need.
-  `mandelbrot` needs only the first package. Press Escape to end them.
 - The function that you pass to `giulia build` receives the command line arguments as a `Vector{String}`.
 - The executable needs neither a server nor Giulia. `./hanoi 10` still works after you stop the server.
 - If the program throws an exception, the executable prints the message and exits with status 1. For example, `./hanoi 3x` prints `hanoi: invalid base 10 digit 'x' in "3x"`.
