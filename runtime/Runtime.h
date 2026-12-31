@@ -987,7 +987,7 @@ enum ConstantFault { CONSTANT_NEEDS_ITSELF = 1, CONSTANT_IS_WRITTEN, CONSTANT_HA
 enum UndefinedRead { UNDEFINED_ELEMENT, UNDEFINED_FIELD = -1, UNDEFINED_THROWN = -2 };
 // The step 0 of a loop, a count of elements that is negative or too large, an index of an array that is no whole number, whose text the machine has, and a type
 // without a definite number of fields, as an abstract type.
-enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_FIELDS };
+enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_FIELDS, ARGUMENT_NO_VALUE };
 // The number `first` of `refuse_call`: the address of the called value, which is the first value then, the address of the text of the reason, or the slot of the block
 // of a call that no method fits. `compiler/LlvmHelper.gl` has the same numbers.
 //

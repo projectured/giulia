@@ -142,6 +142,16 @@ function can_have_call(checker::FunctionChecker, types::Vector{Int}, result::Int
     return true
 end
 
+# Whether one of the types is `Union{}`, as for an element of a `Union{}[]`. No value has this type, so a call with it never starts.
+function has_empty_union(names::TextTable, types::Vector{Int})
+    for type in types
+        if is_empty_union(names, type)
+            return true
+        end
+    end
+    return false
+end
+
 # Whether the entries of the methods that can fit a call give their results in boxes: when the result has an open type, or when the methods give
 # different results, because all entries of a block have one form.
 function has_boxed_results(program::Program, call::Int, result::Int)
@@ -215,6 +225,12 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool, is_di
     writer = make_slot_writer(checker, is_traced)
     llvm_result = get_result_type(checker, result)
     pointers = make_pointer_types(length(types))
+    if has_empty_union(names, types)
+        # LLVM leaves out a function that only has `unreachable`, so this one stops as the read of an element without a value.
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_UNDEFINED), ", i64 0, i64 0)"])
+        add_line!(writer, ["unreachable"])
+        return write_slot_module(program, slot, checker, writer, llvm_result, pointers, [""], is_traced)
+    end
     if is_traced
         write_call_record!(writer, pointers, llvm_result)
         add_line!(writer, ["store volatile i64 ", make_number_text(SELECTION_NODE), ", ptr %node"])

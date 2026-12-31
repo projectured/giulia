@@ -475,6 +475,15 @@ end
     @test found == [body => [message] for (body, message) in bodies]
 end
 
+@testset "the run of a method with type parameters ends where a comparison gives `missing` in Julia" begin
+    values = ["missing", "1", "2.5", "\"a\"", "'c'", ":s", "nothing", "(1, 2)", "(a = 1,)", "[1]"]
+    calls = [(name, first, second) for name in eachindex(COMPARISONS) for value in values for (first, second) in ((value, "missing"), ("missing", value))]
+    methods = join("function compare_$index(a::A, b::B) where {A, B}\n    return a $name b\nend\n" for (index, name) in enumerate(COMPARISONS))
+    text, runs = make_call_program(MISSING * methods, ["string(catch_call(() -> compare_$name($first, $second)))" for (name, first, second) in calls])
+    results = run_calls(compile_program(text), runs)
+    @test [call => result.text for (call, result) in zip(calls, results) if result.outcome != Giulia.stopped || !contains(result.text, "gives `missing` in Julia")] == []
+end
+
 @testset "the run ends where Julia gives `missing`" begin
     describe(name, types...) = "Giulia has no `$name` of $(join(("`$type`" for type in types), " and ")) yet, and Julia has one"
     ends = Pair{String,String}[]

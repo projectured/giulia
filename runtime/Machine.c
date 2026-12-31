@@ -872,6 +872,7 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` or `popfirst!` of an array without elements")); break;
     case FAULT_ARGUMENT:
         if (first == ARGUMENT_INDEX) set_fault(strlen(fault_text));
+        else if (first == ARGUMENT_NO_VALUE) set_fault(sprintf(fault_text, "cannot convert a value to Union{} for assignment"));
         else set_fault(sprintf(fault_text, first == ARGUMENT_STEP ? "the step of the loop is 0" : first == ARGUMENT_FIELDS ? "the type has no definite number of fields" :
                                "the count of a new array is negative or too large"));
         break;
@@ -1125,6 +1126,7 @@ static const char SQRT_MESSAGE[] = "sqrt was called with a negative real argumen
 static const char EMPTY_ARRAY_MESSAGE[] = "array must be non-empty";
 static const char SYMBOL_MESSAGE[] = "Symbol name may not contain \\0";
 static const char STEP_MESSAGE[] = "step cannot be zero";
+static const char NO_VALUE_MESSAGE[] = "cannot convert a value to Union{} for assignment";
 #define INDEX_MESSAGE_START "invalid index: "       // the text goes on with the index and its type
 static const char FIELDS_MESSAGE[] = "type does not have a definite number of fields";
 static const char COUNT_MESSAGE[] = "invalid GenericMemory size: the number of elements is either negative or too large for system address width";
@@ -1201,6 +1203,7 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
         if (has_text((const Text *)fields[0], STEP_MESSAGE)) end_run(table, FAULT_ARGUMENT, ARGUMENT_STEP, 0);
         if (has_text((const Text *)fields[0], COUNT_MESSAGE)) end_run(table, FAULT_ARGUMENT, ARGUMENT_COUNT, 0);
         if (has_text((const Text *)fields[0], FIELDS_MESSAGE)) end_run(table, FAULT_ARGUMENT, ARGUMENT_FIELDS, 0);
+        if (has_text((const Text *)fields[0], NO_VALUE_MESSAGE)) end_run(table, FAULT_ARGUMENT, ARGUMENT_NO_VALUE, 0);
         if (strncmp(((const Text *)fields[0])->bytes, INDEX_MESSAGE_START, strlen(INDEX_MESSAGE_START)) == 0) {
             snprintf(fault_text, sizeof fault_text, "%s", ((const Text *)fields[0])->bytes);
             end_run(table, FAULT_ARGUMENT, ARGUMENT_INDEX, 0);
@@ -2048,7 +2051,7 @@ static char *make_exception(char **table, const int64_t *types) {
     case FAULT_EMPTY_ARRAY: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, EMPTY_ARRAY_MESSAGE));
     case FAULT_SYMBOL: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, SYMBOL_MESSAGE));
     case FAULT_ARGUMENT: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, first == ARGUMENT_INDEX ? fault_text : first == ARGUMENT_STEP ? STEP_MESSAGE :
-                                                                                    first == ARGUMENT_FIELDS ? FIELDS_MESSAGE : COUNT_MESSAGE));
+                                                                                    first == ARGUMENT_FIELDS ? FIELDS_MESSAGE : first == ARGUMENT_NO_VALUE ? NO_VALUE_MESSAGE : COUNT_MESSAGE));
     case FAULT_UNDEFINED: return make_object(table, types[UNDEF_REF_ERROR], 0);
     case FAULT_NULL_ADDRESS: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, NULL_MESSAGE));
     case FAULT_NO_NUMBER: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, number_message->bytes));

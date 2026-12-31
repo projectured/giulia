@@ -152,6 +152,16 @@ proposal is to leave it out until a program needs it.
     - An own `vcat` is `Base.vcat` now. The program has a copy of the library in it, with `vcat` as a function of the program. Without the change, the 118 places with `vcat` were errors and blocked 29,168 functions.
   - [x] The loops over a range with a known type cost the same before and after the change of the library in caa14a02a (saved libraries of 5f8423e34 and caa14a02a, one `giulia`, three runs for each kind): 8,954 million instructions for `1:count`,
     9,953 for `1:3:count` and 8,752 for `OneTo(count)`, with less than 0.001 % between the two libraries.
+  - [x] Three faults of the join that "Giulia adversarial" found on f5baff228 (2026-12-31), and two more that the search for their causes found. The compiler changes in two files, so the join needs a new seed.
+    - Fault 503: `min`, `max` and the functions that call them compared with `missing` by a test that was `false`, so `min(1, missing)` was 1. They end the run now. `argmin` gives the place of the first `missing`, as in Julia.
+    - Fault 504: `map` over two tuples with names, or over two numbers, gave a flat list. They give what Julia gives.
+    - Fault 505: `Union{}[] == Int[]` was a fault in the server, because the code that selects a method for an element of the type `Union{}` had no instruction in it, and LLVM refuses such a function. No call has a value of this type, so the code
+      is a stop now, as the one of the read of an element without a value.
+    - A change of a value into `Union{}`, as in `push!(Union{}[], 1)`, threw a `MethodError`. It throws the `ArgumentError` of Julia now, `cannot convert a value to Union{} for assignment`, in the open code and in the exact code.
+    - `"a" < missing` in the exact code of a method with type parameters threw a `MethodError`, which a `catch` takes. It ends the run now, as the same comparison in an open method.
+    - `map` over two matrices or two characters gave a flat list too. Julia gives an array with their shape. The library has no such `map` yet, so the run ends and says it.
+    - The random comparisons `library` and `operations` have `missing`, `Union{}[]`, and `map` over tuples with names, numbers, characters and matrices now, so they find such a value themselves.
+    - Not done: `floor(missing)`, `any([missing])` and other functions throw a `MethodError` in place of an end. This is a part of fault 510, which has a plan of its own.
   - [ ] The records of the exact measures. On 4f694f170, 38 rows are worse than their records by more than their step, and two are better. Three rows of them are more than 2 % worse than the record of the base:
     `DictionaryCopies` with 14.0 % (fault 489, by chance), the largest memory of the compiler as a file with 3.1 %, and one of the two rows for an edit of an older program with 3.9 %. This last measure has two values, about 157 and 163 million
     instructions: on 8c1c1d833 the row with 20 edits had the larger one, and on 4f694f170 the row with 1 edit. The records wait for the word of the owner, because many rows are more than 2 % worse than `main` with the two lands before.

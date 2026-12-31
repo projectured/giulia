@@ -13,6 +13,10 @@ const COMPUTED_BODIES = [
     # `map` over a list, a rule, a text, a number, and over more than one list.
     "return string(map(x -> x + 1, [1, 2]), map(x -> x > 1 ? 0.5 : x, 1:2), map(length, [\"a\", \"bc\"]), map(x -> (x, 1), take(\"abc\", 2)), map(uppercase, \"aé\"), map(x -> x + 1, 4), map(x -> x + 1, (a = 1, b = 2)))",
     "return string(map((x, y) -> x * y, [1, 2], [3, 4, 5]), map((x, y, z) -> string(x, y, z), 1:3, \"ab\", (:c, 2.5)), map((x, y) -> x + y, (1, 2), (3, 4)), map((x, y, z) -> x + y + z, (1,), (2,), (3,)))",
+    # Two tuples with the same names give a tuple with these names, and numbers give the result of one call.
+    "return string(map((x, y) -> x + y, (a = 1, b = 2.5), (a = 3, b = 4)), map((x, y, z) -> string(x, y, z), (a = 1,), (a = \"b\",), (a = 'c',)), map((x, y) -> x, (;), (;)), map((x, y) -> x + y, (a = 1, b = 2), [3, 4]))",
+    "return string(map((x, y) -> x + y, open_value((a = 1, b = 2)), open_value((a = 3, b = 4))), map((x, y) -> x + y, 1, 2.5), map((x, y, z) -> x + y * z, 1, 2, 0x03), map((x, y) -> x + y, open_value(1), 2), map((x, y) -> x + y, 1, [3, 4]))",
+    "return string(map((x, y) -> x + y, (a = 1, b = 2), (b = 3, a = 4)))", "return string(map((x, y) -> x + y, (a = 1, b = 2), (a = 3,)))", "return string(map((x, y, z) -> x, (a = 1,), (a = 2,), (b = 3,)))",
     "return string(map(x -> x, Set([1])))", "return string(map(x -> x, Dict(1 => 2)))", "return string(map(x -> 1, \"ab\"))",
     # The type of the items comes from the collection behind the loop, and it gives the sum of no items.
     "return string(eltype(take([1, 2], 1)), eltype(drop([2.5], 1)), eltype(flatten([[\"a\"]])), eltype(countfrom(1)), eltype(typeof(take(drop([true], 0), 1))), eltype(flatten(Any[1])), eltype(open_value(take([1], 1))))",

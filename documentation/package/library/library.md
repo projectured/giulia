@@ -450,9 +450,11 @@ sums = map((first, second) -> first + second, [1, 2], [3, 4, 5])      # [4, 6]
 - **The type of the array** is the nearest one above the results, as for [a list from a rule](../compiler/language.md#a-list-from-a-rule). For a list without items, the compiler gives the type only when it knows what the function returns. So
   `map(x -> x + 1, Int[])` is `Any[]` here and `Int64[]` in Julia.
 - **A tuple gives a tuple,** and so do two or three tuples. A tuple with names keeps its names, which is [a form of the language](../compiler/language.md#tuples-with-names). A text gives a text, so the function must return a character. A number gives
-  the result of the function.
+  the result of the function, and so do two or three numbers.
+- **Two or three tuples with the same names give a tuple with these names.** With other names, or in another order, the call throws the error of Julia, `Named tuple names do not match.`
 - **A set and a dictionary throw** the error of Julia, `map is not defined on sets`.
-- **What is missing:** more than three collections, a character, which gives an array without a dimension in Julia, and `map!`.
+- **What is missing:** more than three collections, `map!`, and each call that gives an array with another shape than a list in Julia: a character, two characters, a character and a number, and two or three matrices. With such a call,
+  [the run ends](../compiler/language.md#a-form-that-giulia-does-not-have-yet). A matrix and a list give a list, as in Julia.
 
 ## Loops over another collection
 
@@ -814,6 +816,7 @@ What differs from Julia, and what is missing:
 - **`coalesce(value, other)`** gives the first value that is not `missing`. For a value of a union, the run selects the method, so the result has an open type: write `coalesce(size, 400)::Int` where a function needs the type.
 - **`nonmissingtype(T)`** gives the type without `Missing`: `Int` for `Union{Missing,Int}`, and `Union{}` for `Missing`.
 - **`skipmissing(items)`** gives the items of a list that are not `missing`, for a loop, for `collect`, for `eltype` and for `isempty`. It makes no new list, and an item of a loop over a `Vector{Union{Missing,Int}}` has the type `Int`.
+- **`min`, `max`, `minimum`, `maximum` and `extrema`** give `missing` in Julia when one of two different values is `missing`, so [the run ends](../compiler/language.md#missing-a-value-that-is-not-known). `argmin` gives the place of the first `missing`, as in Julia.
 - **What is missing:** `skipmissing` of a tuple, a set or a dictionary, `sum`, `minimum` and `maximum` of a `skipmissing`, and `coalesce` with more than four values.
 
 ## The methods of `convert`
@@ -1496,7 +1499,7 @@ them with known and with open types, and in a loop that reads the array.
 [ConvertLibraryTest.jl](../../../test/ConvertLibraryTest.jl) gives 30 values to a place of each of 24 types and to a written call of `convert`, with known and with open types, and compares each text with stock Julia. It also shows which places keep the value itself.
 [ConvertedPartTest.jl](../../../test/ConvertedPartTest.jl) puts tuples whose parts only the run knows into fields, arrays and results with the types of exact tuples. It does the same with values of a union, with types that leave a part open, and with a method of `convert` that gives a wrong value.
 
-[MissingLibraryTest.jl](../../../test/MissingLibraryTest.jl) makes random lists with `missing` between numbers, texts, structs and open values. It calls `ismissing`, `coalesce`, `nonmissingtype` and each use of a `skipmissing` with them, with known and with open types.
+[MissingLibraryTest.jl](../../../test/MissingLibraryTest.jl) makes random lists with `missing` between numbers, texts, structs and open values. It calls `ismissing`, `coalesce`, `nonmissingtype` and each use of a `skipmissing` with them, with known and with open types. It also compares the smallest and the largest value of lists with `missing`.
 
 [ConstructorConvertTest.jl](../../../test/ConstructorConvertTest.jl) gives values to structs with an own method beside the default constructors, with known and with open types, and compares with stock Julia which one takes the call.
 

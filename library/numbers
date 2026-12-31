@@ -1596,7 +1596,11 @@ write(String, Vector{UInt8}) bppop5584i
 7203(Any, Any, Any) w9ihtotpow
 7203(Any, Any, Any, Any) kl2m7onebm
 7203(Any, Char) y0gxekt4gv
+7203(Any, NamedTuple, NamedTuple) vsko3862d7
+7203(Any, NamedTuple, NamedTuple, NamedTuple) e6aq2ro959
 7203(Any, Number) iaftt75xnj
+7203(Any, Number, Number) arlddvydl8
+7203(Any, Number, Number, Number) vtx0142q16
 7203(Any, Tuple) z0yza66sx6
 7203(Any, Tuple, Tuple) afcd0617sx
 7203(Any, Tuple, Tuple, Tuple) mqz9e2345z
@@ -4170,3 +4174,9 @@ write(String, Vector{UInt8}) bppop5584i
 20934(Tuple) sv5p9gdqve
 20935 b0yf4l0q1h
 20935(Type, Tuple) ppcqgyo9di
+29001 o5dyxycjtc
+29001(Any, Any) dn3a1mn2ig
+29002 hisdrtwbmr
+29002(Any) w9oib6wfsr
+29003 zq2j13v553
+29003(Int, Int) acag8abcqq

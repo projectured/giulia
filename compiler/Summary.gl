@@ -2284,7 +2284,9 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
                 add_value_steps!(facts, checker, part)
             end
         end
-        if is_method_stop(node.target)
+        if is_change_to_no_value(checker.program.names, node)
+            add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
+        elseif is_method_stop(node.target)
             add_throw!(facts, checker, NAME_METHOD_ERROR, node)
         elseif node.target == STOP_TYPE
             add_throw!(facts, checker, NAME_TYPE_ERROR, node)
@@ -2502,6 +2504,8 @@ function add_run_change!(facts::LocalFacts, checker::FunctionChecker, node::Node
     add_throw!(facts, checker, NAME_INEXACT_ERROR, node)
     add_throw!(facts, checker, NAME_CODE_POINT_ERROR, node)
     add_throw!(facts, checker, NAME_INVALID_CHAR_ERROR, node)
+    # The type can be `Union{}`.
+    add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
     add_open_step!(facts, STEP_OPEN_USE, get_number!(checker.program.names, "convert"), node.number)
 end
 

@@ -151,3 +151,32 @@ end
              "list_sizes(Vector{Union{Missing,Int}})" => "Vector"] # The type of the items comes from a call of `nonmissingtype` in the run.
     @test [slot => string(get_answer(program, Compiler.ASK_RESULT_TYPE, slot)) for (slot, _) in types] == types
 end
+
+@testset "the smallest and the largest value beside `missing`" begin
+    functions = """
+        function hide(value)::Any
+            return value
+        end
+        function show_result(run)::String
+            try
+                return repr(run())
+            catch exception
+                return string("throws ", typeof(exception))
+            end
+        end
+        """
+    # Julia gives `missing`, so the run ends, and no `catch` takes the end.
+    ends = ["min(1, missing)", "min(missing, 2.5)", "min(\"a\", missing)", "min(missing, nothing)", "min(hide(1), hide(missing))", "max(1, missing)", "max(missing, \"a\")", "max(hide(missing), hide(2))", "minimum([1, missing])",
+            "minimum((1, missing))", "minimum(Any[missing, 3, 1])", "minimum(x -> x === 1 ? missing : x, [1, 2])", "maximum([1, missing])", "extrema([1, missing])", "reduce(min, [1, missing])", "foldl(max, [missing, 1])"]
+    # `argmin` gives a place, and `missing` is less than each other value there. An order by `isless` has `missing` as the largest value.
+    values = ["argmin([1, missing])", "argmin([missing, 1, missing])", "argmin([1.5, NaN, missing])", "argmin([NaN, missing, NaN])", "argmin([1.5, NaN, 2.5])", "argmin(x -> x, Any[2, missing, 1])", "argmin((3, missing))", "sort([missing, 2, 1])",
+              "sort(Union{}[])", "min(missing, missing)", "min(Int8(1), UInt8(2))", "max(1, 2.5)", "min(\"a\", \"b\")", "minimum([missing])"]
+    texts = [ends; values]
+    program = functions * join("function run_$index(text::String)::String\n    return show_result(() -> $text)\nend\n" for (index, text) in enumerate(texts))
+    results = run_calls(compile_program(MISSING_LIBRARY * join(map(read_library_group, ["range.gl", "sum.gl", "iterator.gl", "generator.gl", "fold.gl", "some.gl", "power.gl", "search.gl", "trim.gl", "view.gl", "conversion.gl"]), "\n") * program), ["run_$index" => "" for index in eachindex(texts)])
+    is_end(result) = result.outcome == Giulia.stopped && (contains(result.text, "gives `missing` in Julia") || contains(result.text, r"^Giulia has no `<` of .*`Missing`.* yet"))
+    @test [text => result.text for (text, result) in zip(ends, results) if !is_end(result)] == []
+    julia_module = define_in_julia(program)
+    expected = [Base.invokelatest(getglobal(julia_module, Symbol("run_$index")), "") for index in length(ends)+1:length(texts)]
+    @test [result.text for result in results[length(ends)+1:end]] == expected
+end

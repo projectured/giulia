@@ -5,6 +5,10 @@ load_helpers("LanguageRun", "LanguageText", "LibraryCalls", "MatrixPrograms")
 
 "Calls with a matrix, with one element and with a type of an array."
 const MATRIX_CALLS = split_calls("""
+    map((x, y) -> string(x, y), make_matrix(2, 2), [1, 2, 3])
+    map((x, y) -> string(x, y), [1, 2, 3], hide(make_matrix(2, 2)))
+    map((x, y) -> string(x, y), make_matrix(1, 2), 5)
+    map((x, y, z) -> string(x, y, z), make_matrix(2, 2), (1, 2, 3), make_matrix(2, 1))
     make_matrix(2, 3)
     hide(make_matrix(2, 3))
     make_matrix(2, 3)[2, 3]
@@ -261,6 +265,15 @@ const OWN_MATRIX_CALLS = ["Table(2, 3)[2, 3]", "Table(2, 3)[4]", "Table(2, 3)[:,
 
 @testset "the functions for matrices give what those of stock Julia give" begin
     @test compare_matrix_bodies([map(write_body, [MATRIX_CALLS; OWN_MATRIX_CALLS]); MATRIX_STEPS]) == []
+end
+
+@testset "`map` over two arrays with one shape ends the run" begin
+    # Julia gives an array with this shape, and the library does not have it yet. No `catch` takes the end.
+    pairs = ["make_matrix(2, 2), make_matrix(2, 2)", "hide(make_matrix(2, 2)), make_matrix(2, 3)", "'a', 'b'", "1, hide('a')"]
+    bodies = [["return string(map((x, y) -> string(x, y), $pair))" for pair in pairs]; "return string(map((x, y, z) -> string(x, y, z), make_matrix(2, 2), make_matrix(2, 2), hide(make_matrix(2, 2))))"]
+    results = run_calls(compile_program(string(MATRIX_LIBRARY, "\n", MATRIX_TYPES, write_runs(bodies))), ["run_$index" => "" for index in eachindex(bodies)])
+    reason = "`map` over two collections with one shape, such as two matrices, is not in the library yet; write a loop that fills a new array"
+    @test [(result.outcome, result.text) for result in results] == fill((Giulia.stopped, reason), length(bodies))
 end
 
 @testset "the compiler knows the type of the result" begin
