@@ -41,12 +41,23 @@ end
 # `x -> show!(x)` can be the call of a function without a value, so it counts only when this call never comes back.
 function never_gives_result(checker::FunctionChecker, node::Node)::Bool
     if node.kind == NODE_RETURN && length(node.children) > 0
-        return node.name != NAME_NOTHING || node.children[1].kind == NODE_STOP || is_listed(checker.never_calls, node.children[1])
+        value = node.children[1]
+        return node.name != NAME_NOTHING || value.kind == NODE_STOP || value.type == 0 && has_listed_part(checker.never_calls, value) || is_listed(checker.never_calls, value)
     elseif node.kind == NODE_CLOSURE
         return false
     end
     for child in node.children
         if never_gives_result(checker, child)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a listed node is a part of a value, outside the closures in it. In `pack(stop_always())`, the call of `pack` never runs, so it has no type.
+function has_listed_part(nodes::Vector{Node}, value::Node)::Bool
+    for part in value.children
+        if is_listed(nodes, part) || part.kind != NODE_CLOSURE && has_listed_part(nodes, part)
             return true
         end
     end
