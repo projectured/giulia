@@ -5,6 +5,9 @@
 # of two values of this type is an `Int`.
 const OtherInteger₂₀₉₅₆ = Union{Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}
 
+# The types whose numbers are all numbers of the type `Int` too.
+const SmallInteger₂₀₉₆₅ = Union{Bool,Int16,Int32,Int8,UInt16,UInt32,UInt8}
+
 abstract type AbstractRange₇₂₀₅{T} <: AbstractVector{T} end
 
 abstract type OrdinalRange₇₂₀₆{T, S} <: AbstractRange{T} end
@@ -97,12 +100,23 @@ function Base.:(:)(start::Int, stop::Int)::UnitRange{Int}
     return UnitRange{Int}(start, stop)
 end
 
-function Base.:(:)(start::T, stop::T)::UnitRange{T} where {T<:Integer}
+function Base.:(:)(start::T, stop::T)::UnitRange{T} where {T<:Union{Bool,OtherInteger}}
     return UnitRange{T}(start, stop)
 end
 
+# An `Int` and a number of another type. There is no method for an `Int` and a `UInt64`, whose range has items of the type `UInt64` in Julia: because of it, a loop over `1:count` would not know that its item is an `Int`, when only
+# the run knows the type of `count`.
+function Base.:(:)(start::Int, stop::B)::UnitRange{Int} where {B<:SmallInteger}
+    return UnitRange{Int}(start, Int(stop))
+end
+
+function Base.:(:)(start::A, stop::Int)::UnitRange{Int} where {A<:SmallInteger}
+    return UnitRange{Int}(Int(start), stop)
+end
+
 # Two numbers of different types first get the type that their sum has, which the sum of a 0 of each type shows.
-function Base.:(:)(start::A, stop::B) where {A<:Integer, B<:Integer}
+function Base.:(:)(start::A, stop::B) where {A<:Union{Bool,OtherInteger},
+                                             B<:Union{Bool,OtherInteger}}
     return make_range_like(xor(start, start) + xor(stop, stop), start, stop)
 end
 
