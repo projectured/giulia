@@ -3351,7 +3351,7 @@ function find_name_type!(checker::FunctionChecker, node::Node)
     elseif constant.kind != NODE_CONSTANT
         add_check_error!(checker, node, describe_unknown_name(checker, node.name, "there is no variable or constant ", "constant"))
         return 0
-    elseif is_scoped_value(constant)
+    elseif is_scoped_value(constant) && !has_slot_start(program.names, checker.slot, FIRST_SLOT_START)
         name = get_text(program.names, node.name)
         add_check_error!(checker, node, combine_texts([name, " is a scoped value; `", name, "[]` is its value"]))
         return 0

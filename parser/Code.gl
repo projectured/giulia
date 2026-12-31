@@ -700,9 +700,9 @@ function make_constant_code(maker::M, node::Node) where {M<:CodeMaker}
     target = make_name_code(maker, node.name)
     value = node.children[1]
     if is_computed_constant(node)
-        value = get_constant_value(node)
-        if node.children[2].kind != NODE_NONE
-            target = make_code("::", Any[target, make_code(maker, node.children[2])])
+        value = get_written_value(node)
+        if get_constant_type(node).kind != NODE_NONE
+            target = make_code("::", Any[target, make_code(maker, get_constant_type(node))])
         end
     end
     return make_code("const", Any[make_code("=", Any[target, make_code(maker, value)])])

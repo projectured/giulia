@@ -2167,13 +2167,18 @@ function add_scoped_value!(facts::LocalFacts, scoped::String, node::Node)
     return value
 end
 
-# Without a `with`, the read of a scoped value calls the method of its first value. This method does nothing that a fact says no about, unless the first
-# value gets a box.
+# Without a `with`, the read of a scoped value calls the method of its first value. This method does nothing that a fact says no about, unless the program
+# computes the first value, or the first value gets a box or changes into the type of the scoped value.
 function add_first_value_step!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     program = checker.program
     slot = checker.called_slots[node.target]
-    first = get_first_value(ask_tree(program, get_scoped_name(program, slot)))
-    if find_boxed_type(checker, get_literal_type(program.names, first), node.type) != 0
+    tree = ask_tree(program, get_scoped_name(program, slot))
+    is_called = is_computed_constant(tree)
+    if !is_called
+        type = get_literal_type(program.names, get_first_value(tree))
+        is_called = find_boxed_type(checker, type, node.type) != 0 || find_placed_type(program, type, node.type) != 0
+    end
+    if is_called
         source = 0
         if facts.is_leaving
             source = CALL_LEAVES

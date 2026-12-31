@@ -29,7 +29,7 @@ A program holds structs, abstract types, functions and constants. The top level 
 | the types for which a method has a code of its own | `precompile(peek, (Cell{Int},))`: the function or the struct, and the types of the values of a call ([below](#the-line-precompile)). It is a definition of its own with the name `precompile(peek, Cell{Int})`. |
 | a constant | `const NAME = value` or `const NAME::Type = value`. The value is any expression, such as `make_color(255, 255, 255)`, and it never changes ([below](#constants)). The value can also be a type, and the constant is then a name for this type, as `const Cell = Box{Any}`. |
 | a set of restrictions | `const Name = restrictions(no_outside_effect, exact_types)`, with words of the language and names of other sets. It has no value: only a `keeps`, of a method or of a function, and another set can name it ([decision 154](../../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)). |
-| a scoped value | `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`, with the first value ([below](#scoped-values)) |
+| a scoped value | `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`, with the first value, which is a literal or computed as [the value of a constant](#constants) ([below](#scoped-values)) |
 
 A function can have many methods. A method fits a call when each type of the call is a subtype of the type of the method at its place. Of the
 methods that fit, the one wins that accepts the fewest types. The compiler selects it before the program runs
@@ -2038,6 +2038,7 @@ A scoped value is the only state that a program has beside its arguments. A `wit
 ```julia
 const DEPTH = ScopedValue(0)
 const LOG = ScopedValue{Union{Vector{String}, Nothing}}(nothing)
+const SHAPE = ScopedValue{Shape}(make_shape())
 
 function get_depth()
     return DEPTH[]                                  # 0, and 1 while the `with` below runs
@@ -2055,15 +2056,18 @@ end
   after it, also when an exception leaves it. The function is a closure, a `do` block or the name of a function.
 - **`NAME[]`** gives the value of the innermost `with` that waits, or the first value. A closure reads the value at the time of its call.
 - **The type** is the written one, or the type of the first value. Each value of a `with` must fit it, and a `with` [changes a number into this type](#two-kinds-of-numbers).
-  The first value must have this type: `ScopedValue{Float64}(1)` is an error here, and stock Julia makes the number a `Float64`.
-- **The first value** is a number, `true`, `false`, a character, a symbol, a text or `nothing`. So no two runs share an object through a scoped value.
+  The first value changes in the same way: `ScopedValue{Float64}(1)` has the first value `1.0`. A method of `convert` changes only a computed first value: `ScopedValue{Radius}(1)` is an error, and `ScopedValue{Radius}(Radius(1))` is right.
+- **The first value** is a number, `true`, `false`, a character, a symbol, a text or `nothing`, or a value that the program computes, such as `make_shape()`. A computed one has the rules of [the value of a constant](#constants): the program computes it
+  at the first read outside of each `with`, one time in each process, and nothing can write into it. So each such read gives the same object, and no run can leave something in it for the next one. Stock Julia computes it at the start, and there a program can change it.
+  The computation can not read a scoped value.
 - **A scoped value is a definition and no value:** a program writes its name only in `NAME[]` and in the pairs of a `with`. A `with` has one pair or more, and names each scoped value one time.
 - **An edit of the first value** also reaches a program that runs, and runs only the tests again that read the first value.
 - **The facts of a method:** a read makes the fact "the same result each time" a no, because the result depends on more than the arguments. At the safety level 2, a run ends at a read inside
   of a method that declares `same_result`. So a method that keeps `same_result` can not read a scoped value. The objects that the scoped values have, such as an array, count as the objects of one more
   argument: a method that changes one can not keep `reads_only`, and a method that only reads them can. An object that the method itself makes and gives with a `with` is none of them. A method with a `declares` whose calls the compiler does not know can put the object of a scoped value into an argument that it changes. So after such a call, a second change of this argument counts as one of the scoped value, when the program has a scoped value with an object that can change. A `with` breaks `exact_types` only when a scoped value has an open type and its new value gets a box, such as a number that the method computes for `Union{Int, Nothing}`.
 
-The reasons are in [decision 159](../../design/architecture-decisions.md#159-a-scoped-value-has-its-first-value-in-a-method-and-the-run-takes-back-what-a-with-set).
+The reasons are in [decision 159](../../design/architecture-decisions.md#159-a-scoped-value-has-its-first-value-in-a-method-and-the-run-takes-back-what-a-with-set)
+and [decision 354](../../design/architecture-decisions.md#354-a-computed-first-value-of-a-scoped-value-is-the-value-of-a-constant).
 
 ## Tasks
 
@@ -3229,12 +3233,12 @@ end
 | ``a `maintains` gives the same result each time, and `DEPTH[]` can give another result each time`` | a condition that reads a scoped value, or that calls a method about which the compiler can not say it |
 | ``a `maintains` reads only the fields and the arrays of list, and this reads a value of the type Owner, which can change without list`` | a condition that reads an object which another method can change, or that gives such an object to a method |
 | ``a `maintains` reads only the fields and the arrays of list, and list itself can not go to is_good(List)`` | a condition that gives the value itself to a method, whose condition is not checked yet |
-| ``write a scoped value as `const NAME = ScopedValue(value)` or …`` | a scoped value with a computed first value, a type at the value, as in `ScopedValue(0::Int)`, or a `ScopedValue(…)` inside a function |
+| ``write a scoped value as `const NAME = ScopedValue(value)` or …`` | a `ScopedValue` without a first value or with two, a keyword in it, a type at the value without a type in braces, as in `ScopedValue(0::Int)`, a type behind the name, or a `ScopedValue(…)` inside a function |
 | ``write `with(NAME => value) do … end` or `with(f, NAME => value)`, …`` | another form of `with`, such as one without a pair |
 | ``the `with` gives DEPTH two values`` | two pairs with one name, where Julia takes the last one |
 | ``DEPTH is a scoped value; `DEPTH[]` is its value`` | the name of a scoped value in another place |
 | ``the scoped value DEPTH needs Int, the value gives String`` | a value of a `with` that does not fit |
-| ``the scoped value DEPTH needs Int, its first value gives Float64`` | a first value that does not fit the written type |
+| ``the scoped value DEPTH needs Int, its first value gives Float64`` | a literal that does not fit the written type |
 | ``LIMIT is no scoped value`` | a `with` that names another constant |
 | ``write a task as `@async value` or as `@async begin … end`, …`` | an `@async` without a value or with two values, such as `@async x -1` |
 | ``a `$` before a value is not in the language; …`` | `@async show(\$x)`, where Julia copies the value into the task |

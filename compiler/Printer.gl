@@ -516,11 +516,11 @@ function print_unmarked_statement!(printer::Printer, node::Node, rest::Int)
         print!(printer, "const ")
         print_name!(printer, node.name)
         if is_computed_constant(node)
-            if node.children[2].kind != NODE_NONE
+            if get_constant_type(node).kind != NODE_NONE
                 print!(printer, "::")
-                print_value!(printer, node.children[2], false, 0)
+                print_value!(printer, get_constant_type(node), false, 0)
             end
-            print_assigned_value!(printer, get_constant_value(node), rest)
+            print_assigned_value!(printer, get_written_value(node), rest)
         else
             print_assigned_value!(printer, node.children[1], rest)
         end

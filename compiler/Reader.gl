@@ -563,9 +563,7 @@ end
 # A constant can be a name for a type, such as `Cell` of `const Cell = ReactiveCell{Any}`. Only the checker knows whether a name is a type.
 function check_type_name!(reading::Reading, node::Node)
     value = node.children[1]
-    if reading.is_in_code && is_scoped_value(node)
-        check_code_alone!(reading, get_first_value(node))
-    elseif value.kind == NODE_NAME && is_language_value(value.name)
+    if value.kind == NODE_NAME && is_language_value(value.name)
         return
     elseif value.kind == NODE_NAME && (value.name >= FIRST_VALUE && value.name <= LAST_FUNCTION || is_operator_function(value.name))
         # Only a macro can give a constant such a value.

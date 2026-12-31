@@ -19,7 +19,7 @@ const KEEPS_FORM = "write the restrictions of a method as `keeps(Algorithm, ends
 const MAINTAINS_FORM = "write what each value of a struct keeps as `maintains(List, list -> list.count <= length(list.items))`, with the struct and one condition"
 const PRECOMPILE_FORM = "write the types for which a method has a code of its own as `precompile(peek, (Cell{Int},))`: the function, and the types in parentheses with a `,` after a single one"
 const RESTRICTIONS_FORM = "write a set of restrictions as `const Algorithm = restrictions(no_outside_effect, exact_types)`, with words of the language and names of other sets"
-const SCOPED_VALUE_FORM = "write a scoped value as `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`, where the value is a number, `true`, `false`, a character, a symbol, a text or `nothing`"
+const SCOPED_VALUE_FORM = "write a scoped value as `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`"
 const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with one of `\\n`, `\\t`, `\\r`, `\\\\`, `\\'`, `\\\"` and `\\\$`, or with its number, as `\\x41` or `\\u00e9`"
 const SYMBOL_FORM = "a symbol has the form `:name`, `:+` or `:(==)`, or `Symbol(text)` for each other text"
 const DESCRIPTION_FORM = "a text stands only above a function, a struct, a type, a constant or a field, and it holds no value: write `\\\$` for the sign"
@@ -4385,18 +4385,19 @@ function parse_abstract_type!(parser::Parser)::Node
     return finish_other(parser, start, ABSTRACT_TYPE_FORM)
 end
 
-# Whether a value of a constant is a `ScopedValue` whose first value is a literal or `nothing`. Code for a macro can have each other first value.
-function is_scoped_value_of(node::Node, is_in_code::Bool)
-    if node.kind != NODE_CALL || node.name != NAME_SCOPED_VALUE || length(node.children) != 1
-        return false
-    elseif is_in_code
-        return true
+# The only value in a call of `ScopedValue`, without the type of `ScopedValue{Type}(value)`, or a `NODE_NONE` when the call has not one value or a keyword.
+function find_only_value(call::Node)::Node
+    if length(call.children) != 1
+        return make_node(NODE_NONE, 0, Node[])
     end
-    value = node.children[1]
+    value = call.children[1]
     if value.kind == NODE_TYPED_VALUE
         value = value.children[1]
     end
-    return is_literal(value) || value.kind == NODE_NAME && value.name == NAME_NOTHING
+    if value.kind == NODE_KEYWORD || value.kind == NODE_ASSIGNMENT
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    return value
 end
 
 function parse_constant!(parser::Parser)::Node
@@ -4421,8 +4422,14 @@ function parse_constant!(parser::Parser)::Node
     elseif target.kind != NODE_NAME && target.kind != NODE_TYPED_NAME || target.name == 0 || value.kind == NODE_ASSIGNMENT
         # In Julia, `const FIRST = second = 1` makes `second` a variable of the module. The target `::Int` has no name.
         return finish_other(parser, start, CONSTANT_FORM)
-    elseif value.kind == NODE_CALL && value.name == NAME_SCOPED_VALUE && (target.kind == NODE_TYPED_NAME || !is_scoped_value_of(value, parser.is_in_code))
-        return finish_other(parser, start, SCOPED_VALUE_FORM)
+    elseif value.kind == NODE_CALL && value.name == NAME_SCOPED_VALUE
+        first_value = find_only_value(value)
+        if target.kind == NODE_TYPED_NAME || first_value.kind == NODE_NONE
+            return finish_other(parser, start, SCOPED_VALUE_FORM)
+        elseif is_literal(first_value) || first_value.kind == NODE_NAME && first_value.name == NAME_NOTHING
+            return finish_node(parser, start, NODE_CONSTANT, target.name, [value])
+        end
+        return finish_node(parser, start, NODE_CONSTANT, target.name, make_scoped_parts(parser.names, value))
     elseif value.kind == NODE_CALL && value.name == NAME_RESTRICTIONS
         value = make_restrictions(parser, value, NODE_RESTRICTIONS, RESTRICTIONS_FORM)
         if value.kind == NODE_OTHER || target.kind == NODE_TYPED_NAME
@@ -4431,7 +4438,7 @@ function parse_constant!(parser::Parser)::Node
     end
     if target.kind == NODE_TYPED_NAME
         return finish_node(parser, start, NODE_CONSTANT, target.name, make_constant_parts(parser.names, value, target.children[1]))
-    elseif is_literal(value) || value.kind == NODE_NAME || value.kind == NODE_PARAMETERS || value.kind == NODE_RESTRICTIONS || is_scoped_value_of(value, parser.is_in_code)
+    elseif is_literal(value) || value.kind == NODE_NAME || value.kind == NODE_PARAMETERS || value.kind == NODE_RESTRICTIONS
         return finish_node(parser, start, NODE_CONSTANT, target.name, [value])
     end
     return finish_node(parser, start, NODE_CONSTANT, target.name, make_constant_parts(parser.names, value, make_node(NODE_NONE, 0, Node[])))
