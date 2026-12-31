@@ -23,6 +23,10 @@ const RUN_CODE_THINGS = """
         return x * 2
     end
 
+    function point_of(deep)
+        return deep.value.value
+    end
+
     function ignore(x)
         return
     end
@@ -148,7 +152,8 @@ const RUN_CODE_THINGS = """
 const GIVEN_NAMES = """(; rho = 0.8, small = 1.5f0, count = 3, byte = UInt8(200), name = "pipe", letter = 'é', flag = true, kind = :round, nil = nothing, T = Int, point = Point{Int}(1, 2),
     deep = hide(hide(Point{Float64}(1.5, 2.0))), list = [1.5, 2.5], mixed = Any[1, "b", 'c'], pair = (1, "b"), named = (; size = 2, tag = "x"), triple = double, closure = x -> x + 1, value = Val(3), pi = 3,
     LIMIT2 = 1, given_values = 7, shout = x -> println("<", x, ">"), scale = make_scale(3), functions = Any[double, ignore], throw_text = () -> error("own"), numbers = Int[],
-    print = x -> println("[", x, "]"), sleep = x -> x * 2, length = 5, tools = (; double, greet))"""
+    print = x -> println("[", x, "]"), sleep = x -> x * 2, length = 5, tools = (; double, greet),
+    make = Point{Int}, Family = Point, Maybe = Union{Int,Nothing}, say = greet, Row = @NamedTuple{size::Int}, limit = LIMIT, hidden_type = typeof(hide(Point{Float64}(1.5, 2.0))))"""
 
 """
 A program that reads texts, each with a byte 4 behind it, and writes for each one what it gives, or the type of the exception and its text. A text with a byte 5 at its start is one of Julia,
@@ -267,6 +272,10 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     "print(count)", "sleep(count) + 1", "length + 1", "begin\n    print(name)\n    length\nend", "(; length)", "((x; size) -> x + size)(1; size = length)", "((x; size = length) -> x + size)(1)", "((x, y = count; size = y + count) -> x + size)(1)", "((x; count = 2, size = count) -> x + size)(1) + count", "\"\$length\"", "sum_with(sleep, 3)", "sum_with(x -> sleep(x) + length, 3)",
     "tools.double(rho)", "tools.greet(name)", "begin\n    length = 7\n    length + 1\nend",
     "0x1f + byte", "1 < 0x02 < count", "begin\n    total = 0\n    for i in 1:2:9\n        total += i\n    end\n    total\nend", "\"\$(\"a\")b\$count\"",
+    # A given function or type stands in the code by its name, and a name that the code gives a value is a variable of the code.
+    "make(3, 4)", "make(count, 4).y", "T(3.0) + 1", "Family(rho, 2.0)", "Family{T}(3, 4)", "point isa make", "make === Point{Int}", "make[point]", "[make(x, x) for x in 1:2]", "((x::T) -> x + 1)(count)", "count isa Maybe",
+    "Union{T,Nothing}[1, nothing]", "say(name)", "apply_all(triple, [1, 2])", "hidden_type(point_of(deep))", "Row((size = 2,))", "sum_with(T -> T * 2.0, 3)", "begin\n    make = 3\n    make + 1\nend", "let triple = x -> x + 1\n    triple(3)\nend",
+    "try\n    error(\"no\")\ncatch make\n    make.msg\nend", "begin\n    total = 0\n    for T in 1:3\n        total += T\n    end\n    total\nend", "(; make = 3).make", "((x; T = 2) -> x + T)(1)", "(() -> make(1, 2))()",
     # A value that nothing uses.
     "begin\n    count\n    count + 1\n    name\nend", "begin\n    count > 1 && count < 4\n    flag && name\n    if flag\n        count\n    else\n        name\n    end\n    for i in 1:1\n    end\nend", "begin\n    (count, name)\n    double(3)\n    rho * 2\nend",
     # A condition, a block and an assignment as a value, and new variables.
@@ -301,6 +310,9 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
     "show(count)" => "! CodeException CodeException(1, \"`show(count)`: `show` needs 2 values", "x -> begin\n    y = x + 1\n    y * y\nend" => "! CodeException CodeException(1, \"`y * y`: nothing uses this value",
     "x -> begin\n    count\nend" => "! CodeException CodeException(1, \"`count`: nothing uses this value",
     "1 + shout(count)" => "! CodeException CodeException(1, \"closure ", "begin\n    greet(string(count))\n    count = \"a\"\nend" => "! CodeException ",
+    # A name in the type has another value in the code, so `make` is a variable, whose call only the run knows.
+    "begin\n    Point = 3\n    make(Point, 4)\nend" => "! MissingFormError Giulia has no call of a type that only the run knows yet",
+    "make(1)" => "! CodeException ", "say(count)" => "! CodeException CodeException(1, \"there is no greet(Int); greet exists as greet(String)\")",
     # Only the run finds the function here.
     "1 + functions[2](count)" => "! MissingFormError the called function gives no value, and the place of its call needs one",
     "greet(count)" => "! CodeException CodeException(1, \"there is no greet(Int); greet exists as greet(String)\")",

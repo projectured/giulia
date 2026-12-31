@@ -35,6 +35,8 @@ mutable struct NewCode
     known_codes::TextTable                   # the new codes with the types of their values that the process has already
     known_addresses::Vector{Int}
     known_sizes::Vector{Int}                 # the size of the result of each one
+    finished_places::NumberMap               # the place in `finished_codes` of each given function and type, by `find_finished_code!`
+    finished_codes::Vector{Any}              # the code that names it, or `nothing`
     is_reading::Bool                         # whether a read of the store is open
     counted_names::Int                       # how many names and how many answers of the program `text_size` has
     counted_answers::Int
@@ -63,7 +65,7 @@ function open_new_code()
     open_llvm()
     ccall((:add_missing_entries, RUNTIME), Cvoid, ())
     new_code = NewCode(own, make_bound_program(make_program()), make_code_machine(find_processor()), make_number_map(), make_text_table(), make_number_map(), make_text_table(),
-                       make_text_table(), Int[], Int[], false, 0, 0, 0)
+                       make_text_table(), Int[], Int[], make_number_map(), Any[], false, 0, 0, 0)
     return new_code
 end
 
