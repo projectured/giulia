@@ -2,7 +2,8 @@
 
 load_helpers("LibraryCalls", "MatrixPrograms")
 
-const FORM_LIBRARY = string(MATRIX_LIBRARY, "\n", read_groups("cartesian.gl", "eachsplit.gl"))
+# The group `iteratorsize.gl` needs the collections of five groups, so the program has only its method for `eachsplit`.
+const FORM_LIBRARY = string(MATRIX_LIBRARY, "\n", read_groups("cartesian.gl", "eachsplit.gl"), "\nIteratorSize(::Type{<:SplitIterator}) = SizeUnknown()\n")
 
 const FORM_FUNCTIONS = """
     function hide(value)::Any
