@@ -374,15 +374,15 @@ const WHOLE_TEXT = """
 
     @testset "a write into a buffer of the method has no effect outside of it" begin
         errors_of(text) = [(slot, line, message) for (slot, line, message) in find_errors(ask_about(text))]
-        for declared in ("no_outside_effect", "same_result", "reads_only")
+        for declared in ("!outside_effect", "same_result", "!writes")
             @test (declared, errors_of("function f(x::Int)\n declares($declared)\n io = IOBuffer()\n println(io, x, \"a\")\n write(io, UInt8(1))\n return String(Base.take!(io))\nend")) == (declared, [])
         end
-        @test errors_of("function f(io::IOBuffer)\n declares(no_outside_effect)\n return print(io, 1)\nend") == []
-        @test only(errors_of("function f(io::IOBuffer)\n declares(reads_only)\n return print(io, 1)\nend")) |> last |> contains("reads_only")
-        @test only(errors_of("function f(io::IOBuffer)\n declares(makes_nothing)\n return print(io, 1)\nend")) |> last |> contains("makes_nothing")
+        @test errors_of("function f(io::IOBuffer)\n declares(!outside_effect)\n return print(io, 1)\nend") == []
+        @test only(errors_of("function f(io::IOBuffer)\n declares(!writes)\n return print(io, 1)\nend")) |> last |> contains("!writes")
+        @test only(errors_of("function f(io::IOBuffer)\n declares(!makes)\n return print(io, 1)\nend")) |> last |> contains("!makes")
         # The method of the program decides about an own type of `IO`.
         shown = "struct Shown <: IO\n value::Int\nend\nfunction Base.write(io::Shown, text::String)\n println(text)\n return 1\nend\n"
-        @test only(errors_of(shown * "function f(io::Shown)\n declares(no_outside_effect)\n return print(io, 1)\nend")) |> last |> contains("can have an effect outside of the program")
+        @test only(errors_of(shown * "function f(io::Shown)\n declares(!outside_effect)\n return print(io, 1)\nend")) |> last |> contains("can have an effect outside of the program")
     end
 
     @testset "an edit of a method for `write` repeats the tests that select it" begin

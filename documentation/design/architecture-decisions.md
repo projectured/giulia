@@ -761,7 +761,7 @@ meaning of Julia. There are no finalizers: a program closes its files itself.
   the search starts at another place. The owner approved this with the design on 2026-12-22.
 - **The search finds the weak references by a sign on their pages, a proposal.** The marks of a page say where its values start, so no list is necessary, and a program without a
   `WeakRef` pays one test for each page. **Rejected:** a list of all weak references. It needs memory in each search, and a program can have a million of them.
-- **The number of the content of an argument skips the value of a `WeakRef`, a proposal.** A search between the two numbers of a method that declares `reads_only` can make the reference
+- **The number of the content of an argument skips the value of a `WeakRef`, a proposal.** A search between the two numbers of a method that declares `!writes` can make the reference
   empty, and the run would then end with a wrong fault. So a method that writes the field `value` of a kept argument is found by the compiler, and not by the run.
 - **Shown by:** the tests of the weak references in [LanguageTest.jl](../../test/LanguageTest.jl), which compare with stock Julia, also when each page moves at each search, and the tests of the kept results in
   [ServerTest.jl](../../test/ServerTest.jl) and [NewServerTest.jl](../../test/NewServerTest.jl).
@@ -808,7 +808,7 @@ full stack. Full memory ends the process. A throw has the list of the calls that
   throw. The answer of a run that stopped names the type in the field `exception`. `giulia run` and an executable write only the reason.
 - **The declarations of a method are a proposal:** a `catch` and a `finally` make the declarations active that were active at the start of
   their `try` (decisions 122 and 123). A method that a throw leaves gets no check of what it declares to change, as it gets none of its
-  `provides`, because it gives no result. So a method that changes a kept argument and then throws breaks its `reads_only`, and the run does
+  `provides`, because it gives no result. So a method that changes a kept argument and then throws breaks its `!writes`, and the run does
   not see it.
 - **The facts of a method with a `catch` are a proposal:** a throw changes nothing. The steps of a method do not follow a thrown value. The
   exception that a `catch` gets is a new object or an object of an argument, and it can hold each one of them, because a call can throw only what it
@@ -1950,7 +1950,7 @@ function first_part(lists::Vector{Vector{Int}})     # summary: the result can be
     return lists[1]
 end
 function f(lists::Vector{Vector{Int}})
-    requires(add_zero!(first_part(lists)))          # error: this call can change lists, and a `requires` keeps `reads_only`
+    requires(add_zero!(first_part(lists)))          # error: this call can change lists, and a `requires` keeps `!writes`
     requires(add_zero!(copy(lists[1])))             # no error: the change is in a new array
     return 1
 end
@@ -2067,7 +2067,7 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
 
 **A type whose abstract types the run read is such a name too,** as `type Box`. **A proposal** of 2026-12-23.
 
-- **What reads them:** `value isa Shape` for a value of an open type, and the check that a declaration such as `declares(throws, Shape)` names the type of an exception.
+- **What reads them:** `value isa Shape` for a value of an open type, and the check that a declaration such as `declares(throws(Shape))` names the type of an exception.
   Both find the abstract types above the type of the value in its description, and write the mark of the slot of the type. The servers put a marked type beside the
   names `selected f(M)`, because it is no function that ran: `used` in an answer does not have it.
 - **The key of such a name** is the code of the slot `type Box`, which is the description.
@@ -2421,7 +2421,7 @@ function a(values::Vector{Int})::Bool
     return b(values) > 0
 end
 function b(values::Vector{Int})
-    requires(a(values))          # error: this call can change values, and a `requires` keeps `reads_only`
+    requires(a(values))          # error: this call can change values, and a `requires` keeps `!writes`
     return 1
 end
 ```
@@ -2603,7 +2603,7 @@ that the statement comes before the first fact that takes one: a proposal.** A m
 ```julia
 function walk(node::Node, depth::Int)::Int
     requires(depth >= 0)                              # the part `requires`
-    declares(terminates, decreases = depth)           # the part `declares`: declares(terminates, decreases = var"#2")
+    declares(terminates(decreases = depth))           # the part `declares`: declares(terminates(decreases = var"#2"))
     if depth == 0                                     # the content has no side part
         return 0
     end
@@ -2611,7 +2611,8 @@ function walk(node::Node, depth::Int)::Int
 end
 ```
 
-- **The statement** is `declares(<fact>)` or `declares(<fact>, <name> = <value>, ...)`. It stands at the start of the body, after each condition.
+- **The statement** holds a list of facts, `declares(<fact>, <fact>(<values>), ...)` ([decision 370](#370-a-declares-holds-a-list-of-facts-and-a--says-that-something-can-not-happen)).
+  It stands at the start of the body, after each condition.
   The fact and the name of a value are words of the language and no things. A value is an expression that reads the values of the call, as a
   `requires` does, so a use in it is a use of the method. No variable and no function can have the name `declares`.
 - **A word that names no fact with a declaration** gets the error ``` `terminates` is no fact that a method can declare ```, and the checker
@@ -2657,7 +2658,7 @@ of the temporary folder, and each other C function without the pure declaration 
 
 ```julia
 function show_shape(shape::Shape)                    # unknown by the compiler: the call selects its method when the program runs
-    declares(no_outside_effect)                      # yes by the declaration
+    declares(!outside_effect)                      # yes by the declaration
     return describe(shape)
 end
 
@@ -2673,26 +2674,26 @@ end
   refuses them as before, with the message "changes the memory of the run". A test can call them.
 - **A no is stronger than an unknown.** A call that shows an effect makes the fact a no, also when another call of the method is unknown. The
   objects of a summary stay unknown as a whole, and "reads only" with them.
-- **Two words.** `declares(no_outside_effect)` says that the fact is a yes, and `declares(outside_effect)` that it is a no. They take no value,
+- **Two words.** `declares(!outside_effect)` says that the fact is a yes, and `declares(outside_effect)` that it is a no. They take no value,
   and a method has one of them. The local facts of a method hold what it declares.
 - **A declaration counts only where the compiler gives unknown.** The summary then has the declared value and says that it comes from the
   declaration, and a caller reads it as a yes or a no. `explain --facts` shows `"from": "the declaration"`, with the cause of the unknown.
 - **The rule of a declaration** is a rule that needs facts, so it is in `ASK_FUNCTION`
   ([decision 117](#117-the-answer-about-a-method-has-two-layers-the-check-of-its-body-and-the-rules-that-need-facts)). A declared
-  `no_outside_effect` against an effect that the compiler finds is an error at the step that is the cause. A `declares` that the compiler does not
+  `!outside_effect` against an effect that the compiler finds is an error at the step that is the cause. A `declares` that the compiler does not
   need gets a warning, which blocks nothing.
-- **A test declares `no_outside_effect` without a statement.** So a test with an effect has an error at the step that is the cause: the edit
+- **A test declares `!outside_effect` without a statement.** So a test with an effect has an error at the step that is the cause: the edit
   that gives the test its effect shows it, and the test run lists the test as blocked by its own error. With `declares(outside_effect)` the test
   runs. This statement takes the place of the call `allow_outside!` that decision 61 proposed, and the reason stands in a comment.
 - **The run checks the declaration at the safety level 2.** The word `active_declaration` of the machine holds the declaration that is active:
-  the slot of the method with the number of the fact, or 0. The code of a method that declares `no_outside_effect`, and of a test that does not
+  the slot of the method with the number of the fact, or 0. The code of a method that declares `!outside_effect`, and of a test that does not
   declare `outside_effect`, writes the word at its start, and writes the old value back at each end. A test writes a word below 0, because it can print
   ([decision 173](#173-a-print-is-an-effect-of-a-method-and-not-of-a-test)). Each call of a C function runs the code of
   its slot first. For a function without the pure declaration, this code ends the run when the word is not 0. So the run checks a declaration
   where the compiler can not: where a call selects its method when the program runs.
 - **The fault is data,** as a broken condition ([decision 104](#104-a-broken-condition-is-data-until-something-shows-it)): the kind
   `FAULT_DECLARES`, the word, and the name of the C function. Each server writes the reason with the names of now, and an executable has it from
-  its build: "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`". For a test it is
+  its build: "`sum_sources(Vector{Source})` declares `!outside_effect`, and its run called the function `getppid`". For a test it is
   "the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function
   `getppid`".
 - **The code comes from the text of the method and from the role of its name,** and not from its facts, because the facts read the calls of the
@@ -2724,10 +2725,10 @@ end
   [CheckerTest.gl](../../test/CheckerTest.gl), "A declaration of an effect" in
   [QuestionTest.gl](../../test/QuestionTest.gl), and "a test with an effect outside of the program does not run, unless it declares
   the effect" in [NewServerTest.jl](../../test/NewServerTest.jl), where the answers of an edit are those of the server in Julia. The check of a
-  run: "a run at level 2 ends when a method that declares `no_outside_effect` reaches a C function" in
+  run: "a run at level 2 ends when a method that declares `!outside_effect` reaches a C function" in
   [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia and with the code of the three levels, "a run at level 2 ends when a test or a
-  method that declares `no_outside_effect` reaches a C function" in [NewServerTest.jl](../../test/NewServerTest.jl), with both servers, a
-  report, an instance and a new name, and "an executable checks a declaration `no_outside_effect` at the safety level 2, with the names of its
+  method that declares `!outside_effect` reaches a C function" in [NewServerTest.jl](../../test/NewServerTest.jl), with both servers, a
+  report, an instance and a new name, and "an executable checks a declaration `!outside_effect` at the safety level 2, with the names of its
   build" in [BuildTest.jl](../../test/BuildTest.jl). The random comparison `conditions` of
   [ConditionComparison.jl](../../test/ConditionComparison.jl) edits the declarations of a program that reaches a C function, and each test gives
   the outcome of stock Julia at level 2 and of an empty store at each level: 8 rounds end 1,180 runs at the declaration of a method and 3,866 at
@@ -2753,7 +2754,7 @@ function add_item!(counter::Counter, item::Int)      # the compiler finds: the f
 end
 
 function sum_shapes(shapes::Vector{Shape}, counter::Counter)   # unknown by the compiler: `measure(shape)` selects its method
-    declares(writes, counter)                                   # by the declaration: it can change `counter`, and it keeps `shapes`
+    declares(writes(counter))                                   # by the declaration: it can change `counter`, and it keeps `shapes`
     for shape in shapes
         add_item!(counter, measure(shape))
     end
@@ -2761,8 +2762,8 @@ function sum_shapes(shapes::Vector{Shape}, counter::Counter)   # unknown by the 
 end
 
 function get_size(shapes::Vector{Shape})             # a condition can call it, because it declares the two facts
-    declares(reads_only)
-    declares(no_outside_effect)
+    declares(!writes)
+    declares(!outside_effect)
     return measure(shapes[1])
 end
 ```
@@ -2772,11 +2773,11 @@ end
 - **A field is a text,** as `Counter.total`, from the step of the assignment. The fields of a summary are in the order of their texts, so two
   ways to the same program give the same answer. A write of an array names no field: an assignment to an element, `push!`, `pop!`, and a C
   function without the pure declaration, which can change each array that it gets.
-- **Two words.** `declares(reads_only)` says that the method changes no object of its arguments. `declares(writes, counter, Shape.size)` names
+- **Two words.** `declares(!writes)` says that the method changes no object of its arguments. `declares(writes(counter, Shape.size))` names
   all that the method can change. An argument is its object with each part, and each kind of change. A field of a struct that can change is
   this field in each object that the method reaches from its arguments. A method has one of the two words, and a method that changes the
   memory of the run can have none.
-- **A `declares` takes values without a name,** after the word and before each value with a name. A list of arguments has no name to give.
+- **A fact takes values without a name,** before each value with a name. A list of arguments has no name to give.
   The store keeps such a value as each other use: an argument by its place, and a struct and a field by their numbers, so a new name is in
   the text.
 - **A declaration counts where the compiler can not say.** This is where the objects of the method are unknown, and where the compiler finds
@@ -2791,7 +2792,7 @@ end
   into another one. The compiler can not say more there, and the run at level 2 checks it. A `declares` gets a warning when the compiler finds
   no more changes than the declared ones.
 - **The rule of a condition has its unknown.** A condition that calls a method about which the compiler can not say that it only reads has an
-  error. Before, the compiler accepted it. The method can declare `reads_only` and `no_outside_effect`, and then the condition can call it. A
+  error. Before, the compiler accepted it. The method can declare `!writes` and `!outside_effect`, and then the condition can call it. A
   method that declares `writes` is an error in a condition when the call gives it an object of an argument.
 - **The run at level 2 compares the content of each kept argument** at the start and at each end of a method that declares. The number of a
   content reads each value that the argument reaches, without a field that the declaration names
@@ -2811,7 +2812,7 @@ end
   existed before the call. **Rejected:** a walk at the end that leaves out what the declared arguments reach at that time. A method that puts
   a kept object into a declared one, as `push!(result, shapes[1])`, then gets a fault that is wrong. **Rejected:** a set of the declared
   objects that the run keeps from the start to the end. A search of the memory moves the objects, so the search must then keep the set right.
-- **Rejected:** a name for each value, such as `declares(writes, argument = counter)`, which says nothing more. **Rejected:** a path of an
+- **Rejected:** a name for each value, such as `declares(writes(argument = counter))`, which says nothing more. **Rejected:** a path of an
   argument, such as `counter.total`. The computed fields are pairs of a struct and a field, and a path needs an object for each field of each
   argument. **Rejected:** a rule of a declaration that reads each object that a call can reach. The objects of a caller of a method that
   declares then hold each other, and a method with the same declaration as the method that it calls gets an error.
@@ -3207,7 +3208,7 @@ call of a method ends. A fault ends a call too.
 
 ```julia
 function count_nodes(node::Node)           # in a cycle of calls: it calls itself
-    declares(ends, measure = node.depth)   # the measure is at least 0, and smaller at each call inside of a call
+    declares(ends(measure = node.depth))   # the measure is at least 0, and smaller at each call inside of a call
     count = 1
     for child in node.children             # a `for` over an array that its body does not change: it ends
         count = count + count_nodes(child)
@@ -3274,7 +3275,7 @@ function search(values::Vector{Int}, value::Int)
     low = 1
     high = length(values)
     while low < high
-        declares(ends, measure = high - low)   # at the start of each pass: at least 0, and smaller than at the pass before
+        declares(ends(measure = high - low))   # at the start of each pass: at least 0, and smaller than at the pass before
         middle = div(low + high, 2)
         if values[middle] < value
             low = middle + 1
@@ -3340,7 +3341,7 @@ end
   cause, and a computed yes gives a warning.
 - **The run checks the declaration at the safety level 2** with the word `active_declaration` of the machine, which has the number of the fact. A C function
   without the pure declaration ends the run while a declaration of one of the two facts is active. `objectid` of a value that can change and a read of the
-  value of a `WeakRef` end it while `same_result` is active. The reason names the read as Julia does, `getproperty(WeakRef, :value)`. A method that declares only `no_outside_effect` keeps the word of an active `same_result`, so one word is enough for both facts.
+  value of a `WeakRef` end it while `same_result` is active. The reason names the read as Julia does, `getproperty(WeakRef, :value)`. A method that declares only `!outside_effect` keeps the word of an active `same_result`, so one word is enough for both facts.
   The reason is "`get_key(Shape)` declares `same_result`, and its run called the function `objectid`".
 - **Rejected: a second call.** The run calls the method again with copies of the arguments, and compares both results. This misses a function that gives the
   same value two times in one run, such as `getppid`. It doubles the time for each declared method in a chain of calls, and it needs a copy and a comparison
@@ -3580,7 +3581,7 @@ approved on 2026-12-22, and proposals of the assistant in the work on the step.
 - **The facts:** a read changes nothing and is no effect outside. A write is both an effect outside and a change of the memory of the run, because C can have the address of a value
   of the program. A read can give another value each time, so it is a no of `same_result`, and a write is one too, as each effect outside
   ([decision 140](#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one)). At the safety level 2, each write
-  reads the words of the active declarations, and each read looks for an active `same_result`. `unsafe_string` makes a new text, so it is a no of `makes_nothing`, and its result
+  reads the words of the active declarations, and each read looks for an active `same_result`. `unsafe_string` makes a new text, so it is a no of `!makes`, and its result
   is fresh. `unsafe_load` and `unsafe_store!` copy plain values, so they make no value and keep no object
   ([decision 160](#160-a-summary-says-whether-a-call-makes-a-value-and-what-keeps-an-object-of-an-argument)).
 - **Rejected:** a check of the address before each read. Only the kernel knows which memory is there, so each read would need a call of the system, and a wrong address inside
@@ -3684,7 +3685,7 @@ end
 
 function get_half(values::Vector{Int}, index::Int)
     requires(index >= 1 && index <= length(values))
-    declares(throws_nothing)                                       # yes by the declaration
+    declares(!throws)                                       # yes by the declaration
     return get_part(values, index, 2)
 end
 ```
@@ -3695,11 +3696,11 @@ end
   ([decision 138](#138-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end)).
 - **The exceptions of a `requires` and of a measure are the fault of the caller.** They are a second list of the summary. The fact of the method does not have
   them, and the fact of its caller does. **Rejected: one list.** Then no method with a `requires` can declare that it throws nothing.
-- **Two words:** `throws_nothing` says a yes, and `throws` says a no and names the types that remain. A type stands for each type under it. The declaration counts only
+- **Two words:** `!throws` says a yes, and `throws` says a no and names the types that remain. A type stands for each type under it. The declaration counts only
   where the compiler finds a type that the declaration does not have. Else it gives a warning. No step that throws is an error against it.
 - **The run checks the declaration at the safety level 2,** at the throw. A method that declares has a record in its frame, and the machine reads the records of the
   calls that an exception leaves. So the run ends at the place of the throw, with the calls that wait, and the reason is "`get_half(Vector{Int}, Int)` declares
-  `throws_nothing`, and its run threw `DivideError`". No `catch` takes this end, as for each other declaration.
+  `!throws`, and its run threw `DivideError`". No `catch` takes this end, as for each other declaration.
 - **Rejected: a hidden `try` around the body** that tests the type and throws the exception again. Each call then pays for a handler, and the run ends
   after the throw, where the place of the exception is lost.
 - **What the check costs:** 1 ns for each call of such a method. A throw reads one record for each such call that it leaves. A method with a record has no copies
@@ -3739,10 +3740,10 @@ owner, 2026-12-22.** The rest is a proposal in the plan, which the owner approve
 restrictions a name, and a method names the restrictions and the sets that it keeps:
 
 ```julia
-const Algorithm = restrictions(no_outside_effect, exact_types)
+const Algorithm = restrictions(!outside_effect, exact_types)
 
 function count_long(names::Vector{String}, limit::Int)
-    keeps(Algorithm, reads_only)
+    keeps(Algorithm, !writes)
     count = 0
     for name in names
         if ncodeunits(name) > limit
@@ -3753,7 +3754,7 @@ function count_long(names::Vector{String}, limit::Int)
 end
 ```
 
-- **The compiler shows each word, or the method has an error.** The words are `no_outside_effect`, `reads_only`, `ends`, `same_result`, `throws_nothing` and `exact_types`. The error
+- **The compiler shows each word, or the method has an error.** The words are `!outside_effect`, `!writes`, `ends`, `same_result`, `!throws` and `exact_types`. The error
   stands at the step that is the cause, and it names the word, its set and the way through the calls. It is an error too when the compiler can not say the fact.
 - **A promise does not count.** A `declares` and a measure are promises, which only a run checks. The summary of a method says for each fact whether the value rests on a
   promise in what the method calls, and `explain --facts` shows it.
@@ -3909,14 +3910,14 @@ end
   ([decision 152](#152-a-method-declares-which-exceptions-can-leave-it-and-the-run-ends-where-another-one-is-thrown)). **Rejected: a handler for each `with`.** Each variable around it then lives in the frame, and
   its method has no copies.
 - **For the facts, the scoped values are one more argument of each method.** The summary of a method has an object for all that the scoped values have at the call, and one for its parts, as for an argument. So a
-  read gives this object, a write to it breaks `reads_only`, and a new task holds it. A summary names the scoped values that the method can reach. A call hands the object of its
-  caller on when the called method reaches a scoped value that no `with` around the call gives, and a `with` adds its values for its call. So a method that changes only an array of its own `with` keeps `reads_only`.
+  read gives this object, a write to it breaks `!writes`, and a new task holds it. A summary names the scoped values that the method can reach. A call hands the object of its
+  caller on when the called method reaches a scoped value that no `with` around the call gives, and a `with` adds its values for its call. So a method that changes only an array of its own `with` keeps `!writes`.
   **A proposal of the assistant** in step 12 of
   [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **Rejected: an unknown object for each read,** with a rule for the object that a declared method gives and
   one for a `with` around a new task. Both rules guard one way each, and the next form that hands on a scoped value needs another one.
 - **What a method can reach when the compiler does not know its calls: each scoped value of the program that can have an object which a write can change.** The input `ASK_SCOPED_VALUES` has the scoped values of the program. A summary
   that rests only on a `declares` reads it, and so do the facts of a new task, which also keeps a text. Such a method can put the object of a scoped value into an argument that it changes, and a later call can change it there. So
-  a method that gives its own counter two times to a caller of such a method has no `reads_only`, and its `declares(reads_only)` is an error. In a program without such a scoped value it has the fact, and an edit that adds the first
+  a method that gives its own counter two times to a caller of such a method has no `!writes`, and its `declares(!writes)` is an error. In a program without such a scoped value it has the fact, and an edit that adds the first
   one starts these methods again. **A proposal of the assistant.** **Rejected: one mark for all scoped values,** without the input. Then each program pays with refused declarations for an object that it does not have.
 - **What a call puts into an object does not count for the changes of this call.** A summary names what the arguments hold at the start of the call. The solution keeps what each call stores apart from what the other steps store
   (`get_start_contents` in [Summary.gl](../../compiler/Summary.gl)). In a loop, the call finds what it stored in the pass before, so there it counts. **A proposal of the assistant.**
@@ -3967,7 +3968,7 @@ end
 - **A value that only an exception needs does not count:** in a block whose last statement throws, no statement after the last `return`, `break` or `continue` comes
   back. So `error("there is no field " * name)` after a loop that returns the field leaves the fact as it is. A `try` with a `catch` makes a value in each case, the
   exception.
-- **`declares(makes_nothing)` counts where the compiler can not say,** as in decision 122: a computed no is an error at the first step that can make a value,
+- **`declares(!makes)` counts where the compiler can not say,** as in decision 122: a computed no is an error at the first step that can make a value,
   and a computed yes gives a warning. The compiler can not say it for a call that selects its method when the program runs. "Keeps nothing" has no word in a
   `declares`, because its check needs a search of the memory at each end of a call.
 - **Both facts are words of a `keeps`,** as each fact ([decision 154](#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)). The run needs no check there, because the
@@ -3976,7 +3977,7 @@ end
   a read that needs a box for it is a call of this method.
 - **At level 2, the run compares the bytes that it took before the method and at each end of it.** So the values of the conditions count, and an exception
   that leaves the method has no check. The number only grows, so a search for free memory in the method changes nothing. The reason is "`read_size(Shape)`
-  declares `makes_nothing`, and its run made a value". **Rejected: a stop at the first value,** because the method can still end by an exception, and then
+  declares `!makes`, and its run made a value". **Rejected: a stop at the first value,** because the method can still end by an exception, and then
   the declaration is not broken. **Rejected: the place `next` of the room alone,** because a search moves it without a new value.
 - **A yes that needs the declaration of a called method rests on a promise,** as for each other fact
   ([decision 154](#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)). A use of the memory trusts only a yes without a promise: a wrong declaration must never free
@@ -3984,7 +3985,7 @@ end
 - **Stock Julia has no check,** because it makes other values than the language.
 - **Two facts and not one,** because `add_total!` has a no and a yes. A value in the stack needs the second fact, and the limit of the memory of a
   call needs the first one.
-- **Shown by:** "a run at level 2 ends when a method that declares `makes_nothing` made a value and comes back" in
+- **Shown by:** "a run at level 2 ends when a method that declares `!makes` made a value and comes back" in
   [LanguageTest.jl](../../test/LanguageTest.jl), [MadeValueTest.gl](../../test/MadeValueTest.gl), [KeptObjectTest.gl](../../test/KeptObjectTest.gl), and `explain --facts` in [NewServerTest.jl](../../test/NewServerTest.jl). In the comparison
   `language`, each method of a random program that makes nothing declares it, so a run ends when the compiler was wrong. Stock Julia compares, after each call of a method,
   what the result and the objects of the arguments hold with the summary of the method. And the fact "makes nothing" of each method must be that of its machine code: no
@@ -4185,15 +4186,15 @@ with_calls         = the time of the samples in which it is in the list
 says nothing about the methods that come later. So the compiler knows nothing about a call that selects its method when the program runs. The line of the function says it for all of them:
 
 ```julia
-keeps(area, no_outside_effect, ends)
+keeps(area, !outside_effect, ends)
 ```
 
 - **The line is the definition of the function itself,** in the place of `function area end`, with one place in a group and with the comment of the function. The set is the side part `keeps` of
   its thing, as for a method. So a merge, `compare`, `uses`, a new name of a set and the store need no form of their own.
 - **Each method keeps the words of its function and its own ones.** The error names what brought the word: "`ends` of `Algorithm`, which the function `area` keeps". An error in the line stands
   one time, at the line, and it blocks each method.
-- **The call `select area(Shape)` has a yes for four words of the set:** `no_outside_effect`, `reads_only`, `same_result` and `ends`. The call itself is the step that breaks `exact_types`. It throws
-  when no method fits, or when two fit without a winner, so it does not have `throws_nothing`. It can put its result into a box, which is a new value, so it does not have `makes_nothing`. And
+- **The call `select area(Shape)` has a yes for four words of the set:** `!outside_effect`, `!writes`, `same_result` and `ends`. The call itself is the step that breaks `exact_types`. It throws
+  when no method fits, or when two fit without a winner, so it does not have `!throws`. It can put its result into a box, which is a new value, so it does not have `!makes`. And
   `keeps_nothing` and `fresh_result` are facts about objects ([decision 170](#170-a-summary-says-whether-the-result-of-a-call-is-new-and-whether-only-the-caller-has-it)): a caller needs to know
   which objects the result and the arguments hold, and a word does not say it.
 - **A cycle of calls can go through such a call.** With `ends` in the set, the slot of the call is in the graph of the calls, and it calls each method that the run can select for the types of
@@ -4256,7 +4257,7 @@ push!(log, "b")                      # with `wait(first)` after it, the log is a
   the run,** because a program with many lost tasks then needs memory for each of them.
 - **The run ends when each task waits.** Stock Julia hangs. A test that hangs would end only at its time limit, with a reason that does not name the cause. No `catch` takes it, because the line is empty and no
   task can go on.
-- **A task keeps the declarations of the method that makes it.** So `no_outside_effect` holds for all that a method starts, also after the method ended. It does not keep the measures: a task is no part of the
+- **A task keeps the declarations of the method that makes it.** So `!outside_effect` holds for all that a method starts, also after the method ended. It does not keep the measures: a task is no part of the
   recursion of its maker.
 - **The language has only what a list of tasks needs,** and the library has the rest. `Base.isempty(condition)` and `Base._wait2(task, waiter)` are in the language, because no code outside of the run process can answer
   the first one, and the second one makes a task wait before it runs. **Rejected: a count of the waiting tasks in each lock,** because a stop changes the list without the lock, and then another task gets the lock than in Julia.
@@ -4308,7 +4309,7 @@ end
 - **The new values of a call are three objects:** the result, the new values in it when it is a part of its place, and all others. The summary of the called method says which of them the call needs, so
   most calls have none or one. **Rejected: one object for all,** because then the result of each call that makes two values could hold itself, and no caller could be fresh. A caller can not tell the
   values that a call puts into an argument from those in its result, so about ten methods of the parser of the compiler get a careful no.
-- **No declaration gives the fact, and no fact of a declaration leads to a yes.** `declares(fresh_result)` is an error, and `keeps(fresh_result)` asks the compiler to show it. When the summary of a called method comes from `declares(reads_only)`, each new value
+- **No declaration gives the fact, and no fact of a declaration leads to a yes.** `declares(fresh_result)` is an error, and `keeps(fresh_result)` asks the compiler to show it. When the summary of a called method comes from `declares(!writes)`, each new value
   that the call reaches is unknown. A wrong declaration can stop a run at level 2, but it must never free a value that lives.
 - **Shown by:** "a result is fresh when each object that it gives is new, and when nothing else holds one of them" in [QuestionTest.jl](../../test/QuestionTest.jl), and `explain --facts` in
   [NewServerTest.jl](../../test/NewServerTest.jl). In the comparison `language`, stock Julia checks each fresh result after its call: no object of it is an old one or a written text, and no object that
@@ -4374,9 +4375,9 @@ corrections. The other points are proposals of the assistant in the work on the 
 **The owner** approved the proposals P2 to P6 of the plan on 2026-12-22: the values of a print are those of a text, a test can print without a statement, each call writes at once, and only
 `evaluate` and `explain` show the output. For an executable, [decision 182](#182-an-executable-keeps-its-output-in-the-buffer-of-the-c-library) replaces "each call writes at once". The other points are proposals of the assistant in the work on the step. [language.md](../package/compiler/language.md#a-print) has the rules.
 
-- **One more value of a fact.** `FACT_ONLY_PRINTS` is a no of `no_outside_effect` and of `same_result` that only a print makes. The check of a test reads it, and each other rule reads it as a no. A
+- **One more value of a fact.** `FACT_ONLY_PRINTS` is a no of `!outside_effect` and of `same_result` that only a print makes. The check of a test reads it, and each other rule reads it as a no. A
   C function in the same method gives the no of before, which is stronger. So the error of a test names the C function, also when the test prints first.
-- **`same_result` gets the value too,** because each method with a yes of `same_result` has the yes of `no_outside_effect`. A caller can then leave out no call that prints.
+- **`same_result` gets the value too,** because each method with a yes of `same_result` has the yes of `!outside_effect`. A caller can then leave out no call that prints.
 - **An unknown hides no print.** When the compiler can not say what a call reaches and another step prints, the fact is `FACT_ONLY_PRINTS`. At level 2, the run finds the C function.
 - **At level 2, the word of a test is below 0.** The word `active_declaration` says which declaration is active. A C function and `unsafe_store!` stop the run at each word but 0, and a print only
   at a word above 0. The word of a method stays when it calls a test, so a test in it can not print.
@@ -4483,7 +4484,7 @@ end
   `lists::Any` gives the list to no method, unless the program has a method of `push!` that can take the values. A comparison such as `a < b` counts as a call each time, because it can call a method of `isless`.
 - **A call that gets an array and only reads it causes no check.** The facts of the called method say so. **Rejected: a check after each such call.** It costs a run of the condition for each read, and
   it gives the fault to a method that changed nothing. About a call whose method the run selects, the facts say nothing, so
-  there each call that gets an array of the value causes a check, unless the set of the called function has `reads_only`, as in `keeps(measure, reads_only)`.
+  there each call that gets an array of the value causes a check, unless the set of the called function has `!writes`, as in `keeps(measure, !writes)`.
 - **A `catch` checks what the methods that the exception left have touched,** because the program can still use these values. So a `catch` around such a call can throw a `ConditionError`, and the facts of the
   method say so. An exception that leaves the program needs no check.
 - **A `catch` ends the error about its value.** The run names a broken value one time and says nothing more about it, at no call and at no end of a method, until a method changes it again. This holds for each
@@ -4513,7 +4514,7 @@ assistant in the work on the step. [language.md](../package/compiler/language.md
 - **The rules and the messages are those of `base/parse.jl`,** byte by byte, because a program can read the field `msg`. A test compares about 10,100 texts for each type with stock Julia.
 - **The message is the reason of the run.** An exception of `parse` that no `catch` takes ends a run with `invalid base 10 digit 'x' in "3x"`, and not with the print of the exception. The
   run process knows such a message by its start, so the rule holds after a second throw too. An `ArgumentError` of the program with the same start gets this reason too.
-- **`tryparse` has the type `Union{Nothing,T}`,** as in Julia. Its number gets a box, so a method that declares `makes_nothing` can not call it.
+- **`tryparse` has the type `Union{Nothing,T}`,** as in Julia. Its number gets a box, so a method that declares `!makes` can not call it.
 - **A short number has a short way.** The first code read a digit in each step and gave each float to `strtod_l`. It took 1.8 to 4.1 times the time of Julia, and the limit of the plan is 1.5. Julia
   reads eight digits in one step, and takes a float from one product with a power of five. The run process does the same, with the table that the print of a float has. So the read needs no
   table of its own.
@@ -4585,7 +4586,7 @@ runs the tests, and only then moves the branch ([server.md](../package/server/se
 - **How the compiler knows it:** a `mutable struct` with the shown name `Ref`, one type parameter, and one field of the type of this parameter. So the address of the object is that of the value,
   and a rename gives an error and never wrong code. **Rejected: each struct that can change goes to C.** Stock Julia refuses it, so a program would run only in Giulia.
 - **C can keep the address, and it can write.** So the value gets the bit of [decision 96](#96-a-value-whose-address-c-saw-does-not-move), and the call changes the object, as for an array. The step of the change
-  names the field, as an assignment does. So `declares(writes, Ref{Int32}.x)` covers it. A traced run notes this field, and `explain` shows what C wrote.
+  names the field, as an assignment does. So `declares(writes(Ref{Int32}.x))` covers it. A traced run notes this field, and `explain` shows what C wrote.
 - **Shown by:** "a `Ref` gives what that of Julia gives, also in a call of C" in [LibraryFunctionTest.jl](../../test/LibraryFunctionTest.jl), "a value that C wrote into a `Ref`" in
   [ExplanationTest.jl](../../test/ExplanationTest.jl), the messages in [CheckerTest.gl](../../test/CheckerTest.gl), and the program of [WindowTest.jl](../../test/WindowTest.jl).
 
@@ -4606,7 +4607,7 @@ end
 - **Why each read moves it:** a loop that waits with `while time() < limit` must end. **Rejected: a clock that stands still between two sleeps.** Such a loop then ends only at the time limit of the test.
 - **One clock for `time`, `time_ns`, `sleep` and `Timer`.** On a machine, two clocks show these times, and one of them can go back. A test does not see this.
 - **`time`, `time_ns` and `sleep` are no effect outside of the program,** also in a program that has the clock of the machine. They have the facts of `objectid` of a value that can change: a method with one of them
-  can keep neither `reads_only` nor `same_result`. **Rejected: a word of its own for an input.** Each rule about facts then needs a case for it.
+  can keep neither `!writes` nor `same_result`. **Rejected: a word of its own for an input.** Each rule about facts then needs a case for it.
 - **A test that declares `outside_effect` has the clocks of the system. Its result stays until a name of its record changes, and it can be old when the run touched the outside.** The run notes each use of a clock, the random
   numbers, a file or another program of the system. The answer has the number of these kept results in `can_be_old_count`, and `giulia test <branch> --again-outside` runs exactly these tests again. **The owner** approved this on
   2026-12-28 ([the plan](../../plan/done/a-set-runs-only-the-tests-that-a-change-reaches.md)). **Rejected: a test that touched the outside runs each time.** Of the 1,395 tests of the platform of the editor, 621
@@ -4782,8 +4783,8 @@ of the assistant in the work on the step. A condition and a test had a rule of t
 
 | Set | Its restrictions | Who keeps it without a word in the text |
 | --- | --- | --- |
-| `condition` | `reads_only`, `no_outside_effect`, `ends` | a `requires`, a `provides`, each measure, and a `maintains`, which keeps `same_result` too |
-| `test` | `no_outside_effect` | a test without `declares(outside_effect)` |
+| `condition` | `!writes`, `!outside_effect`, `ends` | a `requires`, a `provides`, each measure, and a `maintains`, which keeps `same_result` too |
+| `test` | `!outside_effect` | a test without `declares(outside_effect)` |
 
 ```julia
 keeps(area, condition)                          # each method of `area` can stand in a condition
@@ -4793,13 +4794,13 @@ const Checked = restrictions(condition, exact_types)
 - **Both are words of the language,** as `ends` is one. So `keeps(condition)` says that a method can stand in each condition, and no set of a program can have one of the two names.
 - **The rule for an expression is the rule for a method.** An expression has no slot, so no question has its facts. The rule solves its local facts in memory, with the variables that it reads as
   arguments, and the solution and the summary are those of a method.
-- **An error names the word, the set and the way to the cause:** "a `requires` keeps `reads_only` of `condition`, and this call can change values: in add_zero!(Vector{Int}), `push!` changes a value".
+- **An error names the word, the set and the way to the cause:** "a `requires` keeps `!writes` of `condition`, and this call can change values: in add_zero!(Vector{Int}), `push!` changes a value".
   The old message named only the called method, and `explain --facts` had the rest.
-- **Who keeps a set without a word in the text accepts a promise.** A method that declares `reads_only` can stand in a condition, as before. A `keeps` in the text accepts no promise, also in a test.
+- **Who keeps a set without a word in the text accepts a promise.** A method that declares `!writes` can stand in a condition, as before. A `keeps` in the text accepts no promise, also in a test.
 - **The message names what helps.** When the compiler can not say, it names the word that the called method can declare. When the call selects its method, it names the word that the function can keep.
 - **Only a sure effect breaks the set of a test.** The run of level 2 stops at an effect that the compiler can not see, as before. A condition has no such check of its own, so it needs a yes or a promise.
 - **A test can print, and `keeps(test)` can not.** The run process takes the text of a test ([decision 173](#173-a-print-is-an-effect-of-a-method-and-not-of-a-test)). But a set stands for its words,
-  and a method that prints does not have `no_outside_effect`. **Rejected: a tenth fact, "no effect but a print".** Each summary would hold it for this one word.
+  and a method that prints does not have `!outside_effect`. **Rejected: a tenth fact, "no effect but a print".** Each summary would hold it for this one word.
 - **One error for each step, and one error for each word in an expression.** A step that breaks a word for sure comes before a step about which the compiler can not say. So the second of two such calls
   in one `requires` gets its error after the first one is right.
 - **Two rules stay apart.** A `maintains` reads only what its struct holds, which is no fact of a method. And the rule of a `declares` compares a promise with what the compiler finds.
@@ -4909,12 +4910,12 @@ of time, and the two main choices: the declared depth says how deep a method run
 
 ```julia
 function get_sum(node::Node)::Int
-    declares(ends, depth = 50)                       # at most 50 calls of `get_sum` wait inside each other
+    declares(ends(depth = 50))                       # at most 50 calls of `get_sum` wait inside each other
     ...
 end
 
 function copy_items(items::Vector{Int})::Vector{Int}
-    declares(makes, bytes = 8 * length(items) + 48)  # a call that comes back makes at most so many bytes
+    declares(makes(bytes = 8 * length(items) + 48))  # a call that comes back makes at most so many bytes
     return copy(items)
 end
 ```
@@ -4925,12 +4926,12 @@ end
   large and never too small. `explain --facts` shows them as `call_depth` and `made_bytes`.
 - **A declared depth cuts a cycle of calls,** as a measure does, and it also gives the callers a number. The compiler adds the other methods of the cycle and the depth below it. **Rejected: a declaration of the whole depth,**
   because a new call in a method below would then break the declaration of each method above.
-- **The bytes that a call makes, and not those that it holds.** So `makes_nothing` is the same fact with 0 bytes. **Rejected: the most bytes that live at one time.** The run knows them only after a search at each new value.
+- **The bytes that a call makes, and not those that it holds.** So `!makes` is the same fact with 0 bytes. **Rejected: the most bytes that live at one time.** The run knows them only after a search at each new value.
 - **An expression of the arguments is a declaration for the run, and a number is one for the callers too.** The run computes the expression at the start of the call. A caller does not know the arguments of each call, so its
   bytes are unknown, and the cause names the declaration. **Rejected: only a number,** because `copy_items` has none.
 - **A declared number counts only where the compiler finds no smaller one.** In a cycle of calls it cuts the cycle, and it counts there in each case. A declared number below the computed one is no error, because the computed
   one can be too large.
-- **At level 2 the run ends** at the call that is one too many, and at the end of a call that made more bytes. An exception that leaves the method skips the check of the bytes, as for `makes_nothing`
+- **At level 2 the run ends** at the call that is one too many, and at the end of a call that made more bytes. An exception that leaves the method skips the check of the bytes, as for `!makes`
   ([decision 160](#160-a-summary-says-whether-a-call-makes-a-value-and-what-keeps-an-object-of-an-argument)).
 - **Each exact code of a method with type parameters counts on its own,** as in decision [174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them). So a method that calls itself with the
   types of a part is in no cycle of calls. **Rejected: one count for all types.** Then the run ends calls that the compiler knows as correct.
@@ -4996,7 +4997,7 @@ end
   because the code can have a fault. **Rejected:** only the kernel, because a link to another place would then lead to nothing, and the test would go on with a wrong answer.
 - **All that a test sees comes from the test:** the times from its clock, the inodes from the order of its questions, the size of a folder from a constant, the letters of `tempname` from numbers that repeat. A result of a test that
   the store keeps would else be true for one run only ([decision 14](#14-a-test-result-depends-only-on-the-code)).
-- **One more value of a fact.** `FACT_ONLY_FILES` is a no of `no_outside_effect` and of `same_result` that only files make, alone or beside a print. A test can have it without a statement, as `FACT_ONLY_PRINTS` of
+- **One more value of a fact.** `FACT_ONLY_FILES` is a no of `!outside_effect` and of `same_result` that only files make, alone or beside a print. A test can have it without a statement, as `FACT_ONLY_PRINTS` of
   [decision 173](#173-a-print-is-an-effect-of-a-method-and-not-of-a-test). Two values and not one, because a test that declares `outside_effect` uses the files of the machine. So its statement gets no warning, and that of a test
   that only prints gets one.
 - **A process deletes the folder, and not the test.** It waits until the run process ends in any way. **Rejected:** the process that waits for the test deletes the folder, because a kill of this process leaves it.
@@ -6340,7 +6341,7 @@ const NAMES::Vector{String} = String[]
   record of a test, the kept result, the edit of a live program and the report of a fault need no new form. The type of the constant is the result type of this method.
 - **Rejected: at the start of each process.** Each test is a process of its own and pays for all constants then. One exception stops each start, and an open call hides a part of the order.
   **Rejected: in the server after the edit.** An edit then runs code of the program, and the store holds values with addresses. **Rejected: at each use.** This was 37 % of a draw of the editor.
-- **The order of the definitions has no meaning,** because the first use starts the computation, and it has no effect that a program can see. So the method declares `no_outside_effect` and `same_result`. A no
+- **The order of the definitions has no meaning,** because the first use starts the computation, and it has no effect that a program can see. So the method declares `!outside_effect` and `same_result`. A no
   of the compiler is an error of the edit, and an unknown is a check of the run at the safety level 2. **Rejected: refuse an unknown too.** For 42 of 70 constants of the editor the compiler can not say it.
 - **A write ends the run, and no `catch` takes it.** Stock Julia changes the value, and the result of a test then depends on what ran before it. A program that runs to its end gives the result of Julia.
   **Rejected: refuse a constant whose value has an array or a struct that can change.** 20 of the 73 constants of the editor are such values.
@@ -6870,7 +6871,7 @@ value is such a tuple. The points below are proposals of the assistant. A tuple 
   values of the call to the run process, and gets the list with the exact types. So a closure, a method with keywords and `new{T}` need no change, because they read this list.
 - **Equal lists have one address,** so a use of `T` compares the address in place of the 8 types.
 - **The question has a cost that only the run knows,** so a `typeof` of a value that can be such a tuple makes the fact `exact_types` a no. A tuple with a part of an open type goes into a box for the question, so its `typeof` also makes
-  the fact `makes_nothing` a no.
+  the fact `!makes` a no.
 - **A run whose program can change makes no such type** ([decision 188](#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows)). There, `typeof` gives the types that the text of the program names, and
   ends the run for another one.
 - **What it costs,** in instructions in user mode, measured on 2026-12-27:
@@ -7834,10 +7835,10 @@ get_size((size = "text",))     # "text". With the type `Int` for the use, the ru
 - **A write `item.size = 3` keeps the type of the fields,** because no tuple can change: each write that succeeds goes into a struct. So the code changes the new value into the type of the field, and the edit still finds `item.size = "a"` when each field
   `size` is an `Int`. With `Any`, the run process has to change the value, and it can not change `(value = 1,)` into `@NamedTuple{value}`: a program that runs before would end.
 - **Cost:** the run selects each operation with the result of a read. One round of a loop with `total = total + item.size + 1` needs 13 ns in place of 2.2 ns (stock Julia: 36 ns). With `item.size::Int` it needs 9 ns, because the read still makes a box, and with
-  `item::Item` 2.2 ns, as before. A part of a tuple needs a box, so the read can take memory, and a method with `declares(makes_nothing)` needs `item::Item` too.
+  `item::Item` 2.2 ns, as before. A part of a tuple needs a box, so the read can take memory, and a method with `declares(!makes)` needs `item::Item` too.
 - **Cost of a report:** the report of a failed test writes the code of a traced run again each time, and `read(item)::Int` needs a type test there now. So the report with 100 such reads counts 9.6 % more instructions, and its time stays at 62 ms.
   The owner accepted it on 2026-12-30. **Rejected:** one helper for the type test, which makes the text shorter. It changes the text of all code with such a test, and it is not expected to bring the report under 2 %.
-- **A condition with a calculation is refused,** such as `requires(item.size * 2 < 10)` with an open `item`, and so is such a calculation in a method with `keeps(reads_only)`. The type of the fields was no proof there: the value can be a tuple whose part has an own
+- **A condition with a calculation is refused,** such as `requires(item.size * 2 < 10)` with an open `item`, and so is such a calculation in a method with `keeps(!writes)`. The type of the fields was no proof there: the value can be a tuple whose part has an own
   `*` that changes something. `item::Item`, `item.size::Int` and `item isa Item &&` are the ways out. No condition of the compiler, of the server or of the library needed a change.
 - **A place that needs a type that the compiler knows is refused too,** such as `Vector{Int}(undef, item.size)`, `parse(Int, item.name)`, the default value `count::Int = item.size`, and a test or a start function that gives such a field. A method such as
   `Base.length(a::Own)` with `length(a.part.items)` needs a written result type, because the run can select this method for the open part. **The owner** accepted these refusals on 2026-12-30. With the type of the fields, such a program was right only until some struct got a field
@@ -8300,6 +8301,37 @@ lists = map(Vector{Any}, rows)
 - **Rejected: `Vector{T}(items)` as a form of the language, as `T[items...]`.** A program could then write no method for its own type, and Julia lets it do so.
 - **Shown by:** [ArrayMethodTest.gl](../../test/ArrayMethodTest.gl), which stock Julia runs too, `test_checker_checks_a_call_of_an_array_type` of [CheckerTest.gl](../../test/CheckerTest.gl), and random calls in the comparison `library` (`make_vector_body` of
   [CollectionComparison.jl](../../test/CollectionComparison.jl)).
+
+## 370. A `declares` holds a list of facts, and a `!` says that something can not happen
+
+**Built** on the branch `facts-with-not`. The plan is [a-declares-holds-a-list-of-facts.md](../../plan/done/a-declares-holds-a-list-of-facts.md). **The form: the owner, 2026-12-31.**
+**More than one line in a method, the word with its `!`, and the form of a field: a proposal.**
+
+```julia
+function find(items::Vector{Item}, count::Int)::Item
+    declares(!outside_effect, throws(NotFound), ends(measure = count))   # three facts
+    keeps(Query, !writes)                                                # a set and a word
+```
+
+- **A `!` means "can not happen".** The words `!outside_effect`, `!writes`, `!throws` and `!makes` are the yes of a fact, and the words without the `!` are its no. So a reader who knows one of the four pairs knows
+  each of them. Before, the yes had the words `no_outside_effect`, `reads_only`, `throws_nothing` and `makes_nothing`, which are no words of the language any more.
+- **A `!` before a word that promises something is an error of the reader,** as `!ends` and `!same_result`. Such a text would say "this method can run without an end", which helps no caller.
+- **A comma means "and", and there is no "or".** A caller can rely on each fact alone. Two facts with an "or" give it neither of them.
+- **The values of a fact stand in its parentheses:** `writes(counter, Shape.size)`, `throws(NotFound, DivideError)`, `makes(bytes = 48)`, `ends(measure = count)`, `ends(depth = 50)`. **Rejected: one list for the fact and
+  its values,** as `declares(throws, NotFound)`. A second fact in the line then has no place.
+- **`keeps` and `restrictions` have the same words,** and a named set stays a name, as in `keeps(Query, ends)`.
+- **The lines stay as the author wrote them.** A method can have more than one `declares`, each with its comment. The store keeps the lines as one part, and a merge compares this part as a whole. **Rejected: one
+  line for each method.** A comment about one fact then loses its place.
+- **The same fact two times is an error,** in one line and in two lines, and so is `writes(counter)` beside `!writes`.
+- **In the tree, the word has its `!`.** A `NODE_DECLARES` has a `NODE_FACT` for each fact, with the name `!writes`. So a rule compares one word. **Rejected: a call of `!` in the tree.** Each reader of a fact then has two forms for a yes.
+- **The meaning does not change:** the same summary, the same machine code and the same check at the safety level 2. A report of a broken declaration shows the fact alone, as `!writes` or `ends(measure = count)`, because the
+  line can have others that hold.
+- **The text is a correct expression of Julia,** so a program with facts [runs in plain Julia with a few definitions](../package/compiler/language.md#a-program-with-facts-in-plain-julia). One form does not run there: a field, as in
+  `writes(Shape.size)`. **Rejected: the pair `writes(Shape => :size)`,** which runs there. The name of the field is then a symbol and no use of the field, so a rename does not find it.
+- **Cost:** a saved file with an old word is refused, because no version has backward compatibility yet.
+- **Shown by:** [ReaderTest.gl](../../test/ReaderTest.gl), [PrinterTest.gl](../../test/PrinterTest.gl) and [CheckerTest.gl](../../test/CheckerTest.gl) for the form and its errors, and the programs of
+  [LanguageComparison.jl](../../comparison/LanguageComparison.jl), of which one is the program of `language.md` in plain Julia. [ConditionComparison.jl](../../test/ConditionComparison.jl): random facts in one line and in more
+  lines, beside the checks of `ConditionChecks.jl`.
 
 ## 371. A read of a variable without a value is an `UndefVarError` of the run
 

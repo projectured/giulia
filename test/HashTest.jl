@@ -522,7 +522,7 @@ end
     results = run_calls(compile_program(text), ["run" => "a", "run_pen" => "a"])
     @test results[1].text == "true"
     @test (results[2].exception, results[2].text) == ("DeclarationError", "`get_hash(Any)` declares `same_result`, and its run called the function `objectid`")
-    keep(arguments, value) = last.(find_errors(ask_about(text * "function check($arguments)\n    keeps(same_result, makes_nothing, exact_types)\n    return $value\nend\n")))
+    keep(arguments, value) = last.(find_errors(ask_about(text * "function check($arguments)\n    keeps(same_result, !makes, exact_types)\n    return $value\nend\n")))
     for arguments in ("value::Int", "value::Vector{Float64}", "value::Tuple{String,Symbol}"), value in ("hash(value)", "hash(value, UInt64(1))", "isequal(value, value)")
         @test keep(arguments, value) == []
     end

@@ -78,10 +78,10 @@ end
 function test_declaration_of_method_in_store()
     declares(outside_effect)
     server = make_test_server()
-    method = "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    # the part gets small\n    declares(terminates, decreases = part)\n    return div(part * 100, whole)\nend"
+    method = "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    # the part gets small\n    declares(terminates(decreases = part))\n    return div(part * 100, whole)\nend"
     check_stored_statement(server, "get_share", method, "`terminates` is no fact that a method can declare",
-                           "    # the part gets small\\n    declares(terminates, decreases = part)\\n    return part * 100 ÷ whole\\n")
-    check_stored_statement(server, "get_share", replace_text(method, "decreases = part", "decreases = whole"), "\"change\": \"changed\"", "    declares(terminates, decreases = whole)\\n")
+                           "    # the part gets small\\n    declares(terminates(decreases = part))\\n    return part * 100 ÷ whole\\n")
+    check_stored_statement(server, "get_share", replace_text(method, "decreases = part", "decreases = whole"), "\"change\": \"changed\"", "    declares(terminates(decreases = whole))\\n")
     end_test_server(server)
     return true
 end
@@ -92,10 +92,10 @@ function test_side_statement_of_method_with_keywords()
     server = make_test_server()
     method = "function get_scaled(number::Int; scale::Int = 1)\n    requires(scale > 0)\n    return number * scale\nend"
     check_stored_statement(server, "get_scaled", method, "\"message\": \"a condition of a method with keywords is not in the language yet\"", "    requires(scale > 0)\\n    return number * scale\\n")
-    check_stored_statement(server, "get_scaled", replace_text(method, "requires(scale > 0)", "declares(no_outside_effect)"),
-                           "\"message\": \"a `declares` of a method with keywords is not in the language yet\"", "    declares(no_outside_effect)\\n    return number * scale\\n")
-    check_stored_statement(server, "get_scaled", replace_text(method, "requires(scale > 0)", "keeps(no_outside_effect)"),
-                           "\"message\": \"a `keeps` of a method with keywords is not in the language yet\"", "    keeps(no_outside_effect)\\n    return number * scale\\n")
+    check_stored_statement(server, "get_scaled", replace_text(method, "requires(scale > 0)", "declares(!outside_effect)"),
+                           "\"message\": \"a `declares` of a method with keywords is not in the language yet\"", "    declares(!outside_effect)\\n    return number * scale\\n")
+    check_stored_statement(server, "get_scaled", replace_text(method, "requires(scale > 0)", "keeps(!outside_effect)"),
+                           "\"message\": \"a `keeps` of a method with keywords is not in the language yet\"", "    keeps(!outside_effect)\\n    return number * scale\\n")
     # A method with an argument without a name.
     check_stored_statement(server, "get_fixed", "function get_fixed(::Int, size::Int)\n    requires(size > 0)\n    return size\nend", "{\"slot\": \"get_fixed(Int, Int)\", \"change\": \"added\"",
                            "    requires(size > 0)\\n    return size\\n")
@@ -111,7 +111,7 @@ function test_set_that_method_keeps()
     server = make_test_server()
     method = "function get_share(part::Int, whole::Int)\n    requires(0 <= part)\n    # the smaller language\n    keeps(Algorithm, ends)\n    return part * whole\nend"
     check_parts(set_main(server, method), ["there is no restriction and no set Algorithm"])
-    check_text(set_main(server, "const Algorithm = restrictions(no_outside_effect)"), "{\"program\": 3, \"changes\": [{\"slot\": \"Algorithm\", \"change\": \"added\", \"version\": 1}, {\"slot\": \"get_share(Int, Int)\", \"change\": \"bound\", \"version\": {\"old\": 1, \"new\": 2}, \"function_version\": {\"old\": 1, \"new\": 2}, \"result\": {\"old\": null, \"new\": \"Int\"}, \"callers\": []}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
+    check_text(set_main(server, "const Algorithm = restrictions(!outside_effect)"), "{\"program\": 3, \"changes\": [{\"slot\": \"Algorithm\", \"change\": \"added\", \"version\": 1}, {\"slot\": \"get_share(Int, Int)\", \"change\": \"bound\", \"version\": {\"old\": 1, \"new\": 2}, \"function_version\": {\"old\": 1, \"new\": 2}, \"result\": {\"old\": null, \"new\": \"Int\"}, \"callers\": []}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
     check_text(ask_server(server, ["show", "main", "get_share"]), "{\"program\": 3, \"slot\": \"get_share(Int, Int)\", \"group\": \"main.gl\", \"text\": \"function get_share(part::Int, whole::Int)\\n    requires(0 <= part)\\n    # the smaller language\\n    keeps(Algorithm, ends)\\n    return part * whole\\nend\", \"result\": \"Int\", \"callers\": [], \"errors\": [], \"blocked_by\": null}\n")
     check_stored_statement(server, "get_share", replace_text(method, "Algorithm, ends", "Algorithm"), "\"change\": \"changed\"", "    keeps(Algorithm)\\n")
     check_text(set_main(server, "const Algorithm = restrictions(Absent)"), "{\"program\": 5, \"changes\": [{\"slot\": \"Algorithm\", \"change\": \"changed\", \"version\": {\"old\": 1, \"new\": 2}}], \"errors\": [{\"slot\": \"Algorithm\", \"line\": 1, \"message\": \"there is no restriction and no set Absent\"}], \"blocked_count\": 1, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
@@ -127,16 +127,16 @@ end
 function test_set_of_function_reaches_new_method()
     declares(outside_effect)
     server = make_test_server()
-    check_text(set_main(server, "const Algorithm = restrictions(reads_only)\n\n# The size.\nkeeps(area, Algorithm, ends)\n\nfunction area(size::Int)\n    return size * size\nend"), "{\"program\": 2, \"changes\": [{\"slot\": \"Algorithm\", \"change\": \"added\", \"version\": 1}, {\"slot\": \"area\", \"change\": \"added\", \"version\": 1}, {\"slot\": \"area(Int)\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": \"Int\"}, \"callers\": []}, {\"slot\": \"main.gl\", \"change\": \"added\"}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
+    check_text(set_main(server, "const Algorithm = restrictions(!writes)\n\n# The size.\nkeeps(area, Algorithm, ends)\n\nfunction area(size::Int)\n    return size * size\nend"), "{\"program\": 2, \"changes\": [{\"slot\": \"Algorithm\", \"change\": \"added\", \"version\": 1}, {\"slot\": \"area\", \"change\": \"added\", \"version\": 1}, {\"slot\": \"area(Int)\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": \"Int\"}, \"callers\": []}, {\"slot\": \"main.gl\", \"change\": \"added\"}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
     check_text(ask_server(server, ["show", "main", "area"]), "{\"program\": 2, \"slot\": \"area\", \"group\": \"main.gl\", \"text\": \"# The size.\\nkeeps(area, Algorithm, ends)\", \"methods\": [\"area(Int)\"], \"errors\": [], \"blocked_by\": null}\n")
-    check_text(set_main(server, "function area(size::Float64)\n    GC.gc()\n    return size\nend"), "{\"program\": 3, \"changes\": [{\"slot\": \"area(Float64)\", \"change\": \"added\", \"version\": 1, \"function_version\": {\"old\": 1, \"new\": 2}, \"result\": {\"old\": null, \"new\": null}}], \"errors\": [{\"slot\": \"area(Float64)\", \"line\": 2, \"message\": \"`area(Float64)` keeps `reads_only` of `Algorithm`, which the function `area` keeps, and `GC.gc` changes the memory of the run\"}], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
+    check_text(set_main(server, "function area(size::Float64)\n    GC.gc()\n    return size\nend"), "{\"program\": 3, \"changes\": [{\"slot\": \"area(Float64)\", \"change\": \"added\", \"version\": 1, \"function_version\": {\"old\": 1, \"new\": 2}, \"result\": {\"old\": null, \"new\": null}}], \"errors\": [{\"slot\": \"area(Float64)\", \"line\": 2, \"message\": \"`area(Float64)` keeps `!writes` of `Algorithm`, which the function `area` keeps, and `GC.gc` changes the memory of the run\"}], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
     check_text(ask_server(server, ["show", "main", "area"]), "{\"program\": 3, \"slot\": \"area\", \"group\": \"main.gl\", \"text\": \"# The size.\\nkeeps(area, Algorithm, ends)\", \"methods\": [\"area(Float64)\", \"area(Int)\"], \"errors\": [], \"blocked_by\": null}\n")
-    check_text(ask_server(server, ["show", "main", "area(Float64)"]), "{\"program\": 3, \"slot\": \"area(Float64)\", \"group\": \"main.gl\", \"text\": \"function area(size::Float64)\\n    GC.gc()\\n    return size\\nend\", \"result\": null, \"callers\": [], \"errors\": [{\"line\": 2, \"message\": \"`area(Float64)` keeps `reads_only` of `Algorithm`, which the function `area` keeps, and `GC.gc` changes the memory of the run\"}], \"blocked_by\": null}\n")
+    check_text(ask_server(server, ["show", "main", "area(Float64)"]), "{\"program\": 3, \"slot\": \"area(Float64)\", \"group\": \"main.gl\", \"text\": \"function area(size::Float64)\\n    GC.gc()\\n    return size\\nend\", \"result\": null, \"callers\": [], \"errors\": [{\"line\": 2, \"message\": \"`area(Float64)` keeps `!writes` of `Algorithm`, which the function `area` keeps, and `GC.gc` changes the memory of the run\"}], \"blocked_by\": null}\n")
     end_test_server(server)
     return true
 end
 
-const AREA_WITH_SET = "const Algorithm = restrictions(reads_only)\n\nkeeps(area, Algorithm)\n\nfunction area(size::Int)\n    return size * size\nend\n"
+const AREA_WITH_SET = "const Algorithm = restrictions(!writes)\n\nkeeps(area, Algorithm)\n\nfunction area(size::Int)\n    return size * size\nend\n"
 
 # The line of a function has the error, and each method waits for it.
 function test_error_in_line_of_function()
@@ -146,7 +146,7 @@ function test_error_in_line_of_function()
     check_text(set_main(server, "keeps(area, Absent)"), "{\"program\": 3, \"changes\": [{\"slot\": \"area\", \"change\": \"changed\", \"version\": {\"old\": 1, \"new\": 2}}], \"errors\": [{\"slot\": \"area\", \"line\": 1, \"message\": \"there is no restriction and no set Absent\"}], \"blocked_count\": 1, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
     check_text(ask_server(server, ["show", "main", "area"]), "{\"program\": 3, \"slot\": \"area\", \"group\": \"main.gl\", \"text\": \"keeps(area, Absent)\", \"methods\": [\"area(Int)\"], \"errors\": [{\"line\": 1, \"message\": \"there is no restriction and no set Absent\"}], \"blocked_by\": null}\n")
     check_text(ask_server(server, ["show", "main", "area(Int)"]), "{\"program\": 3, \"slot\": \"area(Int)\", \"group\": \"main.gl\", \"text\": \"function area(size::Int)\\n    return size * size\\nend\", \"result\": null, \"callers\": [], \"errors\": [], \"blocked_by\": \"area\"}\n")
-    check_text(ask_server(server, ["show", "main"]), "# program 3, groups: main.gl\n\n# group main.gl\n\nconst Algorithm = restrictions(reads_only)\n\nkeeps(area, Absent)\n\nfunction area(size::Int)\n    return size * size\nend\n")
+    check_text(ask_server(server, ["show", "main"]), "# program 3, groups: main.gl\n\n# group main.gl\n\nconst Algorithm = restrictions(!writes)\n\nkeeps(area, Absent)\n\nfunction area(size::Int)\n    return size * size\nend\n")
     check_text(ask_server(server, ["uses", "main", "Algorithm"]), "{\"program\": 3, \"uses\": [{\"thing\": \"Algorithm\", \"definitions\": []}]}\n")
     end_test_server(server)
     return true
@@ -159,7 +159,7 @@ function test_line_of_function_uses_set()
     set_main(server, AREA_WITH_SET)
     check_text(ask_server(server, ["uses", "main", "Algorithm"]), "{\"program\": 2, \"uses\": [{\"thing\": \"Algorithm\", \"definitions\": [{\"slot\": \"area\", \"lines\": [\"keeps(area, Algorithm)\"]}]}]}\n")
     change_main(server, "rename", ["Algorithm", "Query"], "")
-    check_text(ask_server(server, ["show", "main"]), "# program 3, groups: main.gl\n\n# group main.gl\n\nconst Query = restrictions(reads_only)\n\nkeeps(area, Query)\n\nfunction area(size::Int)\n    return size * size\nend\n")
+    check_text(ask_server(server, ["show", "main"]), "# program 3, groups: main.gl\n\n# group main.gl\n\nconst Query = restrictions(!writes)\n\nkeeps(area, Query)\n\nfunction area(size::Int)\n    return size * size\nend\n")
     check_text(set_main(server, "function area end"), "{\"program\": 4, \"changes\": [{\"slot\": \"area\", \"change\": \"changed\", \"version\": {\"old\": 1, \"new\": 2}}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
     check_text(set_main(server, "keeps(area, Query)"), "{\"program\": 5, \"changes\": [{\"slot\": \"area\", \"change\": \"changed\", \"version\": {\"old\": 2, \"new\": 3}}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
     check_text(hide_numbers(change_main(server, "delete", ["Query"], "")), "{\"program\": 6, \"changes\": [{\"slot\": \"Queryₙ\", \"change\": \"removed\"}], \"errors\": [{\"slot\": \"area\", \"line\": 1, \"message\": \"Queryₙ was deleted\"}], \"blocked_count\": 1, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
@@ -177,12 +177,12 @@ end
 function test_facts_of_call_with_set_of_function()
     declares(outside_effect)
     server = make_test_server()
-    change_good(server, "main", "set", String[], combine_texts(["keeps(area, no_outside_effect, ends)\n\nabstract type Shape end\nstruct Box <: Shape\n    size::Int\nend\nstruct Circle <: Shape\n    size::Int\nend\n",
+    change_good(server, "main", "set", String[], combine_texts(["keeps(area, !outside_effect, ends)\n\nabstract type Shape end\nstruct Box <: Shape\n    size::Int\nend\nstruct Circle <: Shape\n    size::Int\nend\n",
                                                                 make_shape_functions("area"), make_shape_functions("width")]))
     check_parts(ask_server(server, ["explain", "main", "find_area", "--facts"]),
-                ["\"no_outside_effect\": {\"value\": \"yes\"}, \"ends\": {\"value\": \"yes\"}, \"same_result\": {\"value\": \"unknown\"",
-                 "\"reads_only\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"find_area(Shape)\", \"line\": 2, \"step\": \"calls select area(Shape)\"}"])
-    check_parts(ask_server(server, ["explain", "main", "find_width", "--facts"]), ["\"no_outside_effect\": {\"value\": \"unknown\"", "\"ends\": {\"value\": \"unknown\""])
+                ["\"!outside_effect\": {\"value\": \"yes\"}, \"ends\": {\"value\": \"yes\"}, \"same_result\": {\"value\": \"unknown\"",
+                 "\"!writes\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"find_area(Shape)\", \"line\": 2, \"step\": \"calls select area(Shape)\"}"])
+    check_parts(ask_server(server, ["explain", "main", "find_width", "--facts"]), ["\"!outside_effect\": {\"value\": \"unknown\"", "\"ends\": {\"value\": \"unknown\""])
     end_test_server(server)
     return true
 end
@@ -204,7 +204,7 @@ function test_test_must_declare_outside_effect()
         function test_plain()
             return 1 + 1 == 2
         end
-        """), "{\"program\": 2, \"changes\": [{\"slot\": \"LIBC\", \"change\": \"added\", \"version\": 1}, {\"slot\": \"get_parent()\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": \"Int32\"}, \"callers\": [\"test_parent()\"]}, {\"slot\": \"main.gl\", \"change\": \"added\"}, {\"slot\": \"test_parent()\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": null}}, {\"slot\": \"test_plain()\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": \"Bool\"}, \"callers\": []}], \"errors\": [{\"slot\": \"test_parent()\", \"line\": 2, \"message\": \"a test keeps `no_outside_effect` of `test` unless it declares `outside_effect`, and this call can have an effect outside of the program: in get_parent(), `ccall((:getppid, LIBC))` has an effect outside of the program\"}], \"blocked_count\": 0, \"tests\": {\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_parent()\", \"error_in\": \"test_parent()\"}], \"compiled_count\": 1, \"ran_count\": 1}}\n")
+        """), "{\"program\": 2, \"changes\": [{\"slot\": \"LIBC\", \"change\": \"added\", \"version\": 1}, {\"slot\": \"get_parent()\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": \"Int32\"}, \"callers\": [\"test_parent()\"]}, {\"slot\": \"main.gl\", \"change\": \"added\"}, {\"slot\": \"test_parent()\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": null}}, {\"slot\": \"test_plain()\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": \"Bool\"}, \"callers\": []}], \"errors\": [{\"slot\": \"test_parent()\", \"line\": 2, \"message\": \"a test keeps `!outside_effect` of `test` unless it declares `outside_effect`, and this call can have an effect outside of the program: in get_parent(), `ccall((:getppid, LIBC))` has an effect outside of the program\"}], \"blocked_count\": 0, \"tests\": {\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_parent()\", \"error_in\": \"test_parent()\"}], \"compiled_count\": 1, \"ran_count\": 1}}\n")
     check_text(ask_server(server, ["test", "main"]), "{\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_parent()\", \"error_in\": \"test_parent()\"}], \"compiled\": [], \"ran\": []}\n")
     # A test of this program has a process whose parent is in another space of numbers, so `getppid` gives 0 there.
     check_text(change_good(server, "main", "set", String[], "function test_parent()\n    declares(outside_effect)\n    return get_parent() != Int32(1)\nend"), "{\"program\": 3, \"changes\": [{\"slot\": \"test_parent()\", \"change\": \"changed\", \"version\": {\"old\": 1, \"new\": 2}, \"function_version\": {\"old\": 1, \"new\": 2}, \"result\": {\"old\": null, \"new\": \"Bool\"}, \"callers\": []}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled_count\": 3, \"ran_count\": 1}}\n")

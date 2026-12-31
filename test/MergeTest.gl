@@ -753,7 +753,7 @@ function test_merge_of_deleted_and_changed_own_method()
 end
 
 function make_merge_declaring_share()::String
-    return "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    declares(terminates, decreases = part)\n    return div(part * 100, whole)\nend"
+    return "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    declares(terminates(decreases = part))\n    return div(part * 100, whole)\nend"
 end
 
 # One branch changes the body, and the other one the `declares`: the merge has both.
@@ -764,7 +764,7 @@ function test_merge_of_body_and_declaration()
     set_merge_branch(server, "a", replace_text(share, "part * 100", "100 * part"))
     set_merge_branch(server, "b", replace_text(share, "decreases = part", "decreases = whole"))
     merge_good(server, "b", "a")
-    check_parts(show_merge_program(server, "a", String[]), ["    declares(terminates, decreases = whole)\n    return 100 * part ÷ whole\n"])
+    check_parts(show_merge_program(server, "a", String[]), ["    declares(terminates(decreases = whole))\n    return 100 * part ÷ whole\n"])
     end_test_server(server)
     return true
 end
@@ -775,10 +775,10 @@ function test_merge_of_two_declarations()
     share = make_merge_declaring_share()
     server = make_merge_server(share)
     set_merge_branch(server, "a", replace_text(share, "decreases = part", "decreases = whole"))
-    set_merge_branch(server, "b", replace_text(share, "    declares(terminates, decreases = part)\n", ""))
+    set_merge_branch(server, "b", replace_text(share, "    declares(terminates(decreases = part))\n", ""))
     check_text(list_merge_conflicts(decide_merge(server, "b", "a", "", String[])), "get_share(Int, Int) declares")
     merge_with_text(server, "b", "a", replace_text(share, "decreases = part", "decreases = part + whole"))
-    check_parts(show_merge_program(server, "a", String[]), ["    declares(terminates, decreases = part + whole)\n"])
+    check_parts(show_merge_program(server, "a", String[]), ["    declares(terminates(decreases = part + whole))\n"])
     end_test_server(server)
     return true
 end
@@ -796,7 +796,7 @@ function test_merge_of_deleted_method_and_declaration()
 end
 
 function make_merge_keeping_share()::String
-    return "const Algorithm = restrictions(no_outside_effect)\n\nfunction get_share(part::Int, whole::Int)\n    keeps(Algorithm)\n    return div(part * 100, whole)\nend"
+    return "const Algorithm = restrictions(!outside_effect)\n\nfunction get_share(part::Int, whole::Int)\n    keeps(Algorithm)\n    return div(part * 100, whole)\nend"
 end
 
 # One branch changes the body, and the other one the `keeps`: the merge has both.
@@ -816,7 +816,7 @@ function test_merge_of_two_kept_sets()
     declares(outside_effect)
     share = make_merge_keeping_share()
     server = make_merge_server(share)
-    set_merge_branch(server, "a", replace_text(share, "keeps(Algorithm)", "keeps(Algorithm, reads_only)"))
+    set_merge_branch(server, "a", replace_text(share, "keeps(Algorithm)", "keeps(Algorithm, !writes)"))
     set_merge_branch(server, "b", replace_text(share, "    keeps(Algorithm)\n", ""))
     check_text(list_merge_conflicts(decide_merge(server, "b", "a", "", String[])), "get_share(Int, Int) keeps")
     merge_with_text(server, "b", "a", replace_text(share, "keeps(Algorithm)", "keeps(ends)"))
@@ -836,10 +836,10 @@ function test_merge_of_set_of_function_apart()
     server = make_merge_server(make_merge_function_share())
     set_merge_branch(server, "a", "# The share.\nkeeps(get_share, ends)")
     set_merge_branch(server, "a", replace_text(method, "part * 100", "100 * part"))
-    set_merge_branch(server, "b", "# The share in percent.\nkeeps(get_share, ends, reads_only)")
+    set_merge_branch(server, "b", "# The share in percent.\nkeeps(get_share, ends, !writes)")
     set_merge_branch(server, "b", replace_text(replace_text(method, "::Int", "::Bool"), "part * 100", "1"))
     merge_good(server, "b", "a")
-    check_parts(show_merge_program(server, "a", String[]), ["# The share.\nkeeps(get_share, ends, reads_only)\n", "100 * part", "part::Bool"])
+    check_parts(show_merge_program(server, "a", String[]), ["# The share.\nkeeps(get_share, ends, !writes)\n", "100 * part", "part::Bool"])
     end_test_server(server)
     return true
 end
@@ -847,11 +847,11 @@ end
 function test_merge_of_two_sets_of_function()
     declares(outside_effect)
     server = make_merge_server(make_merge_function_share())
-    set_merge_branch(server, "a", "# The share in percent.\nkeeps(get_share, ends, reads_only)")
+    set_merge_branch(server, "a", "# The share in percent.\nkeeps(get_share, ends, !writes)")
     set_merge_branch(server, "b", "# The share in percent.\nfunction get_share end")
     check_text(list_merge_conflicts(decide_merge(server, "b", "a", "", String[])), "get_share keeps")
-    merge_with_text(server, "b", "a", "# The share in percent.\nkeeps(get_share, reads_only)")
-    check_parts(show_merge_program(server, "a", String[]), ["\nkeeps(get_share, reads_only)\n"])
+    merge_with_text(server, "b", "a", "# The share in percent.\nkeeps(get_share, !writes)")
+    check_parts(show_merge_program(server, "a", String[]), ["\nkeeps(get_share, !writes)\n"])
     end_test_server(server)
     return true
 end
@@ -861,8 +861,8 @@ function test_merge_of_deleted_function_with_set()
     declares(outside_effect)
     server = make_merge_server(make_merge_function_share())
     run_merge_edit(server, "a", "delete", ["get_share"], "")
-    set_merge_branch(server, "b", "# The share in percent.\nkeeps(get_share, reads_only)")
-    line = "# The share in percent.\nkeeps(get_share, reads_only)"
+    set_merge_branch(server, "b", "# The share in percent.\nkeeps(get_share, !writes)")
+    line = "# The share in percent.\nkeeps(get_share, !writes)"
     check_merge_conflicts(decide_merge(server, "b", "a", "", String[]), [make_merge_conflict("get_share", "content", line, "")])
     merge_with_text(server, "b", "a", line)
     check_parts(show_merge_program(server, "a", String[]), [line])
@@ -1011,7 +1011,7 @@ end
 # Two branches give a type the same type as an open name already has.
 function test_merge_of_open_name_that_gets_type_of_its_type()
     declares(outside_effect)
-    server = make_merge_server("struct X\nend\nstruct Two{S,T}\nend\nfunction f(x::Two{X,Y})\n    return 1\nend\nfunction g(x::Int)\n    declares(throws, Two{X,Y})\n    return x\nend")
+    server = make_merge_server("struct X\nend\nstruct Two{S,T}\nend\nfunction f(x::Two{X,Y})\n    return 1\nend\nfunction g(x::Int)\n    declares(throws(Two{X,Y}))\n    return x\nend")
     set_merge_branch(server, "a", "struct Y\nend")
     run_merge_edit(server, "b", "rename", ["X", "Y"], "")
     answer = decide_merge(server, "a", "b", "", String[])
@@ -2049,8 +2049,8 @@ end
 # A method that only the source has comes with its conditions, its declaration and its set.
 function test_merge_of_new_method_with_its_parts()
     declares(outside_effect)
-    server = make_merge_server("const Algorithm = restrictions(no_outside_effect)")
-    method = "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    provides(share -> 0 <= share)\n    declares(terminates, decreases = part)\n    keeps(Algorithm)\n    return part\nend"
+    server = make_merge_server("const Algorithm = restrictions(!outside_effect)")
+    method = "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    provides(share -> 0 <= share)\n    declares(terminates(decreases = part))\n    keeps(Algorithm)\n    return part\nend"
     set_merge_branch(server, "a", method)
     set_merge_branch(server, "b", "const B = 2")
     merge_good(server, "a", "b")

@@ -2166,8 +2166,8 @@ end
 function test_reader_takes_a_declares_after_the_conditions()
     return are_read(wrap_each_in_function([
         "declares(terminates)\nreturn a",
-        "requires(a > 0)\nprovides(r -> r > a)\n# why it ends\ndeclares(terminates, decreases = a)\ndeclares(pure)\nreturn a",
-        "declares(terminates, decreases = a, bound = a + 1)\nreturn a"]))
+        "requires(a > 0)\nprovides(r -> r > a)\n# why it ends\ndeclares(terminates(decreases = a))\ndeclares(pure)\nreturn a",
+        "declares(terminates(decreases = a, bound = a + 1))\nreturn a"]))
 end
 
 function test_reader_refuses_a_declares_in_a_wrong_place()
@@ -2183,59 +2183,88 @@ end
 
 function test_reader_refuses_a_declares_without_the_name_of_a_fact()
     return are_refused([
-        make_refused_body("declares()\nreturn a", 2, "a `declares` starts with the name of a fact, as in `declares(terminates)`"),
-        make_refused_body("declares(1)\nreturn a", 2, "a `declares` starts with the name of a fact")])
+        make_refused_body("declares()\nreturn a", 2, "a `declares` holds facts, and the values of a fact stand in parentheses after it"),
+        make_refused_body("declares(1)\nreturn a", 2, "a `declares` holds facts")])
 end
 
-function test_reader_refuses_a_value_as_the_start_of_a_declares()
+function test_reader_refuses_a_value_in_the_place_of_a_fact()
     cases = RefusedText[]
-    for value in ["is_positive(a)", "a > 0", "a.b", "f() do\n return 1\n end"]
-        push!(cases, make_refused_body(combine_texts(["declares(", value, ")\nreturn a"]), 2, "a `declares` starts with the name of a fact"))
+    for value in ["a > 0", "a.b", "a::Int", "terminates, decreases = a", "\"ends\"", "!1", "!!writes", "!(writes)", "writes(a) && ends", "ends; writes(a)", "writes (a)", "ends, "]
+        push!(cases, make_refused_body(combine_texts(["declares(", value, ")\nreturn a"]), 2, "a `declares` holds facts, and the values of a fact stand in parentheses after it"))
+    end
+    for value in ["ends writes(a)", "writes(a) do\n return 1\n end", "writes(a; b = 1)"]
+        push!(cases, make_refused_body(combine_texts(["declares(", value, ")\nreturn a"]), 2, "`,` or `)` is missing in a `declares`"))
     end
     return are_refused(cases)
 end
 
+# One `declares` can hold more than one fact, and a method can have more than one `declares`.
+function test_reader_takes_more_than_one_fact_in_a_declares()
+    return are_read(wrap_each_in_function([
+        "declares(!outside_effect, throws(NotFound), ends(measure = a))\nreturn a",
+        "declares(!writes,\n    !throws,\n    !makes)\n# why it ends\ndeclares(ends(depth = 3), same_result)\nreturn a"]))
+end
+
+# A `!` says that something can not happen, so it stands only before a word that names something that a call can do.
+function test_reader_refuses_a_not_before_another_word()
+    cases = RefusedText[]
+    for word in ["ends", "same_result", "exact_types", "fast"]
+        reason = combine_texts(["`!", word, "`: a `!` says that something can not happen, so it stands only before `outside_effect`, `writes`, `throws` and `makes`"])
+        push!(cases, make_refused_body(combine_texts(["declares(!writes, !", word, ")\nreturn a"]), 2, reason))
+        push!(cases, make_refused_body(combine_texts(["keeps(!writes, !", word, ")\nreturn a"]), 2, reason))
+        push!(cases, RefusedText(combine_texts(["keeps(area, !", word, ")"]), 1, reason))
+        push!(cases, RefusedText(combine_texts(["const Small = restrictions(!writes, !", word, ")"]), 1, reason))
+    end
+    return are_refused(cases)
+end
+
+# The parentheses of a fact hold its values, so a fact without a value has none.
+function test_reader_refuses_empty_parentheses_of_a_fact()
+    form = "a fact without a value has no parentheses, as in `declares(!writes)`"
+    return are_refused([make_refused_body("declares(ends())\nreturn a", 2, form), make_refused_body("declares(!writes, throws())\nreturn a", 2, form)])
+end
+
 # A value without a name stands before each value with a name.
 function test_reader_takes_the_values_of_a_declares()
-    return are_read(wrap_each_in_function(["declares(writes, a, b)\nreturn a", "declares(terminates, a + 1, decreases = a)\nreturn a"]))
+    return are_read(wrap_each_in_function(["declares(writes(a, b))\nreturn a", "declares(terminates(a + 1, decreases = a))\nreturn a"]))
 end
 
 function test_reader_refuses_bad_values_of_a_declares()
     return are_refused([
-        make_refused_body("declares(terminates, decreases = a, b)\nreturn a", 2,
-                          "a value of a `declares` without a name stands before each value with a name, as in `declares(writes, counter)`"),
-        make_refused_body("declares(terminates, decreases = a b)\nreturn a", 2, "`,` or `)` is missing in a `declares`"),
+        make_refused_body("declares(terminates(decreases = a, b))\nreturn a", 2,
+                          "a value of a fact without a name stands before each value with a name, as in `declares(writes(counter))`"),
+        make_refused_body("declares(terminates(decreases = a b))\nreturn a", 2, "`,` or `)` is missing in a `declares`"),
         make_refused_body("declares (terminates)\nreturn a", 2, "a new line or `;` is missing between two statements")])
 end
 
 # A value reads the values of the call, as a `requires` does.
 function test_reader_refuses_a_declares_that_reads_a_variable_without_a_value()
-    return is_rejected(wrap_in_function("declares(terminates, decreases = x)\nx = a\nreturn x"), 2, "a path reads x before it has a value")
+    return is_rejected(wrap_in_function("declares(terminates(decreases = x))\nx = a\nreturn x"), 2, "a path reads x before it has a value")
 end
 
 # The first statement of a `while` can be a `declares`, which reads the variables that have a value there.
 function test_reader_takes_a_declares_at_the_start_of_a_loop()
-    return is_read(wrap_in_function("x = a\nwhile x > 0\n# why it ends\ndeclares(ends, measure = x)\nx = x - 1\nend\nreturn x"))
+    return is_read(wrap_in_function("x = a\nwhile x > 0\n# why it ends\ndeclares(ends(measure = x))\nx = x - 1\nend\nreturn x"))
 end
 
 function test_reader_refuses_a_bad_declares_of_a_loop()
     place = combine_texts(["a `declares` stands only at the start of the body of a method, after each condition and before each other statement, ",
                            "and as the first statement of a `while`"])
     return are_refused([
-        make_refused_body("while a > 0\ndeclares(ends, measure = x)\nx = 1\na = a - x\nend\nreturn a", 3, "a path reads x before it has a value"),
-        make_refused_body("while a > 0\na = a - 1\ndeclares(ends, measure = a)\nend\nreturn a", 4, place),
-        make_refused_body("while a > 0\ndeclares(ends, measure = a)\ndeclares(ends, measure = a)\na = a - 1\nend\nreturn a", 4, place),
-        make_refused_body("for x in 1:a\ndeclares(ends, measure = x)\na = x\nend\nreturn a", 3, place)])
+        make_refused_body("while a > 0\ndeclares(ends(measure = x))\nx = 1\na = a - x\nend\nreturn a", 3, "a path reads x before it has a value"),
+        make_refused_body("while a > 0\na = a - 1\ndeclares(ends(measure = a))\nend\nreturn a", 4, place),
+        make_refused_body("while a > 0\ndeclares(ends(measure = a))\ndeclares(ends(measure = a))\na = a - 1\nend\nreturn a", 4, place),
+        make_refused_body("for x in 1:a\ndeclares(ends(measure = x))\na = x\nend\nreturn a", 3, place)])
 end
 
 # The line of a function with its set. Its first name is the function.
 function test_reader_takes_the_line_of_a_function_with_its_set()
-    return is_read("function area end\nkeeps(width, Algorithm, ends)\nkeeps(height, reads_only)")
+    return is_read("function area end\nkeeps(width, Algorithm, ends)\nkeeps(height, !writes)")
 end
 
 function test_reader_refuses_a_bad_line_of_a_function_with_its_set()
     form = "write the restrictions of a function as `keeps(area, Algorithm, ends)`"
-    return are_rejected(["keeps(area)", "keeps()", "keeps(area, 1)", "keeps(area; ends)"], 1, form) && are_refused([
+    return are_rejected(["keeps(area)", "keeps()", "keeps(area, 1)", "keeps(area; ends)", "keeps(area, ends,)", "keeps(area, !(writes))", "keeps((area), ends)"], 1, form) && are_refused([
         RefusedText("function area end\nkeeps(area, ends)", 2, "the text defines area two times"),
         RefusedText("keeps(length, ends)", 1, "length is a function of the language"),
         RefusedText("keeps(area, ends) + 1", 1, "the top level holds only")])
@@ -2257,7 +2286,7 @@ end
 function test_reader_takes_a_keeps_after_the_declarations()
     return are_read(wrap_each_in_function([
         "keeps(ends)\nreturn a",
-        "requires(a > 0)\ndeclares(pure)\n# the smaller language\nkeeps(Algorithm, reads_only)\nreturn a"]))
+        "requires(a > 0)\ndeclares(pure)\n# the smaller language\nkeeps(Algorithm, !writes)\nreturn a"]))
 end
 
 function test_reader_refuses_a_keeps_in_a_wrong_place()
@@ -2266,7 +2295,7 @@ function test_reader_refuses_a_keeps_in_a_wrong_place()
         make_refused_body("x = 1\nkeeps(ends)\nreturn x", 3, place),
         make_refused_body("if b\nkeeps(ends)\nend\nreturn a", 3, place),
         make_refused_body("while a > 0\nkeeps(ends)\na = a - 1\nend\nreturn a", 3, place),
-        make_refused_body("keeps(ends)\nkeeps(reads_only)\nreturn a", 3, place),
+        make_refused_body("keeps(ends)\nkeeps(!writes)\nreturn a", 3, place),
         make_refused_body("keeps(ends)\ndeclares(pure)\nreturn a", 3, place),
         make_refused_body("keeps(ends)\nrequires(a > 0)\nreturn a", 3, place)])
 end
@@ -2275,7 +2304,13 @@ function test_reader_refuses_a_bad_form_of_a_keeps()
     form = "write the restrictions of a method as `keeps(Algorithm, ends)`"
     return are_refused([
         make_refused_body("keeps()\nreturn a", 2, form), make_refused_body("keeps(1)\nreturn a", 2, form),
-        make_refused_body("keeps(ends; reads_only)\nreturn a", 2, form)])
+        make_refused_body("keeps(ends; !writes)\nreturn a", 2, form), make_refused_body("keeps(!(writes))\nreturn a", 2, form),
+        make_refused_body("keeps((ends))\nreturn a", 2, form), make_refused_body("keeps(!writes,)\nreturn a", 2, form),
+        make_refused_body("keeps(ends,\n    !writes,\n)\nreturn a", 2, form)])
+end
+
+function test_reader_takes_a_keeps_in_more_than_one_line()
+    return are_read(wrap_each_in_function(["keeps(ends,\n    !writes)\nreturn a"]))
 end
 
 # A word is a restriction also when a variable has its name.
@@ -2294,15 +2329,16 @@ function test_reader_refuses_a_variable_in_a_keeps()
 end
 
 function test_reader_takes_a_set_of_restrictions()
-    return is_read("const Algorithm = restrictions(no_outside_effect, ends)\nconst Query = restrictions(Algorithm, reads_only)")
+    return is_read("const Algorithm = restrictions(!outside_effect, ends)\nconst Query = restrictions(Algorithm, !writes)")
 end
 
 # `ends` is the name of a restriction, so no set has it, but another constant can.
 function test_reader_refuses_a_bad_set_of_restrictions()
-    form = "write a set of restrictions as `const Algorithm = restrictions(no_outside_effect, exact_types)`"
+    form = "write a set of restrictions as `const Algorithm = restrictions(!outside_effect, exact_types)`"
     return are_refused([
         RefusedText("const Algorithm = restrictions()", 1, form), RefusedText("const Algorithm = restrictions(ends, 1)", 1, form),
-        RefusedText("const ends = restrictions(reads_only)", 1, "`ends` is a restriction of the language, so it can not be the name of a set")])
+        RefusedText("const Algorithm = restrictions(!(writes))", 1, form), RefusedText("const Algorithm = restrictions(ends,)", 1, form),
+        RefusedText("const ends = restrictions(!writes)", 1, "`ends` is a restriction of the language, so it can not be the name of a set")])
 end
 
 function test_reader_takes_a_constant_with_the_name_of_a_restriction()

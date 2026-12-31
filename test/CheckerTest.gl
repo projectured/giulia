@@ -1259,7 +1259,7 @@ function test_checker_keeps_the_limits_of_keywords()
     return find_first_wrong_case([
         make_error_case("function f(a::Int; b::Int = 1)\n requires(a > 0)\n return b\nend", "f(Int)", 2,
                         "a condition of a method with keywords is not in the language yet"),
-        make_error_case("function f(a::Int; b::Int = 1)\n declares(no_outside_effect)\n return b\nend", "f(Int)", 2,
+        make_error_case("function f(a::Int; b::Int = 1)\n declares(!outside_effect)\n return b\nend", "f(Int)", 2,
                         "a `declares` of a method with keywords is not in the language yet"),
         make_error_case("function f(a::Int; b::Int = 1)\n keeps(ends)\n return b\nend", "f(Int)", 2,
                         "a `keeps` of a method with keywords is not in the language yet"),
@@ -2431,7 +2431,7 @@ end
 # Sets of restrictions, and the methods that keep them
 
 function make_sets_text()::String
-    return "const Algorithm = restrictions(no_outside_effect, ends)\nconst Query = restrictions(Algorithm, reads_only)\n"
+    return "const Algorithm = restrictions(!outside_effect, ends)\nconst Query = restrictions(Algorithm, !writes)\n"
 end
 
 function make_keeping_method_text(names::String)::String
@@ -2554,7 +2554,7 @@ end
 
 function test_checker_finds_the_step_that_breaks_no_outside_effect()
     effect = "`ccall((:getppid, LIBC))` has an effect outside of the program"
-    return find_wrong_broken_step(BrokenStep("no_outside_effect", " return Int(ccall((:getppid, LIBC), Cint, ()))", 3, effect,
+    return find_wrong_broken_step(BrokenStep("!outside_effect", " return Int(ccall((:getppid, LIBC), Cint, ()))", 3, effect,
                                              "this call can have an effect outside of the program", effect, true)) == ""
 end
 
@@ -2568,11 +2568,11 @@ end
 
 # The scoped values are one more argument of each method, so a change of the array of a scoped value counts.
 function test_checker_finds_the_step_that_breaks_reads_only()
-    found = BrokenStep("reads_only", " found = FOUND[]\n found isa Vector{Int} && push!(found, count)\n return 1", 4,
+    found = BrokenStep("!writes", " found = FOUND[]\n found isa Vector{Int} && push!(found, count)\n return 1", 4,
                        "`push!` changes an object of a scoped value", "this call can change an object of a scoped value", "`push!` changes a value", true)
-    others = BrokenStep("reads_only", " others = items\n push!(others, 1)\n return 1", 4, "`push!` changes items", "this call can change items",
+    others = BrokenStep("!writes", " others = items\n push!(others, 1)\n return 1", 4, "`push!` changes items", "this call can change items",
                         "`push!` changes a value", true)
-    object = make_broken_step("reads_only", " objectid(items)\n return 1", 3, "`objectid` changes the memory of the run",
+    object = make_broken_step("!writes", " objectid(items)\n return 1", 3, "`objectid` changes the memory of the run",
                               "this call can change the memory of the run")
     return combine_texts([find_wrong_broken_step(found), find_wrong_broken_step(others), find_wrong_broken_step(object)]) == ""
 end
@@ -2586,7 +2586,7 @@ function test_checker_finds_the_step_that_breaks_ends()
 end
 
 function test_checker_finds_the_step_that_breaks_throws_nothing()
-    return find_wrong_broken_step(BrokenStep("throws_nothing", " return items[1]", 3, "this can throw `BoundsError`", "this call can throw an exception",
+    return find_wrong_broken_step(BrokenStep("!throws", " return items[1]", 3, "this can throw `BoundsError`", "this call can throw an exception",
                                              "can throw `BoundsError`", false)) == ""
 end
 
@@ -2600,7 +2600,7 @@ function test_checker_finds_the_step_that_breaks_exact_types()
 end
 
 function find_wrong_made_value_step(body::String, problem::String, detail::String, is_in_method::Bool)::String
-    return find_wrong_broken_step(BrokenStep("makes_nothing", body, 3, problem, "this call can make a value", detail, is_in_method))
+    return find_wrong_broken_step(BrokenStep("!makes", body, 3, problem, "this call can make a value", detail, is_in_method))
 end
 
 function test_checker_finds_the_step_that_makes_a_value()
@@ -2619,12 +2619,12 @@ end
 
 # Each word of a set.
 function make_all_words_text()::String
-    return "no_outside_effect, reads_only, ends, same_result, throws_nothing, exact_types, makes_nothing, keeps_nothing, fresh_result"
+    return "!outside_effect, !writes, ends, same_result, !throws, exact_types, !makes, keeps_nothing, fresh_result"
 end
 
 # The words of a set without those about the objects of a method.
 function make_effect_words_text()::String
-    return "no_outside_effect, reads_only, ends, same_result, throws_nothing, exact_types"
+    return "!outside_effect, !writes, ends, same_result, !throws, exact_types"
 end
 
 function test_checker_takes_a_method_that_keeps_each_word()
@@ -2635,12 +2635,12 @@ end
 
 # A text with values in it is a new value, so it keeps each other restriction. A value in it can break one.
 function test_checker_takes_a_text_with_values_for_each_word_but_makes_nothing()
-    words = "no_outside_effect, reads_only, ends, same_result, throws_nothing, exact_types, keeps_nothing, fresh_result"
-    message = combine_texts(["`", make_step_slot("f"), "` keeps `makes_nothing` of `Small`, and this makes a value of the type `String`"])
+    words = "!outside_effect, !writes, ends, same_result, !throws, exact_types, keeps_nothing, fresh_result"
+    message = combine_texts(["`", make_step_slot("f"), "` keeps `!makes` of `Small`, and this makes a value of the type `String`"])
     cases = CheckCase[]
     for value in ["\"\$count: \$(count + 1)\"", "string(count, 'a', count > 1)"]
         method = make_step_method_text("f", " keeps(Small)\n", combine_texts([" return ncodeunits(", value, ")"]))
-        push!(cases, make_error_case(combine_texts([make_step_head_text("makes_nothing"), method]), make_step_slot("f"), 3, message))
+        push!(cases, make_error_case(combine_texts([make_step_head_text("!makes"), method]), make_step_slot("f"), 3, message))
         push!(cases, make_valid_case(combine_texts([make_step_head_text(words), method])))
     end
     return find_first_wrong_case(cases) == ""
@@ -2650,15 +2650,15 @@ function test_checker_finds_the_step_of_a_value_in_a_text_that_breaks_throws_not
     cases = CheckCase[]
     for value in ["\"\$(items[1])\"", "string(items[1])"]
         body = combine_texts([" return ncodeunits(", value, ")"])
-        text = combine_texts([make_step_head_text("throws_nothing"), make_step_method_text("f", " keeps(throws_nothing)\n", body)])
-        push!(cases, make_error_case(text, make_step_slot("f"), 3, make_kept_word_message("f", "throws_nothing", "this can throw `BoundsError`")))
+        text = combine_texts([make_step_head_text("!throws"), make_step_method_text("f", " keeps(!throws)\n", body)])
+        push!(cases, make_error_case(text, make_step_slot("f"), 3, make_kept_word_message("f", "!throws", "this can throw `BoundsError`")))
     end
     return find_first_wrong_case(cases) == ""
 end
 
 # A long way names its first methods and its last one.
 function test_checker_names_the_first_methods_and_the_last_one_of_a_long_way()
-    parts = [make_step_head_text("no_outside_effect")]
+    parts = [make_step_head_text("!outside_effect")]
     for index in 1:6
         name = combine_texts(["step", make_number_text(index)])
         called = combine_texts(["step", make_number_text(index - 1)])
@@ -2666,7 +2666,7 @@ function test_checker_names_the_first_methods_and_the_last_one_of_a_long_way()
     end
     push!(parts, make_step_method_text("step0", "", " return Int(ccall((:getppid, LIBC), Cint, ()))"))
     push!(parts, make_step_method_text("f", " keeps(Small)\n", make_step_call_text("step6")))
-    message = combine_texts(["`", make_step_slot("f"), "` keeps `no_outside_effect` of `Small`, and this call can have an effect outside of the program: ",
+    message = combine_texts(["`", make_step_slot("f"), "` keeps `!outside_effect` of `Small`, and this call can have an effect outside of the program: ",
                              make_step_slot("step6"), " calls ", make_step_slot("step5"), ", which calls ", make_step_slot("step4"),
                              ", which calls more methods down to ", make_step_slot("step0"),
                              ", where `ccall((:getppid, LIBC))` has an effect outside of the program"])
@@ -2739,7 +2739,7 @@ end
 
 function make_promise_text()::String
     return combine_texts(["abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nfunction describe(shape::Box)\n return shape.size\nend\n",
-                          "function promise(shape::Shape)\n declares(no_outside_effect)\n declares(reads_only)\n declares(makes_nothing)\n return describe(shape)\nend\n"])
+                          "function promise(shape::Shape)\n declares(!outside_effect)\n declares(!writes)\n declares(!makes)\n return describe(shape)\nend\n"])
 end
 
 function make_box_and_shape_text(body::String, words::String)::String
@@ -2761,20 +2761,20 @@ end
 
 # The compiler can not say what a call does that selects its method when the program runs, so the declaration counts, and it is a promise.
 function test_checker_takes_no_call_that_selects_in_the_run_for_a_word()
-    words = "no_outside_effect, reads_only, ends, throws_nothing, same_result, makes_nothing, keeps_nothing, fresh_result"
+    words = "!outside_effect, !writes, ends, !throws, same_result, !makes, keeps_nothing, fresh_result"
     text = combine_texts([make_promise_text(), make_box_and_shape_text("describe(shape)", words)])
     runs = ": it selects its method when the program runs"
     return has_errors_of_box_and_shape(text, [
-        LineMessage(3, make_box_and_shape_message("reads_only", combine_texts(["the compiler can not say what this call changes", runs, make_keep_advice("describe", "reads_only")]))),
-        LineMessage(3, make_box_and_shape_message("no_outside_effect",
+        LineMessage(3, make_box_and_shape_message("!writes", combine_texts(["the compiler can not say what this call changes", runs, make_keep_advice("describe", "!writes")]))),
+        LineMessage(3, make_box_and_shape_message("!outside_effect",
                                                   combine_texts(["the compiler can not say whether this call has an effect outside of the program", runs,
-                                                                 make_keep_advice("describe", "no_outside_effect")]))),
+                                                                 make_keep_advice("describe", "!outside_effect")]))),
         LineMessage(3, make_box_and_shape_message("ends", combine_texts(["the compiler can not say that this call ends", runs, make_keep_advice("describe", "ends")]))),
         LineMessage(3, make_box_and_shape_message("same_result",
                                                   combine_texts(["the compiler can not say whether this call gives the same result each time", runs,
                                                                  make_keep_advice("describe", "same_result")]))),
-        LineMessage(3, make_box_and_shape_message("throws_nothing", combine_texts(["this call can throw an exception", runs]))),
-        LineMessage(3, make_box_and_shape_message("makes_nothing", combine_texts(["the compiler can not say whether this call makes a value", runs]))),
+        LineMessage(3, make_box_and_shape_message("!throws", combine_texts(["this call can throw an exception", runs]))),
+        LineMessage(3, make_box_and_shape_message("!makes", combine_texts(["the compiler can not say whether this call makes a value", runs]))),
         LineMessage(3, make_box_and_shape_message("keeps_nothing",
                                                   combine_texts(["the compiler can not say who holds an object of an argument after this call", runs]))),
         LineMessage(3, make_box_and_shape_message("fresh_result",
@@ -2782,27 +2782,27 @@ function test_checker_takes_no_call_that_selects_in_the_run_for_a_word()
 end
 
 function test_checker_takes_no_word_from_a_promise()
-    promised = combine_texts([make_promise_text(), make_box_and_shape_text("promise(box)", "no_outside_effect, reads_only")])
+    promised = combine_texts([make_promise_text(), make_box_and_shape_text("promise(box)", "!outside_effect, !writes")])
     if !has_errors_of_box_and_shape(promised, [
-        LineMessage(3, make_box_and_shape_message("reads_only", "this call keeps it only by a promise: promise(Shape) declares `reads_only`")),
-        LineMessage(3, make_box_and_shape_message("no_outside_effect",
-                                                  "this call keeps it only by a promise: promise(Shape) declares `no_outside_effect`"))])
+        LineMessage(3, make_box_and_shape_message("!writes", "this call keeps it only by a promise: promise(Shape) declares `!writes`")),
+        LineMessage(3, make_box_and_shape_message("!outside_effect",
+                                                  "this call keeps it only by a promise: promise(Shape) declares `!outside_effect`"))])
         return false
     end
     # A box of an argument comes before the call, so it is the cause.
-    boxed = combine_texts([make_promise_text(), make_box_and_shape_text("promise(box)", "makes_nothing")])
-    if !has_errors_of_box_and_shape(boxed, [LineMessage(3, make_box_and_shape_message("makes_nothing",
+    boxed = combine_texts([make_promise_text(), make_box_and_shape_text("promise(box)", "!makes")])
+    if !has_errors_of_box_and_shape(boxed, [LineMessage(3, make_box_and_shape_message("!makes",
                                                   "this puts a value of the type `Box` into a box, because its place has an open type"))])
         return false
     end
-    declared = replace_text(make_box_and_shape_text("describe(shape)", "reads_only"), " keeps", " declares(reads_only)\n keeps")
+    declared = replace_text(make_box_and_shape_text("describe(shape)", "!writes"), " keeps", " declares(!writes)\n keeps")
     if !has_errors_of_box_and_shape(combine_texts([make_promise_text(), declared]),
-                                    [LineMessage(2, make_box_and_shape_message("reads_only", "this `declares` is only a promise"))])
+                                    [LineMessage(2, make_box_and_shape_message("!writes", "this `declares` is only a promise"))])
         return false
     end
-    opposite = replace_text(make_box_and_shape_text("describe(shape)", "same_result, no_outside_effect"), " keeps", " declares(outside_effect)\n keeps")
+    opposite = replace_text(make_box_and_shape_text("describe(shape)", "same_result, !outside_effect"), " keeps", " declares(outside_effect)\n keeps")
     return has_errors_of_box_and_shape(combine_texts([make_promise_text(), opposite]), [
-        LineMessage(2, make_box_and_shape_message("no_outside_effect", "this `declares` says the opposite")),
+        LineMessage(2, make_box_and_shape_message("!outside_effect", "this `declares` says the opposite")),
         LineMessage(2, make_box_and_shape_message("same_result", "this `declares` says the opposite"))])
 end
 
@@ -2813,19 +2813,19 @@ end
 # A broken condition is the fault of the caller. A test of the type shows the method. A value without data gets no box in a place of an open type.
 # The run finds a part of a tuple at a place that only the run knows, and a read of a `WeakRef` can give `nothing` after a search for free memory.
 function test_checker_finds_what_the_run_does_for_a_word()
-    condition = combine_texts(["function part(count::Int)\n requires(count > 0)\n keeps(throws_nothing)\n return count\nend\n",
-                               "function f(count::Int)\n keeps(throws_nothing)\n return part(count)\nend"])
+    condition = combine_texts(["function part(count::Int)\n requires(count > 0)\n keeps(!throws)\n return count\nend\n",
+                               "function f(count::Int)\n keeps(!throws)\n return part(count)\nend"])
     choose = "function f(pair::Tuple{Int,String}, index::Int)\n keeps(exact_types)\n return pair[index]\nend"
-    weak = "function f(reference::WeakRef)\n keeps(same_result, reads_only)\n return reference.value\nend"
+    weak = "function f(reference::WeakRef)\n keeps(same_result, !writes)\n return reference.value\nend"
     same = "struct Holder\n value::Any\nend\nfunction f(a::Holder, b::Holder)\n keeps(exact_types)\n return a === b\nend"
     return find_first_wrong_case([
         make_error_case(same, "f(Holder, Holder)", 3, "`f(Holder, Holder)` keeps `exact_types`, and `===` works with a type that only the run knows"),
         make_valid_case(replace_text(same, "value::Any", "value::Int")),
         make_error_case(condition, "f(Int)", 3,
-                        "`f(Int)` keeps `throws_nothing`, and this call can throw an exception: part(Int) can throw before its body, as for a broken `requires`"),
+                        "`f(Int)` keeps `!throws`, and this call can throw an exception: part(Int) can throw before its body, as for a broken `requires`"),
         make_valid_case(combine_texts([make_promise_text(),
                                        make_box_and_shape_text("shape isa Box && describe(shape) == 1",
-                                                               "no_outside_effect, reads_only, ends, exact_types")])),
+                                                               "!outside_effect, !writes, ends, exact_types")])),
         make_valid_case(make_marker_text("")),
         make_error_case(make_marker_text(" size::Int\n"), "f(Marker)", 3,
                         "`f(Marker)` keeps `exact_types`, and a value of the type Marker gets a box in a place of an open type"),
@@ -2845,7 +2845,7 @@ end
 
 # A measure is a promise too, of a loop and of a cycle of calls.
 function test_checker_takes_no_end_from_the_measure_of_a_loop()
-    loop = "function f(count::Int)\n keeps(ends)\n while count > 0\n  declares(ends, measure = count)\n  count = count - 1\n end\n return count\nend"
+    loop = "function f(count::Int)\n keeps(ends)\n while count > 0\n  declares(ends(measure = count))\n  count = count - 1\n end\n return count\nend"
     range = "function f(count::Int)\n keeps(ends)\n for index in 1:count\n  if index * index > count\n   break\n  end\n end\n return count\nend"
     return find_first_wrong_case([
         make_error_case(loop, "f(Int)", 3, "`f(Int)` keeps `ends`, and this `while` ends only by its measure, which is a promise"),
@@ -2856,7 +2856,7 @@ end
 function test_checker_takes_no_end_from_the_declaration_of_a_called_method()
     cases = CheckCase[]
     for declaration in ["measure = n", "depth = 50"]
-        text = combine_texts(["function g(n::Int)::Int\n declares(ends, ", declaration, ")\n if n <= 0\n  return 0\n end\n return g(n - 1)\nend\n",
+        text = combine_texts(["function g(n::Int)::Int\n declares(ends(", declaration, "))\n if n <= 0\n  return 0\n end\n return g(n - 1)\nend\n",
                               "function f(n::Int)\n keeps(ends)\n return g(n)\nend\n"])
         push!(cases, make_error_case(text, "f(Int)", 3, "`f(Int)` keeps `ends`, and this call keeps it only by a promise: g(Int) declares `ends`"))
     end
@@ -2873,17 +2873,17 @@ end
 # Such methods do not rely on the set of each other for this word, and they do for each other word. The error of a broken word of one method of a
 # cycle stands there, and the other method reads that it keeps the word.
 function test_checker_takes_no_end_of_a_cycle_of_calls_from_the_sets_of_the_cycle()
-    broken = replace_text(make_promise_cycle_text("reads_only", ""), "function g(count::Int)::Bool\n keeps(reads_only)\n",
-                          "function g(count::Int)::Bool\n keeps(reads_only)\n GC.gc()\n")
+    broken = replace_text(make_promise_cycle_text("!writes", ""), "function g(count::Int)::Bool\n keeps(!writes)\n",
+                          "function g(count::Int)::Bool\n keeps(!writes)\n GC.gc()\n")
     return find_first_wrong_case([
-        make_valid_case(make_promise_cycle_text("no_outside_effect, reads_only, same_result, throws_nothing, exact_types", "")),
+        make_valid_case(make_promise_cycle_text("!outside_effect, !writes, same_result, !throws, exact_types", "")),
         CheckCase(make_promise_cycle_text("ends", ""),
                   [SlotError("f(Int)", 3, "`f(Int)` keeps `ends`, and the compiler can not say that this call ends: g(Int) is in the same cycle of calls"),
                    SlotError("g(Int)", 3, "`g(Int)` keeps `ends`, and the compiler can not say that this call ends: f(Int) is in the same cycle of calls")]),
-        CheckCase(make_promise_cycle_text("ends", " declares(ends, measure = count)\n"),
+        CheckCase(make_promise_cycle_text("ends", " declares(ends(measure = count))\n"),
                   [SlotError("f(Int)", 2, "`f(Int)` keeps `ends`, and this `declares` is only a promise"),
                    SlotError("g(Int)", 3, "`g(Int)` keeps `ends`, and this call ends only by the declarations of the cycle of calls, which are a promise")]),
-        make_error_case(broken, "g(Int)", 3, "`g(Int)` keeps `reads_only`, and `GC.gc` changes the memory of the run")]) == ""
+        make_error_case(broken, "g(Int)", 3, "`g(Int)` keeps `!writes`, and `GC.gc` changes the memory of the run")]) == ""
 end
 
 # `condition` and `test` are sets of the language
@@ -2906,12 +2906,12 @@ function test_checker_finds_the_step_that_breaks_a_set_of_the_language()
     changes = "`push!` changes items"
     runs = "a `while` has no known last pass"
     prints = "`print` has an effect outside of the program"
-    cases = [make_language_set_case("exact_types, test", "print(count)", "no_outside_effect", "test", prints),
+    cases = [make_language_set_case("exact_types, test", "print(count)", "!outside_effect", "test", prints),
              make_valid_case(make_language_set_text("exact_types, test", change)), make_valid_case(make_language_set_text("exact_types, test", endless))]
     for set in ["condition", "Pure"]
-        push!(cases, make_language_set_case(set, change, "reads_only", set, changes))
+        push!(cases, make_language_set_case(set, change, "!writes", set, changes))
         push!(cases, make_language_set_case(set, endless, "ends", set, runs))
-        push!(cases, make_language_set_case(set, "print(count)", "no_outside_effect", set, prints))
+        push!(cases, make_language_set_case(set, "print(count)", "!outside_effect", set, prints))
     end
     return find_first_wrong_case(cases) == ""
 end
@@ -2925,7 +2925,7 @@ end
 
 # A set in the text accepts no promise. A caller relies on it, and so does a call that selects its method.
 function test_checker_takes_no_word_of_a_set_of_the_language_from_a_promise()
-    promise = combine_texts([make_shapes_text(), "function ask(shape::Shape)\n declares(no_outside_effect)\n return describe(shape)\nend\n",
+    promise = combine_texts([make_shapes_text(), "function ask(shape::Shape)\n declares(!outside_effect)\n return describe(shape)\nend\n",
                              "function f(shape::Shape)\n keeps(test)\n return ask(shape)\nend\n"])
     user = combine_texts([make_shapes_text(), "function f(shape::Shape)\n requires(describe(shape) > 0)\n return 1\nend\n"])
     errors = find_slot_errors(check_text(promise))
@@ -2941,7 +2941,7 @@ end
 # Each method of a function keeps the set of the function
 
 function make_area_head_text(kept::String)::String
-    return combine_texts(["const LIBC = \"libc.so.6\"\nconst Algorithm = restrictions(no_outside_effect)\nkeeps(area, ", kept, ")\n"])
+    return combine_texts(["const LIBC = \"libc.so.6\"\nconst Algorithm = restrictions(!outside_effect)\nkeeps(area, ", kept, ")\n"])
 end
 
 # A value with an effect outside of the program.
@@ -2965,9 +2965,9 @@ function make_noisy_area_text(kept::String)::String
     return make_area_method_text("Int", kept, combine_texts([" return ", make_noisy_value()]))
 end
 
-# How an error names the word `no_outside_effect` of the set of the function `area`.
+# How an error names the word `!outside_effect` of the set of the function `area`.
 function make_area_word()::String
-    return "`no_outside_effect` of `Algorithm`, which the function `area` keeps"
+    return "`!outside_effect` of `Algorithm`, which the function `area` keeps"
 end
 
 function make_noisy_area_message()::String
@@ -2984,10 +2984,10 @@ function test_checker_finds_the_method_that_breaks_the_set_of_its_function()
         make_error_case(combine_texts([head, make_noisy_area_text(""), good]), "area(Int)", 2, make_noisy_area_message()),
         make_error_case(combine_texts([make_area_head_text("Algorithm, ends"), loop, good]), "area(Int)", 2,
                         "`area(Int)` keeps `ends`, which the function `area` keeps, and a `while` has no known last pass"),
-        make_error_case(combine_texts([head, make_noisy_area_text(" keeps(no_outside_effect, reads_only)\n")]), "area(Int)", 3,
-                        combine_texts(["`area(Int)` keeps `no_outside_effect`, and ", make_noisy_reason()])),
-        make_error_case(combine_texts([head, make_area_method_text("Int", " keeps(reads_only)\n", " objectid([size])\n return 1")]), "area(Int)", 3,
-                        "`area(Int)` keeps `reads_only`, and `objectid` changes the memory of the run"),
+        make_error_case(combine_texts([head, make_noisy_area_text(" keeps(!outside_effect, !writes)\n")]), "area(Int)", 3,
+                        combine_texts(["`area(Int)` keeps `!outside_effect`, and ", make_noisy_reason()])),
+        make_error_case(combine_texts([head, make_area_method_text("Int", " keeps(!writes)\n", " objectid([size])\n return 1")]), "area(Int)", 3,
+                        "`area(Int)` keeps `!writes`, and `objectid` changes the memory of the run"),
         # A caller relies on the set, so only the method that breaks it has an error.
         make_error_case(combine_texts([head, make_noisy_area_text(""), "function use(size::Int)\n keeps(Algorithm)\n return area(size)\nend\n"]),
                         "area(Int)", 2, make_noisy_area_message())]) == ""
@@ -3018,13 +3018,13 @@ end
 # A call can leave out an argument with a default value, so the default value counts, with the first word that it breaks.
 function test_checker_counts_the_default_values_for_the_set_of_a_function()
     noisy = make_noisy_value()
-    alone = combine_texts(["const LIBC = \"libc.so.6\"\nfunction f(size::Int = ", noisy, ")\n keeps(no_outside_effect)\n return size\nend"])
+    alone = combine_texts(["const LIBC = \"libc.so.6\"\nfunction f(size::Int = ", noisy, ")\n keeps(!outside_effect)\n return size\nend"])
     return find_first_wrong_case([
         make_valid_case(make_area_defaults_text("1", "2", "")), make_broken_default_case(noisy, "2", "", "count"),
         make_broken_default_case("1", noisy, "", "scale"), make_broken_default_case(noisy, noisy, "", "scale"),
         make_broken_default_case("1", noisy, "width::Int, ", "scale"),
         make_error_case(alone, "f(Int)", 1,
-                        combine_texts(["`f(Int)` keeps `no_outside_effect`, and in the default value of `size`, ", make_noisy_reason()]))]) == ""
+                        combine_texts(["`f(Int)` keeps `!outside_effect`, and in the default value of `size`, ", make_noisy_reason()]))]) == ""
 end
 
 # A default value can reach the function without the argument. This is a cycle of calls.
@@ -3032,7 +3032,7 @@ function test_checker_finds_a_cycle_of_calls_through_a_default_value()
     cycle = combine_texts(["function area(size::Int, is_small::Bool = size < 1 || other(size))::Bool\n return is_small\nend\n",
                            "function other(size::Int)::Bool\n return area(size - 1)\nend\n"])
     return find_first_wrong_case([
-        make_valid_case(combine_texts(["keeps(area, no_outside_effect, reads_only)\n", cycle])),
+        make_valid_case(combine_texts(["keeps(area, !outside_effect, !writes)\n", cycle])),
         make_error_case(combine_texts(["keeps(area, ends)\n", cycle]), "area(Int, Bool)", 1,
                         combine_texts(["`area(Int, Bool)` keeps `ends`, which the function `area` keeps, and in the default value of `is_small`, ",
                                        "the compiler can not say that this call ends: other(Int) is in the same cycle of calls"]))]) == ""
@@ -3052,7 +3052,7 @@ function make_describe_call_text(words::String)::String
 end
 
 function make_four_words()::String
-    return "no_outside_effect, reads_only, ends, same_result"
+    return "!outside_effect, !writes, ends, same_result"
 end
 
 function make_selected_word_message(word::String, reason::String)::String
@@ -3079,30 +3079,30 @@ function test_checker_finds_the_words_that_a_call_that_selects_its_method_does_n
     selects = make_selects_text()
     copies = replace_text(make_kept_shapes_text("describe", "fresh_result"), "return shape.size", "return Box(shape.size)")
     return find_first_wrong_case([
-        CheckCase(combine_texts([make_kept_shapes_text("describe", combine_texts([four, ", throws_nothing, exact_types"])),
-                                 make_describe_call_text("throws_nothing, exact_types")]),
-                  [SlotError("f(Shape)", 3, make_selected_word_message("throws_nothing", combine_texts(["this call can throw an exception: ", selects]))),
+        CheckCase(combine_texts([make_kept_shapes_text("describe", combine_texts([four, ", !throws, exact_types"])),
+                                 make_describe_call_text("!throws, exact_types")]),
+                  [SlotError("f(Shape)", 3, make_selected_word_message("!throws", combine_texts(["this call can throw an exception: ", selects]))),
                    SlotError("f(Shape)", 3, make_selected_word_message("exact_types", "the call describe(Shape) selects its method when the program runs"))]),
-        CheckCase(combine_texts([make_kept_shapes_text("describe", combine_texts([four, ", makes_nothing, keeps_nothing"])),
-                                 make_describe_call_text("makes_nothing, keeps_nothing")]),
-                  [SlotError("f(Shape)", 3, make_selected_word_message("makes_nothing",
+        CheckCase(combine_texts([make_kept_shapes_text("describe", combine_texts([four, ", !makes, keeps_nothing"])),
+                                 make_describe_call_text("!makes, keeps_nothing")]),
+                  [SlotError("f(Shape)", 3, make_selected_word_message("!makes",
                              combine_texts(["the compiler can not say whether this call makes a value: ", selects]))),
                    SlotError("f(Shape)", 3, make_selected_word_message("keeps_nothing",
                              combine_texts(["the compiler can not say who holds an object of an argument after this call: ", selects])))]),
         make_error_case(combine_texts([copies, make_describe_call_text("fresh_result")]), "f(Shape)", 3, make_selected_word_message("fresh_result",
                         combine_texts(["the compiler can not say whether the result is fresh after this call: ", selects]))),
         # A word that the set does not have is still unknown.
-        make_error_case(combine_texts([make_kept_shapes_text("describe", "no_outside_effect"), make_describe_call_text("no_outside_effect, reads_only")]),
-                        "f(Shape)", 3, make_selected_word_message("reads_only",
-                        combine_texts(["the compiler can not say what this call changes: ", selects, make_keep_advice("describe", "reads_only")])))]) == ""
+        make_error_case(combine_texts([make_kept_shapes_text("describe", "!outside_effect"), make_describe_call_text("!outside_effect, !writes")]),
+                        "f(Shape)", 3, make_selected_word_message("!writes",
+                        combine_texts(["the compiler can not say what this call changes: ", selects, make_keep_advice("describe", "!writes")])))]) == ""
 end
 
 # The result of a method that only reads can be its argument.
 function test_checker_finds_a_write_into_the_result_of_a_call_that_selects_its_method()
-    pick = combine_texts(["function pick(shape::Box)\n return shape\nend\nfunction f(shape::Shape)\n keeps(reads_only)\n found = pick(shape)\n",
+    pick = combine_texts(["function pick(shape::Box)\n return shape\nend\nfunction f(shape::Shape)\n keeps(!writes)\n found = pick(shape)\n",
                           " if found isa Box\n  found.size = 3\n end\n return 1\nend\n"])
-    return find_first_wrong_case([make_error_case(combine_texts([make_kept_shapes_text("pick", "reads_only"), pick]), "f(Shape)", 5,
-                                                  make_selected_word_message("reads_only", "this assignment changes shape"))]) == ""
+    return find_first_wrong_case([make_error_case(combine_texts([make_kept_shapes_text("pick", "!writes"), pick]), "f(Shape)", 5,
+                                                  make_selected_word_message("!writes", "this assignment changes shape"))]) == ""
 end
 
 function make_selecting_condition_text(words::String)::String
@@ -3118,10 +3118,10 @@ end
 function test_checker_takes_a_condition_with_a_call_that_selects_its_method()
     return find_first_wrong_case([
         make_valid_case(make_selecting_condition_text(make_four_words())),
-        make_error_case(make_selecting_condition_text("reads_only"), "f(Shape)", 2,
-                        make_requires_message("no_outside_effect", combine_texts(["the compiler can not say whether this call has an effect outside of the program: ",
-                                                                                  make_selects_text(), make_keep_advice("describe", "no_outside_effect")]))),
-        make_error_case(make_selecting_condition_text("reads_only, no_outside_effect"), "f(Shape)", 2,
+        make_error_case(make_selecting_condition_text("!writes"), "f(Shape)", 2,
+                        make_requires_message("!outside_effect", combine_texts(["the compiler can not say whether this call has an effect outside of the program: ",
+                                                                                  make_selects_text(), make_keep_advice("describe", "!outside_effect")]))),
+        make_error_case(make_selecting_condition_text("!writes, !outside_effect"), "f(Shape)", 2,
                         make_requires_message("ends", combine_texts(["the compiler can not say that this call ends: ", make_selects_text(),
                                                                      make_keep_advice("describe", "ends")])))]) == ""
 end
@@ -3134,13 +3134,13 @@ end
 # The call reaches each method that the run can select. So a method that calls its own function through it is in a cycle, and does not keep `ends`.
 function test_checker_finds_a_cycle_of_calls_through_a_call_that_selects_its_method()
     four = make_four_words()
-    three = "no_outside_effect, reads_only, same_result"
+    three = "!outside_effect, !writes, same_result"
     group = make_describe_group_text()
     in_cycle = combine_texts(["the compiler can not say that this call ends: ", make_selects_text(), ", and one that it can select is in the same cycle of calls"])
     of_function = "`describe(Group)` keeps `ends`, which the function `describe` keeps, and "
     through = combine_texts(["function describe(shape::Group)::Int\n return measure(shape)\nend\n",
                              "function measure(shape::Group)::Int\n keeps(ends)\n return describe(shape.items[1])\nend\n"])
-    measured = replace_text(group, "::Int\n", "::Int\n declares(ends, measure = length(shape.items))\n")
+    measured = replace_text(group, "::Int\n", "::Int\n declares(ends(measure = length(shape.items)))\n")
     return find_first_wrong_case([
         make_error_case(combine_texts([make_kept_shapes_text("describe", four), group, make_describe_call_text(four)]), "describe(Group)", 2,
                         combine_texts([of_function, in_cycle])),
@@ -3171,10 +3171,10 @@ end
 # The language has a method for each of these operators, which calls `isless` of the program. The error names it as the program writes it.
 function find_wrong_card_operator(operator::String, way::String)::String
     effect = " ccall((:getppid, LIBC), Cint, ())\n"
-    message = combine_texts(["`f(Card, Card)` keeps `no_outside_effect`, and this call can have an effect outside of the program: ", way])
+    message = combine_texts(["`f(Card, Card)` keeps `!outside_effect`, and this call can have an effect outside of the program: ", way])
     return find_first_wrong_case([
         make_valid_case(make_card_text("", make_effect_words_text(), operator)),
-        make_error_case(make_card_text(effect, "no_outside_effect", operator), "f(Card, Card)", 3, message)])
+        make_error_case(make_card_text(effect, "!outside_effect", operator), "f(Card, Card)", 3, message)])
 end
 
 function test_checker_names_the_operators_of_the_language_in_the_way_of_a_set()
@@ -3196,11 +3196,11 @@ function test_checker_counts_an_index_of_a_struct_for_a_set()
     steps = ["stack[1] = count\n return", "return stack[count]", "return length(stack)"]
     cases = CheckCase[]
     for place in 1:length(steps)
-        for word in ["exact_types", "reads_only"]
+        for word in ["exact_types", "!writes"]
             text = make_stack_of_items_text("Int", word, steps[place])
-            if place == 1 && word == "reads_only"
+            if place == 1 && word == "!writes"
                 push!(cases, make_error_case(text, "f(Stack, Int)", 3,
-                                             combine_texts(["`f(Stack, Int)` keeps `reads_only`, and this call can change stack: ",
+                                             combine_texts(["`f(Stack, Int)` keeps `!writes`, and this call can change stack: ",
                                                             "in setindex!(Stack, Int, Int), an assignment changes a value"])))
             else
                 push!(cases, make_valid_case(text))
@@ -3230,12 +3230,12 @@ end
 # A closure that no step calls does nothing.
 function test_checker_counts_the_call_of_a_closure_for_a_set()
     way = ": in Closure {1, f(Function, Int)}(), `ccall((:getppid, LIBC))` has an effect outside of the program"
-    message = combine_texts(["`f(Function, Int)` keeps `no_outside_effect`, and this call can have an effect outside of the program", way])
+    message = combine_texts(["`f(Function, Int)` keeps `!outside_effect`, and this call can have an effect outside of the program", way])
     ask = " read = () -> ccall((:getppid, LIBC), Cint, ())\n return "
     return find_first_wrong_case([
         make_valid_case(make_compute_text(make_all_words_text(), " add = (value::Int) -> value + count\n return add(add(1))")),
         make_valid_case(make_compute_text(make_all_words_text(), combine_texts([ask, "count"]))),
-        make_error_case(make_compute_text("no_outside_effect", combine_texts([ask, "read()"])), "f(Function, Int)", 4, message)]) == ""
+        make_error_case(make_compute_text("!outside_effect", combine_texts([ask, "read()"])), "f(Function, Int)", 4, message)]) == ""
 end
 
 function make_compute_case(word::String, problem::String)::CheckCase
@@ -3246,19 +3246,19 @@ end
 function test_checker_breaks_each_word_with_the_call_of_a_value()
     found = ": it is the call of a value, whose code the run finds"
     return find_first_wrong_case([
-        make_compute_case("no_outside_effect",
+        make_compute_case("!outside_effect",
                           combine_texts(["the compiler can not say whether this call has an effect outside of the program", found])),
-        make_compute_case("reads_only", combine_texts(["the compiler can not say what this call changes", found])),
+        make_compute_case("!writes", combine_texts(["the compiler can not say what this call changes", found])),
         make_compute_case("ends", combine_texts(["the compiler can not say that this call ends", found])),
         make_compute_case("same_result", combine_texts(["the compiler can not say whether this call gives the same result each time", found])),
-        make_compute_case("throws_nothing", combine_texts(["this call can throw an exception", found])),
+        make_compute_case("!throws", combine_texts(["this call can throw an exception", found])),
         make_compute_case("exact_types", "the call of a value finds its code when the program runs")]) == ""
 end
 
 function test_checker_breaks_each_word_about_the_objects_with_the_call_of_a_value()
     found = ": it is the call of a value, whose code the run finds"
     return find_first_wrong_case([
-        make_compute_case("makes_nothing", "this puts a value of the type `Int` into a box, because its place has an open type"),
+        make_compute_case("!makes", "this puts a value of the type `Int` into a box, because its place has an open type"),
         make_compute_case("keeps_nothing", combine_texts(["the compiler can not say who holds an object of an argument after this call", found])),
         make_compute_case("fresh_result", combine_texts(["the compiler can not say whether the result is fresh after this call", found]))]) == ""
 end
@@ -3296,16 +3296,16 @@ end
 function test_checker_finds_an_effect_behind_the_call_of_a_struct()
     effect = "`ccall((:getppid, LIBC))` has an effect outside of the program"
     way = combine_texts(["this call can have an effect outside of the program: in ::(AtLeast, Int), ", effect])
-    own = combine_texts([make_test_methods_text(" keeps(no_outside_effect)\n", make_outside_test_body()), make_test_use_text("AtLeast", "no_outside_effect")])
+    own = combine_texts([make_test_methods_text(" keeps(!outside_effect)\n", make_outside_test_body()), make_test_use_text("AtLeast", "!outside_effect")])
     return find_first_wrong_case([
-        make_at_least_case("", make_outside_test_body(), "no_outside_effect", way),
-        make_error_case(own, "::(AtLeast, Int)", 3, combine_texts(["`::(AtLeast, Int)` keeps `no_outside_effect`, and ", effect]))]) == ""
+        make_at_least_case("", make_outside_test_body(), "!outside_effect", way),
+        make_error_case(own, "::(AtLeast, Int)", 3, combine_texts(["`::(AtLeast, Int)` keeps `!outside_effect`, and ", effect]))]) == ""
 end
 
 # A condition of the method is a throw of its call.
 function test_checker_counts_a_condition_of_the_call_of_a_struct()
     return find_first_wrong_case([
-        make_at_least_case(" requires(value > 0)\n", make_plain_test_body(), "throws_nothing",
+        make_at_least_case(" requires(value > 0)\n", make_plain_test_body(), "!throws",
                            "this call can throw an exception: ::(AtLeast, Int) can throw before its body, as for a broken `requires`"),
         make_error_case(make_test_methods_text(" requires(value)\n", make_plain_test_body()), "::(AtLeast, Int)", 2, "`requires` needs Bool, value gives Int")]) == ""
 end
@@ -3313,17 +3313,17 @@ end
 # A `declares` of the method is a promise.
 function test_checker_takes_no_word_from_a_promise_of_the_call_of_a_struct()
     return find_first_wrong_case([
-        make_at_least_case(" declares(no_outside_effect)\n", " run = Any[]\n return run[1](value)::Bool", "no_outside_effect",
-                           "this call keeps it only by a promise: ::(AtLeast, Int) declares `no_outside_effect`")]) == ""
+        make_at_least_case(" declares(!outside_effect)\n", " run = Any[]\n return run[1](value)::Bool", "!outside_effect",
+                           "this call keeps it only by a promise: ::(AtLeast, Int) declares `!outside_effect`")]) == ""
 end
 
 function test_checker_takes_no_word_from_the_call_of_a_value_of_an_open_type()
     methods = make_test_methods_text("", make_plain_test_body())
     return find_first_wrong_case([
-        make_error_case(combine_texts([methods, make_test_use_text("Test", "reads_only")]), "f(Test, Int)", 3,
-                        "`f(Test, Int)` keeps `reads_only`, and the compiler can not say what this call changes: it selects its method when the program runs; test each value of an open type with `isa` first, or write its type behind it"),
-        make_error_case(combine_texts([methods, make_test_use_text("Any", "reads_only")]), "f(Any, Int)", 3,
-                        "`f(Any, Int)` keeps `reads_only`, and the compiler can not say what this call changes: it is the call of a value, whose code the run finds")]) == ""
+        make_error_case(combine_texts([methods, make_test_use_text("Test", "!writes")]), "f(Test, Int)", 3,
+                        "`f(Test, Int)` keeps `!writes`, and the compiler can not say what this call changes: it selects its method when the program runs; test each value of an open type with `isa` first, or write its type behind it"),
+        make_error_case(combine_texts([methods, make_test_use_text("Any", "!writes")]), "f(Any, Int)", 3,
+                        "`f(Any, Int)` keeps `!writes`, and the compiler can not say what this call changes: it is the call of a value, whose code the run finds")]) == ""
 end
 
 function test_checker_takes_a_keeps_only_at_the_start_of_a_method()
@@ -3350,29 +3350,41 @@ end
 function test_checker_finds_the_errors_of_declarations()
     number = "`+` needs two numbers, it gets Int and Symbol"
     return find_first_wrong_case([
-        make_error_case("function f(a::Int)\n requires(a > 0)\n declares(terminates, decreases = a)\n return a\nend", "f(Int)", 3,
+        make_error_case("function f(a::Int)\n requires(a > 0)\n declares(terminates(decreases = a))\n return a\nend", "f(Int)", 3,
                         "`terminates` is no fact that a method can declare"),
         # An error of a declaration is an error of its method, and a caller is blocked. Each declaration has its error.
         CheckCase("function f(a::Int)\n declares(fast)\n declares(pure)\n return a\nend\nfunction g()\n return f(1)\nend",
                   [SlotError("f(Int)", 2, "`fast` is no fact that a method can declare"), SlotError("f(Int)", 3, "`pure` is no fact that a method can declare"),
                    make_blocked_slot("g()", "f(Int)")]),
         # A value of a declaration is an expression with its own errors.
-        CheckCase("function f(a::Int)\n declares(terminates, decreases = a + :a, bound = missing_name)\n return a\nend",
+        CheckCase("function f(a::Int)\n declares(terminates(decreases = a + :a, bound = missing_name))\n return a\nend",
                   [SlotError("f(Int)", 2, "`terminates` is no fact that a method can declare"), SlotError("f(Int)", 2, number),
                    SlotError("f(Int)", 2, "there is no variable or constant missing_name")]),
         # The two words of the fact take no value, and a method declares the fact one time.
-        make_error_case("function f(a::Int)\n declares(no_outside_effect, limit = a)\n return a\nend", "f(Int)", 2, "`no_outside_effect` takes no value"),
-        make_error_case("function f(a::Int)\n declares(no_outside_effect)\n declares(outside_effect)\n return a\nend", "f(Int)", 3,
-                        "the method declares the fact of `outside_effect` in a `declares` before this one")]) == ""
+        make_error_case("function f(a::Int)\n declares(!outside_effect(limit = a))\n return a\nend", "f(Int)", 2, "`!outside_effect` takes no value"),
+        make_error_case("function f(a::Int)\n declares(!outside_effect)\n declares(outside_effect)\n return a\nend", "f(Int)", 3,
+                        "the method declares the fact of `outside_effect` before this place already")]) == ""
 end
 
 # A declared yes against a computed no is an error at the step that is the cause: a C function, or a call of a method with an effect.
 function test_checker_finds_the_step_with_an_outside_effect()
     return find_first_wrong_message_case([
-        make_message_error_case(combine_texts([make_libc_text(), "function f()\n declares(no_outside_effect)\n x = 1\n return ccall((:getppid, LIBC), Int32, ()) + Int32(x)\nend"]),
-                                "f()", 4, "`ccall((:getppid, LIBC))` has an effect outside of the program, and the method declares `no_outside_effect`"),
-        make_message_error_case(combine_texts([make_report_text(), "function f()\n declares(no_outside_effect)\n return report()\nend"]), "f()", 3,
-                                "report() can have an effect outside of the program, and the method declares `no_outside_effect`")]) == ""
+        make_message_error_case(combine_texts([make_libc_text(), "function f()\n declares(!outside_effect)\n x = 1\n return ccall((:getppid, LIBC), Int32, ()) + Int32(x)\nend"]),
+                                "f()", 4, "`ccall((:getppid, LIBC))` has an effect outside of the program, and the method declares `!outside_effect`"),
+        make_message_error_case(combine_texts([make_report_text(), "function f()\n declares(!outside_effect)\n return report()\nend"]), "f()", 3,
+                                "report() can have an effect outside of the program, and the method declares `!outside_effect`")]) == ""
+end
+
+function make_unneeded_fact_message(reason::String, word::String)::String
+    return combine_texts([reason, ", so the fact `", word, "` is not needed"])
+end
+
+# The warning names the fact that the compiler does not need, because the other facts of the same `declares` can count.
+function test_checker_names_the_one_fact_of_a_declares_that_is_not_needed()
+    return find_first_wrong_message_case([
+        make_message_warning_case(make_count_nodes_text("!writes, ends(depth = 50)"), "count_nodes(Int)", 2, make_unneeded_fact_message("the compiler finds what the method changes", "!writes")),
+        make_message_warning_case(make_count_nodes_text("ends(depth = 50), !outside_effect"), "count_nodes(Int)", 2,
+                                  make_unneeded_fact_message("the compiler finds that the method has no effect outside of the program", "!outside_effect"))]) == ""
 end
 
 # A C function with the pure declaration is no effect, and `GC.gc` changes only the memory of the run. A declaration that the compiler does not
@@ -3381,10 +3393,10 @@ function test_checker_warns_about_a_declaration_that_is_not_needed()
     return find_first_wrong_message_case([
         make_message_warning_case(combine_texts([make_libc_text(), "const LIBC_getppid_is_pure = true\nfunction f()\n declares(outside_effect)\n GC.gc()\n return ccall((:getppid, LIBC), Int32, ())\nend"]),
                                   "f()", 2, "the method declares `outside_effect`, and the compiler finds that it has none"),
-        make_message_warning_case("function f(a::Int)\n declares(no_outside_effect)\n return a\nend", "f(Int)", 2,
-                                  "the compiler finds that the method has no effect outside of the program, so this `declares` is not needed"),
+        make_message_warning_case("function f(a::Int)\n declares(!outside_effect)\n return a\nend", "f(Int)", 2,
+                                  make_unneeded_fact_message("the compiler finds that the method has no effect outside of the program", "!outside_effect")),
         make_message_warning_case(combine_texts([make_report_text(), "function f()\n declares(outside_effect)\n return report()\nend"]), "f()", 2,
-                                  "the compiler finds the effect outside of the program, so this `declares` is not needed")]) == ""
+                                  make_unneeded_fact_message("the compiler finds the effect outside of the program", "outside_effect"))]) == ""
 end
 
 function test_checker_blocks_nothing_for_a_warning()
@@ -3395,13 +3407,13 @@ end
 # A declaration counts where the compiler can not say: a call that selects its method when the program runs.
 function test_checker_takes_a_declaration_where_the_compiler_can_not_say()
     return find_first_wrong_message_case([
-        make_silent_case(combine_texts([make_shapes_text(), "function f(shape::Shape)\n declares(no_outside_effect)\n return describe(shape)\nend"]), "f(Shape)"),
+        make_silent_case(combine_texts([make_shapes_text(), "function f(shape::Shape)\n declares(!outside_effect)\n return describe(shape)\nend"]), "f(Shape)"),
         make_silent_case(combine_texts([make_shapes_text(), "function f(shape::Shape)\n declares(outside_effect)\n return describe(shape)\nend"]), "f(Shape)")]) == ""
 end
 
 # The error of a test that breaks the word of the set `test`.
 function make_test_set_message(problem::String)::String
-    return combine_texts(["a test keeps `no_outside_effect` of `test` unless it declares `outside_effect`, and ", problem])
+    return combine_texts(["a test keeps `!outside_effect` of `test` unless it declares `outside_effect`, and ", problem])
 end
 
 # What the call of the method `report` does.
@@ -3421,19 +3433,19 @@ end
 
 # A method that declares the word, and a test with the call of it and with a call that selects its method.
 function make_test_of_shapes_text(start::String)::String
-    return combine_texts([make_shapes_text(), "function count_shapes(shape::Shape)\n declares(no_outside_effect)\n return describe(shape)\nend\n",
+    return combine_texts([make_shapes_text(), "function count_shapes(shape::Shape)\n declares(!outside_effect)\n return describe(shape)\nend\n",
                           "function test_shape()\n", start, " shapes = Shape[Box(1)]\n return count_shapes(shapes[1]) == describe(shapes[1])\nend"])
 end
 
 # A test accepts a promise and a call about which the compiler can not say it. With the word in a `keeps`, it accepts none of the two, and the step has one error.
 function test_checker_accepts_a_promise_in_a_test_without_a_keeps()
     kept_report = combine_texts([make_report_text(), "function test_report()\n keeps(test)\n return report() > Int32(0)\nend"])
-    unknown = combine_texts(["`test_shape()` keeps `no_outside_effect` of `test`, and the compiler can not say whether this call has an effect outside of the program: ",
-                             make_selects_text(), make_keep_advice("count_shapes", "no_outside_effect")])
+    unknown = combine_texts(["`test_shape()` keeps `!outside_effect` of `test`, and the compiler can not say whether this call has an effect outside of the program: ",
+                             make_selects_text(), make_keep_advice("count_shapes", "!outside_effect")])
     return find_first_wrong_message_case([
         make_silent_case(make_test_of_shapes_text(""), "test_shape()"),
         make_message_error_case(make_test_of_shapes_text(" keeps(test)\n"), "test_shape()", 4, unknown),
-        make_message_error_case(kept_report, "test_report()", 3, combine_texts(["`test_report()` keeps `no_outside_effect` of `test`, and ", make_report_problem()]))]) == ""
+        make_message_error_case(kept_report, "test_report()", 3, combine_texts(["`test_report()` keeps `!outside_effect` of `test`, and ", make_report_problem()]))]) == ""
 end
 
 # A function with an argument and a function with another name are no tests.
@@ -3453,14 +3465,14 @@ end
 # `unsafe_store!` counts as a C function without the pure declaration, and it changes the memory. A read of the memory of C is no effect.
 function test_checker_counts_unsafe_store_as_a_change_of_the_memory_of_c()
     return find_first_wrong_message_case([
-        make_message_error_case("function f(p::Ptr{Int})\n declares(no_outside_effect)\n unsafe_store!(p, 1)\n return 1\nend", "f(Ptr{Int})", 3,
-                                "`unsafe_store!` changes the memory of C, and the method declares `no_outside_effect`"),
-        make_message_error_case("function f(p::Ptr{Int})\n declares(reads_only)\n unsafe_store!(p, 1)\n return 1\nend", "f(Ptr{Int})", 3,
-                                "`unsafe_store!` changes the memory of C, and the method declares `reads_only`")]) == ""
+        make_message_error_case("function f(p::Ptr{Int})\n declares(!outside_effect)\n unsafe_store!(p, 1)\n return 1\nend", "f(Ptr{Int})", 3,
+                                "`unsafe_store!` changes the memory of C, and the method declares `!outside_effect`"),
+        make_message_error_case("function f(p::Ptr{Int})\n declares(!writes)\n unsafe_store!(p, 1)\n return 1\nend", "f(Ptr{Int})", 3,
+                                "`unsafe_store!` changes the memory of C, and the method declares `!writes`")]) == ""
 end
 
 function test_checker_takes_a_read_of_the_memory_of_c_for_no_effect()
-    text = "function f(p::Ptr{Int})\n declares(no_outside_effect)\n declares(reads_only)\n return unsafe_load(p) + ncodeunits(unsafe_string(Ptr{UInt8}(p)))\nend"
+    text = "function f(p::Ptr{Int})\n declares(!outside_effect)\n declares(!writes)\n return unsafe_load(p) + ncodeunits(unsafe_string(Ptr{UInt8}(p)))\nend"
     return find_errors_of_slot(text, "f(Ptr{Int})") == ""
 end
 
@@ -3493,7 +3505,7 @@ end
 
 function make_value_warning_case(declaration::String, line::String, message::String)::MessageCase
     return make_message_warning_case(make_value_declaration_text(declaration, line), make_value_slot(), 2,
-                                     combine_texts([message, ", so this `declares` is not needed"]))
+                                     make_unneeded_fact_message(message, declaration))
 end
 
 function make_call_of_value_text(value::String)::String
@@ -3503,19 +3515,19 @@ end
 # Only the run knows what a function from outside does, so each declaration counts. The change of a shared variable is no change of an argument.
 function test_checker_takes_a_declaration_of_a_method_that_calls_a_value()
     cases = MessageCase[]
-    for declaration in ["reads_only", "writes, values", "no_outside_effect", "same_result", "throws_nothing", "throws, BoundsError"]
+    for declaration in ["!writes", "writes(values)", "!outside_effect", "same_result", "!throws", "throws(BoundsError)"]
         push!(cases, make_value_silent_case(declaration, "action(1)"))
     end
-    push!(cases, make_value_warning_case("reads_only", "step()", "the compiler finds what the method changes"))
-    push!(cases, make_value_warning_case("no_outside_effect", "step()", "the compiler finds that the method has no effect outside of the program"))
+    push!(cases, make_value_warning_case("!writes", "step()", "the compiler finds what the method changes"))
+    push!(cases, make_value_warning_case("!outside_effect", "step()", "the compiler finds that the method has no effect outside of the program"))
     push!(cases, make_value_warning_case("same_result", "step()", "the compiler finds that the method gives the same result each time"))
-    push!(cases, make_value_warning_case("throws_nothing", "step()", "the compiler finds what the method can throw"))
+    push!(cases, make_value_warning_case("!throws", "step()", "the compiler finds what the method can throw"))
     return find_first_wrong_message_case(cases) == ""
 end
 
 # A closure that the method only makes does nothing.
 function test_checker_warns_about_a_declaration_beside_a_closure_that_no_step_calls()
-    names = ["reads_only", "no_outside_effect", "same_result"]
+    names = ["!writes", "!outside_effect", "same_result"]
     values = ["push!(values, 1)", "ccall((:getppid, LIBC), Int32, ())", "objectid(values)"]
     for place in 1:length(names)
         line = combine_texts(["other = () -> begin\n  ", values[place], "\n end"])
@@ -3529,15 +3541,15 @@ end
 function test_checker_gives_the_call_of_a_closure_the_error_of_its_declaration()
     closure = "Closure {2, f(Vector{Int}, Function)}()"
     return find_first_wrong_message_case([
-        make_value_error_case("reads_only", make_call_of_value_text("push!(values, 1)"), 12,
-                              combine_texts([closure, " can change values, and the method declares `reads_only`"])),
-        make_value_error_case("no_outside_effect", make_call_of_value_text("ccall((:getppid, LIBC), Int32, ())"), 12,
-                              combine_texts([closure, " can have an effect outside of the program, and the method declares `no_outside_effect`"])),
+        make_value_error_case("!writes", make_call_of_value_text("push!(values, 1)"), 12,
+                              combine_texts([closure, " can change values, and the method declares `!writes`"])),
+        make_value_error_case("!outside_effect", make_call_of_value_text("ccall((:getppid, LIBC), Int32, ())"), 12,
+                              combine_texts([closure, " can have an effect outside of the program, and the method declares `!outside_effect`"])),
         make_value_error_case("same_result", make_call_of_value_text("objectid(values)"), 12,
                               combine_texts([closure, " can give another result each time, and the method declares `same_result`"])),
-        make_value_silent_case("throws_nothing", make_call_of_value_text("error(\"no\")")),
+        make_value_silent_case("!throws", make_call_of_value_text("error(\"no\")")),
         # The own steps of the method after the first closure have the lines of the text too.
-        make_value_error_case("reads_only", "push!(values, 1)", 9, "`push!` changes values, and the method declares `reads_only`"),
+        make_value_error_case("!writes", "push!(values, 1)", 9, "`push!` changes values, and the method declares `!writes`"),
         make_value_error_case("same_result", "number = objectid(values)", 9,
                               "`objectid` of a value that can change can give another result each time, and the method declares `same_result`")]) == ""
 end
@@ -3560,9 +3572,9 @@ end
 function test_checker_finds_the_errors_of_the_words_of_same_result()
     outside = "a method that declares `same_result` has no effect outside of the program, so it can not declare `outside_effect`"
     cases = [
-        make_error_case("function f(a::Int)\n declares(same_result, limit = a)\n return a\nend", "f(Int)", 2, "`same_result` takes no value"),
+        make_error_case("function f(a::Int)\n declares(same_result(limit = a))\n return a\nend", "f(Int)", 2, "`same_result` takes no value"),
         make_error_case("function f(a::Int)\n declares(same_result)\n declares(same_result)\n return a\nend", "f(Int)", 3,
-                        "the method declares the fact of `same_result` in a `declares` before this one")]
+                        "the method declares the fact of `same_result` before this place already")]
     for words in [("same_result", "outside_effect"), ("outside_effect", "same_result")]
         first_word, second_word = words
         text = combine_texts(["function f(a::Int)\n declares(", first_word, ")\n declares(", second_word, ")\n return a\nend"])
@@ -3597,7 +3609,7 @@ end
 
 function make_same_result_warning_case(text::String)::MessageCase
     return make_message_warning_case(text, "f(Vector{Int})", 2,
-                                     "the compiler finds that the method gives the same result each time, so this `declares` is not needed")
+                                     make_unneeded_fact_message("the compiler finds that the method gives the same result each time", "same_result"))
 end
 
 # The number of a value that can not change comes from its content, and the other functions of the memory of the run give no value.
@@ -3633,16 +3645,16 @@ end
 function test_checker_takes_a_declaration_of_same_result_where_the_compiler_can_not_say()
     wrong = find_first_wrong_message_case([
         make_silent_case(make_shape_words_text(["same_result"]), "f(Shape)"),
-        make_silent_case(make_shape_words_text(["same_result", "no_outside_effect"]), "f(Shape)")])
+        make_silent_case(make_shape_words_text(["same_result", "!outside_effect"]), "f(Shape)")])
     if wrong != ""
         return false
     end
-    for word in ["no_outside_effect", "same_result"]
+    for word in ["!outside_effect", "same_result"]
         expected = 1
         if word == "same_result"
             expected = 0
         end
-        if count_warnings_of_caller(["same_result"], word) != 1 || count_warnings_of_caller(["no_outside_effect"], word) != expected
+        if count_warnings_of_caller(["same_result"], word) != 1 || count_warnings_of_caller(["!outside_effect"], word) != expected
             return false
         end
     end
@@ -3661,42 +3673,55 @@ end
 
 function test_checker_finds_the_errors_of_the_words_of_exceptions()
     return find_first_wrong_case([
-        make_throws_form_case("throws_nothing, BoundsError", "`throws_nothing` takes no value"),
-        make_throws_form_case("throws", "`throws` names the types of the exceptions that can leave the method, as in `declares(throws, BoundsError)`"),
-        make_throws_form_case("throws, type = 1", "a value of `throws` has no name"),
-        make_throws_form_case("throws, Absent", "there is no type Absent"),
-        make_error_case("function f(a::Int)\n declares(throws, DivideError)\n declares(throws_nothing)\n return div(1, a)\nend", "f(Int)", 3,
-                        "the method declares the fact of `throws_nothing` in a `declares` before this one")]) == ""
+        make_throws_form_case("!throws(BoundsError)", "`!throws` takes no value"),
+        make_throws_form_case("throws", "`throws` names the types of the exceptions that can leave the method, as in `declares(throws(BoundsError))`"),
+        make_throws_form_case("throws(type = 1)", "a value of `throws` has no name"),
+        make_throws_form_case("throws(Absent)", "there is no type Absent"),
+        make_error_case("function f(a::Int)\n declares(throws(DivideError))\n declares(!throws)\n return div(1, a)\nend", "f(Int)", 3,
+                        "the method declares the fact of `!throws` before this place already")]) == ""
+end
+
+# A line holds more than one fact, and the rule of one declaration for each fact is the same in one line.
+function test_checker_finds_a_fact_that_a_line_has_two_times()
+    after = "` before this place already"
+    start = "function f(counter::Counter)\n declares("
+    rest = ")\n return counter.total\nend\nmutable struct Counter\n total::Int\nend"
+    return find_first_wrong_case([
+        make_error_case(combine_texts([start, "ends(depth = 1), ends(depth = 1)", rest]), "f(Counter)", 2, combine_texts(["the method declares the fact of `ends", after])),
+        make_error_case(combine_texts([start, "writes(counter), !throws, !writes", rest]), "f(Counter)", 2, combine_texts(["the method declares the fact of `!writes", after])),
+        make_error_case(combine_texts([start, "!outside_effect, outside_effect", rest]), "f(Counter)", 2,
+                        combine_texts(["the method declares the fact of `outside_effect", after]))]) == ""
 end
 
 struct ThrowsCase
-    declaration::String
+    word::String
+    values::String
     line::String
 end
 
-function make_throws_warning_case(text::String, slot::String)::MessageCase
-    return make_message_warning_case(text, slot, 2, "the compiler finds what the method can throw, so this `declares` is not needed")
+function make_throws_warning_case(text::String, word::String, slot::String)::MessageCase
+    return make_message_warning_case(text, slot, 2, make_unneeded_fact_message("the compiler finds what the method can throw", word))
 end
 
 # The compiler can not say that the run comes to a step, so each declaration without this type counts, also beside an `error`.
 function test_checker_takes_a_declaration_of_exceptions_where_the_compiler_can_not_say()
     cases = MessageCase[]
-    entries = [ThrowsCase("throws_nothing", "return values[1]"), ThrowsCase("throws, DivideError", "return values[1]"),
-               ThrowsCase("throws_nothing", "error(\"never\")"), ThrowsCase("throws, BoundsError", "return div(values[1], values[2])")]
+    entries = [ThrowsCase("!throws", "", "return values[1]"), ThrowsCase("throws", "(DivideError)", "return values[1]"),
+               ThrowsCase("!throws", "", "error(\"never\")"), ThrowsCase("throws", "(BoundsError)", "return div(values[1], values[2])")]
     for entry in entries
-        push!(cases, make_silent_case(make_throws_text(entry.declaration, entry.line), "f(Vector{Int})"))
+        push!(cases, make_silent_case(make_throws_text(combine_texts([entry.word, entry.values]), entry.line), "f(Vector{Int})"))
     end
     return find_first_wrong_message_case(cases) == ""
 end
 
 function test_checker_warns_about_a_declaration_of_exceptions_that_is_not_needed()
     cases = MessageCase[]
-    entries = [ThrowsCase("throws_nothing", "return length(values)"), ThrowsCase("throws, BoundsError", "return values[1]"),
-               ThrowsCase("throws, DivideError, BoundsError", "return values[1]"),
-               ThrowsCase("throws, Exception", "return div(values[1], values[2])"),
-               ThrowsCase("throws, Union{DivideError, BoundsError}", "return values[1]"), ThrowsCase("throws, Any", "return values[1]")]
+    entries = [ThrowsCase("!throws", "", "return length(values)"), ThrowsCase("throws", "(BoundsError)", "return values[1]"),
+               ThrowsCase("throws", "(DivideError, BoundsError)", "return values[1]"),
+               ThrowsCase("throws", "(Exception)", "return div(values[1], values[2])"),
+               ThrowsCase("throws", "(Union{DivideError, BoundsError})", "return values[1]"), ThrowsCase("throws", "(Any)", "return values[1]")]
     for entry in entries
-        push!(cases, make_throws_warning_case(make_throws_text(entry.declaration, entry.line), "f(Vector{Int})"))
+        push!(cases, make_throws_warning_case(make_throws_text(combine_texts([entry.word, entry.values]), entry.line), entry.word, "f(Vector{Int})"))
     end
     return find_first_wrong_message_case(cases) == ""
 end
@@ -3709,19 +3734,19 @@ end
 # An `invoke` throws a `TypeError` for a value that has not its written type. No other value of it gets a test.
 function test_checker_finds_the_exception_of_an_invoke_of_a_value_of_another_type()
     return find_first_wrong_message_case([
-        make_silent_case(make_invoke_twice_text("throws_nothing", "Any"), "f(Any)"),
-        make_throws_warning_case(make_invoke_twice_text("throws, TypeError", "Any"), "f(Any)"),
-        make_throws_warning_case(make_invoke_twice_text("throws_nothing", "Int"), "f(Int)")]) == ""
+        make_silent_case(make_invoke_twice_text("!throws", "Any"), "f(Any)"),
+        make_throws_warning_case(make_invoke_twice_text("throws(TypeError)", "Any"), "throws", "f(Any)"),
+        make_throws_warning_case(make_invoke_twice_text("!throws", "Int"), "!throws", "f(Int)")]) == ""
 end
 
 # A method declares that it makes no value
 
 function make_nothing_text(line::String, after::String)::String
-    return combine_texts(["function f(values::Vector{Int})\n declares(makes_nothing)\n ", line, "\nend\n", after])
+    return combine_texts(["function f(values::Vector{Int})\n declares(!makes)\n ", line, "\nend\n", after])
 end
 
 function make_nothing_error_case(line::String, after::String, message::String)::MessageCase
-    return make_message_error_case(make_nothing_text(line, after), "f(Vector{Int})", 3, combine_texts([message, ", and the method declares `makes_nothing`"]))
+    return make_message_error_case(make_nothing_text(line, after), "f(Vector{Int})", 3, combine_texts([message, ", and the method declares `!makes`"]))
 end
 
 function make_nothing_call_text()::String
@@ -3730,12 +3755,12 @@ end
 
 function test_checker_finds_the_errors_of_the_words_of_made_values()
     fresh = "a method can not declare that its result is fresh, because a wrong declaration breaks the memory; the compiler finds this fact itself"
-    cases = [make_error_case("function f(a::Int)\n declares(makes_nothing, limit = a)\n return a\nend", "f(Int)", 2, "`makes_nothing` takes no value")]
-    for declaration in ["fresh_result", "fresh_result, limit = a"]
+    cases = [make_error_case("function f(a::Int)\n declares(!makes(limit = a))\n return a\nend", "f(Int)", 2, "`!makes` takes no value")]
+    for declaration in ["fresh_result", "fresh_result(limit = a)"]
         push!(cases, make_error_case(combine_texts(["function f(a::Int)\n declares(", declaration, ")\n return a\nend"]), "f(Int)", 2, fresh))
     end
-    push!(cases, make_error_case("function f(a::Int)\n declares(makes_nothing)\n declares(makes_nothing)\n return a\nend", "f(Int)", 3,
-                                 "the method declares the fact of `makes_nothing` in a `declares` before this one"))
+    push!(cases, make_error_case("function f(a::Int)\n declares(!makes)\n declares(!makes)\n return a\nend", "f(Int)", 3,
+                                 "the method declares the fact of `!makes` before this place already"))
     return find_first_wrong_case(cases) == ""
 end
 
@@ -3751,46 +3776,46 @@ end
 
 # A value goes into a box: the result, and an argument whose variable also gets a value of another type.
 function test_checker_finds_the_box_of_a_value_against_a_declaration()
-    message = "this puts a value of the type `Int` into a box, because its place has an open type, and the method declares `makes_nothing`"
+    message = "this puts a value of the type `Int` into a box, because its place has an open type, and the method declares `!makes`"
     return find_first_wrong_message_case([
-        make_message_error_case("function f(count::Int)::Any\n declares(makes_nothing)\n return count\nend", "f(Int)", 3, message),
-        make_message_error_case("function f(count::Int)\n declares(makes_nothing)\n if count > 0\n  count = nothing\n end\n return count === nothing\nend", "f(Int)", 1,
+        make_message_error_case("function f(count::Int)::Any\n declares(!makes)\n return count\nend", "f(Int)", 3, message),
+        make_message_error_case("function f(count::Int)\n declares(!makes)\n if count > 0\n  count = nothing\n end\n return count === nothing\nend", "f(Int)", 1,
                                 message)]) == ""
 end
 
 # The conditions of a method are a part of its run.
 function test_checker_finds_a_made_value_in_a_condition_of_a_method_that_declares()
-    copied = "function f(values::Vector{Int})\n requires(length(copy(values)) > 0)\n declares(makes_nothing)\n return 1\nend"
-    called = combine_texts([make_nothing_call_text(), "function f(values::Vector{Int})\n requires(length(g(values)) > 0)\n declares(makes_nothing)\n return 1\nend"])
+    copied = "function f(values::Vector{Int})\n requires(length(copy(values)) > 0)\n declares(!makes)\n return 1\nend"
+    called = combine_texts([make_nothing_call_text(), "function f(values::Vector{Int})\n requires(length(g(values)) > 0)\n declares(!makes)\n return 1\nend"])
     return find_first_wrong_message_case([
-        make_message_error_case(copied, "f(Vector{Int})", 2, "this makes a value of the type `Vector{Int}`, and the method declares `makes_nothing`"),
-        make_message_error_case(called, "f(Vector{Int})", 2, "g(Vector{Int}) can make a value, and the method declares `makes_nothing`")]) == ""
+        make_message_error_case(copied, "f(Vector{Int})", 2, "this makes a value of the type `Vector{Int}`, and the method declares `!makes`"),
+        make_message_error_case(called, "f(Vector{Int})", 2, "g(Vector{Int}) can make a value, and the method declares `!makes`")]) == ""
 end
 
-function make_nothing_not_needed_message()::String
-    return "the compiler finds that the method makes no value, so this `declares` is not needed"
+function make_nothing_not_needed_message(word::String)::String
+    return make_unneeded_fact_message("the compiler finds that the method makes no value", word)
 end
 
 function test_checker_warns_about_a_declaration_of_no_made_value_that_is_not_needed()
     cases = MessageCase[]
     for line in ["return length(values)", "values[1] = 2", "GC.gc()", "return \"a text\"", "if values[1] == 0\n  throw(ArgumentError(\"zero\"))\n end"]
-        push!(cases, make_message_warning_case(make_nothing_text(line, ""), "f(Vector{Int})", 2, make_nothing_not_needed_message()))
+        push!(cases, make_message_warning_case(make_nothing_text(line, ""), "f(Vector{Int})", 2, make_nothing_not_needed_message("!makes")))
     end
     return find_first_wrong_message_case(cases) == ""
 end
 
 function make_nothing_shapes_text(after::String)::String
-    return combine_texts([make_shapes_text(), "function f(shape::Shape)\n declares(makes_nothing)\n return describe(shape)\nend\nmutable struct Ring <: Shape\n size::Int\nend\n",
+    return combine_texts([make_shapes_text(), "function f(shape::Shape)\n declares(!makes)\n return describe(shape)\nend\nmutable struct Ring <: Shape\n size::Int\nend\n",
                           "function describe(shape::Ring)\n return shape.size\nend\n", after])
 end
 
 # The declaration counts where the compiler can not say, and a caller reads it. A caller of a method that declares has a yes that rests on this
 # promise, so its own declaration is not needed.
 function test_checker_takes_a_declaration_of_no_made_value_where_the_compiler_can_not_say()
-    caller = "function g(ring::Ring)\n declares(makes_nothing)\n return f(ring)\nend"
+    caller = "function g(ring::Ring)\n declares(!makes)\n return f(ring)\nend"
     return find_first_wrong_message_case([
         make_silent_case(make_nothing_shapes_text(""), "f(Shape)"),
-        make_message_warning_case(make_nothing_shapes_text(caller), "g(Ring)", 2, make_nothing_not_needed_message())]) == ""
+        make_message_warning_case(make_nothing_shapes_text(caller), "g(Ring)", 2, make_nothing_not_needed_message("!makes"))]) == ""
 end
 
 # A method declares how many bytes a call of it can make
@@ -3806,36 +3831,36 @@ end
 
 # The word takes one value, the bytes, which is an `Int` and can read the arguments. A number is above 0.
 function test_checker_finds_the_errors_of_the_number_of_bytes()
-    takes = "`makes` takes the most bytes that a call can make, as in `declares(makes, bytes = 8 * length(items) + 48)`"
-    above = "the number of bytes is above 0; a method that makes no value declares `makes_nothing`"
-    cases = [make_copy_error_case("makes, bytes = 1.5", "", "the number of bytes needs Int, the value gives Float64")]
+    takes = "`makes` takes the most bytes that a call can make, as in `declares(makes(bytes = 8 * length(items) + 48))`"
+    above = "the number of bytes is above 0; a method that makes no value declares `!makes`"
+    cases = [make_copy_error_case("makes(bytes = 1.5)", "", "the number of bytes needs Int, the value gives Float64")]
     for bytes in ["8 * length(items) + 48", "100", "MOST_BYTES", "length(items)"]
-        push!(cases, make_silent_case(make_copy_text(combine_texts(["makes, bytes = ", bytes]), "const MOST_BYTES = 100\n"), "f(Vector{Int})"))
+        push!(cases, make_silent_case(make_copy_text(combine_texts(["makes(bytes = ", bytes, ")"]), "const MOST_BYTES = 100\n"), "f(Vector{Int})"))
     end
-    for declaration in ["makes", "makes, 100", "makes, limit = 100", "makes, bytes = 100, bytes = 100", "makes, bytes = 100, limit = 100"]
+    for declaration in ["makes", "makes(100)", "makes(limit = 100)", "makes(bytes = 100, bytes = 100)", "makes(bytes = 100, limit = 100)"]
         push!(cases, make_copy_error_case(declaration, "", takes))
     end
     for bytes in ["0", "-8", "NO_BYTES"]
-        push!(cases, make_copy_error_case(combine_texts(["makes, bytes = ", bytes]), "const NO_BYTES = 0\n", above))
+        push!(cases, make_copy_error_case(combine_texts(["makes(bytes = ", bytes, ")"]), "const NO_BYTES = 0\n", above))
     end
     return find_first_wrong_message_case(cases) == "" && !is_each_slot_valid("const Small = restrictions(makes)\nfunction f(a::Int)\n return a\nend\n")
 end
 
-# The words `makes` and `makes_nothing` are about one fact, and a method declares it one time.
+# The words `makes` and `!makes` are about one fact, and a method declares it one time.
 function test_checker_takes_one_declaration_of_the_made_values()
-    after = "` in a `declares` before this one"
+    after = "` before this place already"
     slot = "f(Vector{Int})"
     return find_first_wrong_message_case([
-        make_message_error_case(make_copy_text("makes, bytes = 100)\n declares(makes_nothing", ""), slot, 3,
-                                combine_texts(["the method declares the fact of `makes_nothing", after])),
-        make_message_error_case(make_copy_text("makes_nothing)\n declares(makes, bytes = 100", ""), slot, 3,
+        make_message_error_case(make_copy_text("makes(bytes = 100))\n declares(!makes", ""), slot, 3,
+                                combine_texts(["the method declares the fact of `!makes", after])),
+        make_message_error_case(make_copy_text("!makes)\n declares(makes(bytes = 100)", ""), slot, 3,
                                 combine_texts(["the method declares the fact of `makes", after]))]) == ""
 end
 
 # A method that calls itself with a copy of its argument, with a number of bytes.
 function make_grow_text(bytes::String)::String
-    return combine_texts(["function f(items::Vector{Int})::Vector{Int}\n declares(makes, bytes = ", bytes,
-                          ")\n if length(items) == 0\n  return [1]\n end\n return f(copy(items))\nend\n"])
+    return combine_texts(["function f(items::Vector{Int})::Vector{Int}\n declares(makes(bytes = ", bytes,
+                          "))\n if length(items) == 0\n  return [1]\n end\n return f(copy(items))\nend\n"])
 end
 
 # The expression keeps the set `condition`, and it calls no method of the cycle of calls of its method. Such a call has one error, also when the method changes
@@ -3845,7 +3870,7 @@ function test_checker_finds_the_errors_of_the_expression_of_the_bytes()
     changing = replace_text(make_grow_text("length(f(items))"), "return f(copy(items))", "push!(items, 1)\n return f(items)")
     slot = "f(Vector{Int})"
     return find_first_wrong_message_case([
-        make_copy_error_case("makes, bytes = pop!(items)", "", "a number of bytes keeps `reads_only` of `condition`, and `pop!` changes items"),
+        make_copy_error_case("makes(bytes = pop!(items))", "", "a number of bytes keeps `!writes` of `condition`, and `pop!` changes items"),
         make_silent_case(make_grow_text("1000"), slot),
         make_message_error_case(make_grow_text("length(f(items))"), slot, 2, in_cycle),
         make_message_error_case(changing, slot, 2, in_cycle),
@@ -3854,38 +3879,38 @@ function test_checker_finds_the_errors_of_the_expression_of_the_bytes()
 end
 
 function make_bytes_text(bytes::String, line::String)::String
-    return combine_texts(["function f(a::Int)\n declares(makes, bytes = ", bytes, ")\n ", line, "\nend\n"])
+    return combine_texts(["function f(a::Int)\n declares(makes(bytes = ", bytes, "))\n ", line, "\nend\n"])
 end
 
 # The compiler does not need the declaration of a number that it finds, and of a method that makes nothing. A smaller number is right for some calls.
 function test_checker_warns_about_a_number_of_bytes_that_is_not_needed()
-    found = "the compiler finds that a call makes at most 72 bytes, so this `declares` is not needed"
+    found = make_unneeded_fact_message("the compiler finds that a call makes at most 72 bytes", "makes")
     list = "return length([a, 2, 3])"
     return find_first_wrong_message_case([
         make_silent_case(make_bytes_text("71", list), "f(Int)"),
         make_message_warning_case(make_bytes_text("72", list), "f(Int)", 2, found),
         make_message_warning_case(make_bytes_text("100", list), "f(Int)", 2, found),
         make_silent_case(make_bytes_text("a + 72", list), "f(Int)"),
-        make_message_warning_case(make_bytes_text("a", "return a"), "f(Int)", 2, make_nothing_not_needed_message()),
-        make_message_warning_case(make_bytes_text("50", "return a"), "f(Int)", 2, make_nothing_not_needed_message())]) == ""
+        make_message_warning_case(make_bytes_text("a", "return a"), "f(Int)", 2, make_nothing_not_needed_message("makes")),
+        make_message_warning_case(make_bytes_text("50", "return a"), "f(Int)", 2, make_nothing_not_needed_message("makes"))]) == ""
 end
 
 # The compiler can not say what `g` makes, because its call selects its method when the program runs.
 function make_sources_text(after::String)::String
     return combine_texts(["abstract type Source end\nmutable struct Fixed <: Source\n number::Int\nend\nfunction read_number(source::Fixed)\n return source.number\nend\n",
-                          "function g(source::Source)\n declares(makes, bytes = 64)\n return read_number(source)\nend\n", after])
+                          "function g(source::Source)\n declares(makes(bytes = 64))\n return read_number(source)\nend\n", after])
 end
 
 # So the declaration counts: a caller of the method can make a value, and the method can not keep the opposite.
 function test_checker_takes_a_number_of_bytes_as_a_made_value()
-    caller = "function f(source::Fixed)\n declares(makes_nothing)\n return g(source)\nend\n"
+    caller = "function f(source::Fixed)\n declares(!makes)\n return g(source)\nend\n"
     return find_first_wrong_message_case([
         make_silent_case(make_sources_text(""), "g(Source)"),
-        make_message_error_case(make_sources_text(caller), "f(Fixed)", 3, "g(Source) can make a value, and the method declares `makes_nothing`"),
+        make_message_error_case(make_sources_text(caller), "f(Fixed)", 3, "g(Source) can make a value, and the method declares `!makes`"),
         make_message_error_case(make_sources_text(replace_text(caller, "declares", "keeps")), "f(Fixed)", 3,
-                                "`f(Fixed)` keeps `makes_nothing`, and this call can make a value: g(Source) declares `makes`"),
-        make_message_error_case(replace_text(make_sources_text(""), "bytes = 64)\n", "bytes = 64)\n keeps(makes_nothing)\n"), "g(Source)", 2,
-                                "`g(Source)` keeps `makes_nothing`, and this `declares` says the opposite")]) == ""
+                                "`f(Fixed)` keeps `!makes`, and this call can make a value: g(Source) declares `makes`"),
+        make_message_error_case(replace_text(make_sources_text(""), "bytes = 64))\n", "bytes = 64))\n keeps(!makes)\n"), "g(Source)", 2,
+                                "`g(Source)` keeps `!makes`, and this `declares` says the opposite")]) == ""
 end
 
 # A method declares what it changes
@@ -3933,7 +3958,7 @@ end
 # A declaration counts where the compiler can not say what a method changes.
 function test_checker_takes_changes_that_the_compiler_can_not_say()
     cases = MessageCase[]
-    for declaration in ["reads_only", "writes, counter", "writes, counter, shapes", "writes, Counter.total, Counter.count"]
+    for declaration in ["!writes", "writes(counter)", "writes(counter, shapes)", "writes(Counter.total, Counter.count)"]
         push!(cases, make_changes_silent_case([declaration], [make_unknown_line()], ""))
     end
     return find_first_wrong_message_case(cases) == ""
@@ -3946,24 +3971,24 @@ struct FormCase
 end
 
 function test_checker_finds_the_errors_of_the_words_of_changes()
-    form = "`writes` names an argument, or a field of a struct, as in `declares(writes, counter, Shape.size)`"
+    form = "`writes` names an argument, or a field of a struct, as in `declares(writes(counter, Shape.size))`"
     forms = [
-        FormCase("writes", "`writes` names what the method can change, as in `declares(writes, counter)`"),
-        FormCase("reads_only, counter", "`reads_only` takes no value"),
-        FormCase("writes, place = counter", "a value of `writes` has no name"),
-        FormCase("writes, limit", "the argument limit holds no value that can change"),
-        FormCase("writes, missing_name", "there is no variable or constant missing_name"),
-        FormCase("writes, counter.total", form),
-        FormCase("writes, 1 + 2", form),
-        FormCase("writes, Int.total", form),
-        FormCase("writes, Box.size", "Box is no `mutable struct`, so its fields can not change"),
-        FormCase("writes, Counter.missing_field", "Counter has no field missing_field")]
+        FormCase("writes", "`writes` names what the method can change, as in `declares(writes(counter))`"),
+        FormCase("!writes(counter)", "`!writes` takes no value"),
+        FormCase("writes(place = counter)", "a value of `writes` has no name"),
+        FormCase("writes(limit)", "the argument limit holds no value that can change"),
+        FormCase("writes(missing_name)", "there is no variable or constant missing_name"),
+        FormCase("writes(counter.total)", form),
+        FormCase("writes(1 + 2)", form),
+        FormCase("writes(Int.total)", form),
+        FormCase("writes(Box.size)", "Box is no `mutable struct`, so its fields can not change"),
+        FormCase("writes(Counter.missing_field)", "Counter has no field missing_field")]
     cases = MessageCase[]
     for entry in forms
         push!(cases, make_changes_error_case([entry.declaration], [make_unknown_line()], "", 2, entry.message))
     end
-    push!(cases, make_changes_error_case(["reads_only", "writes, counter"], [make_unknown_line()], "", 3,
-                                         "the method declares the fact of `writes` in a `declares` before this one"))
+    push!(cases, make_changes_error_case(["!writes", "writes(counter)"], [make_unknown_line()], "", 3,
+                                         "the method declares the fact of `writes` before this place already"))
     return find_first_wrong_message_case(cases) == ""
 end
 
@@ -3993,24 +4018,24 @@ end
 
 # A step that the compiler knows, and that changes what the declaration does not have, is an error at this step.
 function test_checker_finds_the_step_that_changes_more_than_declared()
-    reads = ", and the method declares `reads_only`"
+    reads = ", and the method declares `!writes`"
     other = ", and the `writes` of the method does not have it"
     memory = ", and no `writes` can have it"
     return find_first_wrong_message_case(make_step_cases([
-        StepCase("reads_only", "counter.total = 1", combine_texts(["this assignment changes counter", reads])),
-        StepCase("reads_only", "push!(values, 1)", combine_texts(["`push!` changes values", reads])),
-        StepCase("reads_only", "add_zero!(values)", combine_texts(["add_zero!(Vector{Int}) can change values", reads])),
-        StepCase("reads_only", "GC.gc()", combine_texts(["`GC.gc` changes the memory of the run", reads])),
-        StepCase("reads_only", "clean()", combine_texts(["clean() can change the memory of the run", reads])),
-        StepCase("writes, counter", "values[1] = 2", combine_texts(["this assignment changes values", other])),
-        StepCase("writes, counter", "add_zero!(values)", combine_texts(["add_zero!(Vector{Int}) can change values", other])),
-        StepCase("writes, counter", "objectid(values)", combine_texts(["`objectid` changes the memory of the run", memory])),
-        StepCase("writes, counter", "clean()", combine_texts(["clean() can change the memory of the run", memory])),
-        StepCase("writes, values", "counter.count = 1", combine_texts(["this assignment changes counter", other])),
-        StepCase("writes, Counter.total", "counter.count = 1", combine_texts(["this assignment changes counter", other])),
-        StepCase("writes, Counter.total", "set_count!(counter)", combine_texts(["set_count!(Counter) can change counter", other])),
-        StepCase("writes, Counter.total", "push!(values, 1)", combine_texts(["`push!` changes values", other])),
-        StepCase("reads_only", "invoke(add_zero!, Tuple{Vector{Int}}, values)", combine_texts(["add_zero!(Vector{Int}) can change values", reads]))])) == ""
+        StepCase("!writes", "counter.total = 1", combine_texts(["this assignment changes counter", reads])),
+        StepCase("!writes", "push!(values, 1)", combine_texts(["`push!` changes values", reads])),
+        StepCase("!writes", "add_zero!(values)", combine_texts(["add_zero!(Vector{Int}) can change values", reads])),
+        StepCase("!writes", "GC.gc()", combine_texts(["`GC.gc` changes the memory of the run", reads])),
+        StepCase("!writes", "clean()", combine_texts(["clean() can change the memory of the run", reads])),
+        StepCase("writes(counter)", "values[1] = 2", combine_texts(["this assignment changes values", other])),
+        StepCase("writes(counter)", "add_zero!(values)", combine_texts(["add_zero!(Vector{Int}) can change values", other])),
+        StepCase("writes(counter)", "objectid(values)", combine_texts(["`objectid` changes the memory of the run", memory])),
+        StepCase("writes(counter)", "clean()", combine_texts(["clean() can change the memory of the run", memory])),
+        StepCase("writes(values)", "counter.count = 1", combine_texts(["this assignment changes counter", other])),
+        StepCase("writes(Counter.total)", "counter.count = 1", combine_texts(["this assignment changes counter", other])),
+        StepCase("writes(Counter.total)", "set_count!(counter)", combine_texts(["set_count!(Counter) can change counter", other])),
+        StepCase("writes(Counter.total)", "push!(values, 1)", combine_texts(["`push!` changes values", other])),
+        StepCase("!writes", "invoke(add_zero!, Tuple{Vector{Int}}, values)", combine_texts(["add_zero!(Vector{Int}) can change values", reads]))])) == ""
 end
 
 # A method that gives a `Ref` and an array to C, after a call that the compiler can not follow.
@@ -4032,52 +4057,52 @@ end
 
 # C can change what a `Ref` and an array hold. The field of the `Ref` can be declared as each other field, and the element of an array has no name.
 function test_checker_finds_what_a_call_of_c_changes()
-    reads = ", and the method declares `reads_only`"
+    reads = ", and the method declares `!writes`"
     other = ", and the `writes` of the method does not have it"
     give_time = "ccall((:time, LIBC), Int, (Ptr{Int},), time)"
     give_bytes = "ccall((:time, LIBC), Int, (Ptr{Int},), bytes)"
     return find_first_wrong_message_case(make_c_change_cases([
-        StepCase("reads_only", give_time, combine_texts(["this call of C changes time", reads])),
-        StepCase("reads_only", give_bytes, combine_texts(["this call of C changes bytes", reads])),
-        StepCase("reads_only", "time.x = 1", combine_texts(["this assignment changes time", reads])),
-        StepCase("writes, bytes", give_time, combine_texts(["this call of C changes time", other])),
-        StepCase("writes, time", give_bytes, combine_texts(["this call of C changes bytes", other])),
-        StepCase("writes, Counter.total", give_time, combine_texts(["this call of C changes time", other])),
-        StepCase("writes, time", give_time, ""), StepCase("writes, bytes", give_bytes, ""), StepCase("writes, Ref{Int}.x", "time.x = 1", ""),
-        StepCase("writes, Ref{Int}.x", give_time, "")])) == ""
+        StepCase("!writes", give_time, combine_texts(["this call of C changes time", reads])),
+        StepCase("!writes", give_bytes, combine_texts(["this call of C changes bytes", reads])),
+        StepCase("!writes", "time.x = 1", combine_texts(["this assignment changes time", reads])),
+        StepCase("writes(bytes)", give_time, combine_texts(["this call of C changes time", other])),
+        StepCase("writes(time)", give_bytes, combine_texts(["this call of C changes bytes", other])),
+        StepCase("writes(Counter.total)", give_time, combine_texts(["this call of C changes time", other])),
+        StepCase("writes(time)", give_time, ""), StepCase("writes(bytes)", give_bytes, ""), StepCase("writes(Ref{Int}.x)", "time.x = 1", ""),
+        StepCase("writes(Ref{Int}.x)", give_time, "")])) == ""
 end
 
 # What the declaration has, and each value that the method made, can change.
 function test_checker_takes_the_changes_that_are_declared()
     return find_first_wrong_message_case(make_step_cases([
-        StepCase("writes, counter", "counter.count = 1", ""), StepCase("writes, counter", "set_total!(counter)", ""), StepCase("writes, values", "push!(values, 1)", ""),
-        StepCase("writes, values", "add_zero!(values)", ""), StepCase("writes, Counter.total", "counter.total = 1", ""),
-        StepCase("writes, Counter.total", "set_total!(counter)", ""), StepCase("writes, Counter.total, values", "add_zero!(values)", ""),
-        StepCase("reads_only", "add_zero!(copy(values))", ""), StepCase("reads_only", "set_total!(Counter(1, 2))", ""),
-        StepCase("reads_only", "invoke(add_zero!, Tuple{Vector{Int}}, copy(values))", "")])) == ""
+        StepCase("writes(counter)", "counter.count = 1", ""), StepCase("writes(counter)", "set_total!(counter)", ""), StepCase("writes(values)", "push!(values, 1)", ""),
+        StepCase("writes(values)", "add_zero!(values)", ""), StepCase("writes(Counter.total)", "counter.total = 1", ""),
+        StepCase("writes(Counter.total)", "set_total!(counter)", ""), StepCase("writes(Counter.total, values)", "add_zero!(values)", ""),
+        StepCase("!writes", "add_zero!(copy(values))", ""), StepCase("!writes", "set_total!(Counter(1, 2))", ""),
+        StepCase("!writes", "invoke(add_zero!, Tuple{Vector{Int}}, copy(values))", "")])) == ""
 end
 
 # A method that declares is known to a caller that gives it values of exact types: the caller has its declared changes.
 function test_checker_gives_a_caller_the_declared_changes()
-    declared = combine_texts(["function count_all!(shapes::Vector{Shape}, counter::Counter, values::Vector{Int})\n declares(writes, Counter.total, values)\n",
+    declared = combine_texts(["function count_all!(shapes::Vector{Shape}, counter::Counter, values::Vector{Int})\n declares(writes(Counter.total, values))\n",
                               " return count_shape!(shapes[1], counter)\nend\n"])
     count_all = "count_all!(shapes, counter, values)"
     start = "count_all!(Vector{Shape}, Counter, Vector{Int}) can change "
     lines = [make_unknown_line(), count_all]
     return find_first_wrong_message_case([
-        make_changes_error_case(["reads_only"], lines, declared, 4, combine_texts([start, "shapes and counter and values, and the method declares `reads_only`"])),
-        make_changes_error_case(["writes, counter"], lines, declared, 4, combine_texts([start, "shapes and values, and the `writes` of the method does not have it"])),
-        make_changes_error_case(["writes, counter, values"], lines, declared, 4, combine_texts([start, "shapes, and the `writes` of the method does not have it"])),
-        make_changes_silent_case(["writes, Counter.total, values"], lines, declared)]) == ""
+        make_changes_error_case(["!writes"], lines, declared, 4, combine_texts([start, "shapes and counter and values, and the method declares `!writes`"])),
+        make_changes_error_case(["writes(counter)"], lines, declared, 4, combine_texts([start, "shapes and values, and the `writes` of the method does not have it"])),
+        make_changes_error_case(["writes(counter, values)"], lines, declared, 4, combine_texts([start, "shapes, and the `writes` of the method does not have it"])),
+        make_changes_silent_case(["writes(Counter.total, values)"], lines, declared)]) == ""
 end
 
 function make_count_all_text(writes::String)::String
-    return combine_texts(["function count_all!(shapes::Vector{Shape}, counter::Counter, values::Vector{Int})\n declares(writes, ", writes, ")\n",
+    return combine_texts(["function count_all!(shapes::Vector{Shape}, counter::Counter, values::Vector{Int})\n declares(writes(", writes, "))\n",
                           " return count_shape!(shapes[1], counter)\nend\n"])
 end
 
 function make_count_twice_text(writes::String)::String
-    return combine_texts(["function count_twice!(shapes::Vector{Shape}, counter::Counter)\n declares(writes, ", writes, ")\n count_shape!(shapes[1], counter)\nend\n"])
+    return combine_texts(["function count_twice!(shapes::Vector{Shape}, counter::Counter)\n declares(writes(", writes, "))\n count_shape!(shapes[1], counter)\nend\n"])
 end
 
 # The compiler does not know what the changed objects of a method that declares hold after the call. So the changes that it finds for the next call
@@ -4086,27 +4111,27 @@ function test_checker_gives_no_warning_for_changes_after_a_declared_call()
     all = "count_all!(shapes, counter, values)"
     twice = "count_twice!(shapes, counter)"
     return find_first_wrong_message_case([
-        make_changes_silent_case(["writes, Counter.total, shapes"], [all, all], make_count_all_text("Counter.total, shapes")),
-        make_changes_silent_case(["writes, shapes"], [twice, twice], make_count_twice_text("shapes"))]) == ""
+        make_changes_silent_case(["writes(Counter.total, shapes)"], [all, all], make_count_all_text("Counter.total, shapes")),
+        make_changes_silent_case(["writes(shapes)"], [twice, twice], make_count_twice_text("shapes"))]) == ""
 end
 
 # One call changes only what it declares, because what it puts into an object is not there at its start. An array of numbers and a struct of numbers hold
 # no other object, so the compiler finds no more than their change also for a second call.
 function test_checker_warns_about_declared_changes_after_a_call_that_changes_no_more()
-    needed = "the compiler finds what the method changes, so this `declares` is not needed"
+    needed = make_unneeded_fact_message("the compiler finds what the method changes", "writes")
     twice = "count_twice!(shapes, counter)"
     return find_first_wrong_message_case([
-        make_changes_warning_case(["writes, Counter.total, shapes"], ["count_all!(shapes, counter, values)"], make_count_all_text("Counter.total, shapes"), needed),
-        make_changes_warning_case(["writes, Counter.total, values"], ["count_all!(shapes, counter, values)"], make_count_all_text("Counter.total, values"), needed),
-        make_changes_warning_case(["writes, counter"], [twice, twice, "counter.total = 2"], make_count_twice_text("counter"), needed)]) == ""
+        make_changes_warning_case(["writes(Counter.total, shapes)"], ["count_all!(shapes, counter, values)"], make_count_all_text("Counter.total, shapes"), needed),
+        make_changes_warning_case(["writes(Counter.total, values)"], ["count_all!(shapes, counter, values)"], make_count_all_text("Counter.total, values"), needed),
+        make_changes_warning_case(["writes(counter)"], [twice, twice, "counter.total = 2"], make_count_twice_text("counter"), needed)]) == ""
 end
 
 function test_checker_warns_about_declared_changes_that_are_not_needed()
-    needed = "the compiler finds what the method changes, so this `declares` is not needed"
+    needed = make_unneeded_fact_message("the compiler finds what the method changes", "writes")
     return find_first_wrong_message_case([
-        make_changes_warning_case(["reads_only"], ["x = counter.total"], "", needed),
-        make_changes_warning_case(["writes, counter"], ["counter.total = 1"], "", needed),
-        make_changes_warning_case(["writes, Counter.total"], ["set_total!(counter)"], make_change_methods_text(), needed)]) == ""
+        make_changes_warning_case(["!writes"], ["x = counter.total"], "", make_unneeded_fact_message("the compiler finds what the method changes", "!writes")),
+        make_changes_warning_case(["writes(counter)"], ["counter.total = 1"], "", needed),
+        make_changes_warning_case(["writes(Counter.total)"], ["set_total!(counter)"], make_change_methods_text(), needed)]) == ""
 end
 
 function make_get_total_text(declarations::Vector{String})::String
@@ -4118,25 +4143,25 @@ function make_get_total_text(declarations::Vector{String})::String
     return combine_texts(parts)
 end
 
-# A condition keeps `reads_only`, so it calls no method about which the compiler can not say this. The message names what can keep or declare the word.
+# A condition keeps `!writes`, so it calls no method about which the compiler can not say this. The message names what can keep or declare the word.
 function test_checker_refuses_a_condition_that_calls_a_method_with_unknown_changes()
     condition = ["requires(get_total(shapes, counter) > 0)"]
     slot = "get_total(Vector{Shape}, Counter)"
     way = combine_texts([": ", slot, " has the call count_shape!(Shape, Counter), which selects its method when the program runs"])
-    can_not_say = make_requires_message("reads_only", combine_texts(["the compiler can not say what this call changes", way, make_keep_advice("count_shape!", "reads_only"),
-                                                                     ", or ", slot, " can declare `reads_only`"]))
+    can_not_say = make_requires_message("!writes", combine_texts(["the compiler can not say what this call changes", way, make_keep_advice("count_shape!", "!writes"),
+                                                                     ", or ", slot, " can declare `!writes`"]))
     return find_first_wrong_message_case([
         # The two declarations say that the method only reads. The method is still not known to end, because its call selects its method when the program runs.
-        make_changes_error_case(String[], condition, make_get_total_text(["reads_only", "no_outside_effect"]), 2,
+        make_changes_error_case(String[], condition, make_get_total_text(["!writes", "!outside_effect"]), 2,
                                 make_requires_message("ends", combine_texts(["the compiler can not say that this call ends", way, make_keep_advice("count_shape!", "ends")]))),
         make_changes_error_case(String[], condition, make_get_total_text(String[]), 2, can_not_say),
-        make_changes_error_case(String[], condition, make_get_total_text(["no_outside_effect"]), 2, can_not_say),
-        make_changes_error_case(String[], condition, make_get_total_text(["reads_only"]), 2,
-                                make_requires_message("no_outside_effect", combine_texts(["the compiler can not say whether this call has an effect outside of the program", way,
-                                                                                          make_keep_advice("count_shape!", "no_outside_effect"), ", or ", slot,
-                                                                                          " can declare `no_outside_effect`"]))),
-        make_changes_error_case(String[], condition, make_get_total_text(["writes, counter", "no_outside_effect"]), 2,
-                                make_requires_message("reads_only", combine_texts(["this call can change counter: ", slot, " declares `writes`"])))]) == ""
+        make_changes_error_case(String[], condition, make_get_total_text(["!outside_effect"]), 2, can_not_say),
+        make_changes_error_case(String[], condition, make_get_total_text(["!writes"]), 2,
+                                make_requires_message("!outside_effect", combine_texts(["the compiler can not say whether this call has an effect outside of the program", way,
+                                                                                          make_keep_advice("count_shape!", "!outside_effect"), ", or ", slot,
+                                                                                          " can declare `!outside_effect`"]))),
+        make_changes_error_case(String[], condition, make_get_total_text(["writes(counter)", "!outside_effect"]), 2,
+                                make_requires_message("!writes", combine_texts(["this call can change counter: ", slot, " declares `writes`"])))]) == ""
 end
 
 # A `requires` can call a method that writes into a new page beside a text of an argument. No write changes the text.
@@ -4151,7 +4176,7 @@ function test_checker_takes_a_condition_that_changes_only_a_page_that_it_made()
     return find_first_wrong_message_case([
         make_silent_case(make_pages_text("clear!(Page(title), title)"), "f(Page, String)"),
         make_message_error_case(make_pages_text("clear!(page, title)"), "f(Page, String)", 2,
-                                make_requires_message("reads_only", combine_texts(["this call can change page: clear!(Page, String) calls clear_first!(Vector{Any}), ",
+                                make_requires_message("!writes", combine_texts(["this call can change page: clear!(Page, String) calls clear_first!(Vector{Any}), ",
                                                                                    "where an assignment changes a value"])))]) == ""
 end
 
@@ -4163,9 +4188,9 @@ function test_checker_refuses_a_condition_with_a_call_of_an_open_value()
     unknown = combine_texts(["the compiler can not say what this call changes: ", make_selects_text()])
     return find_first_wrong_message_case([
         make_changes_error_case(String[], ["requires(describe(shapes[1]) > 0)"], "", 2,
-                                make_requires_message("reads_only", combine_texts([unknown, make_keep_advice("describe", "reads_only")]))),
+                                make_requires_message("!writes", combine_texts([unknown, make_keep_advice("describe", "!writes")]))),
         make_message_error_case(ordered, "f(Shape, Shape)", 2,
-                                make_requires_message("reads_only", combine_texts([unknown, "; test each value of an open type with `isa` first, or write its type behind it"]))),
+                                make_requires_message("!writes", combine_texts([unknown, "; test each value of an open type with `isa` first, or write its type behind it"]))),
         make_silent_case(combine_texts([make_shapes_text(), "function f(shape::Shape)\n requires(shape isa Box && describe(shape) > 0)\n return 1\nend"]), "f(Shape)")]) == ""
 end
 
@@ -4181,19 +4206,19 @@ function make_count_nodes_case(declaration::String, line::Int, message::String):
 end
 
 function make_ends_message()::String
-    return "`ends` takes a measure or a depth, as in `declares(ends, measure = count)` and `declares(ends, depth = 50)`"
+    return "`ends` takes a measure or a depth, as in `declares(ends(measure = count))` and `declares(ends(depth = 50))`"
 end
 
 # The word takes one value. A measure gives an `Int`. A method declares the fact one time.
 function test_checker_finds_the_errors_of_the_word_ends()
     takes = make_ends_message()
-    cases = [make_silent_case(make_count_nodes_text("ends, measure = depth"), "count_nodes(Int)")]
-    for declaration in ["ends", "ends, limit = depth", "ends, depth", "ends, measure = depth, limit = depth"]
+    cases = [make_silent_case(make_count_nodes_text("ends(measure = depth)"), "count_nodes(Int)")]
+    for declaration in ["ends", "ends(limit = depth)", "ends(depth)", "ends(measure = depth, limit = depth)"]
         push!(cases, make_count_nodes_case(declaration, 2, takes))
     end
-    push!(cases, make_count_nodes_case("ends, measure = depth > 0", 2, "the measure needs Int, the value gives Bool"))
-    push!(cases, make_count_nodes_case("ends, measure = depth)\n declares(ends, measure = depth + 1", 3,
-                                       "the method declares the fact of `ends` in a `declares` before this one"))
+    push!(cases, make_count_nodes_case("ends(measure = depth > 0)", 2, "the measure needs Int, the value gives Bool"))
+    push!(cases, make_count_nodes_case("ends(measure = depth))\n declares(ends(measure = depth + 1)", 3,
+                                       "the method declares the fact of `ends` before this place already"))
     return find_first_wrong_message_case(cases) == ""
 end
 
@@ -4212,21 +4237,21 @@ end
 function test_checker_finds_the_errors_of_the_measure_of_a_method()
     count_down = "function count_down(count::Int)\n while count > 0\n  count = count - 1\n end\n return count\nend\n"
     return find_first_wrong_message_case([
-        make_message_error_case(combine_texts([count_down, make_count_nodes_text("ends, measure = count_down(depth)")]), "count_nodes(Int)", 2,
+        make_message_error_case(combine_texts([count_down, make_count_nodes_text("ends(measure = count_down(depth))")]), "count_nodes(Int)", 2,
                                 make_measure_message("ends", "the compiler can not say that this call ends: in count_down(Int), a `while` has no known last pass")),
-        make_silent_case(make_walk_values_text("ends, measure = length(values)"), "walk(Vector{Int})"),
-        make_message_error_case(make_walk_values_text("ends, measure = pop!(values)"), "walk(Vector{Int})", 2,
-                                make_measure_message("reads_only", "`pop!` changes values")),
-        make_count_nodes_case("ends, measure = count_nodes(depth)", 2,
+        make_silent_case(make_walk_values_text("ends(measure = length(values))"), "walk(Vector{Int})"),
+        make_message_error_case(make_walk_values_text("ends(measure = pop!(values))"), "walk(Vector{Int})", 2,
+                                make_measure_message("!writes", "`pop!` changes values")),
+        make_count_nodes_case("ends(measure = count_nodes(depth))", 2,
                               "a measure can not call count_nodes(Int), which is in the cycle of calls of the method")]) == ""
 end
 
 # The compiler finds that a method in no cycle of calls ends, or it can not say for a cause that a measure does not change.
 function test_checker_warns_about_a_measure_of_a_method_in_no_cycle_of_calls()
-    needed = "the method is in no cycle of calls, so this `declares` is not needed"
+    needed = make_unneeded_fact_message("the method is in no cycle of calls", "ends")
     return find_first_wrong_message_case([
-        make_message_warning_case("function f(a::Int)\n declares(ends, measure = a)\n return a\nend", "f(Int)", 2, needed),
-        make_message_warning_case("function f(a::Int)\n declares(ends, measure = a)\n while a > 0\n  a = a - 1\n end\n return a\nend", "f(Int)",
+        make_message_warning_case("function f(a::Int)\n declares(ends(measure = a))\n return a\nend", "f(Int)", 2, needed),
+        make_message_warning_case("function f(a::Int)\n declares(ends(measure = a))\n while a > 0\n  a = a - 1\n end\n return a\nend", "f(Int)",
                                   2, needed)]) == ""
 end
 
@@ -4240,7 +4265,7 @@ function make_ring_text(first_measure::String, second_measure::String)::String
 end
 
 function make_measure_line()::String
-    return " declares(ends, measure = a)\n"
+    return " declares(ends(measure = a))\n"
 end
 
 # The measures count when the methods that declare one cut each cycle of calls.
@@ -4282,13 +4307,13 @@ end
 
 # A method with a depth, and the same method with the depth as a constant.
 function list_depth_texts(depth::String)::Vector{String}
-    return [make_count_nodes_text(combine_texts(["ends, depth = ", depth])),
-            combine_texts([make_count_nodes_text("ends, depth = MOST"), "const MOST = ", depth, "\n"])]
+    return [make_count_nodes_text(combine_texts(["ends(depth = ", depth, ")"])),
+            combine_texts([make_count_nodes_text("ends(depth = MOST)"), "const MOST = ", depth, "\n"])]
 end
 
 # The depth is a number from 1 to 1,000,000, which can have the name of a constant. No argument gives it, also not one with the name of the word.
 function test_checker_takes_a_number_as_the_depth_of_the_calls()
-    cases = [make_count_nodes_case("ends, depth = depth", 2, make_depth_message()), make_count_nodes_case("ends, depth = 2 + 3", 2, make_depth_message())]
+    cases = [make_count_nodes_case("ends(depth = depth)", 2, make_depth_message()), make_count_nodes_case("ends(depth = 2 + 3)", 2, make_depth_message())]
     for depth in ["1", "50", "1000000"]
         for text in list_depth_texts(depth)
             push!(cases, make_silent_case(text, "count_nodes(Int)"))
@@ -4305,19 +4330,19 @@ end
 # The depth is an `Int`. A method has a measure or a depth, and it declares the fact one time. A method in no cycle of calls needs no depth.
 function test_checker_finds_the_errors_of_the_depth_of_a_method()
     return find_first_wrong_message_case([
-        make_count_nodes_case("ends, depth = true", 2, "the depth needs Int, the value gives Bool"),
-        make_message_error_case(combine_texts([make_count_nodes_text("ends, depth = MOST"), "const MOST = 1.5\n"]), "count_nodes(Int)", 2,
+        make_count_nodes_case("ends(depth = true)", 2, "the depth needs Int, the value gives Bool"),
+        make_message_error_case(combine_texts([make_count_nodes_text("ends(depth = MOST)"), "const MOST = 1.5\n"]), "count_nodes(Int)", 2,
                                 "the depth needs Int, the value gives Float64"),
-        make_count_nodes_case("ends, depth = 50, measure = depth", 2, make_ends_message()),
-        make_count_nodes_case("ends, depth = 50)\n declares(ends, measure = depth", 3, "the method declares the fact of `ends` in a `declares` before this one"),
-        make_message_warning_case("function f(a::Int)\n declares(ends, depth = 5)\n return a\nend", "f(Int)", 2,
-                                  "the method is in no cycle of calls, so this `declares` is not needed")]) == ""
+        make_count_nodes_case("ends(depth = 50, measure = depth)", 2, make_ends_message()),
+        make_count_nodes_case("ends(depth = 50))\n declares(ends(measure = depth)", 3, "the method declares the fact of `ends` before this place already"),
+        make_message_warning_case("function f(a::Int)\n declares(ends(depth = 5))\n return a\nend", "f(Int)", 2,
+                                  make_unneeded_fact_message("the method is in no cycle of calls", "ends"))]) == ""
 end
 
 # The depths count as the measures: a method with one of the two cuts a cycle of calls, and a condition can call the methods of the cycle. The depth is a
 # promise, so a method that keeps `ends` can not rest on it.
 function test_checker_counts_the_depths_that_cut_each_cycle_of_calls()
-    depth = " declares(ends, depth = 9)\n"
+    depth = " declares(ends(depth = 9))\n"
     cut = make_ring_text(depth, "")
     mixed = make_ring_text(depth, make_measure_line())
     open_ring = make_ring_text("", depth)
@@ -4347,42 +4372,42 @@ function make_search_error_case(others::String, declaration::String, message::St
 end
 
 function test_checker_finds_the_errors_of_the_declares_of_a_while()
-    takes = "a `while` declares only `ends` with a measure, as in `declares(ends, measure = count)`"
-    cases = [make_silent_case(make_search_text("ends, measure = high - low"), "search(Vector{Int}, Int)")]
-    declarations = ["ends", "ends, high - low", "ends, limit = high", "ends, depth = 5", "ends, measure = low, limit = high", "no_outside_effect",
-                    "writes, values", "bound, measure = low"]
+    takes = "a `while` declares only `ends` with a measure, as in `declares(ends(measure = count))`"
+    cases = [make_silent_case(make_search_text("ends(measure = high - low)"), "search(Vector{Int}, Int)")]
+    declarations = ["ends", "ends(high - low)", "ends(limit = high)", "ends(depth = 5)", "ends(measure = low, limit = high)", "!outside_effect",
+                    "writes(values)", "bound(measure = low)"]
     for declaration in declarations
         push!(cases, make_search_error_case("", declaration, takes))
     end
-    push!(cases, make_search_error_case("", "ends, measure = low < high", "the measure needs Int, the value gives Bool"))
+    push!(cases, make_search_error_case("", "ends(measure = low < high)", "the measure needs Int, the value gives Bool"))
     return find_first_wrong_message_case(cases) == ""
 end
 
 # The measure keeps the set `condition`, and an error names the variables.
 function test_checker_finds_the_errors_of_the_measure_of_a_while()
     pause_text = "function pause(count::Int)\n while count > 0\n  count = count - 1\n end\n return count\nend\n"
-    take_text = "function take(count::Int)\n items = [count]\n while length(items) > 0\n  declares(ends, measure = pop!(items))\n end\n return 0\nend"
+    take_text = "function take(count::Int)\n items = [count]\n while length(items) > 0\n  declares(ends(measure = pop!(items)))\n end\n return 0\nend"
     return find_first_wrong_message_case([
-        make_search_error_case("", "ends, measure = pop!(values)", make_measure_message("reads_only", "`pop!` changes values")),
-        make_search_error_case(pause_text, "ends, measure = pause(high)", make_measure_message("ends", "the compiler can not say that this call ends: in pause(Int), a `while` has no known last pass")),
-        make_message_error_case(take_text, "take(Int)", 4, make_measure_message("reads_only", "`pop!` changes items"))]) == ""
+        make_search_error_case("", "ends(measure = pop!(values))", make_measure_message("!writes", "`pop!` changes values")),
+        make_search_error_case(pause_text, "ends(measure = pause(high))", make_measure_message("ends", "the compiler can not say that this call ends: in pause(Int), a `while` has no known last pass")),
+        make_message_error_case(take_text, "take(Int)", 4, make_measure_message("!writes", "`pop!` changes items"))]) == ""
 end
 
 # A condition can call a method with such a loop. A `declares` of the method stays apart from that of its loop.
 function test_checker_keeps_the_declares_of_a_method_apart_from_that_of_its_while()
     use_text = "function use(values::Vector{Int})\n requires(search(values, 1) > 0)\n return 1\nend"
-    both = combine_texts(["function walk(count::Int)::Int\n declares(ends, measure = count)\n while count > 5\n  declares(ends, measure = count)\n",
+    both = combine_texts(["function walk(count::Int)::Int\n declares(ends(measure = count))\n while count > 5\n  declares(ends(measure = count))\n",
                           "  count = count - 1\n end\n if count == 0\n  return 0\n end\n return walk(count - 1)\nend"])
-    return find_wrong_check_errors(combine_texts([make_search_text("ends, measure = high - low"), use_text]), SlotError[]) == "" &&
+    return find_wrong_check_errors(combine_texts([make_search_text("ends(measure = high - low)"), use_text]), SlotError[]) == "" &&
         find_first_wrong_message_case([make_silent_case(both, "walk(Int)")]) == ""
 end
 
 # Two closures of which the second one is made by the first one, each with a loop that has the measure.
 function make_take_text(measure::String)::String
     return combine_texts(["function take(values::Vector{Int})\n count = 1\n empty = (items::Vector{Int}) -> begin\n  while length(items) > 0\n",
-                          "   declares(ends, measure = ", measure, ")\n   count = count + pop!(items)\n  end\n  return () -> begin\n   while count > 0\n",
-                          "    declares(ends, measure = ", replace_text(measure, "items", "values"),
-                          ")\n    count = count - 1\n   end\n  end\n end\n empty(values)\n return count\nend\n",
+                          "   declares(ends(measure = ", measure, "))\n   count = count + pop!(items)\n  end\n  return () -> begin\n   while count > 0\n",
+                          "    declares(ends(measure = ", replace_text(measure, "items", "values"),
+                          "))\n    count = count - 1\n   end\n  end\n end\n empty(values)\n return count\nend\n",
                           "function pause(count::Int)\n while count > 0\n  count = count - 1\n end\n return count\nend"])
 end
 
@@ -4399,7 +4424,7 @@ function test_checker_checks_the_measures_of_the_loops_in_closures()
     for measure in ["count", "length(items)", "length(items) + count"]
         push!(cases, make_silent_case(make_take_text(measure), "take(Vector{Int})"))
     end
-    push!(cases, make_take_error_case("pop!(items)", make_measure_message("reads_only", "`pop!` changes items"), make_measure_message("reads_only", "`pop!` changes values")))
+    push!(cases, make_take_error_case("pop!(items)", make_measure_message("!writes", "`pop!` changes items"), make_measure_message("!writes", "`pop!` changes values")))
     push!(cases, make_take_error_case("pause(count)", pause_message, pause_message))
     push!(cases, make_take_error_case("count > 0", bool_message, bool_message))
     return find_first_wrong_message_case(cases) == ""
@@ -4415,9 +4440,9 @@ struct ConditionCase
     message::String
 end
 
-# A condition that breaks `reads_only`.
+# A condition that breaks `!writes`.
 function make_condition_case(methods::String, arguments::String, condition::String, problem::String)::ConditionCase
-    return ConditionCase(methods, arguments, condition, make_requires_message("reads_only", problem))
+    return ConditionCase(methods, arguments, condition, make_requires_message("!writes", problem))
 end
 
 # A call in a condition of a method in a slot that changes something. `step` is what the method does.
@@ -4500,7 +4525,7 @@ function test_checker_refuses_a_write_or_an_effect_in_a_condition()
     return find_first_wrong_condition([
         make_condition_case("", values, "requires(pop!(values) > 0)", "`pop!` changes values"),
         ConditionCase(libc, values, "requires(ccall((:abs, LIBC), Int32, (Int32,), Int32(1)) > Int32(0))",
-                      make_requires_message("no_outside_effect", "`ccall((:abs, LIBC))` has an effect outside of the program")),
+                      make_requires_message("!outside_effect", "`ccall((:abs, LIBC))` has an effect outside of the program")),
         make_condition_case("", values, "requires(objectid(values) != UInt64(0))", "`objectid` changes the memory of the run"),
         make_condition_case(make_add_zero_text(), values, "requires(add_zero!(values))",
                             make_change_problem("values", "add_zero!(Vector{Int})", "`push!` changes a value")),
@@ -4516,7 +4541,7 @@ function test_checker_refuses_a_write_or_an_effect_in_a_condition()
                             make_change_problem(memory, "unpin(Vector{Int})", "`free_address!` changes the memory of the run")),
         ConditionCase(combine_texts([libc, "function has_text(text::String)\n return ccall((:strlen, LIBC), Int, (Ptr{UInt8},), text) > 0\nend\n"]), "text::String",
                       "requires(has_text(text))",
-                      make_requires_message("no_outside_effect", "this call can have an effect outside of the program: in has_text(String), `ccall((:strlen, LIBC))` has an effect outside of the program")),
+                      make_requires_message("!outside_effect", "this call can have an effect outside of the program: in has_text(String), `ccall((:strlen, LIBC))` has an effect outside of the program")),
         make_condition_case("function stamp(values::Vector{Int})\n return objectid(values) != UInt64(0)\nend\n", values, "requires(stamp(values))",
                             make_change_problem(memory, "stamp(Vector{Int})", "`objectid` changes the memory of the run")),
         # A method that changes an argument and the memory of the run, and one that also has an effect outside: the writes come first.
@@ -4531,9 +4556,9 @@ function test_checker_finds_a_sure_write_before_an_unknown_call_in_a_condition()
     values = make_values_argument()
     read_any = "function read_any(values::Vector{Int})\n run = Any[]\n return run[1](values)::Bool\nend\n"
     calls = ": read_any(Vector{Int}) calls a value, whose code the run finds; read_any(Vector{Int}) can declare `"
-    sure = make_requires_message("reads_only", "`pop!` changes values")
-    effect = make_requires_message("no_outside_effect", combine_texts(["the compiler can not say whether this call has an effect outside of the program", calls, "no_outside_effect`"]))
-    unknown = make_requires_message("reads_only", combine_texts(["the compiler can not say what this call changes", calls, "reads_only`"]))
+    sure = make_requires_message("!writes", "`pop!` changes values")
+    effect = make_requires_message("!outside_effect", combine_texts(["the compiler can not say whether this call has an effect outside of the program", calls, "!outside_effect`"]))
+    unknown = make_requires_message("!writes", combine_texts(["the compiler can not say what this call changes", calls, "!writes`"]))
     return find_first_wrong_condition([
         ConditionCase(read_any, values, "requires(pop!(values) > 0 && read_any(values))", combine_texts([sure, "; ", effect])),
         ConditionCase(read_any, values, "requires(read_any(values) && pop!(values) > 0)", unknown)]) == ""
@@ -4574,7 +4599,7 @@ function test_checker_takes_a_condition_that_changes_only_its_own_values()
         ConditionCase(replace_text(make_walk_cycle_text(), " push!(values, count)\n", " count = count + 0\n"), values, "requires(walk!(values, 3))",
                       make_requires_message("ends", "the compiler can not say that this call ends: walk!(Vector{Int}, Int) calls step!(Vector{Int}, Int), which is in the same cycle of calls")),
         ConditionCase(replace_text(replace_text(make_walk_cycle_text(), " push!(values, count)\n", " count = count + 0\n"),
-                                   "::Bool\n if count == 0", "::Bool\n declares(ends, measure = count)\n if count == 0"), values, "requires(walk!(values, 3))", ""),
+                                   "::Bool\n if count == 0", "::Bool\n declares(ends(measure = count))\n if count == 0"), values, "requires(walk!(values, 3))", ""),
         ConditionCase(make_touch_last_text(), values, combine_texts(["requires(touch_last!(", make_argument_list("Int[]", "values", 1), "))"]), "")]) == ""
 end
 
@@ -4587,7 +4612,7 @@ function test_checker_finds_the_errors_of_conditions_that_only_read()
     add_zero = make_add_zero_text()
     return find_first_wrong_case([
         make_error_case(combine_texts([add_zero, "function f(values::Vector{Int})\n provides(result -> add_zero!(result))\n return copy(values)\nend"]), "f(Vector{Int})", 2,
-                        combine_texts(["a `provides` keeps `reads_only` of `condition`, and ", make_change_problem("result", "add_zero!(Vector{Int})", "`push!` changes a value")])),
+                        combine_texts(["a `provides` keeps `!writes` of `condition`, and ", make_change_problem("result", "add_zero!(Vector{Int})", "`push!` changes a value")])),
         # A condition with an error of its own gets no error of this rule, and a method with an error blocks the method whose condition calls it.
         make_error_case("function f(values::Vector{Int})\n requires(pop!(values))\n return 1\nend", "f(Vector{Int})", 2, "`requires` needs Bool, pop! gives Int"),
         CheckCase(combine_texts(["function broken!(values::Vector{Int})\n push!(values, \"a\")\n return true\nend\n",
@@ -4600,7 +4625,7 @@ end
 # it. The types of the two bodies wait for each other only when no one of the two methods has a written result type.
 function test_checker_finds_the_errors_of_a_condition_that_reaches_its_method()
     through_condition = make_through_condition_text()
-    message = make_requires_message("reads_only", make_change_problem("values", "a(Vector{Int})", "`push!` changes a value"))
+    message = make_requires_message("!writes", make_change_problem("values", "a(Vector{Int})", "`push!` changes a value"))
     return find_first_wrong_case([
         make_error_case(through_condition, "b(Vector{Int})", 2, message),
         make_error_case(replace_text(through_condition, "function b(values::Vector{Int})\n", "function b(values::Vector{Int})::Int\n"), "b(Vector{Int})", 2, message),
@@ -5009,12 +5034,12 @@ end
 
 function test_checker_refuses_a_condition_of_a_struct_that_changes_something()
     return find_first_wrong_case([
-        make_refused_condition("clear!(list.items)", make_maintains_message("reads_only", make_change_problem("list", "clear!(Vector{Int})", "`pop!` changes a value"))),
-        make_refused_condition("pop!(list.items) > 0", make_maintains_message("reads_only", "`pop!` changes list")),
-        make_refused_condition("objectid(list) > UInt64(0)", make_maintains_message("reads_only", "`objectid` changes the memory of the run")),
+        make_refused_condition("clear!(list.items)", make_maintains_message("!writes", make_change_problem("list", "clear!(Vector{Int})", "`pop!` changes a value"))),
+        make_refused_condition("pop!(list.items) > 0", make_maintains_message("!writes", "`pop!` changes list")),
+        make_refused_condition("objectid(list) > UInt64(0)", make_maintains_message("!writes", "`objectid` changes the memory of the run")),
         make_refused_condition("find_size(list.count) > 0",
-                               make_maintains_message("reads_only", combine_texts(["the compiler can not say what this call changes: find_size(Int) has the call compute_size(Shape), ",
-                               "which selects its method when the program runs", make_keep_advice("compute_size", "reads_only"), ", or find_size(Int) can declare `reads_only`"])))]) == ""
+                               make_maintains_message("!writes", combine_texts(["the compiler can not say what this call changes: find_size(Int) has the call compute_size(Shape), ",
+                               "which selects its method when the program runs", make_keep_advice("compute_size", "!writes"), ", or find_size(Int) can declare `!writes`"])))]) == ""
 end
 
 function test_checker_refuses_a_condition_of_a_struct_that_can_run_without_end_or_give_another_result()

@@ -90,7 +90,7 @@ end
 end
 
 # The declaration keeps `references`. In the tests, a search starts after each 100 values, so the references become empty while `sum_values` runs.
-@testset "a search makes a weak reference empty in a method that declares `reads_only`" begin
+@testset "a search makes a weak reference empty in a method that declares `!writes`" begin
     text = TEXT_FUNCTIONS * """
         mutable struct Knot
             number::Int
@@ -108,7 +108,7 @@ end
             return count
         end
         @noinline function sum_values(references::Vector{WeakRef})
-            declares(reads_only)
+            declares(!writes)
             sum = 0
             for index in 1:1000
                 sum = sum + Knot(index).number
@@ -128,7 +128,7 @@ end
         end
         # A declared argument also reaches the values behind its weak references, so this method can change `kept`.
         function change!(references::Vector{WeakRef}, kept::Knot)
-            declares(writes, references, WeakRef.value)
+            declares(writes(references, WeakRef.value))
             knot = references[1].value
             if knot isa Knot
                 knot.number = 5
@@ -1664,11 +1664,11 @@ end
         end
         # Each call selects its method when the program runs, so the compiler can not say, and the declaration counts.
         function clear_purely(place::Place)
-            declares(no_outside_effect)
+            declares(!outside_effect)
             return clear(place)
         end
         function clear_quietly(place::Place)
-            declares(reads_only)
+            declares(!writes)
             return clear(place)
         end
         function make_place(text::String)::Place
@@ -1688,8 +1688,8 @@ end
         end
         """
     calls = [name => argument for name in ("run_purely", "run_quietly", "run_freely") for argument in ("", "full")]
-    ends = [(Giulia.passed, "7"), (Giulia.stopped, "`clear_purely(Place)` declares `no_outside_effect`, and its run called the function `unsafe_store!`"),
-            (Giulia.passed, "7"), (Giulia.stopped, "`clear_quietly(Place)` declares `reads_only`, and its run changed the memory of the run with `unsafe_store!`"),
+    ends = [(Giulia.passed, "7"), (Giulia.stopped, "`clear_purely(Place)` declares `!outside_effect`, and its run called the function `unsafe_store!`"),
+            (Giulia.passed, "7"), (Giulia.stopped, "`clear_quietly(Place)` declares `!writes`, and its run changed the memory of the run with `unsafe_store!`"),
             (Giulia.passed, "14"), (Giulia.passed, "7")]
     for copy_limit in (100, 0)
         @test [(result.outcome, result.text) for result in run_calls(compile_program(text; copy_limit), calls)] == ends
@@ -1731,7 +1731,7 @@ end
         end
         # A read is no effect outside of the program.
         function read_purely(place::Place)
-            declares(no_outside_effect)
+            declares(!outside_effect)
             return read_number(place) + read_size(place)
         end
         function make_place(text::String)::Place
@@ -1816,7 +1816,7 @@ end
         end
         # The compiler does not know the method that runs, so the declaration counts.
         function act_only!(action::Action, memory::Memory)
-            declares(makes_nothing)
+            declares(!makes)
             return act!(action, memory)
         end
         function find_action(text::String)::Action
@@ -1833,7 +1833,7 @@ end
         end
         """
     calls = ["run_action" => action for action in ("load", "store", "text")]
-    ends = [(Giulia.passed, "0"), (Giulia.passed, "5"), (Giulia.stopped, "`act_only!(Action, Memory)` declares `makes_nothing`, and its run made a value")]
+    ends = [(Giulia.passed, "0"), (Giulia.passed, "5"), (Giulia.stopped, "`act_only!(Action, Memory)` declares `!makes`, and its run made a value")]
     for copy_limit in (100, 0)
         @test [(result.outcome, result.text) for result in run_calls(compile_program(text; copy_limit), calls)] == ends
         # Stock Julia has no check, so only the calls that keep the declaration are the same there.
@@ -1841,7 +1841,7 @@ end
     end
 end
 
-@testset "a run at level 2 ends when a method that declares `no_outside_effect` reaches a C function" begin
+@testset "a run at level 2 ends when a method that declares `!outside_effect` reaches a C function" begin
     text = TEXT_FUNCTIONS * """
         const LIBC = "libc.so.6"
         const LIBC_abs_is_pure = true
@@ -1860,7 +1860,7 @@ end
         end
         # The call selects its method when the program runs, so the compiler can not say, and the declaration counts.
         function sum_sources(sources::Vector{Source})
-            declares(no_outside_effect)
+            declares(!outside_effect)
             sum = 0
             for source in sources
                 sum = sum + read_source(source)
@@ -1875,11 +1875,11 @@ end
             return sum
         end
         function sum_twice(sources::Vector{Source})
-            declares(no_outside_effect)
+            declares(!outside_effect)
             return sum_freely(sources) + sum_sources(sources)
         end
         function get_size(number::Int)
-            declares(no_outside_effect)
+            declares(!outside_effect)
             return Int(ccall((:abs, LIBC), Int32, (Int32,), Int32(number)))
         end
         function make_sources(count::Int, scale::Int)
@@ -1908,7 +1908,7 @@ end
         end
         """
     calls = ["run_sum" => "", "run_sum" => "ab", "run_free" => "ab", "run_twice" => "", "run_twice" => "ab", "run_after" => "ab"]
-    broken(method) = (Giulia.stopped, "`$method(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`")
+    broken(method) = (Giulia.stopped, "`$method(Vector{Source})` declares `!outside_effect`, and its run called the function `getppid`")
     # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
     for copy_limit in (100, 0)
         program = compile_program(text; copy_limit)
@@ -1919,7 +1919,7 @@ end
         @test find_differences(program, text, calls) == []
     end
     # The levels 1 and 0 have no check, and their code is that of a program without the declaration.
-    plain = replace(text, "    declares(no_outside_effect)\n" => "")
+    plain = replace(text, "    declares(!outside_effect)\n" => "")
     slots = ["sum_sources(Vector{Source})", "sum_twice(Vector{Source})", "ccall((:getppid, LIBC))", "ccall((:abs, LIBC))"]
     get_codes(text, safety_level) = (questions = ask_about(text; safety_level); [get_answer(questions, Compiler.ASK_CODE, slot) for slot in slots])
     for safety_level in (1, 0)
@@ -1995,7 +1995,7 @@ end
             return read_source(source)
         end
         function read_inside(source::Source)
-            declares(no_outside_effect)
+            declares(!outside_effect)
             return read_source(source)
         end
         # The declaration of the caller is the stronger one, so it stays active in `read_inside`.
@@ -2036,7 +2036,7 @@ end
     calls = [name => kind for name in ("run_same", "run_inside", "run_nested", "run_after") for kind in kinds]
     passed(numbers...) = [(Giulia.passed, string(number)) for number in numbers]
     broken(method, functions...) = [(Giulia.stopped, "`$method(Source)` declares `same_result`, and its run called the function `$name`") for name in functions]
-    of_effect = (Giulia.stopped, "`read_inside(Source)` declares `no_outside_effect`, and its run called the function `getppid`")
+    of_effect = (Giulia.stopped, "`read_inside(Source)` declares `!outside_effect`, and its run called the function `getppid`")
     # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
     for copy_limit in (100, 0)
         program = compile_program(text; copy_limit)
@@ -2052,7 +2052,7 @@ end
     end
 end
 
-@testset "a run at level 2 ends when a method that declares `makes_nothing` made a value and comes back" begin
+@testset "a run at level 2 ends when a method that declares `!makes` made a value and comes back" begin
     text = TEXT_FUNCTIONS * """
         abstract type Action end
         struct Read <: Action
@@ -2155,18 +2155,18 @@ end
         end
         # The call of `act!` selects its method when the program runs, so the compiler can not say, and the declaration counts.
         function act_only!(action::Action, state::State)
-            declares(makes_nothing)
+            declares(!makes)
             return act!(action, state)
         end
         function act_with_condition!(action::Action, state::State)
             requires(state.numbers[1] == 1)
             provides(result -> result < 100)
-            declares(reads_only)
-            declares(makes_nothing)
+            declares(!writes)
+            declares(!makes)
             return act!(action, state)
         end
         function act_two!(action::Action, state::State)
-            declares(makes_nothing)
+            declares(!makes)
             if state.numbers[1] == 1
                 return act!(action, state)
             end
@@ -2179,7 +2179,7 @@ end
             return "an action"
         end
         function has_number(action::Action, state::State)
-            declares(makes_nothing)
+            declares(!makes)
             return describe_action(action, state) isa Int
         end
         function find_action(text::String)::Action
@@ -2240,7 +2240,7 @@ end
     call_all(name) = [name => kind for kind in kinds]
     outcomes(program, name) = [(result.outcome, result.text) for result in run_calls(program, call_all(name))]
     passed(text) = (Giulia.passed, text)
-    broken(method) = (Giulia.stopped, "`$method(Action, State)` declares `makes_nothing`, and its run made a value")
+    broken(method) = (Giulia.stopped, "`$method(Action, State)` declares `!makes`, and its run made a value")
     refused = (Giulia.stopped, "Refused([1, 2])")
     make_value = [false, false, false, true, true, true, true, true, false, true, true]
     find_expected(method, values) = [is_made ? broken(method) : passed(value) for (is_made, value) in zip(make_value, values)]
@@ -2254,7 +2254,7 @@ end
                 @test outcomes(program, "run_only") == [find_expected("act_only!", values); refused]
                 @test outcomes(program, "run_two") == [find_expected("act_two!", values); refused]
                 @test outcomes(program, "run_caught")[end] == passed("2")
-                # The declaration `reads_only` ends the run first, but not before the values are counted.
+                # The declaration `!writes` ends the run first, but not before the values are counted.
                 @test [first(outcome) for outcome in outcomes(program, "run_condition")] ==
                       [index in (1,) ? Giulia.passed : Giulia.stopped for index in 1:12]
             end
@@ -2263,7 +2263,7 @@ end
         @test outcomes(program, "run_mixed")[1:2] == [broken("has_number"), passed("no number")]
     end
     # The levels 1 and 0 have no check, and their code is that of a program without the declarations.
-    plain = replace(text, r"    declares\([a-z_]*\)\n" => "")
+    plain = replace(text, r"    declares\([!a-z_]*\)\n" => "")
     slots = ["act_only!(Action, State)", "act_two!(Action, State)", "act!(MakeArray, State)"]
     get_codes(text, safety_level) = (questions = ask_about(text; safety_level); [get_answer(questions, Compiler.ASK_CODE, slot) for slot in slots])
     for safety_level in (1, 0)
@@ -2284,12 +2284,12 @@ end
             numbers::Vector{Int}
         end
         function copy_numbers(numbers::Vector{Int})::Vector{Int}
-            declares(makes, bytes = 8 * length(numbers) + $(48 + change))
+            declares(makes(bytes = 8 * length(numbers) + $(48 + change)))
             return copy(numbers)
         end
         # The array gets room for 8, 16 and 32 elements. The run computes the bytes before the body changes the length.
         function add_numbers!(numbers::Vector{Int}, count::Int)::Int
-            declares(makes, bytes = $(80 + 144 + 272) * length(numbers) + $change)
+            declares(makes(bytes = $(80 + 144 + 272) * length(numbers) + $change))
             for number in 1:count
                 push!(numbers, number)
             end
@@ -2297,7 +2297,7 @@ end
         end
         # The array gets room for 14 elements one time. After this, it uses the places of the elements that it dropped.
         function turn_numbers!(numbers::Vector{Int}, count::Int)::Int
-            declares(makes, bytes = $(16 + 14 * 8 + change))
+            declares(makes(bytes = $(16 + 14 * 8 + change)))
             for number in 1:count
                 push!(numbers, popfirst!(numbers))
             end
@@ -2305,7 +2305,7 @@ end
         end
         # The variable that a closure shares has a box, which the run makes before the first statement.
         function share_total(number::Int)::Int
-            declares(makes, bytes = $(16 + change))
+            declares(makes(bytes = $(16 + change)))
             total = 0
             add = () -> (total = total + number)
             add()
@@ -2315,16 +2315,16 @@ end
         # A condition is a part of the run of its method.
         function read_first(numbers::Vector{Int})::Int
             requires(length(copy(numbers)) > 0)
-            declares(makes, bytes = 8 * length(numbers) + $(48 + change))
+            declares(makes(bytes = 8 * length(numbers) + $(48 + change)))
             return numbers[1]
         end
         function copy_twice(numbers::Vector{Int})::Int
-            declares(makes, bytes = 16 * length(numbers) + $(96 + change))
+            declares(makes(bytes = 16 * length(numbers) + $(96 + change)))
             return length(copy(numbers)) + length(copy(numbers))
         end
         # An exception leaves the method, so the declaration says nothing about what the method made.
         function refuse(numbers::Vector{Int})::Int
-            declares(makes, bytes = 1)
+            declares(makes(bytes = 1))
             throw(Refused(copy(numbers)))
         end
         function make_numbers(count::Int)::Vector{Int}
@@ -2390,7 +2390,7 @@ end
     end
     # The levels 1 and 0 have no check, and their code is that of a program without the declarations.
     text = write_text(-1)
-    plain = replace(text, r"    declares\(makes, [^\n]*\n" => "")
+    plain = replace(text, r"    declares\(makes\([^\n]*\n" => "")
     slots = ["copy_numbers(Vector{Int})", "add_numbers!(Vector{Int}, Int)", "share_total(Int)"]
     get_codes(text, safety_level) = (questions = ask_about(text; safety_level); [get_answer(questions, Compiler.ASK_CODE, slot) for slot in slots])
     for safety_level in (1, 0)
@@ -2420,7 +2420,7 @@ end
     program = ask_about(text)
     for (change, is_same) in (identity => true, (bytes -> bytes - 1) => false)
         declared_text, nothing_made, with_bytes = declare_made_bytes(program, text; change)
-        @test contains(declared_text, "declares(makes, bytes = $(change(48)))") && with_bytes == 1
+        @test contains(declared_text, "declares(makes(bytes = $(change(48))))") && with_bytes == 1
         @test isempty(find_differences(declared_text, ["run_two" => "a"]; safety_level = 2)) == is_same
     end
 end
@@ -2429,7 +2429,7 @@ end
     text = TEXT_FUNCTIONS * """
         const MOST_CALLS = 3
         function climb(number::Int, divisor::Int)::Int
-            declares(ends, depth = MOST_CALLS)
+            declares(ends(depth = MOST_CALLS))
             if number > 1
                 return climb(number - 1, divisor) + 1
             end
@@ -2456,7 +2456,7 @@ end
         end
         # A task has a stack of its own, so its first call starts with the whole depth.
         function climb_apart(number::Int)::Int
-            declares(ends, depth = 2)
+            declares(ends(depth = 2))
             if number == 0
                 return 0
             end
@@ -2467,7 +2467,7 @@ end
         end
         # Only the calls of the method with the depth count, and not those of the other method of the cycle.
         function go_first(number::Int)::Int
-            declares(ends, depth = 2)
+            declares(ends(depth = 2))
             if number == 0
                 return 0
             end
@@ -2484,7 +2484,7 @@ end
         end
         # With the depth 1, the method never runs inside itself.
         function call_once(number::Int)::Int
-            declares(ends, depth = 1)
+            declares(ends(depth = 1))
             if number == 0
                 return 5
             end
@@ -2532,11 +2532,11 @@ end
             throw(source)
         end
         function sum_purely(source::Source)
-            declares(no_outside_effect)
+            declares(!outside_effect)
             return read_source(source)
         end
         function sum_quietly(source::Source)
-            declares(reads_only)
+            declares(!writes)
             return read_source(source)
         end
         function find_source(text::String)::Source
@@ -2583,7 +2583,7 @@ end
         end
         # The declaration of the method with the `try` is active again in its `catch`.
         function sum_caught(source::Source, other::Source)
-            declares(no_outside_effect)
+            declares(!outside_effect)
             sum = 0
             try
                 sum = sum_purely(source)
@@ -2602,7 +2602,7 @@ end
     names = ["run_effect", "run_search", "run_finally", "run_caught", "run_caught_fixed"]
     calls = [name => argument for name in names for argument in ("", "a")]
     passed(text) = (Giulia.passed, text)
-    broken = (Giulia.stopped, "`sum_caught(Source, Source)` declares `no_outside_effect`, and its run called the function `getppid`")
+    broken = (Giulia.stopped, "`sum_caught(Source, Source)` declares `!outside_effect`, and its run called the function `getppid`")
     for copy_limit in (100, 0), safety_level in (2, 1, 0)
         program = compile_program(text; copy_limit, safety_level)
         results = run_calls(program, calls)
@@ -2619,7 +2619,7 @@ end
 @testset "a throw ends the calls that it leaves, also for the measures of their methods" begin
     text = TEXT_FUNCTIONS * """
         function count_down(number::Int, fails::Bool)::Int
-            declares(ends, measure = number)
+            declares(ends(measure = number))
             if number > 0
                 return count_down(number - 1, fails)
             end
@@ -2656,7 +2656,7 @@ end
         end
         # The measure of the method with the `try` stays: with the step 0, the call after the `catch` has the same measure again.
         function repeat_down(number::Int, step::Int)::Int
-            declares(ends, measure = number)
+            declares(ends(measure = number))
             if number <= 0
                 return 7
             end
@@ -2672,7 +2672,7 @@ end
             return make_number_text(repeat_down(3, 1 - ncodeunits(text)))
         end
         function divide_down(number::Int, divisor::Int)::Int
-            declares(ends, measure = number)
+            declares(ends(measure = number))
             if number > 0
                 return divide_down(number - 1, divisor)
             end
@@ -2692,7 +2692,7 @@ end
         end
         # A small method, whose code a caller could hold: each call after a `catch` has the same measure again.
         function divide_one(number::Int)
-            declares(ends, measure = number)
+            declares(ends(measure = number))
             return div(1, number)
         end
         function run_small(text::String)
@@ -2744,20 +2744,20 @@ end
             return values[1]
         end
         function leave_never(way::Int)
-            declares(throws_nothing)
+            declares(!throws)
             return leave_by(way)
         end
         function leave_known(way::Int)
-            declares(throws, Failure, BoundsError)
+            declares(throws(Failure, BoundsError))
             return leave_by(way)
         end
         function leave_each(way::Int)
-            declares(throws, Exception)
+            declares(throws(Exception))
             return leave_by(way)
         end
         # The declaration of the inner method names the exception, and that of the outer one does not.
         function leave_nested(way::Int)
-            declares(throws, Refused)
+            declares(throws(Refused))
             return leave_known(way) + 1
         end
         function run_never(text::String)
@@ -2787,7 +2787,7 @@ end
         end
         # A method that takes the exception itself keeps its declaration, also when it goes through a `finally` first.
         function leave_caught(way::Int)
-            declares(throws_nothing)
+            declares(!throws)
             try
                 return leave_by(way)
             catch
@@ -2795,7 +2795,7 @@ end
             end
         end
         function leave_finally(way::Int)
-            declares(throws_nothing)
+            declares(!throws)
             try
                 try
                     return leave_by(way) + 23
@@ -2811,7 +2811,7 @@ end
         end
         # `rethrow()`, a `throw` of the value of a `catch`, and a `finally` throw the exception again in the method that declares.
         function throw_again(way::Int)
-            declares(throws, NotFound, DivideError)
+            declares(throws(NotFound, DivideError))
             try
                 return leave_by(way)
             catch exception
@@ -2836,7 +2836,7 @@ end
             requires(div(6, way - 3) != 0)
             provides(result -> result != 2)
             provides(result -> div(4, result - 4) != 0)
-            declares(throws_nothing)
+            declares(!throws)
             return way
         end
         function run_checked(text::String)
@@ -2848,7 +2848,7 @@ end
         end
         # After a `catch`, the run has no record of the calls that the exception left, also of a small method. So the exceptions after it are no fault of them.
         function get_place(values::Vector{Int}, index::Int)
-            declares(throws, BoundsError)
+            declares(throws(BoundsError))
             return values[index]
         end
         function run_after(text::String)
@@ -2870,7 +2870,7 @@ end
         end
         # A plain value and a union of types.
         function throw_number(way::Int)
-            declares(throws, Int, Union{DivideError,NotFound})
+            declares(throws(Int, Union{DivideError,NotFound}))
             if way == 1
                 throw(5)
             elseif way == 5
@@ -2893,15 +2893,15 @@ end
     kinds = ["", "BoundsError", "NotFound", "Refused", "DivideError", "ErrorException"]
     # What a call gives for each way out: `value` without an exception, "caught" for an exception that the declaration names, and else the reason.
     list_outcomes(method, words, named, value) = [passed(value); [name in named ? passed("caught") : breaks(method, words, name) for name in kinds[2:end]]]
-    expected = [list_outcomes("leave_never", "throws_nothing", (), "7"); list_outcomes("leave_known", "throws, Failure, BoundsError", ("BoundsError", "NotFound"), "7");
-                list_outcomes("leave_each", "throws, Exception", kinds, "7");
+    expected = [list_outcomes("leave_never", "!throws", (), "7"); list_outcomes("leave_known", "throws(Failure, BoundsError)", ("BoundsError", "NotFound"), "7");
+                list_outcomes("leave_each", "throws(Exception)", kinds, "7");
                 # The exceptions that `leave_known` lets out end the run at `leave_nested`.
-                [passed("8"); [breaks("leave_nested", "throws, Refused", name) for name in kinds[2:3]]; [breaks("leave_known", "throws, Failure, BoundsError", name) for name in kinds[4:end]]];
-                passed("37"); fill(passed("50"), 5); list_outcomes("throw_again", "throws, NotFound, DivideError", ("NotFound", "DivideError"), "7");
-                passed("0"); passed("caught"); breaks("get_checked", "throws_nothing", "ConditionError"); passed("caught"); breaks("get_checked", "throws_nothing", "DivideError"); passed("5");
+                [passed("8"); [breaks("leave_nested", "throws(Refused)", name) for name in kinds[2:3]]; [breaks("leave_known", "throws(Failure, BoundsError)", name) for name in kinds[4:end]]];
+                passed("37"); fill(passed("50"), 5); list_outcomes("throw_again", "throws(NotFound, DivideError)", ("NotFound", "DivideError"), "7");
+                passed("0"); passed("caught"); breaks("get_checked", "!throws", "ConditionError"); passed("caught"); breaks("get_checked", "!throws", "DivideError"); passed("5");
                 passed("321"); passed("24"); fill(passed("21"), 4);
-                passed("7"); passed("caught"); passed("caught"); breaks("throw_number", "throws, Int, Union{DivideError,NotFound}", "Refused"); passed("caught");
-                breaks("throw_number", "throws, Int, Union{DivideError,NotFound}", "String")]
+                passed("7"); passed("caught"); passed("caught"); breaks("throw_number", "throws(Int, Union{DivideError,NotFound})", "Refused"); passed("caught");
+                breaks("throw_number", "throws(Int, Union{DivideError,NotFound})", "String")]
     for copy_limit in (100, 0)
         results = run_calls(compile_program(text; copy_limit, safety_level = 2), calls)
         for (call, result, outcome) in zip(calls, results, expected)
@@ -2927,7 +2927,7 @@ end
             return dig(depth + 1) + div(dig(depth + 2), depth)
         end
         function dig_quietly(depth::Int)
-            declares(throws_nothing)
+            declares(!throws)
             return dig(depth)
         end
         function run_caught(text::String)
@@ -2949,7 +2949,7 @@ end
         end
         # The `finally` throws the exception again.
         function dig_finally(depth::Int)
-            declares(throws, BoundsError)
+            declares(throws(BoundsError))
             try
                 return dig(depth)
             finally
@@ -2977,7 +2977,7 @@ end
     # and the walk to the record of a method passes the records of the others.
     make_method(index) = """
         function m$index(number::Int, step::Int, factor::Int)::Int
-            declares(ends, $(index == 20 ? "depth = 3" : index == 35 ? "measure = number * factor" : "measure = number"))
+            declares(ends($(index == 20 ? "depth = 3" : index == 35 ? "measure = number * factor" : "measure = number")))
             if number <= 0
                 return 0
             end
@@ -2986,7 +2986,7 @@ end
         """
     text = TEXT_FUNCTIONS * join(make_method.(1:69)) * """
         function m70(number::Int, step::Int, factor::Int)::Int
-            declares(ends, measure = number)
+            declares(ends(measure = number))
             return m1(number - step, step, factor)
         end
         function run_right(text::String)
@@ -3073,23 +3073,23 @@ end
         end
         # The call of `act!` selects its method when the program runs, so the compiler can not say, and each declaration counts.
         function read_all(action::Action, numbers::Vector{Int}, counter::Counter)
-            declares(reads_only)
+            declares(!writes)
             return act!(action, numbers, counter)
         end
         function count_all!(action::Action, numbers::Vector{Int}, counter::Counter)
-            declares(writes, counter)
+            declares(writes(counter))
             return act!(action, numbers, counter)
         end
         function total_all!(action::Action, numbers::Vector{Int}, counter::Counter)
-            declares(writes, Counter.total)
+            declares(writes(Counter.total))
             return act!(action, numbers, counter)
         end
         function read_holder(action::Action, holder::Holder, counter::Counter)
-            declares(reads_only)
+            declares(!writes)
             return act!(action, holder.numbers, counter)
         end
         function read_open(action::Action, value::Any, counter::Union{Nothing, Counter})
-            declares(reads_only)
+            declares(!writes)
             if value isa Vector{Int}
                 if counter isa Counter
                     return act!(action, value, counter)
@@ -3098,12 +3098,12 @@ end
             return 0
         end
         function count_other!(action::Action, numbers::Vector{Int}, counter::Counter, other::Counter)
-            declares(writes, counter)
+            declares(writes(counter))
             return act!(action, numbers, other) + counter.calls
         end
         # The variable of the argument gets a new array, and the method changes only this one.
         function read_new(action::Action, numbers::Vector{Int}, counter::Counter)
-            declares(reads_only)
+            declares(!writes)
             numbers = [7, 8]
             return act!(action, numbers, counter)
         end
@@ -3161,12 +3161,12 @@ end
     called(method, word, name) = (Giulia.stopped, "`$method` declares `$word`, and its run changed the memory of the run with `$name`")
     read_all, count_all = "read_all(Action, Vector{Int}, Counter)", "count_all!(Action, Vector{Int}, Counter)"
     total_all, read_open = "total_all!(Action, Vector{Int}, Counter)", "read_open(Action, Any, Union{Nothing,Counter})"
-    expected = [passed("1"), changed(read_all, "reads_only", "numbers"), changed(read_all, "reads_only", "counter"),
-                changed(read_all, "reads_only", "counter"), called(read_all, "reads_only", "GC.gc"), called(read_all, "reads_only", "objectid"),
+    expected = [passed("1"), changed(read_all, "!writes", "numbers"), changed(read_all, "!writes", "counter"),
+                changed(read_all, "!writes", "counter"), called(read_all, "!writes", "GC.gc"), called(read_all, "!writes", "objectid"),
                 passed("1"), passed("1"), changed(count_all, "writes", "numbers"), passed("2"), passed("1"), called(count_all, "writes", "GC.gc"),
                 changed(total_all, "writes", "numbers"), passed("2"), changed(total_all, "writes", "counter"), passed("1"),
-                changed("read_holder(Action, Holder, Counter)", "reads_only", "holder"), passed("1"), changed(read_open, "reads_only", "value"),
-                changed(read_open, "reads_only", "counter"), passed("2"),
+                changed("read_holder(Action, Holder, Counter)", "!writes", "holder"), passed("1"), changed(read_open, "!writes", "value"),
+                changed(read_open, "!writes", "counter"), passed("2"),
                 changed("count_other!(Action, Vector{Int}, Counter, Counter)", "writes", "other"), passed("8"), passed("1")]
     # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
     for copy_limit in (100, 0)
@@ -3176,7 +3176,7 @@ end
         @test find_differences(program, text, calls) == []
     end
     # The levels 1 and 0 have no check, and their code is that of a program without the declarations.
-    plain = replace(text, r"    declares\([a-zA-Z_., ]*\)\n" => "")
+    plain = replace(text, r"    declares\([!a-zA-Z_., ()]*\)\n" => "")
     slots = [read_all, count_all, total_all, "act!(ChangeNumbers, Vector{Int}, Counter)"]
     get_codes(text, safety_level) = (questions = ask_about(text; safety_level); [get_answer(questions, Compiler.ASK_CODE, slot) for slot in slots])
     values = ["1", "2", "2", "1", "1", "1", "1", "1", "2", "2", "1", "1", "2", "2", "1", "1", "2", "1", "2", "2", "2", "2", "8", "1"]
@@ -3288,7 +3288,7 @@ end
         end
         # The node comes before the action, so a fault that names the node shows that the walk from the node found the change.
         function read_node(node::Node, action::Action)
-            declares(reads_only)
+            declares(!writes)
             return apply!(action)
         end
         # Two nodes that hold each other, with each kind of value.
@@ -3329,7 +3329,7 @@ end
         end
         """
     calls = ["run_node" => "a"^count for count in 0:9]
-    changed = (Giulia.stopped, "`read_node(Node, Action)` declares `reads_only`, and its run changed the argument `node`")
+    changed = (Giulia.stopped, "`read_node(Node, Action)` declares `!writes`, and its run changed the argument `node`")
     expected = [(Giulia.passed, "80"), changed, changed, changed, changed, (Giulia.passed, "1"), changed, changed, changed, changed]
     program = compile_program(text)
     # Each setting of the memory gives the same: with no search, and with a search that moves each value at each new value.

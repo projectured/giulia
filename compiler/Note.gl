@@ -126,7 +126,7 @@ function has_mark(text::String, node::Node)
             return false
         end
     end
-    return node.kind != NODE_NAME && node.kind != NODE_KEPT && node.kind != NODE_DECLARES
+    return node.kind != NODE_NAME && node.kind != NODE_KEPT && node.kind != NODE_FACT
 end
 
 # Whether a word starts at a place of a text and ends there.

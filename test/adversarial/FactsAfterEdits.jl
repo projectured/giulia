@@ -61,7 +61,7 @@ function change_methods!(methods, random)
         delete!(methods, name)
         return "delete $name"
     elseif kind == 9
-        methods[name].end_text = methods[name].end_text == "" ? " declares(ends, measure = count)\n" : ""
+        methods[name].end_text = methods[name].end_text == "" ? " declares(ends(measure = count))\n" : ""
     else
         free = setdiff(all_names, names)
         isempty(free) && return "nothing"
@@ -127,7 +127,7 @@ end
                     counts[name == "the tests" ? name : "facts"] = get(counts, name == "the tests" ? name : "facts", 0) + 1
                     contains(found[name], "\"error\"") && println(report, "\t", name, ": ", found[name])
                     # Each method of the program has facts.
-                    name == "the tests" || contains(found[name], "reads_only") || push!(wrong, "seed $seed step $step: no facts of $name: $(found[name])")
+                    name == "the tests" || contains(found[name], "!writes") || push!(wrong, "seed $seed step $step: no facts of $name: $(found[name])")
                     found[name] == expected[name] && continue
                     text = "seed $seed step $step, $edit, $name\n  after the edits: $(found[name])\n  a new server:    $(expected[name])"
                     println(report, "DIFFERENT ", text, "\n", make_text(methods))

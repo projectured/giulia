@@ -142,10 +142,10 @@ end
         @test find_thrown_types(program, "read_float(String)") == ["ArgumentError"]
         @test find_thrown_types(program, "find_number(String)") == []
         declared(name, facts...) = [message for (_, _, message) in find_errors(ask_about("function f(text::String)\n $(join("declares($fact)\n " for fact in facts))return $name(Int, text)\nend"))]
-        @test declared("parse", "no_outside_effect", "same_result", "makes_nothing") == []
-        @test declared("tryparse", "no_outside_effect", "same_result", "throws_nothing") == []
+        @test declared("parse", "!outside_effect", "same_result", "!makes") == []
+        @test declared("tryparse", "!outside_effect", "same_result", "!throws") == []
         # The number gets a box, because the place of the result can also hold `nothing`.
-        @test only(declared("tryparse", "makes_nothing")) |> contains("puts a value of the type `Int` into a box")
+        @test only(declared("tryparse", "!makes")) |> contains("puts a value of the type `Int` into a box")
         @test find_errors(ask_about("function f(text::String)\n requires(tryparse(Int, text) !== nothing)\n return parse(Int, text)\nend")) == []
     end
 

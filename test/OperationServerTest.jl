@@ -1007,12 +1007,12 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
                 return value >= limit.bound
             end
             function (below::Below)(value::Int, factor::Int = 2)
-                declares(no_outside_effect)
+                declares(!outside_effect)
                 below.action()
                 return value * factor < below.bound
             end
             function (counter::Counter)()
-                declares(reads_only)
+                declares(!writes)
                 counter.action(counter)
                 return counter.count
             end
@@ -1056,7 +1056,7 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             answer = set(program)
             tests = ["test_known", "test_open", "test_above", "test_condition", "test_outside", "test_quiet", "test_change", "test_made"]
             @test get_outcome.(answer, tests) == ["passed", "passed", "passed", "stopped", "stopped", "passed", "stopped", "passed"]
-            for (name, parts) in ("test_condition" => ["value > 0", "(::AtLeast)(Int)"], "test_outside" => ["no_outside_effect", "(::Below)(Int, Int)"], "test_change" => ["reads_only", "(::Counter)()"])
+            for (name, parts) in ("test_condition" => ["value > 0", "(::AtLeast)(Int)"], "test_outside" => ["!outside_effect", "(::Below)(Int, Int)"], "test_change" => ["!writes", "(::Counter)()"])
                 problem = ask("explain", name)
                 @test all(part -> contains(problem, part), parts) && !contains(problem, "::(")
             end

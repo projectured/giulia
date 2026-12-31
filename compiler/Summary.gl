@@ -146,10 +146,10 @@ const FACT_ONLY_PRINTS = 6                   # a no of the facts "no effect outs
 const FACT_ONLY_FILES = 7                    # the same no when a call of `call_system` makes it, alone or beside a print. A test without a statement has files of its own
 
 # The words of the statement `declares` for the fact "no effect outside of the program": a yes, and a no.
-const NO_OUTSIDE_EFFECT_WORD = "no_outside_effect"
+const NO_OUTSIDE_EFFECT_WORD = "!outside_effect"
 const OUTSIDE_EFFECT_WORD = "outside_effect"
 # The words for the fact "reads only": a yes, and a no, which names all that the method can change.
-const READS_ONLY_WORD = "reads_only"
+const READS_ONLY_WORD = "!writes"
 const WRITES_WORD = "writes"
 # The word for the fact "ends", a yes, and the names of its value: the measure, an expression of the arguments that gives an `Int`, or the depth, which is
 # the most calls of the method that can wait inside each other.
@@ -163,12 +163,12 @@ const MEASURE_USER = "a measure"             # a measure or a depth in an error
 const SAME_RESULT_WORD = "same_result"
 # The words for the fact "throws nothing": a yes, and a no, which names the types of all exceptions that can leave the method. A type stands for each type
 # under it.
-const THROWS_NOTHING_WORD = "throws_nothing"
+const THROWS_NOTHING_WORD = "!throws"
 const THROWS_WORD = "throws"
 # The word for the fact "exact types", which only a set of restrictions names.
 const EXACT_TYPES_WORD = "exact_types"
 # The words for the fact "makes no value": a yes, and a no, which names the most bytes that a call can make.
-const MAKES_NOTHING_WORD = "makes_nothing"
+const MAKES_NOTHING_WORD = "!makes"
 const MAKES_WORD = "makes"
 const BYTES_WORD = "bytes"
 const BYTES_USER = "a number of bytes"       # the expression of the bytes in an error
@@ -314,10 +314,15 @@ function is_open_step(kind::Int)
     return kind >= STEP_SELECT && kind <= STEP_OPEN_USE
 end
 
+# Whether a word names something that a call can do. With a `!` before it, as in `!writes`, it says that no call does this.
+function is_effect_word(word::String)
+    return word == OUTSIDE_EFFECT_WORD || word == WRITES_WORD || word == THROWS_WORD || word == MAKES_WORD
+end
+
 # The value that a word of a `declares` gives its fact.
 function get_declared_value(word::String)
     requires(find_declared_fact(word) != 0)
-    if word == OUTSIDE_EFFECT_WORD || word == WRITES_WORD || word == THROWS_WORD || word == MAKES_WORD
+    if is_effect_word(word)
         return FACT_NO
     end
     return FACT_YES
@@ -325,14 +330,10 @@ end
 
 # What the statements `declares` at the start of a body say about a fact: `FACT_YES`, `FACT_NO`, or 0 when none of them names the fact.
 function find_declared_value(names::TextTable, body::Node, fact::Int)
-    for statement in body.children
-        if statement.kind == NODE_DECLARES
-            word = get_text(names, statement.name)
-            if find_declared_fact(word) == fact
-                return get_declared_value(word)
-            end
-        elseif !is_condition(statement)
-            return 0
+    for declared in list_declared_facts(body)
+        word = get_text(names, declared.name)
+        if find_declared_fact(word) == fact
+            return get_declared_value(word)
         end
     end
     return 0
@@ -621,8 +622,11 @@ function add_side_steps!(facts::LocalFacts, checker::FunctionChecker, tree::Node
             checker.variable_types = types
             add_side_test!(facts, checker, statement.children[1], false)
             add_side_throw!(facts, get_text(names, NAME_CONDITION_ERROR), false, statement.number)
-        elseif statement.kind == NODE_DECLARES && (get_text(names, statement.name) == ENDS_WORD || get_text(names, statement.name) == MAKES_WORD)
-            for value in statement.children
+        end
+    end
+    for declared in list_declared_facts(tree.children[3])
+        if get_text(names, declared.name) == ENDS_WORD || get_text(names, declared.name) == MAKES_WORD
+            for value in declared.children
                 add_side_steps_of!(facts, checker, get_argument(value), 1)
             end
         end
@@ -709,9 +713,9 @@ end
 # Put what the `writes` of a body names into the local facts: the object of each argument with its parts, and each field.
 function add_declared_writes!(facts::LocalFacts, checker::FunctionChecker, body::Node)
     names = checker.program.names
-    for statement in body.children
-        if statement.kind == NODE_DECLARES && get_text(names, statement.name) == WRITES_WORD
-            for value in statement.children
+    for declared in list_declared_facts(body)
+        if get_text(names, declared.name) == WRITES_WORD
+            for value in declared.children
                 if value.kind == NODE_NAME && value.target >= 1
                     facts.declared_objects = facts.declared_objects | get_bits_of_argument(value.target)
                 elseif value.kind == NODE_FIELD
@@ -725,9 +729,9 @@ end
 # The types that the `throws` of a body names.
 function list_declared_exceptions(names::TextTable, body::Node)
     types = Int[]
-    for statement in body.children
-        if statement.kind == NODE_DECLARES && get_text(names, statement.name) == THROWS_WORD
-            for value in statement.children
+    for declared in list_declared_facts(body)
+        if get_text(names, declared.name) == THROWS_WORD
+            for value in declared.children
                 if value.kind == NODE_NAME
                     push!(types, value.name)
                 end
@@ -5001,7 +5005,7 @@ function check_declared_exceptions!(checker::FunctionChecker)
     end
     text = ask(program, ASK_SUMMARY, checker.slot)
     if program.worker.needed == 0 && !is_declared_value(read_summary(text).values[FACT_THROWS_NOTHING])
-        add_declaration_warning!(checker, body, FACT_THROWS_NOTHING, "the compiler finds what the method can throw, so this `declares` is not needed")
+        add_unneeded_fact_warning!(checker, body, FACT_THROWS_NOTHING, "the compiler finds what the method can throw")
     end
 end
 
@@ -5056,16 +5060,16 @@ function check_declared_end!(checker::FunctionChecker)
     if program.worker.needed != 0
         return
     end
-    for statement in body.children
-        if statement.kind == NODE_DECLARES && get_text(names, statement.name) == ENDS_WORD
-            check_declared_number!(checker, statement, MEASURE_USER, members)
+    for declared in list_declared_facts(body)
+        if get_text(names, declared.name) == ENDS_WORD
+            check_declared_number!(checker, declared, MEASURE_USER, members)
         end
     end
     if program.worker.needed != 0
         return
     end
     if length(members) == 0
-        add_declaration_warning!(checker, body, FACT_ENDS, "the method is in no cycle of calls, so this `declares` is not needed")
+        add_unneeded_fact_warning!(checker, body, FACT_ENDS, "the method is in no cycle of calls")
         return
     end
     all_facts = read_cycle_local_facts(program, members)
@@ -5107,7 +5111,7 @@ function check_number_calls!(checker::FunctionChecker, statement::Node, expressi
     end
 end
 
-# A declaration counts only where the compiler can not say. A method that declares `no_outside_effect` and has an effect gets an error at the step
+# A declaration counts only where the compiler can not say. A method that declares `!outside_effect` and has an effect gets an error at the step
 # that is the cause. A `declares` that the compiler does not need gets a warning, and so does the `outside_effect` of a test that only prints: the run
 # process takes the text of a test. A test with files needs its `outside_effect` when it means the files of the machine, because without it the run process
 # gives it a folder of its own. A test without a `declares` keeps the set `test` (`check_test_effect!`).
@@ -5128,13 +5132,13 @@ function check_declared_effect!(checker::FunctionChecker, is_test::Bool)
         ending = combine_texts([", and the method declares `", NO_OUTSIDE_EFFECT_WORD, "`"])
         add_cause_error!(checker, FACT_NO_OUTSIDE_EFFECT, summary.causes[FACT_NO_OUTSIDE_EFFECT], ending)
     elseif declared == FACT_YES && value == FACT_YES
-        add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds that the method has no effect outside of the program, so this `declares` is not needed")
+        add_unneeded_fact_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds that the method has no effect outside of the program")
     elseif declared == FACT_NO && value == FACT_YES
         add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the method declares `outside_effect`, and the compiler finds that it has none")
     elseif declared == FACT_NO && value == FACT_ONLY_PRINTS && is_test
-        add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds only a print, which each test can have, so this `declares` is not needed")
+        add_unneeded_fact_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds only a print, which each test can have")
     elseif declared == FACT_NO && (value == FACT_NO || is_no_outside_test(value)) && !is_test
-        add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds the effect outside of the program, so this `declares` is not needed")
+        add_unneeded_fact_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds the effect outside of the program")
     end
 end
 
@@ -5158,11 +5162,11 @@ function check_declared_result!(checker::FunctionChecker)
         # The result is the same, but the text goes outside.
         add_cause_error!(checker, FACT_NO_OUTSIDE_EFFECT, summary.causes[FACT_SAME_RESULT], ending)
     elseif summary.values[FACT_SAME_RESULT] == FACT_YES
-        add_declaration_warning!(checker, body, FACT_SAME_RESULT, "the compiler finds that the method gives the same result each time, so this `declares` is not needed")
+        add_unneeded_fact_warning!(checker, body, FACT_SAME_RESULT, "the compiler finds that the method gives the same result each time")
     end
 end
 
-# The rule of a method that declares `makes_nothing` or `makes`. A step that can make a value is an error at this step against `makes_nothing`. The number of
+# The rule of a method that declares `!makes` or `makes`. A step that can make a value is an error at this step against `!makes`. The number of
 # bytes follows the rule of a measure, because the run computes it at the start of each call. No step is an error against it: the sum of the compiler can be too
 # large, and the run of level 2 checks the number. A `declares` that the compiler does not need gets a warning.
 function check_declared_makes!(checker::FunctionChecker)
@@ -5185,18 +5189,17 @@ function check_declared_makes!(checker::FunctionChecker)
     if declared == FACT_NO && summary.values[FACT_MAKES_NOTHING] != FACT_YES
         found = find_call_bytes(program, [checker.slot])
         if program.worker.needed == 0 && found.declared[1] > 0 && !found.is_declared[1]
-            add_declaration_warning!(checker, body, FACT_MAKES_NOTHING, combine_texts(["the compiler finds that a call makes at most ",
-                make_number_text(found.bytes[1]), " bytes, so this `declares` is not needed"]))
+            add_unneeded_fact_warning!(checker, body, FACT_MAKES_NOTHING, combine_texts(["the compiler finds that a call makes at most ", make_number_text(found.bytes[1]), " bytes"]))
         end
     elseif summary.values[FACT_MAKES_NOTHING] == FACT_NO
         ending = combine_texts([", and the method declares `", MAKES_NOTHING_WORD, "`"])
         add_cause_error!(checker, FACT_MAKES_NOTHING, summary.causes[FACT_MAKES_NOTHING], ending)
     elseif summary.values[FACT_MAKES_NOTHING] == FACT_YES
-        add_declaration_warning!(checker, body, FACT_MAKES_NOTHING, "the compiler finds that the method makes no value, so this `declares` is not needed")
+        add_unneeded_fact_warning!(checker, body, FACT_MAKES_NOTHING, "the compiler finds that the method makes no value")
     end
 end
 
-# The rule of a method that declares `reads_only` or `writes`: a step that changes an object of an argument, or a field, that the declaration
+# The rule of a method that declares `!writes` or `writes`: a step that changes an object of an argument, or a field, that the declaration
 # does not have is an error at this step, and so is a step that changes the memory of the run. The rule reads what the steps of the method show.
 # A call of a method that declares changes what this method declares, and a call about which nothing is known changes nothing here. The result
 # of each of the two is a new value for the rule, and the call puts no object into another one: the compiler can not say more, and the run of
@@ -5248,18 +5251,18 @@ function check_declared_writes!(checker::FunctionChecker)
         check_declared_step!(checker, facts, solution, found, step)
     end
     if length(checker.error_nodes) == error_count && (value == FACT_YES || value == FACT_NO)
-        add_declaration_warning!(checker, body, FACT_READS_ONLY, "the compiler finds what the method changes, so this `declares` is not needed")
+        add_unneeded_fact_warning!(checker, body, FACT_READS_ONLY, "the compiler finds what the method changes")
     end
 end
 
-# Check one step of a method that declares `reads_only` or `writes` against the declaration. A declared argument covers each change of its
+# Check one step of a method that declares `!writes` or `writes` against the declaration. A declared argument covers each change of its
 # object and of its parts. A declared field covers a change of this field in each object.
 function check_declared_step!(checker::FunctionChecker, facts::LocalFacts, solution::FactSolution, summaries::Vector{Summary}, step::Int)
     names = checker.program.names
     tree = checker.tree
     kind = facts.kinds[step]
     kept = solution.arguments - (facts.declared_objects & solution.arguments)
-    ending = ", and the method declares `reads_only`"
+    ending = ", and the method declares `!writes`"
     run_ending = ending
     if facts.declared[FACT_READS_ONLY] == FACT_NO
         ending = ", and the `writes` of the method does not have it"
@@ -5462,7 +5465,7 @@ end
 
 # The reason of a run that broke the declaration of a method, from the data of its fault: the place of the declaration, and the name of the
 # function that the run called or of the type of the exception that left the method, or "" for a run that changed an argument. `definition` is
-# the text of the method, and `method` its name as the reason shows it. A method without the statement `no_outside_effect` is a test. Without an
+# the text of the method, and `method` its name as the reason shows it. A method without the statement `!outside_effect` is a test. Without an
 # argument and without the name of a function, the reason ends before this name, and an executable adds the name.
 function describe_broken_declaration(program::Program, definition::String, method::String, place::Int, function_name::String)
     requires(is_declaration_place(place))
@@ -5491,14 +5494,15 @@ function describe_broken_declaration(program::Program, definition::String, metho
     elseif fact == FACT_SAME_RESULT
         reason = combine_texts(["`", method, "` declares `", SAME_RESULT_WORD, "`, and its run called the function"])
     elseif fact == FACT_THROWS_NOTHING
-        words = [THROWS_NOTHING_WORD]
+        declared = THROWS_NOTHING_WORD
         if find_declared_value(program.names, tree.children[3], fact) == FACT_NO
-            words = [THROWS_WORD]
+            types = String[]
+            for type in list_declared_exceptions(program.names, tree.children[3])
+                push!(types, get_text(program.names, type))
+            end
+            declared = combine_texts([THROWS_WORD, "(", join_texts(types, ", "), ")"])
         end
-        for type in list_declared_exceptions(program.names, tree.children[3])
-            push!(words, get_text(program.names, type))
-        end
-        reason = combine_texts(["`", method, "` declares `", join_texts(words, ", "), "`, and its run threw"])
+        reason = combine_texts(["`", method, "` declares `", declared, "`, and its run threw"])
     elseif fact == FACT_MAKES_NOTHING
         if has_declared_bytes(program.names, tree.children[3])
             bytes = get_declared_bytes(program.names, tree.children[3])
@@ -5539,13 +5543,25 @@ function describe_argument_at(names::TextTable, tree::Node, place::Int)
     return combine_texts(["the argument ", make_number_text(place)])
 end
 
-# A warning at the `declares` of a body that names a fact.
+# A warning at the declaration of a body that names a fact.
 function add_declaration_warning!(checker::FunctionChecker, body::Node, fact::Int, message::String)
     names = checker.program.names
-    for statement in body.children
-        if statement.kind == NODE_DECLARES && find_declared_fact(get_text(names, statement.name)) == fact
-            push!(checker.warning_nodes, statement.number)
+    for declared in list_declared_facts(body)
+        if find_declared_fact(get_text(names, declared.name)) == fact
+            push!(checker.warning_nodes, declared.number)
             push!(checker.warning_messages, message)
+            return
+        end
+    end
+end
+
+# Add a warning at a declared fact that the compiler does not need, with its word, because a `declares` can hold more facts.
+function add_unneeded_fact_warning!(checker::FunctionChecker, body::Node, fact::Int, reason::String)
+    names = checker.program.names
+    for declared in list_declared_facts(body)
+        word = get_text(names, declared.name)
+        if find_declared_fact(word) == fact
+            add_declaration_warning!(checker, body, fact, combine_texts([reason, ", so the fact `", word, "` is not needed"]))
             return
         end
     end

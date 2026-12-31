@@ -428,8 +428,8 @@ const TEXT_PIECES = [
     (; slots = ["count_down(Int)"], use = "count_down(size)", forms = [
         """
         function count_down(size::Int)
-            declares(no_outside_effect)
-            declares(throws, DivideError)
+            declares(!outside_effect)
+            declares(throws(DivideError))
             while size > 0
                 size = size - N
             end
@@ -438,7 +438,7 @@ const TEXT_PIECES = [
         """,
         """
         function count_down(size::Int)
-            declares(ends, measure = size + N)
+            declares(ends(measure = size + N))
             if size <= 0
                 return 0
             end

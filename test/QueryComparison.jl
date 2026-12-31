@@ -79,8 +79,11 @@ function find_written_uses(text)
                 add(code.args[2].value, true)
                 find_code_uses(code.args[1])
             elseif code.head === :call && code.args[1] === :declares
-                # A declaration is no call. The name of its fact and the name of a value are no uses. A value without a name is a use.
-                foreach(value -> find_code_uses(Meta.isexpr(value, :kw) ? value.args[2] : value), code.args[3:end])
+                # A declaration is no call. The word of a fact, which can have a `!`, and the name of a value are no uses. A value without a name is a use.
+                remove_not(fact) = Meta.isexpr(fact, :call, 2) && fact.args[1] === :! ? fact.args[2] : fact
+                for fact in remove_not.(code.args[2:end]), value in (Meta.isexpr(fact, :call) ? fact.args[2:end] : [])
+                    find_code_uses(Meta.isexpr(value, :kw) ? value.args[2] : value)
+                end
             elseif code.head === :call && code.args[1] === :keeps
                 # The names of a `keeps` are sets, also when a variable has such a name.
                 foreach(add, filter(is_set_name, code.args[2:end]))

@@ -1054,13 +1054,26 @@ end
 
 # A value without a name stands before each value with a name.
 function test_printer_writes_the_declarations_in_their_form()
-    return print_text("function f(a::Int) declares( terminates,decreases=a+1 ) ; declares(pure); return a+1 end") ==
-           "function f(a::Int)\n    declares(terminates, decreases = a + 1)\n    declares(pure)\n    return a + 1\nend\n"
+    return print_text("function f(a::Int) declares( terminates( decreases=a+1 ) ) ; declares(pure); return a+1 end") ==
+           "function f(a::Int)\n    declares(terminates(decreases = a + 1))\n    declares(pure)\n    return a + 1\nend\n"
 end
 
 function test_printer_writes_a_declaration_of_writes_in_its_form()
-    return print_text("function f(c::Counter) declares( writes,c ,Counter.total ) ; return 1 end") ==
-           "function f(c::Counter)\n    declares(writes, c, Counter.total)\n    return 1\nend\n"
+    return print_text("function f(c::Counter) declares( writes(c ,Counter.total) ) ; return 1 end") ==
+           "function f(c::Counter)\n    declares(writes(c, Counter.total))\n    return 1\nend\n"
+end
+
+# The facts of one line stay in one line, and each line stays as the text has it.
+function test_printer_writes_more_than_one_fact_in_a_declares()
+    return print_text("function f(a::Int) declares( !outside_effect,throws( NotFound,A{Int} ),ends(measure=a) ) ; declares(!writes); return a end") ==
+           "function f(a::Int)\n    declares(!outside_effect, throws(NotFound, A{Int}), ends(measure = a))\n    declares(!writes)\n    return a\nend\n"
+end
+
+function test_printer_breaks_a_long_declares()
+    types = make_numbered_texts("NotFoundInTheSource", "", 6)
+    text = combine_texts(["function f(a::Int)\n declares(!outside_effect, throws(", types, "), ends(measure = a))\n return a\nend"])
+    printed = print_text(text)
+    return !has_line_longer_than(printed, 160) && print_text(printed) == printed
 end
 
 # A condition keeps its comments.
@@ -1071,12 +1084,12 @@ end
 
 # A `declares` stands after the conditions, with its comments.
 function test_printer_keeps_the_comments_of_the_declarations()
-    text = "function f(a::Int)::Int\n    requires(a > 0)\n    # why it ends\n    declares(terminates, decreases = a + 1, bound = 2)\n    declares(pure)\n    return a + 1\nend\n"
+    text = "function f(a::Int)::Int\n    requires(a > 0)\n    # why it ends\n    declares(terminates(decreases = a + 1, bound = 2))\n    declares(pure)\n    return a + 1\nend\n"
     return print_text(text) == text
 end
 
 function test_printer_keeps_a_declaration_of_writes()
-    text = "function f(counter::Counter, a::Int)\n    declares(writes, counter, Counter.total)\n    declares(terminates, a + 1, decreases = a)\n    return a\nend\n"
+    text = "function f(counter::Counter, a::Int)\n    declares(writes(counter, Counter.total))\n    declares(terminates(a + 1, decreases = a))\n    return a\nend\n"
     return print_text(text) == text
 end
 
@@ -1084,8 +1097,8 @@ end
 function test_printer_keeps_a_keeps_and_the_sets_of_restrictions()
     kept = make_lines([
         "# the smaller language",
-        "const Algorithm = restrictions(no_outside_effect, ends) # of a sort",
-        "const Query = restrictions(Algorithm, reads_only)",
+        "const Algorithm = restrictions(!outside_effect, ends) # of a sort",
+        "const Query = restrictions(Algorithm, !writes)",
         "",
         "function f(a::Int)",
         "    declares(pure)",
@@ -1103,8 +1116,8 @@ function test_printer_writes_the_line_of_a_function_with_its_set()
 end
 
 function test_printer_writes_a_keeps_and_a_set_of_restrictions_in_their_form()
-    return print_text("const A=restrictions( ends,reads_only ); function f(a::Int) keeps( A,ends ) ; return a end") ==
-           "const A = restrictions(ends, reads_only)\n\nfunction f(a::Int)\n    keeps(A, ends)\n    return a\nend\n"
+    return print_text("const A=restrictions( ends,!writes ); function f(a::Int) keeps( A,ends ) ; return a end") ==
+           "const A = restrictions(ends, !writes)\n\nfunction f(a::Int)\n    keeps(A, ends)\n    return a\nend\n"
 end
 
 function test_printer_breaks_a_long_set_of_restrictions()
@@ -1897,7 +1910,7 @@ end
 # Whether a method with one of the conditions in a side part has the same text after its parts were divided and joined again.
 function join_conditions(conditions::Vector{String})::Bool
     for condition in conditions
-        for part in ["requires(C)", "provides(r -> C)", "declares(ends)\n    declares(terminates, decreases = C)"]
+        for part in ["requires(C)", "provides(r -> C)", "declares(ends)\n    declares(terminates(decreases = C))"]
             text = combine_texts(["\"a\"\nfunction f(x::T, e1, x1) where {T}\n    ", replace_text(part, "C", condition), "\n    return 2x\nend\n"])
             if find_printer_fault(text) != ""
                 return false

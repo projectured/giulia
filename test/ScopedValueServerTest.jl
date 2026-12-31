@@ -95,13 +95,13 @@ end
                                 "test_with()" => ["calls closure 1 of test_with()()", "calls read_depth()", "`DEPTH[]` can give another result each time"])
             value, cause = read_fact(method, "same_result")
             @test (method, value, find_steps(cause)) == (method, "no", steps)
-            @test read_fact(method, "no_outside_effect")[1] == "yes"
+            @test read_fact(method, "!outside_effect")[1] == "yes"
         end
         # The scoped values are one more argument of the method, so the method changes an object of its caller.
-        value, cause = read_fact("add_name!(String)", "reads_only")
+        value, cause = read_fact("add_name!(String)", "!writes")
         @test (value, find_steps(cause)) == ("no", ["`push!` changes a value"])
         @test occursin("\"changes\": [\"an object of a scoped value\"]", last(send("explain", "main", "add_name!(String)", "--facts")))
-        @test read_fact("read_depth()", "reads_only")[1] == read_fact("test_with()", "reads_only")[1] == read_fact("test_other()", "same_result")[1] == "yes"
+        @test read_fact("read_depth()", "!writes")[1] == read_fact("test_with()", "!writes")[1] == read_fact("test_other()", "same_result")[1] == "yes"
     end
 end
 
@@ -124,14 +124,14 @@ end
                 return shape.size
             end
             function count_shape!(shape::Shape, counter::Counter)
-                declares(writes, counter)
+                declares(writes(counter))
                 counter.total = counter.total + describe(shape)
             end
             function count_box!(box::Box, counter::Counter)
                 count_shape!(box, counter)
             end
             function count_twice(box::Box)
-                declares(reads_only)
+                declares(!writes)
                 counter = Counter(0, Int[])
                 count_box!(box, counter)
                 count_box!(box, counter)
@@ -139,7 +139,7 @@ end
             end
             """) == []
         @test set("const CURRENT = ScopedValue(1)") == []
-        refused = "count_twice(Box)" => "count_box!(Box, Counter) can change an object of a scoped value, and the method declares `reads_only`"
+        refused = "count_twice(Box)" => "count_box!(Box, Counter) can change an object of a scoped value, and the method declares `!writes`"
         @test set("const CURRENT = ScopedValue{Union{Counter, Nothing}}(nothing)") == [refused, refused]
         @test set("const CURRENT = ScopedValue(\"a\")") == []
         @test set("const OTHER = ScopedValue{Union{Counter, Nothing}}(nothing)") == [refused, refused]

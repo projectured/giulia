@@ -77,7 +77,7 @@ function write_facts_measure(steps::Vector{FactsStep})::String
     return combine_texts([write_facts_yes(), ", \"from\": \"the declarations of the cycle of calls\", ", write_facts_cause(steps)])
 end
 
-# The fact `same_result` of a method whose `no_outside_effect` is not known or a no. The same step is its cause. A declaration `no_outside_effect` says nothing about
+# The fact `same_result` of a method whose `!outside_effect` is not known or a no. The same step is its cause. A declaration `!outside_effect` says nothing about
 # `same_result`, which is then unknown with the same cause.
 function find_same_facts_result(effect::String)::String
     if starts_with(effect, "\"value\": \"yes\", \"from\"")
@@ -88,7 +88,7 @@ end
 
 # The four facts of a method as the answer has them.
 function make_expected_facts(method::String, reads_only::String, effect::String, ends::String, same_result::String)::String
-    return combine_texts(["{\"method\": \"", method, "\", \"facts\": {\"reads_only\": {", reads_only, "}, \"no_outside_effect\": {", effect, "}, \"ends\": {", ends,
+    return combine_texts(["{\"method\": \"", method, "\", \"facts\": {\"!writes\": {", reads_only, "}, \"!outside_effect\": {", effect, "}, \"ends\": {", ends,
                           "}, \"same_result\": {", same_result, "}}}"])
 end
 
@@ -133,7 +133,7 @@ end
 
 # An answer without the facts that have checks of their own, so it holds the four other facts.
 function cut_facts(answer::String)::String
-    for name in ["throws_nothing", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result", "call_depth", "made_bytes"]
+    for name in ["!throws", "exact_types", "!makes", "keeps_nothing", "fresh_result", "call_depth", "made_bytes"]
         for object in list_facts_objects(answer, name)
             answer = replace_text(answer, combine_texts([", \"", name, "\": ", object]), "")
         end
@@ -197,7 +197,7 @@ end
 
 function find_wrong_facts_throws(server::TestServer, cases::Vector{FactsThrowsCase})::String
     for case in cases
-        found = join_texts(list_facts_objects(explain_facts(server, case.reference), "throws_nothing"), "\n")
+        found = join_texts(list_facts_objects(explain_facts(server, case.reference), "!throws"), "\n")
         if found != case.expected
             return combine_texts([case.reference, "\nfound: ", found, "\nexpected: ", case.expected])
         end
@@ -341,7 +341,7 @@ const FACTS_SHAPES = """
 # It needs the shapes.
 const FACTS_DECLARED = """
     function show_shape(shape::Shape)
-        declares(no_outside_effect)
+        declares(!outside_effect)
         return describe(shape)
     end
     function label_shape(shape::Shape)
@@ -378,7 +378,7 @@ const FACTS_COUNTER = """
         return count!(second, 2)
     end
     function count_shape!(shape::Shape, counter::Counter)
-        declares(writes, counter)
+        declares(writes(counter))
         counter.total = counter.total + describe(shape)
         return counter.total
     end
@@ -386,11 +386,11 @@ const FACTS_COUNTER = """
         return count_shape!(box, counter)
     end
     function measure(shape::Shape, counter::Counter)
-        declares(reads_only)
+        declares(!writes)
         return describe(shape) + counter.total
     end
     function set_shape!(shape::Shape, first::Counter, second::Counter)
-        declares(writes, Counter.total, second)
+        declares(writes(Counter.total, second))
         first.total = describe(shape)
         return first.total
     end
@@ -456,7 +456,7 @@ const FACTS_LOOPS = """
 
 const FACTS_MEASURE = """
     function is_even(number::Int)::Bool
-        declares(ends, measure = number)
+        declares(ends(measure = number))
         if number == 0
             return true
         end
@@ -494,14 +494,14 @@ const FACTS_THROWS = """
     end
     function get_half(values::Vector{Int})
         requires(length(values) > 0)
-        declares(throws_nothing)
+        declares(!throws)
         return div(find_part(values, 1), 2)
     end
     function use_half(values::Vector{Int})
         return get_half(values)
     end
     function show_part(shape::Shape)
-        declares(throws, NotFound)
+        declares(throws(NotFound))
         return describe(shape)
     end
     function use_show(box::Box)
@@ -558,10 +558,10 @@ function test_facts_makes_keeps_and_bytes_of_calls()
     declares(outside_effect)
     server = start_facts_server([FACTS_CALLS])
     unknown_bytes = [FactsStep("add(Vector{Int}, Int)", 3, "makes a value of the type `Vector{Int}`, and the compiler does not know how many bytes")]
-    wrong = find_wrong_single_fact(server, [OneFactCase("makes_nothing", "get_size", "{\"value\": \"yes\"}"),
+    wrong = find_wrong_single_fact(server, [OneFactCase("!makes", "get_size", "{\"value\": \"yes\"}"),
                                      OneFactCase("keeps_nothing", "get_size", "{\"value\": \"yes\"}"),
                                      OneFactCase("keeps_nothing", "add", "{\"value\": \"yes\"}"),
-                                     OneFactCase("makes_nothing", "add", combine_texts(["{\"value\": \"no\", ",
+                                     OneFactCase("!makes", "add", combine_texts(["{\"value\": \"no\", ",
                                          write_facts_cause([FactsStep("add(Vector{Int}, Int)", 3, "makes a value of the type `Vector{Int}`")]), "}"])),
                                      OneFactCase("made_bytes", "get_size", "{\"value\": 0}"),
                                      OneFactCase("made_bytes", "add", combine_texts(["{", write_facts_unknown(unknown_bytes), "}"]))])
@@ -609,7 +609,7 @@ function test_facts_kept_objects_and_box()
         # What an argument keeps of its own objects is no new reference to an argument.
         OneFactCase("keeps_nothing", "add_again!", combine_texts(["{\"value\": \"no\", \"keeps\": [\"groups keeps group\"], ", write_facts_cause([again_step]), "}"])),
         OneFactCase("keeps_nothing", "hold", combine_texts(["{\"value\": \"no\", \"keeps\": [\"the result keeps values\"], ", write_facts_cause([held_step]), "}"])),
-        OneFactCase("makes_nothing", "box_size", combine_texts(["{", write_facts_no([box_step]), "}"])),
+        OneFactCase("!makes", "box_size", combine_texts(["{", write_facts_no([box_step]), "}"])),
         OneFactCase("made_bytes", "box_size", "{\"value\": 16}")])
     end_test_server(server)
     return check_text(wrong, "")
@@ -896,7 +896,7 @@ function test_facts_of_same_result_and_promise()
     return check_text(wrong, "")
 end
 
-# A method declares what it changes: an argument, which is its object with each part, and a field, which can be in each object of an argument. `reads_only` declares that it
+# A method declares what it changes: an argument, which is its object with each part, and a field, which can be in each object of an argument. `!writes` declares that it
 # changes nothing. The cause says why the compiler can not find it.
 function test_facts_of_declared_writes()
     declares(outside_effect)
@@ -950,7 +950,7 @@ function test_facts_of_loop_with_measure()
     server = start_facts_server(["""
         function count_up(count::Int)
             while count > 0
-                declares(ends, measure = count)
+                declares(ends(measure = count))
                 count = count - 1
             end
             return count
@@ -1269,7 +1269,7 @@ function test_facts_exception_and_end_of_condition()
     list = explain_facts(server, "List")
     end_test_server(server)
     way = [FactsStep("use_range()", 2, "calls Range(Int)"), FactsStep("Range(Int)", 2, "can break maintains(Range)")]
-    check_parts(range_use, [combine_texts(["\"throws_nothing\": {\"value\": \"unknown\", \"types\": [\"ConditionError\"], ", write_facts_cause(way), "}"])])
+    check_parts(range_use, [combine_texts(["\"!throws\": {\"value\": \"unknown\", \"types\": [\"ConditionError\"], ", write_facts_cause(way), "}"])])
     check_text(add, "")
     start = "{\"methods\": [{\"method\": \"List(String)\""
     check_text(get_text_part(list, 1, ncodeunits(start)), start)

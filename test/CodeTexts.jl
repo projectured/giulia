@@ -61,8 +61,8 @@ const WRITTEN_TEXTS = ["f(x) = x", "f(x)::Int = x", "function f(x) x end", "begi
     "f(x::T) where T where {S<:A, R} = 1", "function Base.:(÷)(a::A, b) end", "function Base.div(a::A, b) end", "Base.:%(a::A, b) = 1", "@async begin\n a\nend", "@async f(x)", "@async(f(x))",
     "function f(x)\n requires(x > 0, 1)\n provides(r -> r > x, 2)\nend", "function f(x)\n requires(x > 0)\n provides((r,) -> r > x)\nend", "precompile(f, (Int,))", "precompile(f, ())",
     "precompile(A{Int}, (Vector{A{Int}}, Int))\nf(x) = x", "maintains(A, a -> a.x > 0)", "maintains(A{Int}, (a) -> a.x > 0 && a.y)", "maintains(A, (a,) -> a.x > 0); b",
-    "maintains( A #= b =#, # c\n ((a)) -> a.x > 0)", "keeps(f, Algorithm)", "keeps(f, no_outside_effect, Algorithm)", "const Algorithm = restrictions(no_outside_effect, exact_types)",
-    "function f(x)\n declares(ends)\n keeps(Algorithm)\n x\nend",
+    "maintains( A #= b =#, # c\n ((a)) -> a.x > 0)", "keeps(f, Algorithm)", "keeps(f, !outside_effect, Algorithm)", "const Algorithm = restrictions(!outside_effect, exact_types)",
+    "function f(x)\n declares(ends)\n keeps(Algorithm)\n x\nend", "function f(x)\n declares(!writes, throws(A, B), ends(measure = x))\n declares(outside_effect)\n keeps(Algorithm, !writes)\n x\nend",
     "vcat(a, b)", "typed_vcat(Int, a, b)", "[a; b;\n c]", "Vector{Int}[a; b]", "[a...; b]", "[a b;\n c d]", "[a b\n\n c d\n]", "Int[\n a b\n c d]", "[a + b c * d; e < f g => h]", "[a b] # c\n", "f.(a, size = 2)", "in.(a, Ref(b))", "isa.(a, Int) .+ 1", "(+).(a, b)", "a .≤ b", "a .+ b .+ c + d + e", "@inbounds f.(a)", "@inline(a .+ b)", "f.(a) # b\n", "a .+ (b + c + d)"]
 
 "Texts with comments, and with statements that are not in the language."

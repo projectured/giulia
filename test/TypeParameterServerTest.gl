@@ -188,7 +188,7 @@ const READ_ITEMS_PROGRAM = """
         return 2
     end
     function read_items(items::Vector{T})::Int where {T}
-        declares(reads_only)
+        declares(!writes)
         return change(items)
     end
     function test_texts()
@@ -200,7 +200,7 @@ const READ_ITEMS_PROGRAM = """
 function test_error_that_one_type_brings()
     declares(outside_effect)
     server = make_test_server()
-    warning = "read_items(Vector{T}) with T = String, line 2: the compiler finds what the method changes, so this `declares` is not needed"
+    warning = "read_items(Vector{T}) with T = String, line 2: the compiler finds what the method changes, so the fact `!writes` is not needed"
     check_text(show_errors(set_main(server, READ_ITEMS_PROGRAM)), combine_texts(["test_texts(): ", warning]))
     answer = set_main(server, "function test_numbers()\n    return read_items([1]) == 1\nend")
     check_text(list_message_lines(answer), "read_items(Vector) 3, test_texts() 2")

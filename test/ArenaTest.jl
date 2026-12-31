@@ -629,10 +629,10 @@ end
 
 @testset "the compiler knows what a block of an arena can do" begin
     for (word, body, reason) in (
-        ("ends", "y = run_in_arena(g)", nothing), ("throws_nothing", "y = run_in_arena(g)", nothing), ("reads_only", "y = run_in_arena(g)", nothing), ("same_result", "y = run_in_arena(() -> h(x); search_after = 5)", nothing),
-        ("reads_only", "y = [1]\n run_in_arena(() -> push!(y, 2))", nothing), ("throws_nothing", "y = run_in_arena(() -> div(1, x))", "this call can throw an exception: Closure {1, f(Int)}() can throw `DivideError`"),
-        ("makes_nothing", "y = make_beside(g, x)", nothing), ("makes_nothing", "y = place_beside(x, [1])", "this makes a value of the type `Vector{Int}`"), ("reads_only", "search_arena()", "`search_arena` changes the memory of the run"),
-        ("no_outside_effect", "search_arena()\n set_search_limit!(5)", nothing), ("throws_nothing", "search_arena()", nothing), ("throws_nothing", "set_search_limit!(x)", "this can throw `ArgumentError`"))
+        ("ends", "y = run_in_arena(g)", nothing), ("!throws", "y = run_in_arena(g)", nothing), ("!writes", "y = run_in_arena(g)", nothing), ("same_result", "y = run_in_arena(() -> h(x); search_after = 5)", nothing),
+        ("!writes", "y = [1]\n run_in_arena(() -> push!(y, 2))", nothing), ("!throws", "y = run_in_arena(() -> div(1, x))", "this call can throw an exception: Closure {1, f(Int)}() can throw `DivideError`"),
+        ("!makes", "y = make_beside(g, x)", nothing), ("!makes", "y = place_beside(x, [1])", "this makes a value of the type `Vector{Int}`"), ("!writes", "search_arena()", "`search_arena` changes the memory of the run"),
+        ("!outside_effect", "search_arena()\n set_search_limit!(5)", nothing), ("!throws", "search_arena()", nothing), ("!throws", "set_search_limit!(x)", "this can throw `ArgumentError`"))
         @test (word, body, find_messages("keeps($word)\n $body")) == (word, body, reason === nothing ? [] : ["`f(Int)` keeps `$word`, and $reason"])
     end
 end

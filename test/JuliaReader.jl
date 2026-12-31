@@ -537,8 +537,8 @@ function describe_definition(expression; has_values = false)
             end
             # These two calls have forms of their own, and a constant can not have another call of them as its value.
             check(!(Meta.isexpr(value, :call) && (value.args[1] in (:ScopedValue, :restrictions) || Meta.isexpr(value.args[1], :curly) && value.args[1].args[1] === :ScopedValue)))
-            declared = [join_parts("declares", word) for word in ("no_outside_effect", "same_result")]
-            return join_parts("const", describe_name(name), list, type === nothing ? "-" : describe_type(type), join_parts("block", declared..., join_parts("return", describe_value(value))))
+            declared = join_parts("declares", join_parts("!", "outside_effect"), "same_result")
+            return join_parts("const", describe_name(name), list, type === nothing ? "-" : describe_type(type), join_parts("block", declared, join_parts("return", describe_value(value))))
         end
         return join_parts("const", describe_name(name), is_type ? describe_type(value) : describe_value(value))
     elseif head === :function || is_short_method(expression)
@@ -1887,7 +1887,13 @@ function describe_node(names, node; has_value = false)
     kind in (Compiler.NODE_TUPLE, Compiler.NODE_SPLAT_TUPLE) && return join_parts(name == "" ? "tuple" : name, parts...)
     kind == Compiler.NODE_SPLAT && return join_parts("...", parts...)
     kind == Compiler.NODE_REQUIRES && return join_parts("requires", parts...)
-    kind == Compiler.NODE_DECLARES && return join_parts("declares", name)
+    kind == Compiler.NODE_DECLARES && return join_parts("declares", parts...)
+    # The word `!writes` of a fact is a call of `!` in the tree of Julia.
+    if kind == Compiler.NODE_FACT
+        word = chopprefix(name, "!")
+        fact = isempty(parts) ? word : join_parts(word, parts...)
+        return word == name ? fact : join_parts("!", fact)
+    end
     kind == Compiler.NODE_PROVIDES && return join_parts("provides", name == "" ? "-" : name, parts...)
     error("a tree holds a node of kind $kind")
 end

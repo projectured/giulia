@@ -203,16 +203,16 @@ end
     changes(name) = "`$name` changes the memory of the run"
     can_differ(name) = "`$name` can give another result each time"
     for (word, body, reason) in (
-        ("no_outside_effect", "x = rand()", nothing), ("no_outside_effect", "Random.seed!(n)", nothing), ("ends", "x = rand(values, n)", nothing),
-        ("throws_nothing", "x = rand(UInt32)", nothing), ("makes_nothing", "x = rand(UInt32)", nothing), ("reads_only", "x = rand(UInt32)", changes("rand")),
-        ("reads_only", "x = rand()", changes("rand")), ("reads_only", "Random.seed!(n)", changes("Random.seed!")), ("same_result", "x = rand(1:6)", can_differ("rand")),
-        ("throws_nothing", "x = rand()", nothing), ("throws_nothing", "Random.seed!(n)", nothing), ("throws_nothing", "x = rand(1:n)", "this can throw `ArgumentError`"),
-        ("throws_nothing", "x = rand(values)", "this can throw `ArgumentError`"), ("throws_nothing", "x = rand(n)", "this can throw `ArgumentError`"),
-        ("makes_nothing", "x = rand()", nothing), ("makes_nothing", "x = rand(values)", nothing), ("makes_nothing", "x = rand(n)", "this makes a value of the type `Vector{Float64}`"),
-        ("makes_nothing", "x = rand(1:6, n)", "this makes a value of the type `Vector{Int}`"))
+        ("!outside_effect", "x = rand()", nothing), ("!outside_effect", "Random.seed!(n)", nothing), ("ends", "x = rand(values, n)", nothing),
+        ("!throws", "x = rand(UInt32)", nothing), ("!makes", "x = rand(UInt32)", nothing), ("!writes", "x = rand(UInt32)", changes("rand")),
+        ("!writes", "x = rand()", changes("rand")), ("!writes", "Random.seed!(n)", changes("Random.seed!")), ("same_result", "x = rand(1:6)", can_differ("rand")),
+        ("!throws", "x = rand()", nothing), ("!throws", "Random.seed!(n)", nothing), ("!throws", "x = rand(1:n)", "this can throw `ArgumentError`"),
+        ("!throws", "x = rand(values)", "this can throw `ArgumentError`"), ("!throws", "x = rand(n)", "this can throw `ArgumentError`"),
+        ("!makes", "x = rand()", nothing), ("!makes", "x = rand(values)", nothing), ("!makes", "x = rand(n)", "this makes a value of the type `Vector{Float64}`"),
+        ("!makes", "x = rand(1:6, n)", "this makes a value of the type `Vector{Int}`"))
         @test (word, body, find_messages("keeps($word)\n $body")) == (word, body, reason === nothing ? [] : ["`f(Int, Vector{Int})` keeps `$word`, and $reason"])
     end
-    @test find_messages("requires(rand() > 0.5)\n") == ["a `requires` keeps `reads_only` of `condition`, and `rand` changes the memory of the run"]
+    @test find_messages("requires(rand() > 0.5)\n") == ["a `requires` keeps `!writes` of `condition`, and `rand` changes the memory of the run"]
 end
 
 @testset "a change of a drawn element changes the array that has it" begin

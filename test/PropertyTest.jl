@@ -587,7 +587,7 @@ const PROPERTY_MAKES = [
 
 @testset "a `setproperty!` makes a value only where its facts say so" begin
     for (arguments, write, values, makes_nothing) in PROPERTY_MAKES
-        text = "$(PROPERTY_PROGRAM)function write!($arguments)\n    declares(makes_nothing)\n    $write\n    return nothing\nend\n" *
+        text = "$(PROPERTY_PROGRAM)function write!($arguments)\n    declares(!makes)\n    $write\n    return nothing\nend\n" *
                "function run_write(text::String)\n    write!($values)\n    return text\nend\n"
         errors = [message for (slot, _, message) in find_errors(ask_about(text)) if startswith(slot, "write!(")]
         @test (write, isempty(errors)) == (write, makes_nothing)

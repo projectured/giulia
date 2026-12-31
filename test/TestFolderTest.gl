@@ -594,17 +594,17 @@ function test_files_as_effect()
     server = make_folder_server()
     give_program(server, combine_texts([FOLDER_PROGRAM, "\n", SAVE_PROGRAM]))
     call = "save_names(find_temporary(), \"\", \"\")"
-    check_parts(show_errors(set_main(server, combine_texts(["function f()\n    declares(no_outside_effect)\n    return ", call, "\nend\n"]))),
-                ["f(): save_names(String, String, String) can have an effect outside of the program, and the method declares `no_outside_effect`"])
+    check_parts(show_errors(set_main(server, combine_texts(["function f()\n    declares(!outside_effect)\n    return ", call, "\nend\n"]))),
+                ["f(): save_names(String, String, String) can have an effect outside of the program, and the method declares `!outside_effect`"])
     check_parts(show_errors(set_main(server, combine_texts(["function f()\n    declares(same_result)\n    return ", call, "\nend\n"]))),
                 ["f(): find_temporary() can give another result each time, and the method declares `same_result`"])
     check_parts(show_errors(set_main(server, "function g(x::Int)\n    requires(call_system(:ftruncate, x, 0) == 0)\n    return x\nend\n")),
-                ["g(Int): a `requires` keeps `no_outside_effect` of `condition`, and `call_system` has an effect outside of the program"])
+                ["g(Int): a `requires` keeps `!outside_effect` of `condition`, and `call_system` has an effect outside of the program"])
     give_program(server, "function f()\n    return 1\nend\n\nfunction g(x::Int)\n    return x\nend\n")
     # A C function is the stronger effect, also behind a file and a print. A task of the test has the files of the test.
     c_call = "ccall((:getppid, LIBC), Int32, ()) == Int32(1)"
     check_parts(show_errors(set_main(server, combine_texts(["const LIBC = \"libc.so.6\"\n\nfunction test_f()\n    println(1)\n    ", call, "\n    return ", c_call, "\nend\n"]))),
-                ["test_f(): a test keeps `no_outside_effect` of `test` unless it declares `outside_effect`, and `ccall((:getppid, LIBC))` has an effect outside of the program"])
+                ["test_f(): a test keeps `!outside_effect` of `test` unless it declares `outside_effect`, and `ccall((:getppid, LIBC))` has an effect outside of the program"])
     answer = set_main(server, combine_texts(["function test_f()\n    println(1)\n    return fetch(@async ", call, ")::Int != 0\nend\n"]))
     check_parts(answer, ["\"errors\": []", "\"passed\": 2, "])
     # The statement of a test with files says that it means the files of the machine.
