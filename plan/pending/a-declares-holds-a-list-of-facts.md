@@ -1,0 +1,56 @@
+# A `declares` holds a list of facts
+
+> **Status (2026-12-31):** the owner approved the form on 2026-12-31. The decision is number 370. The work is on the branch `facts-with-not`, on
+> `joined-language-4` e35a1f05a.
+
+## 1. The goal
+
+A method says facts about itself in a `declares`. Before this plan, each line had one fact and its values in one list, as in `declares(throws, NotFound)`, and
+the four words for "this can not happen" had four forms: `no_outside_effect`, `reads_only`, `throws_nothing` and `makes_nothing`. A reader had to know the four
+pairs.
+
+This plan answers one question: **can one rule say each fact, in a form that is also a correct expression of Julia?**
+
+```julia
+declares(!outside_effect, throws(NotFound), ends(measure = count))
+```
+
+## 2. What is decided
+
+| Decision | Source |
+|---|---|
+| `!` means "can not happen". `!outside_effect`, `!writes`, `!throws` and `!makes` take the place of the four old words, which go away | the owner, 2026-12-31 |
+| A comma means "and". The values of a fact stand in parentheses: `writes(counter, Shape.size)`, `throws(NotFound, DivideError)`, `makes(bytes = 48)`, `ends(measure = n)`, `ends(depth = 50)` | the owner, 2026-12-31 |
+| There is no "or". A `!` before a word that promises something, such as `!ends` and `!same_result`, is an error | the owner, 2026-12-31 |
+| `keeps` and `restrictions` have the same words. The name of a set stays, as in `keeps(Query, ends)`. `declares(outside_effect)` does not change | the owner, 2026-12-31 |
+| The meaning of the facts does not change: the same summary, the same machine code and the same check at the safety level 2 | the owner, 2026-12-31 |
+| Saved files with the old words are refused | the owner, 2026-12-24: no backward compatibility yet |
+| **P1.** A method can have more than one `declares`, each with its comment. The lines stay as the author wrote them. The same fact in two of them is an error | proposal |
+| **P2.** The word of a fact has its `!`: the compiler knows the word `!writes`, and not the word `writes` with an operation around it | proposal |
+| **P3.** `writes(Shape.size)` stays the form for a field, also when plain Julia can not run it (section 4) | proposal |
+
+## 3. The design
+
+- **The tree.** A `NODE_DECLARES` has one child for each fact, a `NODE_FACT`. The `name` of a fact is its word, and its children are its values: first each value
+  without a name, then each value with a name. A `NODE_KEEPS` and a `NODE_RESTRICTIONS` hold words as before.
+- **One function gives the facts of a body,** `list_declared_facts`. Each part of the compiler that looks for a fact asks it, so no part walks over the lines.
+- **The store needs no one form.** It keeps the declarations of a method as one part, line for line, and a merge compares this part as a whole. Two texts with
+  the same facts in other lines are two texts with one summary.
+- **A `!` before another word is an error of the reader,** at the `!`. The message says which words take a `!`.
+
+## 4. The program in plain Julia
+
+The form is an expression of Julia, so a program runs there with a few definitions, such as `const outside_effect = true` and `declares(_...; _...) = nothing`.
+In Julia 1.14, `!` before a function gives a function, so `!writes` needs no definition of its own.
+
+One form does not run: `writes(Shape.size)`. Julia evaluates the values of a call, and a type has no field `size`. The other way is a pair, `writes(Shape => :size)`.
+A rename of the field follows the field in `Shape.size`, because it is a use of the field as each other one.
+
+## 5. The steps
+
+- [ ] **Step 1: the compiler.** The tree, the reader, the printer, the code values, the checker and the restrictions, with the uses in the tests and in the
+  programs. A script changes the uses.
+- [ ] **Step 2: stock Julia.** `src/ConditionChecks.jl` and the comparisons read the new form.
+- [ ] **Step 3: the documents.** `language.md`, the guides, the help, and decision 370.
+- [ ] **Step 4: a test in plain Julia** with the definitions of section 4.
+- [ ] **Step 5: the measures and the comparisons:** `exact` against the base, and random programs with facts.

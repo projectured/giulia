@@ -127,6 +127,7 @@ These plans are outside of the roadmap.
 | --- | --- |
 | Facts | [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) |
 | Restrictions | [a function keeps a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md) |
+| Form of the facts | [a `declares` holds a list of facts](../../plan/pending/a-declares-holds-a-list-of-facts.md) |
 | Without a search | [a part of a program runs without a search](../../plan/pending/a-part-of-a-program-runs-without-a-search.md) |
 | Same answers | [the compiler names all, and never picks one](../../plan/pending/the-compiler-names-all-and-never-picks-one.md) |
 | Measures | [the system is as good as Julia, and a guard keeps each gain](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) |
