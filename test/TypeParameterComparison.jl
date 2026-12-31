@@ -624,7 +624,8 @@ function compare_equal_methods(random, count)
         for (slot, signature) in zip(slots, signatures)
             equal = [other for (other, other_signature) in zip(slots, signatures) if other != slot && other_signature == signature]
             equal_count += !isempty(equal)
-            number = Compiler.find_equal_method(program, Compiler.get_number!(program.names, slot))
+            method = Compiler.get_number!(program.names, slot)
+            number = Compiler.find_equal_method(program, method, Compiler.ask_methods(program, Compiler.find_function_name(program, method)))
             found = number == 0 ? "" : program.names.texts[number]
             (isempty(equal) ? found == "" : found in equal) || push!(differences, "$slot: Julia has the equal methods $equal, and the compiler $(repr(found))")
         end

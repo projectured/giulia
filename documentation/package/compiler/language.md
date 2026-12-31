@@ -3453,7 +3453,7 @@ end
 | ``Slot{<:Item}{Int} gives types to a type that has a limit in its braces; write all types of Slot here`` | `Low{Int}` for `const Low = Slot{<:Item}` |
 | ``Numbers is a name for Vector{Int}, which a call can not have; write the type itself here`` | a call such as `Numbers(3)`, `Way(address)` and `Job(f)` for a name of a type of an array, a `Ptr`, a `Task`, a union or a tuple |
 | ``write Item in place of Union{Item,Label} in braces, because Label is below Item`` | a union in braces, or as a value, with a member below another one. Julia makes one type of `Vector{Union{Item,Label}}` and `Vector{Item}`. |
-| ``f(#1<:Int, #1) and f(Int, Int) accept the same calls, and Julia has one method for them; take one of them away`` | two methods with two slots that are one method in Julia |
+| ``f(#1<:Int, #1) and f(Int, Int) accept the same calls, and Julia has one method for them; take one of them away`` | two methods with two slots that are one method in Julia. The slots can also have two texts of the same types: `f(Name)` and `f(Int)` for `const Name = Int`, `f(Union{Item,Label})` and `f(Item)` when `Label` is below `Item`, and `f(Bag{<:Item})` and `f(Bag)` for a `struct Bag{T<:Item}` |
 | ``Box{#1}(Any) takes the same values as the default constructor of Box; this method makes the value with `new` `` | a method of a struct with type parameters that would be a second default constructor |
 | ``Bag{Label}(Label) is the default constructor, so write the limits of Bag in the other method too: `where {T<:Item}` `` | a call that fits the default constructor and a method without its limits |
 | ``area is no type, so nothing stands in braces behind the name of its method`` | `function area{T}(x) where {T}` |

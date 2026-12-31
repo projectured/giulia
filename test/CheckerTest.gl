@@ -982,6 +982,30 @@ function test_checker_refuses_both_methods_with_type_parameters_that_accept_the_
            has_text_part(errors[2].message, "accept the same calls")
 end
 
+# A name for a type, a union with a member below another one, and a limit in braces that is the limit of the struct give the same types with another text. The error is at
+# the method with this text, and at both when each of the two has one.
+function test_checker_refuses_two_methods_whose_types_have_two_texts()
+    definitions = combine_texts([make_item_types(), "const Size = Int\nconst Count = Int\nconst Sizes = Vector{Size}\n"])
+    cases = ErrorTextCase[]
+    for texts in [["Int", "Size"], ["Vector{Int}", "Sizes"], ["Vector{Int}", "Vector{Size}"], ["Type{Int}", "Type{Size}"], ["Union{Int,String}", "Union{Size,String}"],
+                  ["Tuple{Int,Int}", "Tuple{Int,Size}"], ["Item", "Union{Item,Label}"], ["Tuple{Item}", "Tuple{Union{Item,Label}}"], ["Bag", "Bag{<:Item}"], ["Vararg{Int}", "Vararg{Size}"]]
+        message = combine_texts(["f(", texts[2], "): f(", texts[2], ") and f(", texts[1], ") accept the same calls, and Julia has one method for them; take one of them away"])
+        for order in [[1, 2], [2, 1]]
+            push!(cases, ErrorTextCase(combine_texts(["function f(a::", texts[order[1]], ") return 1 end\nfunction f(a::", texts[order[2]], ") return 2 end"]), message))
+        end
+    end
+    errors = find_slot_errors(check_text(combine_texts([definitions, "function f(a::Size) return 1 end\nfunction f(a::Count) return 2 end"])))
+    return find_first_wrong_error_text(definitions, cases) == "" && length(errors) == 2 && errors[1].slot != errors[2].slot
+end
+
+function test_checker_takes_two_methods_with_a_name_for_a_type_and_other_types()
+    return find_first_wrong_error_text(combine_texts([make_item_types(), "const Size = Int\n"]), [
+        ErrorTextCase("function f(a::Size) return 1 end\nfunction f(a::Real) return 2 end\nfunction f(a::String) return 3 end", ""),
+        ErrorTextCase("function f(a::Size) return 1 end\nfunction f(a::Int, b::Int) return 2 end\nfunction f(a::Int...) return 3 end", ""),
+        ErrorTextCase("function f(a::Bag{<:Label}) return 1 end\nfunction f(a::Bag) return 2 end", ""),
+        ErrorTextCase("function f(a::Union{Nothing,Label}) return 1 end\nfunction f(a::Label) return 2 end", "")]) == ""
+end
+
 # One more call for one of the two methods, and they are two methods.
 function test_checker_takes_two_methods_when_one_of_them_accepts_one_more_call()
     return find_first_wrong_error_text(make_item_types(), [
@@ -1168,6 +1192,17 @@ function test_checker_finds_the_errors_of_default_values()
         CheckCase("function f(a::Int, b::Int = 2)\n return b\nend\nfunction f(a::Int, b::String = \"b\")\n return a\nend",
                   [SlotError("f(Int, Int)", 1, second), SlotError("f(Int, String)", 1, second)]),
         make_error_case("function f(a::Int, b::Int = 2)\n return b\nend\nfunction g()\n return f()\nend", "g()", 2, "there is no f(); f exists as f(Int, Int)")]) == ""
+end
+
+# The method of a default value has the types of another method, also when the text of a type is another one.
+function test_checker_finds_the_second_method_of_a_default_value_with_another_text()
+    message = "the default value makes a second method "
+    return find_first_wrong_error_text("abstract type Item end\nstruct Label <: Item size::Int end\nconst Size = Int\n", [
+        ErrorTextCase("function f(a::Size, b::Int = 2) return b end\nfunction f(a::Int) return a end", combine_texts(["f(Size, Int): ", message, "f(Size)"])),
+        ErrorTextCase("function f(a::Int, b::Int = 2) return b end\nfunction f(a::Size; c::Int = 1) return a end", combine_texts(["f(Int, Int): ", message, "f(Int)"])),
+        ErrorTextCase("function f(a::Item, b::Int = 2) return b end\nfunction f(a::Union{Item,Label}) return a end", combine_texts(["f(Item, Int): ", message, "f(Item)"])),
+        ErrorTextCase("function f(a::T, b::Int = 2) where {T<:Int} return b end\nfunction f(a::Size) return a end", combine_texts(["f(Int, Int): ", message, "f(Int)"])),
+        ErrorTextCase("function f(a::Size, b::Int = 2) return b end\nfunction f(a::Int...) return 1 end\nfunction f(a::Real) return 2 end", "")]) == ""
 end
 
 const TWO_SHAPES = "abstract type Shape end\nstruct Box <: Shape size::Int end\nstruct Ring <: Shape size::Int end\n"

@@ -4433,7 +4433,8 @@ assistant** in the work: the points below. [language.md](../package/compiler/lan
   that never runs, because Julia runs it zero times.
 - **The called type of `Box{Int}(3)` is one more value of the call.** So the match and the comparison of two methods need no other rule for a method of a type in braces, and the default constructor is one of the
   methods.
-- **Two methods that accept the same calls are an error,** also when their slots are different. Julia keeps only the later one. This pays the cost that
+- **Two methods that accept the same calls are an error,** also when their slots are different. Julia keeps only the later one. The slots can have type parameters, or two texts of the same types, such as
+  `f(Name)` and `f(Int)` for `const Name = Int`. The error pays the cost that
   [decision 150](#150-a-type-parameter-is-a-part-of-its-definition-and-a-type-with-braces-is-one-name) names.
 - **A union in braces with a member below another one is an error,** and the message has the type to write. Julia makes one type of `Vector{Union{Item,Label}}` and `Vector{Item}`, and the compiler compares two
   types in braces by their texts.

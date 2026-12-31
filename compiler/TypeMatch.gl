@@ -2101,15 +2101,30 @@ function is_covered(program::Program, signature::MethodSignature, other::MethodS
     return fits_each_call(program, make_general_call(program, signature), other, 1)
 end
 
-# Another method of the same name that accepts the same calls as a method, or 0. The two have different slots, as `f(#1<:Int, #1)` and `f(Int, Int)`, and in Julia
+# Whether another text can give the types of a method: a name for a type, a union with a member below another one, or a limit in braces, which can be that of the struct.
+function has_other_type_text(program::Program, method::Int)::Bool
+    names = program.names
+    types = get_slot_types(names, method)
+    if find_part(get_text(names, method), "<:", 1) != 0 || !has_same_numbers(types, get_method_types(program, method))
+        return true
+    end
+    for type in types
+        if describe_inner_union(program, type) != ""
+            return true
+        end
+    end
+    return false
+end
+
+# Another one of the methods of the same name that accepts the same calls as a method, or 0. The two have different slots, as `f(#1<:Int, #1)` and `f(Int, Int)`, and in Julia
 # they are one method.
-function find_equal_method(program::Program, method::Int)
+function find_equal_method(program::Program, method::Int, methods::Vector{Int})
     names = program.names
     signature = write_signature_limits(program, ask_signature(program, method))
     types = get_slot_types(names, method)
     # Two methods that take the same calls take a common one, so they are not apart. The slots have the names of the types, so a method that is apart needs no signature.
     chains = list_name_chains(program, types, Int[])
-    for other in ask_methods(program, find_function_name(program, method))
+    for other in methods
         other_types = get_slot_types(names, other)
         if other != method && length(other_types) == length(types) && !has_apart_type(program, chains, other_types) && !has_unchecked_type(program, other)
             other_signature = write_signature_limits(program, ask_signature(program, other))

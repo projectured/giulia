@@ -1028,12 +1028,15 @@ function check_default_methods!(checker::FunctionChecker, tree::Node)
             plain = get_slot!(names, name, copy_first_types(types, count))
             made = make_selection_slot(names, DEFAULT_SLOT_START, plain)
             found = 0
+            others = Int[]
             for method in list_call_methods(program, name, count)
                 if method == plain || method == made
                     found = found + 1
+                elseif !has_slot_start(names, method, REST_SLOT_START) && !has_slot_start(names, method, NEW_SLOT_START) && !has_slot_start(names, method, LANGUAGE_SLOT_START)
+                    push!(others, method)
                 end
             end
-            if found > 1
+            if found > 1 || find_equal_method(program, made, others) != 0
                 add_check_error!(checker, argument.children[2], combine_texts(["the default value makes a second method ", get_text(names, plain)]))
             end
         end

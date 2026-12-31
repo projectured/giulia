@@ -211,20 +211,21 @@ function check_name_braces!(checker::FunctionChecker, tree::Node)
             "; this method makes the value with `new`"]))
         return false
     end
-    if checker.has_unknown_types
+    method = get_positional_slot(names, checker.slot)
+    if checker.has_unknown_types || has_other_type_text(program, method) && find_code_definition(program, checker.slot) == method
         check_equal_method!(checker, tree)
     end
     return true
 end
 
-# Check that no other method accepts the same calls as a method with type parameters.
+# Check that no other method accepts the same calls as a method whose types have another text in that one.
 function check_equal_method!(checker::FunctionChecker, tree::Node)
     names = checker.program.names
     method = get_general_slot(names, get_positional_slot(names, checker.slot))
     if has_unchecked_type(checker.program, method)
         return
     end
-    other = find_equal_method(checker.program, method)
+    other = find_equal_method(checker.program, method, ask_methods(checker.program, find_function_name(checker.program, method)))
     if other != 0
         add_sure_error!(checker, tree, combine_texts([get_text(names, method), " and ", get_text(names, other),
             " accept the same calls, and Julia has one method for them; take one of them away"]))
