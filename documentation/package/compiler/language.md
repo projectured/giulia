@@ -665,6 +665,7 @@ total = add(first, (reset!(box); box.count))    # `(a; b)` is `begin a; b end` i
 - **`a ? b : c` as a statement** needs a statement in each path: `is_open ? close!(box) : open!(box)`.
 - **Behind the `?`, a macro has its parentheses,** as in `is_large ? @async(sort(items)) : nothing`. Without them, the macro takes the `:` too, as in Julia, and the text is an error.
 - **A condition of a method and the default value of an argument** are stricter. A `requires`, a `provides`, a `declares` and a `maintains` hold no block and no `?`. A default value assigns no variable.
+  A closure and a list in it can have variables of their own, but they change no argument before this one.
 - **A block behind `->` or `=` with lines of its own** is the block of the closure, so an `if`, a `try`, a `begin` or a `let` there needs a `return` for its value, as in `area(box) = let width = box.width` … `return width * box.height` … `end`. A mark before the block changes nothing.
   `x -> x > 0 ? x : -x` and `x -> (y = 2 * x; y + 1)` are one expression and give their value. A block that is a part of an expression keeps its last value, as in `x -> x > 0 && (let y = 2 * x; y > 9 end)`, `x -> x > 0 ? (let y = 2 * x; y end) : 0` and
   `f(x) = return let y = 2 * x; y end`.
@@ -2931,7 +2932,7 @@ end
 | ``this can never run, because no path before it continues`` | a statement behind a `return`, a `break` or a throw, also in a block with a value |
 | ``the test of a `while` holds no `break` and no `continue` of its loop; …``, ``the values of a `for` hold no `break` and no `continue`; …`` | `while (a && break; b)`, `for item in (a && break; items)` |
 | ``a condition and a `declares` hold no block and no `?`; …`` | `requires((a; b))`, `provides(r -> a ? r : b)` |
-| ``the default value of an argument assigns no variable, and this one assigns count; …`` | `area(box, size = (count = 1; count))` |
+| ``the default value of an argument assigns no variable, and this one assigns count; …`` | `area(box, size = (count = 1; count))`, and `box = other` in a closure or a list of the default value |
 | ``the default value of an argument makes no variable; …`` | `area(box, size = let count = 1 … end)` |
 | ``write a new variable of a `let` as `name = value`, …`` | `let items[1] = 2`, `let count += 1` |
 | ``a new line or `;` is missing after the variables of a `let` `` | `let a = 1 b end` |

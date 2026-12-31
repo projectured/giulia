@@ -1338,11 +1338,21 @@ end
 
 # Refuse each assignment and each `catch` below a node that gives a value to a variable of a list, or else of a loop with more than one variable.
 function refuse_assignments!(parser::Parser, variable::Int, node::Node, is_list::Bool)
-    if is_unused_name(parser.names, variable) || node.kind == NODE_QUOTE
-        return
+    found = find_assignment(parser.names, variable, node)
+    while found.kind != NODE_NONE
+        found.kind = NODE_OTHER
+        found.name = get_number!(parser.names, make_change_form(get_text(parser.names, variable), is_list))
+        found.children = Node[]
+        found = find_assignment(parser.names, variable, node)
     end
+end
+
+# The first assignment or `try` below a node that gives a value to a variable which exists around the node, also in a closure and in a list, or a `NODE_NONE`.
+function find_assignment(names::TextTable, variable::Int, node::Node)::Node
     count = length(node.children)
-    if has_own_variable(parser.names, node, variable)
+    if is_unused_name(names, variable) || node.kind == NODE_QUOTE
+        count = 0
+    elseif has_own_variable(names, node, variable)
         # The items of a loop come before its variable.
         count = 0
         if node.kind == NODE_FOR
@@ -1354,13 +1364,14 @@ function refuse_assignments!(parser::Parser, variable::Int, node::Node, is_list:
         # In a call, `name = value` gives a name to a value.
         is_assignment = (node.kind == NODE_BLOCK || node.kind == NODE_ASSIGNMENT || node.kind == NODE_RETURN) && child.kind == NODE_ASSIGNMENT
         if is_assignment && changes_variable(child, variable) || child.kind == NODE_TRY && child.name == variable
-            child.kind = NODE_OTHER
-            child.name = get_number!(parser.names, make_change_form(get_text(parser.names, variable), is_list))
-            child.children = Node[]
-        else
-            refuse_assignments!(parser, variable, child, is_list)
+            return child
+        end
+        found = find_assignment(names, variable, child)
+        if found.kind != NODE_NONE
+            return found
         end
     end
+    return make_node(NODE_NONE, 0, Node[])
 end
 
 function make_change_form(name::String, is_list::Bool)::String

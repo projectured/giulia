@@ -379,6 +379,20 @@ function test_reader_takes_a_default_value_that_reads_the_arguments_before_it()
     return are_read(texts)
 end
 
+function test_reader_refuses_a_default_value_that_changes_an_argument_before_it()
+    cases = RefusedText[]
+    for default in ["(a = 1; a)", "[(a = 1; i) for i in 1:2]", "[i for i in 1:2 if (a = 1; i > 1)]", "[(try i catch a; end; i) for i in 1:2]", "f(() -> (a = 1; a))", "f(() -> (a += 1; a))", "f() do; a = 1; return a; end", "f(try 1 catch a; 2 end)",
+                    "f(() -> try 1 catch a; 2 end)", "[f(() -> (a = 1)) for i in 1:2]", "sum((a = 1; i) for i in 1:2)", "f(() -> ((x, a) = (1, 2); x))", "f(() -> [i for i in 1:2 if (a = 1; true)])"]
+        for head in ["g(a, b = ", "g(::Int, a, b = ", "g(a, c, b::Int = ", "g(a; b = ", "g(a, c = 1; k, b::Int = "]
+            push!(cases, RefusedText(combine_texts([head, default, ") = b"]), 1, "the default value of an argument assigns no variable, and this one assigns a; write a function, and call it here"))
+        end
+    end
+    for default in ["let x = 1; x end", "[let x = i; x end for i in 1:2]", "[i for i in 1:2 if let x = i; x > 1 end]", "f(() -> (local x = 1; x))", "let; x = 1; x end"]
+        push!(cases, RefusedText(combine_texts(["g(a, b = ", default, ") = b"]), 1, "the default value of an argument makes no variable; write a function, and call it here"))
+    end
+    return are_refused(cases)
+end
+
 function test_reader_takes_a_chain_of_comparisons_in_each_place_of_a_value()
     return are_read(["function f(x, y)\n 1 < x < 3 && return y == x == 1\n if x in y != 1; end\n while 1 <=\n x <= y; end\n return [1 < x < 2, f(x < y > 1; z = 1 < 2 < 3)]\nend",
                      "f(x) = 1 < x < 3 || !(x === 1 !== 2) || (x < 1 < 2) == (1 > x >= -1)", "f(x) = \"a\" < x < 'b' < :c < 1.5 < true != nothing", "f(x::Type) = Int <: x <: Any"])
