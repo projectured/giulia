@@ -7706,3 +7706,19 @@ the result still holds. For this test, the first edit needed 52 s, and each late
 - **Rejected: a lower limit for the names of one run.** Giulia then stops programs that run today, and some seconds for each request stay.
 - **Rejected: only the guide names the reasons.** An agent then sees a test in `ran` at each request, and nothing in the answer says why.
 - **Shown by:** "a result stays when its run makes types whose names have 256 KB, and with longer names the test runs again" in [GeneralAnswerServerTest.jl](../../test/GeneralAnswerServerTest.jl), in both servers, with names of 261,969 and 278,338 bytes.
+
+## 357. A primitive type is a struct with hidden bits
+
+**Built in [Parser.gl](../../compiler/Parser.gl), [Layout.gl](../../compiler/Layout.gl), [Checker.gl](../../compiler/Checker.gl) and [Runtime.h](../../runtime/Runtime.h).** This is a choice of the assistant. The owner said on 2026-12-31 that the
+conversion of ProjecturEd comes first, and its package JuliaSyntax has such a type.
+
+`primitive type Kind 16 end` is a type of Julia whose value is only a number of bits. A value of it is a struct that can not change with one hidden field: the number without a sign that has these bits.
+
+- **Why:** a struct with one `UInt16` has the size and the place of a `UInt16`. Each part of the compiler and of the run process that takes a struct takes the new type too: `===`, `hash`, arrays, unions, boxes, type parameters and
+  the print, which gives `Kind(0x0005)` as Julia does.
+- **What a program sees is the type of Julia.** The field has a name with blanks, so no text can name it, and `fieldnames`, `fieldcount`, `getfield` and `hasfield` find no field. There is no default constructor and no `new`. `isstructtype` is
+  `false`. For a type that only the run knows, the description of the type has a kind of its own, `VALUE_PRIMITIVE`.
+- **`reinterpret` is the only way in and out,** as in Julia. It takes and gives numbers and primitive types of one size.
+- **Rejected: a plain type such as `UInt16`.** The compiler knows a plain type by a fixed number, and the type of a program has none.
+- **Left out: other sizes than 8, 16, 32 and 64 bits.** The language has no number with them, so no program could make a value.
+- **Shown by:** [PrimitiveTypeTest.gl](../../test/PrimitiveTypeTest.gl), which stock Julia runs too.

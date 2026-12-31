@@ -8,7 +8,7 @@ lists each construct that the compiler accepts today. The compiler itself uses n
 
 ## What a program holds
 
-A program holds structs, abstract types, functions and constants. The top level of a text holds nothing else.
+A program holds structs, abstract types, primitive types, functions and constants. The top level of a text holds nothing else.
 
 | Definition | Form |
 | --- | --- |
@@ -16,6 +16,7 @@ A program holds structs, abstract types, functions and constants. The top level 
 | a struct that can change | `mutable struct Name` … `end`, also with `<: Supertype` |
 | the condition of a struct | `maintains(List, list -> list.count <= length(list.items))`: what each value of the struct keeps. The name before `->` is that of the value, and the condition gives a `Bool`. It is a definition of its own with the name `maintains(List)`, and a struct has one: `&&` joins more conditions. For a struct with type parameters, `maintains(Box, box -> …)` is the condition of each type of the struct, and `maintains(Box{Int}, box -> …)` is that of one type. The condition can not name `T`. A value of an open type can be the condition, as in an `if`: the run throws a `TypeError` when it is no `Bool`. The condition only reads and it ends, as a `requires`, and it gives the same result each time. It reads only the value: its fields and its arrays, with the arrays and the structs that can not change in them. A struct that can change is another object: the condition can compare it with `===` and not read it. The value itself goes to no method. No method calls the condition, and stock Julia does not check it. The compiler checks these rules and finds the steps of the methods that can break the condition ([server.md](../server/server.md#the-steps-that-can-break-the-condition-of-a-struct)), and a run at the safety level 2 checks the values ([below](#the-check-of-the-condition-of-a-struct)). |
 | an abstract type | `abstract type Name end`, or `abstract type Name <: Supertype end` |
+| a primitive type | `primitive type Name 16 end`, or `primitive type Name <: Supertype 16 end`, with 8, 16, 32 or 64 bits ([below](#a-type-as-a-number-of-bits)) |
 | a method | `function name(argument::Type)` … `end`, with an optional `::Type` after the arguments. An argument without a type has the type `Any`. An argument can be without a name, as `::Label`, and `_` is [an argument that nobody reads](#a-name-for-a-value-that-nobody-reads). The last arguments can have a default value, as `b::Int = 2`. The arguments after a `;` are keywords, with a default value or without one, as `; color::Int = 0, size::Int`. `cells::Cell...` before the `;` [takes each other value](#a-method-with-any-number-of-values-and-the-elements-of-a-list), and `options...` as the last keyword [takes each other keyword](#keywords-from-a-value). |
 | a method with any number of values | `function name(first::Type, rest::Type...)` … `end` ([below](#a-method-with-any-number-of-values-and-the-elements-of-a-list)) |
 | a method that no caller copies | `@noinline function name(argument::Type)` … `end`, in one line up to the `)`. The code of the method is then in no caller ([decision 18](../../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). It stands also before an inner method of a struct. |
@@ -94,6 +95,32 @@ inner methods after the fields, as Julia reads them, and a method inside a struc
 
 An abstract type can have methods too, such as `function Shape(size::Int)` that gives a `Round <: Shape`. It has no default constructor and no `new`, because it has no value of its own
 ([decision 274](../../design/architecture-decisions.md#274-an-abstract-type-has-methods-and-a-constant-has-none)).
+
+### A type as a number of bits
+
+A `primitive type` gives a number a type of its own. Each value of the type is only its bits, without a field
+([decision 357](../../design/architecture-decisions.md#357-a-primitive-type-is-a-struct-with-hidden-bits)):
+
+```julia
+primitive type Kind 16 end
+
+function Kind(number::Integer)
+    return reinterpret(Kind, convert(UInt16, number))
+end
+
+function Base.isless(a::Kind, b::Kind)
+    return reinterpret(UInt16, a) < reinterpret(UInt16, b)
+end
+```
+
+- **The size** is 8, 16, 32 or 64 bits. Julia takes each multiple of 8, but the language has no number with another size.
+- **`reinterpret(Kind, number)` makes a value, and `reinterpret(UInt16, kind)` gives its bits.** Both sides have the same size, and one primitive type changes into another one in the same way. The type has no constructor of its own, so
+  `Kind(5)` needs a method of the program, and `new` is an error in it.
+- **What works without a method of the program:** `==`, `===`, `isequal`, `hash`, the print `Kind(0x0005)`, and a place in a field, an array, a tuple, a union and the braces of a type. A comparison with `<` needs a method of `isless`.
+- **The questions about the type** have the answers of Julia: `isstructtype(Kind)` is `false`, `isbitstype(Kind)` is `true`, and `fieldnames(Kind)` is `()`.
+- **What the type can not have:** a `maintains`, because `reinterpret` makes a value from each number, and a type below it.
+- **`reinterpret(Place{T}, number)` needs a `T` that the compiler knows.** It is an error in a call that selects its method in the run, as for a variable that holds a type. `reinterpret` also gives no array of another type.
+- **In code for a macro,** the number of the bits stands in the text. A value such as `$bits` can not take its place.
 
 A function whose name starts with `test_` and that has no argument is a test. A test must give a `Bool`.
 
@@ -487,7 +514,7 @@ end
 | an operator | `+`, `-`, `-x`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `≤`, `≥`, `≠`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>`, `>>>`; `f ∘ g`, `x \|> f`, `a => b`, `item in items`, `first:last` and `first:step:last`, which need a method of the program or of the library ([below](#the-signs-without-a-meaning)) |
 | the order of two values | `isless(a, b)` of two numbers, where a `Bool` counts as a number, or of two characters. It puts `-0.0` before `0.0`, and `NaN` after each other float, as in Julia. |
 | a key | `isequal(a, b)` says whether two values are one key, and `hash(x)` and `hash(x, seed)` give a `UInt64` that two equal keys share ([below](#a-key-isequal-and-hash)) |
-| a function for numbers | `div` and `rem`, whose signs are `÷` and `%` ([below](#the-signs-of-div-and-rem)); `xor`; `sqrt(x)`, which gives a `Float64` for a whole number, and `round(x)`, which gives a whole number itself; `round(x; digits = 2)` ([below](#a-number-with-a-base-and-a-count-of-digits)); `round(T, x)`, which gives a whole number of the type `T`; `reinterpret(T, x)` with a number of the same size |
+| a function for numbers | `div` and `rem`, whose signs are `÷` and `%` ([below](#the-signs-of-div-and-rem)); `xor`; `sqrt(x)`, which gives a `Float64` for a whole number, and `round(x)`, which gives a whole number itself; `round(x; digits = 2)` ([below](#a-number-with-a-base-and-a-count-of-digits)); `round(T, x)`, which gives a whole number of the type `T`; `reinterpret(T, x)` with a number or a [primitive type](#a-type-as-a-number-of-bits) of the same size |
 | a change of the type of a number | the type as a function, such as `Int(x)`, `UInt8(x)` and `Float64(x)`. A number that does not fit ends the run, as does a float with a fraction for a type of whole numbers. A character is its code point here: `Int(c)`, `UInt32(c)` and `Float64(c)` give it, and `Char(n)` gives the character of the code point `n`. |
 | a new struct | the name of the struct with a value for each field, [which changes a number into its type](#two-kinds-of-numbers), or with the values of one of its methods; `new(...)` in a method of the struct, with a value for each field or [for the first ones](#a-field-without-a-value) |
 | a type | `value isa Label`, `typeof(value)`, and the value `nothing` with the test `value === nothing` |
@@ -3114,7 +3141,7 @@ end
 | ``the type of the constant NAMES is Vector{Any}, make_names() gives Vector{String}`` | a value that does not fit the written type |
 | `` `restrictions(…)` stands only as the value of a constant`` | a set of restrictions at another place |
 | ``write what each value of a struct keeps as `maintains(List, list -> list.count <= length(list.items))`, …`` | another form of `maintains` at the top level, such as one without a condition, with two conditions or with a method |
-| ``a `maintains` names a struct of the program``, ``a `maintains` names a struct, Shape is an abstract type`` | a `maintains` for a type of the language, such as `Vector{Int}`, or for an abstract type |
+| ``a `maintains` names a struct of the program``, ``a `maintains` names a struct, Shape is an abstract type`` | a `maintains` for a type of the language, such as `Vector{Int}`, for an abstract type or for a [primitive type](#a-type-as-a-number-of-bits) |
 | ``a `maintains` names each type in the braces or none, as `maintains(Box, …)` `` | a `maintains` for `Box{<:Real}`, or for `Pair{Int}` with `struct Pair{A,B}` |
 | ``a value has one condition, and `maintains(Box, …)` is that of each value of Box{Int}`` | a `maintains` for `Box{Int}` in a program that has one for `Box` |
 | `` `maintains` can not be a name here; a `maintains` stands only at the top level`` | a `maintains` inside a function, or another thing with this name. A field can have it. |

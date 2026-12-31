@@ -3209,7 +3209,14 @@ new type too, without a rule of its own. Only these parts know the difference:
 
 **Left out:** other sizes, such as 24 and 128 bits. The language has no number with them, so `reinterpret` could make no value. The error names the four sizes.
 
-- [ ] The parser, the printer and the code values.
-- [ ] The compiler and the run process.
-- [ ] The library and the server.
+- [x] The parser, the printer and the code values.
+- [x] The compiler and the run process. The refusals have a test in [CheckerTest.gl](../../test/CheckerTest.gl).
+- [x] The library and the server. The library needed no change: `sort`, `minimum`, `Dict`, `Set`, `unique`, `in`, `Ref`, `fill`, `copy` and `isprimitivetype` take the new types and give the results of stock Julia.
 - [ ] The documents, and the comparison with stock Julia.
+
+**What the work showed:**
+
+- **A `maintains` of a primitive type is refused.** A constructor checks the condition of a struct, and `reinterpret` is no constructor. An open struct with type parameters gets its parameters before this check, so a primitive type stays out of that step too.
+- **`reinterpret(Place{T}, number)` is an error in a call that selects its method in the run,** as each other use of `T` there that makes a value.
+- **JuliaSyntax also writes forms that are not part of this step.** Its constructor `Kind(x::Integer)` has `typemax(UInt16)` and `Base.bitcast(Kind, number)`, so it still has an error without them. `Base.string(x::Kind)` is refused, because `string` takes
+  no method of a program. `reinterpret.(Kind, range)` stands in its tokenizer. `sizeof` knows no type of a program, neither a struct nor a primitive type.
