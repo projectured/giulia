@@ -10,7 +10,7 @@ This guide says which command to run after a change, how the test command works,
 | --- | --- |
 | a function of `library/` | `julia --project test/runtests.jl LibraryFunctionTest`, and the comparison `library` of [comparison/](#the-comparison-with-stock-julia-by-commands) |
 | one file of `compiler/`, `server/`, `src/` or `runtime/` | the test files of this part: `julia --project test/runtests.jl <Name>Test …` |
-| the parser, the reader or the printer, for example for a new form of the language | `PrinterTest`, `ReaderProgramTest`, `RuleReaderTest` and `ReaderComparisonTest`. A new form also needs a case in `compiler/Printer.gl`, a case in `test/JuliaReader.jl`, which reads the same text with the parser of Julia, and texts in `test/LanguageText.jl`, with the same texts in `test/LanguageText.gl` |
+| the parser, the reader or the printer, for example for a new form of the language | `PrinterTest`, `ReaderProgramTest`, `RuleReaderTest`, `ReaderComparisonTest` and `RandomReaderTest`. A new form also needs a case in `compiler/Printer.gl`, a case in `test/JuliaReader.jl`, which reads the same text with the parser of Julia, and texts in `test/LanguageText.jl`, with the same texts in `test/LanguageText.gl` |
 | a test in Giulia, or a function that it reaches | `test/give-tests.sh <store> <branch>` ([The tests in Giulia](#the-tests-in-giulia)) |
 | a document | `julia --project test/runtests.jl DocumentationTest` |
 | a part of the compiler, the server or the run process, before a land | the comparison of the part, which GitHub runs when the land names it, such as `--compare proof,language`: a short [random comparison](#the-random-comparisons), or a kind of [comparison/](#the-comparison-with-stock-julia-by-commands) |
@@ -47,7 +47,9 @@ functions an edit compiles, so they hold only when no function is copied into an
 test, and without copies this costs fewer instructions. The command gives the files the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer with fewer cores or with less than 2 GB of free memory for each one. In a job with a memory limit, the free memory is that of the job. A file has limits:
-[429 G instructions](#the-limit-of-a-test-file), 180 s and 3,500 MB. `CloneTest` can use 490 G instructions, because it compiles the whole server and grows with it. `KeptAnswerTest` and `KeptBoundTest` can use 5,000 MB, and `QuestionTest` and `SelfCompileTest` 4,500 MB, because they hold the program of the whole compiler, which grows with the compiler. The options `--processes`, `--limit` and `--memory` change the number of processes, the time and the memory. The memory of a process is `Pss_Anon` of
+[429 G instructions](#the-limit-of-a-test-file), 180 s and 3,500 MB. `CloneTest` can use 490 G instructions, because it compiles the whole server and grows with it. `KeptAnswerTest` and `KeptBoundTest` can use 5,000 MB, and `QuestionTest` and `SelfCompileTest` 4,500 MB, because they hold the program of the whole compiler, which grows with the compiler. The options `--processes`, `--limit` and `--memory` change the number of processes, the time and the memory. A program of the compiler lies in a region
+that gives back no single value, so the check of a program with the library leaves about 1.2 GB there, where 16 MB are alive. `compile_program` of [LanguageRun.jl](../../test/LanguageRun.jl) therefore moves
+a program with more than 256 MB into a region of its own before its functions get their code. The memory of a process is `Pss_Anon` of
 `/proc/<pid>/smaps_rollup`. A page that many processes share counts in each one only for its part, so a fork that only reads the memory of its parent
 adds little. A process that still uses the memory of its parent, because its own program did not start yet, adds nothing. The runner reads this file only for the processes of the test files, because one read takes about 0.4 ms. [Workers.jl](../../test/Workers.jl) starts the processes. When one reaches
 its limit, the answer says which test ran and in which lines. When the memory of the machine is
@@ -138,7 +140,7 @@ GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` 
 | `CollectTest` | what `collect` deletes and what stays, that a store that deletes gives the answers of a store that keeps all, and that a live instance takes new code after a `collect` | when the branch changes `server/Collect.gl`, or adds a table or a file to the store |
 | `ManyAgentsTest` | agents at the same time lose no edit, and get the answers that each one gets alone | when the branch changes the holders, the locks or the queue of the requests |
 | `InstanceComparisonTest` | random requests with edits, crashes and kills leave the values from before or from after each request | when the branch changes the start of an instance or its requests |
-| `ReaderComparisonTest` | the reader accepts and refuses the same texts as the parser of Julia | when the branch changes the reader |
+| `ReaderComparisonTest` | the reader accepts and refuses the same texts as the parser of Julia. `RandomReaderTest` does this for random texts, here and at GitHub | when the branch changes the reader |
 | `CheckedProgramTest` | the kept answers about a program are those of a new program, after random edits, also when definitions wait for each other | when the branch changes how a question finds its answer again |
 | `FaultsTest` | the command `run-faults.jl` finds random faults, and says which ones it missed | when the branch changes `test/run-faults.jl` or the parts that it names |
 | `ServerEditProgramTest` | the tests of the server about the answer to an edit, declarations, facts, levels, the uses of fields and computed constants | when the branch changes this part of `server/` or one of these tests |
@@ -551,6 +553,7 @@ Some kinds of tests are special:
   an object that can have the type.
 - **A part of a program:** a plain model selects the changes of two branches by random names, groups and definitions, and `compare` gives the same changes in each form. Each function of a random program gives the same
   result in a program that has only the definitions of `--reached-by`. After a random edit, mostly with an error, each test with another result has the edit in the part of `--reached-by` for this test.
+  The reason of a `MethodError` is not a part of the result, because it also names methods that do not take the values.
 - **The lists of open uses:** each field of a random program gets a new name, in both servers. Each test that then does not pass used a definition that the answer lists with a test, and a run that stops at
   a missing field stops in such a definition. With the old name again, the tests pass again and the answer has no list.
 - **Random faults:** a program of the store holds the whole compiler with tests of its own. Each random fault that breaks a test gets a

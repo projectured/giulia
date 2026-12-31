@@ -290,7 +290,7 @@ function has_call_of_new(text::String)
     return false
 end
 
-# The slot of the default constructor of a struct, or 0 when the name is no struct or when the struct has an inner method. The values of `Box(3)` give the type
+# The slot of the default constructor of a struct, or 0 when the name is no struct or when the struct has an inner method. A `primitive type` has none, as in Julia. The values of `Box(3)` give the type
 # in the braces of a struct with type parameters.
 function find_default_constructor(program::Program, name::Int)
     if is_function_type(program.names, name) || is_tuple_type(program.names, name) || ask(program, ASK_LAYOUT, name) == ""
@@ -300,8 +300,11 @@ function find_default_constructor(program::Program, name::Int)
     elseif !has_layout(program, name) || has_inner_method(program, name) || has_braces(program.names, name) && has_inner_method(program, get_type_family(program.names, name))
         return 0
     end
-    slot = get_slot!(program.names, name, ask_stored_layout(program, name).field_types)
-    return make_selection_slot(program.names, NEW_SLOT_START, slot)
+    layout = ask_stored_layout(program, name)
+    if is_primitive_layout(program.names, layout)
+        return 0
+    end
+    return make_selection_slot(program.names, NEW_SLOT_START, get_slot!(program.names, name, layout.field_types))
 end
 
 # The slot of a method as a person sees it. The default constructor `new Row(String, Int)` is `Row(String, Int)`, and the method of default values
@@ -396,7 +399,7 @@ end
 function make_general_constructor_tree(program::Program, slot::Int, name::Int)
     names = program.names
     definition = ask_tree(program, get_type_name(names, name))
-    if !is_struct(definition) || !has_type_parameters(definition) || !fits_general_constructor(program, slot, definition)
+    if !has_field_lines(definition) || !has_type_parameters(definition) || !fits_general_constructor(program, slot, definition)
         return make_node(NODE_NONE, 0, Node[])
     end
     parameters = get_type_parameters(definition)
@@ -799,7 +802,7 @@ function is_selection_slot(names::TextTable, slot::Int)
     return starts_with(text, SELECT_SLOT_START) || starts_with(text, METHODS_SLOT_START) || starts_with(text, OPEN_SLOT_START) ||
         starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, CALLED_SLOT_START) || starts_with(text, REFUSED_SLOT_START) ||
         starts_with(text, PROPERTIES_SLOT_START) || starts_with(text, FIELD_SLOT_START) || starts_with(text, FORMS_SLOT_START) || starts_with(text, ENDED_SLOT_START) || is_type_list_slot(names, slot) || text == CALL_NAMES_SLOT ||
-        starts_with(text, CALLS_SLOT_START)
+        starts_with(text, CALLS_SLOT_START) || starts_with(text, ASKS_SLOT_START) || starts_with(text, SIGNATURE_SLOT_START)
 end
 
 # Whether the entry of a slot is a list of types, such as `below Item`. The record of a test has a row for each list that its run read, as for a description.
@@ -1141,7 +1144,7 @@ function compute_possible_slots(program::Program, call::Int)
 end
 
 # Add these slots. `isequal(a, b)` calls `a == b`. The tree of `==`, `isequal` and `hash` calls the same function for the elements of an array or of a tuple. No question asks for the
-# body of the tree of `==`, so the calls are named here.
+# body of the tree of `==`, so the calls are named here. The tree of another comparison only calls other functions, as `a != b` calls `a == b`, so its own function has no other method for the call.
 function add_possible_slots!(slots::Vector{Int}, program::Program, call::Int)
     names = program.names
     if is_property_call(program, call)
@@ -1173,7 +1176,7 @@ function add_possible_slots!(slots::Vector{Int}, program::Program, call::Int)
     if tree != 0
         add_number!(slots, tree)
         element_call = get_inner_slot(names, tree)
-        if element_call != call
+        if element_call != call && has_number([OPERATION_EQUAL, OPERATION_IS_EQUAL, OPERATION_HASH], find_call_operation(program, call))
             add_possible_slots!(slots, program, element_call)
         end
     end

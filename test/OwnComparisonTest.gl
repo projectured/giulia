@@ -622,6 +622,28 @@ function test_requests_with_function_that_reaches_order()
     return check_requests_with_function("isless")
 end
 
+# An own method that fits no value of a call stops no test, also when it has an error: `!=(Absent, Other)` never takes `get_open(1) != 2`, because an `Int` is no `Other`. A type that the program
+# does not have can take each value of an open type, so `!=(Absent, Int)` stops the test, and `--reached-by` names it.
+function test_comparisons_beside_method_that_does_not_fit()
+    declares(outside_effect)
+    server = start_test_server()
+    for sign in ["!=", "<", "<=", ">", ">="]
+        test = combine_texts(["function get_open(value)::Any\n    return value\nend\n\nfunction test_order()\n    return (get_open(1) ", sign, " 2) isa Bool\nend\n"])
+        for type in ["Absent", "Label"]
+            own = combine_texts(["function Base.:(", sign, ")(first::", type, ", second::Other)\n    return nme\nend\n\n"])
+            change_main(server, "set", ["--whole"], combine_texts(["# group main.gl\n", OWN_TYPES, own, test]))
+            ask_good(server, ["test", "main"], "")
+        end
+        own = combine_texts(["function Base.:(", sign, ")(first::Absent, second::Int)\n    return true\nend\n\n"])
+        change_main(server, "set", ["--whole"], combine_texts(["# group main.gl\n", OWN_TYPES, own, test]))
+        slot = combine_texts([sign, "(Absent, Int)"])
+        check_parts(send_request(server, ["test", "main"], "").text, [combine_texts(["{\"test\": \"test_order()\", \"error_in\": \"", slot, "\"}"])])
+        check_parts(ask_good(server, ["list", "main", "--reached-by", "test_order"], ""), [combine_texts(["{\"slot\": \"", slot, "\""])])
+    end
+    end_test_server(server)
+    return true
+end
+
 # ------------------------------------------------------------------------------------------------------------------------------ an own `iterate`
 
 const LOOP_TYPES = """

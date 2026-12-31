@@ -168,7 +168,7 @@ function find_made_method(program::Program, slot::Int)::Int
         end
         return method
     elseif has_slot_start(names, slot, CONSTANT_SLOT_START)
-        return get_constant_name(program, slot)
+        return find_constant_definition(program, slot)
     elseif has_made_code(names, slot) || has_slot_start(names, slot, SPREAD_SLOT_START) ||
            !has_keyword_part(names, slot) && !is_counted_method(names, slot) && !is_exact_slot(names, slot)
         return 0
@@ -476,7 +476,7 @@ function find_code_definition(program::Program, slot::Int)::Int
     if is_closure_slot(names, slot)
         return find_code_definition(program, get_closure_method(names, find_function_name(program, slot)))
     elseif has_slot_start(names, slot, CONSTANT_SLOT_START)
-        return get_constant_name(program, slot)
+        return find_constant_definition(program, slot)
     end
     call = get_positional_slot(names, slot)
     definition = get_general_slot(names, call)

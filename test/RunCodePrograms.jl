@@ -13,6 +13,14 @@ const RUN_CODE_THINGS = """
         value::T
     end
 
+    primitive type Shade 16 end
+
+    primitive type Stamp{T} 64 end
+
+    function make_shade(number::Int)
+        return reinterpret(Shade, UInt16(number))
+    end
+
     # The type of the result is one that only the run makes, when the type of the value is one.
     function hide(value::T) where {T}
         return Hidden{T}(value)
@@ -148,7 +156,7 @@ const GIVEN_NAMES = """(; rho = 0.8, small = 1.5f0, count = 3, byte = UInt8(200)
     deep = hide(hide(Point{Float64}(1.5, 2.0))), list = [1.5, 2.5], mixed = Any[1, "b", 'c'], pair = (1, "b"), named = (; size = 2, tag = "x"), triple = double, closure = x -> x + 1, value = Val(3), pi = 3,
     LIMIT2 = 1, given_values = 7, shout = x -> println("<", x, ">"), scale = make_scale(3), functions = Any[double, ignore], throw_text = () -> error("own"), numbers = Int[],
     print = x -> println("[", x, "]"), sleep = x -> x * 2, length = 5, tools = (; double, greet),
-    make = Point{Int}, say = greet)"""
+    make = Point{Int}, say = greet, shade = make_shade(5))"""
 
 """
 A program that reads texts, each with a byte 4 behind it, and writes for each one what it gives, or the type of the exception and its text. A text with a byte 5 at its start is one of Julia,

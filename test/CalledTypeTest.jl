@@ -121,6 +121,53 @@ end
     @test compare_type_bodies(PLAIN_TYPES, calls) == []
 end
 
+# The constructors in a struct, beside methods with keywords. The code of `Row(Int)` for a list of keywords only throws, and that of `Sized(Int)` calls the method with its keyword.
+const INNER_TYPES = TYPE_CALLERS * """
+    struct Row
+        x::Int
+        function Row(x::Int)
+            return new(x)
+        end
+    end
+    function Row(; size = 1)
+        return Row(size)
+    end
+    struct Loose
+        value::Any
+        other::Any
+        function Loose(value, other)
+            return new(value, other)
+        end
+    end
+    Loose(; values...) = Loose(length(values), 2)
+    struct Sized
+        x::Int
+        function Sized(x::Int; size = 1)
+            return new(x + size)
+        end
+    end
+    struct Joined
+        x::Int
+        function Joined(x::Int, y::Int = 2)
+            return new(x + y)
+        end
+    end
+    function make_keyed(type, values...; options...)
+        return type(values...; options...)
+    end
+    function make_size(type)
+        return type(size = 3)
+    end
+    """
+const INNER_CALLS = [
+    "make(Row)", "make(Row, 1)", "make(Row, \"a\")", "make(Row, 1, 2)", "make_size(Row)", "make_keyed(Row)", "make_keyed(Row, 1)", "make_keyed(Row; size = 3)", "make_keyed(Row, 1; size = 3)", "make_keyed(Row; other = 3)",
+    "make(Loose)", "make(Loose, 1, \"a\")", "make_size(Loose)", "make_keyed(Loose, 1, 2; size = 3)", "make_keyed(Loose, 1)", "make(Sized, 1)", "make_size(Sized)", "make_keyed(Sized, 1; size = 3)",
+    "make_keyed(Sized, open_value(1); other = 3)", "make(Joined, 1)", "make(Joined, 1, 3)", "make_keyed(Joined, 1; size = 3)", "Row(open_value(1))", "Sized(1)", "Joined(1)"]
+
+@testset "a type with a constructor in the struct, beside a method with keywords" begin
+    @test compare_type_calls(INNER_TYPES, INNER_CALLS) == []
+end
+
 @testset "an error in the only constructor for a count of values is that of the constructor" begin
     find_messages(result) = find_errors(ask_about("struct Wrong\nsize::Int\nfunction Wrong()\nreturn $result\nend\nend\nfunction give(; size)\nreturn size\nend\n$(TYPE_CALLERS)function run(text::String)\nreturn make(Wrong)\nend\n"))
     @test find_messages("new(\"a\")") == [("Wrong()", 2, "field size needs Int, the value gives String")]

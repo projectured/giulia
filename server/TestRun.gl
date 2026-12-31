@@ -148,9 +148,11 @@ struct TestChange
 end
 
 # The result of each test of a request that can run, the tests that can not run with the definition that has the error, the tests with another outcome than
-# before, and what the run needed. When the server could not make some machine code, `faults` says why, and `unmade` has the blocked tests that need this code.
+# before, and what the run needed. When the server could not make some machine code, `faults` says why, and `unmade` has the blocked tests that need this code. `patterns` has the checks of
+# the patterns that did not pass (`PatternCheck.gl`).
 struct TestReport
     results::Vector{TestResult}
+    patterns::Vector{TestResult}
     blocked::Vector{Int}
     error_slots::Vector{Int}
     faults::Vector{String}
@@ -161,7 +163,7 @@ struct TestReport
 end
 
 function make_test_report()
-    return TestReport(TestResult[], Int[], Int[], String[], Int[], TestChange[], Int[], Int[])
+    return TestReport(TestResult[], TestResult[], Int[], Int[], String[], Int[], TestChange[], Int[], Int[])
 end
 
 # The slots of the tests of a program.
@@ -229,6 +231,16 @@ function plan_tests(bound::BoundProgram, request::TestRequest)
             end
         end
     end
+    if length(request.tests) == 0 && !request.is_old_only
+        for check in list_pattern_checks(bound, obstacles)
+            result = find_kept_result(program, known, check, false)
+            if result.outcome < 0
+                push!(waiting, check)
+            elseif result.outcome != OUTCOME_PASSED
+                push!(report.patterns, result)
+            end
+        end
+    end
     return TestPlan(report, waiting, find_reached_slots(program, ASK_CODE, waiting), kept_outcomes)
 end
 
@@ -236,6 +248,12 @@ end
 function run_planned_tests!(program::Program, plan::TestPlan, is_again::Bool)
     report = plan.report
     for result in run_waiting_tests!(program, plan.waiting, plan.reached, report, is_again, read_late_limit())
+        if is_pattern_check(program.names, result.test)
+            if result.outcome != OUTCOME_PASSED
+                push!(report.patterns, result)
+            end
+            continue
+        end
         push!(report.results, result)
         before = find_value(plan.kept_outcomes, result.test) - 1
         if before >= 0 && before != result.outcome
@@ -284,7 +302,9 @@ function run_waiting_tests!(program::Program, waiting::Vector{Int}, reached::Vec
             push!(report.error_slots, result.used[1])
             push!(report.unmade, result.test)
         else
-            push!(report.ran, result.test)
+            if !is_pattern_check(program.names, result.test)
+                push!(report.ran, result.test)
+            end
             push!(results, result)
         end
     end
@@ -332,15 +352,16 @@ function find_reached_slots(program::Program, kind::Int, slots::Vector{Int}, blo
 end
 
 # The blocks with the constructors of types that a walk over the slots of a run found, such as `calls Label` (`compiler/TypeCall.gl`), and the blocks such as `forms Box` that only these blocks name.
-# They come into the list of the walk when it has a call of a value that can be a type.
+# They come into the list of the walk when it has a call of a value that can be a type. The blocks such as `asks typeof(f)` come in when it has a question about a value (`compiler/MethodQuestion.gl`).
 struct TypeBlocks
     named::Vector{Int}                       # those of the types that a code has as values
     described::Vector{Int}                   # those of the types whose descriptions are in the list
     forms::Vector{Int}
+    questions::Vector{Int}                   # those that only the description of a type or another one of these blocks names
 end
 
 function make_type_blocks()
-    return TypeBlocks(Int[], Int[], Int[])
+    return TypeBlocks(Int[], Int[], Int[], Int[])
 end
 
 # Add some slots, the slots that these call, and so on, to the end of a list. `reached` holds the slots of the list. The list has the slots that each of
@@ -369,6 +390,8 @@ function keep_type_block!(blocks::TypeBlocks, names::TextTable, caller::Int, nam
         return false
     elseif has_slot_start(names, named, FORMS_SLOT_START) && is_type_call_block(names, caller)
         push!(blocks.forms, named)
+    elseif is_question_block(names, named) && (is_type_slot(names, caller) || is_type_call_block(names, caller) || has_slot_start(names, caller, FORMS_SLOT_START))
+        push!(blocks.questions, named)
     elseif !is_type_call_block(names, named)
         return false
     elseif is_type_slot(names, caller)
@@ -380,11 +403,14 @@ function keep_type_block!(blocks::TypeBlocks, names::TextTable, caller::Int, nam
 end
 
 function has_waiting_blocks(blocks::TypeBlocks)
-    return length(blocks.named) > 0 || length(blocks.described) > 0 || length(blocks.forms) > 0
+    return length(blocks.named) > 0 || length(blocks.described) > 0 || length(blocks.forms) > 0 || length(blocks.questions) > 0
 end
 
-# Add the kept blocks to a walk that has a call which can reach them.
+# Add the kept blocks to a walk that has a call or a question which can reach them.
 function release_type_blocks!(blocks::TypeBlocks, names::TextTable, reached::NumberMap, list::Vector{Int})
+    if find_value(reached, get_number!(names, QUESTION_SLOT)) != 0
+        add_new_slots!(blocks.questions, reached, list)
+    end
     if find_value(reached, get_number!(names, TYPE_CALL_SLOT)) == 0
         return
     end
@@ -1262,7 +1288,7 @@ function find_meant_test(store::Store, bound::BoundProgram, branch::String, refe
     return tests[1]
 end
 
-# The results of the tests as an object, and whether the answer is good: each test passed, and none has another outcome than its kept result. `lists` has what
+# The results of the tests as an object, and whether the answer is good: each test passed, none has another outcome than its kept result, and no pattern is wrong. `lists` has what
 # `compare_candidate` gives for a candidate. It is empty for each other program, and after a fault in the run.
 struct TestAnswer
     is_good::Bool
@@ -1301,7 +1327,7 @@ function run_test_plan(bound::BoundProgram, request::TestRequest, plans::Vector{
         end
         report = run_planned_tests!(bound.program, plans[1], request.is_again)
         bytes = UInt8[]
-        if length(report.blocked) == 0 && count_passed(report) == length(report.results) && length(report.changes) == 0
+        if length(report.blocked) == 0 && length(report.patterns) == 0 && count_passed(report) == length(report.results) && length(report.changes) == 0
             append_byte!(bytes, 1)
         else
             append_byte!(bytes, 0)
@@ -1429,8 +1455,9 @@ function list_old_tests(report::TestReport)
 end
 
 function write_test_report!(writer::JsonWriter, bound::BoundProgram, request::TestRequest, report::TestReport)
-    problems = list_problems(bound, report, AnswerRoom(request.limit, 4))
-    shown = share_room([list_test_changes(bound, report.changes), problems, list_blocked_tests(bound, report), list_unkept_tests(bound, report)], request.limit)
+    problems = list_problems(bound, report, AnswerRoom(request.limit, 5))
+    shown = share_room([list_test_changes(bound, report.changes), problems, list_blocked_tests(bound, report), list_unkept_tests(bound, report), list_wrong_patterns(bound, report.patterns)],
+                       request.limit)
     open_object!(writer)
     if length(report.faults) > 0
         write_text_field!(writer, "error", describe_fault(show_names(bound, report.faults[1])))
@@ -1446,8 +1473,9 @@ function write_test_report!(writer::JsonWriter, bound::BoundProgram, request::Te
     write_shown_list!(writer, shown[2])
     write_shown_list!(writer, shown[3])
     write_shown_list_if_any!(writer, shown[4])
+    write_shown_list_if_any!(writer, shown[5])
     if request.has_lists
-        room = request.limit - shown[1].size - shown[2].size - shown[3].size - shown[4].size
+        room = request.limit - shown[1].size - shown[2].size - shown[3].size - shown[4].size - shown[5].size
         room = write_names_or_count!(writer, "compiled", show_sorted_names(bound, report.compiled), room)
         write_names_or_count!(writer, "ran", show_sorted_names(bound, report.ran), room)
     else

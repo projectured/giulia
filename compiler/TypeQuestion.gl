@@ -148,11 +148,11 @@ end
 
 # Check one side of `<:`: a type in the text, or a value that can be a type. The code tests a value of an open type, and a value that is no type throws a `TypeError`, as in
 # Julia. Return whether the side is good. A type in the text can be one without all its braces, a union or a tuple type. A member of a union below another one changes no
-# answer, also when only the run knows the member, so these two are no values here.
+# answer, also when only the run knows the member, so these two are no values here. The type of a signature is a value in each place.
 function check_subtype_side!(checker::FunctionChecker, node::Node, side::Node)
     program = checker.program
     is_text = side.kind == NODE_NAME && find_checked_variable(checker, side.name) == 0
-    if is_text && (is_union_type(program.names, side.name) || holds_tuples(program.names, side.name) || stands_only_in_text(program, side.name))
+    if is_text && !is_signature_type(program.names, side.name) && (is_union_type(program.names, side.name) || holds_tuples(program.names, side.name) || stands_only_in_text(program, side.name))
         side.type = NAME_DATA_TYPE
         return find_type!(checker, side.name, side) != 0
     end
@@ -203,12 +203,12 @@ function needs_type_test(program::Program, side::Node)
     return !is_subtype(program, side.type, NAME_TYPE_TYPE)
 end
 
-# Whether a type is no value of the language, so it can stand only in the text: a type with a limit in its braces, `Type`, or a union with such a member or with a member below another
-# one, also inside of a tuple type. `Pair{Int}` for a `Pair{S,T}` is a value (`gives_first_types`).
+# Whether a type is no value of the language, so it can stand only in the text: a type with a limit in its braces, or a union with such a member or with a member below another one, also
+# inside of a tuple type. `Pair{Int}` for a `Pair{S,T}` is a value (`gives_first_types`), and so are the names `AbstractVector` and `AbstractMatrix`, which have no braces in the text.
 function stands_only_in_text(program::Program, type::Int)
     names = program.names
     for member in get_member_types(names, type)
-        if member == NAME_TYPE_TYPE || has_braces(names, member) && leaves_part_open(program, member) && !gives_first_types(program, member)
+        if has_braces(names, member) && member != NAME_ABSTRACT_VECTOR && member != NAME_ABSTRACT_MATRIX && leaves_part_open(program, member) && !gives_first_types(program, member)
             return true
         end
     end
@@ -331,9 +331,9 @@ end
 # ------------------------------------------------------------------------------------------------------- the answers of the compiler
 
 # The type that a question asks about: that in the text, that of the value in a `typeof`, or that of a `promote_type` whose types the compiler knows. It is 0 when only the run knows it, and for a type with a type parameter: in the own
-# check of a method each exact code knows the type, and in a general code only the run does.
+# check of a method each exact code knows the type, and in a general code only the run does. The run answers each question about the type of a signature too.
 function get_question_type(program::Program, asked::Node)
-    if is_named_type(asked) && !names_unknown_type(program.names, asked.name)
+    if is_named_type(asked) && !names_unknown_type(program.names, asked.name) && !is_signature_type(program.names, asked.name)
         return asked.name
     elseif asked.kind == NODE_CALL && asked.name == NAME_TYPEOF && length(asked.children) == 1 && asked.children[1].type != 0 &&
            is_exact_type(program, asked.children[1].type)
@@ -412,7 +412,7 @@ function find_type_answer(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_ISBITSTYPE
         return make_type_answer(is_bits_type(checker, type))
     elseif node.name == NAME_ISSTRUCTTYPE
-        return make_type_answer(!has_abstract_definition(program, type) && !is_union_type(program.names, type) && !is_real_type(type) && type != NAME_CHAR &&
+        return make_type_answer(!has_abstract_definition(program, type) && !is_primitive_definition(program, type) && !is_union_type(program.names, type) && !is_real_type(type) && type != NAME_CHAR &&
                                 !is_address_type(program.names, type))
     end
     if leaves_part_open(program, type)
@@ -427,6 +427,12 @@ function has_abstract_definition(program::Program, type::Int)
         return get_definition_kind(program, type) == NODE_ABSTRACT_TYPE
     end
     return type == NAME_ANY || type != NAME_NAMED_TUPLE && !holds_tuples(program.names, type) && is_abstract_type(program, type)
+end
+
+# Whether a type is a `primitive type` of the program, also without its types in braces.
+function is_primitive_definition(program::Program, type::Int)
+    return is_own_type(program.names, type) && ask_tree_kind(program, get_type_name(program.names, type)) == NODE_STRUCT &&
+           is_primitive_type(ask_tree(program, get_type_name(program.names, type)))
 end
 
 # The kind of the definition of a type without its types in braces. Julia defines `Vector` as a struct that can change.
@@ -530,6 +536,9 @@ const TYPE_QUESTION_SAME_OF_VALUES = 19      # whether two values of open types 
 const TYPE_QUESTION_VECTOR = 20              # the number of `Vector{T}` for the type `T`
 const TYPE_QUESTION_BRACES = 21              # the type `Box{V}` for the type `Box` and the array `other` with the values in the braces
 const TYPE_QUESTION_PROMOTED = 22            # the type of the elements for a type and another one: `other` is a list with the address of the other type, and that of `write_array_types!`
+const TYPE_QUESTION_APPLICABLE = 23          # whether a method takes the values of an array, whose first element is the function (`MethodQuestion.gl`)
+const TYPE_QUESTION_HAS_METHOD = 24          # whether a method takes the types of an array, whose first elements are the function and the names of keywords
+const TYPE_QUESTION_SIGNATURE = 25           # the type of the signature of the method that takes the types of an array, from the block with the slot `other` (`Signature.gl`)
 
 function write_type_question_call!(writer::LlvmWriter, node::Node)::String
     requires(asks_type(node.name))
@@ -639,7 +648,8 @@ function write_open_type_test!(writer::LlvmWriter, node::Node)
     end
     address = write_side_address!(writer, test, type)
     answer = ""
-    if is_exact_type(program, source.type)
+    # The run process compares the parts of a tuple, because a part `Label` is a `Type{Label}` too.
+    if is_exact_type(program, source.type) && !holds_tuples(program.names, source.type)
         answer = write_type_answer!(writer, node, TYPE_QUESTION_BELOW, write_type_value!(writer, source.type), address)
     else
         answer = write_type_answer!(writer, node, TYPE_QUESTION_HOLDS, address, write_converted!(writer, value, source.type, NAME_ANY))

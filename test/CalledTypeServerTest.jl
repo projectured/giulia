@@ -152,7 +152,7 @@ end
     end
 end
 
-# Each version of a struct with a method for one of its types and a call of the struct as a value. The call gives the type `made`.
+# Each version of a struct with a method for one of its types and a call of the struct as a value. The call gives the type `made`. The last version is a `primitive type`.
 const ROW_VERSIONS = [
     (definition = "struct Row{T,S}\n    first::T\n    second::S\nend\n", taken = "Row{Float64,Int}", call = "make_two(Row, 1, \"a\")", made = "Row{Int,String}"),
     (definition = "struct Row{T}\n    first::T\n    second::T\nend\n", taken = "Row{Float64}", call = "make_two(Row, 1, 2)", made = "Row{Int}"),
@@ -160,7 +160,8 @@ const ROW_VERSIONS = [
     (definition = "struct Row{T}\n    first::T\nend\n", taken = "Row{Float64}", call = "make_one(Row, 1)", made = "Row{Int}"),
     (definition = "struct Row{T,S}\n    first::Vector{T}\n    second::Vector{S}\nend\n", taken = "Row{Float64,Int}", call = "make_two(Row, [1], [\"a\"])", made = "Row{Int,String}"),
     (definition = "struct Row{T<:Number}\n    first::T\n    second::T\nend\n", taken = "Row{Float64}", call = "make_two(Row, 1, 2)", made = "Row{Int}"),
-    (definition = "struct Row\n    first::Int\n    second::Int\nend\n", taken = "Row", call = "make_two(Row, 1.0, 2)", made = "Row")]
+    (definition = "struct Row\n    first::Int\n    second::Int\nend\n", taken = "Row", call = "make_two(Row, 1.0, 2)", made = "Row"),
+    (definition = "primitive type Row{T} 64 end\n\nfunction Row(number::Int)\n    return reinterpret(Row{Int}, number)\nend\n", taken = "Row{Float64}", call = "make_one(Row, 1)", made = "Row{Int}")]
 
 # `change` calls itself with its arguments in the other order, and `convert(T, second)` has a type that only the run knows.
 write_row_program(version) = """

@@ -231,6 +231,8 @@ function make_node_code(maker::M, node::Node)::Any where {M<:CodeMaker}
         return make_joined_code(maker, node)
     elseif kind == NODE_COMMAND
         return make_command_code(maker, node)
+    elseif kind == NODE_PATTERN
+        return make_pattern_code(maker, node)
     elseif kind == NODE_C_CALL
         return make_c_call_code(maker, node)
     elseif is_definition_node(node)
@@ -416,6 +418,20 @@ function make_command_code(maker::MeaningMaker, node::Node)
     return make_code("macrocall", Any[Symbol("@cmd"), make_text(bytes)])
 end
 
+# A pattern is a call of the macro `@r_str`, and the text of a change one of `@s_str`, as in Julia. The parts are the text and the flags, when there are some.
+function make_pattern_code(maker::M, node::Node) where {M<:CodeMaker}
+    literal = get_text(maker.names, node.name)
+    values = Any[Symbol("@r_str"), read_pattern_text(literal)]
+    if get_byte(literal, 1) == 115
+        values[1] = Symbol("@s_str")
+    end
+    flags = get_pattern_flags(literal)
+    if flags != ""
+        push!(values, flags)
+    end
+    return make_code("macrocall", values)
+end
+
 # A text with values in it. The tree has a fixed text on both sides of each value, and an empty one is no part of the code.
 function make_joined_code(maker::MeaningMaker, node::Node)
     values = Any[]
@@ -481,7 +497,7 @@ function make_call_code(maker::M, node::Node) where {M<:CodeMaker}
     elseif node.name == 0
         arguments = get_last_nodes(node.children, 2)
         return make_code("call", add_argument_codes!(Any[make_code(maker, node.children[1])], maker, arguments, true))
-    elseif node.name == NAME_AND || node.name == NAME_OR || node.name == NAME_SUBTYPE
+    elseif node.name == NAME_AND || node.name == NAME_OR || node.name == NAME_SUBTYPE && node.kind == NODE_CALL
         return make_code(get_text(maker.names, node.name), make_codes(maker, node.children))
     elseif node.name == NAME_ASYNC
         return make_code("macrocall", Any[Symbol("@async"), make_task_code(maker, node.children[1].children[3])])
@@ -767,6 +783,8 @@ function make_definition_code(maker::M, node::Node) where {M<:CodeMaker}
         return make_constant_code(maker, node)
     elseif node.kind == NODE_ABSTRACT_TYPE
         return make_code("abstract", Any[make_head_code(maker, node)])
+    elseif is_primitive_type(node)
+        return make_code("primitive", Any[make_head_code(maker, node), get_primitive_bits(node)])
     elseif is_struct(node)
         return make_struct_code(maker, node)
     elseif node.kind == NODE_FUNCTION_NAME && is_macro(node)

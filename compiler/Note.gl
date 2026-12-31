@@ -5,7 +5,7 @@ const NOTE_ABOVE = 1                         # the comment in the lines before a
 const NOTE_BEHIND = 2                        # the comment in its line, which is the line of the head when it has a block; or behind `else`
 const NOTE_LAST = 3                          # the comment in the last lines of a block or of a struct
 const NOTE_DIGITS = 4                        # an integer that is not written in the usual way, such as `1_000`; or the call `UInt8(31)` for `0x1f`
-const NOTE_TEXT = 5                          # a text in `"""…"""`, or a text or a character with a letter by its number, such as `"\x41"`, with its
+const NOTE_TEXT = 5                          # a text in `"""…"""`, or a text or a character with a sign such as `"\x41"` or `"\e"`, with its
                                              # quotes (`get_written_text`); for a `"""…"""` with values in it, only the quotes, and each part has a note of its own
 const NOTE_FORM = 6                          # the short form of a construct, by its sign: `=` for a method without `function` and `end`, and for an update such as `x += 1`;
                                              # in code for a macro, `begin` for a function `name(x) = begin … end` or `x -> begin … end`, `function` or `do` for a function inside another
@@ -202,7 +202,7 @@ function read_spellings!(reader::NoteReader, node::Node)
         read_long_text!(reader, node)
         return
     elseif kind == NODE_TEXT || kind == NODE_CHARACTER
-        if is_long_text(reader.text, node.first, node.last) || has_numbered_letter(reader.text, node.first, node.last)
+        if is_long_text(reader.text, node.first, node.last) || has_special_letter(reader.text, node.first, node.last)
             written = get_written_text(reader.text, node.first, node.last)
             if !is_in_text || !has_new_line(written, 1, ncodeunits(written))
                 push!(reader.notes, Note(node.number, NOTE_TEXT, written))
@@ -283,7 +283,7 @@ function get_form(reader::NoteReader, node::Node)
         return "="
     elseif kind == NODE_FOR
         return get_loop_form(reader, node)
-    elseif kind == NODE_EMPTY_ARRAY && node.children[1].first > 0 && get_byte(reader.text, node.children[1].first) == 91
+    elseif kind == NODE_EMPTY_ARRAY && is_untyped_list(reader.text, node)
         return "[]"
     end
     return ""
@@ -464,13 +464,14 @@ function is_comparison_of_two(node::Node)
     return node.kind == NODE_CALL && get_rank(node.name) == RANK_COMPARISON && length(node.children) == 2
 end
 
-# Whether a letter by its number, such as `\x41`, is in the quotes from `first` to `last`.
-function has_numbered_letter(text::String, first::Int, last::Int)
+# Whether a sign that the printer does not write from the value, such as `\x41`, `\e` and the `\'` of a text, is in the quotes from `first` to `last`.
+function has_special_letter(text::String, first::Int, last::Int)
     place = first
     while place < last
         if get_byte(text, place) == 92
             place = place + 1
-            if is_byte_in(get_byte(text, place), "xuU")
+            byte = get_byte(text, place)
+            if is_byte_in(byte, "xuUeabfv") || byte == 39 && get_byte(text, first) != 39
                 return true
             end
         end
@@ -481,7 +482,7 @@ end
 
 # The notes of a definition, a field or a statement. `limit` is the place of the next one, or of the end of the block.
 function read_statement_notes!(reader::NoteReader, node::Node, limit::Int)
-    if is_struct(node) || node.kind == NODE_IF && node.name == 0 || node.kind == NODE_FOR || node.kind == NODE_WHILE || node.kind == NODE_TRY || node.kind == NODE_LET ||
+    if has_field_lines(node) || node.kind == NODE_IF && node.name == 0 || node.kind == NODE_FOR || node.kind == NODE_WHILE || node.kind == NODE_TRY || node.kind == NODE_LET ||
        (node.kind == NODE_CLOSURE || is_written_function(node)) && !has_short_text(reader, node) || is_code_construct(node)
         # A comment behind the `end` belongs to the last block.
         read_construct_notes!(reader, node, find_line_stop(reader, node.last, limit))
@@ -496,8 +497,8 @@ function has_short_text(reader::NoteReader, node::Node)
     return length(block.children) > 0 && block.last == node.last || !has_text_at(reader.text, node.last - 2, "end")
 end
 
-# Whether a block has one statement that can stand behind the `=` of a method or behind the `->` of a closure: a `return` with a value, an assignment, or a call of
-# the language that gives no value. Each other call would become the value there. An `if` or an assignment that a `return` gives would become a statement there.
+# Whether a block has one statement that can stand behind the `=` of a method or behind the `->` of a closure: a `return` with a value, a guard, or a call of the language that gives no
+# value. Each other call and an assignment would become the value there. An `if` that a `return` gives would become a statement there.
 function has_short_statement(block::Node)
     if length(block.children) != 1
         return false
@@ -507,6 +508,8 @@ function has_short_statement(block::Node)
         return length(statement.children) == 1 && !is_statement_behind_arrow(statement.children[1])
     elseif is_conditional(statement)
         return is_statement(statement)
+    elseif statement.kind == NODE_ASSIGNMENT
+        return false
     end
     while is_guard(statement)
         statement = get_guarded_statement(statement)
@@ -533,7 +536,7 @@ function is_statement_behind_arrow(value::Node)::Bool
     if value.kind == NODE_MARK
         return is_statement_behind_arrow(value.children[1])
     end
-    return value.kind == NODE_ASSIGNMENT || has_own_lines(value) || is_enclosed_assignment(value) || is_conditional(value) && is_statement(value)
+    return has_own_lines(value) || is_enclosed_assignment(value) || is_conditional(value) && is_statement(value)
 end
 
 # The place after the last comment before `limit` in the line of some code, whose last byte is at `last`. Without such a comment, it is `last`. The comments are in
@@ -553,7 +556,7 @@ end
 
 # The comments of a construct with an `end`, up to the place `stop`.
 function read_construct_notes!(reader::NoteReader, node::Node, stop::Int)
-    if is_struct(node)
+    if has_field_lines(node)
         block = get_field_block(node)
         read_head_notes!(reader, node, make_node(NODE_NONE, 0, Node[]), find_code_start(reader, node), get_start(block, stop))
         read_block_notes!(reader, block, stop)

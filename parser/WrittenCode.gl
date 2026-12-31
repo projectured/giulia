@@ -16,7 +16,7 @@ end
 # The code of a text as it was written: always a `Code` with the head `:toplevel`, whose parts are the expressions, the statements, the definitions and the comments of the text. It is the
 # tree of `Meta.parseall` of Julia with these differences:
 # - It has no numbers of lines, a symbol such as `:size` is a `Code` with the head `:quote`, and the name of a macro is a symbol, also in the `@doc` of a text above a definition and in the
-#   `@cmd` of a command.
+#   `@cmd` of a command. A pattern such as `r"a+"i` is the call of `@r_str`, and the text of a change such as `s"\1"` that of `@s_str`.
 # - A comment is a part of the list of statements around it: `Code(:comment, Any[" a comment", :line])`, or with `:behind` when code stands before it in its line. `#= … =#` has the head
 #   `:long_comment`. A comment between two parts of a statement stands before this statement.
 # - A statement that is not in the language is `Code(:error, Any[text, line, message])`, with its letters, and with the line of the error in the text.
@@ -564,6 +564,8 @@ function make_unmarked_code(maker::WrittenMaker, node::Node)::Any
         return code
     elseif kind == NODE_CALL && node.name == NAME_COLON
         return make_range_code(maker, node)
+    elseif (kind == NODE_CALL || kind == NODE_LIST_CALL) && node.name == NAME_SUBTYPE && length(node.children) > 0
+        return make_subtype_code(maker, node)
     elseif kind == NODE_CALL && length(node.children) == 2
         return make_operation_code(maker, node)
     elseif is_update(node) && !is_atomic(node)
@@ -726,13 +728,19 @@ function make_operation_code(maker::WrittenMaker, node::Node)
         return make_code("call", add_operand_codes!(Any[make_name_code(maker, node.name)], maker, node))
     elseif find_letter_sign(maker.reader, node) != 0
         return make_code("call", Any[Symbol(get_written_sign(maker, node)), make_code(maker, node.children[1]), make_code(maker, node.children[2])])
-    elseif node.name == NAME_SUBTYPE && has_sign_in_parentheses(maker, node)
-        return make_code("call", add_codes!(Any[make_name_code(maker, node.name)], maker, node.children))
     end
     return make_node_code(maker, node)
 end
 
-# Whether a call of `<:` is `(<:)(a, b)`, whose head is `:call` in Julia. `a <: b` has the head `:<:`, also when its first value is in parentheses or is such a call itself.
+# As in Julia, `(<:)(a, b)` has the head `:call`, and `a <: b` and `<:(a, b)` have the head `:<:`.
+function make_subtype_code(maker::WrittenMaker, node::Node)
+    if has_sign_in_parentheses(maker, node)
+        return make_code("call", add_argument_codes!(Any[make_name_code(maker, node.name)], maker, node.children, true))
+    end
+    return make_code("<:", make_codes(maker, node.children))
+end
+
+# Whether a call of `<:` starts with the sign in parentheses. The first value of `a <: b` can stand in parentheses too, and it can be such a call itself.
 function has_sign_in_parentheses(maker::WrittenMaker, node::Node)
     text = get_code_text(maker)
     return node.children[1].first != node.first && peek_byte(text, node.first) == 40 && has_text_at(text, find_code_after(text, node.first + 1), "<:")

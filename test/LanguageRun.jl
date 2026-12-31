@@ -159,11 +159,17 @@ load_helpers("ArenaUse")
 "The functions `run_1(String)`, `run_splits(String)` and so on, for the `starts` of `compile_program`."
 const RUN_FUNCTIONS = r"^run_\w*\(String\)$"
 
+"The bytes in the region of a program from which `compile_program` moves the program into a region of its own."
+const LARGE_REGION = 2^28
+
 compile_program(text::String; settings...) = compile_program(make_stored_block, text, Dict{String,Int}(); settings...)
 compile_program(program::Compiler.Program; is_direct = false, starts = nothing) = compile_program(make_stored_block, program, Dict{String,Int}(); is_direct, starts)
 function compile_program(get_block::Function, text::String, slot_numbers::Dict{String,Int}; is_direct = false, starts = nothing, settings...)
     haskey(ENV, "GIULIA_TEST_ARENAS") && (text = put_program_in_arenas(text; settings...))
-    return compile_program(get_block, ask_about(text; settings...), slot_numbers; is_direct, starts)
+    program = ask_about(text; settings...)
+    # The check of a program with the library leaves 1.2 GB in its region, where 16 MB are alive, and the code of its functions then needs 2 GB more.
+    Giulia.CompilerMemory.get_used_size(Giulia.CompilerMemory.get_region(program)) > LARGE_REGION && (program = move_program!(program))
+    return compile_program(get_block, program, slot_numbers; is_direct, starts)
 end
 
 """
@@ -407,7 +413,7 @@ function define_struct_prints(program_module::Module)
     for name in Base.invokelatest(names, program_module; all = true)
         Base.invokelatest(isdefined, program_module, name) || continue
         type = Base.invokelatest(getglobal, program_module, name)
-        type isa Union{DataType,UnionAll} && isstructtype(type) && type <: Union{Integer,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
+        type isa Union{DataType,UnionAll} && (isstructtype(type) || isprimitivetype(type)) && type <: Union{Integer,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
         has_own(printer, types = Tuple{IO,type}) = parentmodule(Base.invokelatest(which, printer, types)) === program_module
         has_own(show) || Core.eval(program_module, :(Base.show(io::IO, value::$type) = Base.show_default(io, value)))
         has_own(print) || Core.eval(program_module, :(Base.print(io::IO, value::$type) = show(io, value)))

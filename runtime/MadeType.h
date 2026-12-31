@@ -462,10 +462,10 @@ static FormType find_braces_type(char **table, int64_t family, int64_t forms_slo
     const int64_t *word = (const int64_t *)table[forms_slot];
     int64_t kind = *word++, constructors = *word++;
     const int64_t *calls = word;
-    word += 1 + 2 * calls[0];
+    word += 2 + 2 * calls[0];           // the slot of the questions about the calls stands behind them
     // The limits stand behind the number of the type parameters.
     MadeType made = {.kind = leaves_open ? VALUE_OPEN : kind, .family = family, .forms_slot = forms_slot, .constructors = constructors, .calls = calls, .limits = word + 1, .parts = *parts};
-    if (leaves_open && kind != VALUE_OPEN) made.open_struct = kind == VALUE_STRUCT ? OPEN_STRUCT : OPEN_MUTABLE_STRUCT;
+    if (leaves_open && kind != VALUE_OPEN) made.open_struct = kind == VALUE_STRUCT ? OPEN_STRUCT : kind == VALUE_PRIMITIVE ? OPEN_PRIMITIVE : OPEN_MUTABLE_STRUCT;
     int64_t type = find_or_add_type(table, &made, &is_new);
     if (!is_new) return (FormType){is_open, type};
     // The list of the made types can move while the parts get their numbers, so they go to the type at the end.
@@ -929,7 +929,7 @@ static bool names_placed_closure(char **table, const MadeType *type) {
 
 // How `===` compares two values of a new type whose fields have their descriptions.
 static enum Identity find_made_identity(char **table, const MadeType *type) {
-    if (type->kind != VALUE_STRUCT && !is_inline_tuple_kind(type->kind)) return IDENTITY_ADDRESS;
+    if (!is_fixed_struct_kind(type->kind) && !is_inline_tuple_kind(type->kind)) return IDENTITY_ADDRESS;
     for (int64_t index = 0; index < type->fields.count; index++) {
         int64_t field = type->fields.items[index].type;
         if (lies_in_place(get_value_kind(table, field)) && find_identity((const TypeDescription *)table[field])[0] == IDENTITY_FIELDS) return IDENTITY_FIELDS;
@@ -974,7 +974,7 @@ static void write_description_words(char **table, int64_t number, const MadeType
     for (int64_t index = 0; index < parts.count; index++) add_word(words, parts.words[index]);
     add_word(words, type->kind);
     add_word(words, number);
-    add_word(words, type->kind == VALUE_STRUCT ? (has_closure ? type->family : number) : is_inline_tuple_kind(type->kind) ? type->seed : 0);
+    add_word(words, is_fixed_struct_kind(type->kind) ? (has_closure ? type->family : number) : is_inline_tuple_kind(type->kind) ? type->seed : 0);
     if (type->kind == VALUE_ARRAY) {
         add_word(words, type->fields.items[0].type);
     } else if (type->kind == VALUE_OPEN) {
@@ -999,7 +999,7 @@ static void write_description_words(char **table, int64_t number, const MadeType
     }
     if (type->kind != VALUE_OPEN && type->calls && type->calls[0] > 0) {
         words->words[2] = 8 * words->count;
-        for (int64_t index = 0; index <= 2 * type->calls[0]; index++) add_word(words, type->calls[index]);
+        for (int64_t index = 0; index <= 2 * type->calls[0] + 1; index++) add_word(words, type->calls[index]);
     }
     if (type->parts.count > 0) {
         words->words[2] |= 8 * words->count << 32;
@@ -1038,11 +1038,11 @@ static void check_program_type(char **table, MadeType *type, int64_t number) {
     const int64_t *known = (const int64_t *)table[number];
     // The first word also has the number of the slot with the calls of the type itself, and a made type has the one for all types with its name.
     int64_t kind = ((const TypeDescription *)known)->kind;
-    int64_t calls_place = (words.words[2] & 0xffffffff) / 8, calls_end = calls_place ? calls_place + 2 * type->calls[0] : 0;
+    int64_t calls_place = (words.words[2] & 0xffffffff) / 8, calls_end = calls_place ? calls_place + 2 * type->calls[0] + 1 : 0;
     char reason[500];
     for (int64_t index = 0; index < words.count; index++) {
         // The compiler names the call for the type itself, and a made type has the one for all types with its name.
-        bool is_call_slot = index > calls_place && index <= calls_end && (index - calls_place) % 2 == 0;
+        bool is_call_slot = index > calls_place && index <= calls_end && ((index - calls_place) % 2 == 0 || index == calls_end);
         if ((index == 0 ? (int32_t)words.words[0] == kind : words.words[index] == known[index]) || is_call_slot) continue;
         snprintf(reason, sizeof reason, "the type %s, whose word %lld is %lld and not the %lld of the compiler,", run->names[number]->bytes, (long long)index,
                  (long long)words.words[index], (long long)known[index]);

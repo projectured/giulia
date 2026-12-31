@@ -221,9 +221,9 @@ write_place_write(statement) = "matrix = make_matrix(2, 3)\nlist = [1, 2, 3]\nfl
 end
 
 # The program of an instance can change, so a run there makes no type of its own. It has the types that the code before names, so each read runs in a new instance. Only the run knows the type
-# of the matrix and of the range.
-const OPEN_READS = ["count_items(hide(1:3))" => "3", "count_items(hide(1:2:5))" => "3", "count_items(hide(Base.OneTo(4)))" => "4", "read_open(hide(1:2), hide(3))" => "[5, 6]", "read_open(hide(2), hide(1:2:3))" => "[2, 6]",
-                    "read_open(hide(1:2), hide(2:3))" => "[3 5; 4 6]", "read_open(hide(:), hide(1))" => "[1, 2]", "read_open(hide([2, 1]), hide(:))" => "[2 4 6; 1 3 5]"]
+# of the matrix and of the range. `read_open` reads the elements one by one: a loop over a matrix with an open type and its print need types that no code names (fault 479).
+const OPEN_READS = ["count_items(hide(1:3))" => "3", "count_items(hide(1:2:5))" => "3", "count_items(make_places(4))" => "4", "read_open(hide(1:2), hide(3))" => "5 6 ", "read_open(hide(2), hide(1:2:3))" => "2 6 ",
+                    "read_open(hide(1:2), hide(2:3))" => "3 4 5 6 ", "read_open(hide(:), hide(1))" => "1 2 ", "read_open(hide([2, 1]), hide(:))" => "2 1 4 3 6 5 "]
 
 @testset "a new instance reads a matrix and a range whose types only the run knows" begin
     program = string(MATRIX_LIBRARY, "\n", MATRIX_TYPES, """
@@ -236,7 +236,15 @@ const OPEN_READS = ["count_items(hide(1:3))" => "3", "count_items(hide(1:2:5))" 
         end
         function read_open(rows, columns)::String
             matrix = hide(make_matrix(2, 3))
-            return string(matrix[rows, columns])
+            part = matrix[rows, columns]
+            text = ""
+            for place in 1:length(part)
+                text = string(text, part[place], " ")
+            end
+            return text
+        end
+        function make_places(count::Int)::Any
+            return OneTo(count)
         end
         function main()
             return nothing

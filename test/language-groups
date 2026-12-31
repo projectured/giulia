@@ -6,4 +6,5 @@ test/LanguagePrograms.gl
 test/NumberProgram.gl
 test/LanguageCase.gl
 test/LanguageTest.gl
+test/PrimitiveTypeTest.gl
 test/NumberTest.gl

@@ -162,7 +162,8 @@ enum ValueKind {
     VALUE_TUPLE,                        // a tuple in a field, in an array or as a result: as a struct whose type names its parts
     VALUE_OPEN_TUPLE,                   // a tuple in the place of an open type: the address of a `Tuple`
     VALUE_NAMED_TUPLE,                  // as `VALUE_TUPLE`, for a tuple whose parts have names
-    VALUE_VAL                           // a `Val`: 8 bytes that hold a symbol, a whole number or a `Bool`; its part has the count 0, and then the type numbers of these three types
+    VALUE_VAL,                          // a `Val`: 8 bytes that hold a symbol, a whole number or a `Bool`; its part has the count 0, and then the type numbers of these three types
+    VALUE_PRIMITIVE                     // a value of a `primitive type`: as a struct with one field, its bits, which Julia does not have
 };
 
 // The 8 bytes of a `Val`, which are also its key in a selection: the bit 62, 2 bits that say what stands in the braces, a 0, and 59 bits with the address of the symbol, the whole
@@ -179,13 +180,16 @@ static inline bool is_address_kind(int64_t kind) {
     return kind == VALUE_TEXT || kind == VALUE_ARRAY || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_OPEN_TUPLE;
 }
 
+// Whether a value of a kind has the form of a struct that can not change.
+static inline bool is_fixed_struct_kind(int64_t kind) { return kind == VALUE_STRUCT || kind == VALUE_PRIMITIVE; }
+
 // Whether the parts of a value of a kind lie in the value itself: the fields of a struct that can not change, the variables of a closure, or the parts of a tuple whose type names them.
 static inline bool has_inline_parts(int64_t kind) {
-    return kind == VALUE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE;
+    return is_fixed_struct_kind(kind) || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE;
 }
 
 // The definition behind a type such as `Box` without all its types in braces, whose kind is `VALUE_OPEN` as that of an abstract type. `Vector` is a struct that can change.
-enum OpenStruct { OPEN_STRUCT = 2, OPEN_MUTABLE_STRUCT };
+enum OpenStruct { OPEN_STRUCT = 2, OPEN_MUTABLE_STRUCT, OPEN_PRIMITIVE };
 
 typedef struct {
     int64_t kind;

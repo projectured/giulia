@@ -13,6 +13,7 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
     "show(count)" => "! CodeException CodeException(1, \"`show(count)`: `show` needs 2 values", "x -> begin\n    y = x + 1\n    y * y\nend" => "! CodeException CodeException(1, \"`y * y`: nothing uses this value",
     "x -> begin\n    count\nend" => "! CodeException CodeException(1, \"`count`: nothing uses this value",
     "1 + shout(count)" => "! CodeException CodeException(1, \"closure ", "begin\n    greet(string(count))\n    count = \"a\"\nend" => "! CodeException ",
+    "Shade(5)" => "! CodeException CodeException(1, \"Shade has no method; `reinterpret(Shade, number)` makes a value of this primitive type\")", "reinterpret(Shade, count)" => "! CodeException CodeException(1, \"`reinterpret` needs a number with the size of Shade, count gives Int\")",
     "make(1)" => "! MethodError MethodError: no method matching Point{Int64}(::Int64)", "make[point]" => "! CodeException CodeException(1, \"an index needs an array or a text, make gives DataType\")",
     # Only the run finds the function here.
     "1 + functions[2](count)" => "! MissingFormError the called function gives no value, and the place of its call needs one",

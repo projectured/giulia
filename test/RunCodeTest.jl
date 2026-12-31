@@ -48,6 +48,9 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     "typeof(Any[point][1])(3, 4)", "typeof(mixed[1])(2.0)", "typeof(Any[deep.value][1])(Point{Float64}(1.0, 2.0)).value.x", "begin\n    kind = Any[Hidden][1]\n    kind{Int}(3).value\nend",
     # The test of two types as a value and in a closure.
     "apply_all(x -> x <: Integer, Any[Int, String])", "begin\n    test = (<:)\n    (test(Int, Integer), test(String, Integer))\nend",
+    # A value of a `primitive type`, also of one that no finished code names.
+    "shade", "reinterpret(UInt16, shade) + 0x0001", "reinterpret(Shade, 0x0007)", "reinterpret(Shade, 0x0005) === shade", "(shade == make_shade(5), shade == make_shade(6))", "[shade, make_shade(2)]", "hide(shade).value === shade", "typeof(shade)",
+    "shade isa Shade", "hash(shade) == hash(make_shade(5))", "Any[shade, 0x0005]", "reinterpret(Stamp{Int}, 7)", "reinterpret(Float64, reinterpret(Stamp{Shade}, 1.5))", "typeof(reinterpret(Stamp{Point{Int}}, 7))",
     # A `return` ends the code, and its value is the value of the code.
     "return count", "begin\n    count > 5 && return \"early\"\n    name\nend", "count > 5 && return 1", "if flag\n    return name\nelse\n    return count\nend", "try\n    return throw_text()\ncatch\n    return name\nend", "begin\n    x = 1\n    x > count && return x\n    y = \"a\"\n    y\nend", "begin\n    for i in list\n        i > 1 && return i * 2\n    end\n    name\nend",
     "begin\n    try\n        flag && return (count, name)\n    finally\n        println(name)\n    end\n    0\nend", "begin\n    if flag\n        return\n    end\n    count\nend", "while true\n    flag || return 1\n    return [x * 2 for x in list]\nend",

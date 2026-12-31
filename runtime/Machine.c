@@ -659,13 +659,19 @@ static bool is_called_type(char **table, const char *called) { return find_julia
 // In a program with new code, this function of `NewCode.h` makes the machine code or the block of a slot that waits for its first use.
 static char *(*fill_entry)(int64_t slot, char **table);
 
-// The block of a slot that the code of the run does not always have, such as `calls Label`, or NULL. The table can end before the slot. The mark says that a test read the block.
-static const int64_t *find_kept_block(char **table, int64_t slot) {
+// The block of a slot that the code of the run does not always have, or NULL. The table can end before the slot.
+static const int64_t *find_unmarked_block(char **table, int64_t slot) {
     const Machine *run = (const Machine *)table[0];
     if (slot < 1 || slot > run->name_count || !table[slot] || table[slot] == run->missing_entry) return NULL;
     if (fill_entry) fill_entry(slot, table);
-    ((char *)table)[-slot] = 1;
     return (const int64_t *)table[slot];
+}
+
+// Such a block, for example `calls Label`, with the mark that a test read it.
+static const int64_t *find_kept_block(char **table, int64_t slot) {
+    const int64_t *block = find_unmarked_block(table, slot);
+    if (block) ((char *)table)[-slot] = 1;
+    return block;
 }
 
 // The list of the calls of a value: their count, and for each one the count of its values, or a `CallMark`, and the slot of its entry. NULL when no call takes the value. The list of a
@@ -2658,6 +2664,9 @@ static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *
     if (other_description->kind == DESCRIPTION_UNION) {
         for (int64_t index = 1; index <= other_above[0]; index++)
             if (is_type_below(table, type, other_above[index], reads)) return true;
+        // A type such as `Type{<:Item}` names the type `Type` above it.
+        for (int64_t index = 1; index <= above[0]; index++)
+            if (above[index] == other) return true;
         return false;
     }
     // Here the type is `Any` or `Type`, and the other type is neither one of them nor a union. The last type in the list of `Type` is `Core.AnyType`, which is above it too.
@@ -3213,7 +3222,7 @@ static RARE bool have_same_place(char **table, int64_t type, int64_t other_type)
     if (!has_placed_closure(description) || !has_placed_closure(other)) return false;
     const JuliaPart *part = find_julia_part(description), *other_part = find_julia_part(other);
     if (part->kind != other_part->kind || part->seed != other_part->seed) return false;
-    if (part->kind == VALUE_STRUCT) return true;
+    if (is_fixed_struct_kind(part->kind)) return true;
     if (get_closure_version(type) != get_closure_version(other_type)) return false;
     const ClosurePlace *place = find_closure_place(part), *other_place = find_closure_place(other_part);
     if (!place || !other_place || place->used_count != other_place->used_count) return false;
@@ -3336,11 +3345,11 @@ static RARE bool is_same_part(char **table, int64_t type, const char *value, int
         return false;
     }
     // The type of a struct names only the types in its braces, and that of a closure or of a tuple names the type of each value in it.
-    for (int64_t index = 0; index < part->count && !(only_types && part->kind == VALUE_STRUCT); index++) {
+    for (int64_t index = 0; index < part->count && !(only_types && is_fixed_struct_kind(part->kind)); index++) {
         const char *field = value + part->fields[2 * index], *other_field = other + other_part->fields[2 * index];
         if (!is_same_part(table, part->fields[2 * index + 1], field, other_part->fields[2 * index + 1], other_field, only_types)) return false;
     }
-    if (part->kind == VALUE_STRUCT) return (type == other_type && !only_types) || have_same_braces(table, type, value, other_type, other);
+    if (is_fixed_struct_kind(part->kind)) return (type == other_type && !only_types) || have_same_braces(table, type, value, other_type, other);
     const ClosurePlace *place = find_closure_place(part), *other_place = find_closure_place(other_part);
     for (int64_t index = 0; place && index < place->used_count; index++)
         if (!is_same_type(table, get_used_type(place, value, index), get_used_type(other_place, other, index))) return false;
@@ -3510,7 +3519,7 @@ static RARE uint64_t compute_used_type_id(char **table, int64_t type) {
     type = llabs(type);
     if (!type || is_part_value(type) || !has_placed_closure((const TypeDescription *)table[type])) return type;
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    return part->kind == VALUE_FUNCTION || part->kind == VALUE_STRUCT ? part->seed : part->kind;
+    return part->kind == VALUE_FUNCTION || is_fixed_struct_kind(part->kind) ? part->seed : part->kind;
 }
 
 static RARE uint64_t mix_used_types(char **table, const ClosurePlace *place, const char *closure, uint64_t id) {
@@ -3544,6 +3553,7 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
         return id;
     }
     case VALUE_STRUCT:
+    case VALUE_PRIMITIVE:
     case VALUE_TUPLE:
     case VALUE_NAMED_TUPLE:
     case VALUE_FUNCTION: {
@@ -4113,6 +4123,9 @@ static bool has_repeated_parts(char **table, const TypeDescription *description,
     return true;
 }
 
+// Whether a type is that of a signature, such as `Tuple{typeof(make),Type{Label}}`, which only stands as a value.
+static bool is_signature_description(const TypeDescription *description) { return description->kind == DESCRIPTION_ABSTRACT && find_julia_part(description)->kind == VALUE_TUPLE; }
+
 // Whether a place of a type can hold a value of an open type. The own data of a tuple says which types its parts have.
 static bool can_hold_value(char **table, int64_t place_type, const char *value) {
     if (!is_tuple(table, value) || get_type(value) == place_type) return can_hold_type(table, place_type, get_type(value));
@@ -4126,6 +4139,7 @@ static bool can_hold_value(char **table, int64_t place_type, const char *value) 
     if (description->kind == DESCRIPTION_REPEATED) return !is_named_tuple(table, value) && has_repeated_parts(table, description, value);
     const JuliaPart *place_part = find_julia_part(description);
     if (is_named_tuple(table, value)) return place_part->kind == VALUE_NAMED_TUPLE && has_written_parts(table, place_part, value);
+    if (is_signature_description(description)) stop_field(table, "the question whether a tuple is a %s is not in the language yet; compare the types in it", name_type(table, place_type));
     TuplePart part = {.tuple = (const Tuple *)value};
     if (place_part->kind != VALUE_TUPLE || place_part->count != part.tuple->count) return false;
     while (find_next_part(table, &part))
@@ -4554,11 +4568,7 @@ static int64_t get_called_type(char **table, int64_t type, int64_t entry, const 
     }
     int64_t field_type = ((const int64_t *)entry)[1];
     if (!field_type) stop_field(table, "the type of the field %s of %s has a `where` in Julia, and it is no value in the language yet", name->bytes, name_type(table, type));
-    const TypeDescription *description = (const TypeDescription *)table[field_type];
-    const int64_t *members = description->places + description->place_count + 1;
-    if (description->kind == DESCRIPTION_UNION && members[0] != 0 && !is_union_description(description))
-        stop_field(table, "the field %s of %s has the type `Type`, which is no value in the language", name->bytes, name_type(table, type));
-    return (int64_t)description;
+    return (int64_t)table[field_type];
 }
 
 // The type of the field with a number in a type, or of the part of a tuple, as the address of its description. An abstract type has no field.
@@ -4859,6 +4869,7 @@ static uint64_t mix_content_value(char **table, int64_t type, const char *value,
         if (is_sought(table, type, value)) content.is_found = true;
         if (content.sought && has_text(get_machine(table)->names[type], "ConditionError")) return number;
         __attribute__((fallthrough));
+    case VALUE_PRIMITIVE:
     case VALUE_TUPLE:
     case VALUE_NAMED_TUPLE:
     case VALUE_FUNCTION:
@@ -5064,6 +5075,7 @@ void forget_known_types(void) {
 #pragma GCC push_options
 #pragma GCC optimize("Os")
 #endif
+#include "MethodQuestion.h"
 #include "JoinedType.h"
 #include "PromotedType.h"
 #if !defined(__clang__)

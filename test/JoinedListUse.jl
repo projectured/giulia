@@ -1,4 +1,4 @@
-# Lists of the form `[first; second]` and `T[first; second]` in programs that also run in stock Julia, for `JoinedListTest` and `JoinedValueTest`: the library, the types and the functions of these programs,
+# Lists of the form `[first; second]` and `T[first; second]` in programs that also run in stock Julia, for `JoinedListTest`, `JoinedValueTest` and `JoinedPlaceTest`: the library, the types and the functions of these programs,
 # and random lists. The parser makes the calls `vcat(first, second)` and `typed_vcat(T, first, second)` of the forms, and the library has the methods.
 
 using Random: MersenneTwister
@@ -60,9 +60,14 @@ function find_joined_differences(groups; is_open, make_text)
         "function run_$index(text::String)\n$(join(lines))    return describe($(make_text(names, index)))\nend\n"
     end
     program = JOINED_PROGRAM * join(functions)
-    @test find_errors(ask_about(JOINED_LIBRARY * program)) == []
-    found = find_differences(compile_program(JOINED_LIBRARY * program), write_for_julia(program), ["run_$index" => "ab" for index in eachindex(groups)]; time_limit = 60.0)
-    return [(groups[parse(Int, chopprefix(call[1], "run_"))], expected[2], result.text) for (call, expected, result) in found]
+    asked = ask_about(JOINED_LIBRARY * program)
+    @test find_errors(asked) == []
+    free_program!(asked)
+    compiled = compile_program(JOINED_LIBRARY * program)
+    found = find_differences(compiled, write_for_julia(program), ["run_$index" => "ab" for index in eachindex(groups)]; time_limit = 60.0)
+    differences = [(groups[parse(Int, chopprefix(call[1], "run_"))], expected[2], result.text) for (call, expected, result) in found]
+    free_program!(compiled.questions)
+    return differences
 end
 
 join_parts_of_text(names, index = 0) = "[" * join(names, "; ") * (length(names) == 1 ? ";]" : "]")

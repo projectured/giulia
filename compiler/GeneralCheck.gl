@@ -262,7 +262,7 @@ function replaces_default_constructor(program::Program, method::Int, tree::Node)
         return false
     end
     definition = ask_tree(program, tree.name)
-    if !is_struct(definition) || has_inner_method(program, tree.name) || has_inner_method(program, get_braces_list_name(names, tree.name))
+    if !has_field_lines(definition) || has_inner_method(program, tree.name) || has_inner_method(program, get_braces_list_name(names, tree.name))
         return false
     end
     if find_made_type(names, tree) == 0
