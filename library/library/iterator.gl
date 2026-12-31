@@ -1188,7 +1188,7 @@ end
 # In Julia, collections with one shape give an array with this shape, such as a matrix. The library gives only the flat array of the other collections.
 function check_flat_result₂₉₀₀₃(dimensions::Int, others::Int)
     if dimensions == others && (dimensions == 0 || dimensions > 1)
-        stop_at_missing_form("`map` over two collections with one shape, such as two matrices, is not in the library yet; write a loop that fills a new array")
+        stop_at_missing_form("`map` over two collections with one shape, such as two characters, is not in the library yet; write a loop that fills a new array")
     end
     return nothing
 end

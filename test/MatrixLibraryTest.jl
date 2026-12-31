@@ -263,6 +263,9 @@ const MATRIX_STEPS = [
     "columns = [Float32[1, 2], Float32[3, 4], Float32[5, 6]]\nmatrix = isempty(columns) ? Matrix{Float32}(undef, 0, 0) : reduce(hcat, columns)\nreturn string(size(matrix), matrix, matrix[:, 2])",
     "matrix = make_matrix(2, 3)\npart = view(matrix, 1:2, [3, 1])\npart[2, 1] = 9\npart[1, :] = [7, 8]\nreturn string(matrix, part, size(part), part[4])", "return string(view(make_matrix(2, 3), 1:2, 2:3)[3, 1])",
     "matrix = make_matrix(2, 3)\nview(matrix, :, 2)[1] = 9\nview(matrix, 1, :)[3] = 8\nreturn string(matrix)",
+    # `map` over two or three matrices keeps their shape.
+    "return string(map((x, y) -> string(x, y), make_matrix(2, 2), make_matrix(2, 2)))", "return string(map((x, y) -> string(x, y), hide(make_matrix(2, 2)), make_matrix(2, 3)))",
+    "return string(map((x, y, z) -> string(x, y, z), make_matrix(2, 2), make_matrix(2, 2), hide(make_matrix(2, 2))))",
 ]
 
 "Calls with a matrix type of the program, which has only a `size` and a `getindex`."
@@ -273,12 +276,11 @@ const OWN_MATRIX_CALLS = ["Table(2, 3)[2, 3]", "Table(2, 3)[4]", "Table(2, 3)[:,
     @test compare_matrix_bodies([map(write_body, [MATRIX_CALLS; OWN_MATRIX_CALLS]); MATRIX_STEPS]) == []
 end
 
-@testset "`map` over two arrays with one shape ends the run" begin
-    # Julia gives an array with this shape, and the library does not have it yet. No `catch` takes the end.
-    pairs = ["make_matrix(2, 2), make_matrix(2, 2)", "hide(make_matrix(2, 2)), make_matrix(2, 3)", "'a', 'b'", "1, hide('a')"]
-    bodies = [["return string(map((x, y) -> string(x, y), $pair))" for pair in pairs]; "return string(map((x, y, z) -> string(x, y, z), make_matrix(2, 2), make_matrix(2, 2), hide(make_matrix(2, 2))))"]
+@testset "`map` over two characters ends the run" begin
+    # Julia gives an array without a dimension, and the library does not have it yet. No `catch` takes the end.
+    bodies = ["return string(map((x, y) -> string(x, y), $pair))" for pair in ["'a', 'b'", "1, hide('a')"]]
     results = run_calls(compile_program(string(MATRIX_LIBRARY, "\n", MATRIX_TYPES, write_runs(bodies))), ["run_$index" => "" for index in eachindex(bodies)])
-    reason = "`map` over two collections with one shape, such as two matrices, is not in the library yet; write a loop that fills a new array"
+    reason = "`map` over two collections with one shape, such as two characters, is not in the library yet; write a loop that fills a new array"
     @test [(result.outcome, result.text) for result in results] == fill((Giulia.stopped, reason), length(bodies))
 end
 
