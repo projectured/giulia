@@ -5220,6 +5220,7 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return NAME_BOOL
     elseif node.name == NAME_SIGNATURE
         find_value_type!(checker, node.children[1])
+        node.target = add_slot!(checker, make_selection_slot(checker.program.names, SIGNATURE_SLOT_START, node.children[2].name))
         return NAME_TYPE_TYPE
     elseif calls_first_value(node.name)
         return find_with_type!(checker, node)

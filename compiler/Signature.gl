@@ -135,8 +135,8 @@ function make_signature_call!(checker::FunctionChecker, node::Node)
         set_obstacle!(checker, obstacle, node)
         return false
     end
-    question = make_inner_node(node, NODE_CALL, NAME_SIGNATURE, [make_inner_node(node, NODE_TYPED_ARRAY, NAME_ANY, values)])
-    question.target = add_slot!(checker, make_selection_slot(names, SIGNATURE_SLOT_START, call))
+    # The check of a value clears its slot, so the call names the methods in a second value, which has no code.
+    question = make_inner_node(node, NODE_CALL, NAME_SIGNATURE, [make_inner_node(node, NODE_TYPED_ARRAY, NAME_ANY, values), make_inner_node(node, NODE_SYMBOL, call, Node[])])
     node.children = [question, make_inner_node(node, NODE_NAME, NAME_NOTHING, Node[])]
     return true
 end

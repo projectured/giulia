@@ -290,10 +290,8 @@ end
 function list_described_supertypes(program::Program, type::Int)
     if type == NAME_TYPE_TYPE
         return Int[]                    # the list of `Type` has the types whose values are types
-    elseif is_type_of_type(program.names, type) && is_limit(program.names, get_type_of_value(program.names, type))
-        return [NAME_TYPE_TYPE]
     elseif is_type_of_type(program.names, type)
-        return [get_type_of_type(program, get_type_of_value(program.names, type)), NAME_TYPE_TYPE]
+        return [NAME_TYPE_TYPE]         # as in Julia, `Type{Label}` is not below `DataType`
     end
     has_open_part = type != NAME_ANY && !is_union_type(program.names, type) && leaves_part_open(program, type)
     supertypes = Int[]
